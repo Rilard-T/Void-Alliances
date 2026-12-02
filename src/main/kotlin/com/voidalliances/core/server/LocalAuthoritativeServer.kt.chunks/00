@@ -1,0 +1,100 @@
+package com.voidalliances.core.server
+
+import com.voidalliances.core.combat.BattleForce
+import com.voidalliances.core.combat.BattleReport
+import com.voidalliances.core.combat.BattleSetup
+import com.voidalliances.core.combat.CombatEngine
+import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.model.BuildingSlot
+import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.CosmeticCatalog
+import com.voidalliances.core.model.CosmeticLoadout
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FleetMission
+import com.voidalliances.core.model.GameErrorCode
+import com.voidalliances.core.model.GameException
+import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.MissionStatus
+import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.PlayerProfile
+import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ShipBuildOrder
+import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.SpaceAnomaly
+import com.voidalliances.core.model.StarSystem
+import com.voidalliances.core.model.TroopBuildOrder
+import com.voidalliances.core.model.OrbitalDefenseBuildOrder
+import com.voidalliances.core.model.TroopCatalog
+import com.voidalliances.core.model.TroopType
+import com.voidalliances.core.model.equippedWith
+import com.voidalliances.core.net.GameApiService
+import com.voidalliances.core.net.LaunchFleetRequest
+import com.voidalliances.core.net.RaidAnomalyRequest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.util.UUID
+import kotlin.random.Random
+
+/**
+ * Локальная имитация авторитарного сервера.
+ *
+ * Принципы, которые важно сохранить при переносе на настоящий бэкенд:
+ *  1. Клиент не мутирует состояние — только вызывает команды.
+ *  2. Любая команда сначала «догоняет» время: начисляет ресурсы, завершает
+ *     стройки, очереди производства, миссии и бои, и только потом валидирует действие.
+ *  3. Все таймеры и деньги проверяются здесь; UI-слой не является источником истины.
+ *  4. Косметика списывает только stellarCredits и никогда не меняет статы.
+ *  5. Бой считает [CombatEngine] — тот же движок, что и на клиенте для превью,
+ *     поэтому исход и реплей обязаны совпасть при одинаковом seed.
+ *
+ * Состояние живёт в памяти, но после каждой успешной команды сериализуется в JSON
+ * (если задан [storageFile]) — этого достаточно для локальной разработки и тестов.
+ *
+ * @param storageFile файл сохранения; `null` — чисто in-memory режим (тесты).
+ * @param clock источник UTC-времени в мс; подменяется в тестах для детерминизма.
+ * @param json JSON-формат с поддержкой структурных ключей (Map<ShipType, Int>).
+ * @param seed стартовое состояние, если файла сохранения ещё нет.
+ * @param missionIdFactory генератор id миссий (подменяется в тестах при необходимости).
+ * @param orderIdFactory генератор id заказов производства.
+ * @param combatEngine боевой движок; в тестах можно подменить, но по умолчанию
+ *   используется детерминированный [CombatEngine].
+ */
+class LocalAuthoritativeServer(
+    private val storageFile: File? = null,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val json: Json = DEFAULT_JSON,
+    seed: GameState = GameStateSeed.newGame(clock()),
+    private val missionIdFactory: () -> String = { "mission_${UUID.randomUUID()}" },
+    private val orderIdFactory: () -> String = { "order_${UUID.randomUUID()}" },
+    private val combatEngine: CombatEngine = CombatEngine()
+) : GameApiService {
+
+    private val mutex = Mutex()
+
+    private val _state: MutableStateFlow<GameState>
+    override val state: StateFlow<GameState>
+
+    init {
+        val initial = loadOrSeed(seed)
+        // Сразу догоняем время: игрок мог отсутствовать, пока сервер не работал.
+        val fresh = advance(initial, clock())
+        _state = MutableStateFlow(fresh)
+        state = _state.asStateFlow()
+        persist(fresh)
+    }
+
