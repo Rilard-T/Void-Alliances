@@ -1,0 +1,586 @@
+package com.voidalliances.app.ui
+
+import com.voidalliances.app.render.ScreenProjection
+import com.voidalliances.core.combat.BattleReplay
+import com.voidalliances.core.combat.BattleReport
+import com.voidalliances.core.combat.BattleSandbox
+import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.GameErrorCode
+import com.voidalliances.core.model.GameException
+import com.voidalliances.core.model.Resources
+import com.voidalliances.core.net.GameApiService
+import com.voidalliances.core.net.LaunchFleetRequest
+import com.voidalliances.core.net.RaidAnomalyRequest
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Корневой экран Void Alliances.
+ *
+ * Подключён напрямую к [GameApiService.state] (StateFlow<GameState>): любой тик
+ * авторитарного сервера перерисовывает HUD, а все действия уходят обратно
+ * suspend-вызовами, поэтому UI не может рассинхронизироваться с сервером.
+ */
+@Composable
+fun VoidAlliancesApp(
+    game: GameApiService,
+    modifier: Modifier = Modifier,
+) {
+    val state by game.state.collectAsState()
+    val scope = rememberCoroutineScope()
+
+    var scale by remember { mutableStateOf(MapScale.BASE) }
+    var selectedPlanetId by remember {
+        mutableStateOf(state.planets.firstOrNull { it.ownerId == state.player.id }?.id)
+    }
+    var selectedSystemId by remember {
+        mutableStateOf(state.planets.firstOrNull { it.ownerId == state.player.id }?.systemId ?: state.systems.firstOrNull()?.id)
+    }
+    var selectedSlotId by remember { mutableStateOf<Int?>(null) }
+    var selectedRemotePlanetId by remember { mutableStateOf<String?>(null) }
+    var selectedAnomalyId by remember { mutableStateOf<String?>(null) }
+    var planetPanelOpen by remember { mutableStateOf(false) }
+    var visorVisible by remember { mutableStateOf(true) }
+    var showProfile by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var activeReplay by remember { mutableStateOf<BattleReplay?>(null) }
+    var battleSummaryReport by remember { mutableStateOf<BattleReport?>(null) }
+    var battleBannerReport by remember { mutableStateOf<BattleReport?>(null) }
+    var dismissedMissionIds by remember { mutableStateOf(emptySet<String>()) }
+    val seenReportIds = remember {
+        state.battleReports.map { it.battleId }.toMutableSet()
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            runCatching { game.getPlayerState() }
+            delay(500)
+        }
+    }
+    LaunchedEffect(state.battleReports) {
+        val newest = state.battleReports.lastOrNull { it.battleId !in seenReportIds }
+        state.battleReports.forEach { seenReportIds += it.battleId }
+        if (newest != null) {
+            battleBannerReport = newest
+            if (activeReplay == null) {
+                battleSummaryReport = newest
+            }
+        }
+    }
+    LaunchedEffect(error) {
+        if (error != null) {
+            delay(3500)
+            error = null
+        }
+    }
+
+    val ownPlanet = selectedPlanetId?.let { state.planet(it) }
+        ?: state.planets.firstOrNull { it.ownerId == state.player.id }
+    val activeSystemId = selectedSystemId ?: ownPlanet?.systemId ?: state.systems.firstOrNull()?.id
+    val safeInsets = WindowInsets.safeDrawing.union(WindowInsets.displayCutout)
+    val accent = state.player.faction.visorAccent()
+    val highestHq = state.planets
+        .filter { it.ownerId == state.player.id }
+        .maxOfOrNull { it.hqLevel } ?: 0
+    val uiState = remember(state, dismissedMissionIds) {
+        if (dismissedMissionIds.isEmpty()) state
+        else state.copy(fleets = state.fleets.filterNot { it.missionId in dismissedMissionIds })
+    }
+
+    fun clearSelection() {
+        selectedSlotId = null
+        planetPanelOpen = false
+        selectedRemotePlanetId = null
+        selectedAnomalyId = null
+    }
+
+    fun run(block: suspend () -> Unit) {
+        scope.launch {
+            runCatching { block() }
+                .onFailure { error = (it as? GameException)?.message ?: it.message }
+        }
+    }
+
+    fun collectMissionSafely(missionId: String) {
+        scope.launch {
+            runCatching { game.collectMission(missionId) }
+                .onSuccess { dismissedMissionIds = dismissedMissionIds + missionId }
+                .onFailure { err ->
+                    val gameErr = err as? GameException
+                    val isMissing = gameErr?.code == GameErrorCode.NOT_FOUND ||
+                        (err.message?.contains("не найдена", ignoreCase = true) == true)
+                    if (isMissing) {
+                        dismissedMissionIds = dismissedMissionIds + missionId
+                    } else {
+                        error = gameErr?.message ?: err.message
+                    }
+                }
+        }
+    }
+
+    fun launchThreeFactionSandbox() {
+        activeReplay = BattleSandbox.createThreeFactionReplay()
+    }
+
+    Box(modifier.fillMaxSize().background(VisorColors.Void)) {
+        val replay = activeReplay
+        if (replay != null) {
+            val replayBiome = state.planet(replay.report.planetId)?.biome ?: Biome.TERRAN
+            val defenderFaction =
+                state.playerById(replay.report.defenderPlayerId)?.faction
+                    ?: state.anomalies.firstOrNull { it.id == replay.report.planetId }?.guardFaction
+                    ?: Faction.KRYOS
+            BattleReplayScreen(
+                replay = replay,
+                accent = accent,
+                attackerFaction = state.player.faction,
+                biome = replayBiome,
+                onExit = {
+                    activeReplay = null
+                    battleSummaryReport = replay.report
+                },
+                modifier = Modifier.fillMaxSize().windowInsetsPadding(safeInsets),
+                scene = { speed, cameraMode, playbackMs, sceneState ->
+                    Battle3DScene(
+                        replay = replay,
+                        speed = speed,
+                        cameraMode = cameraMode,
+                        playbackMs = playbackMs,
+                        biome = replayBiome,
+                        accent = accent,
+                        modifier = Modifier.fillMaxSize(),
+                        attackerFaction = state.player.faction,
+                        defenderFaction = defenderFaction,
+                        sceneState = sceneState,
+                    )
+                },
+            )
+        } else {
+            // --- 1. Слой OpenGL-сцены и карты (zIndex 0f..2f) ---
+            when (scale) {
+                MapScale.GALAXY -> {
+                    GalaxyMapLayer(
+                        state = uiState,
+                        accent = accent,
+                        selectedSystemId = activeSystemId,
+                        onSystem = { system ->
+                            selectedSystemId = system.id
+                            clearSelection()
+                            scale = MapScale.SYSTEM
+                        },
+                        showLabels = visorVisible,
+                        now = now,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(safeInsets)
+                            .zIndex(2f),
+                    )
+                }
+                MapScale.SYSTEM -> {
+                    // Fixed capacity prevents recreating ScreenProjection mid-flight when fleets launch/arrive.
+                    val projection = remember(activeSystemId) {
+                        ScreenProjection(64)
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        StarSystem3DView(
+                            state = uiState,
+                            accent = accent,
+                            projection = projection,
+                            systemId = activeSystemId,
+                            onBackgroundTap = { clearSelection() },
+                            modifier = Modifier.fillMaxSize().zIndex(0f),
+                        )
+                        SystemMapLayer(
+                            state = uiState,
+                            accent = accent,
+                            systemId = activeSystemId,
+                            onPlanet = { planet ->
+                                if (planet.ownerId == state.player.id) {
+                                    selectedPlanetId = planet.id
+                                    clearSelection()
+                                    scale = MapScale.BASE
+                                } else {
+                                    selectedAnomalyId = null
+                                    selectedSlotId = null
+                                    planetPanelOpen = false
+                                    selectedRemotePlanetId = planet.id
+                                }
+                            },
+                            onAnomaly = { anomaly ->
+                                selectedRemotePlanetId = null
+                                selectedSlotId = null
+                                planetPanelOpen = false
+                                selectedAnomalyId = anomaly.id
+                            },
+                            projection = projection,
+                            backdrop = false,
+                            showLabels = visorVisible,
+                            labelInsets = safeInsets,
+                            now = now,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .zIndex(2f),
+                        )
+                    }
+                }
+                MapScale.BASE -> {
+                    val planet = ownPlanet
+                    if (planet != null) {
+                        val projection = remember(planet.id) {
+                            ScreenProjection(32)
+                        }
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .pointerInput(planet.id) {
+                                    detectTapGestures { clearSelection() }
+                                },
+                        ) {
+                            Planet3DView(
+                                planet = planet,
+                                accent = accent,
+                                projection = projection,
+                                faction = state.player.faction,
+                                onBackgroundTap = { clearSelection() },
+                                modifier = Modifier.fillMaxSize().zIndex(0f),
+                            )
+                            PlanetBaseScreen(
+                                planet = planet,
+                                selectedSlotId = selectedSlotId,
+                                onSlotSelected = { slotId ->
+                                    selectedSlotId = slotId
+                                    planetPanelOpen = false
+                                    selectedRemotePlanetId = null
+                                    selectedAnomalyId = null
+                                },
+                                onPlanetSelected = {
+                                    selectedSlotId = null
+                                    selectedRemotePlanetId = null
+                                    selectedAnomalyId = null
+                                    planetPanelOpen = true
+                                },
+                                now = now,
+                                accent = accent,
+                                projection = projection,
+                                backdrop = false,
+                                showCallouts = visorVisible,
+                                labelInsets = safeInsets,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .zIndex(2f),
+                            )
+                        }
+                    } else {
+                        StarfieldBackdrop(Modifier.fillMaxSize().zIndex(0f))
+                    }
+                }
+            }
+
+            // --- 2. Основной HUD визора поверх OpenGL-сцены (zIndex 10f..15f) ---
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(safeInsets)
+                    .zIndex(10f),
+            ) {
+                if (visorVisible) {
+                    TopTelemetryBar(
+                        player = state.player,
+                        resources = ownPlanet?.resources ?: Resources(),
+                        voidCores = state.player.voidCores,
+                        highestHq = highestHq,
+                        onProfileClick = { showProfile = true },
+                        onSettingsClick = { showSettings = true },
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                    ActiveOperationsHud(
+                        state = uiState,
+                        now = now,
+                        accent = accent,
+                        onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
+                        onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
+                        onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
+                        onCollectMission = { mid -> collectMissionSafely(mid) },
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 16.dp, top = 66.dp),
+                    )
+                    BottomScaleNavBar(
+                        selected = scale,
+                        accent = accent,
+                        onSelect = { nextScale ->
+                            scale = nextScale
+                            if (nextScale == MapScale.BASE && ownPlanet != null) {
+                                selectedSystemId = ownPlanet.systemId
+                            }
+                            clearSelection()
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 8.dp),
+                    )
+                    VisorButton(
+                        label = "ТЕСТ 3D-БОЯ",
+                        accent = VisorColors.VesperaAccent,
+                        onClick = { launchThreeFactionSandbox() },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 14.dp, bottom = 8.dp)
+                            .width(126.dp)
+                            .height(24.dp),
+                    )
+                }
+
+                if (visorVisible && ownPlanet != null) {
+                    val slot = selectedSlotId?.let { ownPlanet.slot(it) }
+                    val remotePlanet = selectedRemotePlanetId?.let { state.planet(it) }
+                    val selectedAnomaly = selectedAnomalyId?.let { state.anomaly(it) }
+                    val drawerOpen = slot != null || planetPanelOpen || remotePlanet != null || selectedAnomaly != null
+                    if (drawerOpen) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .zIndex(14f)
+                                .pointerInput(Unit) { detectTapGestures { clearSelection() } },
+                        )
+                    }
+                    ActionDrawer(
+                        visible = drawerOpen,
+                        accent = accent,
+                        onClose = { clearSelection() },
+                        modifier = Modifier.align(Alignment.CenterEnd).zIndex(15f),
+                    ) {
+                        when {
+                            slot != null -> {
+                                SlotActionContent(
+                                    planet = ownPlanet,
+                                    slot = slot,
+                                    now = now,
+                                    voidCores = state.player.voidCores,
+                                    accent = accent,
+                                    onStartUpgrade = { type ->
+                                        run { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
+                                    },
+                                    onSpeedUp = {
+                                        run { game.speedUpWithCores(ownPlanet.id, slot.slotId) }
+                                    },
+                                    onBuildShip = { shipType ->
+                                        run { game.buildShips(ownPlanet.id, shipType, count = 1) }
+                                    },
+                                    onSpeedUpShipOrder = { orderId ->
+                                        run { game.speedUpShipBuild(ownPlanet.id, orderId) }
+                                    },
+                                )
+                            }
+                            remotePlanet != null -> {
+                                RemotePlanetActionContent(
+                                    state = state,
+                                    originPlanet = ownPlanet,
+                                    targetPlanet = remotePlanet,
+                                    accent = accent,
+                                    onLaunchMission = { missionType, ships ->
+                                        run {
+                                            game.launchFleet(
+                                                LaunchFleetRequest(
+                                                    originPlanetId = ownPlanet.id,
+                                                    targetPlanetId = remotePlanet.id,
+                                                    missionType = missionType,
+                                                    ships = ships,
+                                                )
+                                            )
+                                            selectedRemotePlanetId = null
+                                        }
+                                    },
+                                    onClose = { selectedRemotePlanetId = null },
+                                )
+                            }
+                            selectedAnomaly != null -> {
+                                AnomalyActionContent(
+                                    state = state,
+                                    originPlanet = ownPlanet,
+                                    anomaly = selectedAnomaly,
+                                    now = now,
+                                    accent = accent,
+                                    onRaid = { ships ->
+                                        run {
+                                            game.raidAnomaly(
+                                                RaidAnomalyRequest(
+                                                    originPlanetId = ownPlanet.id,
+                                                    anomalyId = selectedAnomaly.id,
+                                                    ships = ships,
+                                                )
+                                            )
+                                            selectedAnomalyId = null
+                                        }
+                                    },
+                                    onClose = { selectedAnomalyId = null },
+                                )
+                            }
+                            planetPanelOpen -> {
+                                val lastBattle = state.battleReports.lastOrNull()
+                                PlanetActionContent(
+                                    planet = ownPlanet,
+                                    faction = state.player.faction,
+                                    now = now,
+                                    lastBattleId = lastBattle?.battleId,
+                                    accent = accent,
+                                    onOpenReplay = { battleId ->
+                                        val rep = state.battleReports.firstOrNull { it.battleId == battleId }
+                                        if (rep != null) {
+                                            if (rep.isBloodlessCapture()) {
+                                                battleSummaryReport = rep
+                                            } else {
+                                                activeReplay = rep.toReplay()
+                                            }
+                                        }
+                                    },
+                                    onLaunchTestBattle = { launchThreeFactionSandbox() },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- 3. Кнопка переключения визора (всегда сверху и сдвинута влево от планеты) + ошибки ---
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(safeInsets)
+                    .zIndex(25f),
+            ) {
+                VisorToggle(
+                    hidden = !visorVisible,
+                    accent = accent,
+                    onToggle = { visorVisible = !visorVisible },
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 20.dp, bottom = 8.dp),
+                )
+
+                error?.let { message ->
+                    VisorText(
+                        "ERR // $message",
+                        style = VisorType.micro,
+                        color = VisorColors.ProgressAttack,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(start = 24.dp, end = 24.dp, bottom = 38.dp),
+                    )
+                }
+
+                battleBannerReport?.let { latestReport ->
+                    if (battleSummaryReport == null) {
+                        val won = latestReport.winnerId == state.player.id
+                        val bannerAccent = if (won) accent else VisorColors.ProgressAttack
+                        Row(
+                            Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 56.dp)
+                                .background(VisorColors.Panel.copy(alpha = 0.92f))
+                                .border(1.dp, bannerAccent.copy(alpha = 0.7f))
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorText(
+                                when {
+                                    latestReport.isBloodlessCapture() -> "СЕКТОР ЗАНЯТ БЕЗ БОЯ"
+                                    won -> "БОЙ ЗАВЕРШЁН · НАГРАДА НА СЧЕТУ"
+                                    else -> "БОЙ ЗАВЕРШЁН"
+                                },
+                                style = VisorType.micro,
+                                color = bannerAccent,
+                            )
+                            VisorButton(
+                                label = "ОТЧЁТ",
+                                accent = bannerAccent,
+                                onClick = { battleSummaryReport = latestReport },
+                                modifier = Modifier.width(56.dp).height(20.dp),
+                            )
+                            if (!latestReport.isBloodlessCapture()) {
+                                VisorButton(
+                                    label = "3D-РЕПЛЕЙ",
+                                    accent = VisorColors.VesperaAccent,
+                                    onClick = {
+                                        battleBannerReport = null
+                                        activeReplay = latestReport.toReplay()
+                                    },
+                                    modifier = Modifier.width(74.dp).height(20.dp),
+                                )
+                            }
+                            VisorButton(
+                                label = "×",
+                                accent = VisorColors.TextDim,
+                                onClick = { battleBannerReport = null },
+                                modifier = Modifier.width(22.dp).height(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showProfile) {
+                ProfileDialog(
+                    player = state.player,
+                    highestHq = highestHq,
+                    ownedCosmetics = state.ownedCosmetics,
+                    onEquip = { itemId -> run { game.equipCosmetic(itemId) } },
+                    onDismiss = { showProfile = false },
+                )
+            }
+            if (showSettings) {
+                SettingsDialog(
+                    visorVisible = visorVisible,
+                    onToggleVisor = { visorVisible = !visorVisible },
+                    onLaunchTestBattle = { launchThreeFactionSandbox() },
+                    onDismiss = { showSettings = false },
+                )
+            }
+            battleSummaryReport?.let { report ->
+                BattleSummaryDialog(
+                    report = report,
+                    localPlayerId = state.player.id,
+                    accent = accent,
+                    onDismiss = { battleSummaryReport = null },
+                    onWatchReplay = {
+                        battleSummaryReport = null
+                        activeReplay = report.toReplay()
+                    },
+                )
+            }
+        }
+    }
+}

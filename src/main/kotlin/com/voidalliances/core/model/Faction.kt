@@ -1,0 +1,57 @@
+package com.voidalliances.core.model
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Фракция игрока.
+ *
+ * Бонусы фракций — это врождённые модификаторы, а не покупные улучшения:
+ * они одинаковы для всех игроков одной фракции и никогда не продаются за валюту.
+ */
+@Serializable
+enum class Faction(val displayName: String) {
+    /** Щиты и броня (корпус) крепче. */
+    AEGIS("Aegis Union"),
+
+    /** Выше урон оружия. */
+    KRYOS("Kryos Dominion"),
+
+    /** Быстрее добыча ресурсов и полёты флотов. */
+    VESPERA("Vespera Pact")
+}
+
+/**
+ * Числовые бонусы фракций.
+ *
+ * Формулы применения:
+ *  - щит    = baseShield * shieldMultiplier(faction)
+ *  - броня  = baseHp     * armourMultiplier(faction)
+ *  - урон   = baseDamage * damageMultiplier(faction)
+ *  - добыча = baseProduction * productionMultiplier(faction)
+ *  - полёт  = baseSpeed  * speedMultiplier(faction)  (скорость выше => время полёта меньше)
+ *
+ * Все множители — константы баланса. Сервер использует только их,
+ * поэтому клиент не может подделать бонус фракции.
+ */
+object FactionBonus {
+    const val AEGIS_SHIELD_MULTIPLIER = 1.15
+    const val AEGIS_ARMOUR_MULTIPLIER = 1.15
+    const val KRYOS_DAMAGE_MULTIPLIER = 1.15
+    const val VESPERA_PRODUCTION_MULTIPLIER = 1.15
+    const val VESPERA_SPEED_MULTIPLIER = 1.15
+
+    fun shieldMultiplier(faction: Faction): Double =
+        if (faction == Faction.AEGIS) AEGIS_SHIELD_MULTIPLIER else 1.0
+
+    fun armourMultiplier(faction: Faction): Double =
+        if (faction == Faction.AEGIS) AEGIS_ARMOUR_MULTIPLIER else 1.0
+
+    fun damageMultiplier(faction: Faction): Double =
+        if (faction == Faction.KRYOS) KRYOS_DAMAGE_MULTIPLIER else 1.0
+
+    fun productionMultiplier(faction: Faction): Double =
+        if (faction == Faction.VESPERA) VESPERA_PRODUCTION_MULTIPLIER else 1.0
+
+    fun speedMultiplier(faction: Faction): Double =
+        if (faction == Faction.VESPERA) VESPERA_SPEED_MULTIPLIER else 1.0
+}

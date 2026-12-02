@@ -1,0 +1,274 @@
+package com.voidalliances.core.server
+
+import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.GameErrorCode
+import com.voidalliances.core.model.GameException
+import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.MissionStatus
+import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipTier
+import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.StarSystem
+import com.voidalliances.core.model.TroopType
+import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.net.LaunchFleetRequest
+import com.voidalliances.core.net.RaidAnomalyRequest
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.fail
+
+/**
+ * Тесты модуля 2.5: связка сервера и боевого движка, очереди производства,
+ * протекторат новичков и PvE-аномалии. Чистый JUnit4, без Robolectric.
+ */
+class GalaxyAndBattleTest {
+
+    private var now: Long = 1_700_000_000_000L
+
+    private fun server() = LocalAuthoritativeServer(clock = { now })
+
+    private val interceptor = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
+    private val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
+    private val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
+
+    // ---------------------------------------------------------------------------------------------
+    // а) Полный цикл ATTACK: бой -> отчёт -> захват планеты
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `attack mission resolves battle saves report and captures planet`() = runTest {
+        val game = server()
+
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_kepler",
+                missionType = MissionType.ATTACK,
+                ships = mapOf(fighter to 2, cargoShip to 1),
+                troops = mapOf(TroopType.INFANTRY to 10),
+                cargo = Resources(metal = 100.0)
+            )
+        )
+        val mission = launched.fleets.single()
+        assertEquals(MissionStatus.IN_TRANSIT, mission.status)
+
+        // Прыгаем к моменту прибытия: сервер сам обязан провести бой.
+        now = mission.arrivalTime
+        val after = game.getPlayerState()
+
+        val report = after.battleReports.single()
+        assertEquals("planet_kepler", report.planetId)
+        assertEquals("player_local", report.attackerPlayerId)
+        assertTrue(report.isPlanetCaptured, "Пустая нейтральная планета должна быть захвачена десантом")
+        assertTrue(report.events.isNotEmpty(), "Реплей должен содержать события")
+        // Орбитальной обороны у нейтральной планеты нет — космическая фаза без раундов.
+        assertEquals(0, report.spaceRounds)
+
+        // Владелец сменился, отчёт лёг в GameState, реплей собирается из отчёта.
+        assertEquals("player_local", after.planet("planet_kepler")!!.ownerId)
+        assertNotNull(after.replayFor(report.battleId))
+        assertTrue(after.replayFor(report.battleId)!!.durationMs > 0L)
+
+        // Трофеи (30%) ушли с захваченной планеты на планету-источник,
+        // а привезённый десантом груз (100 металла) выгружен на захваченной планете.
+        val captured = after.planet("planet_kepler")!!
+        assertTrue(abs(captured.resources.metal - (400.0 * 0.7 + 100.0)) < 1e-6)
+        assertTrue(report.lootedResources.metal > 0.0)
+
+        // Миссия завершена: флот остался на захваченной планете, а не «завис» в полёте.
+        assertNull(after.mission(mission.missionId))
+        assertTrue(after.planet("planet_kepler")!!.stationedFleet.containsKey(fighter.blueprint))
+
+        // Отчёт с sealed-событиями и структурными ключами переживает JSON.
+        val encoded = LocalAuthoritativeServer.DEFAULT_JSON.encodeToString(after)
+        val restored = LocalAuthoritativeServer.DEFAULT_JSON.decodeFromString<GameState>(encoded)
+        assertEquals(report, restored.battleReports.single())
+    }
+
+    @Test
+    fun `orbit victory without landing sends surviving fleet home`() = runTest {
+        // Флот без десанта побеждает на орбите, но планету не захватывает:
+        // выжившие обязаны уйти домой отдельной миссией RETURNING.
+        val base = GameStateSeed.newGame(now)
+        val guardedTarget = Planet(
+            id = "planet_npc_guard",
+            systemId = "system_kepler",
+            ownerId = "npc_guard",
+            name = "Guard Post",
+            biome = Biome.DESERT,
+            orbit = 4,
+            stationedFleet = mapOf(ShipType(ShipClass.CARGO, ShipTier.MK1) to 1)
+        )
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = base.planets + guardedTarget)
+        )
+
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_npc_guard",
+                missionType = MissionType.ATTACK,
+                ships = mapOf(fighter to 2)
+            )
+        )
+        val mission = launched.fleets.single()
+        now = mission.arrivalTime
+        val after = game.getPlayerState()
+
+        val report = after.battleReports.single()
+        assertTrue(!report.isPlanetCaptured)
+        // Планета осталась за NPC.
+        assertEquals("npc_guard", after.planet("planet_npc_guard")!!.ownerId)
+
+        val returning = after.mission(mission.missionId)
+        assertNotNull(returning)
+        assertEquals(MissionStatus.RETURNING, returning.status)
+        assertTrue(returning.arrivalTime > mission.arrivalTime)
+        assertEquals(report.survivingAttackerShips, returning.ships)
+
+        // Дома выжившие снова на орбите.
+        now = returning.arrivalTime
+        val home = game.getPlayerState()
+        assertTrue(home.fleets.none { it.missionId == mission.missionId })
+        assertEquals(2, home.planet("planet_helios")!!.stationedFleet[fighter])
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // б) Очередь постройки кораблей по таймеру
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `ship build queue completes by timer and can be sped up with cores`() = runTest {
+        val game = server()
+        val before = game.getPlayerState().planet("planet_helios")!!
+        val shipsBefore = before.stationedFleet[interceptor] ?: 0
+
+        val started = game.buildShips("planet_helios", interceptor, count = 2)
+        val planet = started.planet("planet_helios")!!
+        val order = planet.shipBuildQueue.single()
+        assertEquals(2, order.remainingCount)
+        assertEquals(interceptor.blueprint, order.shipType)
+        // Ресурсы списаны сразу, а корабли ещё не появились.
+        assertTrue(planet.resources.metal < before.resources.metal)
+        assertEquals(shipsBefore, planet.stationedFleet[interceptor] ?: 0)
+
+        // За секунду до таймера флот не меняется.
+        now = order.completesAt - 1
+        assertEquals(
+            shipsBefore,
+            game.getPlayerState().planet("planet_helios")!!.stationedFleet[interceptor] ?: 0
+        )
+
+        // В момент completesAt появляются оба корабля, очередь очищается.
+        now = order.completesAt
+        val completed = game.getPlayerState().planet("planet_helios")!!
+        assertTrue(completed.shipBuildQueue.isEmpty())
+        assertEquals(shipsBefore + 2, completed.stationedFleet[interceptor])
+
+        // Ускорение за voidCores завершает заказ мгновенно.
+        val coresBefore = game.getPlayerState().player.voidCores
+        val queued = game.buildShips("planet_helios", interceptor, count = 1)
+            .planet("planet_helios")!!.shipBuildQueue.single()
+        val spedUp = game.speedUpShipBuild("planet_helios", queued.orderId)
+        val afterSpeedUp = spedUp.planet("planet_helios")!!
+        assertTrue(afterSpeedUp.shipBuildQueue.isEmpty())
+        assertEquals(shipsBefore + 3, afterSpeedUp.stationedFleet[interceptor])
+        assertTrue(spedUp.player.voidCores < coresBefore)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // в) Протекторат новичков и успешный рейд на PvE-аномалию
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `pvp attack blocked under protectorate while pve anomaly raid succeeds`() = runTest {
+        val game = server()
+
+        val error = assertFailsWithGameException {
+            game.launchFleet(
+                LaunchFleetRequest(
+                    originPlanetId = "planet_helios",
+                    targetPlanetId = "planet_vesta",
+                    missionType = MissionType.ATTACK,
+                    ships = mapOf(interceptor to 2)
+                )
+            )
+        }
+        assertEquals(GameErrorCode.PROTECTORATE_ACTIVE, error.code)
+        assertTrue(game.getPlayerState().fleets.isEmpty(), "Отклонённая атака не должна создавать миссию")
+
+        // Протекторат не мешает PvE: аномалию можно фармить новичку.
+        val coresBefore = game.getPlayerState().player.voidCores
+        val launched = game.raidAnomaly(
+            RaidAnomalyRequest(
+                originPlanetId = "planet_helios",
+                anomalyId = "anomaly_cache",
+                ships = mapOf(interceptor to 2, cargoShip to 1),
+                troops = mapOf(TroopType.INFANTRY to 5)
+            )
+        )
+        val mission = launched.fleets.single()
+        assertEquals("anomaly_cache", mission.targetAnomalyId)
+
+        now = mission.arrivalTime
+        val after = game.getPlayerState()
+
+        // Аномалия одноразовая и исчезает после успешного рейда.
+        assertTrue(after.anomalies.none { it.id == "anomaly_cache" })
+        assertTrue(after.player.voidCores > coresBefore)
+        assertEquals(1, after.battleReports.size)
+
+        // Флот не «исчезает»: выжившие летят домой отдельной обратной миссией.
+        val returning = after.fleets.single { it.missionId == mission.missionId }
+        assertEquals(MissionStatus.RETURNING, returning.status)
+
+        now = returning.arrivalTime
+        val home = game.getPlayerState()
+        assertTrue(home.fleets.none { it.missionId == mission.missionId })
+        assertEquals(4, home.planet("planet_helios")!!.stationedFleet[interceptor])
+        // Гарнизон вернулся с рейда.
+        assertEquals(40, home.planet("planet_helios")!!.garrison[TroopType.INFANTRY])
+    }
+
+    @Test
+    fun `travel time follows system coordinates and slowest ship`() {
+        val sol = StarSystem(id = "system_sol", name = "Sol", x = 0.0, y = 0.0)
+        val kepler = StarSystem(id = "system_kepler", name = "Kepler", x = 3.0, y = 4.0)
+
+        // Разные системы: евклидова дистанция 5 units.
+        assertEquals(5.0, Economy.distanceUnits(sol, 2, kepler, 3), 1e-9)
+        // Одна система: разница орбит * шаг, но не меньше минимума.
+        assertEquals(
+            Economy.MIN_DISTANCE_UNITS,
+            Economy.distanceUnits(sol, 1, sol, 2),
+            1e-9
+        )
+        assertEquals(6.0, Economy.distanceUnits(sol, 1, sol, 4), 1e-9)
+
+        // Время полёта ограничено самым медленным кораблём флота.
+        val mixed = Economy.travelSeconds(5.0, mapOf(interceptor to 1, cargoShip to 1), Faction.AEGIS)
+        val fastOnly = Economy.travelSeconds(5.0, mapOf(interceptor to 1), Faction.AEGIS)
+        assertTrue(mixed > fastOnly, "Транспорт медленнее перехватчика и задаёт время полёта")
+    }
+
+    private suspend fun assertFailsWithGameException(block: suspend () -> Unit): GameException {
+        try {
+            block()
+        } catch (error: GameException) {
+            return error
+        }
+        fail("Ожидалась GameException, но операция завершилась успешно")
+    }
+}

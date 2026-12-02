@@ -1,0 +1,109 @@
+package com.voidalliances.core.net
+
+import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.FleetMission
+import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.TroopType
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+
+/**
+ * Контракт клиент-серверного API.
+ *
+ * Все методы suspend: в реальной реализации это HTTP/gRPC вызовы, в локальной —
+ * мгновенные операции под Mutex. Клиент не меняет GameState напрямую, поэтому
+ * при переходе на настоящий сервер UI-слой менять не придётся.
+ *
+ * Каждый вызов возвращает свежий снимок GameState (ответ сервера), а [state]
+ * даёт тот же снимок как Flow для Compose.
+ */
+interface GameApiService {
+
+    /** Актуальное состояние, обновляемое сервером после каждого тика/команды. */
+    val state: StateFlow<GameState>
+
+    suspend fun getPlayerState(): GameState
+
+    /**
+     * Начать стройку/апгрейд в слоте.
+     * Сервер проверяет: владельца планеты, свободность слота, лимит уровня HQ,
+     * стоимость и запускает таймер в UTC.
+     */
+    suspend fun startUpgrade(planetId: String, slotId: Int, buildingType: BuildingType): GameState
+
+    /** Мгновенно завершить стройку за voidCores (цена зависит от остатка времени). */
+    suspend fun speedUpWithCores(planetId: String, slotId: Int): GameState
+
+    /**
+     * Поставить [count] кораблей одного типа в очередь верфи.
+     * Ресурсы списываются сразу, корабли появляются в `planet.stationedFleet`
+     * только когда таймер заказа истечёт.
+     */
+    suspend fun buildShips(planetId: String, shipType: ShipType, count: Int): GameState
+
+    /** Поставить [count] единиц десанта в очередь казармы по тем же правилам. */
+    suspend fun buildTroops(planetId: String, troopType: TroopType, count: Int): GameState
+
+    /** Мгновенно завершить заказ верфи за voidCores (цена от остатка времени). */
+    suspend fun speedUpShipBuild(planetId: String, orderId: String): GameState
+
+    /** Мгновенно завершить заказ казармы за voidCores. */
+    suspend fun speedUpTroopBuild(planetId: String, orderId: String): GameState
+
+    /** Отправить флот. Сервер сам считает время прибытия и списывает корабли/груз. */
+    suspend fun launchFleet(request: LaunchFleetRequest): GameState
+
+    /** Завершить/забрать прибывшую не-боевую миссию (транспорт, разведка, переброска). */
+    suspend fun collectMission(missionId: String): GameState
+
+    /**
+     * Рейд на PvE-аномалию.
+     * Использует тот же FleetMission/CombatEngine, что и атака планеты, поэтому
+     * награда, потери и реплей считаются одинаково.
+     */
+    suspend fun raidAnomaly(request: RaidAnomalyRequest): GameState
+
+    /**
+     * Купить (если ещё не куплено) и надеть косметику.
+     * Тратит только stellarCredits и не влияет ни на один боевой/экономический стат.
+     */
+    suspend fun equipCosmetic(itemId: String): GameState
+}
+
+/**
+ * Запрос на отправку флота.
+ * ownerId намеренно отсутствует: сервер берёт его из аутентифицированной сессии,
+ * иначе клиент мог бы отправить чужие корабли.
+ */
+@Serializable
+data class LaunchFleetRequest(
+    val originPlanetId: String,
+    val targetPlanetId: String,
+    val missionType: MissionType,
+    val ships: Map<ShipType, Int> = emptyMap(),
+    val troops: Map<TroopType, Int> = emptyMap(),
+    val cargo: Resources = Resources()
+)
+
+/**
+ * Запрос рейда на аномалию.
+ * missionId/ownerId не принимаются от клиента: их назначает сервер.
+ */
+@Serializable
+data class RaidAnomalyRequest(
+    val originPlanetId: String,
+    val anomalyId: String,
+    val ships: Map<ShipType, Int> = emptyMap(),
+    val troops: Map<TroopType, Int> = emptyMap(),
+    val cargo: Resources = Resources()
+)
+
+/** Удобный тип ответа для будущего REST/gRPC слоя (сейчас сервер возвращает GameState). */
+@Serializable
+data class FleetLaunchReceipt(
+    val mission: FleetMission,
+    val state: GameState
+)

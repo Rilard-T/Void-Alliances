@@ -1,0 +1,236 @@
+package com.voidalliances.app.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.MissionStatus
+import java.util.Locale
+
+/**
+ * Collapsible Active Operations HUD showing live base constructions, shipyard/barracks queues,
+ * and all fleet missions (transports, scouts, attacks, raids) with route, countdown, and [ЗАБРАТЬ] action.
+ */
+@Composable
+fun ActiveOperationsHud(
+    state: GameState,
+    now: Long,
+    accent: Color,
+    onSpeedUpBuilding: (planetId: String, slotId: Int) -> Unit,
+    onSpeedUpShipOrder: (planetId: String, orderId: String) -> Unit,
+    onSpeedUpTroopOrder: (planetId: String, orderId: String) -> Unit,
+    onCollectMission: (missionId: String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(true) }
+
+    val ownPlanets = state.planets.filter { it.ownerId == state.player.id }
+    val activeUpgrades = ownPlanets.flatMap { planet ->
+        planet.slots.filter { it.isUpgrading }.map { slot -> planet to slot }
+    }
+    val shipOrders = ownPlanets.flatMap { planet ->
+        planet.shipBuildQueue.map { order -> planet to order }
+    }
+    val troopOrders = ownPlanets.flatMap { planet ->
+        planet.troopBuildQueue.map { order -> planet to order }
+    }
+    val missions = state.fleets
+    val totalOps = activeUpgrades.size + shipOrders.size + troopOrders.size + missions.size
+
+    Column(
+        modifier
+            .width(248.dp)
+            .background(VisorColors.Panel.copy(alpha = 0.82f), RoundedCornerShape(2.dp))
+            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(2.dp))
+            .padding(8.dp),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) { detectTapGestures { expanded = !expanded } },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorText(
+                "ACTIVE OPS [$totalOps]",
+                style = VisorType.micro,
+                color = if (totalOps > 0) accent else VisorColors.TextDim,
+            )
+            VisorText(
+                if (expanded) "▾" else "▸",
+                style = VisorType.label,
+                color = accent,
+            )
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .heightIn(max = 195.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (totalOps == 0) {
+                    VisorText(
+                        "Нет активных строек и полётов",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                    )
+                }
+
+                // 1. Base constructions
+                activeUpgrades.forEach { (planet, slot) ->
+                    val complete = slot.upgradeCompletesAt ?: now
+                    val rem = (complete - now).coerceAtLeast(0L)
+                    val cost = Economy.speedUpCoreCost(rem)
+                    OperationRow(
+                        tag = "BUILD",
+                        tagColor = VisorColors.VesperaAccent,
+                        title = "${slot.type?.let(::shortName) ?: "SITE"} L${slot.level + 1} · ${planet.name.uppercase(Locale.US)}",
+                        status = formatDuration(rem),
+                        actionLabel = "${cost}VC",
+                        actionEnabled = state.player.voidCores >= cost,
+                        accent = accent,
+                        onAction = { onSpeedUpBuilding(planet.id, slot.slotId) },
+                    )
+                }
+
+                // 2. Shipyard orders
+                shipOrders.forEach { (planet, order) ->
+                    val rem = (order.completesAt - now).coerceAtLeast(0L)
+                    val cost = Economy.speedUpCoreCost(rem)
+                    OperationRow(
+                        tag = "YARD",
+                        tagColor = accent,
+                        title = "${order.shipType.hull.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
+                        status = formatDuration(rem),
+                        actionLabel = "${cost}VC",
+                        actionEnabled = state.player.voidCores >= cost,
+                        accent = accent,
+                        onAction = { onSpeedUpShipOrder(planet.id, order.orderId) },
+                    )
+                }
+
+                // 3. Barracks orders
+                troopOrders.forEach { (planet, order) ->
+                    val rem = (order.completesAt - now).coerceAtLeast(0L)
+                    val cost = Economy.speedUpCoreCost(rem)
+                    OperationRow(
+                        tag = "TROOP",
+                        tagColor = accent,
+                        title = "${order.troopType.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
+                        status = formatDuration(rem),
+                        actionLabel = "${cost}VC",
+                        actionEnabled = state.player.voidCores >= cost,
+                        accent = accent,
+                        onAction = { onSpeedUpTroopOrder(planet.id, order.orderId) },
+                    )
+                }
+
+                // 4. Active fleets (transports, scouts, attacks, PvE raids, returning)
+                missions.forEach { mission ->
+                    val originName = state.planet(mission.originPlanetId)?.name?.uppercase(Locale.US) ?: mission.originPlanetId
+                    val targetName = mission.targetPlanetId?.let { state.planet(it)?.name?.uppercase(Locale.US) }
+                        ?: mission.targetAnomalyId?.let { state.anomaly(it)?.type?.displayName?.uppercase(Locale.US) ?: "ANOMALY" }
+                        ?: "TARGET"
+                    val isArrived = mission.status == MissionStatus.ARRIVED
+                    val isReturning = mission.status == MissionStatus.RETURNING
+                    val route = if (isReturning) "$targetName → $originName" else "$originName → $targetName"
+                    val tag = when {
+                        isArrived -> "DONE"
+                        isReturning -> "RET"
+                        mission.targetAnomalyId != null -> "RAID"
+                        else -> mission.missionType.name.take(4)
+                    }
+                    val tagColor = when {
+                        isArrived -> VisorColors.AegisAccent
+                        isReturning -> accent
+                        mission.targetAnomalyId != null -> VisorColors.VesperaAccent
+                        else -> VisorColors.ProgressAttack
+                    }
+                    OperationRow(
+                        tag = tag,
+                        tagColor = tagColor,
+                        title = route,
+                        status = if (isArrived) "ARRIVED" else formatDuration(mission.arrivalTime - now),
+                        actionLabel = if (isArrived) "ЗАБРАТЬ" else null,
+                        actionEnabled = true,
+                        accent = VisorColors.AegisAccent,
+                        onAction = { onCollectMission(mission.missionId) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OperationRow(
+    tag: String,
+    tagColor: Color,
+    title: String,
+    status: String,
+    actionLabel: String?,
+    actionEnabled: Boolean,
+    accent: Color,
+    onAction: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Color.White.copy(alpha = 0.04f), RoundedCornerShape(2.dp))
+            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .background(tagColor.copy(alpha = 0.16f), RoundedCornerShape(2.dp))
+                .border(1.dp, tagColor.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
+                .padding(horizontal = 4.dp, vertical = 1.dp),
+        ) {
+            VisorText(tag, style = VisorType.micro, color = tagColor)
+        }
+        Column(Modifier.weight(1f)) {
+            VisorText(title, style = VisorType.micro, color = VisorColors.TextPrimary)
+            VisorText(status, style = VisorType.micro, color = if (status == "ARRIVED") tagColor else VisorColors.TextDim)
+        }
+        if (actionLabel != null) {
+            VisorButton(
+                label = actionLabel,
+                accent = accent,
+                enabled = actionEnabled,
+                onClick = onAction,
+                modifier = Modifier.width(58.dp).height(20.dp),
+            )
+        }
+    }
+}

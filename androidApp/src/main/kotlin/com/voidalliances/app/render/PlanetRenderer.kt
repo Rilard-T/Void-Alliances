@@ -1,0 +1,432 @@
+package com.voidalliances.app.render
+
+import android.opengl.GLES30
+import android.opengl.Matrix
+import com.voidalliances.core.combat.CombatantType
+import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.BuildingSlot
+import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.Faction
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * GLSurfaceView renderer for the planet base background.
+ *
+ * Owns all GL state, the camera, the slow idle rotation and the touch-driven
+ * inertia. It also publishes the screen-space positions of every building slot
+ * into [projection], so the Compose overlay (points, callout lines) can follow
+ * the rotating sphere and hide slots on the far side.
+ */
+class PlanetRenderer(
+    private val biome: Biome,
+    private val accent: Rgba,
+    private val projection: ScreenProjection?,
+    meshProvider: MeshProvider = ProceduralMeshProvider(),
+    private val textureProvider: TextureProvider = NoTextureProvider,
+    private val faction: Faction = Faction.AEGIS,
+) : android.opengl.GLSurfaceView.Renderer {
+
+    private val meshCache = MeshCache(meshProvider)
+    private val materialProvider = DefaultMaterialProvider()
+
+    private var planetProgram: GlProgram? = null
+    private var atmosphereProgram: GlProgram? = null
+    private var starfieldProgram: GlProgram? = null
+    private var shipProgram: GlProgram? = null
+    private var ringProgram: GlProgram? = null
+
+    private val planetMaterial = materialProvider.planet(biome)
+
+    // Touch-driven state. Written from the UI thread, read from the GL thread.
+    @Volatile var yaw: Float = 0f
+    @Volatile var pitch: Float = 0.12f
+    @Volatile var yawVel: Float = 0f
+    @Volatile var pitchVel: Float = 0f
+    @Volatile var slots: List<BuildingSlot> = emptyList()
+
+    private var width: Int = 1
+    private var height: Int = 1
+
+    private val viewMatrix = FloatArray(16)
+    private val projMatrix = FloatArray(16)
+    private val vpMatrix = FloatArray(16)
+    private val modelMatrix = FloatArray(16)
+    private val tmp = FloatArray(4)
+
+    private var starfieldMesh: GpuMesh? = null
+
+    /** Called from the GLSurfaceView touch handler. */
+    fun applyDrag(dx: Float, dy: Float) {
+        val s = 0.0025f
+        yaw += dx * s
+        pitch = (pitch + dy * s).coerceIn(-1.15f, 1.15f)
+        yawVel = (dx * s * 0.35f).coerceIn(-0.04f, 0.04f)
+        pitchVel = (dy * s * 0.35f).coerceIn(-0.04f, 0.04f)
+    }
+
+    fun fling(vx: Float, vy: Float) {
+        yawVel = (yawVel + vx * 0.00020f).coerceIn(-0.045f, 0.045f)
+        pitchVel = (pitchVel + vy * 0.00020f).coerceIn(-0.045f, 0.045f)
+    }
+
+    override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
+        GLES30.glClearColor(0f, 0f, 0f, 0f)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        meshCache.clear()
+        textureProvider.clear()
+        planetProgram = GlProgram(Shaders.PLANET_VERT, Shaders.PLANET_FRAG)
+        atmosphereProgram = GlProgram(Shaders.ATMOSPHERE_VERT, Shaders.ATMOSPHERE_FRAG)
+        starfieldProgram = GlProgram(Shaders.STARFIELD_VERT, Shaders.STARFIELD_FRAG)
+        shipProgram = GlProgram(Shaders.SHIP_VERT, Shaders.SHIP_FRAG)
+        ringProgram = GlProgram(Shaders.RING_VERT, Shaders.RING_FRAG)
+
+        // Preload orbital defense asset and basic planet/turret geometry from AssetDataCache.
+        meshCache.get(MeshKeys.PLANET)
+        meshCache.get(MeshKeys.RING)
+        meshCache.get(MeshKeys.OCTAHEDRON)
+        ShipAssetCatalog.forCombatant(faction, CombatantType.ORBITAL_DEFENSE)?.let { asset ->
+            meshCache.get(asset.key)
+            asset.diffusePath?.let(textureProvider::texture)
+            asset.emissivePath?.let(textureProvider::texture)
+        }
+
+        // Starfield point cloud.
+        val rng = java.util.Random(42)
+        val count = 220
+        val positions = FloatArray(count * 3)
+        val normals = FloatArray(count * 3)
+        val uvs = FloatArray(count * 2)
+        for (i in 0 until count) {
+            positions[i * 3] = rng.nextFloat() * 2f - 1f
+            positions[i * 3 + 1] = rng.nextFloat() * 2f - 1f
+            positions[i * 3 + 2] = 0f
+            val size = 1f + rng.nextFloat() * 3.2f
+            normals[i * 3] = size
+            normals[i * 3 + 1] = 0f
+            normals[i * 3 + 2] = 0f
+            uvs[i * 2] = rng.nextFloat()
+            uvs[i * 2 + 1] = 0f
+        }
+        starfieldMesh = meshCache.put("starfield", MeshData(positions, normals, uvs, IntArray(0)))
+    }
+
+    override fun onSurfaceChanged(gl: javax.microedition.khronos.opengles.GL10?, w: Int, h: Int) {
+        width = w
+        height = h
+        GLES30.glViewport(0, 0, w, h)
+        Matrix.perspectiveM(projMatrix, 0, 45f, w.toFloat() / h.toFloat(), 0.1f, 100f)
+        Matrix.setLookAtM(viewMatrix, 0, 0f, 0f, 4.2f, 0f, -0.15f, 0f, 0f, 1f, 0f)
+        Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
+    }
+
+    override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
+        val planetProg = planetProgram ?: return
+        val atmosphereProg = atmosphereProgram ?: return
+        val starfieldProg = starfieldProgram ?: return
+
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+
+        // Smooth inertia + slow idle drift.
+        yaw += 0.00022f + yawVel
+        pitch = (pitch + pitchVel).coerceIn(-1.15f, 1.15f)
+        yawVel = if (kotlin.math.abs(yawVel) < 1e-5f) 0f else yawVel * 0.94f
+        pitchVel = if (kotlin.math.abs(pitchVel) < 1e-5f) 0f else pitchVel * 0.92f
+
+        // Starfield (additive, behind everything).
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+        starfieldProg.use()
+        starfieldProg.setFloat("uTime", (System.currentTimeMillis() % 100000) / 1000f)
+        starfieldProg.setFloat("uScale", height / 180f)
+        starfieldMesh?.drawPoints()
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        // Planet: T(0, -0.15, 0) * Ry(yaw) * Rx(pitch) * S(1.15) matches slot projection math.
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glCullFace(GLES30.GL_BACK)
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, 0f, -0.15f, 0f)
+        Matrix.rotateM(modelMatrix, 0, Math.toDegrees(yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+        Matrix.rotateM(modelMatrix, 0, Math.toDegrees(pitch.toDouble()).toFloat(), 1f, 0f, 0f)
+        Matrix.scaleM(modelMatrix, 0, 1.15f, 1.15f, 1.15f)
+
+        val mvp = FloatArray(16)
+        Matrix.multiplyMM(mvp, 0, vpMatrix, 0, modelMatrix, 0)
+
+        planetProg.use()
+        planetProg.setMat4("uMvp", mvp)
+        planetProg.setMat4("uModel", modelMatrix)
+        planetProg.setInt("uBiome", SceneLayout.biomeIndex(biome))
+        planetProg.setFloat("uTime", (System.currentTimeMillis() % 100000) / 1000f)
+        planetProg.setFloat("uSeed", planetMaterial.seed)
+        planetProg.setVec3("uLightDir", 0.55f, 0.72f, 0.42f)
+        planetProg.setVec3("uCameraPos", 0f, 0f, 4.2f)
+        planetProg.setVec3("uAtmosphere", planetMaterial.atmosphere.r, planetMaterial.atmosphere.g, planetMaterial.atmosphere.b)
+        meshCache.get(MeshKeys.PLANET).draw()
+
+        // Atmosphere halo: cull front faces so only the limb glows.
+        GLES30.glCullFace(GLES30.GL_FRONT)
+        GLES30.glDepthMask(false)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+        val atmosphereModel = modelMatrix.copyOf()
+        Matrix.scaleM(atmosphereModel, 0, 1.06f, 1.06f, 1.06f)
+        val atmosphereMvp = FloatArray(16)
+        Matrix.multiplyMM(atmosphereMvp, 0, vpMatrix, 0, atmosphereModel, 0)
+        atmosphereProg.use()
+        atmosphereProg.setMat4("uMvp", atmosphereMvp)
+        atmosphereProg.setMat4("uModel", atmosphereModel)
+        atmosphereProg.setVec3("uColor", planetMaterial.atmosphere.r, planetMaterial.atmosphere.g, planetMaterial.atmosphere.b)
+        atmosphereProg.setVec3("uCameraPos", 0f, 0f, 4.2f)
+        atmosphereProg.setFloat("uIntensity", 0.9f)
+        meshCache.get(MeshKeys.PLANET).draw()
+        GLES30.glDepthMask(true)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glCullFace(GLES30.GL_BACK)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+
+        shipProgram?.let { drawSurfaceBuildings(it, modelMatrix) }
+
+        val currentSlots = slots
+        val orbitalSlotIndex = currentSlots.indexOfFirst { it.isOrbitalSlot }
+        val orbitalSlot = if (orbitalSlotIndex >= 0) currentSlots[orbitalSlotIndex] else null
+        val orbitalRadius = GEOSTATIONARY_ORBIT_RADIUS
+        val cosPitch = cos(pitch)
+        val sinPitch = sin(pitch)
+        val cosYaw = cos(yaw)
+        val sinYaw = sin(yaw)
+        val radius = 1.15f
+        val center = floatArrayOf(0f, -0.15f, 0f)
+
+        // Geostationary point locked to planet rotation (yaw/pitch) — does not orbit independently.
+        val geoDir = GEOSTATIONARY_LOCAL_DIR
+        val geoY1 = geoDir[1] * cosPitch - geoDir[2] * sinPitch
+        val geoZ1 = geoDir[1] * sinPitch + geoDir[2] * cosPitch
+        val geoX2 = geoDir[0] * cosYaw + geoZ1 * sinYaw
+        val geoZ2 = -geoDir[0] * sinYaw + geoZ1 * cosYaw
+        val geoWorldX = center[0] + geoX2 * orbitalRadius
+        val geoWorldY = center[1] + geoY1 * orbitalRadius
+        val geoWorldZ = center[2] + geoZ2 * orbitalRadius
+
+        if (orbitalSlot != null) {
+            drawGeostationaryDefense(orbitalRadius, orbitalSlot)
+        }
+
+        // Publish slot positions for the Compose overlay.
+        projection?.begin()
+        val slotLoopCount = currentSlots.size.coerceAtLeast(SceneLayout.slotFractions.size)
+        for (i in 0 until slotLoopCount) {
+            val slot = currentSlots.getOrNull(i)
+            if (slot != null && slot.isOrbitalSlot) {
+                tmp[0] = geoWorldX; tmp[1] = geoWorldY; tmp[2] = geoWorldZ; tmp[3] = 1f
+                Matrix.multiplyMV(tmp, 0, vpMatrix, 0, tmp, 0)
+                val wClip = tmp[3]
+                val ndcX = if (wClip != 0f) tmp[0] / wClip else 0f
+                val ndcY = if (wClip != 0f) tmp[1] / wClip else 0f
+                val ndcZ = if (wClip != 0f) tmp[2] / wClip else 0f
+                val sx = (ndcX * 0.5f + 0.5f) * width
+                val sy = (1f - (ndcY * 0.5f + 0.5f)) * height
+                val occluded = geoWorldZ < -0.15f && hypot(geoWorldX, geoWorldY - center[1]) < radius * 0.96f
+                val visible = wClip > 0f && ndcZ in -1f..1f && !occluded
+                projection?.publish(i, sx, sy, visible)
+                continue
+            }
+
+            val dir = SceneLayout.slotDirection(i)
+            // rotate pitch
+            val y1 = dir[1] * cosPitch - dir[2] * sinPitch
+            val z1 = dir[1] * sinPitch + dir[2] * cosPitch
+            // rotate yaw
+            val x2 = dir[0] * cosYaw + z1 * sinYaw
+            val z2 = -dir[0] * sinYaw + z1 * cosYaw
+            val wx = center[0] + x2 * radius
+            val wy = center[1] + y1 * radius
+            val wz = center[2] + z2 * radius
+            tmp[0] = wx; tmp[1] = wy; tmp[2] = wz; tmp[3] = 1f
+            Matrix.multiplyMV(tmp, 0, vpMatrix, 0, tmp, 0)
+            val wClip = tmp[3]
+            val ndcX = if (wClip != 0f) tmp[0] / wClip else 0f
+            val ndcY = if (wClip != 0f) tmp[1] / wClip else 0f
+            val ndcZ = if (wClip != 0f) tmp[2] / wClip else 0f
+            val sx = (ndcX * 0.5f + 0.5f) * width
+            val sy = (1f - (ndcY * 0.5f + 0.5f)) * height
+            val viewDirX = 0f - wx
+            val viewDirY = 0f - wy
+            val viewDirZ = 4.2f - wz
+            val viewLen = kotlin.math.sqrt(viewDirX * viewDirX + viewDirY * viewDirY + viewDirZ * viewDirZ).coerceAtLeast(1e-4f)
+            val normalDotView = (x2 * viewDirX + y1 * viewDirY + z2 * viewDirZ) / viewLen
+            val visible = wClip > 0f && ndcZ in -1f..1f && normalDotView > 0.22f
+            projection?.publish(i, sx, sy, visible)
+        }
+        projection?.commit()
+    }
+
+    private fun drawGeostationaryDefense(
+        orbitalRadius: Float,
+        slot: BuildingSlot,
+    ) {
+        val rotPlanet = FloatArray(16)
+        Matrix.setIdentityM(rotPlanet, 0)
+        Matrix.translateM(rotPlanet, 0, 0f, -0.15f, 0f)
+        Matrix.rotateM(rotPlanet, 0, Math.toDegrees(yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+        Matrix.rotateM(rotPlanet, 0, Math.toDegrees(pitch.toDouble()).toFloat(), 1f, 0f, 0f)
+
+        // Geostationary orbit ring locked to the planet frame.
+        ringProgram?.let { rp ->
+            val ringModel = rotPlanet.copyOf()
+            Matrix.rotateM(ringModel, 0, -21.0f, 0f, 0f, 1f)
+            Matrix.scaleM(ringModel, 0, orbitalRadius, 1f, orbitalRadius)
+            val ringMvp = FloatArray(16)
+            Matrix.multiplyMM(ringMvp, 0, vpMatrix, 0, ringModel, 0)
+            rp.use()
+            rp.setMat4("uMvp", ringMvp)
+            rp.setMat4("uModel", ringModel)
+            rp.setVec3("uColor", accent.r, accent.g, accent.b)
+            rp.setFloat("uAlpha", if (slot.level > 0) 0.32f else 0.18f)
+            rp.setFloat("uDash", 40f)
+            meshCache.get(MeshKeys.RING).draw()
+        }
+
+        val sp = shipProgram ?: return
+        val oModel = rotPlanet.copyOf()
+        val geoDir = GEOSTATIONARY_LOCAL_DIR
+        Matrix.translateM(oModel, 0, geoDir[0] * orbitalRadius, geoDir[1] * orbitalRadius, geoDir[2] * orbitalRadius)
+        // Orient turret outward away from sphere surface along +X.
+        Matrix.rotateM(oModel, 0, -24f, 0f, 1f, 0f)
+
+        val oMvp = FloatArray(16)
+        sp.use()
+        sp.setVec3("uAccent", accent.r, accent.g, accent.b)
+        sp.setVec3("uLightDir", 0.55f, 0.72f, 0.42f)
+        sp.setVec3("uCameraPos", 0f, 0f, 4.2f)
+
+        if (slot.level >= 1 || slot.isUpgrading) {
+            val scale = 0.38f + (slot.level.coerceIn(1, 10) - 1) * 0.015f
+            Matrix.scaleM(oModel, 0, scale, scale, scale)
+            Matrix.multiplyMM(oMvp, 0, vpMatrix, 0, oModel, 0)
+            val asset = ShipAssetCatalog.forCombatant(faction, CombatantType.ORBITAL_DEFENSE)
+            val meshKey = asset?.key ?: ShipAssetCatalog.proceduralKey(CombatantType.ORBITAL_DEFENSE)
+            val diffuseMap = asset?.diffusePath?.let(textureProvider::texture)
+            val emissiveMap = asset?.emissivePath?.let(textureProvider::texture)
+            sp.setMat4("uMvp", oMvp)
+            sp.setMat4("uModel", oModel)
+            sp.setVec3("uColor", 0.55f, 0.70f, 0.85f)
+            sp.setFloat("uGlow", if (slot.isUpgrading) 0.55f else 0.25f)
+            sp.setFloat("uEmissive", if (slot.isUpgrading) 0.30f else 0.14f)
+            sp.setInt("uHasTexture", if (diffuseMap != null) 1 else 0)
+            if (diffuseMap != null) {
+                sp.setInt("uDiffuse", 0)
+                sp.setInt("uEmissiveMap", 1)
+                sp.setFloat("uEmissiveBoost", 1.5f)
+                diffuseMap.bind(0)
+                (emissiveMap ?: GpuTexture.NONE).bind(1)
+            }
+            meshCache.get(meshKey).draw()
+        } else {
+            Matrix.scaleM(oModel, 0, 0.09f, 0.09f, 0.09f)
+            Matrix.multiplyMM(oMvp, 0, vpMatrix, 0, oModel, 0)
+            sp.setMat4("uMvp", oMvp)
+            sp.setMat4("uModel", oModel)
+            sp.setInt("uHasTexture", 0)
+            sp.setVec3("uColor", accent.r, accent.g, accent.b)
+            sp.setFloat("uGlow", 0.4f)
+            sp.setFloat("uEmissive", 0.35f)
+            meshCache.get(MeshKeys.OCTAHEDRON).draw()
+        }
+    }
+
+    private fun drawSurfaceBuildings(shipProg: GlProgram, planetModel: FloatArray) {
+        val currentSlots = slots
+        if (currentSlots.isEmpty()) return
+        val maxSlots = SceneLayout.slotFractions.size
+        val count = currentSlots.size.coerceAtMost(maxSlots)
+        shipProg.use()
+        shipProg.setInt("uHasTexture", 0)
+        shipProg.setVec3("uAccent", accent.r, accent.g, accent.b)
+        shipProg.setVec3("uLightDir", 0.55f, 0.72f, 0.42f)
+        shipProg.setVec3("uCameraPos", 0f, 0f, 4.2f)
+
+        val bModel = FloatArray(16)
+        val bMvp = FloatArray(16)
+        for (i in 0 until count) {
+            val slot = currentSlots[i]
+            if (slot.isOrbitalSlot) continue
+            val type = slot.type ?: continue
+            if (slot.level <= 0 && !slot.isUpgrading) continue
+
+            val dir = SceneLayout.slotDirection(i)
+            System.arraycopy(planetModel, 0, bModel, 0, 16)
+            // Embed base slightly (0.985) into the unit sphere so structures never hover.
+            Matrix.translateM(bModel, 0, dir[0] * 0.985f, dir[1] * 0.985f, dir[2] * 0.985f)
+            val dx = dir[0]
+            val dy = dir[1]
+            val dz = dir[2]
+            val lenXz = sqrt(dx * dx + dz * dz)
+            if (lenXz > 1e-4f) {
+                val angleDeg = Math.toDegrees(atan2(lenXz.toDouble(), dy.toDouble())).toFloat()
+                Matrix.rotateM(bModel, 0, angleDeg, dz, 0f, -dx)
+            } else if (dy < 0f) {
+                Matrix.rotateM(bModel, 0, 180f, 1f, 0f, 0f)
+            }
+
+            val levelScale = 0.08f + (slot.level.coerceIn(1, 10) - 1) * 0.005f
+            Matrix.scaleM(bModel, 0, levelScale, levelScale, levelScale)
+            Matrix.multiplyMM(bMvp, 0, vpMatrix, 0, bModel, 0)
+
+            val meshKey = when (type) {
+                BuildingType.HQ -> MeshKeys.BUILDING_HQ
+                BuildingType.METAL_MINE,
+                BuildingType.GAS_EXTRACTOR,
+                BuildingType.CRYSTAL_SYNTHESIZER,
+                BuildingType.STORAGE -> MeshKeys.BUILDING_MINE
+                BuildingType.SHIPYARD,
+                BuildingType.BARRACKS,
+                BuildingType.ORBITAL_DEFENSE -> MeshKeys.BUILDING_YARD
+                BuildingType.TECH_LAB,
+                BuildingType.SCANNER,
+                BuildingType.TRADE_HUB -> MeshKeys.BUILDING_TECH
+            }
+            val (cr, cg, cb) = when (meshKey) {
+                MeshKeys.BUILDING_HQ -> Triple(0.62f, 0.72f, 0.85f)
+                MeshKeys.BUILDING_MINE -> Triple(0.74f, 0.58f, 0.40f)
+                MeshKeys.BUILDING_YARD -> Triple(0.56f, 0.66f, 0.76f)
+                else -> Triple(0.46f, 0.70f, 0.84f)
+            }
+            shipProg.setMat4("uMvp", bMvp)
+            shipProg.setMat4("uModel", bModel)
+            shipProg.setVec3("uColor", cr, cg, cb)
+            shipProg.setFloat("uGlow", if (slot.isUpgrading) 0.55f else 0.25f)
+            shipProg.setFloat("uEmissive", if (slot.isUpgrading) 0.25f else 0.12f)
+            meshCache.get(meshKey).draw()
+        }
+    }
+
+    fun release() {
+        meshCache.release()
+        textureProvider.release()
+        starfieldMesh = null
+        planetProgram?.delete(); planetProgram = null
+        atmosphereProgram?.delete(); atmosphereProgram = null
+        starfieldProgram?.delete(); starfieldProgram = null
+        shipProgram?.delete(); shipProgram = null
+        ringProgram?.delete(); ringProgram = null
+    }
+
+    companion object {
+        private const val GEOSTATIONARY_ORBIT_RADIUS = 1.78f
+        private val GEOSTATIONARY_LOCAL_DIR = run {
+            val x = 0.84f; val y = 0.34f; val z = 0.42f
+            val len = sqrt(x * x + y * y + z * z)
+            floatArrayOf(x / len, y / len, z / len)
+        }
+    }
+}

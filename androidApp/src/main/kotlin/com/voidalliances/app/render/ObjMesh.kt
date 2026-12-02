@@ -1,0 +1,239 @@
+package com.voidalliances.app.render
+
+import java.io.InputStream
+import kotlin.math.sqrt
+
+/**
+ * Wavefront `.obj` → [MeshData], tuned for the ship models in `assets/models`.
+ *
+ * Accepted input:
+ *  - `v` with 3 or 4 components, `vt` with 2 or 3, `vn`;
+ *  - faces in any of the `v`, `v/vt`, `v//vn`, `v/vt/vn` forms, including
+ *    negative (relative to the end of the list) indices;
+ *  - n-gons, fan-triangulated into triangles.
+ *
+ * Missing data is filled instead of failing: a face without `vn` gets a flat
+ * geometric normal, a face without `vt` gets `(0, 0)`. Assets authored by
+ * different tools therefore load through the same path.
+ *
+ * Two post-processes make an arbitrary asset usable by the renderers:
+ *  - [fitToUnitCube] centres the model on the origin and scales it so its
+ *    longest side is `1.0`. Ship scale is then applied per class by
+ *    [ShipAssetCatalog], so a 300 m carrier and a 12 m interceptor share one
+ *    code path.
+ *  - [orientToNosePlusX] rotates the mesh so the nose points along `+X`, which
+ *    is the contract the scene code rotates around. The current model set is
+ *    authored nose-along-`-Z` (Blender front view), so the fix is a -90° yaw
+ *    about Y. If a future asset set is authored the other way round, flip
+ *    [NOSE_AXIS_SIGN] and nothing else needs to change.
+ *
+ * Texture coordinates are flipped vertically to match the bitmap row order used
+ * by [AssetTextureProvider] (`Bitmap` row 0 is the top of the image, but GL
+ * treats it as `t = 0`).
+ */
+object ObjParser {
+
+    /** -1 => the nose sits at -Z in the source file; +1 => at +Z. */
+    private const val NOSE_AXIS_SIGN = -1f
+
+    fun parse(stream: InputStream): MeshData =
+        parse(stream.bufferedReader().readText())
+
+    fun parse(text: String, fitToUnitCube: Boolean = true): MeshData {
+        val positions = ArrayList<Float>()
+        val texcoords = ArrayList<Float>()
+        val normals = ArrayList<Float>()
+
+        // Output is de-indexed: every triangle corner becomes one vertex, which
+        // keeps the VAO upload trivial and lets a corner carry its own normal.
+        val outPositions = ArrayList<Float>()
+        val outNormals = ArrayList<Float>()
+        val outUvs = ArrayList<Float>()
+        val indices = ArrayList<Int>()
+        var anyCornerWithoutNormal = false
+
+        text.lineSequence().forEach { raw ->
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) return@forEach
+            val parts = line.split(WHITESPACE)
+            when (parts[0]) {
+                "v" -> if (parts.size >= 4) {
+                    positions.add(parts[1].toFloatOrNull() ?: 0f)
+                    positions.add(parts[2].toFloatOrNull() ?: 0f)
+                    positions.add(parts[3].toFloatOrNull() ?: 0f)
+                }
+
+                "vt" -> if (parts.size >= 3) {
+                    texcoords.add(parts[1].toFloatOrNull() ?: 0f)
+                    texcoords.add(parts[2].toFloatOrNull() ?: 0f)
+                }
+
+                "vn" -> if (parts.size >= 4) {
+                    normals.add(parts[1].toFloatOrNull() ?: 0f)
+                    normals.add(parts[2].toFloatOrNull() ?: 0f)
+                    normals.add(parts[3].toFloatOrNull() ?: 1f)
+                }
+
+                "f" -> {
+                    val corners = parts.drop(1).mapNotNull { token -> corner(token, positions, texcoords, normals) }
+                    if (corners.size < 3) return@forEach
+                    // Fan triangulation: works for quads and n-gons alike.
+                    for (i in 1 until corners.size - 1) {
+                        val tri = listOf(corners[0], corners[i], corners[i + 1])
+                        if (tri.any { it.normal < 0 }) anyCornerWithoutNormal = true
+                        tri.forEach { corner ->
+                            indices.add(outPositions.size / 3)
+                            outPositions.vertex(positions, corner.position, 0f, 0f, 0f)
+                            outUvs.add(texcoords.getOrElse(corner.texcoord) { 0f })
+                            outUvs.add(1f - texcoords.getOrElse(corner.texcoord + 1) { 0f })
+                            if (corner.normal >= 0) {
+                                outNormals.vertex(normals, corner.normal, 0f, 0f, 1f)
+                            } else {
+                                outNormals.add(0f); outNormals.add(0f); outNormals.add(0f)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        require(outPositions.isNotEmpty()) { "OBJ has no usable faces" }
+
+        val meshPositions = outPositions.toFloatArray()
+        if (fitToUnitCube) fitToUnitCube(meshPositions)
+        orientToNosePlusX(meshPositions)
+
+        val meshNormals = outNormals.toFloatArray()
+        if (anyCornerWithoutNormal) {
+            deriveFlatNormals(meshPositions, indices, meshNormals)
+            // Re-orient the derived normals with the geometry.
+            orientToNosePlusX(meshNormals)
+        } else {
+            orientToNosePlusX(meshNormals)
+            normalise(meshNormals)
+        }
+
+        return MeshData(
+            positions = meshPositions,
+            normals = meshNormals,
+            uvs = outUvs.toFloatArray(),
+            indices = indices.toIntArray(),
+        )
+    }
+
+    // --------------------------------------------------------------- internals
+
+    private data class Corner(val position: Int, val texcoord: Int, val normal: Int)
+
+    /** Resolves one `p[/t][/n]` token to 0-based offsets, or -1 when absent. */
+    private fun corner(
+        token: String,
+        positions: List<Float>,
+        texcoords: List<Float>,
+        normals: List<Float>,
+    ): Corner? {
+        val pieces = token.split('/')
+        val p = resolve(pieces.getOrNull(0), positions.size / 3) ?: return null
+        val t = resolve(pieces.getOrNull(1), texcoords.size / 2) ?: -1
+        val n = resolve(pieces.getOrNull(2), normals.size / 3) ?: -1
+        return Corner(p * 3, t * 2, n * 3)
+    }
+
+    /** OBJ indices are 1-based; negative values count back from the last entry. */
+    private fun resolve(token: String?, count: Int): Int? {
+        val raw = token?.toIntOrNull() ?: return null
+        if (raw == 0) return null
+        val index = if (raw < 0) count + raw else raw - 1
+        return index.takeIf { it in 0 until count }
+    }
+
+    private fun ArrayList<Float>.vertex(
+        source: List<Float>,
+        offset: Int,
+        fallbackX: Float,
+        fallbackY: Float,
+        fallbackZ: Float,
+    ) {
+        add(source.getOrElse(offset) { fallbackX })
+        add(source.getOrElse(offset + 1) { fallbackY })
+        add(source.getOrElse(offset + 2) { fallbackZ })
+    }
+
+    /** Centres the mesh and scales it so its longest side is exactly 1.0. */
+    private fun fitToUnitCube(positions: FloatArray) {
+        if (positions.isEmpty()) return
+        var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var minZ = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE; var maxZ = -Float.MAX_VALUE
+        var i = 0
+        while (i < positions.size) {
+            val x = positions[i]; val y = positions[i + 1]; val z = positions[i + 2]
+            if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z
+            if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z
+            i += 3
+        }
+        val centerX = (minX + maxX) * 0.5f
+        val centerY = (minY + maxY) * 0.5f
+        val centerZ = (minZ + maxZ) * 0.5f
+        val extent = maxOf(maxX - minX, maxY - minY, maxZ - minZ).coerceAtLeast(1e-5f)
+        val scale = 1f / extent
+        i = 0
+        while (i < positions.size) {
+            positions[i] = (positions[i] - centerX) * scale
+            positions[i + 1] = (positions[i + 1] - centerY) * scale
+            positions[i + 2] = (positions[i + 2] - centerZ) * scale
+            i += 3
+        }
+    }
+
+    /**
+     * Yaw by -90° (or +90° when [NOSE_AXIS_SIGN] is positive) so the long Z
+     * axis lands on X with the nose towards +X. Up (+Y) is untouched.
+     */
+    private fun orientToNosePlusX(vertices: FloatArray) {
+        var i = 0
+        while (i < vertices.size) {
+            val x = vertices[i]
+            val z = vertices[i + 2]
+            vertices[i] = if (NOSE_AXIS_SIGN < 0f) -z else z
+            vertices[i + 2] = if (NOSE_AXIS_SIGN < 0f) x else -x
+            i += 3
+        }
+    }
+
+    /** Area-weighted flat normals, used only when the file has no `vn`. */
+    private fun deriveFlatNormals(positions: FloatArray, indices: List<Int>, normals: FloatArray) {
+        var i = 0
+        while (i + 2 < indices.size) {
+            val ia = indices[i] * 3; val ib = indices[i + 1] * 3; val ic = indices[i + 2] * 3
+            val ax = positions[ia]; val ay = positions[ia + 1]; val az = positions[ia + 2]
+            val e1x = positions[ib] - ax; val e1y = positions[ib + 1] - ay; val e1z = positions[ib + 2] - az
+            val e2x = positions[ic] - ax; val e2y = positions[ic + 1] - ay; val e2z = positions[ic + 2] - az
+            var nx = e1y * e2z - e1z * e2y
+            var ny = e1z * e2x - e1x * e2z
+            var nz = e1x * e2y - e1y * e2x
+            val length = sqrt(nx * nx + ny * ny + nz * nz)
+            if (length > 1e-6f) { nx /= length; ny /= length; nz /= length } else { nx = 0f; ny = 0f; nz = 1f }
+            listOf(ia, ib, ic).forEach { offset ->
+                if (normals[offset] == 0f && normals[offset + 1] == 0f && normals[offset + 2] == 0f) {
+                    normals[offset] = nx; normals[offset + 1] = ny; normals[offset + 2] = nz
+                }
+            }
+            i += 3
+        }
+    }
+
+    private fun normalise(vectors: FloatArray) {
+        var i = 0
+        while (i < vectors.size) {
+            val length = sqrt(vectors[i] * vectors[i] + vectors[i + 1] * vectors[i + 1] + vectors[i + 2] * vectors[i + 2])
+            if (length > 1e-6f) {
+                vectors[i] /= length; vectors[i + 1] /= length; vectors[i + 2] /= length
+            } else {
+                vectors[i] = 0f; vectors[i + 1] = 0f; vectors[i + 2] = 1f
+            }
+            i += 3
+        }
+    }
+
+    private val WHITESPACE = Regex("\\s+")
+}

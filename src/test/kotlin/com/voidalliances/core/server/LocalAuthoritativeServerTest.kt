@@ -1,0 +1,163 @@
+package com.voidalliances.core.server
+
+import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.GameErrorCode
+import com.voidalliances.core.model.GameException
+import com.voidalliances.core.model.MissionStatus
+import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipTier
+import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.TroopType
+import com.voidalliances.core.net.LaunchFleetRequest
+import kotlinx.coroutines.test.runTest
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.fail
+
+class LocalAuthoritativeServerTest {
+
+    private var now: Long = 1_700_000_000_000L
+
+    private fun server(storageFile: File? = null) =
+        LocalAuthoritativeServer(storageFile = storageFile, clock = { now })
+
+    @Test
+    fun `building level cannot exceed HQ level`() = runTest {
+        val game = server()
+        // Штаб 2 уровня, шахта уже 2 уровня: апгрейд до 3 запрещён правилом HQ.
+        val error = assertFailsWithGameException {
+            game.startUpgrade("planet_helios", slotId = 1, buildingType = BuildingType.METAL_MINE)
+        }
+        assertEquals(GameErrorCode.HQ_LEVEL_TOO_LOW, error.code)
+
+        // Сам штаб можно улучшить выше 2-го уровня, что открывает апгрейды остальным постройкам.
+        val hqUpgrade = game.startUpgrade("planet_helios", slotId = 0, buildingType = BuildingType.HQ)
+        val upgradingHq = hqUpgrade.planet("planet_helios")!!.slot(0)!!
+        now = upgradingHq.upgradeCompletesAt!!
+        val upgraded = game.getPlayerState().planet("planet_helios")!!
+        assertEquals(3, upgraded.hqLevel)
+        // После HQ 3 уровня шахту можно улучшить до 3 уровня.
+        val mineUpgrade = game.startUpgrade("planet_helios", slotId = 1, buildingType = BuildingType.METAL_MINE)
+        assertTrue(mineUpgrade.planet("planet_helios")!!.slot(1)!!.isUpgrading)
+    }
+
+    @Test
+    fun `upgrade completes by UTC timer and starts producing`() = runTest {
+        val game = server()
+        val before = game.getPlayerState().planet("planet_helios")!!
+
+        val started = game.startUpgrade("planet_helios", slotId = 7, buildingType = BuildingType.METAL_MINE)
+        val upgrading = started.planet("planet_helios")!!.slot(7)!!
+        assertEquals(0, upgrading.level)
+        assertNotNull(upgrading.upgradeCompletesAt)
+        assertTrue(started.planet("planet_helios")!!.resources.metal < before.resources.metal)
+
+        // Прыгаем ровно к моменту завершения стройки.
+        now = upgrading.upgradeCompletesAt!!
+        val completed = game.getPlayerState().planet("planet_helios")!!.slot(7)!!
+        assertEquals(1, completed.level)
+        assertNull(completed.upgradeCompletesAt)
+    }
+
+    @Test
+    fun `speed up spends cores and finishes immediately`() = runTest {
+        val game = server()
+        game.startUpgrade("planet_helios", slotId = 7, buildingType = BuildingType.GAS_EXTRACTOR)
+        val before = game.getPlayerState().player.voidCores
+
+        val after = game.speedUpWithCores("planet_helios", slotId = 7)
+        val slot = after.planet("planet_helios")!!.slot(7)!!
+        assertEquals(1, slot.level)
+        assertNull(slot.upgradeCompletesAt)
+        assertTrue(after.player.voidCores < before)
+
+        // Повторное ускорение уже нечего завершать.
+        val error = assertFailsWithGameException {
+            game.speedUpWithCores("planet_helios", slotId = 7)
+        }
+        assertEquals(GameErrorCode.NO_BUILD_IN_PROGRESS, error.code)
+    }
+
+    @Test
+    fun `cosmetic purchase uses only stellar credits and changes loadout`() = runTest {
+        val game = server()
+        val before = game.getPlayerState().player
+
+        val after = game.equipCosmetic("trail_ion_blue")
+        assertEquals(before.stellarCredits - 200L, after.player.stellarCredits)
+        assertEquals(before.voidCores, after.player.voidCores)
+        assertEquals("trail_ion_blue", after.player.cosmetics.engineTrailId)
+        assertTrue("trail_ion_blue" in after.ownedCosmetics)
+
+        // Повторная экипировка не списывает деньги второй раз.
+        val again = game.equipCosmetic("trail_ion_blue")
+        assertEquals(after.player.stellarCredits, again.player.stellarCredits)
+    }
+
+    @Test
+    fun `fleet reserves ships and arrives on schedule`() = runTest {
+        val game = server()
+        val interceptor = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
+        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
+        val before = game.getPlayerState()
+
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_kepler",
+                missionType = MissionType.SPY,
+                ships = mapOf(interceptor to 1, cargoShip to 1),
+                troops = mapOf(TroopType.INFANTRY to 2),
+                cargo = Resources(metal = 100.0, gas = 50.0)
+            )
+        )
+
+        val mission = launched.fleets.single()
+        assertEquals(MissionStatus.IN_TRANSIT, mission.status)
+        assertTrue(mission.arrivalTime > before.serverTimestamp)
+
+        val origin = launched.planet("planet_helios")!!
+        assertEquals(3, origin.stationedFleet[interceptor])
+        assertEquals(38, origin.garrison[TroopType.INFANTRY])
+        assertEquals(before.planet("planet_helios")!!.resources.metal - 100.0, origin.resources.metal)
+
+        now = mission.arrivalTime
+        val arrived = game.getPlayerState().mission(mission.missionId)
+        assertEquals(MissionStatus.ARRIVED, arrived?.status)
+    }
+
+    @Test
+    fun `state survives JSON round trip with structured ship keys`() = runTest {
+        val directory = Files.createTempDirectory("void-alliances").toFile()
+        val file = File(directory, "state.json")
+
+        val first = server(file)
+        // BOMBER в сиде нет, поэтому проверяем именно восстановленную постройку.
+        val bomber = ShipType(ShipClass.BOMBER, ShipTier.MK1)
+        val order = first.buildShips("planet_helios", bomber, count = 1)
+            .planet("planet_helios")!!.shipBuildQueue.single()
+        // Корабль появляется только после таймера верфи.
+        now = order.completesAt
+        first.getPlayerState()
+
+        val restored = server(file).getPlayerState()
+        assertEquals(3, restored.planets.size)
+        assertEquals(1, restored.planet("planet_helios")!!.stationedFleet[bomber.blueprint])
+    }
+
+    private suspend fun assertFailsWithGameException(block: suspend () -> Unit): GameException {
+        try {
+            block()
+        } catch (error: GameException) {
+            return error
+        }
+        fail("Ожидалась GameException, но операция завершилась успешно")
+    }
+}
