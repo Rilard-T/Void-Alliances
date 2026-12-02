@@ -24,8 +24,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # The action's default package list includes the retired `tools` package,
+      # which no longer exists in the SDK repository and fails the job.
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
       - name: Core unit tests
         run: gradle test
@@ -67,8 +76,10 @@ jobs:
 
       # Rolling release: keeps one stable download URL that always serves the
       # newest signed APK, so nobody has to unpack an artifact zip.
+      # Only publish when the APK really carries the project release key: a
+      # debug-signed fallback must never reach the download link.
       - name: Publish APK to rolling release
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && env.KEYSTORE_FILE != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
