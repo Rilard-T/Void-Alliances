@@ -69,6 +69,9 @@ class DefaultMaterialProvider : MaterialProvider {
         Biome.ICE -> PlanetMaterial(biome, 3.1f, Rgba(0.55f, 0.84f, 1.0f), Rgba(0.92f, 0.98f, 1.0f))
         Biome.GAS_GIANT -> PlanetMaterial(biome, 5.4f, Rgba(0.95f, 0.70f, 0.38f), Rgba(1.0f, 0.92f, 0.78f))
         Biome.DESERT -> PlanetMaterial(biome, 7.9f, Rgba(0.95f, 0.62f, 0.32f), Rgba(1.0f, 0.90f, 0.74f))
+        Biome.TOXIC -> PlanetMaterial(biome, 2.3f, Rgba(0.62f, 0.95f, 0.36f), Rgba(0.86f, 1.0f, 0.72f))
+        Biome.BARREN -> PlanetMaterial(biome, 4.6f, Rgba(0.68f, 0.66f, 0.62f), Rgba(0.92f, 0.90f, 0.86f))
+        Biome.CRYSTAL -> PlanetMaterial(biome, 6.8f, Rgba(0.55f, 0.72f, 1.0f), Rgba(0.82f, 0.92f, 1.0f))
     }
 
     override fun star(): StarMaterial = StarMaterial(Rgba(1.0f, 0.62f, 0.22f), glowSize = 3.2f)

@@ -216,6 +216,20 @@ class StarSystemRenderer(
             planetProgram.setVec3("uLightDir", 0.5f, 0.7f, 0.4f)
             planetProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
             planetProgram.setVec3("uAtmosphere", accent.r, accent.g, accent.b)
+            val textures = PlanetTextureCatalog.forPlanet(planet)
+            val dayMap = textureProvider.texture(textures.dayMap)
+            val emissiveMap = textures.emissiveMap?.let(textureProvider::texture)
+            planetProgram.setInt("uHasTexture", if (dayMap != null) 1 else 0)
+            planetProgram.setInt("uHasEmissive", if (emissiveMap != null) 1 else 0)
+            planetProgram.setFloat("uEmissiveStrength", textures.emissiveStrength)
+            if (dayMap != null) {
+                planetProgram.setInt("uDayMap", 0)
+                dayMap.bind(0)
+            }
+            if (emissiveMap != null) {
+                planetProgram.setInt("uEmissiveMap", 1)
+                emissiveMap.bind(1)
+            }
             meshCache.get(MeshKeys.PLANET).draw()
 
             // Atmosphere halo for owned planets.

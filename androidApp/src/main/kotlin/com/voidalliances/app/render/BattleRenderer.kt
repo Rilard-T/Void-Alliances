@@ -415,6 +415,20 @@ class BattleRenderer(
         planetProgram.setVec3("uLightDir", 0.4f, 0.6f, 0.5f)
         planetProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
         planetProgram.setVec3("uAtmosphere", planetMat.atmosphere.r, planetMat.atmosphere.g, planetMat.atmosphere.b)
+        val planetTextures = PlanetTextureCatalog.wild(biome)
+        val dayMap = textureProvider.texture(planetTextures.dayMap)
+        val emissiveMap = planetTextures.emissiveMap?.let(textureProvider::texture)
+        planetProgram.setInt("uHasTexture", if (dayMap != null) 1 else 0)
+        planetProgram.setInt("uHasEmissive", if (emissiveMap != null) 1 else 0)
+        planetProgram.setFloat("uEmissiveStrength", planetTextures.emissiveStrength)
+        if (dayMap != null) {
+            planetProgram.setInt("uDayMap", 0)
+            dayMap.bind(0)
+        }
+        if (emissiveMap != null) {
+            planetProgram.setInt("uEmissiveMap", 1)
+            emissiveMap.bind(1)
+        }
         meshCache.get(MeshKeys.PLANET).draw()
 
         // Atmosphere limb.

@@ -61,6 +61,7 @@ object GameStateSeed {
             name = "Helios Prime",
             biome = Biome.TERRAN,
             orbit = 2,
+            capitalFaction = Faction.VESPERA,
             // +10% металла, +5% газа: стартовая планета дружелюбна к экономике.
             resourceBonus = ResourceBonus(metalPercent = 0.10, gasPercent = 0.05, crystalsPercent = 0.0),
             resources = Resources(

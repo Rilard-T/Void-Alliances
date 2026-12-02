@@ -28,10 +28,13 @@ class PlanetRenderer(
     meshProvider: MeshProvider = ProceduralMeshProvider(),
     private val textureProvider: TextureProvider = NoTextureProvider,
     private val faction: Faction = Faction.AEGIS,
+    private val ownerId: String? = null,
+    private val capitalFaction: Faction? = null,
 ) : android.opengl.GLSurfaceView.Renderer {
 
     private val meshCache = MeshCache(meshProvider)
     private val materialProvider = DefaultMaterialProvider()
+    private val planetTextures = PlanetTextureCatalog.forPlanet(biome, ownerId, capitalFaction)
 
     private var planetProgram: GlProgram? = null
     private var atmosphereProgram: GlProgram? = null
@@ -172,6 +175,7 @@ class PlanetRenderer(
         planetProg.setVec3("uLightDir", 0.55f, 0.72f, 0.42f)
         planetProg.setVec3("uCameraPos", 0f, 0f, 4.2f)
         planetProg.setVec3("uAtmosphere", planetMaterial.atmosphere.r, planetMaterial.atmosphere.g, planetMaterial.atmosphere.b)
+        bindPlanetTextures(planetProg)
         meshCache.get(MeshKeys.PLANET).draw()
 
         // Atmosphere halo: cull front faces so only the limb glows.
@@ -233,8 +237,8 @@ class PlanetRenderer(
                 val ndcX = if (wClip != 0f) tmp[0] / wClip else 0f
                 val ndcY = if (wClip != 0f) tmp[1] / wClip else 0f
                 val ndcZ = if (wClip != 0f) tmp[2] / wClip else 0f
-                val sx = (ndcX * 0.5f + 0.5f) * width
-                val sy = (1f - (ndcY * 0.5f + 0.5f)) * height
+                val sx = clampToViewport((ndcX * 0.5f + 0.5f) * width, width)
+                val sy = clampToViewport((1f - (ndcY * 0.5f + 0.5f)) * height, height)
                 val occluded = geoWorldZ < -0.15f && hypot(geoWorldX, geoWorldY - center[1]) < radius * 0.96f
                 val visible = wClip > 0f && ndcZ in -1f..1f && !occluded
                 projection?.publish(i, sx, sy, visible)
@@ -257,8 +261,8 @@ class PlanetRenderer(
             val ndcX = if (wClip != 0f) tmp[0] / wClip else 0f
             val ndcY = if (wClip != 0f) tmp[1] / wClip else 0f
             val ndcZ = if (wClip != 0f) tmp[2] / wClip else 0f
-            val sx = (ndcX * 0.5f + 0.5f) * width
-            val sy = (1f - (ndcY * 0.5f + 0.5f)) * height
+            val sx = clampToViewport((ndcX * 0.5f + 0.5f) * width, width)
+            val sy = clampToViewport((1f - (ndcY * 0.5f + 0.5f)) * height, height)
             val viewDirX = 0f - wx
             val viewDirY = 0f - wy
             val viewDirZ = 4.2f - wz
@@ -269,6 +273,27 @@ class PlanetRenderer(
         }
         projection?.commit()
     }
+
+    /** Binds the day/night pair for this planet and toggles the shader texture path. */
+    private fun bindPlanetTextures(program: GlProgram) {
+        val dayMap = textureProvider.texture(planetTextures.dayMap)
+        val emissiveMap = planetTextures.emissiveMap?.let(textureProvider::texture)
+        program.setInt("uHasTexture", if (dayMap != null) 1 else 0)
+        program.setInt("uHasEmissive", if (emissiveMap != null) 1 else 0)
+        program.setFloat("uEmissiveStrength", planetTextures.emissiveStrength)
+        if (dayMap != null) {
+            program.setInt("uDayMap", 0)
+            dayMap.bind(0)
+        }
+        if (emissiveMap != null) {
+            program.setInt("uEmissiveMap", 1)
+            emissiveMap.bind(1)
+        }
+    }
+
+    /** Keeps marker anchors out of the clipped gutter on every aspect ratio. */
+    private fun clampToViewport(value: Float, extent: Int): Float =
+        value.coerceIn(MARKER_MARGIN_PX, (extent - MARKER_MARGIN_PX).coerceAtLeast(MARKER_MARGIN_PX))
 
     private fun drawGeostationaryDefense(
         orbitalRadius: Float,
@@ -422,6 +447,7 @@ class PlanetRenderer(
     }
 
     companion object {
+        private const val MARKER_MARGIN_PX = 24f
         private const val GEOSTATIONARY_ORBIT_RADIUS = 1.78f
         private val GEOSTATIONARY_LOCAL_DIR = run {
             val x = 0.84f; val y = 0.34f; val z = 0.42f

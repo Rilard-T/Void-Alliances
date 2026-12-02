@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -55,6 +56,8 @@ fun ActionDrawer(
     accent: Color,
     modifier: Modifier = Modifier,
     onClose: () -> Unit = {},
+    /** When false the content owns its scrolling and can pin a footer to the drawer bottom. */
+    scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     AnimatedVisibility(
@@ -70,8 +73,7 @@ fun ActionDrawer(
                 .background(VisorColors.Panel.copy(alpha = 0.85f))
                 .border(1.dp, accent.copy(alpha = 0.6f))
                 .pointerInput(Unit) { detectTapGestures { } }
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
@@ -86,7 +88,20 @@ fun ActionDrawer(
                     modifier = Modifier.width(56.dp).height(22.dp),
                 )
             }
-            content()
+            // Bounded region: a scrollable body, or content that pins its own action bar.
+            val contentModifier = Modifier.fillMaxWidth().weight(1f)
+            if (scrollable) {
+                Column(
+                    contentModifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    content()
+                }
+            } else {
+                Column(contentModifier) {
+                    content()
+                }
+            }
         }
     }
 }
@@ -486,7 +501,18 @@ fun RemotePlanetActionContent(
     var cargoCrystal by remember { mutableStateOf(0.0) }
 
     val availableShips = originPlanet.stationedFleet.filterValues { it > 0 }
+    val selectedFleet = selectedShips.filterValues { it > 0 }
+    val canLaunch = availableShips.isNotEmpty() && selectedFleet.isNotEmpty()
 
+    // Scrollable mission setup on top, fixed launch bar pinned to the bottom edge.
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
     VisorText(targetPlanet.name.uppercase(Locale.US), style = VisorType.label, color = VisorColors.TextPrimary)
     VisorText(
         "${targetPlanet.biome.displayName.uppercase(Locale.US)} · ORBIT ${targetPlanet.orbit} · HQ ${targetPlanet.hqLevel}",
@@ -530,7 +556,6 @@ fun RemotePlanetActionContent(
         }
     }
 
-    val selectedFleet = selectedShips.filterValues { it > 0 }
     val fleetPower = selectedFleet.entries.sumOf { (ship, count) -> ship.stats.damage * count }
     val cargoCapacity = selectedFleet.entries.sumOf { (ship, count) -> ship.stats.cargoCapacity * count }
     val troopCapacity = selectedFleet.entries.sumOf { (ship, count) -> ship.stats.troopCapacity * count }
@@ -572,56 +597,69 @@ fun RemotePlanetActionContent(
         VisorText("MTL: ${formatAmount(cargoMetal)}", style = VisorType.micro, color = VisorColors.TextPrimary)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             VisorButton(label = "-", accent = accent, enabled = cargoMetal > 0, onClick = { cargoMetal = (cargoMetal - 100.0).coerceAtLeast(0.0) }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "+", accent = accent, enabled = cargoMetal + 100 <= cargoCapacity, onClick = { cargoMetal += 100.0 }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "MAX", accent = accent, onClick = { cargoMetal = cargoCapacity }, modifier = Modifier.width(36.dp).height(20.dp))
+            VisorButton(label = "+", accent = accent, enabled = cargoMetal + 100 <= cargoCapacity && cargoMetal + 100 <= originPlanet.resources.metal, onClick = { cargoMetal += 100.0 }, modifier = Modifier.width(24.dp).height(20.dp))
+            VisorButton(label = "MAX", accent = accent, enabled = cargoCapacity > 0 && originPlanet.resources.metal > 0, onClick = { cargoMetal = minOf(cargoCapacity, originPlanet.resources.metal) }, modifier = Modifier.width(36.dp).height(20.dp))
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         VisorText("GAS: ${formatAmount(cargoGas)}", style = VisorType.micro, color = VisorColors.TextPrimary)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             VisorButton(label = "-", accent = accent, enabled = cargoGas > 0, onClick = { cargoGas = (cargoGas - 100.0).coerceAtLeast(0.0) }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "+", accent = accent, enabled = cargoGas + 100 <= cargoCapacity, onClick = { cargoGas += 100.0 }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "MAX", accent = accent, onClick = { cargoGas = cargoCapacity }, modifier = Modifier.width(36.dp).height(20.dp))
+            VisorButton(label = "+", accent = accent, enabled = cargoGas + 100 <= cargoCapacity && cargoGas + 100 <= originPlanet.resources.gas, onClick = { cargoGas += 100.0 }, modifier = Modifier.width(24.dp).height(20.dp))
+            VisorButton(label = "MAX", accent = accent, enabled = cargoCapacity > 0 && originPlanet.resources.gas > 0, onClick = { cargoGas = minOf(cargoCapacity, originPlanet.resources.gas) }, modifier = Modifier.width(36.dp).height(20.dp))
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         VisorText("CRY: ${formatAmount(cargoCrystal)}", style = VisorType.micro, color = VisorColors.TextPrimary)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             VisorButton(label = "-", accent = accent, enabled = cargoCrystal > 0, onClick = { cargoCrystal = (cargoCrystal - 50.0).coerceAtLeast(0.0) }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "+", accent = accent, enabled = cargoCrystal + 50 <= cargoCapacity, onClick = { cargoCrystal += 50.0 }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "MAX", accent = accent, onClick = { cargoCrystal = cargoCapacity }, modifier = Modifier.width(36.dp).height(20.dp))
+            VisorButton(label = "+", accent = accent, enabled = cargoCrystal + 50 <= cargoCapacity && cargoCrystal + 50 <= originPlanet.resources.crystals, onClick = { cargoCrystal += 50.0 }, modifier = Modifier.width(24.dp).height(20.dp))
+            VisorButton(label = "MAX", accent = accent, enabled = cargoCapacity > 0 && originPlanet.resources.crystals > 0, onClick = { cargoCrystal = minOf(cargoCapacity, originPlanet.resources.crystals) }, modifier = Modifier.width(36.dp).height(20.dp))
         }
     }
 
-    Spacer(Modifier.height(4.dp))
-    VisorButton(
-        label = "РАЗВЕДКА (SPY)",
-        accent = accent,
-        enabled = selectedFleet.isNotEmpty(),
-        onClick = { onLaunchMission(MissionType.SPY, selectedFleet, selectedTroops, Resources()) },
-        modifier = Modifier.fillMaxWidth().height(24.dp),
-    )
-    VisorButton(
-        label = "ТРАНСПОРТ",
-        accent = accent,
-        enabled = selectedFleet.isNotEmpty(),
-        onClick = { onLaunchMission(MissionType.TRANSPORT, selectedFleet, selectedTroops, Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal)) },
-        modifier = Modifier.fillMaxWidth().height(24.dp),
-    )
-    VisorButton(
-        label = if (underProtectorate) "АТАКА (ПРОТЕКТОРАТ)" else "ОТПРАВИТЬ ФЛОТ (АТАКА)",
-        accent = VisorColors.ProgressAttack,
-        enabled = selectedFleet.isNotEmpty() && !underProtectorate,
-        onClick = { onLaunchMission(MissionType.ATTACK, selectedFleet, selectedTroops, Resources()) },
-        modifier = Modifier.fillMaxWidth().height(24.dp),
-    )
-    VisorButton(
-        label = "КОЛОНИЗАЦИЯ",
-        accent = accent,
-        enabled = selectedFleet.isNotEmpty(),
-        onClick = { onLaunchMission(MissionType.TRANSPORT, selectedFleet, selectedTroops, Resources()) },
-        modifier = Modifier.fillMaxWidth().height(24.dp),
-    )
+        }
+
+        // Pinned launch zone: always reachable above the system navigation bar.
+        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+        val hint = when {
+            availableShips.isEmpty() -> "НЕТ КОРАБЛЕЙ НА ${originPlanet.name.uppercase(Locale.US)}"
+            !canLaunch -> "ВЫБЕРИТЕ ХОТЯ БЫ ОДИН КОРАБЛЬ ДЛЯ МИССИИ"
+            underProtectorate -> "АТАКА ЗАБЛОКИРОВАНА: ПРОТЕКТОРАТ HQ < 3"
+            else -> null
+        }
+        if (hint != null) {
+            VisorText(hint, style = VisorType.micro, color = VisorColors.VesperaAccent, maxLines = 2)
+        }
+        VisorButton(
+            label = "РАЗВЕДКА (SPY)",
+            accent = accent,
+            enabled = canLaunch,
+            onClick = { onLaunchMission(MissionType.SPY, selectedFleet, selectedTroops, Resources()) },
+            modifier = Modifier.fillMaxWidth().height(28.dp),
+        )
+        VisorButton(
+            label = "ТРАНСПОРТ",
+            accent = accent,
+            enabled = canLaunch,
+            onClick = { onLaunchMission(MissionType.TRANSPORT, selectedFleet, selectedTroops, Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal)) },
+            modifier = Modifier.fillMaxWidth().height(28.dp),
+        )
+        VisorButton(
+            label = if (underProtectorate) "АТАКА (ПРОТЕКТОРАТ)" else "ОТПРАВИТЬ ФЛОТ (АТАКА)",
+            accent = VisorColors.ProgressAttack,
+            enabled = canLaunch && !underProtectorate,
+            onClick = { onLaunchMission(MissionType.ATTACK, selectedFleet, selectedTroops, Resources()) },
+            modifier = Modifier.fillMaxWidth().height(28.dp),
+        )
+        VisorButton(
+            label = "КОЛОНИЗАЦИЯ",
+            accent = accent,
+            enabled = canLaunch,
+            onClick = { onLaunchMission(MissionType.TRANSPORT, selectedFleet, selectedTroops, Resources()) },
+            modifier = Modifier.fillMaxWidth().height(28.dp),
+        )
+    }
 }
 
 @Composable

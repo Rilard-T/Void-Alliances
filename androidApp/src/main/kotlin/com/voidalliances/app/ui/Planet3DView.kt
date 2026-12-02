@@ -33,7 +33,7 @@ fun Planet3DView(
     onBackgroundTap: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val renderer = remember(planet.id, planet.biome, planet.slots.size, faction) {
+    val renderer = remember(planet.id, planet.biome, planet.ownerId, planet.capitalFaction, faction) {
         PlanetRenderer(
             biome = planet.biome,
             accent = accent.toRgba(),
@@ -41,6 +41,8 @@ fun Planet3DView(
             meshProvider = ObjAssetMeshProvider(context.assets),
             textureProvider = AssetTextureProvider(context.assets),
             faction = faction,
+            ownerId = planet.ownerId,
+            capitalFaction = planet.capitalFaction,
         )
     }
     SideEffect {

@@ -1,5 +1,6 @@
 package com.voidalliances.app.ui
 
+import com.voidalliances.app.R
 import com.voidalliances.app.render.BattleSceneState
 import com.voidalliances.core.combat.BattleCameraMode
 import com.voidalliances.core.combat.BattlePhase
@@ -15,6 +16,7 @@ import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -54,6 +56,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -230,13 +234,19 @@ private fun BridgeCockpitOverlay(
     }
 
     Box(modifier) {
-        Canvas(Modifier.fillMaxSize()) {
-            when (faction) {
-                Faction.AEGIS -> drawAegisBridge(holoColor, playbackMs)
-                Faction.KRYOS -> drawKryosBridge(holoColor, playbackMs)
-                Faction.VESPERA -> drawVesperaBridge(holoColor, playbackMs)
-            }
+        // Faction bridge art with a transparent viewport: drawn above the GL battle
+        // scene, so the alpha channel composites the hull frame around the action.
+        val bridgeArt = when (faction) {
+            Faction.AEGIS -> R.drawable.bridge_aegis
+            Faction.KRYOS -> R.drawable.bridge_kryos
+            Faction.VESPERA -> R.drawable.bridge_vespera
         }
+        Image(
+            painter = painterResource(bridgeArt),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
         VisorText(
             "${faction.shortTag()} BRIDGE // $phaseLabel",
             style = VisorType.micro,

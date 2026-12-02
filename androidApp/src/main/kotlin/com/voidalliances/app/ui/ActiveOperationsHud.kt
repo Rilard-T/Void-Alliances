@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionStatus
+import com.voidalliances.core.model.MissionType
 import java.util.Locale
 
 /**
@@ -167,7 +168,12 @@ fun ActiveOperationsHud(
                         isArrived -> "DONE"
                         isReturning -> "RET"
                         mission.targetAnomalyId != null -> "RAID"
-                        else -> mission.missionType.name.take(4)
+                        else -> when (mission.missionType) {
+                            MissionType.ATTACK -> "ATT"
+                            MissionType.TRANSPORT -> "TRAN"
+                            MissionType.DEPLOY -> "DEPL"
+                            MissionType.SPY -> "SPY"
+                        }
                     }
                     val tagColor = when {
                         isArrived -> VisorColors.AegisAccent

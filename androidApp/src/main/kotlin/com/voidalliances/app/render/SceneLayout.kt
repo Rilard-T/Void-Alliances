@@ -64,5 +64,8 @@ object SceneLayout {
         Biome.ICE -> 2
         Biome.GAS_GIANT -> 3
         Biome.DESERT -> 4
+        Biome.TOXIC -> 5
+        Biome.BARREN -> 6
+        Biome.CRYSTAL -> 7
     }
 }

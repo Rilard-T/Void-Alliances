@@ -1,15 +1,40 @@
 package com.voidalliances.core.model
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
 /** Биом планеты — влияет только на добычу и внешний вид, не на бой. */
-@Serializable
+@Serializable(with = BiomeSerializer::class)
 enum class Biome(val displayName: String) {
     TERRAN("Терра"),
     VOLCANIC("Вулканическая"),
     ICE("Ледяная"),
     GAS_GIANT("Газовый гигант"),
-    DESERT("Пустынная")
+    DESERT("Пустынная"),
+    TOXIC("Токсичная"),
+    BARREN("Безжизненная"),
+    CRYSTAL("Кристаллическая")
+}
+
+/**
+ * Serializes the biome by name, falling back to [Biome.TERRAN] for values written
+ * by a newer client (e.g. a future biome) instead of failing the whole state load.
+ */
+object BiomeSerializer : KSerializer<Biome> {
+    override val descriptor = PrimitiveSerialDescriptor("com.voidalliances.core.model.Biome", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: Biome) {
+        encoder.encodeString(value.name)
+    }
+
+    override fun deserialize(decoder: Decoder): Biome {
+        val raw = decoder.decodeString()
+        return Biome.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: Biome.TERRAN
+    }
 }
 
 /**
@@ -60,7 +85,9 @@ data class Planet(
     val orbit: Int = 1,
     val shipBuildQueue: List<ShipBuildOrder> = emptyList(),
     val troopBuildQueue: List<TroopBuildOrder> = emptyList(),
-    val orbitalDefenseBuildQueue: List<OrbitalDefenseBuildOrder> = emptyList()
+    val orbitalDefenseBuildQueue: List<OrbitalDefenseBuildOrder> = emptyList(),
+    /** Фракция, столицей которой является планета; null для колоний и диких миров. */
+    val capitalFaction: Faction? = null
 ) {
     /** Уровень HQ на планете; 0, если HQ ещё не построен. */
     val hqLevel: Int

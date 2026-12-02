@@ -43,12 +43,19 @@ in vec3 vNormal;
 in vec3 vLocalPos;
 in vec2 vUv;
 
-uniform int   uBiome;      // 0 terran, 1 volcanic, 2 ice, 3 gas, 4 desert
+uniform int   uBiome;      // 0 terran, 1 volcanic, 2 ice, 3 gas, 4 desert, 5 toxic, 6 barren, 7 crystal
 uniform float uTime;
 uniform float uSeed;
 uniform vec3  uLightDir;
 uniform vec3  uCameraPos;
 uniform vec3  uAtmosphere;
+
+// Baked 2:1 equirectangular maps: day albedo + night lights / lava fissures.
+uniform int       uHasTexture;      // 1 = sample uDayMap instead of procedural albedo
+uniform int       uHasEmissive;     // 1 = sample uEmissiveMap on the night side
+uniform sampler2D uDayMap;
+uniform sampler2D uEmissiveMap;
+uniform float     uEmissiveStrength;
 
 out vec4 fragColor;
 
@@ -143,7 +150,7 @@ void main() {
         albedo = mix(albedo, vec3(0.78, 0.34, 0.18), storm * 0.7);
         specular = 0.0;
         roughness = 0.95;
-    } else {
+    } else if (uBiome == 4) {
         // ---- DESERT: dunes, dust and sun-bleached rock ----------------------
         float dunes = fbm3(p * 4.2 + uSeed);
         float stripes = sin(p.x * 34.0 + p.z * 18.0 + dunes * 9.0) * 0.5 + 0.5;
@@ -153,16 +160,64 @@ void main() {
         albedo = mix(albedo, vec3(0.30, 0.20, 0.14), rock * 0.5);
         specular = pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 12.0) * 0.15;
         roughness = 0.9;
+    } else if (uBiome == 5) {
+        // ---- TOXIC: acid seas, corrosive haze and bubbling pools ------------
+        float goo = fbm3(p * 3.6 + uSeed);
+        float veins = smoothstep(0.62, 0.92, ridged(p * 7.5 + uSeed * 1.3));
+        albedo = mix(vec3(0.06, 0.10, 0.04), vec3(0.30, 0.48, 0.12), goo);
+        albedo = mix(albedo, vec3(0.46, 0.75, 0.18), smoothstep(0.42, 0.66, goo));
+        albedo = mix(albedo, vec3(0.16, 0.34, 0.10), veins * 0.45);
+        float glowPulse = 0.7 + 0.3 * sin(uTime * 1.2 + goo * 9.0);
+        emission = vec3(0.35, 0.95, 0.18) * smoothstep(0.78, 0.97, goo) * 0.7 * glowPulse;
+        specular = pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 30.0) * 0.35;
+        roughness = 0.55;
+    } else if (uBiome == 6) {
+        // ---- BARREN: cratered grey rock with fine regolith dust -------------
+        float rock = fbm3(p * 5.5 + uSeed);
+        float craters = smoothstep(0.80, 0.98, ridged(p * 8.0 + uSeed * 2.2));
+        albedo = mix(vec3(0.20, 0.20, 0.21), vec3(0.52, 0.50, 0.48), rock);
+        albedo = mix(albedo, vec3(0.12, 0.12, 0.13), craters * 0.55);
+        albedo += vec3(0.05) * smoothstep(0.55, 0.9, fbm3(p * 13.0));
+        specular = pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 8.0) * 0.08;
+        roughness = 0.95;
+    } else {
+        // ---- CRYSTAL: faceted crystal fields lit from within ----------------
+        float facets = abs(noise3(p * 11.0 + uSeed) * 2.0 - 1.0);
+        float veins = smoothstep(0.55, 0.95, ridged(p * 6.0 + uSeed));
+        albedo = mix(vec3(0.12, 0.18, 0.34), vec3(0.55, 0.72, 0.95), 1.0 - facets);
+        albedo = mix(albedo, vec3(0.78, 0.88, 1.0), veins * 0.55);
+        float shimmer = 0.7 + 0.3 * sin(uTime * 2.0 + facets * 14.0);
+        emission = vec3(0.38, 0.62, 1.0) * veins * 0.85 * shimmer;
+        specular = pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 90.0) * 1.1;
+        roughness = 0.15;
+    }
+
+    // Baked maps override the procedural albedo; UV is flipped because the
+    // sphere mesh uses +v at the north pole while bitmap row 0 is the north.
+    vec2 texUv = vec2(vUv.x, 1.0 - vUv.y);
+    if (uHasTexture == 1) {
+        albedo = texture(uDayMap, texUv).rgb;
+        emission *= 0.0;
+        specular *= 0.35;
     }
 
     vec3 L = normalize(uLightDir);
     float ndl = max(dot(n, L), 0.0);
     float wrap = ndl * 0.92 + 0.08;
     float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.2);
+    // 0 on the day side, 1 once the surface turns well past the terminator.
+    // Written with ascending edges: smoothstep(edge0 > edge1) is undefined in GLSL ES.
+    float nightFactor = 1.0 - smoothstep(-0.2, 0.1, dot(normalize(vNormal), L));
 
     vec3 color = albedo * wrap;
     color += vec3(0.9, 0.95, 1.0) * specular * (1.0 - roughness * 0.6);
     color += emission;
+    if (uHasEmissive == 1) {
+        vec3 lights = texture(uEmissiveMap, texUv).rgb;
+        // Cities and lava fissures read strongest in the dark; a small base
+        // keeps the authored map visible at the terminator.
+        color += lights * uEmissiveStrength * (0.22 + nightFactor * 1.9);
+    }
     color += uAtmosphere * rim * 0.55;
     // Slight cool ambient on the night side keeps the silhouette readable
     // without a second light source.

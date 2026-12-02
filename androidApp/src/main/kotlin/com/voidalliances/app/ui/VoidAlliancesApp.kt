@@ -394,6 +394,8 @@ fun VoidAlliancesApp(
                         visible = drawerOpen,
                         accent = accent,
                         onClose = { clearSelection() },
+                        // The fleet composer pins its launch bar; other panels scroll as a whole.
+                        scrollable = drawerOpen && remotePlanet == null,
                         modifier = Modifier.align(Alignment.CenterEnd).zIndex(15f),
                     ) {
                         when {
