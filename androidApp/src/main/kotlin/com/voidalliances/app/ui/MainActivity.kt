@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.core.view.WindowCompat
 import com.voidalliances.app.ota.OtaAssets
 import com.voidalliances.app.render.AssetDataCache
+import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.core.server.LocalAuthoritativeServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,7 @@ class MainActivity : ComponentActivity() {
         // Installs the OTA lookup before any texture is decoded, then checks for a
         // newer asset pack in the background. Offline simply keeps the APK set.
         OtaAssets.initialize(applicationContext)
+        PlanetLightSettings.load(applicationContext)
         OtaAssets.checkForUpdates(preloadScope)
         AssetDataCache.preloadAllAsync(applicationContext.assets, preloadScope)
         WindowCompat.setDecorFitsSystemWindows(window, false)

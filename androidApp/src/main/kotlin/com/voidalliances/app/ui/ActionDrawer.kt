@@ -45,6 +45,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.voidalliances.app.render.PlanetLightSettings
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
@@ -467,6 +469,21 @@ fun PlanetActionContent(
             onClick = { onOpenReplay(lastBattleId) },
             modifier = Modifier.fillMaxWidth().height(24.dp),
         )
+    }
+    val lightCtx = LocalContext.current
+    Spacer(Modifier.height(4.dp))
+    VisorText("СВЕТ (БЫСТРЫЙ)", style = VisorType.micro, color = VisorColors.TextDim)
+    Spacer(Modifier.height(2.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        PlanetLightSettings.Preset.entries.forEach { p ->
+            val selected = PlanetLightSettings.preset == p
+            VisorButton(
+                label = p.name,
+                accent = if (selected) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+                onClick = { PlanetLightSettings.savePreset(lightCtx, p) },
+                modifier = Modifier.weight(1f).height(20.dp),
+            )
+        }
     }
     Spacer(Modifier.height(4.dp))
     VisorButton(

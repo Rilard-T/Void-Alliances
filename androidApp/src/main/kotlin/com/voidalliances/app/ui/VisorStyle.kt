@@ -99,12 +99,14 @@ fun Faction.visorAccent(): Color = when (this) {
     Faction.AEGIS -> VisorColors.AegisAccent
     Faction.KRYOS -> VisorColors.KryosAccent
     Faction.VESPERA -> VisorColors.VesperaAccent
+    Faction.PIRATES -> VisorColors.KryosAccent
 }
 
 fun Faction.shortTag(): String = when (this) {
     Faction.AEGIS -> "AEGIS"
     Faction.KRYOS -> "KRYOS"
     Faction.VESPERA -> "VESPERA"
+    Faction.PIRATES -> "PIRATES"
 }
 
 @Composable

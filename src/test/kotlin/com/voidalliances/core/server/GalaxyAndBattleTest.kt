@@ -230,7 +230,8 @@ class GalaxyAndBattleTest {
         // Аномалия одноразовая и исчезает после успешного рейда.
         assertTrue(after.anomalies.none { it.id == "anomaly_cache" })
         assertTrue(after.player.voidCores > coresBefore)
-        assertEquals(1, after.battleReports.size)
+        // Мирный сигнал (без охраны) не порождает боевой отчёт.
+        assertEquals(0, after.battleReports.size)
 
         // Флот не «исчезает»: выжившие летят домой отдельной обратной миссией.
         val returning = after.fleets.single { it.missionId == mission.missionId }

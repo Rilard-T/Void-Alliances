@@ -17,7 +17,10 @@ enum class Faction(val displayName: String) {
     KRYOS("Kryos Dominion"),
 
     /** Быстрее добыча ресурсов и полёты флотов. */
-    VESPERA("Vespera Pact")
+    VESPERA("Vespera Pact"),
+
+    /** Пираты / NPC-мародёры: враждебная сущность для PvE-сигналов. */
+    PIRATES("Pirates")
 }
 
 /**

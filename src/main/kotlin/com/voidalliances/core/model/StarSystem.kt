@@ -63,6 +63,9 @@ data class SpaceAnomaly(
     /** Активна ли точка на момент [now]. */
     fun isActiveAt(now: Long): Boolean = expiresAt > now
 
+    /** Мирный сигнал: без охраны — сбор/исследование без боя. */
+    val isPeaceful: Boolean get() = guardFleet.isEmpty()
+
     /**
      * Синтетическая «планета»-опора для CombatEngine.
      *

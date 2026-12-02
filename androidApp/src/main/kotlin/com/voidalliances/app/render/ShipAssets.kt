@@ -50,6 +50,7 @@ object ShipAssetCatalog {
         Faction.AEGIS -> "aegis"
         Faction.KRYOS -> "kryos"
         Faction.VESPERA -> "vespera"
+        Faction.PIRATES -> "kryos"
     }
 
     /** `CombatantType` → file hull name, null for units without a mesh. */

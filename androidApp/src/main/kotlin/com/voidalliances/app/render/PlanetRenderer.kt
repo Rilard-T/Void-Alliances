@@ -46,7 +46,8 @@ class PlanetRenderer(
 
     // Touch-driven state. Written from the UI thread, read from the GL thread.
     @Volatile var yaw: Float = 0f
-    @Volatile var pitch: Float = 0.12f
+    // Фиксированный наклон оси вращения (≈20°): вращение вокруг полюсов.
+    @Volatile var pitch: Float = 0.35f
     @Volatile var yawVel: Float = 0f
     @Volatile var pitchVel: Float = 0f
     @Volatile var slots: List<BuildingSlot> = emptyList()
@@ -68,12 +69,12 @@ class PlanetRenderer(
         yaw += dx * s
         pitch = (pitch + dy * s).coerceIn(-1.15f, 1.15f)
         yawVel = (dx * s * 0.35f).coerceIn(-0.04f, 0.04f)
-        pitchVel = (dy * s * 0.35f).coerceIn(-0.04f, 0.04f)
+        pitchVel = (dy * s * 0.35f).coerceIn(-0.02f, 0.02f)
     }
 
     fun fling(vx: Float, vy: Float) {
         yawVel = (yawVel + vx * 0.00020f).coerceIn(-0.045f, 0.045f)
-        pitchVel = (pitchVel + vy * 0.00020f).coerceIn(-0.045f, 0.045f)
+        pitchVel = (pitchVel + vy * 0.00020f).coerceIn(-0.02f, 0.02f)
     }
 
     override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
@@ -172,8 +173,9 @@ class PlanetRenderer(
         planetProg.setInt("uBiome", SceneLayout.biomeIndex(biome))
         planetProg.setFloat("uTime", (System.currentTimeMillis() % 100000) / 1000f)
         planetProg.setFloat("uSeed", planetMaterial.seed)
-        // Oblique side sun so the lit limb, terminator and night side all show.
-        planetProg.setVec3("uLightDir", PlanetLighting.X, PlanetLighting.Y, PlanetLighting.Z)
+        // Live light direction from settings (preset).
+        val ld = PlanetLightSettings.lightDir()
+        planetProg.setVec3("uLightDir", ld[0], ld[1], ld[2])
         planetProg.setVec3("uCameraPos", 0f, 0f, 4.2f)
         planetProg.setVec3("uAtmosphere", planetMaterial.atmosphere.r, planetMaterial.atmosphere.g, planetMaterial.atmosphere.b)
         bindPlanetTextures(planetProg)
@@ -281,7 +283,7 @@ class PlanetRenderer(
         val emissiveMap = planetTextures.emissiveMap?.let(textureProvider::texture)
         program.setInt("uHasTexture", if (dayMap != null) 1 else 0)
         program.setInt("uHasEmissive", if (emissiveMap != null) 1 else 0)
-        program.setFloat("uEmissiveStrength", planetTextures.emissiveStrength)
+        program.setFloat("uEmissiveStrength", planetTextures.emissiveStrength * PlanetLightSettings.emissive)
         if (dayMap != null) {
             program.setInt("uDayMap", 0)
             dayMap.bind(0)

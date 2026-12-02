@@ -551,12 +551,13 @@ class BattleRenderer(
                 weaponFires.firstOrNull { it.targetSquadId == ev.targetSquadId }?.vfxSkinId,
                 ev.hitIntensity.toFloat(),
             )
-            val intensity = shieldMat.intensity * 0.45f * (1f - age / 550f)
+            val intensity = shieldMat.intensity * 0.30f * (1f - age / 550f)
             GLES30.glDepthMask(false)
             val m = FloatArray(16)
             Matrix.setIdentityM(m, 0)
             Matrix.translateM(m, 0, pos[0], pos[1], pos[2])
-            Matrix.scaleM(m, 0, 0.62f, 0.62f, 0.62f)
+            // Тонкий прилегающий слой по контуру корпуса (rim/Fresnel), а не крупная сфера.
+            Matrix.scaleM(m, 0, 1.08f, 1.08f, 1.08f)
             val smvp = FloatArray(16)
             Matrix.multiplyMM(smvp, 0, vpMatrix, 0, m, 0)
             shieldProgram.use()

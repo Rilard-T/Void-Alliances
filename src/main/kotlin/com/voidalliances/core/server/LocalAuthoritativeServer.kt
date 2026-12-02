@@ -542,11 +542,10 @@ class LocalAuthoritativeServer(
             )
         }
 
-        if (request.ships.isEmpty()) {
+        // Нулевые/отрицательные записи (промежуточное состояние сборки) игнорируем,
+        // чтобы не выдавать ложное красное сообщение.
+        if (request.ships.isEmpty() || request.ships.values.all { it <= 0 }) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Флот должен содержать хотя бы один корабль")
-        }
-        if (request.ships.values.any { it <= 0 } || request.troops.values.any { it <= 0 }) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Количество кораблей и войск должно быть положительным")
         }
 
         val ships = normalizeFleet(request.ships)
@@ -745,6 +744,25 @@ class LocalAuthoritativeServer(
                             mission.ships,
                             mission.troops,
                             state.systemIdOf(mission.targetAnomalyId),
+                            targetOrbit = 0
+                        )
+                        continue
+                    }
+
+                    // Мирный сигнал (без охраны): без боя, сразу награда/сбор.
+                    if (targetAnomaly.isPeaceful) {
+                        planets[mission.originPlanetId]?.let { origin ->
+                            planets[origin.id] = origin.copy(
+                                resources = origin.resources + targetAnomaly.rewardResources
+                            )
+                        }
+                        player = player.copy(voidCores = player.voidCores + targetAnomaly.guaranteedVoidCores)
+                        anomalies.remove(targetAnomaly.id)
+                        scheduleReturn(
+                            mission,
+                            mission.ships,
+                            mission.troops,
+                            targetAnomaly.systemId,
                             targetOrbit = 0
                         )
                         continue

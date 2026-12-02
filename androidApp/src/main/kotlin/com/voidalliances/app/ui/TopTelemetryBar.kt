@@ -1,6 +1,7 @@
 package com.voidalliances.app.ui
 
 import com.voidalliances.app.ota.OtaAssets
+import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.ota.OtaPhase
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.PlayerProfile
@@ -93,7 +94,12 @@ fun TopTelemetryBar(
                 ProtectorateBadge()
                 Spacer(Modifier.width(8.dp))
             }
-            SettingsGlyph(onClick = onSettingsClick, size = 22.dp)
+            VisorButton(
+                label = "SETTINGS",
+                accent = VisorColors.AegisAccent,
+                onClick = onSettingsClick,
+                modifier = Modifier.width(72.dp).height(22.dp),
+            )
         }
     }
 }
@@ -143,9 +149,25 @@ fun SettingsDialog(
     val context = LocalContext.current
     val otaScope = rememberCoroutineScope()
     val ota by OtaAssets.state.collectAsState()
+    var lightPreset by remember { mutableStateOf(PlanetLightSettings.preset) }
+    var emissive by remember { mutableStateOf(PlanetLightSettings.emissive) }
+    var markers by remember { mutableStateOf(PlanetLightSettings.showMarkers) }
+    var effects by remember { mutableStateOf(PlanetLightSettings.effectsEnabled) }
+    var sound by remember { mutableStateOf(PlanetLightSettings.soundEnabled) }
+    var vibro by remember { mutableStateOf(PlanetLightSettings.vibrationEnabled) }
+    var gfx by remember { mutableStateOf(PlanetLightSettings.graphicsQuality) }
+    var sessionDetail by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
+        PlanetLightSettings.load(context)
         OtaAssets.initialize(context)
         OtaAssets.refresh()
+        lightPreset = PlanetLightSettings.preset
+        emissive = PlanetLightSettings.emissive
+        markers = PlanetLightSettings.showMarkers
+        effects = PlanetLightSettings.effectsEnabled
+        sound = PlanetLightSettings.soundEnabled
+        vibro = PlanetLightSettings.vibrationEnabled
+        gfx = PlanetLightSettings.graphicsQuality
     }
     Dialog(
         onDismissRequest = onDismiss,
@@ -153,19 +175,14 @@ fun SettingsDialog(
     ) {
         Column(
             Modifier
-                .width(320.dp)
-                .heightIn(max = 320.dp)
+                .width(360.dp)
+                .heightIn(max = 520.dp)
                 .background(VisorColors.Panel.copy(alpha = 0.95f))
                 .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
         ) {
             Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -178,13 +195,6 @@ fun SettingsDialog(
                     modifier = Modifier.width(42.dp).height(22.dp),
                 )
             }
-                VisorButton(
-                    label = "[ X ]",
-                    accent = VisorColors.TextDim,
-                    onClick = onDismiss,
-                    modifier = Modifier.width(56.dp).height(22.dp),
-                )
-            }
             Spacer(Modifier.height(8.dp))
             VisorText("VISOR DISPLAY", style = VisorType.micro, color = VisorColors.TextDim)
             Spacer(Modifier.height(4.dp))
@@ -194,6 +204,76 @@ fun SettingsDialog(
                 onClick = onToggleVisor,
                 modifier = Modifier.fillMaxWidth().height(26.dp),
             )
+            Spacer(Modifier.height(10.dp))
+            VisorText("ОСВЕЩЕНИЕ ПЛАНЕТЫ", style = VisorType.micro, color = VisorColors.TextDim)
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                PlanetLightSettings.Preset.entries.forEach { p ->
+                    val selected = lightPreset == p
+                    VisorButton(
+                        label = p.name,
+                        accent = if (selected) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+                        onClick = {
+                            lightPreset = p
+                            PlanetLightSettings.savePreset(context, p)
+                        },
+                        modifier = Modifier.weight(1f).height(22.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            VisorText("EMISSIVE: ${String.format(java.util.Locale.US, "%.2f", emissive)}", style = VisorType.micro, color = VisorColors.TextDim)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(0f, 0.5f, 1f, 1.5f, 2f, 3f).forEach { v ->
+                    val selected = kotlin.math.abs(emissive - v) < 0.01f
+                    VisorButton(
+                        label = String.format(java.util.Locale.US, "%.1f", v),
+                        accent = if (selected) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+                        onClick = {
+                            emissive = v
+                            PlanetLightSettings.saveEmissive(context, v)
+                        },
+                        modifier = Modifier.weight(1f).height(22.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            VisorText("ГРАФИКА / ИНТЕРФЕЙС", style = VisorType.micro, color = VisorColors.TextDim)
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf("LOW" to 0, "MED" to 1, "HIGH" to 2).forEach { (label, v) ->
+                    val selected = gfx == v
+                    VisorButton(
+                        label = label,
+                        accent = if (selected) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+                        onClick = {
+                            gfx = v
+                            PlanetLightSettings.saveGraphicsQuality(context, v)
+                        },
+                        modifier = Modifier.weight(1f).height(22.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            @Composable fun toggleRow(label: String, value: Boolean, key: String, onChange: (Boolean) -> Unit) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    VisorText(label, style = VisorType.micro, color = VisorColors.TextPrimary)
+                    VisorButton(
+                        label = if (value) "ON" else "OFF",
+                        accent = if (value) VisorColors.KryosAccent else VisorColors.ProgressAttack,
+                        onClick = {
+                            val nv = !value
+                            onChange(nv)
+                            PlanetLightSettings.saveToggle(context, key, nv)
+                        },
+                        modifier = Modifier.width(60.dp).height(20.dp),
+                    )
+                }
+            }
+            toggleRow("МАРКЕРЫ", markers, PlanetLightSettings.KEY_MARKERS) { markers = it }
+            toggleRow("ЭФФЕКТЫ", effects, PlanetLightSettings.KEY_EFFECTS) { effects = it }
+            toggleRow("ЗВУК", sound, PlanetLightSettings.KEY_SOUND) { sound = it }
+            toggleRow("ВИБРООТКЛИК", vibro, PlanetLightSettings.KEY_VIBRO) { vibro = it }
             Spacer(Modifier.height(10.dp))
             VisorText("BATTLE SANDBOX", style = VisorType.micro, color = VisorColors.TextDim)
             Spacer(Modifier.height(4.dp))
@@ -252,8 +332,22 @@ fun SettingsDialog(
                 onClick = { OtaAssets.resetCache(otaScope) },
                 modifier = Modifier.fillMaxWidth().height(26.dp),
             )
-            Spacer(Modifier.height(6.dp))
-            VisorText("TELEMETRY 1 Hz", style = VisorType.micro, color = VisorColors.TextDim)
+            Spacer(Modifier.height(10.dp))
+            VisorText("СЕССИЯ", style = VisorType.micro, color = VisorColors.TextDim)
+            Spacer(Modifier.height(4.dp))
+            VisorButton(
+                label = "СБРОСИТЬ ТЕСТОВУЮ СЕССИЮ",
+                accent = VisorColors.ProgressAttack,
+                onClick = {
+                    runCatching { java.io.File(context.filesDir, "void_alliances_save.json").delete() }
+                    sessionDetail = "Файл сохранения удалён. Перезапустите приложение для чистой сессии."
+                },
+                modifier = Modifier.fillMaxWidth().height(26.dp),
+            )
+            sessionDetail?.let { d ->
+                Spacer(Modifier.height(2.dp))
+                VisorText(d, style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
+            }
         }
     }
 }

@@ -274,6 +274,15 @@ fun BattleReplayHud(
                 )
             }
         }
+        if (metrics.phaseLabel == "GROUND ASSAULT") {
+            GroundAssaultPanel(
+                replay = replay,
+                share = metrics.attackerShare,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 14.dp, top = 72.dp),
+            )
+        }
     }
 }
 
@@ -294,6 +303,7 @@ private fun BridgeCockpitOverlay(
         Faction.AEGIS -> Color(0xFF00E5FF)
         Faction.KRYOS -> Color(0xFFFF9100)
         Faction.VESPERA -> Color(0xFFFFD54F)
+        Faction.PIRATES -> Color(0xFFFF5252)
     }
 
     Box(modifier) {
@@ -303,6 +313,7 @@ private fun BridgeCockpitOverlay(
             Faction.AEGIS -> R.drawable.bridge_aegis
             Faction.KRYOS -> R.drawable.bridge_kryos
             Faction.VESPERA -> R.drawable.bridge_vespera
+            Faction.PIRATES -> R.drawable.bridge_kryos
         }
         val factionKey = faction.name.lowercase()
         // An OTA pack may replace the bridge art; otherwise the APK drawable is used.
@@ -842,6 +853,64 @@ fun BattleSummaryDialog(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun GroundAssaultPanel(
+    replay: BattleReplay,
+    share: Float,
+    modifier: Modifier = Modifier,
+) {
+    val report = replay.report
+    val atkTroops = report.survivingAttackerTroops.values.sum() + report.attackerLosses.troops.values.sum()
+    val defTroops = report.survivingDefenderTroops.values.sum() + report.defenderLosses.troops.values.sum()
+    val atkShips = report.survivingAttackerShips.values.sum() + report.attackerLosses.ships.values.sum()
+    val defShips = report.survivingDefenderShips.values.sum() + report.defenderLosses.ships.values.sum()
+    val defTurrets = report.survivingDefenderTurrets + report.defenderLosses.orbitalDefenseUnits
+    val sectors = 5
+    val captured = (share * sectors).roundToInt().coerceIn(0, sectors)
+
+    Column(
+        modifier
+            .width(230.dp)
+            .background(VisorColors.Panel.copy(alpha = 0.88f))
+            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        VisorText("GROUND ASSAULT // СХЕМА", style = VisorType.label, color = VisorColors.TextPrimary)
+        VisorText("Фаза штурма: захват секторов", style = VisorType.micro, color = VisorColors.TextDim)
+        Spacer(Modifier.height(2.dp))
+        Canvas(Modifier.fillMaxWidth().height(56.dp)) {
+            val spacing = size.width / (sectors + 1)
+            val cy = size.height * 0.45f
+            val r = 9.dp.toPx()
+            // frontline
+            drawLine(
+                color = VisorColors.Hairline,
+                start = Offset(spacing, cy),
+                end = Offset(size.width - spacing, cy),
+                strokeWidth = 1.2.dp.toPx(),
+            )
+            for (i in 0 until sectors) {
+                val x = spacing * (i + 1)
+                val color = if (i < captured) VisorColors.ProgressAttack else VisorColors.ProgressDefender
+                drawCircle(color = color.copy(alpha = 0.25f), radius = r * 1.6f, center = Offset(x, cy))
+                drawCircle(color = color, radius = r, center = Offset(x, cy), style = Stroke(1.4.dp.toPx()))
+                drawCircle(color = Color.White, radius = 2.dp.toPx(), center = Offset(x, cy))
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            VisorText("ЗАХВАЧЕНО $captured/$sectors", style = VisorType.micro, color = VisorColors.ProgressAttack)
+            VisorText("ПРОГРЕСС ${(share * 100f).roundToInt()}%", style = VisorType.micro, color = VisorColors.TextDim)
+        }
+        Box(Modifier.fillMaxWidth().height(3.dp).background(VisorColors.Hairline)) {
+            Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).height(3.dp).background(VisorColors.ProgressAttack))
+        }
+        Spacer(Modifier.height(2.dp))
+        VisorText("АТАКА: $atkShips кор. · $atkTroops дес.", style = VisorType.micro, color = VisorColors.ProgressAttack)
+        VisorText("ОБОРОНА: $defShips кор. · $defTroops дес. · $defTurrets тур.", style = VisorType.micro, color = VisorColors.ProgressDefender)
     }
 }
 
