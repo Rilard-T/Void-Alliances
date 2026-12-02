@@ -3,3 +3,8 @@ build/
 local_server_state.json
 *.tmp
 local.properties
+
+# Signing key material — must never be committed
+*.keystore
+*.jks
+keystore.properties
