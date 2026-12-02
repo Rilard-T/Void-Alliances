@@ -2,3 +2,4 @@
 build/
 local_server_state.json
 *.tmp
+local.properties
