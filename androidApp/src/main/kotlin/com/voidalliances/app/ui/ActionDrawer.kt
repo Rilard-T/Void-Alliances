@@ -12,6 +12,8 @@ import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
+import com.voidalliances.core.model.TroopType
+import com.voidalliances.core.model.TroopCatalog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -100,6 +102,8 @@ fun SlotActionContent(
     onSpeedUp: () -> Unit,
     onBuildShip: (ShipType) -> Unit = {},
     onSpeedUpShipOrder: (String) -> Unit = {},
+    onBuildTroop: (TroopType, Int) -> Unit = { _, _ -> },
+    onBuildOrbitalDefense: (Int) -> Unit = {},
 ) {
     VisorText(
         if (slot.isOrbitalSlot) "ORBITAL SLOT" else "SLOT ${"%02d".format(slot.slotId)}",
@@ -289,6 +293,103 @@ fun SlotActionContent(
             }
         }
     }
+
+    // Казармы: найм наземных войск с выбором количества (1 / 5 / 10).
+    if (slot.type == BuildingType.BARRACKS && slot.level >= 1) {
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+        VisorText("КАЗАРМЫ // НАЙМ ДЕСАНТА", style = VisorType.label, color = accent)
+        TroopType.entries.forEach { troop ->
+            val cost1 = TroopCatalog.cost(troop, 1)
+            val buildSec = TroopCatalog.buildSeconds(troop)
+            val barracksLevel = planet.slots.filter { it.type == BuildingType.BARRACKS }.maxOfOrNull { it.level } ?: slot.level
+            val unlocked = barracksLevel >= TroopCatalog.barracksLevelRequired(troop)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Color.White.copy(alpha = 0.03f), RoundedCornerShape(2.dp))
+                    .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        troop.displayName.uppercase(Locale.US),
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(1, 5, 10).forEach { count ->
+                            val cost = TroopCatalog.cost(troop, count)
+                            val canAfford = planet.resources.covers(cost)
+                            VisorButton(
+                                label = "$count",
+                                accent = accent,
+                                enabled = unlocked && canAfford,
+                                onClick = { onBuildTroop(troop, count) },
+                                modifier = Modifier.width(36.dp).height(20.dp),
+                            )
+                        }
+                    }
+                }
+                VisorText(
+                    "${formatAmount(cost1.metal)} M · ${formatAmount(cost1.gas)} G · ${formatAmount(cost1.crystals)} C · ${formatDuration(buildSec * 1000L)}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextDim,
+                )
+            }
+        }
+        if (planet.troopBuildQueue.isNotEmpty()) {
+            VisorText("ОЧЕРЕДЬ КАЗАРМ", style = VisorType.micro, color = VisorColors.TextPrimary)
+            planet.troopBuildQueue.forEach { order ->
+                VisorText(
+                    "${order.troopType.displayName} ×${order.remainingCount} · ${formatDuration(order.completesAt - now)}",
+                    style = VisorType.micro,
+                    color = VisorColors.VesperaAccent,
+                )
+            }
+        }
+    }
+
+    // Орбитальная оборона: строительство турелей с выбором партии 1/5/10.
+    if (slot.type == BuildingType.ORBITAL_DEFENSE && slot.level >= 1) {
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+        VisorText("ОРБИТАЛЬНАЯ ОБОРОНА // ТУРЕЛИ", style = VisorType.label, color = accent)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(1, 5, 10).forEach { count ->
+                val cost = Economy.orbitalDefenseCost(slot.level, count)
+                val buildSec = Economy.orbitalDefenseBuildSeconds(slot.level, count)
+                val canAfford = planet.resources.covers(cost)
+                VisorButton(
+                    label = "+$count",
+                    accent = accent,
+                    enabled = canAfford,
+                    onClick = { onBuildOrbitalDefense(count) },
+                    modifier = Modifier.weight(1f).height(22.dp),
+                )
+            }
+        }
+        VisorText(
+            "Стоимость за 1: ${formatAmount(Economy.orbitalDefenseCost(slot.level, 1).metal)} M · ${formatAmount(Economy.orbitalDefenseCost(slot.level, 1).gas)} G · ${formatAmount(Economy.orbitalDefenseCost(slot.level, 1).crystals)} C",
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+        )
+        if (planet.orbitalDefenseBuildQueue.isNotEmpty()) {
+            VisorText("ОЧЕРЕДЬ ОБОРОНЫ", style = VisorType.micro, color = VisorColors.TextPrimary)
+            planet.orbitalDefenseBuildQueue.forEach { order ->
+                VisorText(
+                    "×${order.remainingCount} · ${formatDuration(order.completesAt - now)}",
+                    style = VisorType.micro,
+                    color = VisorColors.VesperaAccent,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -367,7 +468,7 @@ fun RemotePlanetActionContent(
     originPlanet: Planet,
     targetPlanet: Planet,
     accent: Color,
-    onLaunchMission: (MissionType, Map<ShipType, Int>) -> Unit,
+    onLaunchMission: (MissionType, Map<ShipType, Int>, Map<TroopType, Int>, Resources) -> Unit,
     onClose: () -> Unit,
 ) {
     val owner = targetPlanet.ownerId?.let { state.playerById(it) }
@@ -378,9 +479,13 @@ fun RemotePlanetActionContent(
         Economy.distanceUnits(fromSys, originPlanet.orbit, toSys, targetPlanet.orbit)
     } else Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
 
-    val scoutShip = originPlanet.stationedFleet.entries.firstOrNull { it.value > 0 }?.key
-    val scoutFleet = if (scoutShip != null) mapOf(scoutShip to 1) else emptyMap()
-    val combatFleet = originPlanet.stationedFleet.filterValues { it > 0 }
+    var selectedShips by remember { mutableStateOf<Map<ShipType, Int>>(emptyMap()) }
+    var selectedTroops by remember { mutableStateOf<Map<TroopType, Int>>(emptyMap()) }
+    var cargoMetal by remember { mutableStateOf(0.0) }
+    var cargoGas by remember { mutableStateOf(0.0) }
+    var cargoCrystal by remember { mutableStateOf(0.0) }
+
+    val availableShips = originPlanet.stationedFleet.filterValues { it > 0 }
 
     VisorText(targetPlanet.name.uppercase(Locale.US), style = VisorType.label, color = VisorColors.TextPrimary)
     VisorText(
@@ -397,32 +502,124 @@ fun RemotePlanetActionContent(
         VisorText("PROTECTORATE: АТАКА ЗАБЛОКИРОВАНА, РАЗВЕДКА ДОСТУПНА", style = VisorType.micro, color = VisorColors.VesperaAccent, maxLines = 2)
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-    if (scoutFleet.isNotEmpty()) {
-        val eta = Economy.travelSeconds(distance, scoutFleet, state.player.faction) * 1000L
-        VisorText("ВРЕМЯ РАЗВЕДКИ: ${formatDuration(eta)}", style = VisorType.micro, color = VisorColors.TextDim)
-    } else {
+
+    VisorText("FLEET COMPOSER", style = VisorType.label, color = accent)
+    if (availableShips.isEmpty()) {
         VisorText("НЕТ КОРАБЛЕЙ НА ${originPlanet.name.uppercase(Locale.US)}", style = VisorType.micro, color = VisorColors.ProgressAttack)
+    } else {
+        availableShips.forEach { (ship, maxCount) ->
+            val sel = selectedShips[ship] ?: 0
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorText("${ship.hull.displayName} (${ship.tier.name}): $sel / $maxCount", style = VisorType.micro, color = VisorColors.TextPrimary)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    VisorButton(label = "-", accent = accent, enabled = sel > 0, onClick = {
+                        selectedShips = selectedShips.toMutableMap().apply { put(ship, (sel - 1).coerceAtLeast(0)) }
+                    }, modifier = Modifier.width(24.dp).height(20.dp))
+                    VisorButton(label = "+", accent = accent, enabled = sel < maxCount, onClick = {
+                        selectedShips = selectedShips.toMutableMap().apply { put(ship, sel + 1) }
+                    }, modifier = Modifier.width(24.dp).height(20.dp))
+                    VisorButton(label = "MAX", accent = accent, enabled = sel < maxCount, onClick = {
+                        selectedShips = selectedShips.toMutableMap().apply { put(ship, maxCount) }
+                    }, modifier = Modifier.width(36.dp).height(20.dp))
+                }
+            }
+        }
     }
 
+    val selectedFleet = selectedShips.filterValues { it > 0 }
+    val fleetPower = selectedFleet.entries.sumOf { (ship, count) -> ship.stats.damage * count }
+    val cargoCapacity = selectedFleet.entries.sumOf { (ship, count) -> ship.stats.cargoCapacity * count }
+    val troopCapacity = selectedFleet.entries.sumOf { (ship, count) -> ship.stats.troopCapacity * count }
+    val eta = if (selectedFleet.isNotEmpty()) Economy.travelSeconds(distance, selectedFleet, state.player.faction) * 1000L else 0L
+
+    VisorText("УДАРНАЯ МОЩЬ: ${formatAmount(fleetPower)}", style = VisorType.micro, color = VisorColors.TextDim)
+    VisorText("ТРЮМ: ${formatAmount(cargoCapacity)} · ДЕСАНТ: ${formatAmount(troopCapacity)}", style = VisorType.micro, color = VisorColors.TextDim)
+    VisorText("ВРЕМЯ ПОЛЁТА: ${formatDuration(eta)}", style = VisorType.micro, color = VisorColors.TextDim)
+
+    if (troopCapacity > 0) {
+        VisorText("ДЕСАНТ", style = VisorType.label, color = accent)
+        TroopType.entries.forEach { troop ->
+            val sel = selectedTroops[troop] ?: 0
+            val totalTroops = selectedTroops.values.sum()
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorText("${troop.displayName}: $sel", style = VisorType.micro, color = VisorColors.TextPrimary)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    VisorButton(label = "-", accent = accent, enabled = sel > 0, onClick = {
+                        selectedTroops = selectedTroops.toMutableMap().apply { put(troop, (sel - 1).coerceAtLeast(0)) }
+                    }, modifier = Modifier.width(24.dp).height(20.dp))
+                    VisorButton(label = "+", accent = accent, enabled = totalTroops < troopCapacity.toInt(), onClick = {
+                        selectedTroops = selectedTroops.toMutableMap().apply { put(troop, sel + 1) }
+                    }, modifier = Modifier.width(24.dp).height(20.dp))
+                    VisorButton(label = "MAX", accent = accent, enabled = sel < troopCapacity.toInt(), onClick = {
+                        val remaining = (troopCapacity.toInt() - totalTroops + sel).coerceAtLeast(0)
+                        selectedTroops = selectedTroops.toMutableMap().apply { put(troop, sel + remaining) }
+                    }, modifier = Modifier.width(36.dp).height(20.dp))
+                }
+            }
+        }
+    }
+
+    VisorText("ГРУЗ (MTL/GAS/CRY)", style = VisorType.label, color = accent)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        VisorText("MTL: ${formatAmount(cargoMetal)}", style = VisorType.micro, color = VisorColors.TextPrimary)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            VisorButton(label = "-", accent = accent, enabled = cargoMetal > 0, onClick = { cargoMetal = (cargoMetal - 100.0).coerceAtLeast(0.0) }, modifier = Modifier.width(24.dp).height(20.dp))
+            VisorButton(label = "+", accent = accent, enabled = cargoMetal + 100 <= cargoCapacity, onClick = { cargoMetal += 100.0 }, modifier = Modifier.width(24.dp).height(20.dp))
+            VisorButton(label = "MAX", accent = accent, onClick = { cargoMetal = cargoCapacity }, modifier = Modifier.width(36.dp).height(20.dp))
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        VisorText("GAS: ${formatAmount(cargoGas)}", style = VisorType.micro, color = VisorColors.TextPrimary)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            VisorButton(label = "-", accent = accent, enabled = cargoGas > 0, onClick = { cargoGas = (cargoGas - 100.0).coerceAtLeast(0.0) }, modifier = Modifier.width(24.dp).height(20.dp))
+            VisorButton(label = "+", accent = accent, enabled = cargoGas + 100 <= cargoCapacity, onClick = { cargoGas += 100.0 }, modifier = Modifier.width(24.dp).height(20.dp))
+            VisorButton(label = "MAX", accent = accent, onClick = { cargoGas = cargoCapacity }, modifier = Modifier.width(36.dp).height(20.dp))
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        VisorText("CRY: ${formatAmount(cargoCrystal)}", style = VisorType.micro, color = VisorColors.TextPrimary)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            VisorButton(label = "-", accent = accent, enabled = cargoCrystal > 0, onClick = { cargoCrystal = (cargoCrystal - 50.0).coerceAtLeast(0.0) }, modifier = Modifier.width(24.dp).height(20.dp))
+            VisorButton(label = "+", accent = accent, enabled = cargoCrystal + 50 <= cargoCapacity, onClick = { cargoCrystal += 50.0 }, modifier = Modifier.width(24.dp).height(20.dp))
+            VisorButton(label = "MAX", accent = accent, onClick = { cargoCrystal = cargoCapacity }, modifier = Modifier.width(36.dp).height(20.dp))
+        }
+    }
+
+    Spacer(Modifier.height(4.dp))
     VisorButton(
         label = "РАЗВЕДКА (SPY)",
         accent = accent,
-        enabled = scoutFleet.isNotEmpty(),
-        onClick = { onLaunchMission(MissionType.SPY, scoutFleet) },
+        enabled = selectedFleet.isNotEmpty(),
+        onClick = { onLaunchMission(MissionType.SPY, selectedFleet, selectedTroops, Resources()) },
         modifier = Modifier.fillMaxWidth().height(24.dp),
     )
     VisorButton(
         label = "ТРАНСПОРТ",
         accent = accent,
-        enabled = scoutFleet.isNotEmpty(),
-        onClick = { onLaunchMission(MissionType.TRANSPORT, scoutFleet) },
+        enabled = selectedFleet.isNotEmpty(),
+        onClick = { onLaunchMission(MissionType.TRANSPORT, selectedFleet, selectedTroops, Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal)) },
         modifier = Modifier.fillMaxWidth().height(24.dp),
     )
     VisorButton(
         label = if (underProtectorate) "АТАКА (ПРОТЕКТОРАТ)" else "ОТПРАВИТЬ ФЛОТ (АТАКА)",
         accent = VisorColors.ProgressAttack,
-        enabled = combatFleet.isNotEmpty(),
-        onClick = { onLaunchMission(MissionType.ATTACK, combatFleet) },
+        enabled = selectedFleet.isNotEmpty() && !underProtectorate,
+        onClick = { onLaunchMission(MissionType.ATTACK, selectedFleet, selectedTroops, Resources()) },
+        modifier = Modifier.fillMaxWidth().height(24.dp),
+    )
+    VisorButton(
+        label = "КОЛОНИЗАЦИЯ",
+        accent = accent,
+        enabled = selectedFleet.isNotEmpty(),
+        onClick = { onLaunchMission(MissionType.TRANSPORT, selectedFleet, selectedTroops, Resources()) },
         modifier = Modifier.fillMaxWidth().height(24.dp),
     )
 }
