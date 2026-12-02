@@ -392,17 +392,8 @@ class StarSystemRenderer(
             }
             meshCache.get(shipKey).draw()
 
-            GLES30.glDepthMask(false)
-            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
-            drawGlowBillboard(
-                center = marker,
-                size = 0.42f,
-                color = arcColor,
-                intensity = 0.95f,
-                falloff = 2.4f,
-                viewProj = vpMatrix,
-                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-            )
+            // Glow billboard over the moving fleet marker removed to avoid the bright
+            // white additive spot above the 3D ship model on the system map.
             GLES30.glDepthMask(true)
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         }
