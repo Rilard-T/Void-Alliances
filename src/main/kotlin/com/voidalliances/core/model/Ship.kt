@@ -43,7 +43,8 @@ data class ShipStats(
     val shield: Double,
     val damage: Double,
     val speed: Double,
-    val cargoCapacity: Double
+    val cargoCapacity: Double,
+    val troopCapacity: Double = 0.0
 ) {
     /**
      * Применяет фракционные бонусы. Щит и броня (hp) усиливаются у AEGIS,
@@ -95,11 +96,11 @@ data class ShipType(
  */
 object ShipCatalog {
     private val baseStats: Map<ShipClass, ShipStats> = mapOf(
-        ShipClass.INTERCEPTOR to ShipStats(hp = 120.0, shield = 80.0, damage = 55.0, speed = 900.0, cargoCapacity = 20.0),
-        ShipClass.FIGHTER to ShipStats(hp = 220.0, shield = 120.0, damage = 90.0, speed = 700.0, cargoCapacity = 50.0),
-        ShipClass.BOMBER to ShipStats(hp = 360.0, shield = 140.0, damage = 180.0, speed = 520.0, cargoCapacity = 40.0),
-        ShipClass.CARRIER to ShipStats(hp = 900.0, shield = 400.0, damage = 60.0, speed = 380.0, cargoCapacity = 300.0),
-        ShipClass.CARGO to ShipStats(hp = 300.0, shield = 90.0, damage = 5.0, speed = 420.0, cargoCapacity = 800.0)
+        ShipClass.INTERCEPTOR to ShipStats(hp = 120.0, shield = 80.0, damage = 55.0, speed = 1150.0, cargoCapacity = 20.0, troopCapacity = 0.0),
+        ShipClass.FIGHTER to ShipStats(hp = 220.0, shield = 120.0, damage = 90.0, speed = 620.0, cargoCapacity = 50.0, troopCapacity = 0.0),
+        ShipClass.BOMBER to ShipStats(hp = 360.0, shield = 140.0, damage = 180.0, speed = 520.0, cargoCapacity = 40.0, troopCapacity = 0.0),
+        ShipClass.CARRIER to ShipStats(hp = 900.0, shield = 400.0, damage = 60.0, speed = 380.0, cargoCapacity = 300.0, troopCapacity = 100.0),
+        ShipClass.CARGO to ShipStats(hp = 300.0, shield = 90.0, damage = 5.0, speed = 420.0, cargoCapacity = 800.0, troopCapacity = 50.0)
     )
 
     /** Стоимость одного корабля MK1; для MK2/MK3 умножается на tier.costMultiplier. */
@@ -127,7 +128,8 @@ object ShipCatalog {
             shield = base.shield * tier.combatMultiplier,
             damage = base.damage * tier.combatMultiplier,
             speed = base.speed * tier.speedMultiplier,
-            cargoCapacity = base.cargoCapacity * tier.combatMultiplier
+            cargoCapacity = base.cargoCapacity * tier.combatMultiplier,
+            troopCapacity = base.troopCapacity * tier.combatMultiplier
         )
     }
 
