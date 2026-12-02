@@ -1,0 +1,100 @@
+    override suspend fun getPlayerState(): GameState = mutate { current, _ -> current }
+
+    override suspend fun startUpgrade(
+        planetId: String,
+        slotId: Int,
+        buildingType: BuildingType
+    ): GameState = mutate { current, now ->
+        val planet = current.requireOwnedPlanet(planetId)
+        val slot = planet.slot(slotId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует на планете $planetId")
+
+        if (slot.isUpgrading) {
+            throw GameException(
+                GameErrorCode.BUILD_IN_PROGRESS,
+                "В слоте $slotId уже идёт стройка до ${slot.upgradeCompletesAt}"
+            )
+        }
+        if (slot.type != null && slot.type != buildingType) {
+            throw GameException(
+                GameErrorCode.INVALID_REQUEST,
+                "Слот $slotId занят зданием ${slot.type}; снести здание нельзя"
+            )
+        }
+        if (slot.isOrbitalSlot && buildingType != BuildingType.ORBITAL_DEFENSE) {
+            throw GameException(
+                GameErrorCode.INVALID_REQUEST,
+                "На орбитальном слоте можно строить только орбитальную оборону"
+            )
+        }
+        if (!slot.isOrbitalSlot && buildingType == BuildingType.ORBITAL_DEFENSE) {
+            throw GameException(
+                GameErrorCode.INVALID_REQUEST,
+                "Орбитальная оборона строится в выделенном орбитальном слоте"
+            )
+        }
+        if (slot.level >= BuildingType.MAX_BUILDING_LEVEL) {
+            throw GameException(GameErrorCode.MAX_LEVEL_REACHED, "Достигнут максимальный уровень здания")
+        }
+        // На планете может быть только один HQ: запрещаем постройку второго HQ в пустом слоте,
+        // но разрешаем улучшение уже существующего штаба выше 2-го уровня.
+        if (buildingType == BuildingType.HQ && slot.type == null && planet.hqLevel > 0) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "На планете уже есть штаб")
+        }
+
+        val targetLevel = slot.level + 1
+        // Правило: уровень любого здания не может превышать уровень HQ на этой планете.
+        // Для самого HQ правило не применяется — он и есть точка отсчёта.
+        if (buildingType != BuildingType.HQ && targetLevel > planet.hqLevel) {
+            throw GameException(
+                GameErrorCode.HQ_LEVEL_TOO_LOW,
+                "Уровень $targetLevel превышает уровень штаба ${planet.hqLevel}"
+            )
+        }
+
+        val cost = Economy.upgradeCost(buildingType, slot.level)
+        if (!planet.resources.covers(cost)) {
+            throw GameException(
+                GameErrorCode.INSUFFICIENT_RESOURCES,
+                "Нужно $cost, доступно ${planet.resources}"
+            )
+        }
+
+        val durationSeconds = Economy.upgradeDurationSeconds(buildingType, slot.level, planet.hqLevel)
+        // Ресурсы списываются сразу при старте стройки — так же ведёт себя настоящий сервер.
+        val updated = planet.copy(
+            resources = planet.resources - cost,
+            slots = planet.slots.map { existing ->
+                if (existing.slotId == slotId) {
+                    existing.copy(
+                        type = buildingType,
+                        upgradeCompletesAt = now + durationSeconds * 1000L
+                    )
+                } else {
+                    existing
+                }
+            }
+        )
+        current.replacePlanet(updated)
+    }
+
+    override suspend fun speedUpWithCores(planetId: String, slotId: Int): GameState = mutate { current, now ->
+        val planet = current.requireOwnedPlanet(planetId)
+        val slot = planet.slot(slotId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует")
+        val completesAt = slot.upgradeCompletesAt
+            ?: throw GameException(GameErrorCode.NO_BUILD_IN_PROGRESS, "В слоте $slotId нет стройки")
+
+        val coreCost = current.chargeCores(completesAt, now)
+        val updatedPlanet = planet.copy(
+            slots = planet.slots.map { existing ->
+                if (existing.slotId == slotId) {
+                    existing.copy(level = existing.level + 1, upgradeCompletesAt = null)
+                } else {
+                    existing
+                }
+            }
+        )
+        current
+            .replacePlanet(updatedPlanet)
+            .copy(player = current.player.copy(voidCores = current.player.voidCores - coreCost))

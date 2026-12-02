@@ -1,0 +1,100 @@
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Количество турелей должно быть положительным")
+        }
+        val planet = current.requireOwnedPlanet(planetId)
+
+        val orbitalSlot = planet.slots.firstOrNull { it.type == BuildingType.ORBITAL_DEFENSE }
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Орбитальный слот не найден")
+        val level = orbitalSlot.level.coerceAtLeast(1)
+
+        val cost = Economy.orbitalDefenseCost(level, count)
+        if (!planet.resources.covers(cost)) {
+            throw GameException(
+                GameErrorCode.INSUFFICIENT_RESOURCES,
+                "Нужно $cost, доступно ${planet.resources}"
+            )
+        }
+
+        val startAt = queueStart(now, planet.orbitalDefenseBuildQueue.map { it.completesAt })
+        val order = OrbitalDefenseBuildOrder(
+            orderId = orderIdFactory(),
+            remainingCount = count,
+            completesAt = startAt + Economy.orbitalDefenseBuildSeconds(level, count)
+        )
+        current.replacePlanet(
+            planet.copy(
+                resources = planet.resources - cost,
+                orbitalDefenseBuildQueue = planet.orbitalDefenseBuildQueue + order
+            )
+        )
+    }
+
+    override suspend fun speedUpOrbitalDefenseBuild(planetId: String, orderId: String): GameState =
+        mutate { current, now ->
+            val planet = current.requireOwnedPlanet(planetId)
+            val order = planet.orbitalDefenseBuildQueue.firstOrNull { it.orderId == orderId }
+                ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ $orderId не найден в очереди орбитальной обороны")
+
+            val coreCost = current.chargeCores(order.completesAt, now)
+
+            val updatedPlanet = planet.copy(
+                orbitalDefenseBuildQueue = planet.orbitalDefenseBuildQueue - order
+            )
+            // Увеличиваем уровень ORBITAL_DEFENSE на количество турелей.
+            val upgradedSlots = updatedPlanet.slots.map { slot ->
+                if (slot.type == BuildingType.ORBITAL_DEFENSE) {
+                    slot.copy(level = slot.level + order.remainingCount)
+                } else slot
+            }
+            current.replacePlanet(updatedPlanet.copy(slots = upgradedSlots))
+        }
+
+    override suspend fun speedUpShipBuild(planetId: String, orderId: String): GameState =
+        mutate { current, now ->
+            val planet = current.requireOwnedPlanet(planetId)
+            val order = planet.shipBuildQueue.firstOrNull { it.orderId == orderId }
+                ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ $orderId не найден в очереди верфи")
+
+            val coreCost = current.chargeCores(order.completesAt, now)
+            current
+                .replacePlanet(
+                    planet.copy(
+                        stationedFleet = mergeShips(
+                            planet.stationedFleet,
+                            mapOf(order.shipType to order.remainingCount)
+                        ),
+                        shipBuildQueue = planet.shipBuildQueue - order
+                    )
+                )
+                .copy(player = current.player.copy(voidCores = current.player.voidCores - coreCost))
+        }
+
+    override suspend fun speedUpTroopBuild(planetId: String, orderId: String): GameState =
+        mutate { current, now ->
+            val planet = current.requireOwnedPlanet(planetId)
+            val order = planet.troopBuildQueue.firstOrNull { it.orderId == orderId }
+                ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ $orderId не найден в очереди казармы")
+
+            val coreCost = current.chargeCores(order.completesAt, now)
+            current
+                .replacePlanet(
+                    planet.copy(
+                        garrison = mergeTroops(
+                            planet.garrison,
+                            mapOf(order.troopType to order.remainingCount)
+                        ),
+                        troopBuildQueue = planet.troopBuildQueue - order
+                    )
+                )
+                .copy(player = current.player.copy(voidCores = current.player.voidCores - coreCost))
+        }
+
+    override suspend fun launchFleet(request: LaunchFleetRequest): GameState =
+        mutate { current, now -> launchFleetLocked(current, now, request) }
+
+    override suspend fun collectMission(missionId: String): GameState = mutate { current, _ ->
+        val mission = current.mission(missionId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Миссия $missionId не найдена")
+        if (mission.status != MissionStatus.ARRIVED) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Миссия $missionId ещё не прибыла")
+        }
+
