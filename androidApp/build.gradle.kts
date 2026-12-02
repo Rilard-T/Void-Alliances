@@ -14,8 +14,35 @@ android {
         applicationId = "com.voidalliances.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        // CI bumps this with the workflow run number so every uploaded APK has a
+        // higher versionCode and installs as an update over the previous one.
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = "0.1.0"
+    }
+
+    // Release signing comes from the environment so the keystore never lives in
+    // the repository: CI decodes it from the KEYSTORE_BASE64 secret. Without the
+    // keystore (pull requests, local builds) the release variant is debug-signed
+    // instead of failing.
+    val releaseKeystore = System.getenv("KEYSTORE_FILE")?.let { file(it) }
+    signingConfigs {
+        if (releaseKeystore != null && releaseKeystore.exists()) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS") ?: "voidalliances"
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            isShrinkResources = false
+            // One stable key across every build, so installs upgrade in place.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {
