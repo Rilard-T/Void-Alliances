@@ -59,7 +59,8 @@ data class Planet(
     val stationedFleet: Map<ShipType, Int> = emptyMap(),
     val orbit: Int = 1,
     val shipBuildQueue: List<ShipBuildOrder> = emptyList(),
-    val troopBuildQueue: List<TroopBuildOrder> = emptyList()
+    val troopBuildQueue: List<TroopBuildOrder> = emptyList(),
+    val orbitalDefenseBuildQueue: List<OrbitalDefenseBuildOrder> = emptyList()
 ) {
     /** Уровень HQ на планете; 0, если HQ ещё не построен. */
     val hqLevel: Int
@@ -71,7 +72,7 @@ data class Planet(
     fun stationedCargoCapacity(): Double =
         stationedFleet.entries.sumOf { (ship, count) -> ship.stats.cargoCapacity * count }
 
-    /** Есть ли что-то в очереди верфи или казармы. */
+    /** Есть ли что-то в очереди верфи, казармы или орбитальной обороны. */
     val hasProductionInProgress: Boolean
-        get() = shipBuildQueue.isNotEmpty() || troopBuildQueue.isNotEmpty()
+        get() = shipBuildQueue.isNotEmpty() || troopBuildQueue.isNotEmpty() || orbitalDefenseBuildQueue.isNotEmpty()
 }
