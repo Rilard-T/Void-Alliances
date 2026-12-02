@@ -1,1 +1,350 @@
-placeholder
+package com.voidalliances.core.server
+
+import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.BuildingSlot
+import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.GameErrorCode
+import com.voidalliances.core.model.GameException
+import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.MissionStatus
+import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipTier
+import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.StarSystem
+import com.voidalliances.core.model.TroopType
+import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.net.LaunchFleetRequest
+import com.voidalliances.core.net.RaidAnomalyRequest
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.fail
+
+/**
+ * Тесты модуля 2.5: связка сервера и боевого движка, очереди производства,
+ * протекторат новичков и PvE-аномалии. Чистый JUnit4, без Robolectric.
+ */
+class GalaxyAndBattleTest {
+
+    private var now: Long = 1_700_000_000_000L
+
+    private fun server() = LocalAuthoritativeServer(clock = { now })
+
+    private val interceptor = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
+    private val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
+    private val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
+
+    @Test
+    fun `attack mission resolves battle saves report and captures planet`() = runTest {
+        val game = server()
+
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_kepler",
+                missionType = MissionType.ATTACK,
+                ships = mapOf(fighter to 2, cargoShip to 1),
+                troops = mapOf(TroopType.INFANTRY to 10),
+                cargo = Resources(metal = 100.0)
+            )
+        )
+        val mission = launched.fleets.single()
+        assertEquals(MissionStatus.IN_TRANSIT, mission.status)
+
+        now = mission.arrivalTime
+        val after = game.getPlayerState()
+
+        val report = after.battleReports.single()
+        assertEquals("planet_kepler", report.planetId)
+        assertEquals("player_local", report.attackerPlayerId)
+        assertTrue(report.isPlanetCaptured, "Пустая нейтральная планета должна быть захвачена десантом")
+        assertTrue(report.events.isNotEmpty(), "Реплей должен содержать события")
+        assertEquals(0, report.spaceRounds)
+
+        assertEquals("player_local", after.planet("planet_kepler")!!.ownerId)
+        assertNotNull(after.replayFor(report.battleId))
+        assertTrue(after.replayFor(report.battleId)!!.durationMs > 0L)
+
+        val captured = after.planet("planet_kepler")!!
+        assertTrue(kotlin.math.abs(captured.resources.metal - (400.0 * 0.7 + 100.0)) < 1e-6)
+        assertTrue(report.lootedResources.metal > 0.0)
+
+        assertNull(after.mission(mission.missionId))
+        assertTrue(after.planet("planet_kepler")!!.stationedFleet.containsKey(fighter.blueprint))
+
+        val encoded = LocalAuthoritativeServer.DEFAULT_JSON.encodeToString(after)
+        val restored = LocalAuthoritativeServer.DEFAULT_JSON.decodeFromString<GameState>(encoded)
+        assertEquals(report, restored.battleReports.single())
+    }
+
+    @Test
+    fun `orbit victory without landing sends surviving fleet home`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val guardedTarget = Planet(
+            id = "planet_npc_guard",
+            systemId = "system_kepler",
+            ownerId = "npc_guard",
+            name = "Guard Post",
+            biome = Biome.DESERT,
+            orbit = 4,
+            stationedFleet = mapOf(ShipType(ShipClass.CARGO, ShipTier.MK1) to 1)
+        )
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = base.planets + guardedTarget)
+        )
+
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_npc_guard",
+                missionType = MissionType.ATTACK,
+                ships = mapOf(fighter to 2)
+            )
+        )
+        val mission = launched.fleets.single()
+        now = mission.arrivalTime
+        val after = game.getPlayerState()
+
+        val report = after.battleReports.single()
+        assertTrue(!report.isPlanetCaptured)
+        assertEquals("npc_guard", after.planet("planet_npc_guard")!!.ownerId)
+
+        val returning = after.mission(mission.missionId)
+        assertNotNull(returning)
+        assertEquals(MissionStatus.RETURNING, returning.status)
+        assertTrue(returning.arrivalTime > mission.arrivalTime)
+        assertEquals(report.survivingAttackerShips, returning.ships)
+
+        now = returning.arrivalTime
+        val home = game.getPlayerState()
+        assertTrue(home.fleets.none { it.missionId == mission.missionId })
+        assertEquals(2, home.planet("planet_helios")!!.stationedFleet[fighter])
+    }
+
+    @Test
+    fun `ship build queue completes by timer and can be sped up with cores`() = runTest {
+        val game = server()
+        val before = game.getPlayerState().planet("planet_helios")!!
+        val shipsBefore = before.stationedFleet[interceptor] ?: 0
+
+        val started = game.buildShips("planet_helios", interceptor, count = 2)
+        val planet = started.planet("planet_helios")!!
+        val order = planet.shipBuildQueue.single()
+        assertEquals(2, order.remainingCount)
+        assertEquals(interceptor.blueprint, order.shipType)
+        assertTrue(planet.resources.metal < before.resources.metal)
+        assertEquals(shipsBefore, planet.stationedFleet[interceptor] ?: 0)
+
+        now = order.completesAt - 1
+        assertEquals(
+            shipsBefore,
+            game.getPlayerState().planet("planet_helios")!!.stationedFleet[interceptor] ?: 0
+        )
+
+        now = order.completesAt
+        val completed = game.getPlayerState().planet("planet_helios")!!
+        assertTrue(completed.shipBuildQueue.isEmpty())
+        assertEquals(shipsBefore + 2, completed.stationedFleet[interceptor])
+
+        val coresBefore = game.getPlayerState().player.voidCores
+        val queued = game.buildShips("planet_helios", interceptor, count = 1)
+            .planet("planet_helios")!!.shipBuildQueue.single()
+        val spedUp = game.speedUpShipBuild("planet_helios", queued.orderId)
+        val afterSpeedUp = spedUp.planet("planet_helios")!!
+        assertTrue(afterSpeedUp.shipBuildQueue.isEmpty())
+        assertEquals(shipsBefore + 3, afterSpeedUp.stationedFleet[interceptor])
+        assertTrue(spedUp.player.voidCores < coresBefore)
+    }
+
+    @Test
+    fun `pvp attack blocked under protectorate while pve anomaly raid succeeds`() = runTest {
+        val game = server()
+
+        val error = assertFailsWithGameException {
+            game.launchFleet(
+                LaunchFleetRequest(
+                    originPlanetId = "planet_helios",
+                    targetPlanetId = "planet_vesta",
+                    missionType = MissionType.ATTACK,
+                    ships = mapOf(interceptor to 2)
+                )
+            )
+        }
+        assertEquals(GameErrorCode.PROTECTORATE_ACTIVE, error.code)
+        assertTrue(game.getPlayerState().fleets.isEmpty(), "Отклонённая атака не должна создавать миссию")
+
+        val coresBefore = game.getPlayerState().player.voidCores
+        val launched = game.raidAnomaly(
+            RaidAnomalyRequest(
+                originPlanetId = "planet_helios",
+                anomalyId = "anomaly_cache",
+                ships = mapOf(interceptor to 2, cargoShip to 1),
+                troops = mapOf(TroopType.INFANTRY to 5)
+            )
+        )
+        val mission = launched.fleets.single()
+        assertEquals("anomaly_cache", mission.targetAnomalyId)
+
+        now = mission.arrivalTime
+        val after = game.getPlayerState()
+
+        assertTrue(after.anomalies.none { it.id == "anomaly_cache" })
+        assertTrue(after.player.voidCores > coresBefore)
+        assertEquals(1, after.battleReports.size)
+
+        val returning = after.fleets.single { it.missionId == mission.missionId }
+        assertEquals(MissionStatus.RETURNING, returning.status)
+
+        now = returning.arrivalTime
+        val home = game.getPlayerState()
+        assertTrue(home.fleets.none { it.missionId == mission.missionId })
+        assertEquals(4, home.planet("planet_helios")!!.stationedFleet[interceptor])
+        assertEquals(40, home.planet("planet_helios")!!.garrison[TroopType.INFANTRY])
+    }
+
+    @Test
+    fun `travel time follows system coordinates and slowest ship`() {
+        val sol = StarSystem(id = "system_sol", name = "Sol", x = 0.0, y = 0.0)
+        val kepler = StarSystem(id = "system_kepler", name = "Kepler", x = 3.0, y = 4.0)
+
+        assertEquals(5.0, Economy.distanceUnits(sol, 2, kepler, 3), 1e-9)
+        assertEquals(
+            Economy.MIN_DISTANCE_UNITS,
+            Economy.distanceUnits(sol, 1, sol, 2),
+            1e-9
+        )
+        assertEquals(6.0, Economy.distanceUnits(sol, 1, sol, 4), 1e-9)
+
+        val mixed = Economy.travelSeconds(5.0, mapOf(interceptor to 1, cargoShip to 1), Faction.AEGIS)
+        val fastOnly = Economy.travelSeconds(5.0, mapOf(interceptor to 1), Faction.AEGIS)
+        assertTrue(mixed > fastOnly, "Транспорт медленнее перехватчика и задаёт время полёта")
+    }
+
+    @Test
+    fun `troop build queue completes by timer`() = runTest {
+        val game = server()
+        val before = game.getPlayerState().planet("planet_helios")!!
+        val troopsBefore = before.garrison[TroopType.INFANTRY] ?: 0
+
+        val started = game.buildTroops("planet_helios", TroopType.INFANTRY, count = 5)
+        val planet = started.planet("planet_helios")!!
+        val order = planet.troopBuildQueue.single()
+        assertEquals(5, order.remainingCount)
+        assertEquals(TroopType.INFANTRY, order.troopType)
+        assertTrue(planet.resources.metal < before.resources.metal)
+        assertEquals(troopsBefore, planet.garrison[TroopType.INFANTRY] ?: 0)
+
+        now = order.completesAt - 1
+        assertEquals(
+            troopsBefore,
+            game.getPlayerState().planet("planet_helios")!!.garrison[TroopType.INFANTRY] ?: 0
+        )
+
+        now = order.completesAt
+        val completed = game.getPlayerState().planet("planet_helios")!!
+        assertTrue(completed.troopBuildQueue.isEmpty())
+        assertEquals(troopsBefore + 5, completed.garrison[TroopType.INFANTRY])
+    }
+
+    @Test
+    fun `transport mission transfers resources and returns ships`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val second = Planet(
+            id = "planet_second",
+            systemId = "system_sol",
+            ownerId = base.player.id,
+            name = "Second Base",
+            biome = Biome.TERRAN,
+            orbit = 4,
+            resources = Resources(metal = 100.0, gas = 50.0, crystals = 10.0, serverTimestamp = now),
+            slots = listOf(BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 1))
+        )
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = base.planets + second)
+        )
+        val originBefore = game.getPlayerState().planet("planet_helios")!!
+        val cargo = Resources(metal = 500.0, gas = 200.0, crystals = 50.0)
+
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_second",
+                missionType = MissionType.TRANSPORT,
+                ships = mapOf(cargoShip to 1),
+                cargo = cargo
+            )
+        )
+        val mission = launched.fleets.single()
+        val originAfterLaunch = launched.planet("planet_helios")!!
+        assertTrue(originAfterLaunch.resources.metal < originBefore.resources.metal)
+        assertEquals(0, originAfterLaunch.stationedFleet[cargoShip] ?: 0)
+
+        now = mission.arrivalTime
+        val arrived = game.getPlayerState()
+        val missionArrived = arrived.mission(mission.missionId)
+        assertNotNull(missionArrived)
+        assertEquals(MissionStatus.ARRIVED, missionArrived.status)
+
+        val collected = game.collectMission(mission.missionId)
+        val target = collected.planet("planet_second")!!
+        assertTrue(target.resources.metal >= cargo.metal)
+        val origin = collected.planet("planet_helios")!!
+        assertEquals(1, origin.stationedFleet[cargoShip])
+        assertNull(collected.mission(mission.missionId))
+    }
+
+    @Test
+    fun `transport colonizes neutral planet with HQ level 1`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val neutral = Planet(
+            id = "planet_neutral",
+            systemId = "system_kepler",
+            ownerId = null,
+            name = "Neutral Outpost",
+            biome = Biome.ICE,
+            orbit = 3,
+            resources = Resources(metal = 100.0, gas = 50.0, crystals = 10.0, serverTimestamp = now)
+        )
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = base.planets + neutral)
+        )
+
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_neutral",
+                missionType = MissionType.TRANSPORT,
+                ships = mapOf(cargoShip to 1),
+                cargo = Resources(metal = 50.0)
+            )
+        )
+        val mission = launched.fleets.single()
+        now = mission.arrivalTime
+        val arrived = game.getPlayerState()
+        val planet = arrived.planet("planet_neutral")!!
+        assertEquals("player_local", planet.ownerId)
+        assertTrue(planet.slots.any { it.type == BuildingType.HQ && it.level >= 1 })
+    }
+
+    private suspend fun assertFailsWithGameException(block: suspend () -> Unit): GameException {
+        try {
+            block()
+        } catch (error: GameException) {
+            return error
+        }
+        fail("Ожидалась GameException, но операция завершилась успешно")
+    }
+}
