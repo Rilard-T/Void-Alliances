@@ -1,1 +1,3 @@
-PLACEHOLDER
+package com.voidalliances.core.server
+
+class LocalAuthoritativeServer
