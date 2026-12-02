@@ -182,6 +182,14 @@ object Economy {
 
     fun shipBuildSeconds(ship: ShipType): Long = ShipCatalog.buildSeconds(ship.hull, ship.tier)
 
+    /** Стоимость постройки [count] орбитальных турелей на уровне [level]. */
+    fun orbitalDefenseCost(level: Int, count: Int): Resources =
+        upgradeCost(BuildingType.ORBITAL_DEFENSE, level) * count.toDouble()
+
+    /** Время постройки [count] орбитальных турелей на уровне [level]. */
+    fun orbitalDefenseBuildSeconds(level: Int, count: Int): Long =
+        upgradeDurationSeconds(BuildingType.ORBITAL_DEFENSE, level, level) * count.toLong()
+
     /** Шаг между соседними орбитами внутри одной системы (условные единицы карты). */
     const val ORBIT_SPACING_UNITS = 2.0
 
