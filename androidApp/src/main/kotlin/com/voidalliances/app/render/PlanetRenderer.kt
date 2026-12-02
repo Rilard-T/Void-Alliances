@@ -172,7 +172,8 @@ class PlanetRenderer(
         planetProg.setInt("uBiome", SceneLayout.biomeIndex(biome))
         planetProg.setFloat("uTime", (System.currentTimeMillis() % 100000) / 1000f)
         planetProg.setFloat("uSeed", planetMaterial.seed)
-        planetProg.setVec3("uLightDir", 0.55f, 0.72f, 0.42f)
+        // Oblique side sun so the lit limb, terminator and night side all show.
+        planetProg.setVec3("uLightDir", PlanetLighting.X, PlanetLighting.Y, PlanetLighting.Z)
         planetProg.setVec3("uCameraPos", 0f, 0f, 4.2f)
         planetProg.setVec3("uAtmosphere", planetMaterial.atmosphere.r, planetMaterial.atmosphere.g, planetMaterial.atmosphere.b)
         bindPlanetTextures(planetProg)

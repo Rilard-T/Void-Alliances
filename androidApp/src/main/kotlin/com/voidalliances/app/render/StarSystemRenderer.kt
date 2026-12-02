@@ -213,7 +213,8 @@ class StarSystemRenderer(
             planetProgram.setInt("uBiome", SceneLayout.biomeIndex(planet.biome))
             planetProgram.setFloat("uTime", (now % 100000) / 1000f)
             planetProgram.setFloat("uSeed", (planet.id.hashCode() and 0xffff).toFloat() / 65535f * 10f)
-            planetProgram.setVec3("uLightDir", 0.5f, 0.7f, 0.4f)
+            // Same oblique sun as every other planet sphere.
+            planetProgram.setVec3("uLightDir", PlanetLighting.X, PlanetLighting.Y, PlanetLighting.Z)
             planetProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
             planetProgram.setVec3("uAtmosphere", accent.r, accent.g, accent.b)
             val textures = PlanetTextureCatalog.forPlanet(planet)

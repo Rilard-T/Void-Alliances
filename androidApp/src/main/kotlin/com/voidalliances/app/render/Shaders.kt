@@ -207,16 +207,18 @@ void main() {
     float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.2);
     // 0 on the day side, 1 once the surface turns well past the terminator.
     // Written with ascending edges: smoothstep(edge0 > edge1) is undefined in GLSL ES.
-    float nightFactor = 1.0 - smoothstep(-0.2, 0.1, dot(normalize(vNormal), L));
+    float nightFactor = 1.0 - smoothstep(-0.08, 0.08, dot(normalize(vNormal), L));
 
     vec3 color = albedo * wrap;
     color += vec3(0.9, 0.95, 1.0) * specular * (1.0 - roughness * 0.6);
     color += emission;
     if (uHasEmissive == 1) {
         vec3 lights = texture(uEmissiveMap, texUv).rgb;
-        // Cities and lava fissures read strongest in the dark; a small base
-        // keeps the authored map visible at the terminator.
-        color += lights * uEmissiveStrength * (0.22 + nightFactor * 1.9);
+        // Cities and lava fissures read strongest in the dark; the small day-side
+        // base keeps the authored map from washing out the lit surface, while the
+        // power curve pushes the glow past the terminator instead of at it.
+        float lightsMask = 0.06 + 1.55 * pow(nightFactor, 1.35);
+        color += lights * uEmissiveStrength * lightsMask;
     }
     color += uAtmosphere * rim * 0.55;
     // Slight cool ambient on the night side keeps the silhouette readable

@@ -412,7 +412,8 @@ class BattleRenderer(
         planetProgram.setInt("uBiome", SceneLayout.biomeIndex(biome))
         planetProgram.setFloat("uTime", t / 1000f)
         planetProgram.setFloat("uSeed", planetMat.seed)
-        planetProgram.setVec3("uLightDir", 0.4f, 0.6f, 0.5f)
+        // Same oblique sun as the strategic map so the backdrop planet matches.
+        planetProgram.setVec3("uLightDir", PlanetLighting.X, PlanetLighting.Y, PlanetLighting.Z)
         planetProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
         planetProgram.setVec3("uAtmosphere", planetMat.atmosphere.r, planetMat.atmosphere.g, planetMat.atmosphere.b)
         val planetTextures = PlanetTextureCatalog.wild(biome)

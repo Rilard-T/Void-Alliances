@@ -73,6 +73,9 @@ private data class BattleProgressMetrics(
     val phaseLabel: String,
 )
 
+/** Factions whose cockpit art can be inspected from the bridge test picker. */
+private val DEBUG_BRIDGE_FACTIONS = listOf(Faction.VESPERA, Faction.AEGIS, Faction.KRYOS)
+
 @Composable
 fun BattleReplayHud(
     replay: BattleReplay,
@@ -89,11 +92,15 @@ fun BattleReplayHud(
     val metrics = remember(replay, playbackMs / 50L) {
         computeBattleProgressAt(replay, playbackMs)
     }
+    // Visual-only bridge preview: swapping it never touches the player's faction
+    // or the server state, it just picks which `bridge_*.png` is composited.
+    var bridgePreview by remember(replay) { mutableStateOf<Faction?>(null) }
+    val bridgeFaction = bridgePreview ?: attackerFaction
 
     Box(modifier.fillMaxSize()) {
         if (cameraMode == BattleCameraMode.BRIDGE_COCKPIT) {
             BridgeCockpitOverlay(
-                faction = attackerFaction,
+                faction = bridgeFaction,
                 playbackMs = playbackMs,
                 phaseLabel = metrics.phaseLabel,
                 modifier = Modifier.fillMaxSize(),
@@ -136,6 +143,59 @@ fun BattleReplayHud(
             }
 
             Spacer(Modifier.weight(1f))
+
+            // Debug bridge picker: sits directly above the replay controls, inside
+            // thumb reach, and only appears while the cockpit art is on screen.
+            if (cameraMode == BattleCameraMode.BRIDGE_COCKPIT) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        "BRIDGE TEST",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        DEBUG_BRIDGE_FACTIONS.forEach { faction ->
+                            val selected = bridgeFaction == faction
+                            Box(
+                                Modifier
+                                    .height(22.dp)
+                                    .background(
+                                        if (selected) accent.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.35f),
+                                        RoundedCornerShape(2.dp),
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) accent.copy(alpha = 0.75f) else VisorColors.Hairline,
+                                        RoundedCornerShape(2.dp),
+                                    )
+                                    .pointerInput(faction) { detectTapGestures { bridgePreview = faction } }
+                                    .padding(horizontal = 7.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                VisorText(
+                                    faction.shortTag(),
+                                    style = VisorType.micro,
+                                    color = if (selected) accent else VisorColors.TextDim,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    VisorText(
+                        if (bridgePreview == null) "REAL" else "PREVIEW",
+                        style = VisorType.micro,
+                        color = if (bridgePreview == null) VisorColors.TextDim else accent,
+                    )
+                }
+            }
 
             // Bottom replay controls.
             Row(
