@@ -5,7 +5,12 @@ import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
+import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.BuildingSlot
+import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.TroopType
 
 /**
  * Тестовая 3D-сцена боя (Battle Sandbox) с участием кораблей всех трёх фракций
@@ -230,5 +235,48 @@ object BattleSandbox {
             availableCameraModes = BattleCameraMode.entries,
             durationMs = 9_600L,
         )
+    }
+
+    /**
+     * Тестовый бой «Космос + Десант» с орбитальной обороной, флотами и наземными
+     * армиями обеих сторон. Использует CombatEngine для реалистичного результата.
+     */
+    fun createPlanetAssaultReplay(): BattleReplay {
+        val engine = CombatEngine()
+        val planet = Planet(
+            id = "planet_assault_test",
+            systemId = "system_sol",
+            ownerId = "defender",
+            name = "Assault Test",
+            biome = Biome.DESERT,
+            resources = Resources(metal = 1_000.0, gas = 500.0, crystals = 100.0),
+            slots = listOf(BuildingSlot(slotId = BuildingSlot.ORBITAL_SLOT_ID, type = BuildingType.ORBITAL_DEFENSE, level = 2)),
+            garrison = mapOf(TroopType.INFANTRY to 20, TroopType.MECH to 5),
+            stationedFleet = mapOf(ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 2)
+        )
+        val attacker = BattleForce(
+            playerId = "player_local",
+            faction = Faction.VESPERA,
+            ships = mapOf(
+                ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 4,
+                ShipType(ShipClass.BOMBER, ShipTier.MK1) to 2,
+                ShipType(ShipClass.CARRIER, ShipTier.MK1) to 1
+            ),
+            troops = mapOf(
+                TroopType.INFANTRY to 30,
+                TroopType.MECH to 10,
+                TroopType.SIEGE_TANK to 5
+            )
+        )
+        val resolution = engine.resolve(
+            BattleSetup(
+                planet = planet,
+                attacker = attacker,
+                defenderPlayerId = "defender",
+                defenderFaction = Faction.AEGIS,
+                seed = 42L
+            )
+        )
+        return resolution.report.toReplay()
     }
 }
