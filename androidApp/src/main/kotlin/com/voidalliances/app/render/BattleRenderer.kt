@@ -493,6 +493,21 @@ class BattleRenderer(
             if (age !in 0..460) return@forEach
             val p0 = positionOfSquadOrTurret(ev.attackerSquadId, t) ?: return@forEach
             val p1 = positionOfSquadOrTurret(ev.targetSquadId, t) ?: return@forEach
+            // Курсовая стрельба: INTERCEPTOR/FIGHTER/BOMBER стреляют только в узкий
+            // фронтальный конус (до 30°). Круговой сектор — только у CARRIER и ORBITAL_DEFENSE.
+            val circularFire = ev.attackerSquadId.contains("carrier") || ev.attackerSquadId.contains("orbital_defense")
+            if (!circularFire) {
+                val attackerTrack = squadTracks.firstOrNull { it.squadId == ev.attackerSquadId }
+                if (attackerTrack != null) {
+                    val orientation = squadOrientation(attackerTrack, t)
+                    val fwd = orientation.forward
+                    val toTarget = floatArrayOf(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
+                    val toTargetNorm = normalize3(toTarget)
+                    val cosAngle = (fwd[0] * toTargetNorm[0] + fwd[1] * toTargetNorm[1] + fwd[2] * toTargetNorm[2]).coerceIn(-1f, 1f)
+                    val angleDeg = Math.toDegrees(kotlin.math.acos(cosAngle.toDouble())).toFloat()
+                    if (angleDeg > 30f) return@forEach
+                }
+            }
             val beamMat = materialProvider.weapon(ev.weaponStyle, ev.vfxSkinId)
             val fade = 1f - age / 460f
             val intensity = beamMat.intensity * fade
