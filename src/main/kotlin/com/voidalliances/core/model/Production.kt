@@ -33,3 +33,14 @@ data class TroopBuildOrder(
     val remainingCount: Int,
     val completesAt: Long
 )
+
+/**
+ * Заказ на постройку орбитальных турелей обороны.
+ * По завершению увеличивает уровень здания ORBITAL_DEFENSE на [remainingCount].
+ */
+@Serializable
+data class OrbitalDefenseBuildOrder(
+    val orderId: String,
+    val remainingCount: Int,
+    val completesAt: Long
+)
