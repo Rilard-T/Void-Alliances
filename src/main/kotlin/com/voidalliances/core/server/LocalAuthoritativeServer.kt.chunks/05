@@ -1,0 +1,100 @@
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Отправка флота
+    // ---------------------------------------------------------------------------------------------
+
+    private fun launchFleetLocked(current: GameState, now: Long , request: LaunchFleetRequest): GameState {
+        val origin = current.requireOwnedPlanet(request.originPlanetId)
+        val targetPlanet = current.planet(request.targetPlanetId)
+        val targetAnomaly = if (targetPlanet == null) current.anomaly(request.targetPlanetId) else null
+
+        when {
+            targetPlanet != null -> {
+                if (origin.id == targetPlanet.id) {
+                    throw GameException(GameErrorCode.INVALID_REQUEST, "Флот не может лететь ѽа свою же планету")
+                }
+                if (request.missionType == MissionType.ATTACK) {
+                    current.ensureAttackAllowed(targetPlanet)
+                }
+            }
+
+            targetAnomaly != null -> {
+                if (!targetAnomaly.isActiveAt(now)) {
+                    throw GameException(
+                        GameErrorCode.ANOMALY_EXPIRED,
+                        "Аномалия $:{targetAnomaly.id} Ѓже исчезла "
+                    )
+                }
+                if (request.missionType != MissionType.ATTACK) {
+                    throw GameException(
+                        GameErrorCode.INVALID_REQUEST,
+                        "На аномалию отправляют только боевой флот (ATTACK)"
+                    )
+                }
+            }
+
+            else -> throw GameException(
+                GameErrorCode.NOT_FOUND,
+                "Цель ${request.targetPlanetId} не найдена"
+            )
+        }
+
+        if (request.ships.isEmpty()) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Флот должен содержать хотя бы один корабль")
+        }
+        if (request.ships.values.any { it <= 0 } || request.troops.values.any { it <= 0 }) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Количество кораблей и войск должно быть положительным")
+        }
+
+        val ships = normalizeFleet(request.ships)
+        val availableShips = normalizeFleet(origin.stationedFleet)
+        ships.forEach { (ship, count) ->
+            val available = availableShips[ship] ?: 0
+            if (available < count) {
+                throw GameException(
+                    GameErrorCode.FLEET_UNAVAILABLE,
+                    "На планете только $available ${ship.id}, запрошено $count"
+                )
+            }
+        }
+        request.troops.forEach { (troop, count) ->
+            val available = origin.garrison[troop] ?: 0
+            if (available < count) {
+                throw GameException(
+                    GameErrorCode.FLEET_UNAVAILABLE,
+                    "На планете только $available ${troop.name}, запрошено $count"
+                )
+            }
+        }
+
+        val cargo = request.cargo
+        if (!origin.resources.covers(cargo)) {
+            throw GameException(
+                GameErrorCode.INSUFFICIENT_RESOURCES,
+                "На планете недостаточно груза для погрузки"
+            )
+        }
+        val cargoCapacity = ships.entries.sumOf { (ship, count) ->
+            ship.stats.cargoCapacity * count
+        }
+        if (cargo.totalUnits > cargoCapacity + Resources.EPSILON) {
+            throw GameException(
+                GameErrorCode.CARGO_CAPACITY_EXCEEDED,
+                "Трюм ${cargo.totalUnits} больше вместимости $cargoCapacity"
+            )
+        }
+
+        // Дистанция считается по координатам систем и орбитам планет, а скорость
+        // ограничена самым медленным кораблём флота. Для PvE-аномалий полёт ускорен (10-15 с).
+        val targetSystemId = targetPlanet?.systemId ?: requireNotNull(targetAnomaly).systemId
+        val targetOrbit = targetPlanet?.orbit ?: 0
+        val travelSeconds = if (targetAnomaly != null) {
+            val dist = current.system(origin.systemId)?.let { from ->
+                current.system(targetSystemId)?.let { to ->
+                    Economy.distanceUnits(from, origin.orbit, to, targetOrbit)
+                }
+            } ?: Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
+            Economy.anomalyTravelSeconds(dist, ships, current.player.faction)

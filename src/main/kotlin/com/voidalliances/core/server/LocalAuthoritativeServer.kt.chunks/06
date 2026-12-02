@@ -1,0 +1,101 @@
+        } else {
+            current.travelSecondsBetween(origin.id, targetSystemId, targetOrbit, ships)
+        }
+        val arrivalTime = now + travelSeconds * 1000L
+
+        val remainingFleet = availableShips.mapValues { (ship, total) -> total - (ships[ship] ?: 0) }
+            .filterValues { it > 0 }
+        val remainingGarrison = origin.garrison.mapValues { (troop, total) ->
+            total - (request.troops[troop] ?: 0)
+        }.filterValues { it > 0 }
+
+        val mission = FleetMission(
+            missionId = missionIdFactory(),
+            ownerId = current.player.id,
+            originPlanetId = origin.id,
+            targetPlanetId = targetPlanet?.id,
+            missionType = request.missionType,
+            ships = ships,
+            troops = request.troops,
+            cargo = cargo,
+            departureTime = now,
+            arrivalTime = arrivalTime,
+            status = MissionStatus.IN_TRANSIT,
+            targetAnomalyId = targetAnomaly?.id
+        )
+
+        return current
+            .replacePlanet(
+                origin.copy(
+                    resources = origin.resources - cargo,
+                    stationedFleet = remainingFleet,
+                    garrison = remainingGarrison
+
+                )
+            )
+            .copy(fleets = current.fleets + mission)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Время  м начисляет
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * «Догоняет» состояние до [now]:
+     *  1. Для каждой планеты кусочно начисляет добычу, разбивая интервал в моменты
+     *     завершения строек (иначе улучшенная шахта давала бы новый доход за всё
+     *     прошедшее время, включая период до своего завершения).
+     *  2. Завершает стройки и заказы производства (корабли/десант).
+     *  3. Удаляет истёкшие PvE-аномалии.
+     *  4. Обрабатывает флоты: бой по прибытии, возврат выживших домой.
+     *
+     * Бой считается здесь же, поэтому исход не зависит от того, был ли клиент
+     * онлайн в момент прибытия: он просто увидит готовый BattleReport и реплей.
+     */
+    private fun advance(state: GameState, now: Long): GameState {
+        // Защита от перевода часов назад: время вперёд не идёт, состояние не откатываем.
+        if (now <= state.serverTimestamp) return state
+
+        // 1. Экономика и очереди производства.
+        val planets = state.planets.associateBy { it.id }.toMutableMap()
+        state.planets.forEach { planet ->
+            planets[planet.id] = advancePlanet(planet, state.player.faction, state.serverTimestamp, now)
+        }
+
+        // 2. Аномалии живут ограниченное время.
+        val anomalies = state.anomalies.associateBy { it.id }.toMutableMap()
+        anomalies.entries.removeAll { !it.value.isActiveAt(now) }
+
+        val reports = state.battleReports.toMutableList()
+        var player = state.player
+        val ownedCosmetics = state.ownedCosmetics.toMutableSet()
+        val resolvedFleets = mutableListOf<FleetMission>()
+
+        /** Отправляет выживших обратно на планету-источник (или закрывает миссию). */
+        fun scheduleReturn(
+            mission: FleetMission,
+            ships: Map<ShipType, Int>,
+            troops: Map<TroopType, Int>,
+            targetSystemId: String?,
+            targetOrbit: Int
+        ) {
+            // Без кораблей десант вернуться не может: миссия просто закрывается.
+            if (ships.isEmpty()) return
+            val seconds = if (mission.targetAnomalyId != null) {
+                val origin = state.planet(mission.originPlanetId)
+                val dist = if (origin != null && targetSystemId != null) {
+                    val from = state.system(origin.systemId)
+                    val to = state.system(targetSystemId)
+                    if (from != null && to != null) Economy.distanceUnits(from, origin.orbit, to, targetOrbit)
+                    else Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
+                } else {
+                    Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
+                }
+                Economy.anomalyTravelSeconds(dist, ships, state.player.faction)
+            } else {
+                state.travelSecondsBetween(mission.originPlanetId, targetSystemId, targetOrbit, ships)
+            }
+            resolvedFleets += mission.copy(
+                ships = ships,
+                troops = troops,
+                status = MissionStatus.RETURNING,
