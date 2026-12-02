@@ -1,6 +1,8 @@
 package com.voidalliances.app.ui
 
 import com.voidalliances.app.R
+import com.voidalliances.app.ota.OtaAssets
+import com.voidalliances.app.render.AssetDataCache
 import com.voidalliances.app.render.BattleSceneState
 import com.voidalliances.core.combat.BattleCameraMode
 import com.voidalliances.core.combat.BattlePhase
@@ -54,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -301,12 +304,26 @@ private fun BridgeCockpitOverlay(
             Faction.KRYOS -> R.drawable.bridge_kryos
             Faction.VESPERA -> R.drawable.bridge_vespera
         }
-        Image(
-            painter = painterResource(bridgeArt),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
+        val factionKey = faction.name.lowercase()
+        // An OTA pack may replace the bridge art; otherwise the APK drawable is used.
+        val cachedBridge = remember(factionKey, AssetDataCache.otaGeneration) {
+            OtaAssets.bridgeBitmap(factionKey)?.asImageBitmap()
+        }
+        if (cachedBridge != null) {
+            Image(
+                bitmap = cachedBridge,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Image(
+                painter = painterResource(bridgeArt),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         VisorText(
             "${faction.shortTag()} BRIDGE // $phaseLabel",
             style = VisorType.micro,

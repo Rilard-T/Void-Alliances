@@ -14,6 +14,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -25,6 +26,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  * battle or base scene never stalls the GL thread on disk I/O or asset decoding:
  * the GL thread only performs fast VBO and texture uploads from ready memory buffers.
  */
+/**
+ * Over-the-air layer consulted before the APK assets. Implementations return a
+ * stream only for a verified cached file, so a missing/disabled cache is simply
+ * a null and the bundled asset wins.
+ */
+interface OtaAssetSource {
+    fun open(assetPath: String): InputStream?
+}
+
 object AssetDataCache {
 
     private const val TAG = "AssetDataCache"
@@ -37,8 +47,37 @@ object AssetDataCache {
     private val preloadStarted = AtomicBoolean(false)
 
     @Volatile
+    private var otaSource: OtaAssetSource? = null
+
+    /**
+     * Bumped whenever downloaded assets change. Renderers compare it against
+     * their own copy and drop GPU textures / decoded bitmaps, so a fresh pack is
+     * picked up without restarting the app and without leaking GL objects.
+     */
+    @Volatile
+    var otaGeneration: Long = 0L
+        private set
+
+    @Volatile
     var isPreloaded: Boolean = false
         private set
+
+    /** Installs the OTA lookup; pass null to disable it and use APK assets only. */
+    fun installOtaSource(source: OtaAssetSource?) {
+        otaSource = source
+    }
+
+    /**
+     * Drops cached decoded bitmaps and "missing" markers for a new OTA
+     * generation. GL textures are released by their owning provider on the GL
+     * thread, which also re-uploads from the new bytes.
+     */
+    fun notifyOtaChanged() {
+        otaGeneration += 1
+        bitmaps.clear()
+        missingAssets.clear()
+        Log.i(TAG, "OTA assets changed (generation $otaGeneration)")
+    }
 
     fun preloadAllAsync(assets: AssetManager, scope: CoroutineScope) {
         if (!preloadStarted.compareAndSet(false, true)) return
@@ -103,13 +142,7 @@ object AssetDataCache {
             bitmaps[assetPath]?.let { return@synchronized it }
             if (missingAssets.containsKey(assetPath)) return@synchronized null
             runCatching {
-                val options = BitmapFactory.Options().apply {
-                    inPreferredConfig = Bitmap.Config.RGB_565
-                    inMutable = false
-                }
-                assets.open(assetPath).use { stream ->
-                    BitmapFactory.decodeStream(stream, null, options)
-                }
+                decodeBitmap(assets, assetPath)
             }.onSuccess { bmp ->
                 if (bmp != null) {
                     bitmaps[assetPath] = bmp
@@ -120,6 +153,27 @@ object AssetDataCache {
                 missingAssets[assetPath] = true
                 Log.w(TAG, "Bitmap $assetPath unavailable ($error)")
             }.getOrNull()
+        }
+    }
+
+    /**
+     * Decodes an OTA-cached texture when one is present and verified, otherwise
+     * the copy bundled in the APK. A broken download (bad PNG, unreadable file)
+     * degrades to the bundled asset instead of failing the scene.
+     */
+    private fun decodeBitmap(assets: AssetManager, assetPath: String): Bitmap? {
+        val options = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.RGB_565
+            inMutable = false
+        }
+        val cached = runCatching { otaSource?.open(assetPath) }.getOrNull()
+        if (cached != null) {
+            val decoded = cached.use { stream -> BitmapFactory.decodeStream(stream, null, options) }
+            if (decoded != null) return decoded
+            Log.w(TAG, "OTA bitmap $assetPath did not decode, using the APK copy")
+        }
+        return assets.open(assetPath).use { stream ->
+            BitmapFactory.decodeStream(stream, null, options)
         }
     }
 }

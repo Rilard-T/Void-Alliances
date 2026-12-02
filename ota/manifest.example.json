@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "revision": "2026-12-02",
+  "archives": [
+    {
+      "url": "https://example.com/void-alliances/ota/bridges.zip",
+      "size": 812345,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ],
+  "assets": [
+    {
+      "path": "textures/planets/planet_toxic.png",
+      "url": "https://example.com/void-alliances/ota/planet_toxic.png",
+      "size": 1843200,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "path": "textures/planets/planet_toxic_emissive.png",
+      "url": "https://example.com/void-alliances/ota/planet_toxic_emissive.png",
+      "size": 921600,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "path": "bridges/bridge_aegis.png",
+      "archive": "https://example.com/void-alliances/ota/bridges.zip",
+      "archivePath": "bridge_aegis.png",
+      "size": 41002,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "path": "content/balance.json",
+      "url": "https://example.com/void-alliances/ota/balance.json",
+      "size": 512,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ]
+}

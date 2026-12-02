@@ -64,8 +64,27 @@ class AssetTextureProvider(
 
     private val cache = HashMap<String, GpuTexture?>()
 
-    override fun texture(assetPath: String): GpuTexture? =
-        cache.getOrPut(assetPath) { load(assetPath) }
+    /** OTA generation whose bytes back [cache]; a newer pack evicts it whole. */
+    private var seenGeneration: Long = AssetDataCache.otaGeneration
+
+    override fun texture(assetPath: String): GpuTexture? {
+        evictIfOtaChanged()
+        return cache.getOrPut(assetPath) { load(assetPath) }
+    }
+
+    /**
+     * Must run on the GL thread (it is called from [texture]). A downloaded pack
+     * invalidates every uploaded texture; the next draw re-decodes and
+     * re-uploads from the new bytes, so nothing leaks and no stale atlas stays
+     * on screen.
+     */
+    private fun evictIfOtaChanged() {
+        val generation = AssetDataCache.otaGeneration
+        if (generation == seenGeneration) return
+        seenGeneration = generation
+        cache.values.forEach { texture -> texture?.delete() }
+        cache.clear()
+    }
 
     private fun load(assetPath: String): GpuTexture? {
         val bitmap = AssetDataCache.getOrLoadBitmap(assets, assetPath) ?: return null
@@ -91,7 +110,9 @@ class AssetTextureProvider(
     }
 
     override fun clear() {
+        // Context loss already invalidated the GL names; just drop references.
         cache.clear()
+        seenGeneration = AssetDataCache.otaGeneration
     }
 
     override fun release() {

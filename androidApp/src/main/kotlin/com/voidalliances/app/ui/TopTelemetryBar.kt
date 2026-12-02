@@ -1,5 +1,7 @@
 package com.voidalliances.app.ui
 
+import com.voidalliances.app.ota.OtaAssets
+import com.voidalliances.app.ota.OtaPhase
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.Resources
@@ -13,20 +15,27 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -131,6 +140,13 @@ fun SettingsDialog(
     onLaunchTestBattle: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val otaScope = rememberCoroutineScope()
+    val ota by OtaAssets.state.collectAsState()
+    LaunchedEffect(Unit) {
+        OtaAssets.initialize(context)
+        OtaAssets.refresh()
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -138,8 +154,10 @@ fun SettingsDialog(
         Column(
             Modifier
                 .width(320.dp)
+                .heightIn(max = 320.dp)
                 .background(VisorColors.Panel.copy(alpha = 0.95f))
                 .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
         ) {
             Row(
@@ -188,8 +206,60 @@ fun SettingsDialog(
                 },
                 modifier = Modifier.fillMaxWidth().height(28.dp),
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
+            VisorText("OTA ASSETS", style = VisorType.micro, color = VisorColors.TextDim)
+            Spacer(Modifier.height(4.dp))
+            VisorText(
+                if (ota.cacheEmpty) "КЭШ: встроенные ассеты APK"
+                else "КЭШ: ревизия ${ota.version} · ${ota.storedAssets}/${ota.declaredAssets} файлов · ${formatCacheSize(ota.storedBytes)}",
+                style = VisorType.micro,
+                color = if (ota.cacheEmpty) VisorColors.TextDim else VisorColors.KryosAccent,
+                maxLines = 2,
+            )
+            ota.detail?.let { detail ->
+                Spacer(Modifier.height(2.dp))
+                VisorText(
+                    detail,
+                    style = VisorType.micro,
+                    color = if (ota.phase == OtaPhase.FAILED) VisorColors.ProgressAttack else VisorColors.TextDim,
+                    maxLines = 2,
+                )
+            }
+            ota.progress?.let { fraction ->
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.fillMaxWidth().height(3.dp).background(VisorColors.Hairline)) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                            .height(3.dp)
+                            .background(VisorColors.AegisAccent),
+                    )
+                }
+            }
+            Spacer(Modifier.height(5.dp))
+            VisorButton(
+                label = if (ota.busy) "ПРОВЕРКА…" else "ПРОВЕРИТЬ ОБНОВЛЕНИЯ АССЕТОВ",
+                accent = VisorColors.AegisAccent,
+                enabled = !ota.busy,
+                onClick = { OtaAssets.checkForUpdates(otaScope) },
+                modifier = Modifier.fillMaxWidth().height(26.dp),
+            )
+            Spacer(Modifier.height(4.dp))
+            VisorButton(
+                label = "СБРОСИТЬ КЭШ АССЕТОВ",
+                accent = VisorColors.ProgressAttack,
+                enabled = !ota.busy && !ota.cacheEmpty,
+                onClick = { OtaAssets.resetCache(otaScope) },
+                modifier = Modifier.fillMaxWidth().height(26.dp),
+            )
+            Spacer(Modifier.height(6.dp))
             VisorText("TELEMETRY 1 Hz", style = VisorType.micro, color = VisorColors.TextDim)
         }
     }
+}
+
+private fun formatCacheSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024 -> String.format(Locale.US, "%.1f МБ", bytes / (1024.0 * 1024.0))
+    bytes >= 1024 -> String.format(Locale.US, "%.0f КБ", bytes / 1024.0)
+    else -> "$bytes Б"
 }

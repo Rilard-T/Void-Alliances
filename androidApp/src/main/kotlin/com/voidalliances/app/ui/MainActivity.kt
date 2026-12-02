@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.remember
 import androidx.core.view.WindowCompat
+import com.voidalliances.app.ota.OtaAssets
 import com.voidalliances.app.render.AssetDataCache
 import com.voidalliances.core.server.LocalAuthoritativeServer
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +28,10 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        // Installs the OTA lookup before any texture is decoded, then checks for a
+        // newer asset pack in the background. Offline simply keeps the APK set.
+        OtaAssets.initialize(applicationContext)
+        OtaAssets.checkForUpdates(preloadScope)
         AssetDataCache.preloadAllAsync(applicationContext.assets, preloadScope)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

@@ -18,6 +18,14 @@ android {
         // higher versionCode and installs as an update over the previous one.
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = "0.1.0"
+
+        // Where the app looks for the OTA asset manifest. Override per build with
+        // -PotaManifestUrl=... or OTA_MANIFEST_URL, no code change required.
+        val otaManifestUrl = (project.findProperty("otaManifestUrl") as String?)
+            ?.takeIf { it.isNotBlank() }
+            ?: System.getenv("OTA_MANIFEST_URL")?.takeIf { it.isNotBlank() }
+            ?: "https://github.com/Rilard-T/Void-Alliances/releases/latest/download/ota-manifest.json"
+        buildConfigField("String", "OTA_MANIFEST_URL", "\"$otaManifestUrl\"")
     }
 
     // Release signing comes from the environment so the keystore never lives in
@@ -57,6 +65,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
