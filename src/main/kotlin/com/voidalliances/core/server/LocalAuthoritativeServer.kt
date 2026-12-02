@@ -706,7 +706,7 @@ class LocalAuthoritativeServer(
 
         // 3. Обработка миссий флотов.
         state.fleets.forEach { mission ->
-            if (now < mission.arrivalTime) {
+            if (now < mission.arrivalTime || mission.status == MissionStatus.ARRIVED) {
                 resolvedFleets += mission
                 return@forEach
             }
@@ -790,31 +790,26 @@ class LocalAuthoritativeServer(
             }
 
             when (mission.missionType) {
-                MissionType.DEPLOY -> {
-                    if (target.ownerId == mission.ownerId) {
-                        planets[target.id] = target.copy(
-                            stationedFleet = mergeShips(target.stationedFleet, mission.ships),
-                            garrison = mergeTroops(target.garrison, mission.troops),
-                            resources = target.resources + mission.cargo
-                        )
-                    } else {
-                        scheduleReturn(mission, mission.ships, mission.troops, target.systemId, target.orbit)
-                    }
-                }
-
                 MissionType.TRANSPORT -> {
-                    if (target.ownerId == mission.ownerId) {
+                    if (target.ownerId == null) {
+                        val baseSlots = if (target.slots.isEmpty()) {
+                            listOf(BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 1))
+                        } else {
+                            target.slots.map { slot ->
+                                if (slot.slotId == 0) slot.copy(type = BuildingType.HQ, level = maxOf(1, slot.level))
+                                else slot
+                            }
+                        }
                         planets[target.id] = target.copy(
-                            resources = target.resources + mission.cargo
+                            ownerId = mission.ownerId,
+                            slots = baseSlots
                         )
-                        scheduleReturn(mission.copy(cargo = Resources.ZERO), mission.ships, mission.troops, target.systemId, target.orbit)
-                    } else {
-                        scheduleReturn(mission, mission.ships, mission.troops, target.systemId, target.orbit)
                     }
+                    resolvedFleets += mission.copy(status = MissionStatus.ARRIVED)
                 }
 
-                MissionType.SPY -> {
-                    scheduleReturn(mission, mission.ships, mission.troops, target.systemId, target.orbit)
+                MissionType.DEPLOY, MissionType.SPY -> {
+                    resolvedFleets += mission.copy(status = MissionStatus.ARRIVED)
                 }
 
                 MissionType.ATTACK -> {
@@ -984,7 +979,7 @@ class LocalAuthoritativeServer(
         val planet = planet(planetId)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Планета $planetId не найдена")
         if (planet.ownerId != player.id) {
-            throw GameException(GameErrorCode.FORBIDDEN, "Планета $planetId не принадлежит игроку")
+            throw GameException(GameErrorCode.NOT_OWNER, "Планета $planetId не принадлежит игроку")
         }
         return planet
     }
@@ -992,12 +987,48 @@ class LocalAuthoritativeServer(
     private fun GameState.replacePlanet(updated: Planet): GameState =
         copy(planets = planets.map { if (it.id == updated.id) updated else it })
 
-    private fun GameState.chargeCores(cores: Long): GameState {
-        if (cores <= 0L) return this
-        if (player.voidCores < cores) {
-            throw GameException(GameErrorCode.INSUFFICIENT_CORES, "Недостаточно voidCores: нужно $cores, есть ${player.voidCores}")
+    private fun GameState.chargeCores(completesAt: Long, now: Long): Long {
+        val remainingMs = (completesAt - now).coerceAtLeast(0L)
+        val cost = Economy.speedUpCoreCost(remainingMs)
+        if (player.voidCores < cost) {
+            throw GameException(
+                GameErrorCode.INSUFFICIENT_CORES,
+                "Недостаточно voidCores: нужно $cost, есть ${player.voidCores}"
+            )
         }
-        return copy(player = player.copy(voidCores = player.voidCores - cores))
+        return cost
+    }
+
+    private fun GameState.ensureAttackAllowed(target: Planet) {
+        if (target.ownerId == player.id) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Нельзя атаковать собственную планету")
+        }
+        val targetOwner = target.ownerId ?: return
+        val isRivalPlayer = otherPlayers.any { it.id == targetOwner }
+        if (!isRivalPlayer) return
+
+        val attackerMaxHq = planets.filter { it.ownerId == player.id }.maxOfOrNull { it.hqLevel } ?: 0
+        val defenderMaxHq = planets.filter { it.ownerId == targetOwner }.maxOfOrNull { it.hqLevel } ?: 0
+        if (attackerMaxHq < 3 || defenderMaxHq < 3) {
+            throw GameException(
+                GameErrorCode.PROTECTORATE_ACTIVE,
+                "PvP-атака недоступна под защитой протектората"
+            )
+        }
+    }
+
+    private fun queueStart(now: Long, existingEnds: List<Long>): Long =
+        maxOf(now, existingEnds.maxOrNull() ?: now)
+
+    private fun normalizeFleet(fleet: Map<ShipType, Int>): Map<ShipType, Int> {
+        val result = mutableMapOf<ShipType, Int>()
+        fleet.forEach { (ship, count) ->
+            if (count > 0) {
+                val bp = ship.blueprint
+                result[bp] = (result[bp] ?: 0) + count
+            }
+        }
+        return result
     }
 
     private fun GameState.travelSecondsBetween(
@@ -1021,7 +1052,10 @@ class LocalAuthoritativeServer(
     private fun mergeShips(a: Map<ShipType, Int>, b: Map<ShipType, Int>): Map<ShipType, Int> {
         val result = a.toMutableMap()
         b.forEach { (type, count) ->
-            if (count > 0) result[type] = (result[type] ?: 0) + count
+            if (count > 0) {
+                val bp = type.blueprint
+                result[bp] = (result[bp] ?: 0) + count
+            }
         }
         return result.filterValues { it > 0 }
     }
