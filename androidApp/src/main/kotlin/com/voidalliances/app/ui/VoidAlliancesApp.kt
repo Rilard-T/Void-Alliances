@@ -154,6 +154,10 @@ fun VoidAlliancesApp(
         activeReplay = BattleSandbox.createThreeFactionReplay()
     }
 
+    fun launchPlanetAssaultSandbox() {
+        activeReplay = BattleSandbox.createPlanetAssaultReplay()
+    }
+
     Box(modifier.fillMaxSize().background(VisorColors.Void)) {
         val replay = activeReplay
         if (replay != null) {
@@ -361,6 +365,16 @@ fun VoidAlliancesApp(
                             .width(126.dp)
                             .height(24.dp),
                     )
+                    VisorButton(
+                        label = "ТЕСТ ШТУРМА ПЛАНЕТЫ",
+                        accent = VisorColors.VesperaAccent,
+                        onClick = { launchPlanetAssaultSandbox() },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 14.dp, bottom = 36.dp)
+                            .width(160.dp)
+                            .height(24.dp),
+                    )
                 }
 
                 if (visorVisible && ownPlanet != null) {
@@ -402,6 +416,12 @@ fun VoidAlliancesApp(
                                     onSpeedUpShipOrder = { orderId ->
                                         run { game.speedUpShipBuild(ownPlanet.id, orderId) }
                                     },
+                                    onBuildTroop = { troop, count ->
+                                        run { game.buildTroops(ownPlanet.id, troop, count) }
+                                    },
+                                    onBuildOrbitalDefense = { count ->
+                                        run { game.buildOrbitalDefense(ownPlanet.id, count) }
+                                    },
                                 )
                             }
                             remotePlanet != null -> {
@@ -410,7 +430,7 @@ fun VoidAlliancesApp(
                                     originPlanet = ownPlanet,
                                     targetPlanet = remotePlanet,
                                     accent = accent,
-                                    onLaunchMission = { missionType, ships ->
+                                    onLaunchMission = { missionType, ships, troops, cargo ->
                                         run {
                                             game.launchFleet(
                                                 LaunchFleetRequest(
@@ -418,6 +438,8 @@ fun VoidAlliancesApp(
                                                     targetPlanetId = remotePlanet.id,
                                                     missionType = missionType,
                                                     ships = ships,
+                                                    troops = troops,
+                                                    cargo = cargo,
                                                 )
                                             )
                                             selectedRemotePlanetId = null
