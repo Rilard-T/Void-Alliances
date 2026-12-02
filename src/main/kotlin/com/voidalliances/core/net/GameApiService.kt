@@ -47,11 +47,17 @@ interface GameApiService {
     /** Поставить [count] единиц десанта в очередь казармы по тем же правилам. */
     suspend fun buildTroops(planetId: String, troopType: TroopType, count: Int): GameState
 
+    /** Поставить [count] орбитальных турелей в очередь на строительство. */
+    suspend fun buildOrbitalDefense(planetId: String, count: Int): GameState
+
     /** Мгновенно завершить заказ верфи за voidCores (цена от остатка времени). */
     suspend fun speedUpShipBuild(planetId: String, orderId: String): GameState
 
     /** Мгновенно завершить заказ казармы за voidCores. */
     suspend fun speedUpTroopBuild(planetId: String, orderId: String): GameState
+
+    /** Мгновенно завершить заказ орбитальной обороны за voidCores. */
+    suspend fun speedUpOrbitalDefenseBuild(planetId: String, orderId: String): GameState
 
     /** Отправить флот. Сервер сам считает время прибытия и списывает корабли/груз. */
     suspend fun launchFleet(request: LaunchFleetRequest): GameState
