@@ -142,8 +142,22 @@ fun VoidAlliancesApp(
             error = null
         }
     }
+    // После потери/смены владения выбранная планета может больше не принадлежать игроку.
+    // Не позволяем UI показывать чужую планету как свою и переключаемся на ближайшую свою.
+    LaunchedEffect(state.planets, state.player.id) {
+        val selected = selectedPlanetId?.let { state.planet(it) }
+        if (selected == null || selected.ownerId != state.player.id) {
+            val fallback = state.planets.firstOrNull { it.ownerId == state.player.id }
+            if (fallback != null) {
+                selectedPlanetId = fallback.id
+                selectedSystemId = fallback.systemId
+            }
+        }
+    }
 
-    val ownPlanet = selectedPlanetId?.let { state.planet(it) }
+    val ownPlanet = selectedPlanetId
+        ?.let { state.planet(it) }
+        ?.takeIf { it.ownerId == state.player.id }
         ?: state.planets.firstOrNull { it.ownerId == state.player.id }
     val drawerOpen = visorVisible && ownPlanet != null && (selectedSlotId != null || planetPanelOpen || selectedRemotePlanetId != null || selectedAnomalyId != null)
     val overlayOpen = showSettings || showProfile || battleSummaryReport != null || drawerOpen
@@ -275,6 +289,7 @@ fun VoidAlliancesApp(
                             accent = accent,
                             systemId = activeSystemId,
                             onPlanet = { planet ->
+                                selectedSystemId = planet.systemId
                                 if (planet.ownerId == state.player.id) {
                                     selectedPlanetId = planet.id
                                     clearSelection()
@@ -603,8 +618,7 @@ fun VoidAlliancesApp(
                         .height(22.dp),
                 )
 
-                // ВРЕМЕННО: админ-панель доступна в релизной сборке для тестов (см. MainActivity).
-                if (true) {
+                if (com.voidalliances.app.BuildConfig.DEBUG) {
                     VisorButton(
                         label = "DEV",
                         accent = VisorColors.VesperaAccent,

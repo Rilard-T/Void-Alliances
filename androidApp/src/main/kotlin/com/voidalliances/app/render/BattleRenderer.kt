@@ -9,6 +9,7 @@ import com.voidalliances.core.combat.CombatantType
 import com.voidalliances.core.combat.PhaseTransition
 import com.voidalliances.core.combat.ShieldImpact
 import com.voidalliances.core.combat.SquadManeuver
+import com.voidalliances.core.combat.TrajectoryPoint
 import com.voidalliances.core.combat.UnitDestroyed
 import com.voidalliances.core.combat.WeaponFire
 import com.voidalliances.core.model.Biome
@@ -48,6 +49,8 @@ private data class SquadTrack(
     val maneuverDurationMs: Long,
     val startPos: FloatArray,
     val anchorPos: FloatArray,
+    /** Серверная кубическая траектория: старт, две контрольные точки, финиш. */
+    val trajectory: List<FloatArray>,
     val initialCount: Int,
     val phaseSeed: Float,
     val orbitSign: Float,
@@ -141,6 +144,9 @@ class BattleRenderer(
                 slotTotal = classTotal,
             )
             val faction = maneuver.faction ?: if (maneuver.side == BattleSide.ATTACKER) attackerFaction else defenderFaction
+            // Именно серверная траектория задаёт строй: без неё все эскадрильи
+            // сваливались в синтетические точки и визуально слипались.
+            val trajectory = maneuverTrajectory(maneuver, anchor)
             tracks += SquadTrack(
                 squadId = maneuver.squadId,
                 side = maneuver.side,
@@ -149,8 +155,9 @@ class BattleRenderer(
                 faction = faction,
                 maneuverStartMs = maneuver.timestampMs,
                 maneuverDurationMs = maneuver.durationMs.coerceAtLeast(1_200L),
-                startPos = anchor,
-                anchorPos = anchor,
+                startPos = trajectory.first(),
+                anchorPos = trajectory.last(),
+                trajectory = trajectory,
                 initialCount = allocatedBySquad[maneuver.squadId] ?: 1,
                 phaseSeed = idx * 0.85f + stableHash(maneuver.squadId) * (2f * PI.toFloat()),
                 orbitSign = if (classIdx % 2 == 0) 1f else -1f,
@@ -180,6 +187,7 @@ class BattleRenderer(
                 maneuverDurationMs = 1L,
                 startPos = anchor,
                 anchorPos = anchor,
+                trajectory = listOf(anchor, anchor, anchor, anchor),
                 initialCount = orbitalTotal,
                 phaseSeed = 0.5f,
                 orbitSign = 1f,
@@ -187,6 +195,22 @@ class BattleRenderer(
         }
 
         squadTracks = tracks
+    }
+
+    /**
+     * Переводит серверные мировые координаты манёвра в масштаб боевой сцены.
+     * Сервер считает бой в крупных единицах (сотни), камера реплея — в десятках.
+     */
+    private fun maneuverTrajectory(maneuver: SquadManeuver, fallback: FloatArray): List<FloatArray> {
+        val points = maneuver.trajectoryControlPoints
+        if (points.size < 4) return listOf(fallback, fallback, fallback, fallback)
+        return points.take(4).map { point: TrajectoryPoint ->
+            floatArrayOf(
+                (point.x * TRAJECTORY_SCALE).toFloat(),
+                (point.y * TRAJECTORY_SCALE).toFloat(),
+                (point.z * TRAJECTORY_SCALE).toFloat(),
+            )
+        }
     }
 
     private fun allocateInitialCounts(
@@ -510,15 +534,20 @@ class BattleRenderer(
             }
 
             val count = alive.coerceAtMost(6)
+            // Шаг строя привязан к размеру корпуса: у крупных кораблей фиксированные
+            // 1.35/0.95 единицы меньше самого меша, из-за чего они слипались.
+            val lateralStep = (shipScale * 1.8f).coerceIn(2.4f, 4.6f)
+            val verticalStep = (shipScale * 1.0f).coerceIn(1.5f, 2.8f)
+            val aftStep = (shipScale * 1.2f).coerceIn(1.8f, 3.2f)
             for (i in 0 until count) {
                 val (lat, vert, aft) = if (track.combatantType == CombatantType.ORBITAL_DEFENSE) {
                     val row = i - (count - 1) * 0.5f
-                    Triple(row * 3.6f, (i % 2) * 1.4f - 0.5f, (i % 2) * 0.8f)
+                    Triple(row * lateralStep * 1.4f, (i % 2) * verticalStep - 0.5f, (i % 2) * aftStep * 0.6f)
                 } else {
                     Triple(
-                        ((i % 3) - 1) * 1.35f,
-                        (i / 3) * 0.95f - 0.40f,
-                        (i % 2) * -1.15f,
+                        ((i % 3) - 1) * lateralStep,
+                        (i / 3) * verticalStep - verticalStep * 0.35f,
+                        (i % 2) * -aftStep,
                     )
                 }
                 val wx = pos[0] + right[0] * lat + up[0] * vert + fwd[0] * aft
@@ -672,62 +701,44 @@ class BattleRenderer(
     }
 
     /**
-     * Smooth zero-jerk launch directly from each squadron's echelon anchor with a
-     * 2-second smoothstep acceleration ramp so ships never lunge at replay start.
+     * Положение эскадрильи на серверной кубической траектории.
+     *
+     * Событие `SquadManeuver` задаёт старт, две контрольные точки и финиш;
+     * smoothstep убирает рывок на старте, а после прибытия остаётся лёгкий дрейф.
      */
     private fun squadPosition(track: SquadTrack, timeMs: Long): FloatArray {
-        val sideSign = if (track.side == BattleSide.ATTACKER) -1f else 1f
-        val anchor = track.anchorPos
-        val rawSec = timeMs.toFloat() / 1000f
-        val uRamp = (rawSec / 2.0f).coerceIn(0f, 1f)
-        val ramp = uRamp * uRamp * (3f - 2f * uRamp)
-        // Continuous integral-like time curve: zero velocity at t = 0, ramping smoothly to 1x by t = 2s.
-        val effectiveSec = if (rawSec < 2.0f) rawSec * 0.5f * ramp else rawSec - 1.0f
+        val path = track.trajectory
+        if (path.size < 4) return track.anchorPos
+        val startAt = track.maneuverStartMs
+        val duration = track.maneuverDurationMs.coerceAtLeast(1L)
+        val u = if (timeMs <= startAt) 0f else ((timeMs - startAt).toFloat() / duration).coerceIn(0f, 1f)
+        // Плавный старт без рывка: кубическая кривая Безье из события сервера.
+        val eased = u * u * (3f - 2f * u)
+        val position = cubicBezier(path[0], path[1], path[2], path[3], eased)
 
-        return when (track.combatantType) {
-            CombatantType.CARRIER, CombatantType.CARGO, CombatantType.ORBITAL_DEFENSE -> {
-                val theta = effectiveSec * 0.10f
-                val env = ramp
-                floatArrayOf(
-                    anchor[0] + sin(theta * 0.65f) * 0.40f * env,
-                    anchor[1] + (cos(theta * 0.45f) - 1f) * 0.22f * env,
-                    anchor[2] + sin(theta) * 0.55f * env,
-                )
-            }
-            CombatantType.BOMBER -> {
-                val theta = effectiveSec * 0.29f
-                val rx = 13.0f * (0.25f + 0.75f * ramp)
-                val rz = 9.5f * (0.25f + 0.75f * ramp)
-                val ry = 2.1f * (0.25f + 0.75f * ramp)
-                floatArrayOf(
-                    anchor[0] - sideSign * rx * (1f - cos(theta)) * 0.55f,
-                    anchor[1] + sin(theta) * ry * track.orbitSign,
-                    anchor[2] + sin(theta) * rz * track.orbitSign,
-                )
-            }
-            CombatantType.FIGHTER -> {
-                val theta = effectiveSec * 0.40f
-                val rx = 11.5f * (0.25f + 0.75f * ramp)
-                val rz = 10.5f * (0.25f + 0.75f * ramp)
-                val ry = 2.6f * (0.25f + 0.75f * ramp)
-                floatArrayOf(
-                    anchor[0] - sideSign * rx * (1f - cos(theta)) * 0.58f,
-                    anchor[1] + sin(theta) * ry * track.orbitSign,
-                    anchor[2] + sin(theta) * rz * track.orbitSign,
-                )
-            }
-            else -> {
-                val theta = effectiveSec * 0.52f
-                val rx = 13.5f * (0.25f + 0.75f * ramp)
-                val rz = 12.0f * (0.25f + 0.75f * ramp)
-                val ry = 3.1f * (0.25f + 0.75f * ramp)
-                floatArrayOf(
-                    anchor[0] - sideSign * rx * (1f - cos(theta)) * 0.62f,
-                    anchor[1] + sin(theta) * ry * track.orbitSign,
-                    anchor[2] + sin(theta) * rz * track.orbitSign,
-                )
-            }
+        // После прибытия эскадрилья держит строй и слегка дрейфует,
+        // чтобы сцена не выглядела застывшей.
+        if (u >= 1f) {
+            val dwellSec = (timeMs - startAt - duration).coerceAtLeast(0L) / 1000f
+            val phase = track.phaseSeed + dwellSec * 0.55f
+            position[0] += sin(phase * 0.7f) * 0.32f
+            position[1] += cos(phase * 0.9f) * 0.20f
+            position[2] += sin(phase) * 0.42f
         }
+        return position
+    }
+
+    private fun cubicBezier(p0: FloatArray, p1: FloatArray, p2: FloatArray, p3: FloatArray, t: Float): FloatArray {
+        val mt = 1f - t
+        val a = mt * mt * mt
+        val b = 3f * mt * mt * t
+        val c = 3f * mt * t * t
+        val d = t * t * t
+        return floatArrayOf(
+            a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0],
+            a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1],
+            a * p0[2] + b * p1[2] + c * p2[2] + d * p3[2],
+        )
     }
 
     private class ShipOrientation(
@@ -936,6 +947,8 @@ class BattleRenderer(
     companion object {
         private const val SHIP_SCALE = 0.88f
         private const val ASSET_SCALE_MULT = 1.45f
+        /** Масштаб серверных координат манёвра в координаты боевой сцены. */
+        private const val TRAJECTORY_SCALE = 0.085
         private const val ENGINE_GLOW = 1.6f
     }
 }

@@ -163,7 +163,7 @@ class StarSystemRenderer(
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
-        val nowMs = System.currentTimeMillis()
+        val nowMs = scene.simTimeMs
         val focusPlanet = focusPlanetId?.let { fid -> scene.planets.firstOrNull { it.id == fid } }
         val focusPos = if (focusPlanet != null) {
             val idx = scene.planets.indexOf(focusPlanet).coerceAtLeast(0)
@@ -194,7 +194,7 @@ class StarSystemRenderer(
         Matrix.setLookAtM(viewMatrix, 0, eyeX, eyeY, eyeZ, camTargetX, camTargetY, camTargetZ, 0f, 1f, 0f)
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
-        val now = System.currentTimeMillis()
+        val now = scene.simTimeMs
 
         // Star.
         Matrix.setIdentityM(modelMatrix, 0)

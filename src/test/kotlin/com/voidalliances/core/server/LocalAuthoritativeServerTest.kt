@@ -292,6 +292,41 @@ class LocalAuthoritativeServerTest {
     }
 
     @Test
+    fun `capture in adjacent system keeps slots and adds HQ without duplicate ids`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val origin = base.planet("planet_helios")!!
+        val target = base.planet("planet_kepler")!!.copy(
+            ownerId = "npc_guard",
+            slots = listOf(BuildingSlot(slotId = 0, type = BuildingType.METAL_MINE, level = 1))
+        )
+        assertTrue(origin.systemId != target.systemId)
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = base.planets.map { if (it.id == target.id) target else it })
+        )
+        val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
+        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = origin.id,
+                targetPlanetId = target.id,
+                missionType = MissionType.ATTACK,
+                ships = mapOf(fighter to 2, cargoShip to 1),
+                troops = mapOf(TroopType.INFANTRY to 20),
+            )
+        )
+        now = launched.fleets.single().arrivalTime
+        val after = game.getPlayerState()
+        val captured = after.planet(target.id)!!
+        assertEquals("player_local", captured.ownerId)
+        assertEquals(BuildingType.METAL_MINE, captured.slot(0)!!.type)
+        val hq = captured.slots.single { it.type == BuildingType.HQ }
+        assertEquals(1, hq.level)
+        assertTrue(hq.slotId != 0)
+        assertEquals(captured.slots.size, captured.slots.map { it.slotId }.distinct().size)
+    }
+
+    @Test
     fun `time scale speeds up simulation`() = runTest {
         var now = 1_700_000_000_000L
         val game = LocalAuthoritativeServer(clock = { now })

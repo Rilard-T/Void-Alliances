@@ -16,6 +16,7 @@ import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -69,7 +70,7 @@ fun StarSystem3DView(
             playerFaction = state.player.faction,
         )
     }
-    SideEffect { renderer.setFocus(focusPlanetId) }
+    LaunchedEffect(focusPlanetId) { renderer.setFocus(focusPlanetId) }
     var glView by remember { mutableStateOf<StarSystemGlSurfaceView?>(null) }
     DisposableEffect(renderer, glView) {
         val view = glView

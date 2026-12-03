@@ -633,10 +633,12 @@ fun RemotePlanetActionContent(
     val cargoCapacity = selectedFleet.entries.sumOf { (ship, count) -> ship.stats.cargoCapacity * count }
     val troopCapacity = selectedFleet.entries.sumOf { (ship, count) -> ship.stats.troopCapacity * count }
     val eta = if (selectedFleet.isNotEmpty()) Economy.travelSeconds(distance, selectedFleet, state.player.faction) * 1000L else 0L
+    val spyEta = if (selectedFleet.isNotEmpty()) Economy.anomalyTravelSeconds(distance, selectedFleet, state.player.faction) * 1000L else 0L
 
     VisorText("УДАРНАЯ МОЩЬ: ${formatAmount(fleetPower)}", style = VisorType.micro, color = VisorColors.TextDim)
     VisorText("ТРЮМ: ${formatAmount(cargoCapacity)} · ДЕСАНТ: ${formatAmount(troopCapacity)}", style = VisorType.micro, color = VisorColors.TextDim)
     VisorText("ВРЕМЯ ПОЛЁТА: ${formatDuration(eta)}", style = VisorType.micro, color = VisorColors.TextDim)
+    VisorText("РАЗВЕДКА: ${formatDuration(spyEta)}", style = VisorType.micro, color = VisorColors.TextDim)
 
     if (troopCapacity > 0) {
         VisorText("ДЕСАНТ", style = VisorType.label, color = accent)
