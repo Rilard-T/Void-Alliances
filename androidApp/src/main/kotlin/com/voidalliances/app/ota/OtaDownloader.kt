@@ -1,5 +1,6 @@
 package com.voidalliances.app.ota
 
+import android.util.Log
 import com.voidalliances.core.ota.OtaArchive
 import com.voidalliances.core.ota.OtaAsset
 import com.voidalliances.core.ota.OtaAssetCache
@@ -43,7 +44,8 @@ sealed interface OtaSyncResult {
  * keeps whatever was already valid and leaves the APK assets serving the rest.
  *
  * `.zip` packs are downloaded once per URL and verified against the manifest's
- * archive digest before any member is extracted.
+ * archive digest before any member is extracted. Progress is reported both while
+ * the bytes are being received and while members are being committed.
  */
 class OtaDownloader(
     private val cache: OtaAssetCache,
@@ -75,11 +77,18 @@ class OtaDownloader(
             return@withContext OtaSyncResult.UpToDate(remote.version, remote.assets.size)
         }
 
+        val standaloneBytes = pending.filterNot { it.isArchiveMember }.sumOf { it.size.coerceAtLeast(0L) }
+        val archiveUrls = pending.mapNotNull { it.archive }.distinct()
+        val archiveBytes = archiveUrls.sumOf { url ->
+            remote.archives.firstOrNull { it.url == url }?.size?.coerceAtLeast(0L)
+                ?: pending.filter { it.archive == url }.sumOf { it.size.coerceAtLeast(0L) }
+        }
+        val totalBytes = (standaloneBytes + archiveBytes).coerceAtLeast(1L)
+
         var downloaded = 0
         var bytes = 0L
         var processed = 0
-        val totalBytes = pending.sumOf { it.size.coerceAtLeast(0L) }
-        onProgress(OtaProgress(processed, pending.size, null, 0, totalBytes))
+        onProgress(OtaProgress(processed, pending.size, null, bytes, totalBytes))
 
         fun step(asset: OtaAsset) {
             processed += 1
@@ -91,10 +100,12 @@ class OtaDownloader(
             step(asset)
             val staged = cache.newStagingFile()
             try {
-                val received = download(asset.url, staged, MAX_ASSET_BYTES)
+                val received = download(asset.url, staged, MAX_ASSET_BYTES) { current ->
+                    onProgress(OtaProgress(processed, pending.size, asset.path, bytes + current, totalBytes))
+                }
                 if (asset.size >= 0 && received != asset.size) {
                     return@withContext OtaSyncResult.Failed(
-                        "${asset.path}: получено $received байт вместо ${asset.size}"
+                        "${asset.path}: получено $received байт из ${asset.size}, SHA-256 не проверялся"
                     )
                 }
                 when (val commit = cache.commitStagedFile(asset, staged)) {
@@ -119,13 +130,26 @@ class OtaDownloader(
                     ?: return@withContext OtaSyncResult.Failed("архив $archiveUrl не объявлен в манифесте")
                 val archiveFile = cache.newStagingFile(".zip")
                 try {
-                    downloadArchive(archive, archiveFile)
+                    val received = download(archive.url, archiveFile, MAX_ARCHIVE_BYTES) { current ->
+                        onProgress(OtaProgress(processed, pending.size, archive.url, bytes + current, totalBytes))
+                    }
+                    if (archive.size >= 0 && received != archive.size) {
+                        error("архив ${archive.url}: получено $received байт из ${archive.size}, SHA-256 не проверялся")
+                    }
+                    val expectedHash = Sha256.normalize(archive.sha256)
+                        ?: error("архив ${archive.url}: некорректный SHA-256")
+                    val actualHash = Sha256.of(archiveFile)
+                    if (actualHash != expectedHash) {
+                        error("архив ${archive.url}: SHA-256 не совпадает (ожидался $expectedHash, получен $actualHash)")
+                    }
+                    Log.i(TAG, "OTA archive verified: url=${archive.url}, bytes=$received, sha256=$actualHash")
+
+                    bytes += received
                     for (asset in members) {
                         step(asset)
                         when (val commit = cache.commitArchiveMember(asset, archiveFile)) {
                             is OtaCommitResult.Committed -> {
                                 downloaded += 1
-                                bytes += asset.size.coerceAtLeast(0)
                                 onProgress(OtaProgress(processed, pending.size, asset.path, bytes, totalBytes))
                             }
                             is OtaCommitResult.Rejected ->
@@ -139,25 +163,24 @@ class OtaDownloader(
                 }
             }
 
+        val remaining = cache.pendingAssets(remote)
+        if (remaining.isNotEmpty()) {
+            return@withContext OtaSyncResult.Failed(
+                "не установлены ${remaining.size} из ${pending.size}: ${remaining.joinToString { it.path }}"
+            )
+        }
+
         onProgress(OtaProgress(pending.size, pending.size, null, bytes, totalBytes))
         // Files that disappeared from the manifest are no longer served.
         cached?.assets
             ?.filterNot { old -> remote.assets.any { it.path == old.path } }
             ?.forEach { stale -> cache.discard(stale.path) }
         cache.saveManifest(remote)
+        Log.i(TAG, "OTA sync completed: downloaded=$downloaded, bytes=$bytes, totalBytes=$totalBytes")
         OtaSyncResult.Updated(remote.version, downloaded, bytes)
     }
 
-    private fun downloadArchive(archive: OtaArchive, target: File) {
-        val received = download(archive.url, target, MAX_ARCHIVE_BYTES)
-        if (archive.size >= 0 && received != archive.size) {
-            error("получено $received байт вместо ${archive.size}")
-        }
-        val expected = Sha256.normalize(archive.sha256) ?: error("некорректный SHA-256 архива")
-        if (Sha256.of(target) != expected) error("SHA-256 архива не совпадает")
-    }
-
-    private fun download(url: String, target: File, maxBytes: Long): Long {
+    private fun download(url: String, target: File, maxBytes: Long, onProgress: (Long) -> Unit = {}): Long {
         var current = url
         var redirects = 0
         while (true) {
@@ -182,7 +205,13 @@ class OtaDownloader(
                 }
                 if (code !in 200..299) error("HTTP $code")
                 val declared = connection.contentLengthLong
+                if (declared in 1..maxBytes) {
+                    // Keep the UI honest even before the first read callback.
+                    onProgress(0)
+                }
                 if (declared > maxBytes) error("файл больше лимита (${declared} байт)")
+
+                target.parentFile?.mkdirs()
                 var total = 0L
                 connection.inputStream.use { input ->
                     target.outputStream().use { output ->
@@ -193,8 +222,13 @@ class OtaDownloader(
                             total += read
                             if (total > maxBytes) error("файл больше лимита")
                             output.write(buffer, 0, read)
+                            onProgress(total)
                         }
+                        output.flush()
                     }
+                }
+                if (declared in 1..Long.MAX_VALUE && total != declared) {
+                    error("получено $total байт из $declared")
                 }
                 return total
             } finally {
@@ -224,8 +258,9 @@ class OtaDownloader(
     }
 
     private companion object {
+        const val TAG = "OtaDownloader"
         const val CONNECT_TIMEOUT_MS = 10_000
-        const val READ_TIMEOUT_MS = 20_000
+        const val READ_TIMEOUT_MS = 60_000
         const val MAX_MANIFEST_BYTES = 1L * 1024 * 1024
         const val MAX_REDIRECTS = 5
         const val MAX_ASSET_BYTES = 64L * 1024 * 1024

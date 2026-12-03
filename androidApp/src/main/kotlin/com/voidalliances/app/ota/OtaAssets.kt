@@ -211,10 +211,12 @@ object OtaAssets : OtaAssetSource {
                     it.copy(
                         busy = false,
                         phase = OtaPhase.UPDATED,
-                        detail = "Обновлено: ревизия ${result.version}, файлов ${result.downloaded}",
+                        detail = "Обновлено: ревизия ${result.version}, файлов ${result.downloaded}; " +
+                            "скачано ${result.bytes} из ${it.totalBytes.coerceAtLeast(result.bytes)} байт; SHA-256 OK",
                         progress = 1f,
                         filesCompleted = it.filesTotal,
-                        downloadedBytes = it.totalBytes,
+                        downloadedBytes = result.bytes,
+                        totalBytes = it.totalBytes.coerceAtLeast(result.bytes),
                         currentAsset = null,
                     )
                 }

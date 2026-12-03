@@ -18,3 +18,8 @@
 # Keep app/render/core models and renderers.
 -keep class com.voidalliances.app.** { *; }
 -keep class com.voidalliances.core.** { *; }
+
+# Preserve GL shader sources, renderer state and texture providers in release.
+-keepclassmembers class com.voidalliances.app.render.** { *; }
+-keep class com.voidalliances.app.render.Shaders { *; }
+-keepattributes SourceFile,LineNumberTable

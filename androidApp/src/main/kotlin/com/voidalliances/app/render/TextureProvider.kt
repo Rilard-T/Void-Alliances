@@ -40,6 +40,9 @@ interface TextureProvider {
     /** Drops cached texture references after an EGL context loss without touching GL state. */
     fun clear() = Unit
 
+    /** Evicts GL textures uploaded from a stale OTA generation. */
+    fun syncOtaGeneration() = Unit
+
     /** Frees every texture this provider uploaded. Must run on the GL thread. */
     fun release()
 }
@@ -113,6 +116,10 @@ class AssetTextureProvider(
         // Context loss already invalidated the GL names; just drop references.
         cache.clear()
         seenGeneration = AssetDataCache.otaGeneration
+    }
+
+    override fun syncOtaGeneration() {
+        evictIfOtaChanged()
     }
 
     override fun release() {

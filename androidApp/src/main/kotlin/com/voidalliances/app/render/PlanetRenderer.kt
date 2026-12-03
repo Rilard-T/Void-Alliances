@@ -132,7 +132,29 @@ class PlanetRenderer(
     }
 
     override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
-        if (isReleased) return
+        if (isReleased) {
+            // A stale release flag must never permanently blank the surface.
+            isReleased = false
+        }
+        if (planetProgram == null || atmosphereProgram == null || starfieldProgram == null || shipProgram == null || ringProgram == null) {
+            onSurfaceCreated(gl, null)
+        }
+        val viewport = IntArray(4)
+        GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, viewport, 0)
+        if (viewport[2] > 0 && viewport[3] > 0 && (viewport[2] != width || viewport[3] != height)) {
+            onSurfaceChanged(gl, viewport[2], viewport[3])
+        }
+        GLES30.glViewport(0, 0, width.coerceAtLeast(1), height.coerceAtLeast(1))
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        textureProvider.syncOtaGeneration()
+
         val planetProg = planetProgram ?: return
         val atmosphereProg = atmosphereProgram ?: return
         val starfieldProg = starfieldProgram ?: return
