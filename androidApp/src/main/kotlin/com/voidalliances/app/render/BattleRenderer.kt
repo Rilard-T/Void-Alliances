@@ -497,6 +497,22 @@ class BattleRenderer(
                 shipProgram.use()
                 applyShipUniforms(shipProgram, smvp, m, shipColor, 0.08f, 0.05f, diffuseMap, emissiveMap, eyeX, eyeY, eyeZ)
                 meshCache.get(meshKey).draw()
+                // Engine glow / thruster bloom at the ship's tail.
+                val enginePos = floatArrayOf(
+                    wx - fwd[0] * 1.1f,
+                    wy - fwd[1] * 1.1f,
+                    wz - fwd[2] * 1.1f,
+                )
+                drawGlowBillboard(enginePos, 0.7f, shipColor, 0.55f, 2.6f, vpMatrix)
+                // Engine trail (short streak behind the ship).
+                val trailStart = floatArrayOf(
+                    wx - fwd[0] * 3.2f,
+                    wy - fwd[1] * 3.2f,
+                    wz - fwd[2] * 3.2f,
+                )
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+                drawBeam(trailStart, enginePos, 0.12f, shipColor, 0.45f, vpMatrix)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
             }
         }
 
@@ -552,23 +568,9 @@ class BattleRenderer(
                 ev.hitIntensity.toFloat(),
             )
             val intensity = shieldMat.intensity * 0.30f * (1f - age / 550f)
+            // Точечная вспышка попадания (без крупной сферы-пузыря).
             GLES30.glDepthMask(false)
-            val m = FloatArray(16)
-            Matrix.setIdentityM(m, 0)
-            Matrix.translateM(m, 0, pos[0], pos[1], pos[2])
-            // Тонкий прилегающий слой по контуру корпуса (rim/Fresnel), а не крупная сфера.
-            Matrix.scaleM(m, 0, 1.08f, 1.08f, 1.08f)
-            val smvp = FloatArray(16)
-            Matrix.multiplyMM(smvp, 0, vpMatrix, 0, m, 0)
-            shieldProgram.use()
-            shieldProgram.setMat4("uMvp", smvp)
-            shieldProgram.setMat4("uModel", m)
-            shieldProgram.setVec3("uColor", shieldMat.color.r, shieldMat.color.g, shieldMat.color.b)
-            shieldProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
-            shieldProgram.setFloat("uIntensity", intensity)
-            shieldProgram.setFloat("uTime", t / 1000f)
-            shieldProgram.setFloat("uRemaining", ev.remainingShieldRatio.toFloat())
-            meshCache.get(MeshKeys.PLANET).draw()
+            drawGlowBillboard(pos, 1.1f, shieldMat.color, intensity * 2.0f, 2.4f, vpMatrix)
             GLES30.glDepthMask(true)
         }
 

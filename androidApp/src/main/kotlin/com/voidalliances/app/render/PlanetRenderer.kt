@@ -165,6 +165,7 @@ class PlanetRenderer(
         val mvp = FloatArray(16)
         Matrix.multiplyMM(mvp, 0, vpMatrix, 0, modelMatrix, 0)
 
+        GLES30.glDisable(GLES30.GL_BLEND)
         planetProg.use()
         planetProg.setMat4("uMvp", mvp)
         planetProg.setMat4("uModel", modelMatrix)
@@ -180,6 +181,7 @@ class PlanetRenderer(
         meshCache.get(MeshKeys.PLANET).draw()
 
         // Atmosphere halo: cull front faces so only the limb glows.
+        GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glCullFace(GLES30.GL_FRONT)
         GLES30.glDepthMask(false)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)

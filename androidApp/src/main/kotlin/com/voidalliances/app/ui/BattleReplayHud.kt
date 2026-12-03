@@ -355,7 +355,7 @@ private fun BridgeCockpitOverlay(
             color = holoColor.copy(alpha = 0.78f),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 42.dp),
+                .padding(bottom = 78.dp),
         )
     }
 }

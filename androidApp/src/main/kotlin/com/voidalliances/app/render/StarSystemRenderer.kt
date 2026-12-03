@@ -209,6 +209,7 @@ class StarSystemRenderer(
             GLES30.glEnable(GLES30.GL_DEPTH_TEST)
             GLES30.glDepthFunc(GLES30.GL_LEQUAL)
             GLES30.glDepthMask(true)
+            GLES30.glDisable(GLES30.GL_BLEND)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, px, py, pz)
             Matrix.rotateM(modelMatrix, 0, tiltDeg, 1f, 0f, 0f)
@@ -241,6 +242,18 @@ class StarSystemRenderer(
                 emissiveMap.bind(1)
             }
             meshCache.get(MeshKeys.PLANET).draw()
+
+            // Visible rotation axis (tilted 15-23 deg) so spin reads separately from orbit.
+            val tiltRad = Math.toRadians(tiltDeg.toDouble())
+            val axisY = kotlin.math.cos(tiltRad).toFloat()
+            val axisZ = kotlin.math.sin(tiltRad).toFloat()
+            val pole = 0.34f
+            val axisStart = floatArrayOf(px, py + axisY * pole, pz + axisZ * pole)
+            val axisEnd = floatArrayOf(px, py - axisY * pole, pz - axisZ * pole)
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            drawBeam(axisStart, axisEnd, 0.018f, accent, 0.55f, vpMatrix)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
 
             // Atmosphere halo for owned planets.
             if (planet.ownerId != null) {
