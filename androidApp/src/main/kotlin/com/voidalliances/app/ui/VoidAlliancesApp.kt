@@ -9,7 +9,6 @@ import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
-import com.voidalliances.core.model.Resources
 import com.voidalliances.core.net.GameApiService
 import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.net.RaidAnomalyRequest
@@ -393,7 +392,9 @@ fun VoidAlliancesApp(
                 if (visorVisible) {
                     TopTelemetryBar(
                         player = state.player,
-                        resources = ownPlanet?.resources ?: Resources(),
+                        // Имперский учёт: вверху показываем суммарные ресурсы всех
+                        // колоний — именно с них списывается стоимость.
+                        resources = state.empireResources(),
                         voidCores = state.player.voidCores,
                         highestHq = highestHq,
                         onProfileClick = { showProfile = true },
@@ -601,6 +602,7 @@ fun VoidAlliancesApp(
                                         }
                                     },
                                     onLaunchTestBattle = { launchThreeFactionSandbox() },
+                                    empireResources = state.empireResources(),
                                 )
                             }
                         }

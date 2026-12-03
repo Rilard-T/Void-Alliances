@@ -45,6 +45,10 @@ import java.util.Locale
 @Composable
 fun TopTelemetryBar(
     player: PlayerProfile,
+    /**
+     * Суммарные ресурсы империи (все колонии), а не одной планеты:
+     * сервер списывает стоимость построек именно из этой казны.
+     */
     resources: Resources,
     voidCores: Long,
     highestHq: Int,
@@ -80,6 +84,8 @@ fun TopTelemetryBar(
             horizontalArrangement = Arrangement.spacedBy(11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // «ИМП» = империя: сумма по всем подконтрольным планетам.
+            VisorText("ИМП", style = VisorType.micro, color = VisorColors.TextDim)
             ResourceReadout("MTL", resources.metal)
             ResourceReadout("GAS", resources.gas)
             ResourceReadout("CRY", resources.crystals)

@@ -109,6 +109,19 @@ fun ActionDrawer(
     }
 }
 
+/**
+ * Казна империи: именно эти числа списываются при любой постройке,
+ * поэтому они же показываются рядом с ценами.
+ */
+@Composable
+fun EmpireTreasury(resources: Resources, accent: Color) {
+    VisorText(
+        "КАЗНА ИМПЕРИИ: ${formatAmount(resources.metal)} M · ${formatAmount(resources.gas)} G · ${formatAmount(resources.crystals)} C",
+        style = VisorType.micro,
+        color = accent,
+    )
+}
+
 @Composable
 fun SlotActionContent(
     planet: Planet,
@@ -137,6 +150,7 @@ fun SlotActionContent(
         style = VisorType.label,
         color = VisorColors.TextPrimary,
     )
+    EmpireTreasury(empireResources, accent)
     Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
     if (slot.isUpgrading) {
         VisorText("СТРОЙКА ИДЁТ", style = VisorType.micro, color = VisorColors.TextDim)
@@ -180,6 +194,13 @@ fun SlotActionContent(
             style = VisorType.micro,
             color = if (hasRes) VisorColors.TextDim else VisorColors.ProgressAttack,
         )
+        if (!hasRes) {
+            VisorText(
+                "НЕ ХВАТАЕТ В КАЗНЕ ИМПЕРИИ",
+                style = VisorType.micro,
+                color = VisorColors.ProgressAttack,
+            )
+        }
         VisorText("Время: ${formatDuration(seconds * 1000L)}", style = VisorType.micro, color = VisorColors.TextDim)
         if (blockedByHq) {
             VisorText("ТРЕБУЕТСЯ ШТАБ (HQ) УР. $targetLevel", style = VisorType.micro, color = VisorColors.VesperaAccent)
@@ -284,7 +305,8 @@ fun SlotActionContent(
             val cost = Economy.shipCost(shipType, 1)
             val techLabLevel = planet.slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.level } ?: 0
             val buildSec = Economy.shipBuildSeconds(shipType, techLabLevel)
-            val canAfford = planet.resources.covers(cost)
+            // Стоимость списывается с казны империи — по ней же и проверяем.
+            val canAfford = empireResources.covers(cost)
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -377,7 +399,7 @@ fun SlotActionContent(
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf(1, 5, 10).forEach { count ->
                             val cost = TroopCatalog.cost(troop, count)
-                            val canAfford = planet.resources.covers(cost)
+                            val canAfford = empireResources.covers(cost)
                             VisorButton(
                                 label = "$count",
                                 accent = accent,
@@ -416,7 +438,7 @@ fun SlotActionContent(
             listOf(1, 5, 10).forEach { count ->
                 val cost = Economy.orbitalDefenseCost(slot.level, count)
                 val buildSec = Economy.orbitalDefenseBuildSeconds(slot.level, count)
-                val canAfford = planet.resources.covers(cost)
+                val canAfford = empireResources.covers(cost)
                 VisorButton(
                     label = "+$count",
                     accent = accent,
@@ -453,12 +475,15 @@ fun PlanetActionContent(
     accent: Color = VisorColors.AegisAccent,
     onOpenReplay: (String) -> Unit,
     onLaunchTestBattle: () -> Unit = {},
+    /** Суммарные ресурсы империи: по ним списывается стоимость построек. */
+    empireResources: Resources = planet.resources,
 ) {
     VisorText(planet.name.uppercase(Locale.US), style = VisorType.label, color = VisorColors.TextPrimary)
     VisorText("ORBIT ${planet.orbit} · HQ ${planet.hqLevel}", style = VisorType.micro, color = VisorColors.TextDim)
     Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+    EmpireTreasury(empireResources, accent)
     VisorText(
-        "MTL ${formatAmount(planet.resources.metal)} · GAS ${formatAmount(planet.resources.gas)} · CRY ${formatAmount(planet.resources.crystals)}",
+        "НА ПЛАНЕТЕ: ${formatAmount(planet.resources.metal)} M · ${formatAmount(planet.resources.gas)} G · ${formatAmount(planet.resources.crystals)} C",
         style = VisorType.micro,
         color = VisorColors.TextDim,
     )
