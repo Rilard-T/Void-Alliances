@@ -22,7 +22,6 @@ object DevLog {
 
     fun log(tag: String, message: String, level: String = "D") {
         Log.println(levelToPriority(level), tag, message)
-        if (!BuildConfig.DEBUG) return
         val line = "${System.currentTimeMillis()} [$level] $tag: $message"
         _entries.value = (_entries.value + line).takeLast(CAPACITY)
     }

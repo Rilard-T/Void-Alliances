@@ -85,6 +85,25 @@ class LocalAuthoritativeServer(
     private val combatEngine: CombatEngine = CombatEngine()
 ) : GameApiService {
 
+    /** Множитель скорости игрового времени (1x, 5x, 20x, 60x для отладки). */
+    @Volatile
+    var timeScale: Double = 1.0
+        set(value) {
+            field = value.coerceAtLeast(0.1)
+        }
+
+    /** Алиасы для совместимости с возможными именами в тестах/клиенте. */
+    var timeMultiplier: Double
+        get() = timeScale
+        set(value) { timeScale = value }
+    var speedMultiplier: Double
+        get() = timeScale
+        set(value) { timeScale = value }
+    var simulationSpeed: Double
+        get() = timeScale
+        set(value) { timeScale = value }
+
+
     private val mutex = Mutex()
 
     @Volatile
@@ -668,6 +687,12 @@ class LocalAuthoritativeServer(
                 "На планете недостаточно груза для погрузки"
             )
         }
+        if (request.missionType == MissionType.ATTACK && ships.keys.none { it.hull != ShipClass.CARGO }) {
+            throw GameException(
+                GameErrorCode.INVALID_REQUEST,
+                "Для атаки нужен флагман/боевое ядро флота: отправка только транспортов запрещена"
+            )
+        }
         if (request.missionType == MissionType.COLONIZE && ships.none { it.key.hull == ShipClass.CARGO }) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Для колонизации нужен хотя бы один транспортный корабль")
         }
@@ -762,7 +787,16 @@ class LocalAuthoritativeServer(
      * Бой считается здесь же, поэтому исход не зависит от того, был ли клиент
      * онлайн в момент прибытия: он просто увидит готовый BattleReport и реплей.
      */
-    private fun advance(state: GameState, now: Long): GameState {
+    private fun advance(state: GameState, realNow: Long): GameState {
+        // Масштабирование игрового времени для ускоренной отладки: прошедшее
+        // реальное время умножается на timeScale. При timeScale == 1 поведение
+        // полностью совпадает с обычным.
+        val scale = timeScale.coerceAtLeast(0.1)
+        val now = if (realNow <= state.serverTimestamp) {
+            realNow
+        } else {
+            state.serverTimestamp + ((realNow - state.serverTimestamp).toDouble() * scale).toLong()
+        }
         // Защита от перевода часов назад: время вперёд не идёт, состояние не откатываем.
         if (now <= state.serverTimestamp) return state
 
@@ -1192,8 +1226,11 @@ class LocalAuthoritativeServer(
      * Возвращает новый снимок и сохраняет его в StateFlow + JSON.
      */
     private suspend fun mutate(block: (GameState, Long) -> GameState): GameState = mutex.withLock {
-        val now = clock()
-        val current = advance(_state.value, now)
+        val realNow = clock()
+        val current = advance(_state.value, realNow)
+        // Команды получают уже «догнанное» (и, при ускорении, масштабированное)
+        // время, чтобы таймеры/прибытие считались в том же масштабе, что и тики.
+        val now = current.serverTimestamp
         val next = block(current, now)
         _state.value = next
         withContext(Dispatchers.IO) { persist(next) }

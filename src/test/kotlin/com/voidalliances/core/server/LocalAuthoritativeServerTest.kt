@@ -1,5 +1,6 @@
 package com.voidalliances.core.server
 
+import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
@@ -209,6 +210,63 @@ class LocalAuthoritativeServerTest {
         assertNull(planet.slot(1)!!.type)
         assertEquals(0, planet.slot(1)!!.level)
         assertTrue(planet.resources.metal >= before.resources.metal + expectedRefund.metal - 0.001)
+    }
+
+    @Test
+    fun `attack without flagship is rejected`() = runTest {
+        val game = server()
+        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
+        val error = assertFailsWithGameException {
+            game.launchFleet(
+                LaunchFleetRequest(
+                    originPlanetId = "planet_helios",
+                    targetPlanetId = "planet_kepler",
+                    missionType = MissionType.ATTACK,
+                    ships = mapOf(cargoShip to 1),
+                )
+            )
+        }
+        assertEquals(GameErrorCode.INVALID_REQUEST, error.code)
+        assertTrue(game.getPlayerState().fleets.isEmpty())
+    }
+
+    @Test
+    fun `attack on HQ3 planet captures it`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val target = base.planet("planet_kepler")!!.copy(
+            ownerId = "npc_guard",
+            slots = listOf(BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 3))
+        )
+        val game = LocalAuthoritativeServer(clock = { now }, seed = base.copy(planets = base.planets.map { if (it.id == "planet_kepler") target else it }))
+        val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
+        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_kepler",
+                missionType = MissionType.ATTACK,
+                ships = mapOf(fighter to 2, cargoShip to 1),
+                troops = mapOf(TroopType.INFANTRY to 20),
+            )
+        )
+        val mission = launched.fleets.single()
+        now = mission.arrivalTime
+        val after = game.getPlayerState()
+        assertEquals("player_local", after.planet("planet_kepler")!!.ownerId)
+        assertTrue(after.battleReports.any { it.isPlanetCaptured })
+    }
+
+    @Test
+    fun `time scale speeds up simulation`() = runTest {
+        var now = 1_700_000_000_000L
+        val game = LocalAuthoritativeServer(clock = { now })
+        game.timeScale = 5.0
+        game.getPlayerState()
+        val before = game.getPlayerState().serverTimestamp
+        now += 1000L
+        val after = game.getPlayerState().serverTimestamp
+        assertTrue(after - before >= 4000L, "Ускорение времени должно масштабировать прошедшее время")
+        assertEquals(5.0, game.timeScale)
     }
 
     private suspend fun assertFailsWithGameException(block: suspend () -> Unit): GameException {

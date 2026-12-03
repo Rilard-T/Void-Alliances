@@ -54,6 +54,7 @@ fun StarSystem3DView(
         scene.missions = state.fleets.filter {
             it.originPlanetId in sysPlanetIds || it.targetPlanetId in sysPlanetIds
         }
+        scene.simTimeMs = state.serverTimestamp
     }
 
     val context = LocalContext.current

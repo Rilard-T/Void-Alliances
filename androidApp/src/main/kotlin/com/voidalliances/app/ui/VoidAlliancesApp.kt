@@ -293,6 +293,7 @@ fun VoidAlliancesApp(
                             },
                             projection = projection,
                             backdrop = false,
+                            selectedAnomalyId = selectedAnomalyId,
                             showLabels = visorVisible && !overlayOpen && selectedSlotId == null && !planetPanelOpen && selectedRemotePlanetId == null && selectedAnomalyId == null,
                             labelInsets = safeInsets,
                             now = now,
@@ -565,18 +566,35 @@ fun VoidAlliancesApp(
                         .padding(start = 20.dp, bottom = 8.dp),
                 )
 
-                if (BuildConfig.DEBUG) {
-                    VisorButton(
-                        label = "LOG",
-                        accent = VisorColors.VesperaAccent,
-                        onClick = { showDebugLog = true },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 56.dp, end = 14.dp)
-                            .width(48.dp)
-                            .height(22.dp),
-                    )
-                }
+                VisorButton(
+                    label = "LOG",
+                    accent = VisorColors.VesperaAccent,
+                    onClick = { showDebugLog = true },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 56.dp, end = 14.dp)
+                        .width(48.dp)
+                        .height(22.dp),
+                )
+
+                // Dev-контрол скорости игрового времени (легко скрыть в релизе).
+                val speedLabels = listOf("1x", "5x", "20x", "60x")
+                val speedValues = listOf(1.0, 5.0, 20.0, 60.0)
+                var speedIndex by remember { mutableStateOf(0) }
+                VisorButton(
+                    label = speedLabels[speedIndex],
+                    accent = VisorColors.VesperaAccent,
+                    onClick = {
+                        speedIndex = (speedIndex + 1) % speedLabels.size
+                        val gameServer = game as? com.voidalliances.core.server.LocalAuthoritativeServer
+                        gameServer?.timeScale = speedValues[speedIndex]
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 84.dp, end = 14.dp)
+                        .width(48.dp)
+                        .height(22.dp),
+                )
 
                 error?.let { message ->
                     VisorText(
@@ -705,7 +723,7 @@ fun VoidAlliancesApp(
                     onMinimize = { otaOverlayMinimized = true },
                 )
             }
-            if (BuildConfig.DEBUG && showDebugLog) {
+            if (showDebugLog) {
                 DebugLogOverlay(onClose = { showDebugLog = false })
             }
             if (showOfflineSummary) {

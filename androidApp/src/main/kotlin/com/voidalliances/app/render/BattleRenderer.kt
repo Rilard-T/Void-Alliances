@@ -235,11 +235,11 @@ class BattleRenderer(
     ): FloatArray {
         val sideSign = if (side == BattleSide.ATTACKER) -1f else 1f
         val (xDist, yBase, zSpread) = when (combatant) {
-            CombatantType.CARRIER, CombatantType.CARGO -> Triple(18.0f, 1.6f, 8.5f)
-            CombatantType.ORBITAL_DEFENSE -> Triple(15.8f, -0.5f, 7.5f)
-            CombatantType.BOMBER -> Triple(12.8f, 1.0f, 10.5f)
-            CombatantType.FIGHTER -> Triple(8.0f, -0.35f, 11.5f)
-            else -> Triple(6.2f, 1.85f, 12.5f)
+            CombatantType.CARRIER, CombatantType.CARGO -> Triple(24.0f, 1.8f, 12.0f)
+            CombatantType.ORBITAL_DEFENSE -> Triple(20.0f, -0.5f, 10.0f)
+            CombatantType.BOMBER -> Triple(18.0f, 1.2f, 14.0f)
+            CombatantType.FIGHTER -> Triple(13.0f, -0.35f, 16.0f)
+            else -> Triple(10.0f, 2.0f, 18.0f)
         }
         val centeredOffset = if (slotTotal <= 1) {
             0f

@@ -23,6 +23,9 @@ class StarSystemScene {
     @Volatile var planets: List<Planet> = emptyList()
     @Volatile var anomalies: List<SpaceAnomaly> = emptyList()
     @Volatile var missions: List<FleetMission> = emptyList()
+    // Игровое время для орбитального движения (мс). Обновляется из Compose,
+    // чтобы планеты двигались плавно и не телепортировались при смене масштаба.
+    @Volatile var simTimeMs: Long = System.currentTimeMillis()
 }
 
 class StarSystemRenderer(
@@ -95,8 +98,10 @@ class StarSystemRenderer(
     }
 
     fun applyZoom(scaleFactor: Float) {
-        distance = (distance / scaleFactor).coerceIn(4f, 18f)
-        desiredDistance = distance
+        // Масштаб меняет только желаемую дистанцию; фактическая дистанция
+        // догоняет её плавно в onDrawFrame, поэтому после отпускания жеста
+        // камера не «откатывается» и не прыгает.
+        desiredDistance = (desiredDistance / scaleFactor).coerceIn(4f, 18f)
     }
 
     fun setFocus(planetId: String?) {
@@ -249,7 +254,7 @@ class StarSystemRenderer(
         planets.forEachIndexed { index, planet ->
             val radius = 1.4f + (planet.orbit - 1).coerceAtLeast(0) * 0.75f
             val baseAngle = index * 1.37f + planet.id.hashCode() * 0.013f
-            val angle = baseAngle + (now / 6000.0).toFloat()
+            val angle = baseAngle + (scene.simTimeMs / 6000.0).toFloat()
             val px = cos(angle) * radius
             val pz = sin(angle) * radius
             val py = 0.15f * sin(angle * 0.7f + index)
@@ -333,7 +338,7 @@ class StarSystemRenderer(
         anomalies.forEachIndexed { index, anomaly ->
             if (!anomaly.isActiveAt(now)) return@forEachIndexed
             val radius = 2.6f + index * 0.45f
-            val angle = index * 2.1f + (now / 5000.0).toFloat()
+            val angle = index * 2.1f + (scene.simTimeMs / 5000.0).toFloat()
             val ax = cos(angle) * radius
             val az = sin(angle) * radius
             val ay = 0.35f
@@ -389,12 +394,12 @@ class StarSystemRenderer(
                 targetAnomaly != null -> {
                     val ai = anomalies.indexOf(targetAnomaly)
                     val radius = 2.6f + ai * 0.45f
-                    val angle = ai * 2.1f + (now / 5000.0).toFloat()
+                    val angle = ai * 2.1f + (scene.simTimeMs / 5000.0).toFloat()
                     floatArrayOf(cos(angle) * radius, 0.35f, sin(angle) * radius)
                 }
                 mission.targetAnomalyId != null -> {
                     // Anomaly cleared on victory; returning fleet departs from last anomaly sector on orbit 2.6f.
-                    val angle = (mission.targetAnomalyId.hashCode() and 0xff) * 0.05f + (now / 5000.0).toFloat()
+                    val angle = (mission.targetAnomalyId.hashCode() and 0xff) * 0.05f + (scene.simTimeMs / 5000.0).toFloat()
                     floatArrayOf(cos(angle) * 2.6f, 0.35f, sin(angle) * 2.6f)
                 }
                 else -> return@forEachIndexed
@@ -501,7 +506,7 @@ class StarSystemRenderer(
         anomalies.forEachIndexed { i, anomaly ->
             if (!anomaly.isActiveAt(now)) return@forEachIndexed
             val radius = 2.6f + i * 0.45f
-            val angle = i * 2.1f + (now / 5000.0).toFloat()
+            val angle = i * 2.1f + (scene.simTimeMs / 5000.0).toFloat()
             val ax = cos(angle) * radius
             val az = sin(angle) * radius
             val ay = 0.35f

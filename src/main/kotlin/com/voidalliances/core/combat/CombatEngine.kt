@@ -342,17 +342,17 @@ class CombatEngine {
         squads.filter { it.shipType != null }.forEachIndexed { index, squad ->
             val sign = if (side == BattleSide.ATTACKER) -1.0 else 1.0
             val echelonX = when (squad.type) {
-                CombatantType.CARRIER, CombatantType.CARGO -> 170.0
-                CombatantType.BOMBER -> 120.0
-                CombatantType.FIGHTER -> 85.0
-                else -> 65.0
+                CombatantType.CARRIER, CombatantType.CARGO -> 220.0
+                CombatantType.BOMBER -> 170.0
+                CombatantType.FIGHTER -> 130.0
+                else -> 100.0
             }
-            val spreadZ = ((index % 5) - 2) * 32.0
-            val spreadY = ((index % 3) - 1) * 16.0
+            val spreadZ = ((index % 7) - 3) * 40.0
+            val spreadY = ((index % 5) - 2) * 22.0
             val start = TrajectoryPoint(
-                x = sign * (echelonX + 75.0 + index * 10.0),
-                y = spreadY * 1.15,
-                z = spreadZ * 0.75
+                x = sign * (echelonX + 90.0 + index * 18.0),
+                y = spreadY * 1.25,
+                z = spreadZ * 0.85
             )
             val end = TrajectoryPoint(
                 x = sign * echelonX,

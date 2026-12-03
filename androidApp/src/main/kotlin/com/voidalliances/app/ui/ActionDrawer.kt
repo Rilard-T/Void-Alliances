@@ -535,6 +535,7 @@ fun RemotePlanetActionContent(
     val availableShips = originPlanet.stationedFleet.filterValues { it > 0 }
     val selectedFleet = selectedShips.filterValues { it > 0 }
     val canLaunch = availableShips.isNotEmpty() && selectedFleet.isNotEmpty()
+    val hasCombatShip = selectedFleet.keys.any { it.hull != ShipClass.CARGO }
 
     // Scrollable mission setup on top, fixed launch bar pinned to the bottom edge.
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -698,7 +699,7 @@ fun RemotePlanetActionContent(
         VisorButton(
             label = if (underProtectorate) "АТАКА (ПРОТЕКТОРАТ)" else "ОТПРАВИТЬ ФЛОТ (АТАКА)",
             accent = VisorColors.ProgressAttack,
-            enabled = canLaunch && !underProtectorate,
+            enabled = canLaunch && !underProtectorate && hasCombatShip,
             onClick = { onLaunchMission(MissionType.ATTACK, selectedFleet, selectedTroops, Resources()) },
             modifier = Modifier.fillMaxWidth().height(28.dp),
         )
@@ -737,6 +738,7 @@ fun AnomalyActionContent(
     var selectedShips by remember { mutableStateOf<Map<ShipType, Int>>(emptyMap()) }
     val selectedFleet = selectedShips.filterValues { it > 0 }
     val canLaunch = availableShips.isNotEmpty() && selectedFleet.isNotEmpty()
+    val hasCombatShip = selectedFleet.keys.any { it.hull != ShipClass.CARGO }
     val fromSys = state.system(originPlanet.systemId)
     val toSys = state.system(anomaly.systemId)
     val distance = if (fromSys != null && toSys != null) {
@@ -811,7 +813,7 @@ fun AnomalyActionContent(
             accent = accent,
             enabled = availableShips.isNotEmpty(),
             onClick = {
-                val first = availableShips.keys.first()
+                val first = availableShips.keys.firstOrNull { it.hull != ShipClass.CARGO } ?: availableShips.keys.first()
                 selectedShips = mapOf(first to 1)
             },
             modifier = Modifier.fillMaxWidth().height(22.dp),
@@ -826,7 +828,7 @@ fun AnomalyActionContent(
     VisorButton(
         label = if (peaceful) "СБОР / ИССЛЕДОВАНИЕ" else "БОЕВОЙ ВЫЛЕТ (PvE)",
         accent = if (peaceful) VisorColors.KryosAccent else accent,
-        enabled = canLaunch,
+        enabled = canLaunch && (peaceful || hasCombatShip),
         onClick = { onRaid(selectedFleet) },
         modifier = Modifier.fillMaxWidth().height(26.dp),
     )

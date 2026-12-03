@@ -266,6 +266,7 @@ fun SystemMapLayer(
     showLabels: Boolean = true,
     labelInsets: WindowInsets = WindowInsets(0),
     now: Long = System.currentTimeMillis(),
+    selectedAnomalyId: String? = null,
 ) {
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
     val activeSystemId = systemId ?: ownPlanet?.systemId
@@ -355,6 +356,8 @@ fun SystemMapLayer(
                     posX = maxW * 0.75f
                     posY = maxH * (0.25f + index * 0.15f)
                 }
+                val selected = selectedAnomalyId == a.id
+                val anomalyColor = if (a.isPeaceful) VisorColors.KryosAccent else VisorColors.VesperaAccent
                 Box(
                     Modifier
                         .offset(x = posX - 32.dp, y = posY - 32.dp)
@@ -362,7 +365,8 @@ fun SystemMapLayer(
                         .pointerInput(a.id) { detectTapGestures { onAnomaly(a) } },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Canvas(Modifier.size(22.dp)) {
+                    // Компактная иконка по типу события вместо длинной подписи.
+                    Canvas(Modifier.size(24.dp)) {
                         val path = Path().apply {
                             moveTo(size.width / 2f, 0f)
                             lineTo(size.width, size.height / 2f)
@@ -370,14 +374,20 @@ fun SystemMapLayer(
                             lineTo(0f, size.height / 2f)
                             close()
                         }
-                        drawPath(path, color = VisorColors.VesperaAccent, style = Stroke(1.2.dp.toPx()))
+                        drawPath(path, color = anomalyColor, style = Stroke(1.4.dp.toPx()))
+                        if (!a.isPeaceful) {
+                            drawCircle(color = VisorColors.ProgressAttack, radius = 2.5.dp.toPx(), center = Offset(size.width * 0.75f, size.height * 0.25f))
+                        }
                     }
-                    VisorText(
-                        a.type.displayName,
-                        style = VisorType.micro,
-                        color = VisorColors.VesperaAccent,
-                        modifier = Modifier.offset(y = 18.dp),
-                    )
+                    // Полное название показываем только для выбранного события.
+                    if (selected) {
+                        VisorText(
+                            a.type.displayName,
+                            style = VisorType.micro,
+                            color = anomalyColor,
+                            modifier = Modifier.offset(y = 18.dp),
+                        )
+                    }
                 }
             }
 
