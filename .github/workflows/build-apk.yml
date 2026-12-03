@@ -2,14 +2,7 @@ name: Build & Sign APK
 
 on:
   push:
-    tags: ['v*']
     branches: [main, master]
-    paths:
-      - 'project/androidApp/**'
-      - 'project/src/**'
-      - 'project/build.gradle.kts'
-      - 'project/settings.gradle.kts'
-      - '.github/workflows/build-apk.yml'
   pull_request:
     branches: [main, master]
   workflow_dispatch:
@@ -18,33 +11,7 @@ permissions:
   contents: write
 
 jobs:
-  # Лёгкая публикация OTA-манифеста и изменённых ассетов/конфигов — без пересборки APK.
-  publish-ota:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'push' && github.ref == 'refs/heads/master'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Prepare OTA bundle
-        run: |
-          mkdir -p ota_bundle
-          if [ -d project/ota ]; then cp -r project/ota/* ota_bundle/; fi
-          if [ -d project/androidApp/src/main/assets ]; then
-            mkdir -p ota_bundle/assets
-            cp -r project/androidApp/src/main/assets/* ota_bundle/assets/ 2>/dev/null || true
-          fi
-          ls -la ota_bundle
-
-      - name: Upload OTA bundle
-        uses: actions/upload-artifact@v4
-        with:
-          name: void-alliances-ota
-          path: ota_bundle/
-          if-no-files-found: warn
-
   build:
-    if: github.event_name != 'pull_request' || true
     runs-on: ubuntu-latest
 
     steps:
@@ -57,6 +24,8 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # The action's default package list includes the retired `tools` package,
+      # which no longer exists in the SDK repository and fails the job.
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -105,6 +74,10 @@ jobs:
           path: void-alliances-starlight.apk
           if-no-files-found: error
 
+      # Rolling release: keeps one stable download URL that always serves the
+      # newest signed APK, so nobody has to unpack an artifact zip.
+      # Only publish when the APK really carries the project release key: a
+      # debug-signed fallback must never reach the download link.
       - name: Publish APK to rolling release
         if: github.event_name != 'pull_request' && env.KEYSTORE_FILE != ''
         uses: softprops/action-gh-release@v2
@@ -118,3 +91,24 @@ jobs:
           draft: false
           prerelease: false
           make_latest: true
+
+  publish-ota:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Generate OTA manifest
+        run: python3 tools/generate_ota_manifest.py
+
+      - name: Publish OTA assets to rolling release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload latest \
+            ota/ota-manifest.json \
+            ota/ota-pack.zip \
+            --clobber
