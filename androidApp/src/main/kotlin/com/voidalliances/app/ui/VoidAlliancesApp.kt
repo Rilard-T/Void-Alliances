@@ -676,8 +676,11 @@ fun VoidAlliancesApp(
                     },
                 )
             }
+            val otaCacheIncomplete = otaState.declaredAssets > 0 &&
+                otaState.storedAssets < otaState.declaredAssets
             val showOtaOverlay = !otaOverlayDismissed && !otaOverlayMinimized && (
-                otaState.busy || otaState.cacheEmpty || otaState.phase == com.voidalliances.app.ota.OtaPhase.FAILED
+                otaState.busy || otaState.cacheEmpty || otaCacheIncomplete ||
+                    otaState.phase == com.voidalliances.app.ota.OtaPhase.FAILED
             )
             if (showOtaOverlay) {
                 OtaLoadingOverlay(
