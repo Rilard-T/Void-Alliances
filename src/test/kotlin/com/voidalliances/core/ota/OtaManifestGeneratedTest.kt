@@ -18,7 +18,7 @@ class OtaManifestGeneratedTest {
         assertTrue(manifest.version > 0)
         assertTrue(manifest.assets.isNotEmpty())
 
-        val assetsRoot = File("androidApp/src/main/assets")
+        val assetsRoot = File("ota-assets")
         for (asset in manifest.assets) {
             val file = File(assetsRoot, asset.path)
             assertTrue(file.isFile, "missing asset file: ${asset.path}")

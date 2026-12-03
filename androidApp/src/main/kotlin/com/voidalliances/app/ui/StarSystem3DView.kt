@@ -119,6 +119,7 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
 
     init {
         setEGLContextClientVersion(3)
+        preserveEGLContextOnPause = true
         setEGLConfigChooser(8, 8, 8, 8, 16, 0)
         holder.setFormat(PixelFormat.TRANSLUCENT)
         setZOrderOnTop(false)

@@ -105,6 +105,7 @@ class BattleGlSurfaceView(context: Context, private val renderer: BattleRenderer
 
     init {
         setEGLContextClientVersion(3)
+        preserveEGLContextOnPause = true
         setEGLConfigChooser(8, 8, 8, 8, 16, 0)
         holder.setFormat(PixelFormat.TRANSLUCENT)
         setZOrderOnTop(false)

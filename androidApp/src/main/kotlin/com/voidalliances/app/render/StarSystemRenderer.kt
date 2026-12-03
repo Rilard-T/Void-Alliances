@@ -72,6 +72,7 @@ class StarSystemRenderer(
 
     private var width: Int = 1
     private var height: Int = 1
+    @Volatile var isReleased: Boolean = false
 
     private val viewMatrix = FloatArray(16)
     private val projMatrix = FloatArray(16)
@@ -108,6 +109,7 @@ class StarSystemRenderer(
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        isReleased = false
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         meshCache.clear()
         textureProvider.clear()
@@ -115,6 +117,7 @@ class StarSystemRenderer(
     }
 
     override fun onSurfaceChanged(gl: javax.microedition.khronos.opengles.GL10?, w: Int, h: Int) {
+        isReleased = false
         width = w
         height = h
         GLES30.glViewport(0, 0, w, h)
@@ -122,6 +125,7 @@ class StarSystemRenderer(
     }
 
     override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
+        if (isReleased) return
         val progs = programs ?: return
         val starProgram = progs.star
         val planetProgram = progs.planet
@@ -578,6 +582,8 @@ class StarSystemRenderer(
     }
 
     fun release() {
+        if (isReleased) return
+        isReleased = true
         meshCache.release()
         textureProvider.release()
         programs?.release()

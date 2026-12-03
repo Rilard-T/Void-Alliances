@@ -269,6 +269,8 @@ class BattleRenderer(
         sceneState.orbitPitchVel = (sceneState.orbitPitchVel + vy * 0.00018f).coerceIn(-0.045f, 0.045f)
     }
 
+    @Volatile var isReleased: Boolean = false
+
     override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
         GLES30.glClearColor(0.01f, 0.015f, 0.03f, 1f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
@@ -310,6 +312,7 @@ class BattleRenderer(
     }
 
     override fun onSurfaceChanged(gl: javax.microedition.khronos.opengles.GL10?, w: Int, h: Int) {
+        isReleased = false
         width = w
         height = h
         GLES30.glViewport(0, 0, w, h)
@@ -318,6 +321,7 @@ class BattleRenderer(
     }
 
     override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
+        if (isReleased) return
         val progs = programs ?: return
         val planetProgram = progs.planet
         val atmosphereProgram = progs.atmosphere
@@ -872,6 +876,8 @@ class BattleRenderer(
     }
 
     fun release() {
+        if (isReleased) return
+        isReleased = true
         meshCache.release()
         textureProvider.release()
         starfieldMesh = null

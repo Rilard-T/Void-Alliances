@@ -46,8 +46,12 @@ android {
 
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             // One stable key across every build, so installs upgrade in place.
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }

@@ -50,6 +50,7 @@ class PlanetRenderer(
     @Volatile var pitch: Float = 0.35f
     @Volatile var yawVel: Float = 0f
     @Volatile var slots: List<BuildingSlot> = emptyList()
+    @Volatile var isReleased: Boolean = false
 
     private var width: Int = 1
     private var height: Int = 1
@@ -81,6 +82,7 @@ class PlanetRenderer(
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
 
+        isReleased = false
         meshCache.clear()
         textureProvider.clear()
         planetProgram = GlProgram(Shaders.PLANET_VERT, Shaders.PLANET_FRAG)
@@ -129,6 +131,7 @@ class PlanetRenderer(
     }
 
     override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
+        if (isReleased) return
         val planetProg = planetProgram ?: return
         val atmosphereProg = atmosphereProgram ?: return
         val starfieldProg = starfieldProgram ?: return
@@ -437,6 +440,8 @@ class PlanetRenderer(
     }
 
     fun release() {
+        if (isReleased) return
+        isReleased = true
         meshCache.release()
         textureProvider.release()
         starfieldMesh = null

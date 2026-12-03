@@ -31,7 +31,7 @@ tasks.register<Exec>("generateOtaManifest") {
     commandLine(
         "python3",
         "tools/generate_ota_manifest.py",
-        "--assets-dir", "androidApp/src/main/assets",
+        "--assets-dir", "ota-assets",
         "--output", "ota/ota-manifest.json",
         "--tag", "latest",
         "--version", "1",
