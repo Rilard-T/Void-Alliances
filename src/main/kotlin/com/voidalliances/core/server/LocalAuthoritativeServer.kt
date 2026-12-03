@@ -495,11 +495,7 @@ class LocalAuthoritativeServer(
         val isDeployLike = mission.missionType == MissionType.DEPLOY || mission.missionType == MissionType.COLONIZE
         if (isDeployLike && targetPlanet != null) {
             val colonizedTarget = if (mission.missionType == MissionType.COLONIZE && targetPlanet.ownerId == null) {
-                targetPlanet.copy(
-                    ownerId = player.id,
-                    slots = if (targetPlanet.slots.any { it.type == BuildingType.HQ }) targetPlanet.slots
-                    else targetPlanet.slots + BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 1)
-                )
+                targetPlanet.copy(ownerId = player.id).withPlayerHq()
             } else {
                 targetPlanet
             }
@@ -1111,12 +1107,10 @@ class LocalAuthoritativeServer(
                         mission.missionType == MissionType.COLONIZE) {
                         val colonized = targetPlanet.copy(
                             ownerId = state.player.id,
-                            slots = if (targetPlanet.slots.any { it.type == BuildingType.HQ }) targetPlanet.slots
-                            else targetPlanet.slots + BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 1),
                             stationedFleet = mergeShips(targetPlanet.stationedFleet, mission.ships.filter { it.key.hull == ShipClass.CARGO }),
                             garrison = mergeTroops(targetPlanet.garrison, mission.troops),
                             resources = targetPlanet.resources + mission.cargo
-                        )
+                        ).withPlayerHq()
                         planets[targetPlanet.id] = colonized
                     }
                     resolvedFleets += mission.copy(status = MissionStatus.ARRIVED)
@@ -1151,13 +1145,8 @@ class LocalAuthoritativeServer(
                             resources = resolution.planet.resources + mission.cargo
                         )
                         // После захвата планета гарантированно становится колонией игрока:
-                        // создаём HQ 1 уровня, если его ещё нет (включая NPC-планеты).
-                        val colonized = if (capturedPlanet.slots.none { it.type == BuildingType.HQ }) {
-                            capturedPlanet.copy(slots = capturedPlanet.slots + BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 1))
-                        } else {
-                            capturedPlanet
-                        }
-                        planets[targetPlanet.id] = colonized
+                        // создаём HQ 1 уровня в свободном слоте, не затирая чужие здания.
+                        planets[targetPlanet.id] = capturedPlanet.withPlayerHq()
                         // Трофеи доставляются на планету-источник в момент захвата.
                         planets[mission.originPlanetId]?.let { origin ->
                             planets[origin.id] = origin.copy(
@@ -1400,6 +1389,19 @@ class LocalAuthoritativeServer(
             throw GameException(GameErrorCode.NOT_OWNER, "Планета $planetId принадлежит другому игроку")
         }
         return planet
+    }
+
+    /**
+     * Гарантирует HQ 1 уровня на планете, перешедшей игроку.
+     *
+     * Нельзя жёстко брать slotId = 0: у нейтральных/NPC-планет этот слот может быть
+     * занят шахтой или другим зданием. Дубликат slotId ломает выбор слота и экран зданий.
+     */
+    private fun Planet.withPlayerHq(): Planet {
+        if (slots.any { it.type == BuildingType.HQ }) return this
+        var slotId = 0
+        while (slots.any { it.slotId == slotId } || slotId == BuildingSlot.ORBITAL_SLOT_ID) slotId++
+        return copy(slots = slots + BuildingSlot(slotId = slotId, type = BuildingType.HQ, level = 1))
     }
 
     /**
