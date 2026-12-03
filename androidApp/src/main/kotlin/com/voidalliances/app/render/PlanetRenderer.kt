@@ -122,6 +122,7 @@ class PlanetRenderer(
     }
 
     override fun onSurfaceChanged(gl: javax.microedition.khronos.opengles.GL10?, w: Int, h: Int) {
+        isReleased = false
         width = w
         height = h
         GLES30.glViewport(0, 0, w, h)

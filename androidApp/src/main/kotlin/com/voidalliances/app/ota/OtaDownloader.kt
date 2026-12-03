@@ -158,35 +158,48 @@ class OtaDownloader(
     }
 
     private fun download(url: String, target: File, maxBytes: Long): Long {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            instanceFollowRedirects = true
-            setRequestProperty("Accept-Encoding", "identity")
-            setRequestProperty("User-Agent", "VoidAlliances-OTA/1")
-        }
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) error("HTTP $code")
-            val declared = connection.contentLengthLong
-            if (declared > maxBytes) error("файл больше лимита (${declared} байт)")
-            var total = 0L
-            connection.inputStream.use { input ->
-                target.outputStream().use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read <= 0) break
-                        total += read
-                        if (total > maxBytes) error("файл больше лимита")
-                        output.write(buffer, 0, read)
+        var current = url
+        var redirects = 0
+        while (true) {
+            val connection = (URL(current).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                instanceFollowRedirects = false
+                setRequestProperty("Accept-Encoding", "identity")
+                setRequestProperty("User-Agent", "VoidAlliances-OTA/1")
+            }
+            try {
+                val code = connection.responseCode
+                if (code in 300..399) {
+                    val location = connection.getHeaderField("Location")
+                        ?: error("HTTP $code без Location")
+                    connection.disconnect()
+                    if (redirects >= MAX_REDIRECTS) error("слишком много перенаправлений")
+                    redirects += 1
+                    current = URL(URL(current), location).toString()
+                    continue
+                }
+                if (code !in 200..299) error("HTTP $code")
+                val declared = connection.contentLengthLong
+                if (declared > maxBytes) error("файл больше лимита (${declared} байт)")
+                var total = 0L
+                connection.inputStream.use { input ->
+                    target.outputStream().use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            total += read
+                            if (total > maxBytes) error("файл больше лимита")
+                            output.write(buffer, 0, read)
+                        }
                     }
                 }
+                return total
+            } finally {
+                runCatching { connection.disconnect() }
             }
-            return total
-        } finally {
-            runCatching { connection.disconnect() }
         }
     }
 
@@ -214,6 +227,7 @@ class OtaDownloader(
         const val CONNECT_TIMEOUT_MS = 10_000
         const val READ_TIMEOUT_MS = 20_000
         const val MAX_MANIFEST_BYTES = 1L * 1024 * 1024
+        const val MAX_REDIRECTS = 5
         const val MAX_ASSET_BYTES = 64L * 1024 * 1024
         const val MAX_ARCHIVE_BYTES = 256L * 1024 * 1024
     }

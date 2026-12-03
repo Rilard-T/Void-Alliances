@@ -1,12 +1,20 @@
-# Keep Kotlin serialization metadata and generated serializers.
--keepattributes *Annotation*, InnerClasses, EnclosingMethod, Signature, Exceptions
+# Keep Kotlin metadata and serialization descriptors.
+-keepattributes *Annotation*, InnerClasses, EnclosingMethod, Signature, Exceptions, RuntimeVisibleAnnotations
+
+# kotlinx.serialization
 -keep class kotlinx.serialization.** { *; }
+-keep class kotlinx.serialization.internal.** { *; }
+-keepclasseswithmembers class * {
+    @kotlinx.serialization.Serializable <fields>;
+}
 -keepclassmembers class * {
-    @kotlinx.serialization.Serializable *;
+    public static ** Companion;
+}
+-keepclassmembers class *$Companion {
+    public kotlinx.serialization.KSerializer serializer(...);
 }
 -keep,includedescriptorclasses class com.voidalliances.** { *; }
 
-# Keep renderers and model classes used by GL/render pipeline.
--keep class com.voidalliances.app.render.** { *; }
--keep class com.voidalliances.app.ota.** { *; }
+# Keep app/render/core models and renderers.
+-keep class com.voidalliances.app.** { *; }
 -keep class com.voidalliances.core.** { *; }
