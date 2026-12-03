@@ -1,0 +1,717 @@
+package com.voidalliances.app.render
+
+/**
+ * GLSL ES 3.0 shader sources for the 3D scenes.
+ *
+ * All shaders are self-contained (no #include), use explicit attribute
+ * locations and only core GLES 3.0 features. They are deliberately kept as
+ * Kotlin constants so the render layer has no asset-loading dependency; moving
+ * them to `assets/shaders` later is a one-line change in the renderers.
+ */
+object Shaders {
+
+    // ------------------------------------------------------------------ planet
+
+    const val PLANET_VERT = """#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+
+uniform mat4 uMvp;
+uniform mat4 uModel;
+
+out vec3 vWorldPos;
+out vec3 vNormal;
+out vec3 vLocalPos;
+out vec2 vUv;
+
+void main() {
+    vec4 world = uModel * vec4(aPos, 1.0);
+    vWorldPos = world.xyz;
+    vNormal = mat3(uModel) * aNormal;
+    vLocalPos = aPos;
+    vUv = aUv;
+    gl_Position = uMvp * vec4(aPos, 1.0);
+}
+"""
+
+    const val PLANET_FRAG = """#version 300 es
+precision highp float;
+
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec3 vLocalPos;
+in vec2 vUv;
+
+uniform int   uBiome;      // 0 terran, 1 volcanic, 2 ice, 3 gas, 4 desert, 5 toxic, 6 barren, 7 crystal
+uniform float uTime;
+uniform float uSeed;
+uniform vec3  uLightDir;
+uniform vec3  uCameraPos;
+uniform vec3  uAtmosphere;
+
+// Baked 2:1 equirectangular maps: day albedo + night lights / lava fissures.
+uniform int       uHasTexture;      // 1 = sample uDayMap instead of procedural albedo
+uniform int       uHasEmissive;     // 1 = sample uEmissiveMap on the night side
+uniform sampler2D uDayMap;
+uniform sampler2D uEmissiveMap;
+uniform float     uEmissiveStrength;
+
+out vec4 fragColor;
+
+float hash31(vec3 p) {
+    p = fract(p * 0.3183099 + vec3(0.11, 0.37, 0.71));
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+float noise3(vec3 x) {
+    vec3 i = floor(x);
+    vec3 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
+            mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+        mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+            mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
+        f.z);
+}
+
+float fbm3(vec3 p) {
+    float sum = 0.0;
+    float amp = 0.5;
+    for (int i = 0; i < 5; i++) {
+        sum += amp * noise3(p);
+        p = p * 2.07 + 11.3;
+        amp *= 0.5;
+    }
+    return sum;
+}
+
+float ridged(vec3 p) {
+    return 1.0 - abs(noise3(p) * 2.0 - 1.0);
+}
+
+void main() {
+    vec3 n = normalize(vNormal);
+    vec3 p = normalize(vLocalPos);
+    vec3 viewDir = normalize(uCameraPos - vWorldPos);
+    vec3 albedo = vec3(0.2);
+    vec3 emission = vec3(0.0);
+    float specular = 0.0;
+    float roughness = 0.7;
+
+    if (uBiome == 0) {
+        // ---- TERRAN: continents, oceans, polar caps -------------------------
+        float h = fbm3(p * 3.1 + uSeed);
+        float hi = fbm3(p * 9.0 + uSeed * 2.0);
+        float land = smoothstep(0.51, 0.57, h + hi * 0.10);
+        vec3 ocean = mix(vec3(0.015, 0.06, 0.16), vec3(0.02, 0.30, 0.48), h * 1.4);
+        vec3 ground = mix(vec3(0.10, 0.24, 0.10), vec3(0.42, 0.38, 0.24), hi);
+        ground = mix(ground, vec3(0.30, 0.36, 0.20), smoothstep(0.4, 0.7, h));
+        albedo = mix(ocean, ground, land);
+        float ice = smoothstep(0.78, 0.92, abs(p.y) + hi * 0.05);
+        albedo = mix(albedo, vec3(0.88, 0.93, 1.0), ice);
+        specular = (1.0 - land) * pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 48.0);
+        roughness = mix(0.25, 0.9, land);
+    } else if (uBiome == 1) {
+        // ---- VOLCANIC: basalt crust + emissive lava fissures ----------------
+        float crust = fbm3(p * 5.0 + uSeed);
+        float r1 = ridged(p * 4.5 + uSeed * 1.7);
+        float r2 = ridged(p * 11.0 + uSeed * 3.1);
+        float fissure = smoothstep(0.78, 0.97, r1) * (0.55 + 0.45 * r2);
+        float glowPulse = 0.65 + 0.35 * sin(uTime * 1.8 + crust * 12.0);
+        albedo = mix(vec3(0.055, 0.045, 0.05), vec3(0.20, 0.13, 0.11), crust);
+        emission = vec3(1.0, 0.24, 0.03) * fissure * 2.6 * glowPulse;
+        albedo = mix(albedo, vec3(0.35, 0.06, 0.02), fissure * 0.7);
+        specular = pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 24.0) * 0.5;
+        roughness = 0.85;
+    } else if (uBiome == 2) {
+        // ---- ICE: pale blue sheet with cracks and frost ---------------------
+        float sheet = fbm3(p * 3.4 + uSeed);
+        float cracks = smoothstep(0.86, 0.98, ridged(p * 9.0 + uSeed));
+        albedo = mix(vec3(0.55, 0.72, 0.86), vec3(0.86, 0.94, 1.0), sheet);
+        albedo = mix(albedo, vec3(0.30, 0.50, 0.72), cracks * 0.7);
+        float frost = smoothstep(0.55, 0.9, sheet);
+        albedo += vec3(0.08) * frost;
+        specular = pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 64.0) * 1.2;
+        roughness = 0.2;
+    } else if (uBiome == 3) {
+        // ---- GAS GIANT: banded atmosphere with storm vortices ---------------
+        float warp = fbm3(p * 2.2 + uSeed) * 2.2;
+        float band = sin(p.y * 26.0 + warp);
+        float band2 = sin(p.y * 61.0 + warp * 1.7);
+        vec3 a = vec3(0.52, 0.38, 0.22);
+        vec3 b = vec3(0.88, 0.78, 0.58);
+        vec3 c = vec3(0.30, 0.22, 0.18);
+        albedo = mix(a, b, smoothstep(-0.6, 0.8, band));
+        albedo = mix(albedo, c, smoothstep(0.4, 0.95, band2) * 0.35);
+        float storm = smoothstep(0.82, 0.98, fbm3(p * 4.0 + vec3(uSeed, 2.0, 6.0)));
+        albedo = mix(albedo, vec3(0.78, 0.34, 0.18), storm * 0.7);
+        specular = 0.0;
+        roughness = 0.95;
+    } else if (uBiome == 4) {
+        // ---- DESERT: dunes, dust and sun-bleached rock ----------------------
+        float dunes = fbm3(p * 4.2 + uSeed);
+        float stripes = sin(p.x * 34.0 + p.z * 18.0 + dunes * 9.0) * 0.5 + 0.5;
+        albedo = mix(vec3(0.48, 0.30, 0.16), vec3(0.82, 0.63, 0.36), dunes);
+        albedo = mix(albedo, vec3(0.62, 0.42, 0.23), stripes * 0.35);
+        float rock = smoothstep(0.7, 0.95, fbm3(p * 7.0 + 3.0));
+        albedo = mix(albedo, vec3(0.30, 0.20, 0.14), rock * 0.5);
+        specular = pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 12.0) * 0.15;
+        roughness = 0.9;
+    } else if (uBiome == 5) {
+        // ---- TOXIC: acid seas, corrosive haze and bubbling pools ------------
+        float goo = fbm3(p * 3.6 + uSeed);
+        float veins = smoothstep(0.62, 0.92, ridged(p * 7.5 + uSeed * 1.3));
+        albedo = mix(vec3(0.06, 0.10, 0.04), vec3(0.30, 0.48, 0.12), goo);
+        albedo = mix(albedo, vec3(0.46, 0.75, 0.18), smoothstep(0.42, 0.66, goo));
+        albedo = mix(albedo, vec3(0.16, 0.34, 0.10), veins * 0.45);
+        float glowPulse = 0.7 + 0.3 * sin(uTime * 1.2 + goo * 9.0);
+        emission = vec3(0.35, 0.95, 0.18) * smoothstep(0.78, 0.97, goo) * 0.7 * glowPulse;
+        specular = pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 30.0) * 0.35;
+        roughness = 0.55;
+    } else if (uBiome == 6) {
+        // ---- BARREN: cratered grey rock with fine regolith dust -------------
+        float rock = fbm3(p * 5.5 + uSeed);
+        float craters = smoothstep(0.80, 0.98, ridged(p * 8.0 + uSeed * 2.2));
+        albedo = mix(vec3(0.20, 0.20, 0.21), vec3(0.52, 0.50, 0.48), rock);
+        albedo = mix(albedo, vec3(0.12, 0.12, 0.13), craters * 0.55);
+        albedo += vec3(0.05) * smoothstep(0.55, 0.9, fbm3(p * 13.0));
+        specular = pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 8.0) * 0.08;
+        roughness = 0.95;
+    } else {
+        // ---- CRYSTAL: faceted crystal fields lit from within ----------------
+        float facets = abs(noise3(p * 11.0 + uSeed) * 2.0 - 1.0);
+        float veins = smoothstep(0.55, 0.95, ridged(p * 6.0 + uSeed));
+        albedo = mix(vec3(0.12, 0.18, 0.34), vec3(0.55, 0.72, 0.95), 1.0 - facets);
+        albedo = mix(albedo, vec3(0.78, 0.88, 1.0), veins * 0.55);
+        float shimmer = 0.7 + 0.3 * sin(uTime * 2.0 + facets * 14.0);
+        emission = vec3(0.38, 0.62, 1.0) * veins * 0.85 * shimmer;
+        specular = pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 90.0) * 1.1;
+        roughness = 0.15;
+    }
+
+    // Baked maps override the procedural albedo; UV is flipped because the
+    // sphere mesh uses +v at the north pole while bitmap row 0 is the north.
+    vec2 texUv = vec2(vUv.x, 1.0 - vUv.y);
+    if (uHasTexture == 1) {
+        albedo = texture(uDayMap, texUv).rgb;
+        emission *= 0.0;
+        specular *= 0.35;
+    }
+
+    vec3 L = normalize(uLightDir);
+    float ndl = max(dot(n, L), 0.0);
+    float wrap = ndl * 0.92 + 0.08;
+    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.2);
+    // 0 on the day side, 1 once the surface turns well past the terminator.
+    // Written with ascending edges: smoothstep(edge0 > edge1) is undefined in GLSL ES.
+    float nightFactor = 1.0 - smoothstep(-0.08, 0.08, dot(normalize(vNormal), L));
+
+    vec3 color = albedo * wrap;
+    color += vec3(0.9, 0.95, 1.0) * specular * (1.0 - roughness * 0.6);
+    color += emission;
+    if (uHasEmissive == 1) {
+        vec3 lights = texture(uEmissiveMap, texUv).rgb;
+        // Cities and lava fissures read strongest in the dark; the small day-side
+        // base keeps the authored map from washing out the lit surface, while the
+        // power curve pushes the glow past the terminator instead of at it.
+        float lightsMask = 0.06 + 1.55 * pow(nightFactor, 1.35);
+        color += lights * uEmissiveStrength * lightsMask;
+    }
+    color += uAtmosphere * rim * 0.55;
+    // Slight cool ambient on the night side keeps the silhouette readable
+    // without a second light source.
+    color += albedo * 0.06 * (1.0 - ndl);
+
+    fragColor = vec4(color, 1.0);
+}
+"""
+
+    const val ATMOSPHERE_VERT = """#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+
+uniform mat4 uMvp;
+uniform mat4 uModel;
+
+out vec3 vWorldPos;
+out vec3 vNormal;
+
+void main() {
+    vec4 world = uModel * vec4(aPos, 1.0);
+    vWorldPos = world.xyz;
+    vNormal = mat3(uModel) * aNormal;
+    gl_Position = uMvp * vec4(aPos, 1.0);
+}
+"""
+
+    const val ATMOSPHERE_FRAG = """#version 300 es
+precision highp float;
+
+in vec3 vWorldPos;
+in vec3 vNormal;
+
+uniform vec3 uColor;
+uniform vec3 uCameraPos;
+uniform float uIntensity;
+
+out vec4 fragColor;
+
+void main() {
+    vec3 n = normalize(vNormal);
+    vec3 viewDir = normalize(uCameraPos - vWorldPos);
+    float fresnel = pow(1.0 - abs(dot(n, viewDir)), 3.0);
+    float alpha = fresnel * uIntensity;
+    fragColor = vec4(uColor * (0.7 + fresnel * 1.8), alpha);
+}
+"""
+
+    // -------------------------------------------------------------------- star
+
+    const val STAR_VERT = """#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+
+uniform mat4 uMvp;
+uniform mat4 uModel;
+
+out vec3 vNormal;
+out vec3 vWorldPos;
+
+void main() {
+    vec4 world = uModel * vec4(aPos, 1.0);
+    vWorldPos = world.xyz;
+    vNormal = mat3(uModel) * aNormal;
+    gl_Position = uMvp * vec4(aPos, 1.0);
+}
+"""
+
+    const val STAR_FRAG = """#version 300 es
+precision highp float;
+
+in vec3 vNormal;
+in vec3 vWorldPos;
+
+uniform float uTime;
+uniform vec3 uCameraPos;
+
+out vec4 fragColor;
+
+float hash31(vec3 p) {
+    p = fract(p * 0.3183099 + vec3(0.13, 0.41, 0.77));
+    p *= 19.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+float noise3(vec3 x) {
+    vec3 i = floor(x);
+    vec3 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(mix(hash31(i), hash31(i + vec3(1,0,0)), f.x),
+            mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+        mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+            mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
+        f.z);
+}
+
+void main() {
+    vec3 n = normalize(vNormal);
+    vec3 viewDir = normalize(uCameraPos - vWorldPos);
+    float turbulence = noise3(n * 7.0 + uTime * 0.35) * 0.5
+        + noise3(n * 15.0 - uTime * 0.22) * 0.3;
+    float pulse = 0.85 + 0.15 * sin(uTime * 1.7);
+    float corona = pow(1.0 - max(dot(n, viewDir), 0.0), 2.2);
+    vec3 plasma = mix(vec3(1.0, 0.42, 0.08), vec3(1.0, 0.95, 0.78), turbulence + 0.45);
+    vec3 color = plasma * (1.15 + turbulence * 1.4) * pulse;
+    color += vec3(1.0, 0.55, 0.18) * corona * 2.2;
+    fragColor = vec4(color, 1.0);
+}
+"""
+
+    // ------------------------------------------------------------ glow billboard
+
+    const val GLOW_VERT = """#version 300 es
+layout(location = 0) in vec3 aPos;
+
+uniform mat4 uViewProj;
+uniform vec3 uCenter;
+uniform vec3 uCameraRight;
+uniform vec3 uCameraUp;
+uniform float uSize;
+uniform float uStretch;
+
+out vec2 vUv;
+
+void main() {
+    vec3 offset = uCameraRight * aPos.x * uSize
+                + uCameraUp * aPos.y * uSize * uStretch;
+    vUv = aPos.xy * 0.5 + 0.5;
+    gl_Position = uViewProj * vec4(uCenter + offset, 1.0);
+}
+"""
+
+    const val GLOW_FRAG = """#version 300 es
+precision highp float;
+
+in vec2 vUv;
+
+uniform vec3 uColor;
+uniform float uIntensity;
+uniform float uFalloff;
+
+out vec4 fragColor;
+
+void main() {
+    vec2 d = vUv * 2.0 - 1.0;
+    float r = length(d);
+    float core = smoothstep(1.0, 0.0, r);
+    float alpha = pow(core, uFalloff) * uIntensity;
+    vec3 color = mix(uColor, vec3(1.0), pow(core, 6.0) * 0.8);
+    fragColor = vec4(color * (0.8 + core * 1.6), alpha);
+}
+"""
+
+    // -------------------------------------------------------------------- ship
+
+    const val SHIP_VERT = """#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+
+uniform mat4 uMvp;
+uniform mat4 uModel;
+
+out vec3 vNormal;
+out vec3 vWorldPos;
+out vec2 vUv;
+
+void main() {
+    vec4 world = uModel * vec4(aPos, 1.0);
+    vWorldPos = world.xyz;
+    vNormal = mat3(uModel) * aNormal;
+    vUv = aUv;
+    gl_Position = uMvp * vec4(aPos, 1.0);
+}
+"""
+
+    const val SHIP_FRAG = """#version 300 es
+precision highp float;
+
+in vec3 vNormal;
+in vec3 vWorldPos;
+in vec2 vUv;
+
+uniform vec3  uColor;          // hull tint, used by the procedural meshes
+uniform vec3  uAccent;         // faction accent
+uniform vec3  uLightDir;
+uniform vec3  uCameraPos;
+uniform float uGlow;
+uniform float uEmissive;
+uniform int   uHasTexture;     // 1 = draw the baked model maps
+uniform float uEmissiveBoost;  // additive engine/running-light strength
+uniform sampler2D uDiffuse;
+uniform sampler2D uEmissiveMap;
+
+out vec4 fragColor;
+
+void main() {
+    vec3 n = normalize(vNormal);
+    vec3 viewDir = normalize(uCameraPos - vWorldPos);
+    float ndl = max(dot(n, normalize(uLightDir)), 0.0);
+    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.6);
+    float facet = 0.32 + 0.68 * ndl;
+
+    vec3 color;
+    float alpha;
+    if (uHasTexture == 1) {
+        // Baked hull: keep the authored plating, then add a weak ambient term so
+        // the night side of the asset stays readable against the void.
+        vec3 albedo = texture(uDiffuse, vUv).rgb;
+        color = albedo * facet + albedo * 0.22 * (1.0 - ndl);
+        color += uAccent * rim * 0.18;
+        // Additive engine glow: the emissive map only covers thruster bells and
+        // running lights, so adding it reads as light instead of paint.
+        color += texture(uEmissiveMap, vUv).rgb * uEmissiveBoost;
+        alpha = 1.0;
+    } else {
+        color = uColor * facet;
+        color += uAccent * rim * 0.85;
+        color += uAccent * uGlow;
+        color += uAccent * uEmissive;
+        alpha = clamp(0.86 + rim * 0.14, 0.0, 1.0);
+    }
+    fragColor = vec4(color, alpha);
+}
+"""
+
+    // -------------------------------------------------------------------- beam
+
+    const val BEAM_VERT = """#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+
+uniform mat4 uMvp;
+
+out vec2 vUv;
+
+void main() {
+    vUv = aUv;
+    gl_Position = uMvp * vec4(aPos, 1.0);
+}
+"""
+
+    const val BEAM_FRAG = """#version 300 es
+precision highp float;
+
+in vec2 vUv;
+
+uniform vec3 uColor;
+uniform float uIntensity;
+uniform float uTime;
+
+out vec4 fragColor;
+
+void main() {
+    float across = abs(vUv.x * 2.0 - 1.0);
+    float edge = pow(1.0 - across, 1.6);
+    float core = pow(1.0 - across, 7.0);
+    float flicker = 0.88 + 0.12 * sin(uTime * 43.0 + vUv.y * 18.0);
+    vec3 color = uColor * (0.55 + core * 2.4) * flicker;
+    float alpha = edge * uIntensity;
+    fragColor = vec4(color, alpha);
+}
+"""
+
+    // ------------------------------------------------------------------ shield
+
+    const val SHIELD_VERT = """#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+
+uniform mat4 uMvp;
+uniform mat4 uModel;
+
+out vec3 vNormal;
+out vec3 vWorldPos;
+out vec2 vUv;
+
+void main() {
+    vec4 world = uModel * vec4(aPos, 1.0);
+    vWorldPos = world.xyz;
+    vNormal = mat3(uModel) * aNormal;
+    vUv = vec2(atan(aNormal.z, aNormal.x) / 6.2831853 + 0.5,
+               asin(clamp(aNormal.y, -1.0, 1.0)) / 3.1415926 + 0.5);
+    gl_Position = uMvp * vec4(aPos, 1.0);
+}
+"""
+
+    const val SHIELD_FRAG = """#version 300 es
+precision highp float;
+
+in vec3 vNormal;
+in vec3 vWorldPos;
+in vec2 vUv;
+
+uniform vec3 uColor;
+uniform vec3 uCameraPos;
+uniform float uIntensity;
+uniform float uTime;
+uniform float uRemaining;   // 0..1 shield remaining
+
+out vec4 fragColor;
+
+vec2 hexCoord(vec2 uv) {
+    vec2 r = vec2(1.0, 1.7320508);
+    vec2 h = r * 0.5;
+    vec2 a = mod(uv, r) - h;
+    vec2 b = mod(uv - h, r) - h;
+    return dot(a, a) < dot(b, b) ? a : b;
+}
+
+float hexGrid(vec2 uv) {
+    vec2 h = hexCoord(uv);
+    float d = max(abs(h.x), abs(h.y) * 0.5 + abs(h.x) * 0.8660254);
+    return smoothstep(0.38, 0.48, d);
+}
+
+void main() {
+    vec3 n = normalize(vNormal);
+    vec3 viewDir = normalize(uCameraPos - vWorldPos);
+    float fresnel = pow(1.0 - abs(dot(n, viewDir)), 2.0);
+
+    vec2 gridUv = vec2(vUv.x * 22.0, vUv.y * 13.0);
+    float hex = hexGrid(gridUv);
+    float sweep = 0.5 + 0.5 * sin(uTime * 7.0 - vUv.y * 14.0);
+    float pulse = 0.7 + 0.3 * sin(uTime * 15.0);
+
+    float alpha = (0.02 + fresnel * 0.28 + hex * 0.12 * (0.5 + uRemaining)) * uIntensity * pulse;
+    vec3 color = mix(uColor, vec3(1.0), fresnel * 0.45) * (0.55 + fresnel * 1.6 + sweep * 0.2);
+    fragColor = vec4(color, alpha);
+}
+"""
+
+    // -------------------------------------------------------------------- ring
+
+    const val RING_VERT = """#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+
+uniform mat4 uMvp;
+uniform mat4 uModel;
+
+out vec2 vUv;
+
+void main() {
+    vUv = aUv;
+    gl_Position = uMvp * vec4(aPos, 1.0);
+}
+"""
+
+    const val RING_FRAG = """#version 300 es
+precision highp float;
+
+in vec2 vUv;
+
+uniform vec3 uColor;
+uniform float uAlpha;
+uniform float uDash;      // 0 = continuous, >0 = number of dashes
+
+out vec4 fragColor;
+
+void main() {
+    float mask = 1.0;
+    if (uDash > 0.5) {
+        mask = step(0.48, fract(vUv.y * uDash));
+    }
+    fragColor = vec4(uColor, uAlpha * mask);
+}
+"""
+
+    // --------------------------------------------------------------- starfield
+
+    const val STARFIELD_VERT = """#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;   // unused, attribute only
+
+uniform float uTime;
+uniform float uScale;
+
+out float vTwinkle;
+
+void main() {
+    gl_Position = vec4(aPos.xy, 0.999, 1.0);
+    gl_PointSize = clamp(aNormal.x * uScale, 1.0, 6.0);
+    vTwinkle = 0.55 + 0.45 * sin(uTime * 1.3 + aNormal.x * 37.0);
+}
+"""
+
+    const val STARFIELD_FRAG = """#version 300 es
+precision highp float;
+
+in float vTwinkle;
+out vec4 fragColor;
+
+void main() {
+    vec2 d = gl_PointCoord * 2.0 - 1.0;
+    float a = smoothstep(1.0, 0.0, length(d));
+    fragColor = vec4(vec3(0.72, 0.84, 1.0), a * 0.55 * vTwinkle);
+}
+"""
+
+    // --------------------------------------------------------- 3D bridge cockpit
+
+    const val COCKPIT_VERT = """#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+
+uniform mat4 uMvp;
+uniform mat4 uModel;
+
+out vec3 vNormal;
+out vec3 vLocalPos;
+out vec3 vViewPos;
+out vec2 vUv;
+
+void main() {
+    vec4 viewPos = uModel * vec4(aPos, 1.0);
+    vViewPos = viewPos.xyz;
+    vLocalPos = aPos;
+    vNormal = mat3(uModel) * aNormal;
+    vUv = aUv;
+    gl_Position = uMvp * vec4(aPos, 1.0);
+}
+"""
+
+    const val COCKPIT_FRAG = """#version 300 es
+precision highp float;
+
+in vec3 vNormal;
+in vec3 vLocalPos;
+in vec3 vViewPos;
+in vec2 vUv;
+
+uniform vec3  uAccent;
+uniform float uTime;
+uniform int   uKind; // 0 = armored canopy struts/hull, 1 = holographic console
+
+out vec4 fragColor;
+
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+void main() {
+    vec3 n = normalize(vNormal);
+    vec3 viewDir = normalize(-vViewPos);
+    vec3 keyLight = normalize(vec3(0.35, 0.82, 0.45));
+    float ndl = max(dot(n, keyLight), 0.0);
+    vec3 halfVec = normalize(keyLight + viewDir);
+    float spec = pow(max(dot(n, halfVec), 0.0), 36.0);
+    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.5);
+
+    if (uKind == 1) {
+        // Holographic command console surface with grid, scanlines & active telemetry bars.
+        vec2 grid = abs(fract(vUv * vec2(12.0, 6.0)) - 0.5);
+        float gridLine = 1.0 - smoothstep(0.42, 0.48, max(grid.x, grid.y));
+        float scan = 0.65 + 0.35 * sin(vUv.y * 72.0 - uTime * 3.5);
+        float pulse = 0.85 + 0.15 * sin(uTime * 2.2 + vUv.x * 6.283);
+        float radarRing = 1.0 - smoothstep(0.015, 0.045, abs(length(vUv - vec2(0.5, 0.5)) - 0.32));
+        float bezel = step(0.05, vUv.x) * step(vUv.x, 0.95) * step(0.08, vUv.y) * step(vUv.y, 0.92);
+
+        vec3 baseMetal = vec3(0.03, 0.045, 0.07);
+        vec3 holoGlow = uAccent * ((0.22 + 0.45 * (1.0 - gridLine) + 0.55 * radarRing) * scan * pulse) * bezel;
+        vec3 borderEdge = uAccent * (1.0 - bezel) * 0.42;
+        vec3 col = baseMetal * (0.4 + 0.6 * ndl) + holoGlow + borderEdge + vec3(0.25) * spec;
+        fragColor = vec4(col, 0.94);
+    } else {
+        // Procedural brushed armor plating, panel seams, corner rivets & console bounce light.
+        vec2 cell = fract(vUv * vec2(4.0, 6.0));
+        vec2 cellId = floor(vUv * vec2(4.0, 6.0));
+        float seamX = smoothstep(0.0, 0.05, cell.x) * smoothstep(1.0, 0.95, cell.x);
+        float seamY = smoothstep(0.0, 0.04, cell.y) * smoothstep(1.0, 0.96, cell.y);
+        float seam = seamX * seamY;
+
+        float grain = hash21(floor(vUv * vec2(96.0, 144.0))) * 0.035;
+        float shadeVar = hash21(cellId) * 0.05;
+        vec3 plateBase = vec3(0.08, 0.10, 0.13) + vec3(grain + shadeVar);
+        vec3 recessedSeam = vec3(0.025, 0.03, 0.04);
+        vec3 metal = mix(recessedSeam, plateBase, seam);
+
+        // Specular highlight along beveled armor ribs + subtle upward bounce from console.
+        float consoleBounce = smoothstep(0.3, -0.5, vLocalPos.y) * 0.18;
+        vec3 color = metal * (0.28 + 0.72 * ndl)
+            + vec3(0.55, 0.65, 0.78) * spec * 0.42 * seam
+            + uAccent * (rim * 0.22 + consoleBounce);
+        fragColor = vec4(color, 1.0);
+    }
+}
+"""
+}

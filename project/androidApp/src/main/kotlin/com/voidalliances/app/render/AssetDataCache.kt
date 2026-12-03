@@ -1,0 +1,195 @@
+package com.voidalliances.app.render
+
+import android.content.res.AssetManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import android.util.Log
+import com.voidalliances.core.combat.CombatantType
+import com.voidalliances.core.model.Faction
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Thread-safe singleton CPU cache for parsed `.obj` meshes ([MeshData]) and
+ * decoded PNG textures ([Bitmap]).
+ *
+ * Preloading runs once on [Dispatchers.IO] at application startup so opening a 3D
+ * battle or base scene never stalls the GL thread on disk I/O or asset decoding:
+ * the GL thread only performs fast VBO and texture uploads from ready memory buffers.
+ */
+/**
+ * Over-the-air layer consulted before the APK assets. Implementations return a
+ * stream only for a verified cached file, so a missing/disabled cache is simply
+ * a null and the bundled asset wins.
+ */
+interface OtaAssetSource {
+    fun open(assetPath: String): InputStream?
+}
+
+object AssetDataCache {
+
+    private const val TAG = "AssetDataCache"
+    private const val MAX_PRELOAD_CONCURRENCY = 3
+
+    private val meshes = ConcurrentHashMap<String, MeshData>()
+    private val bitmaps = object : LruCache<String, Bitmap>(64 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount.coerceAtLeast(1)
+    }
+    private val missingAssets = ConcurrentHashMap<String, Boolean>()
+    private val locks = ConcurrentHashMap<String, Any>()
+    private val preloadStarted = AtomicBoolean(false)
+
+    @Volatile
+    private var otaSource: OtaAssetSource? = null
+
+    /**
+     * Bumped whenever downloaded assets change. Renderers compare it against
+     * their own copy and drop GPU textures / decoded bitmaps, so a fresh pack is
+     * picked up without restarting the app and without leaking GL objects.
+     */
+    @Volatile
+    var otaGeneration: Long = 0L
+        private set
+
+    @Volatile
+    var isPreloaded: Boolean = false
+        private set
+
+    /** Installs the OTA lookup; pass null to disable it and use APK assets only. */
+    fun installOtaSource(source: OtaAssetSource?) {
+        otaSource = source
+    }
+
+    /**
+     * Drops cached decoded bitmaps and "missing" markers for a new OTA
+     * generation. GL textures are released by their owning provider on the GL
+     * thread, which also re-uploads from the new bytes.
+     */
+    fun notifyOtaChanged() {
+        otaGeneration += 1
+        bitmaps.evictAll()
+        missingAssets.clear()
+        Log.i(TAG, "OTA assets changed (generation $otaGeneration)")
+    }
+
+    fun preloadAllAsync(assets: AssetManager, scope: CoroutineScope) {
+        if (!preloadStarted.compareAndSet(false, true)) return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val semaphore = Semaphore(MAX_PRELOAD_CONCURRENCY)
+                val shipCombatants = listOf(
+                    CombatantType.INTERCEPTOR,
+                    CombatantType.FIGHTER,
+                    CombatantType.BOMBER,
+                    CombatantType.CARRIER,
+                    CombatantType.CARGO,
+                    CombatantType.ORBITAL_DEFENSE,
+                )
+                val allAssets = Faction.entries.flatMap { faction ->
+                    shipCombatants.mapNotNull { type ->
+                        ShipAssetCatalog.forCombatant(faction, type)
+                    }
+                }
+                coroutineScope {
+                    allAssets.map { asset ->
+                        async(Dispatchers.IO) {
+                            semaphore.withPermit {
+                                getOrLoadMesh(assets, asset.modelPath)
+                                asset.diffusePath?.let { getOrLoadBitmap(assets, it) }
+                                asset.emissivePath?.let { getOrLoadBitmap(assets, it) }
+                            }
+                        }
+                    }.awaitAll()
+                }
+                isPreloaded = true
+                Log.i(TAG, "Preloaded ${meshes.size} OBJ meshes and ${bitmaps.size()} textures on IO dispatcher")
+            }
+        }
+    }
+
+    fun preloadPlanetTextures(assets: AssetManager, scope: CoroutineScope, planets: List<com.voidalliances.core.model.Planet>) {
+        if (planets.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                planets.forEach { planet ->
+                    val textures = PlanetTextureCatalog.forPlanet(planet)
+                    getOrLoadBitmap(assets, textures.dayMap)
+                    textures.emissiveMap?.let { getOrLoadBitmap(assets, it) }
+                }
+            }.onFailure { error ->
+                Log.w(TAG, "Planet texture preload failed: $error")
+            }
+        }
+    }
+
+    fun getOrLoadMesh(assets: AssetManager, assetPath: String): MeshData? {
+        meshes[assetPath]?.let { return it }
+        if (missingAssets.containsKey(assetPath)) return null
+        val lock = locks.getOrPut(assetPath) { Any() }
+        return synchronized(lock) {
+            meshes[assetPath]?.let { return@synchronized it }
+            if (missingAssets.containsKey(assetPath)) return@synchronized null
+            runCatching {
+                assets.open(assetPath).use { stream -> ObjParser.parse(stream) }
+            }.onSuccess { data ->
+                meshes[assetPath] = data
+            }.onFailure { error ->
+                missingAssets[assetPath] = true
+                Log.w(TAG, "Mesh $assetPath unavailable ($error)")
+            }.getOrNull()
+        }
+    }
+
+    fun getOrLoadBitmap(assets: AssetManager, assetPath: String): Bitmap? {
+        bitmaps[assetPath]?.let { return it }
+        if (missingAssets.containsKey(assetPath)) return null
+        val lock = locks.getOrPut(assetPath) { Any() }
+        return synchronized(lock) {
+            bitmaps[assetPath]?.let { return@synchronized it }
+            if (missingAssets.containsKey(assetPath)) return@synchronized null
+            runCatching {
+                decodeBitmap(assets, assetPath)
+            }.onSuccess { bmp ->
+                if (bmp != null) {
+                    bitmaps.put(assetPath, bmp)
+                } else {
+                    missingAssets[assetPath] = true
+                }
+            }.onFailure { error ->
+                missingAssets[assetPath] = true
+                Log.w(TAG, "Bitmap $assetPath unavailable ($error)")
+            }.getOrNull()
+        }
+    }
+
+    /**
+     * Decodes an OTA-cached texture when one is present and verified, otherwise
+     * the copy bundled in the APK. A broken download (bad PNG, unreadable file)
+     * degrades to the bundled asset instead of failing the scene.
+     */
+    private fun decodeBitmap(assets: AssetManager, assetPath: String): Bitmap? {
+        val options = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.RGB_565
+            inMutable = false
+        }
+        val cached = runCatching { otaSource?.open(assetPath) }.getOrNull()
+        if (cached != null) {
+            val decoded = cached.use { stream -> BitmapFactory.decodeStream(stream, null, options) }
+            if (decoded != null) return decoded
+            Log.w(TAG, "OTA bitmap $assetPath did not decode, using the APK copy")
+        }
+        return assets.open(assetPath).use { stream ->
+            BitmapFactory.decodeStream(stream, null, options)
+        }
+    }
+}

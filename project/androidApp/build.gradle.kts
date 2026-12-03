@@ -1,0 +1,91 @@
+plugins {
+    id("com.android.application") version "8.7.3"
+    kotlin("android") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.1.0"
+}
+
+android {
+    namespace = "com.voidalliances.app"
+    compileSdk = 35
+    buildToolsVersion = "35.0.0"
+
+    defaultConfig {
+        applicationId = "com.voidalliances.app"
+        minSdk = 26
+        targetSdk = 35
+        // CI bumps this with the workflow run number so every uploaded APK has a
+        // higher versionCode and installs as an update over the previous one.
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = "0.1.0"
+
+        // Where the app looks for the OTA asset manifest. Override per build with
+        // -PotaManifestUrl=... or OTA_MANIFEST_URL, no code change required.
+        val otaManifestUrl = (project.findProperty("otaManifestUrl") as String?)
+            ?.takeIf { it.isNotBlank() }
+            ?: System.getenv("OTA_MANIFEST_URL")?.takeIf { it.isNotBlank() }
+            ?: "https://github.com/Rilard-T/Void-Alliances/releases/latest/download/ota-manifest.json"
+        buildConfigField("String", "OTA_MANIFEST_URL", "\"$otaManifestUrl\"")
+    }
+
+    // Release signing comes from the environment so the keystore never lives in
+    // the repository: CI decodes it from the KEYSTORE_BASE64 secret. Without the
+    // keystore (pull requests, local builds) the release variant is debug-signed
+    // instead of failing.
+    val releaseKeystore = System.getenv("KEYSTORE_FILE")?.let { file(it) }
+    signingConfigs {
+        if (releaseKeystore != null && releaseKeystore.exists()) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS") ?: "voidalliances"
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            isShrinkResources = false
+            // One stable key across every build, so installs upgrade in place.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    sourceSets["main"].kotlin.srcDirs(
+        "src/main/kotlin",
+        "../src/main/kotlin"
+    )
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+}
+
+kotlin {
+    jvmToolchain(17)
+}
+
+dependencies {
+    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    implementation(composeBom)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-text")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.animation:animation")
+    implementation("androidx.compose.runtime:runtime")
+
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+}

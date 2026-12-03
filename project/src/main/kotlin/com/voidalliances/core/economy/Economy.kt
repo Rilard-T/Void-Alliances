@@ -1,0 +1,252 @@
+package com.voidalliances.core.economy
+
+import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FactionBonus
+import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ShipCatalog
+import com.voidalliances.core.model.ShipTier
+import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.StarSystem
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.hypot
+import kotlin.math.pow
+
+/**
+ * Все формулы экономики, таймеров и полётов в одном месте.
+ *
+ * Модуль чистый (без Android и без сети), поэтому его можно использовать
+ * и на сервере, и в клиентском предиктивном UI. Авторитетным остаётся сервер:
+ * клиентский расчёт — только отображение, сервер пересчитывает всё сам.
+ */
+object Economy {
+
+    const val SECONDS_PER_HOUR = 3600.0
+
+    /**
+     * Бонус HQ к добыче: +5% за каждый уровень HQ на планете.
+     * Множитель = 1 + 0.05 * hqLevel.
+     */
+    const val HQ_PRODUCTION_BONUS_PER_LEVEL = 0.05
+
+    /**
+     * Бонус HQ к скорости стройки: +4% за уровень.
+     * Длительность = baseSeconds * growth^level / (1 + 0.04 * hqLevel).
+     */
+    const val HQ_BUILD_SPEED_BONUS_PER_LEVEL = 0.04
+
+    /** Базовая вместимость склада по каждому ресурсу (без склада). */
+    const val STORAGE_BASE_CAPACITY = 40_000.0
+
+    /** Прибавка к вместимости за уровень склада (до HQ-множителя). */
+    const val STORAGE_CAPACITY_PER_LEVEL = 25_000.0
+
+    /** Цена ускорения: 3 voidCore за каждую начатую минуту. */
+    const val SPEEDUP_CORES_PER_MINUTE = 3L
+
+    /** Минимальная цена ускорения, даже если осталось меньше минуты. */
+    const val MIN_SPEEDUP_CORES = 1L
+
+    /** Стоимость следующего уровня = baseCost * 1.55^currentLevel. */
+    const val UPGRADE_COST_GROWTH = 1.55
+
+    /** Время следующего уровня = baseSeconds * 1.45^currentLevel. */
+    const val UPGRADE_TIME_GROWTH = 1.45
+
+    const val MIN_UPGRADE_SECONDS = 5L
+
+    /** Добыча в час на один уровень здания (до всех множителей). */
+    private val baseProductionPerHour: Map<BuildingType, Double> = mapOf(
+        BuildingType.METAL_MINE to 1_200.0,
+        BuildingType.GAS_EXTRACTOR to 900.0,
+        BuildingType.CRYSTAL_SYNTHESIZER to 450.0
+    )
+
+    /** Базовая стоимость постройки уровня 1 (до роста 1.55^level). */
+    private val upgradeBaseCost: Map<BuildingType, Resources> = mapOf(
+        BuildingType.HQ to Resources(metal = 1_200.0, gas = 600.0, crystals = 120.0),
+        BuildingType.METAL_MINE to Resources(metal = 300.0, gas = 120.0, crystals = 20.0),
+        BuildingType.GAS_EXTRACTOR to Resources(metal = 360.0, gas = 160.0, crystals = 30.0),
+        BuildingType.CRYSTAL_SYNTHESIZER to Resources(metal = 500.0, gas = 240.0, crystals = 60.0),
+        BuildingType.STORAGE to Resources(metal = 400.0, gas = 100.0, crystals = 10.0),
+        BuildingType.SHIPYARD to Resources(metal = 800.0, gas = 400.0, crystals = 80.0),
+        BuildingType.BARRACKS to Resources(metal = 500.0, gas = 200.0, crystals = 20.0),
+        BuildingType.SCANNER to Resources(metal = 600.0, gas = 500.0, crystals = 150.0),
+        BuildingType.TECH_LAB to Resources(metal = 1_000.0, gas = 800.0, crystals = 250.0),
+        BuildingType.TRADE_HUB to Resources(metal = 700.0, gas = 600.0, crystals = 100.0),
+        BuildingType.ORBITAL_DEFENSE to Resources(metal = 900.0, gas = 300.0, crystals = 200.0)
+    )
+
+    /** Базовое время постройки уровня 1 в секундах (до роста и бонуса HQ). */
+    private val upgradeBaseSeconds: Map<BuildingType, Long> = mapOf(
+        BuildingType.HQ to 180L,
+        BuildingType.METAL_MINE to 40L,
+        BuildingType.GAS_EXTRACTOR to 50L,
+        BuildingType.CRYSTAL_SYNTHESIZER to 70L,
+        BuildingType.STORAGE to 45L,
+        BuildingType.SHIPYARD to 120L,
+        BuildingType.BARRACKS to 80L,
+        BuildingType.SCANNER to 100L,
+        BuildingType.TECH_LAB to 160L,
+        BuildingType.TRADE_HUB to 110L,
+        BuildingType.ORBITAL_DEFENSE to 140L
+    )
+
+    /**
+     * Добыча ресурсов в секунду для планеты.
+     *
+     * Формула на каждое здание-добытчик:
+     *   basePerHour * level * (1 + planetBonus) * (1 + 0.05 * hqLevel) * factionProduction / 3600
+     *
+     * VESPERA получает +15% (FactionBonus.productionMultiplier), все остальные — 1.0.
+     * Timestamp у результата нулевой: это скорость, а не накопленный объём.
+     */
+    fun productionPerSecond(planet: Planet, faction: Faction): Resources {
+        val hqMultiplier = 1.0 + HQ_PRODUCTION_BONUS_PER_LEVEL * planet.hqLevel
+        val factionMultiplier = FactionBonus.productionMultiplier(faction)
+        val bonus = planet.resourceBonus
+
+        fun rate(type: BuildingType, planetBonus: Double): Double {
+            val base = baseProductionPerHour[type] ?: return 0.0
+            val levels = planet.slots.filter { it.type == type }.sumOf { it.level }
+            if (levels <= 0) return 0.0
+            return base * levels * (1.0 + planetBonus) * hqMultiplier * factionMultiplier / SECONDS_PER_HOUR
+        }
+
+        return Resources(
+            metal = rate(BuildingType.METAL_MINE, bonus.metalPercent),
+            gas = rate(BuildingType.GAS_EXTRACTOR, bonus.gasPercent),
+            crystals = rate(BuildingType.CRYSTAL_SYNTHESIZER, bonus.crystalsPercent)
+        )
+    }
+
+    /**
+     * Вместимость склада по каждому из трёх ресурсов.
+     *
+     * capacity = (20 000 + 15 000 * storageLevel) * (1 + 0.05 * hqLevel)
+     *
+     * Склад один на все ресурсы: упрощение, принятое для читаемости баланса.
+     */
+    fun storageCapacity(planet: Planet): Double {
+        val storageLevel = planet.slots
+            .filter { it.type == BuildingType.STORAGE }
+            .sumOf { it.level }
+        val hqMultiplier = 1.0 + HQ_PRODUCTION_BONUS_PER_LEVEL * planet.hqLevel
+        return (STORAGE_BASE_CAPACITY + STORAGE_CAPACITY_PER_LEVEL * storageLevel) * hqMultiplier
+    }
+
+    /**
+     * Стоимость следующего уровня здания.
+     * currentLevel = 0 для пустого слота, поэтому первый уровень стоит baseCost.
+     * Результат округляется вверх до целых единиц — игрок не платит дробные ресурсы.
+     */
+    fun upgradeCost(type: BuildingType, currentLevel: Int): Resources {
+        val base = upgradeBaseCost.getValue(type)
+        val factor = UPGRADE_COST_GROWTH.pow(currentLevel.toDouble())
+        return Resources(
+            metal = ceil(base.metal * factor),
+            gas = ceil(base.gas * factor),
+            crystals = ceil(base.crystals * factor)
+        )
+    }
+
+    /**
+     * Длительность стройки в секундах.
+     *   baseSeconds * 1.45^currentLevel / (1 + 0.04 * hqLevel)
+     * Бонус HQ применяется к текущему уровню HQ (для самого HQ — к его уровню).
+     * Минимум 5 секунд, чтобы UI успевал показать прогресс.
+     */
+    fun upgradeDurationSeconds(type: BuildingType, currentLevel: Int, hqLevel: Int): Long {
+        val baseSeconds = upgradeBaseSeconds.getValue(type)
+        val growth = UPGRADE_TIME_GROWTH.pow(currentLevel.toDouble())
+        val hqBonus = 1.0 + HQ_BUILD_SPEED_BONUS_PER_LEVEL * hqLevel
+        return (baseSeconds * growth / hqBonus).toLong().coerceAtLeast(MIN_UPGRADE_SECONDS)
+    }
+
+    /**
+     * Цена мгновенного завершения стройки в voidCores.
+     *   ceil(remainingMs / 60 000) * 3, минимум 1.
+     * voidCores зарабатываются квестами, поэтому ускорение не является pay-to-win.
+     */
+    fun speedUpCoreCost(remainingMs: Long): Long {
+        if (remainingMs <= 0L) return 0L
+        val minutes = ceil(remainingMs / 60_000.0).toLong()
+        return (minutes * SPEEDUP_CORES_PER_MINUTE).coerceAtLeast(MIN_SPEEDUP_CORES)
+    }
+
+    /** Стоимость постройки [count] кораблей. */
+    fun shipCost(ship: ShipType, count: Int): Resources =
+        ShipCatalog.cost(ship.hull, ship.tier) * count.toDouble()
+
+    fun shipBuildSeconds(ship: ShipType): Long = ShipCatalog.buildSeconds(ship.hull, ship.tier)
+
+    /** Стоимость постройки [count] орбитальных турелей на уровне [level]. */
+    fun orbitalDefenseCost(level: Int, count: Int): Resources =
+        upgradeCost(BuildingType.ORBITAL_DEFENSE, level) * count.toDouble()
+
+    /** Время постройки [count] орбитальных турелей на уровне [level]. */
+    fun orbitalDefenseBuildSeconds(level: Int, count: Int): Long =
+        upgradeDurationSeconds(BuildingType.ORBITAL_DEFENSE, level, level) * count.toLong()
+
+    /** Шаг между соседними орбитами внутри одной системы (условные единицы карты). */
+    const val ORBIT_SPACING_UNITS = 2.0
+
+    /** Минимальная дистанция: даже соседние орбиты требуют времени полёта. */
+    const val MIN_DISTANCE_UNITS = 4.0
+
+    /** Дистанция-заглушка, если системы нет в GameState (старый сейв без координат). */
+    const val UNKNOWN_SYSTEM_DISTANCE_UNITS = 25.0
+
+    /**
+     * Реальная дистанция между двумя точками галактики.
+     *
+     *  - внутри одной системы: |Δорбит| * ORBIT_SPACING_UNITS, не меньше MIN;
+     *  - между системами: евклидово расстояние по координатам [StarSystem].
+     *
+     * Функция симметрична: порядок аргументов не меняет результат.
+     */
+    fun distanceUnits(from: StarSystem, fromOrbit: Int, to: StarSystem, toOrbit: Int): Double {
+        if (from.id == to.id) {
+            return (abs(toOrbit - fromOrbit) * ORBIT_SPACING_UNITS).coerceAtLeast(MIN_DISTANCE_UNITS)
+        }
+        return hypot(to.x - from.x, to.y - from.y).coerceAtLeast(MIN_DISTANCE_UNITS)
+    }
+
+    /**
+     * Время полёта флота в секундах.
+     *
+     * Скорость флота = скорость самого медленного корабля (бутылочное горлышко),
+     * увеличенная фракционным бонусом VESPERA. Tier-множитель скорости уже
+     * учтён в `ShipType.stats`.
+     *
+     *   seconds = distance / (slowestSpeed * speedMultiplier) * 3600
+     *
+     * Минимум 5 секунд нужен только для того, чтобы UI успевал показать полёт
+     * и не было миссий с нулевой длительностью.
+     */
+    fun travelSeconds(
+        distanceUnits: Double,
+        ships: Map<ShipType, Int>,
+        faction: Faction
+    ): Long {
+        if (ships.isEmpty()) return 0L
+        val slowest = ships.keys.minOf { it.stats.speed }
+        val effectiveSpeed = slowest * FactionBonus.speedMultiplier(faction)
+        return (distanceUnits / effectiveSpeed * SECONDS_PER_HOUR).toLong().coerceAtLeast(5L)
+    }
+
+    /**
+     * Время полёта на PvE-аномалию (10–15 с), чтобы маршрут и бой можно было
+     * наблюдать в реальном времени без многоминутного ожидания.
+     */
+    fun anomalyTravelSeconds(
+        distanceUnits: Double,
+        ships: Map<ShipType, Int>,
+        faction: Faction
+    ): Long = travelSeconds(distanceUnits, ships, faction).coerceIn(10L, 15L)
+
+    /** Бонус к скорости полёта от tier корабля (для UI-предпросмотра). */
+    fun tierSpeedMultiplier(tier: ShipTier): Double = tier.speedMultiplier
+}
