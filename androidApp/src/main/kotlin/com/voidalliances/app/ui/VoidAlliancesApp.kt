@@ -4,6 +4,7 @@ import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.combat.BattleSandbox
+import com.voidalliances.core.economy.commanderProfile
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameErrorCode
@@ -111,7 +112,10 @@ fun VoidAlliancesApp(
     LaunchedEffect(state.serverTimestamp) {
         lastStateWallMs = System.currentTimeMillis()
     }
-    val now = state.serverTimestamp + (System.currentTimeMillis() - lastStateWallMs).coerceAtLeast(0L)
+    // Игровые часы идут со скоростью сервера: на 5x/20x/60x таймеры, флоты и
+    // орбиты не отстают от симуляции и не дёргаются между снимками.
+    val now = state.serverTimestamp +
+        ((System.currentTimeMillis() - lastStateWallMs).coerceAtLeast(0L) * state.timeScale).toLong()
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -176,6 +180,8 @@ fun VoidAlliancesApp(
     val highestHq = state.planets
         .filter { it.ownerId == state.player.id }
         .maxOfOrNull { it.hqLevel } ?: 0
+    // Сводка бонусов и колоний считается по тем же формулам, что и на сервере.
+    val commander = remember(state) { state.commanderProfile() }
     val uiState = remember(state, dismissedMissionIds) {
         if (dismissedMissionIds.isEmpty()) state
         else state.copy(fleets = state.fleets.filterNot { it.missionId in dismissedMissionIds })
@@ -407,6 +413,36 @@ fun VoidAlliancesApp(
                             .align(Alignment.TopStart)
                             .padding(start = 16.dp, top = 66.dp),
                     )
+                    // Быстрый список планет империи: один тап — переход к колонии.
+                    if (!overlayOpen) {
+                        val ownedPlanets = state.planets.filter { it.ownerId == state.player.id }
+                        if (ownedPlanets.size > 1) {
+                            Column(
+                                Modifier
+                                    .align(Alignment.CenterStart)
+                                    .padding(start = 6.dp)
+                                    .background(VisorColors.Panel.copy(alpha = 0.72f))
+                                    .border(1.dp, VisorColors.Hairline)
+                                    .padding(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                ownedPlanets.take(8).forEach { colony ->
+                                    val active = colony.id == ownPlanet?.id
+                                    VisorButton(
+                                        label = "${colony.name.take(9)} · ${colony.hqLevel}",
+                                        accent = if (active) accent else VisorColors.TextDim,
+                                        onClick = {
+                                            selectedPlanetId = colony.id
+                                            selectedSystemId = colony.systemId
+                                            clearSelection()
+                                            scale = MapScale.BASE
+                                        },
+                                        modifier = Modifier.width(96.dp).height(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                     BottomScaleNavBar(
                         selected = scale,
                         accent = accent,
@@ -497,6 +533,7 @@ fun VoidAlliancesApp(
                                     onDemolish = {
                                         run { game.demolishBuilding(ownPlanet.id, slot.slotId) }
                                     },
+                                    empireResources = state.empireResources(),
                                 )
                             }
                             remotePlanet != null -> {
@@ -720,6 +757,34 @@ fun VoidAlliancesApp(
                             },
                             modifier = Modifier.width(64.dp).height(20.dp),
                         )
+
+                        // Подменю спавна событий: список всех типов аномалий
+                        // в текущей системе игрока + вариант «СЛУЧАЙНОЕ».
+                        Box(Modifier.width(64.dp).height(1.dp).background(VisorColors.Hairline))
+                        VisorText("СОБЫТИЕ → СИСТЕМА", style = VisorType.micro, color = VisorColors.TextDim)
+                        val spawnOptions: List<Pair<String, com.voidalliances.core.model.AnomalyType?>> =
+                            listOf("СЛУЧАЙНОЕ" to null) +
+                                com.voidalliances.core.model.AnomalyType.entries.map { it.displayName to it }
+                        spawnOptions.forEach { (label, type) ->
+                            VisorButton(
+                                label = label,
+                                accent = VisorColors.VesperaAccent,
+                                onClick = {
+                                    val systemId = ownPlanet?.systemId
+                                    scope.launch {
+                                        runCatching {
+                                            transport?.submitCommand(
+                                                com.voidalliances.core.protocol.AdminSpawnAnomalyCommand(
+                                                    systemId = systemId,
+                                                    anomalyType = type
+                                                )
+                                            )
+                                        }.onFailure { error = it.message }
+                                    }
+                                },
+                                modifier = Modifier.width(132.dp).height(20.dp),
+                            )
+                        }
                     }
                 }
 
@@ -788,9 +853,22 @@ fun VoidAlliancesApp(
             if (showProfile) {
                 ProfileDialog(
                     player = state.player,
-                    highestHq = highestHq,
+                    profile = commander,
                     ownedCosmetics = state.ownedCosmetics,
                     onEquip = { itemId -> run { game.equipCosmetic(itemId) } },
+                    onSelectPlanet = { planetId ->
+                        val target = state.planet(planetId)
+                        if (target != null && target.ownerId == state.player.id) {
+                            selectedPlanetId = target.id
+                            selectedSystemId = target.systemId
+                            selectedSlotId = null
+                            selectedRemotePlanetId = null
+                            selectedAnomalyId = null
+                            planetPanelOpen = false
+                            scale = MapScale.BASE
+                        }
+                        showProfile = false
+                    },
                     onDismiss = { showProfile = false },
                 )
             }

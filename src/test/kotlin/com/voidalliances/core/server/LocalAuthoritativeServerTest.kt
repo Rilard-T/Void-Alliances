@@ -155,7 +155,9 @@ class LocalAuthoritativeServerTest {
         first.getPlayerState()
 
         val restored = server(file).getPlayerState()
-        assertEquals(3, restored.planets.size)
+        // Количество планет задаётся сидом (домашняя система + соседние), поэтому
+        // сравниваем с сидом, а не с прежним жёстким «3».
+        assertEquals(GameStateSeed.newGame(now).planets.size, restored.planets.size)
         assertEquals(1, restored.planet("planet_helios")!!.stationedFleet[bomber.blueprint])
     }
 

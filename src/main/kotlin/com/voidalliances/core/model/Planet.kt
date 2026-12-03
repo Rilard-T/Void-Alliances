@@ -120,4 +120,24 @@ data class Planet(
     /** Есть ли что-то в очереди верфи, казармы или орбитальной обороны. */
     val hasProductionInProgress: Boolean
         get() = shipBuildQueue.isNotEmpty() || troopBuildQueue.isNotEmpty() || orbitalDefenseBuildQueue.isNotEmpty()
+
+    /**
+     * Гарантирует полную сетку слотов застройки.
+     *
+     * Нейтральные и NPC-планеты в сиде часто описаны с пустым или частичным
+     * списком слотов. После захвата/колонизации такая планета оставалась без
+     * свободных ячеек, и строить на ней было нечего выбирать. Метод добавляет
+     * недостающие слоты, не трогая уже занятые (и их slotId).
+     */
+    fun ensureBuildingSlots(): Planet {
+        val existing = slots.map { it.slotId }.toSet()
+        val missing = (BUILD_SLOT_IDS + BuildingSlot.ORBITAL_SLOT_ID).filter { it !in existing }
+        if (missing.isEmpty()) return this
+        return copy(slots = slots + missing.map { BuildingSlot(slotId = it) })
+    }
+
+    companion object {
+        /** Стандартная сетка наземных слотов (орбитальный слот идёт отдельно). */
+        val BUILD_SLOT_IDS: IntRange = 0..9
+    }
 }

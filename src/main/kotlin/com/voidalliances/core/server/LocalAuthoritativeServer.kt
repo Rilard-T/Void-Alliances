@@ -5,6 +5,7 @@ import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.combat.BattleSetup
 import com.voidalliances.core.combat.CombatEngine
 import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.CosmeticCatalog
@@ -197,18 +198,13 @@ class LocalAuthoritativeServer(
         }
 
         val cost = Economy.upgradeCost(buildingType, slot.level)
-        if (!planet.resources.covers(cost)) {
-            throw GameException(
-                GameErrorCode.INSUFFICIENT_RESOURCES,
-                "Нужно $cost, доступно ${planet.resources}"
-            )
-        }
-
+        // Стоимость проверяется и списывается по казне всей империи, а не по
+        // одной планете: иначе на новой колонии с пустым складом нельзя было
+        // начать даже первую постройку.
         val techLabLevel = planet.slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.level } ?: 0
         val durationSeconds = Economy.upgradeDurationSeconds(buildingType, slot.level, planet.hqLevel, techLabLevel)
         // Ресурсы списываются сразу при старте стройки — так же ведёт себя настоящий сервер.
         val updated = planet.copy(
-            resources = planet.resources - cost,
             slots = planet.slots.map { existing ->
                 if (existing.slotId == slotId) {
                     existing.copy(
@@ -220,7 +216,7 @@ class LocalAuthoritativeServer(
                 }
             }
         )
-        current.replacePlanet(updated)
+        current.replacePlanet(updated).payEmpireCost(planet.id, cost)
     }
 
     override suspend fun demolishBuilding(planetId: String, slotId: Int): GameState = mutate { current, _ ->
@@ -313,12 +309,6 @@ class LocalAuthoritativeServer(
         // Косметика не должна дробить склад на разные стопки одинаковых кораблей.
         val blueprint = shipType.blueprint
         val cost = Economy.shipCost(blueprint, count)
-        if (!planet.resources.covers(cost)) {
-            throw GameException(
-                GameErrorCode.INSUFFICIENT_RESOURCES,
-                "Нужно $cost, доступно ${planet.resources}"
-            )
-        }
 
         // Очередь последовательная: новый заказ стартует после последнего в очереди,
         // иначе два заказа строились бы параллельно на одной верфи.
@@ -331,10 +321,9 @@ class LocalAuthoritativeServer(
         )
         current.replacePlanet(
             planet.copy(
-                resources = planet.resources - cost,
                 shipBuildQueue = planet.shipBuildQueue + order
             )
-        )
+        ).payEmpireCost(planet.id, cost)
     }
 
     override suspend fun buildTroops(
@@ -374,12 +363,6 @@ class LocalAuthoritativeServer(
         }
 
         val cost = TroopCatalog.cost(troopType, count)
-        if (!planet.resources.covers(cost)) {
-            throw GameException(
-                GameErrorCode.INSUFFICIENT_RESOURCES,
-                "Нужно $cost, доступно ${planet.resources}"
-            )
-        }
 
         val startAt = queueStart(now, planet.troopBuildQueue.map { it.completesAt })
         val order = TroopBuildOrder(
@@ -390,10 +373,9 @@ class LocalAuthoritativeServer(
         )
         current.replacePlanet(
             planet.copy(
-                resources = planet.resources - cost,
                 troopBuildQueue = planet.troopBuildQueue + order
             )
-        )
+        ).payEmpireCost(planet.id, cost)
     }
 
     override suspend fun buildOrbitalDefense(
@@ -410,12 +392,6 @@ class LocalAuthoritativeServer(
         val level = orbitalSlot.level.coerceAtLeast(1)
 
         val cost = Economy.orbitalDefenseCost(level, count)
-        if (!planet.resources.covers(cost)) {
-            throw GameException(
-                GameErrorCode.INSUFFICIENT_RESOURCES,
-                "Нужно $cost, доступно ${planet.resources}"
-            )
-        }
 
         val startAt = queueStart(now, planet.orbitalDefenseBuildQueue.map { it.completesAt })
         val order = OrbitalDefenseBuildOrder(
@@ -425,10 +401,9 @@ class LocalAuthoritativeServer(
         )
         current.replacePlanet(
             planet.copy(
-                resources = planet.resources - cost,
                 orbitalDefenseBuildQueue = planet.orbitalDefenseBuildQueue + order
             )
-        )
+        ).payEmpireCost(planet.id, cost)
     }
 
     override suspend fun speedUpOrbitalDefenseBuild(planetId: String, orderId: String): GameState =
@@ -676,6 +651,59 @@ class LocalAuthoritativeServer(
                 voidCores = current.player.voidCores + voidCores
             )
         )
+    }
+
+    /**
+     * Спавнит PvE-событие в выбранной системе (по умолчанию — в системе игрока).
+     *
+     * Тип `null` означает «случайное» из [AnomalyType.entries]: консоль
+     * разработчика передаёт либо конкретный тип, либо этот вариант.
+     * Событие сразу попадает в авторитарное состояние и в снимок клиента.
+     */
+    suspend fun adminSpawnAnomaly(
+        systemId: String? = null,
+        anomalyType: AnomalyType? = null
+    ): GameState = mutate { current, now ->
+        val targetSystemId = systemId
+            ?: current.ownedPlanets().firstOrNull()?.systemId
+            ?: current.systems.firstOrNull()?.id
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "В мире нет ни одной звёздной системы")
+        val type = anomalyType ?: AnomalyType.entries[Random.nextInt(AnomalyType.entries.size)]
+        val (guard, reward, cores) = when (type) {
+            AnomalyType.PIRATE_AMBUSH -> Triple(
+                mapOf(ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 3),
+                Resources(metal = 1_800.0, gas = 800.0, crystals = 180.0),
+                15L
+            )
+            AnomalyType.DERELICT_CRUISER -> Triple(
+                mapOf(ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 1),
+                Resources(metal = 900.0, gas = 450.0, crystals = 120.0),
+                10L
+            )
+            AnomalyType.ASTEROID_CACHE -> Triple(
+                emptyMap(),
+                Resources(metal = 2_500.0, gas = 1_200.0, crystals = 400.0),
+                8L
+            )
+        }
+        val anomaly = SpaceAnomaly(
+            id = "anomaly_dev_${UUID.randomUUID()}",
+            systemId = targetSystemId,
+            type = type,
+            expiresAt = now + 6L * 60L * 60L * 1000L,
+            guardFleet = guard,
+            guardFaction = Faction.KRYOS,
+            rewardResources = reward,
+            guaranteedVoidCores = cores,
+            cosmeticDropChance = if (type == AnomalyType.DERELICT_CRUISER) 0.35 else 0.0,
+            cosmeticDropPool = if (type == AnomalyType.DERELICT_CRUISER) {
+                listOf("skin_concordat_pearl", "trail_void_ribbon")
+            } else {
+                emptyList()
+            },
+            riskLevel = if (type == AnomalyType.PIRATE_AMBUSH) 3 else 1
+        )
+        current.copy(anomalies = current.anomalies + anomaly)
     }
 
     /**
@@ -1191,7 +1219,8 @@ class LocalAuthoritativeServer(
             anomalies = anomalies.values.toList(),
             ownedCosmetics = ownedCosmetics,
             battleReports = reports.takeLast(MAX_BATTLE_REPORTS),
-            serverTimestamp = now
+            serverTimestamp = now,
+            timeScale = scale
         )
     }
 
@@ -1326,8 +1355,10 @@ class LocalAuthoritativeServer(
         }
         // Гарантируем наличие выделенного орбитального слота обороны на базах игрока даже в старых сейвах.
         val updatedPlanets = loaded.planets.map { planet ->
-            if (planet.ownerId == loaded.player.id && planet.slots.none { it.isOrbitalSlot }) {
-                planet.copy(slots = planet.slots + BuildingSlot(slotId = BuildingSlot.ORBITAL_SLOT_ID))
+            if (planet.ownerId == loaded.player.id) {
+                // Собственные планеты всегда должны иметь полную сетку застройки:
+                // без этого на захваченной или старой колонии нельзя ничего построить.
+                planet.ensureBuildingSlots()
             } else {
                 planet
             }
@@ -1377,8 +1408,12 @@ class LocalAuthoritativeServer(
      */
     private fun clientState(state: GameState): GameState {
         val ownedPlanets = state.planets.filter { it.ownerId == state.player.id }
+        val ownedSystems = ownedPlanets.map { it.systemId }.toSet()
         val detectableIds = state.anomalies.mapNotNull { anomaly ->
-            if (ownedPlanets.any { planet ->
+            // Своя система видна целиком (радиус сканера — для чужих систем),
+            // иначе только что заспавненное событие за пределами 5 ед. пропадало
+            // с карты и выглядело как «событие не создалось».
+            if (anomaly.systemId in ownedSystems || ownedPlanets.any { planet ->
                     val from = state.system(planet.systemId)
                     val to = state.system(anomaly.systemId)
                     if (from == null || to == null) return@any false
@@ -1390,7 +1425,10 @@ class LocalAuthoritativeServer(
                 null
             }
         }.toSet()
-        return state.copy(anomalies = state.anomalies.filter { it.id in detectableIds })
+        return state.copy(
+            anomalies = state.anomalies.filter { it.id in detectableIds },
+            timeScale = timeScale
+        )
     }
 
     /**
@@ -1426,10 +1464,23 @@ class LocalAuthoritativeServer(
      * занят шахтой или другим зданием. Дубликат slotId ломает выбор слота и экран зданий.
      */
     private fun Planet.withPlayerHq(): Planet {
-        if (slots.any { it.type == BuildingType.HQ }) return this
+        // Сначала доводим сетку слотов до стандартной: у нейтральных и NPC-планет
+        // её может не быть вовсе, и после захвата строить было негде.
+        val base = ensureBuildingSlots()
+        if (base.slots.any { it.type == BuildingType.HQ }) return base
+        // Сначала занимаем уже существующий пустой слот (id не дублируются),
+        // и только если сетка полностью занята — добавляем новый.
+        val empty = base.slots.firstOrNull { it.type == null && !it.isOrbitalSlot }
+        if (empty != null) {
+            return base.copy(
+                slots = base.slots.map {
+                    if (it.slotId == empty.slotId) it.copy(type = BuildingType.HQ, level = 1) else it
+                }
+            )
+        }
         var slotId = 0
-        while (slots.any { it.slotId == slotId } || slotId == BuildingSlot.ORBITAL_SLOT_ID) slotId++
-        return copy(slots = slots + BuildingSlot(slotId = slotId, type = BuildingType.HQ, level = 1))
+        while (base.slots.any { it.slotId == slotId } || slotId == BuildingSlot.ORBITAL_SLOT_ID) slotId++
+        return base.copy(slots = base.slots + BuildingSlot(slotId = slotId, type = BuildingType.HQ, level = 1))
     }
 
     /**
@@ -1516,6 +1567,41 @@ class LocalAuthoritativeServer(
     /** Старт нового заказа: сейчас или сразу после последнего в очереди. */
     private fun queueStart(now: Long, completesAtValues: List<Long>): Long =
         maxOf(now, completesAtValues.maxOrNull() ?: now)
+
+    /**
+     * Списывает стоимость с казны империи.
+     *
+     * Порядок детерминирован: сначала планета-инициатор, затем остальные колонии
+     * по id. Так постройка на новой колонии оплачивается ресурсами метрополии,
+     * а тесты остаются воспроизводимыми (никаких случайных порядков Map).
+     */
+    private fun GameState.payEmpireCost(planetId: String, cost: Resources): GameState {
+        if (cost.totalUnits <= Resources.EPSILON) return this
+        val pool = empireResources()
+        if (!pool.covers(cost)) {
+            throw GameException(
+                GameErrorCode.INSUFFICIENT_RESOURCES,
+                "Нужно $cost, в казне империи $pool"
+            )
+        }
+        var remaining = cost
+        val payer = listOfNotNull(planet(planetId)) +
+            planets.filter { it.ownerId == player.id && it.id != planetId }.sortedBy { it.id }
+        val paid = mutableMapOf<String, Planet>()
+        for (planet in payer) {
+            if (remaining.totalUnits <= Resources.EPSILON) break
+            val take = Resources(
+                metal = minOf(planet.resources.metal, remaining.metal),
+                gas = minOf(planet.resources.gas, remaining.gas),
+                crystals = minOf(planet.resources.crystals, remaining.crystals),
+                serverTimestamp = planet.resources.serverTimestamp
+            )
+            if (take.totalUnits <= Resources.EPSILON) continue
+            paid[planet.id] = planet.copy(resources = planet.resources - take)
+            remaining = remaining - take
+        }
+        return copy(planets = planets.map { paid[it.id] ?: it })
+    }
 
     private fun GameState.replacePlanet(planet: Planet): GameState =
         copy(planets = planets.map { if (it.id == planet.id) planet else it })

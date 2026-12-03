@@ -1,8 +1,10 @@
 package com.voidalliances.app.ui
 
+import com.voidalliances.app.render.CrossSystemLeg
 import com.voidalliances.app.render.SceneLayout
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.rememberProjectionFrame
+import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.Planet
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -39,6 +42,39 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.atan2
+
+/**
+ * Все миссии, которые должны быть видны на карте системы: локальные и
+ * межсистемные (на вылете из этой системы и на подлёте к ней).
+ */
+
+
+/**
+ * Направление на границу системы для каждого межсистемного флота.
+ * Ключ — id миссии; значение говорит, вылетает флот из этой системы или входит в неё.
+ */
+fun GameState.crossSystemLegs(systemId: String?): Map<String, CrossSystemLeg> {
+    if (systemId == null) return emptyMap()
+    val result = mutableMapOf<String, CrossSystemLeg>()
+    fleets.forEach { mission ->
+        val (originSysId, targetSysId) = missionSystems(mission)
+        if (originSysId == null || targetSysId == null) return@forEach
+        if (originSysId == targetSysId) return@forEach
+        val from = system(originSysId) ?: return@forEach
+        val to = system(targetSysId) ?: return@forEach
+        val outgoing = atan2((to.y - from.y).toFloat(), (to.x - from.x).toFloat())
+        when (systemId) {
+            originSysId -> result[mission.missionId] = CrossSystemLeg(leaving = true, edgeAngleRad = outgoing)
+            targetSysId -> result[mission.missionId] = CrossSystemLeg(
+                leaving = false,
+                edgeAngleRad = outgoing + PI.toFloat()
+            )
+        }
+    }
+    return result
+}
 
 @Composable
 fun PlanetBaseScreen(
@@ -192,14 +228,19 @@ fun PlanetBaseScreen(
             }
         }
 
-        // planet panel tap zone (centre-bottom of the planet, clear of bottom HUD edges)
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 44.dp)
-                .fillMaxWidth(0.40f)
-                .fillMaxHeight(0.22f)
-                .pointerInput(Unit) { detectTapGestures { onPlanetSelected() } },
+        // Окно планеты открывается только кнопкой ИНФО.
+        // Раньше невидимая зона в нижней половине экрана перехватывала тапы —
+        // нажать на здание или функцию ниже середины планеты было невозможно.
+        VisorButton(
+            label = "ИНФО",
+            accent = accent,
+            onClick = onPlanetSelected,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .windowInsetsPadding(labelInsets)
+                .padding(start = 16.dp, top = 66.dp)
+                .width(64.dp)
+                .height(22.dp),
         )
 
         if (backdrop) {
@@ -295,9 +336,7 @@ fun SystemMapLayer(
         val planets = state.planets.filter { it.systemId == activeSystemId }
         val planetIds = planets.map { it.id }.toSet()
         val anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
-        val missions = state.fleets.filter {
-            it.originPlanetId in planetIds || it.targetPlanetId in planetIds
-        }
+        val missions = state.missionsInSystem(activeSystemId)
 
         if (showLabels) {
             planets.forEachIndexed { index, p ->

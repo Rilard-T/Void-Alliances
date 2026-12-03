@@ -11,6 +11,7 @@ import android.content.Context
 import android.graphics.PixelFormat
 import android.opengl.GLSurfaceView
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import androidx.compose.runtime.Composable
@@ -93,7 +94,22 @@ class PlanetGlSurfaceView(context: Context, private val renderer: PlanetRenderer
     private var downX: Float = 0f
     private var downY: Float = 0f
     private var moved: Boolean = false
+    private var pinchGesture: Boolean = false
     private val touchSlop: Int = ViewConfiguration.get(context).scaledTouchSlop
+
+    private val scaleDetector = ScaleGestureDetector(context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                pinchGesture = true
+                renderer.stopMomentum()
+                return true
+            }
+
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                renderer.applyZoom(detector.scaleFactor)
+                return true
+            }
+        })
 
     init {
         setEGLContextClientVersion(3)
@@ -106,6 +122,11 @@ class PlanetGlSurfaceView(context: Context, private val renderer: PlanetRenderer
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        scaleDetector.onTouchEvent(event)
+        if (scaleDetector.isInProgress) {
+            moved = true
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
@@ -113,13 +134,31 @@ class PlanetGlSurfaceView(context: Context, private val renderer: PlanetRenderer
                 lastX = event.x
                 lastY = event.y
                 moved = false
+                pinchGesture = false
+                velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain()
                 velocityTracker?.addMovement(event)
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // Второй палец — зум; камеру не вращаем, после жеста не «уезжаем».
+                pinchGesture = true
+                moved = true
+                renderer.stopMomentum()
+                lastX = event.x
+                lastY = event.y
+                velocityTracker?.recycle()
+                velocityTracker = null
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
                 if (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop) {
                     moved = true
+                }
+                if (pinchGesture || event.pointerCount > 1) {
+                    lastX = event.x
+                    lastY = event.y
+                    return true
                 }
                 val dx = event.x - lastX
                 val dy = event.y - lastY
@@ -130,15 +169,21 @@ class PlanetGlSurfaceView(context: Context, private val renderer: PlanetRenderer
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                velocityTracker?.addMovement(event)
-                velocityTracker?.computeCurrentVelocity(1000)
-                val vx = velocityTracker?.xVelocity ?: 0f
-                val vy = velocityTracker?.yVelocity ?: 0f
-                if (event.actionMasked == MotionEvent.ACTION_UP && !moved) {
-                    onBackgroundTap()
+                if (pinchGesture) {
+                    // После зума планета остаётся точно в оставленном положении.
+                    renderer.stopMomentum()
                 } else {
-                    renderer.fling(vx, vy)
+                    velocityTracker?.addMovement(event)
+                    velocityTracker?.computeCurrentVelocity(1000)
+                    val vx = velocityTracker?.xVelocity ?: 0f
+                    val vy = velocityTracker?.yVelocity ?: 0f
+                    if (event.actionMasked == MotionEvent.ACTION_UP && !moved) {
+                        onBackgroundTap()
+                    } else {
+                        renderer.fling(vx, vy)
+                    }
                 }
+                pinchGesture = false
                 velocityTracker?.recycle()
                 velocityTracker = null
                 return true

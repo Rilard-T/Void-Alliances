@@ -16,6 +16,7 @@ import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.StarSystem
 import com.voidalliances.core.model.TroopType
+import kotlin.random.Random
 
 /**
  * Стартовое состояние локального сервера.
@@ -109,6 +110,47 @@ object GameStateSeed {
             resources = Resources(metal = 900.0, gas = 400.0, crystals = 60.0, serverTimestamp = now)
         )
 
+        // Домашняя система не должна быть пустой: 3–4 планеты дают игроку
+        // цели для разведки/захвата и колонизации прямо рядом с базой.
+        val solFrontier = listOf(
+            Planet(
+                id = "planet_sol_horizon",
+                systemId = "system_sol",
+                ownerId = null,
+                name = "Horizon Gate",
+                biome = Biome.DESERT,
+                orbit = 3,
+                resourceBonus = ResourceBonus(metalPercent = 0.05, gasPercent = 0.0, crystalsPercent = 0.10),
+                resources = Resources(metal = 520.0, gas = 240.0, crystals = 90.0, serverTimestamp = now)
+            ),
+            Planet(
+                id = "planet_sol_umbra",
+                systemId = "system_sol",
+                ownerId = "npc_sol_umbra",
+                name = "Umbra Reach",
+                biome = Biome.BARREN,
+                orbit = 7,
+                resources = Resources(metal = 700.0, gas = 320.0, crystals = 140.0, serverTimestamp = now),
+                garrison = mapOf(TroopType.INFANTRY to 6),
+                stationedFleet = mapOf(ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 1)
+            )
+        )
+
+        // Две дополнительные системы: в каждой детерминированно генерируется
+        // 4–5 планет с непересекающимися орбитами и уникальными id.
+        val vegaPlanets = generateSystemPlanets(
+            systemId = "system_vega",
+            planetCount = 4,
+            seed = 7_301,
+            now = now
+        )
+        val orionPlanets = generateSystemPlanets(
+            systemId = "system_orion",
+            planetCount = 5,
+            seed = 9_133,
+            now = now
+        )
+
         // Нейтральная цель для проверки полётов/захвата, пока нет общей галактики.
         val neutralOutpost = Planet(
             id = "planet_kepler",
@@ -124,13 +166,16 @@ object GameStateSeed {
 
         return GameState(
             player = player,
-            planets = listOf(home, rivalColony, neutralOutpost),
+            planets = listOf(home, rivalColony) + solFrontier + listOf(neutralOutpost) +
+                vegaPlanets + orionPlanets,
             fleets = emptyList(),
             ownedCosmetics = emptySet(),
             serverTimestamp = now,
             systems = listOf(
                 StarSystem(id = "system_sol", name = "Sol", x = 0.0, y = 0.0),
-                StarSystem(id = "system_kepler", name = "Kepler Reach", x = 14.0, y = 9.0)
+                StarSystem(id = "system_kepler", name = "Kepler Reach", x = 14.0, y = 9.0),
+                StarSystem(id = "system_vega", name = "Vega Drift", x = -17.0, y = 13.0),
+                StarSystem(id = "system_orion", name = "Orion Spur", x = 21.0, y = -15.0)
             ),
             otherPlayers = listOf(rival),
             anomalies = listOf(
@@ -180,5 +225,67 @@ object GameStateSeed {
                 )
             )
         )
+    }
+
+    private val planetNames = listOf(
+        "Astra", "Bellona", "Cinder", "Dione", "Erebus", "Fenrir", "Galen", "Hesper",
+        "Iris", "Juno", "Krios", "Lumen", "Mimir", "Nyx", "Oberon", "Pallas",
+        "Quill", "Rhea", "Sable", "Tethys"
+    )
+
+    /**
+     * Детерминированная генерация планет новой системы.
+     *
+     * Орбиты — строго 1..[planetCount], поэтому они не пересекаются и
+     * расстояние/время полёта считаются корректно. Идентификаторы строятся от
+     * id системы (`system_vega` -> `planet_vega_3`), то есть уникальны в мире.
+     * Часть планет нейтральна (их можно колонизировать), часть — NPC-гарнизоны.
+     */
+    internal fun generateSystemPlanets(
+        systemId: String,
+        planetCount: Int,
+        seed: Int,
+        now: Long
+    ): List<Planet> {
+        require(planetCount in 1..9) { "Номер орбиты должен укладываться в 1..9" }
+        val rng = Random(seed)
+        val short = systemId.removePrefix("system_")
+        return (1..planetCount).map { index ->
+            val biome = Biome.entries[rng.nextInt(Biome.entries.size)]
+            val guarded = rng.nextFloat() < 0.5f
+            Planet(
+                id = "planet_${short}_$index",
+                systemId = systemId,
+                ownerId = if (guarded) "npc_${short}_$index" else null,
+                name = "${planetNames[rng.nextInt(planetNames.size)]} $index",
+                biome = biome,
+                orbit = index,
+                resourceBonus = ResourceBonus(
+                    metalPercent = rng.nextInt(0, 16) / 100.0,
+                    gasPercent = rng.nextInt(0, 16) / 100.0,
+                    crystalsPercent = rng.nextInt(0, 16) / 100.0
+                ),
+                resources = Resources(
+                    metal = 300.0 + rng.nextInt(0, 500),
+                    gas = 150.0 + rng.nextInt(0, 300),
+                    crystals = 40.0 + rng.nextInt(0, 160),
+                    serverTimestamp = now
+                ),
+                slots = if (guarded) {
+                    listOf(
+                        BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 1),
+                        BuildingSlot(slotId = 1, type = BuildingType.METAL_MINE, level = 1)
+                    )
+                } else {
+                    emptyList()
+                },
+                garrison = if (guarded) mapOf(TroopType.INFANTRY to 4 + rng.nextInt(0, 7)) else emptyMap(),
+                stationedFleet = if (guarded) {
+                    mapOf(ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 1)
+                } else {
+                    emptyMap()
+                }
+            )
+        }
     }
 }

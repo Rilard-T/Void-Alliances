@@ -1,5 +1,6 @@
 package com.voidalliances.app.ui
 
+import com.voidalliances.core.economy.BuildingEffects
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
@@ -122,6 +123,8 @@ fun SlotActionContent(
     onBuildTroop: (TroopType, Int) -> Unit = { _, _ -> },
     onBuildOrbitalDefense: (Int) -> Unit = {},
     onDemolish: () -> Unit = {},
+    /** Казна империи: стоимость строительства проверяется по всем колониям. */
+    empireResources: Resources = planet.resources,
 ) {
     VisorText(
         if (slot.isOrbitalSlot) "ORBITAL SLOT" else "SLOT ${"%02d".format(slot.slotId)}",
@@ -156,7 +159,22 @@ fun SlotActionContent(
         val cost = Economy.upgradeCost(slot.type, slot.level)
         val techLabLevel = planet.slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.level } ?: 0
         val seconds = Economy.upgradeDurationSeconds(slot.type, slot.level, planet.hqLevel, techLabLevel)
-        val hasRes = planet.resources.covers(cost)
+        // Явный эффект здания: что даёт текущий уровень и какой будет прирост.
+        val effect = BuildingEffects.describe(
+            type = slot.type,
+            level = slot.level,
+            hqLevel = planet.hqLevel,
+            techLabLevel = techLabLevel,
+            tradeHubLevel = planet.slots
+                .filter { it.type == BuildingType.TRADE_HUB }
+                .sumOf { it.level }
+                .coerceAtLeast(slot.level),
+        )
+        VisorText(effect.description, style = VisorType.micro, color = VisorColors.TextDim)
+        VisorText("Сейчас: ${effect.current}", style = VisorType.micro, color = accent)
+        VisorText("След. ур.: ${effect.next}", style = VisorType.micro, color = VisorColors.VesperaAccent)
+        // Стоимость платится из казны империи, а не только с этой планеты.
+        val hasRes = empireResources.covers(cost)
         VisorText(
             "Стоимость: ${formatAmount(cost.metal)} M · ${formatAmount(cost.gas)} G · ${formatAmount(cost.crystals)} C",
             style = VisorType.micro,

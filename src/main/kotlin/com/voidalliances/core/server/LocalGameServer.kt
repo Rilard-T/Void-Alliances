@@ -155,6 +155,11 @@ class LocalGameServer(
                         ?: throw GameException(com.voidalliances.core.model.GameErrorCode.INVALID_REQUEST, "Админ-команды доступны только локальному серверу")
                     server.adminAddRareCurrency(command.stellarCredits, command.voidCores)
                 }
+                is com.voidalliances.core.protocol.AdminSpawnAnomalyCommand -> {
+                    val server = underlying as? LocalAuthoritativeServer
+                        ?: throw GameException(com.voidalliances.core.model.GameErrorCode.INVALID_REQUEST, "Админ-команды доступны только локальному серверу")
+                    server.adminSpawnAnomaly(command.systemId, command.anomalyType)
+                }
                 is com.voidalliances.core.protocol.AdminAdjustTimersCommand -> {
                     val server = underlying as? LocalAuthoritativeServer
                         ?: throw GameException(com.voidalliances.core.model.GameErrorCode.INVALID_REQUEST, "Админ-команды доступны только локальному серверу")

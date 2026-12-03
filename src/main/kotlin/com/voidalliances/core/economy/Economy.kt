@@ -58,10 +58,24 @@ object Economy {
     /** Сканер ур.2+ раскрывает точную награду аномалии. */
     fun revealsReward(scannerLevel: Int): Boolean = scannerLevel.coerceAtLeast(0) >= 2
 
+    /** Прибавка скорости верфи за уровень лаборатории. */
+    const val TECH_LAB_BUILD_SPEED_PER_LEVEL = 0.1
+
+    /** Прибавка скорости стройки зданий за уровень лаборатории. */
+    const val TECH_LAB_UPGRADE_SPEED_PER_LEVEL = 0.05
+
+    /** +10% к скорости верфи за каждый уровень лаборатории. */
+    fun techLabBuildSpeedBonus(techLabLevel: Int): Double =
+        TECH_LAB_BUILD_SPEED_PER_LEVEL * techLabLevel.coerceAtLeast(0)
+
+    /** +5% к скорости стройки зданий за каждый уровень лаборатории. */
+    fun techLabUpgradeSpeedBonus(techLabLevel: Int): Double =
+        TECH_LAB_UPGRADE_SPEED_PER_LEVEL * techLabLevel.coerceAtLeast(0)
+
     /** Скорость строительства кораблей с бонусом TECH_LAB. */
     fun shipBuildSeconds(ship: ShipType, techLabLevel: Int = 0): Long {
         val base = ShipCatalog.buildSeconds(ship.hull, ship.tier)
-        val bonus = 1.0 + 0.1 * techLabLevel.coerceAtLeast(0)
+        val bonus = 1.0 + techLabBuildSpeedBonus(techLabLevel)
         return (base.toDouble() / bonus).toLong().coerceAtLeast(1L)
     }
 
@@ -135,6 +149,16 @@ object Economy {
     )
 
     /**
+     * Базовая добыча одного здания в час с учётом уровня и бонуса HQ.
+     * Используется описаниями построек, чтобы UI показывал те же числа,
+     * что и серверный расчёт (биом/фракция/планетарный бонус добавляются сверху).
+     */
+    fun productionPerHour(type: BuildingType, level: Int, hqLevel: Int = 0): Double {
+        val base = baseProductionPerHour[type] ?: return 0.0
+        return base * level.coerceAtLeast(0) * (1.0 + HQ_PRODUCTION_BONUS_PER_LEVEL * hqLevel.coerceAtLeast(0))
+    }
+
+    /**
      * Добыча ресурсов в секунду для планеты.
      *
      * Формула на каждое здание-добытчик:
@@ -174,8 +198,13 @@ object Economy {
         val storageLevel = planet.slots
             .filter { it.type == BuildingType.STORAGE }
             .sumOf { it.level }
-        val hqMultiplier = 1.0 + HQ_PRODUCTION_BONUS_PER_LEVEL * planet.hqLevel
-        return (STORAGE_BASE_CAPACITY + STORAGE_CAPACITY_PER_LEVEL * storageLevel) * hqMultiplier
+        return storageCapacityFor(storageLevel, planet.hqLevel)
+    }
+
+    /** Вместимость склада по суммарному уровню складов и уровню HQ. */
+    fun storageCapacityFor(storageLevel: Int, hqLevel: Int): Double {
+        val hqMultiplier = 1.0 + HQ_PRODUCTION_BONUS_PER_LEVEL * hqLevel.coerceAtLeast(0)
+        return (STORAGE_BASE_CAPACITY + STORAGE_CAPACITY_PER_LEVEL * storageLevel.coerceAtLeast(0)) * hqMultiplier
     }
 
     /**
@@ -203,7 +232,7 @@ object Economy {
         val baseSeconds = upgradeBaseSeconds.getValue(type)
         val growth = UPGRADE_TIME_GROWTH.pow(currentLevel.toDouble())
         val hqBonus = 1.0 + HQ_BUILD_SPEED_BONUS_PER_LEVEL * hqLevel
-        val techBonus = 1.0 + 0.05 * techLabLevel.coerceAtLeast(0)
+        val techBonus = 1.0 + techLabUpgradeSpeedBonus(techLabLevel)
         return (baseSeconds * growth / (hqBonus * techBonus)).toLong().coerceAtLeast(MIN_UPGRADE_SECONDS)
     }
 

@@ -4,6 +4,7 @@ import com.voidalliances.app.render.AssetTextureProvider
 import com.voidalliances.app.render.ObjAssetMeshProvider
 import com.voidalliances.app.render.Rgba
 import com.voidalliances.app.render.ScreenProjection
+import com.voidalliances.app.render.CrossSystemLeg
 import com.voidalliances.app.render.StarSystemRenderer
 import com.voidalliances.app.render.StarSystemScene
 import com.voidalliances.core.model.GameState
@@ -49,13 +50,14 @@ fun StarSystem3DView(
     SideEffect {
         val now = System.currentTimeMillis()
         val sysPlanets = state.planets.filter { it.systemId == activeSystemId }
-        val sysPlanetIds = sysPlanets.map { it.id }.toSet()
         scene.planets = sysPlanets
         scene.anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
-        scene.missions = state.fleets.filter {
-            it.originPlanetId in sysPlanetIds || it.targetPlanetId in sysPlanetIds
-        }
+        // Межсистемные флоты тоже входят в сцену: показываем их на вылете/подлёте.
+        scene.missions = state.missionsInSystem(activeSystemId)
+        scene.crossSystemLegs = state.crossSystemLegs(activeSystemId)
         scene.simTimeMs = state.serverTimestamp
+        scene.timeScale = state.timeScale
+        scene.snapshotRealtimeMs = android.os.SystemClock.elapsedRealtime()
     }
 
     val context = LocalContext.current

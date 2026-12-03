@@ -2,6 +2,7 @@ package com.voidalliances.core.combat
 
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.TroopType
 import kotlinx.serialization.Serializable
 
 /**
@@ -17,20 +18,26 @@ sealed class BattleVisualEvent {
 }
 
 /**
- * Манёвр эскадрильи по кубической кривой Безье.
+ * Манёвр отряда по кубической кривой Безье.
  *
  * [trajectoryControlPoints] — ровно 4 точки: старт, две контрольные, финиш.
  * Если точек меньше, клиент обязан подставить прямую линию.
+ *
+ * Манёвр описывает любой отряд: корабли ([shipType]), десант ([troopType])
+ * и орбитальную оборону (оба поля `null`). Раньше событие создавалось только
+ * для кораблей, из-за чего турели и наземные войска стояли в одной точке
+ * и выглядели слипшимися.
  */
 @Serializable
 data class SquadManeuver(
     override val timestampMs: Long,
     val squadId: String,
     val side: BattleSide,
-    val shipType: ShipType,
+    val shipType: ShipType? = null,
     val trajectoryControlPoints: List<TrajectoryPoint>,
     val durationMs: Long,
-    val faction: Faction? = null
+    val faction: Faction? = null,
+    val troopType: TroopType? = null
 ) : BattleVisualEvent()
 
 /**

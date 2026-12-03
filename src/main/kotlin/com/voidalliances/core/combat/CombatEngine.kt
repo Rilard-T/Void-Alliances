@@ -109,6 +109,11 @@ class CombatEngine {
             events += PhaseTransition(timestampMs = groundStart, newPhase = BattlePhase.GROUND_ASSAULT)
             attackerGround = buildTroopSquads(BattleSide.ATTACKER, setup.attacker, attackerTroops)
             defenderGround = buildTroopSquads(BattleSide.DEFENDER, setup.defender, defenderTroops)
+            // Десант получает собственные манёвры в наземном ярусе — те же правила
+            // ролей/дистанций, что и у кораблей. Без них 3D-сцена ставила все отряды
+            // в одну точку, и штурм выглядел как слипшийся клубок.
+            emitManeuvers(attackerGround, BattleSide.ATTACKER, rng, events, groundStart)
+            emitManeuvers(defenderGround, BattleSide.DEFENDER, rng, events, groundStart + 80L)
 
             if (defenderGround.isEmpty()) {
                 // Гарнизона нет — планета переходит без боя.
@@ -375,10 +380,42 @@ class CombatEngine {
                 timestampMs = timestamp,
                 squadId = squad.squadId,
                 side = side,
-                shipType = requireNotNull(squad.shipType),
+                shipType = squad.shipType,
                 trajectoryControlPoints = listOf(start, c1, c2, end),
                 durationMs = CombatRules.MANEUVER_DURATION_MS,
-                faction = squad.faction
+                faction = squad.faction,
+                troopType = squad.troopType
+            )
+            timestamp += 40L
+        }
+
+        // Не-корабельные отряды (орбитальные батареи и десант) получают
+        // детерминированные манёвры без обращений к rng: последовательность
+        // боевых бросков и реплей не должны сдвигаться.
+        squads.filter { it.shipType == null }.forEachIndexed { index, squad ->
+            val sign = if (side == BattleSide.ATTACKER) -1.0 else 1.0
+            val (echelonX, yBase, zSpread) = when (squad.type) {
+                CombatantType.ORBITAL_DEFENSE -> Triple(210.0, -1.5, 12.0)
+                CombatantType.INFANTRY -> Triple(64.0, -12.0, 16.0)
+                CombatantType.MECH -> Triple(86.0, -11.0, 13.0)
+                CombatantType.SIEGE_TANK -> Triple(104.0, -10.0, 11.0)
+                else -> Triple(120.0, 2.0, 14.0)
+            }
+            val spreadZ = ((index % 5) - 2) * zSpread
+            val depth = 120.0 + index * 26.0
+            val start = TrajectoryPoint(x = sign * (echelonX + depth), y = yBase + 3.0, z = spreadZ)
+            val c1 = TrajectoryPoint(x = start.x * 0.72 + sign * echelonX * 0.28, y = yBase + 1.2, z = spreadZ * 0.72)
+            val c2 = TrajectoryPoint(x = sign * echelonX * 1.08, y = yBase + 0.1, z = spreadZ * 1.05)
+            val end = TrajectoryPoint(x = sign * echelonX, y = yBase, z = spreadZ)
+            events += SquadManeuver(
+                timestampMs = timestamp,
+                squadId = squad.squadId,
+                side = side,
+                shipType = null,
+                trajectoryControlPoints = listOf(start, c1, c2, end),
+                durationMs = CombatRules.MANEUVER_DURATION_MS,
+                faction = squad.faction,
+                troopType = squad.troopType
             )
             timestamp += 40L
         }

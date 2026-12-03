@@ -1026,7 +1026,7 @@ private fun computeBattleProgressAt(replay: BattleReplay, playbackMs: Long): Bat
     val events = report.events
 
     val squadSide = mutableMapOf<String, BattleSide>()
-    val squadShipType = mutableMapOf<String, ShipType>()
+    val squadShipType = mutableMapOf<String, ShipType?>()
     events.filterIsInstance<SquadManeuver>().forEach { m ->
         squadSide[m.squadId] = m.side
         squadShipType[m.squadId] = m.shipType

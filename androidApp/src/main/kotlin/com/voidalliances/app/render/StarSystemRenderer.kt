@@ -16,6 +16,18 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
+ * Куда ведёт межсистемный флот в этой системе.
+ *
+ * @property leaving `true` — флот вылетает из этой системы (начальный отрезок
+ *   пути к границе), `false` — входит в неё (от границы до цели).
+ * @property edgeAngleRad направление на границу системы в плоскости орбит.
+ */
+data class CrossSystemLeg(
+    val leaving: Boolean,
+    val edgeAngleRad: Float,
+)
+
+/**
  * Mutable snapshot of the system scene. Updated by Compose on every state tick;
  * the GL thread reads the volatile fields without locking.
  */
@@ -26,6 +38,24 @@ class StarSystemScene {
     // Игровое время для орбитального движения (мс). Обновляется из Compose,
     // чтобы планеты двигались плавно и не телепортировались при смене масштаба.
     @Volatile var simTimeMs: Long = System.currentTimeMillis()
+    /** Множитель игрового времени на момент [simTimeMs]. */
+    @Volatile var timeScale: Double = 1.0
+    /** Реальные часы (elapsedRealtime) в момент снимка [simTimeMs]. */
+    @Volatile var snapshotRealtimeMs: Long = android.os.SystemClock.elapsedRealtime()
+    /** Межсистемные флоты: missionId -> участок пути в этой системе. */
+    @Volatile var crossSystemLegs: Map<String, CrossSystemLeg> = emptyMap()
+
+    /**
+     * Непрерывное игровое время для рендера.
+     *
+     * Орбиты считаются каждый кадр от этого значения, поэтому планеты не
+     * «замирают» между тиками сервера и не прыгают при отпускании пальцев:
+     * от снимка к снимку время просто продолжает идти с тем же множителем.
+     */
+    fun continuousNow(): Long {
+        val elapsed = (android.os.SystemClock.elapsedRealtime() - snapshotRealtimeMs).coerceAtLeast(0L)
+        return simTimeMs + (elapsed.toDouble() * timeScale.coerceAtLeast(0.0)).toLong()
+    }
 }
 
 class StarSystemRenderer(
@@ -73,6 +103,7 @@ class StarSystemRenderer(
     private var camTargetX: Float = 0f
     private var camTargetY: Float = 0f
     private var camTargetZ: Float = 0f
+    private var lastFrameNanos: Long = 0L
 
     private var width: Int = 1
     private var height: Int = 1
@@ -88,13 +119,15 @@ class StarSystemRenderer(
         val s = 0.0022f
         yaw -= dx * s
         pitch = (pitch + dy * s).coerceIn(0.15f, 1.2f)
-        yawVel = (-dx * s * 0.35f).coerceIn(-0.04f, 0.04f)
-        pitchVel = (dy * s * 0.35f).coerceIn(-0.04f, 0.04f)
+        // Камера следует за пальцем напрямую: после отпускания она остаётся
+        // ровно там, где её оставили, а не продолжает «прокручиваться».
+        yawVel = 0f
+        pitchVel = 0f
     }
 
     fun fling(vx: Float, vy: Float) {
-        yawVel = (yawVel - vx * 0.00018f).coerceIn(-0.045f, 0.045f)
-        pitchVel = (pitchVel + vy * 0.00018f).coerceIn(-0.045f, 0.045f)
+        yawVel = 0f
+        pitchVel = 0f
     }
 
     /** Гасит инерцию камеры, чтобы после pinch-жеста вид не уезжал. */
@@ -110,9 +143,14 @@ class StarSystemRenderer(
         desiredDistance = (desiredDistance / scaleFactor).coerceIn(4f, 18f)
     }
 
+    /**
+     * Фокусирует камеру на планете.
+     *
+     * Масштаб и угол при этом НЕ сбрасываются: игрок возвращается к системе
+     * в том положении, в котором её оставил (снятие фокуса — тоже без сброса).
+     */
     fun setFocus(planetId: String?) {
         focusPlanetId = planetId
-        desiredDistance = if (planetId == null) 10.5f else 5f
     }
 
     override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
@@ -169,7 +207,19 @@ class StarSystemRenderer(
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
-        val nowMs = scene.simTimeMs
+        // Непрерывное игровое время: орбиты обновляются на каждом кадре, а не
+        // только на тиках сервера. Без этого планеты «стояли» и прыгали в момент
+        // окончания зума.
+        val nowMs = scene.continuousNow()
+        // Кадро-независимое сглаживание: одинаково плавно на 30/60/120 Гц.
+        val frameNanos = System.nanoTime()
+        val dtSec = if (lastFrameNanos == 0L) {
+            0.016f
+        } else {
+            ((frameNanos - lastFrameNanos) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.1f)
+        }
+        lastFrameNanos = frameNanos
+
         val focusPlanet = focusPlanetId?.let { fid -> scene.planets.firstOrNull { it.id == fid } }
         val focusPos = if (focusPlanet != null) {
             val idx = scene.planets.indexOf(focusPlanet).coerceAtLeast(0)
@@ -180,15 +230,22 @@ class StarSystemRenderer(
         } else {
             floatArrayOf(0f, 0f, 0f)
         }
-        camTargetX += (focusPos[0] - camTargetX) * 0.08f
-        camTargetY += (focusPos[1] - camTargetY) * 0.08f
-        camTargetZ += (focusPos[2] - camTargetZ) * 0.08f
-        distance += (desiredDistance - distance) * 0.06f
+        // Фокус ведёт камеру за планетой, свободный обзор остаётся в центре
+        // системы. Сглаживание экспоненциальное, поэтому нет «рывков» от кадра к кадру.
+        val targetRate = if (focusPlanet != null) 9f else 5f
+        val targetK = 1f - kotlin.math.exp(-targetRate * dtSec)
+        camTargetX += (focusPos[0] - camTargetX) * targetK
+        camTargetY += (focusPos[1] - camTargetY) * targetK
+        camTargetZ += (focusPos[2] - camTargetZ) * targetK
+        val zoomK = 1f - kotlin.math.exp(-8f * dtSec)
+        distance += (desiredDistance - distance) * zoomK
 
         yaw += yawVel
         pitch = (pitch + pitchVel).coerceIn(0.15f, 1.2f)
-        yawVel = if (kotlin.math.abs(yawVel) < 1e-5f) 0f else yawVel * 0.93f
-        pitchVel = if (kotlin.math.abs(pitchVel) < 1e-5f) 0f else pitchVel * 0.91f
+        val yawDamp = kotlin.math.exp(-7f * dtSec)
+        val pitchDamp = kotlin.math.exp(-8f * dtSec)
+        yawVel = if (kotlin.math.abs(yawVel) < 1e-5f) 0f else yawVel * yawDamp
+        pitchVel = if (kotlin.math.abs(pitchVel) < 1e-5f) 0f else pitchVel * pitchDamp
 
         val cosP = cos(pitch)
         val sinP = sin(pitch)
@@ -200,7 +257,7 @@ class StarSystemRenderer(
         Matrix.setLookAtM(viewMatrix, 0, eyeX, eyeY, eyeZ, camTargetX, camTargetY, camTargetZ, 0f, 1f, 0f)
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
-        val now = scene.simTimeMs
+        val now = nowMs
 
         // Star.
         Matrix.setIdentityM(modelMatrix, 0)
@@ -385,18 +442,11 @@ class StarSystemRenderer(
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         missions.forEachIndexed { missionIdx, mission ->
             val origin = planets.firstOrNull { it.id == mission.originPlanetId }
-                ?: return@forEachIndexed
             val targetPlanet = mission.targetPlanetId?.let { tid -> planets.firstOrNull { it.id == tid } }
             val targetAnomaly = mission.targetAnomalyId?.let { aid -> anomalies.firstOrNull { it.id == aid } }
-            val originIdx = planets.indexOf(origin)
-            if (originIdx !in planetPositions.indices) return@forEachIndexed
-            val originPos = planetPositions[originIdx]
-            val targetPos: FloatArray = when {
-                targetPlanet != null -> {
-                    val ti = planets.indexOf(targetPlanet)
-                    if (ti !in planetPositions.indices) return@forEachIndexed
-                    planetPositions[ti]
-                }
+            val originPos = origin?.let { planetPositions.getOrNull(planets.indexOf(it)) }
+            val targetPos: FloatArray? = when {
+                targetPlanet != null -> planetPositions.getOrNull(planets.indexOf(targetPlanet))
                 targetAnomaly != null -> {
                     val ai = anomalies.indexOf(targetAnomaly)
                     val radius = 2.6f + ai * 0.45f
@@ -408,12 +458,35 @@ class StarSystemRenderer(
                     val angle = (mission.targetAnomalyId.hashCode() and 0xff) * 0.05f + (now / 5000.0).toFloat()
                     floatArrayOf(cos(angle) * 2.6f, 0.35f, sin(angle) * 2.6f)
                 }
-                else -> return@forEachIndexed
+                else -> null
             }
 
             val isReturning = mission.status.name == "RETURNING"
-            val routeStart = if (isReturning) targetPos else originPos
-            val routeEnd = if (isReturning) originPos else targetPos
+            val p = relativeProgress(mission, now)
+            var routeStart: FloatArray
+            var routeEnd: FloatArray
+            var localProgress = p
+            val leg = scene.crossSystemLegs[mission.missionId]
+            if (leg != null && (originPos == null || targetPos == null)) {
+                // Межсистемный флот виден и на карте системы: на вылете — от планеты
+                // к границе системы, на подлёте — от границы к цели.
+                val planetSide = (if (leg.leaving) originPos else targetPos)
+                    ?: return@forEachIndexed
+                val edge = edgePoint(leg.edgeAngleRad)
+                val goToEdge = if (isReturning) !leg.leaving else leg.leaving
+                routeStart = if (goToEdge) planetSide else edge
+                routeEnd = if (goToEdge) edge else planetSide
+                localProgress = if (goToEdge) {
+                    (p / CROSS_SYSTEM_LEG_FRACTION).coerceIn(0f, 1f)
+                } else {
+                    ((p - (1f - CROSS_SYSTEM_LEG_FRACTION)) / CROSS_SYSTEM_LEG_FRACTION).coerceIn(0f, 1f)
+                }
+            } else {
+                val from = originPos ?: return@forEachIndexed
+                val to = targetPos ?: return@forEachIndexed
+                routeStart = if (isReturning) to else from
+                routeEnd = if (isReturning) from else to
+            }
 
             // Flat dashed trajectory strictly in the orbital plane (no steep vertical hump).
             val mid = floatArrayOf(
@@ -438,9 +511,7 @@ class StarSystemRenderer(
             }
 
             // Scaled 3D player ship model moving along the dashed route, nose oriented toward destination.
-            val progress = if (mission.arrivalTime > mission.departureTime) {
-                ((now - mission.departureTime).toFloat() / (mission.arrivalTime - mission.departureTime).toFloat()).coerceIn(0f, 1f)
-            } else 1f
+            val progress = localProgress
             val marker = bezier(routeStart, mid, routeEnd, progress)
             missionMarkers[missionIdx] = marker
             val dir = floatArrayOf(
@@ -525,6 +596,22 @@ class StarSystemRenderer(
         }
         projection?.commit()
     }
+
+    /** Доля пути флота, которую занимает участок внутри одной системы. */
+    private val CROSS_SYSTEM_LEG_FRACTION = 0.25f
+
+    /** Точка на условной границе системы в направлении [angleRad]. */
+    private fun edgePoint(angleRad: Float): FloatArray =
+        floatArrayOf(cos(angleRad) * SYSTEM_EDGE_RADIUS, 0.0f, sin(angleRad) * SYSTEM_EDGE_RADIUS)
+
+    /** Прогресс миссии [0..1] по её собственным времени отправки и прибытия. */
+    private fun relativeProgress(mission: FleetMission, now: Long): Float =
+        if (mission.arrivalTime > mission.departureTime) {
+            ((now - mission.departureTime).toFloat() / (mission.arrivalTime - mission.departureTime).toFloat())
+                .coerceIn(0f, 1f)
+        } else {
+            1f
+        }
 
     private fun bezier(a: FloatArray, b: FloatArray, c: FloatArray, t: Float): FloatArray {
         val s = 1f - t
@@ -622,6 +709,11 @@ class StarSystemRenderer(
         textureProvider.release()
         programs?.release()
         programs = null
+    }
+
+    private companion object {
+        /** Радиус условной границы системы для маркеров межсистемных флотов. */
+        const val SYSTEM_EDGE_RADIUS = 7.5f
     }
 
     private fun missionCombatantFor(mission: FleetMission): CombatantType {

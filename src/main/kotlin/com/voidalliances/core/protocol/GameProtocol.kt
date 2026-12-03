@@ -1,5 +1,6 @@
 package com.voidalliances.core.protocol
 
+import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.TroopType
@@ -266,6 +267,18 @@ data class AdminAdjustTimersCommand(
     val planetId: String? = null,
     val deltaMs: Long = 0L,
     val reset: Boolean = false
+) : PlayerCommand, AdminMarked
+
+/**
+ * Заспавнить PvE-событие в системе (только dev/admin).
+ * `systemId = null` — текущая система игрока, `anomalyType = null` — случайный тип.
+ */
+@Serializable
+data class AdminSpawnAnomalyCommand(
+    override val requestId: String = newRequestId(),
+    override val playerId: String? = null,
+    val systemId: String? = null,
+    val anomalyType: AnomalyType? = null
 ) : PlayerCommand, AdminMarked
 
 /** Запрос синхронизации состояния после переподключения. */

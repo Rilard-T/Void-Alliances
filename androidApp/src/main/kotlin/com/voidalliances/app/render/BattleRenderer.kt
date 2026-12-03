@@ -107,6 +107,8 @@ class BattleRenderer(
 
     private var lastFrameNanos: Long = 0L
     private var localPlaybackMs: Long = 0L
+    /** Сглаженное время отрисовки: гасит «ступеньки» на больших скоростях. */
+    private var renderPlaybackMs: Double = 0.0
 
     private val viewMatrix = FloatArray(16)
     private val projMatrix = FloatArray(16)
@@ -116,22 +118,18 @@ class BattleRenderer(
     init {
         val maneuvers = events.filterIsInstance<SquadManeuver>()
         val tracks = mutableListOf<SquadTrack>()
-        val groupCounts = mutableMapOf<Pair<BattleSide, ShipType>, MutableList<SquadManeuver>>()
-        maneuvers.forEach { m ->
-            groupCounts.getOrPut(m.side to m.shipType.blueprint) { mutableListOf() }.add(m)
-        }
 
         val perSideTypeIndex = mutableMapOf<Pair<BattleSide, CombatantType>, Int>()
         val perSideTypeTotal = mutableMapOf<Pair<BattleSide, CombatantType>, Int>()
         maneuvers.forEach { m ->
-            val key = m.side to CombatantType.of(m.shipType)
+            val key = m.side to combatantOf(m)
             perSideTypeTotal[key] = (perSideTypeTotal[key] ?: 0) + 1
         }
 
-        val allocatedBySquad = allocateInitialCounts(maneuvers, groupCounts)
+        val allocatedBySquad = allocateInitialCounts(maneuvers)
 
         maneuvers.forEachIndexed { idx, maneuver ->
-            val combatant = CombatantType.of(maneuver.shipType)
+            val combatant = combatantOf(maneuver)
             val classKey = maneuver.side to combatant
             val classIdx = perSideTypeIndex[classKey] ?: 0
             perSideTypeIndex[classKey] = classIdx + 1
@@ -170,7 +168,9 @@ class BattleRenderer(
             unitDestructions.any { it.squadId.contains("orbital_defense") }
         val orbitalTotal = (report.survivingDefenderTurrets + report.defenderLosses.orbitalDefenseUnits)
             .let { if (it > 0) it else if (orbitalRefPresent) 1 else 0 }
-        if (orbitalTotal > 0) {
+        // Синтетическая становая точка нужна только если сервер не прислал манёвр
+        // для орбитальной обороны (старые реплеи без таких событий).
+        if (orbitalTotal > 0 && tracks.none { it.squadId == "defender_orbital_defense" }) {
             val anchor = computeEchelonAnchor(
                 side = BattleSide.DEFENDER,
                 combatant = CombatantType.ORBITAL_DEFENSE,
@@ -213,23 +213,22 @@ class BattleRenderer(
         }
     }
 
-    private fun allocateInitialCounts(
-        maneuvers: List<SquadManeuver>,
-        grouped: Map<Pair<BattleSide, ShipType>, List<SquadManeuver>>,
-    ): Map<String, Int> {
+    /**
+     * Начальное количество единиц в отряде: корабли берутся из отчёта по типу
+     * корпуса, десант — по типу войск, турели — из сумм отчёта по орбитальной
+     * обороне. Раньше учитывались только корабли, и наземные отряды получали
+     * по одной единице, сливаясь в одну точку.
+     */
+    private fun allocateInitialCounts(maneuvers: List<SquadManeuver>): Map<String, Int> {
         val result = mutableMapOf<String, Int>()
-        grouped.forEach { (key, list) ->
-            val (side, shipType) = key
-            val survivingMap = if (side == BattleSide.ATTACKER) report.survivingAttackerShips else report.survivingDefenderShips
-            val lostMap = if (side == BattleSide.ATTACKER) report.attackerLosses.ships else report.defenderLosses.ships
-            val total = ((survivingMap[shipType] ?: 0) + (lostMap[shipType] ?: 0)).coerceAtLeast(list.size)
 
+        fun distribute(list: List<SquadManeuver>, total: Int) {
+            if (list.isEmpty()) return
             val destroyedPerSquad = list.associate { m ->
                 m.squadId to (destroyedBySquad[m.squadId]?.sumOf { it.unitsLost } ?: 0)
             }
             val destroyedSum = destroyedPerSquad.values.sum()
             var remainingSurviving = (total - destroyedSum).coerceAtLeast(0)
-
             val base = IntArray(list.size) { i -> destroyedPerSquad[list[i].squadId] ?: 0 }
             var idx = 0
             while (remainingSurviving > 0) {
@@ -241,11 +240,45 @@ class BattleRenderer(
                 result[m.squadId] = base[i].coerceAtLeast(1)
             }
         }
+
+        maneuvers.filter { it.shipType != null }
+            .groupBy { it.side to it.shipType!!.blueprint }
+            .forEach { (key, list) ->
+                val (side, shipType) = key
+                val survivingMap = if (side == BattleSide.ATTACKER) report.survivingAttackerShips else report.survivingDefenderShips
+                val lostMap = if (side == BattleSide.ATTACKER) report.attackerLosses.ships else report.defenderLosses.ships
+                val total = ((survivingMap[shipType] ?: 0) + (lostMap[shipType] ?: 0)).coerceAtLeast(list.size)
+                distribute(list, total)
+            }
+
+        maneuvers.filter { it.troopType != null }
+            .groupBy { it.side to it.troopType!! }
+            .forEach { (key, list) ->
+                val (side, troop) = key
+                val survivingMap = if (side == BattleSide.ATTACKER) report.survivingAttackerTroops else report.survivingDefenderTroops
+                val lostMap = if (side == BattleSide.ATTACKER) report.attackerLosses.troops else report.defenderLosses.troops
+                val total = ((survivingMap[troop] ?: 0) + (lostMap[troop] ?: 0)).coerceAtLeast(list.size)
+                distribute(list, total)
+            }
+
+        // Орбитальная оборона: все батареи в одном отряде.
+        val turretManeuvers = maneuvers.filter { it.shipType == null && it.troopType == null }
+        if (turretManeuvers.isNotEmpty()) {
+            val turretTotal = report.survivingDefenderTurrets + report.defenderLosses.orbitalDefenseUnits
+            turretManeuvers.forEach { result[it.squadId] = turretTotal.coerceAtLeast(1) }
+        }
+
         maneuvers.forEach { m ->
             if (m.squadId !in result) result[m.squadId] = 1
         }
         return result
     }
+
+    /** Тип бойца по событию манёвра: корабль, десант или орбитальная батарея. */
+    private fun combatantOf(m: SquadManeuver): CombatantType =
+        m.shipType?.let { CombatantType.of(it) }
+            ?: m.troopType?.let { CombatantType.of(it) }
+            ?: CombatantType.ORBITAL_DEFENSE
 
     /**
      * 2.5x wider echelon spacing so attacker & defender fleets engage across a vast orbital arena
@@ -382,11 +415,13 @@ class BattleRenderer(
         // Advance replay timer cleanly from t = 0 to duration and signal completion.
         val nowNanos = System.nanoTime()
         val duration = replay.durationMs.coerceAtLeast(1L)
+        var frameDtMs = 16L
         if (lastFrameNanos == 0L) {
             lastFrameNanos = nowNanos
             localPlaybackMs = sceneState.playbackMs.coerceIn(0L, duration)
         } else {
             val dtMs = ((nowNanos - lastFrameNanos) / 1_000_000L).coerceIn(0L, 100L)
+            frameDtMs = dtMs
             lastFrameNanos = nowNanos
             if (!sceneState.finished) {
                 val speed = sceneState.speed.coerceAtLeast(1)
@@ -401,7 +436,22 @@ class BattleRenderer(
                 }
             }
         }
-        val t = localPlaybackMs
+        // На ускоренных режимах (5x/20x/60x) шаг за кадр становится больше
+        // длительности манёвра, и позиции выглядели ступеньками. Сглаженное
+        // время догоняет реальное экспоненциально: движение остаётся плавным,
+        // а расхождение с HUD — в пределах десятых долей секунды.
+        val dtSec = (frameDtMs / 1000.0).coerceIn(0.001, 0.1)
+        val targetMs = localPlaybackMs.toDouble()
+        if (renderPlaybackMs <= 0.0 || renderPlaybackMs > targetMs + 250.0) {
+            renderPlaybackMs = targetMs
+        } else {
+            val follow = 1.0 - kotlin.math.exp(-30.0 * dtSec)
+            renderPlaybackMs += (targetMs - renderPlaybackMs) * follow
+            if (targetMs - renderPlaybackMs < 0.5) renderPlaybackMs = targetMs
+        }
+        sceneState.playbackMs = renderPlaybackMs.toLong().coerceAtLeast(sceneState.playbackMs)
+
+        val t = renderPlaybackMs.toLong()
         val cameraMode = sceneState.cameraMode
 
         // Starfield backdrop.

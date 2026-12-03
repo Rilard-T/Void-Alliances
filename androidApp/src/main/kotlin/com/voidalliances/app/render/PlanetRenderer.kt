@@ -41,7 +41,6 @@ class PlanetRenderer(
     private var atmosphereProgram: GlProgram? = null
     private var starfieldProgram: GlProgram? = null
     private var shipProgram: GlProgram? = null
-    private var ringProgram: GlProgram? = null
 
     private val planetMaterial = materialProvider.planet(biome)
 
@@ -50,6 +49,8 @@ class PlanetRenderer(
     // Фиксированная ось вращения планеты (≈20°): не меняется касанием/орбитой.
     @Volatile var pitch: Float = 0.35f
     @Volatile var yawVel: Float = 0f
+    /** Дистанция камеры до планеты: zум меняет её, а не масштаб модели. */
+    @Volatile var cameraDistance: Float = 4.2f
     @Volatile var slots: List<BuildingSlot> = emptyList()
     @Volatile var isReleased: Boolean = false
 
@@ -68,11 +69,24 @@ class PlanetRenderer(
     fun applyDrag(dx: Float, dy: Float) {
         val s = 0.0025f
         yaw += dx * s
-        yawVel = (dx * s * 0.35f).coerceIn(-0.04f, 0.04f)
+        // Положение планеты — прямой результат пальца: после отпускания ничего
+        // не «доигрывается» и не откатывается назад.
+        yawVel = 0f
     }
 
+    /** Без инерции: планета останавливается точно в оставленном положении. */
     fun fling(vx: Float, vy: Float) {
-        yawVel = (yawVel + vx * 0.00020f).coerceIn(-0.045f, 0.045f)
+        yawVel = 0f
+    }
+
+    /** Мгновенно останавливает вращение (например, после pinch/зума или смены планеты). */
+    fun stopMomentum() {
+        yawVel = 0f
+    }
+
+    /** Зум базы: меняет только дистанцию камеры, поворот планеты не трогает. */
+    fun applyZoom(scaleFactor: Float) {
+        cameraDistance = (cameraDistance / scaleFactor).coerceIn(2.8f, 7.0f)
     }
 
     override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
@@ -90,11 +104,9 @@ class PlanetRenderer(
         atmosphereProgram = GlProgram(Shaders.ATMOSPHERE_VERT, Shaders.ATMOSPHERE_FRAG)
         starfieldProgram = GlProgram(Shaders.STARFIELD_VERT, Shaders.STARFIELD_FRAG)
         shipProgram = GlProgram(Shaders.SHIP_VERT, Shaders.SHIP_FRAG)
-        ringProgram = GlProgram(Shaders.RING_VERT, Shaders.RING_FRAG)
 
         // Preload orbital defense asset and basic planet/turret geometry from AssetDataCache.
         meshCache.get(MeshKeys.PLANET)
-        meshCache.get(MeshKeys.RING)
         meshCache.get(MeshKeys.OCTAHEDRON)
         ShipAssetCatalog.forCombatant(faction, CombatantType.ORBITAL_DEFENSE)?.let { asset ->
             meshCache.get(asset.key)
@@ -128,7 +140,7 @@ class PlanetRenderer(
         height = h
         GLES30.glViewport(0, 0, w, h)
         Matrix.perspectiveM(projMatrix, 0, 45f, w.toFloat() / h.toFloat(), 0.1f, 100f)
-        Matrix.setLookAtM(viewMatrix, 0, 0f, 0f, 4.2f, 0f, -0.15f, 0f, 0f, 1f, 0f)
+        Matrix.setLookAtM(viewMatrix, 0, 0f, 0f, cameraDistance, 0f, -0.15f, 0f, 0f, 1f, 0f)
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
     }
 
@@ -137,7 +149,7 @@ class PlanetRenderer(
             // A stale release flag must never permanently blank the surface.
             isReleased = false
         }
-        if (planetProgram == null || atmosphereProgram == null || starfieldProgram == null || shipProgram == null || ringProgram == null) {
+        if (planetProgram == null || atmosphereProgram == null || starfieldProgram == null || shipProgram == null) {
             DevLog.warn("PlanetRenderer", "recreating GL programs")
             onSurfaceCreated(gl, null)
         }
@@ -163,10 +175,16 @@ class PlanetRenderer(
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
-        // Smooth inertia + slow idle drift around a fixed axial tilt.
-        yaw += 0.00030f + yawVel
+        // Никакого самопроизвольного вращения: планета остаётся в том повороте,
+        // в котором игрок её оставил (только короткая инерция свайпа).
+        yaw += yawVel
         pitch = 0.35f
-        yawVel = if (kotlin.math.abs(yawVel) < 1e-5f) 0f else yawVel * 0.94f
+        yawVel = if (kotlin.math.abs(yawVel) < 1e-5f) 0f else yawVel * 0.90f
+
+        // Зум меняет дистанцию, поэтому матрица вида пересчитывается каждый кадр:
+        // слоты и оверлей остаются привязанными к шару.
+        Matrix.setLookAtM(viewMatrix, 0, 0f, 0f, cameraDistance, 0f, -0.15f, 0f, 0f, 1f, 0f)
+        Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
         // Starfield (additive, behind everything).
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
@@ -202,7 +220,7 @@ class PlanetRenderer(
         // Live light direction from settings (preset).
         val ld = PlanetLightSettings.lightDir()
         planetProg.setVec3("uLightDir", ld[0], ld[1], ld[2])
-        planetProg.setVec3("uCameraPos", 0f, 0f, 4.2f)
+        planetProg.setVec3("uCameraPos", 0f, 0f, cameraDistance)
         planetProg.setVec3("uAtmosphere", planetMaterial.atmosphere.r, planetMaterial.atmosphere.g, planetMaterial.atmosphere.b)
         bindPlanetTextures(planetProg)
         meshCache.get(MeshKeys.PLANET).draw()
@@ -220,7 +238,7 @@ class PlanetRenderer(
         atmosphereProg.setMat4("uMvp", atmosphereMvp)
         atmosphereProg.setMat4("uModel", atmosphereModel)
         atmosphereProg.setVec3("uColor", planetMaterial.atmosphere.r, planetMaterial.atmosphere.g, planetMaterial.atmosphere.b)
-        atmosphereProg.setVec3("uCameraPos", 0f, 0f, 4.2f)
+        atmosphereProg.setVec3("uCameraPos", 0f, 0f, cameraDistance)
         atmosphereProg.setFloat("uIntensity", 0.9f)
         meshCache.get(MeshKeys.PLANET).draw()
         GLES30.glDepthMask(true)
@@ -294,7 +312,7 @@ class PlanetRenderer(
             val sy = clampToViewport((1f - (ndcY * 0.5f + 0.5f)) * height, height)
             val viewDirX = 0f - wx
             val viewDirY = 0f - wy
-            val viewDirZ = 4.2f - wz
+            val viewDirZ = cameraDistance - wz
             val viewLen = kotlin.math.sqrt(viewDirX * viewDirX + viewDirY * viewDirY + viewDirZ * viewDirZ).coerceAtLeast(1e-4f)
             val normalDotView = (x2 * viewDirX + y1 * viewDirY + z2 * viewDirZ) / viewLen
             val visible = wClip > 0f && ndcZ in -1f..1f && normalDotView > 0.22f
@@ -334,22 +352,8 @@ class PlanetRenderer(
         Matrix.rotateM(rotPlanet, 0, Math.toDegrees(yaw.toDouble()).toFloat(), 0f, 1f, 0f)
         Matrix.rotateM(rotPlanet, 0, Math.toDegrees(pitch.toDouble()).toFloat(), 1f, 0f, 0f)
 
-        // Geostationary orbit ring locked to the planet frame.
-        ringProgram?.let { rp ->
-            val ringModel = rotPlanet.copyOf()
-            Matrix.rotateM(ringModel, 0, -21.0f, 0f, 0f, 1f)
-            Matrix.scaleM(ringModel, 0, orbitalRadius, 1f, orbitalRadius)
-            val ringMvp = FloatArray(16)
-            Matrix.multiplyMM(ringMvp, 0, vpMatrix, 0, ringModel, 0)
-            rp.use()
-            rp.setMat4("uMvp", ringMvp)
-            rp.setMat4("uModel", ringModel)
-            rp.setVec3("uColor", accent.r, accent.g, accent.b)
-            rp.setFloat("uAlpha", if (slot.level > 0) 0.32f else 0.18f)
-            rp.setFloat("uDash", 40f)
-            meshCache.get(MeshKeys.RING).draw()
-        }
-
+        // Кольцо вокруг планеты убрано: оно рисовалось в нижней половине экрана
+        // и перехватывало касания по зданиям/функциям.
         val sp = shipProgram ?: return
         val oModel = rotPlanet.copyOf()
         val geoDir = GEOSTATIONARY_LOCAL_DIR
@@ -361,7 +365,7 @@ class PlanetRenderer(
         sp.use()
         sp.setVec3("uAccent", accent.r, accent.g, accent.b)
         sp.setVec3("uLightDir", 0.55f, 0.72f, 0.42f)
-        sp.setVec3("uCameraPos", 0f, 0f, 4.2f)
+        sp.setVec3("uCameraPos", 0f, 0f, cameraDistance)
 
         if (slot.level >= 1 || slot.isUpgrading) {
             val scale = 0.38f + (slot.level.coerceIn(1, 10) - 1) * 0.015f
@@ -407,7 +411,7 @@ class PlanetRenderer(
         shipProg.setInt("uHasTexture", 0)
         shipProg.setVec3("uAccent", accent.r, accent.g, accent.b)
         shipProg.setVec3("uLightDir", 0.55f, 0.72f, 0.42f)
-        shipProg.setVec3("uCameraPos", 0f, 0f, 4.2f)
+        shipProg.setVec3("uCameraPos", 0f, 0f, cameraDistance)
 
         val bModel = FloatArray(16)
         val bMvp = FloatArray(16)
@@ -474,7 +478,6 @@ class PlanetRenderer(
         atmosphereProgram?.delete(); atmosphereProgram = null
         starfieldProgram?.delete(); starfieldProgram = null
         shipProgram?.delete(); shipProgram = null
-        ringProgram?.delete(); ringProgram = null
     }
 
     companion object {

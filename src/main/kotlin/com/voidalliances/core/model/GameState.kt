@@ -31,7 +31,15 @@ data class GameState(
     val otherPlayers: List<PlayerProfile> = emptyList(),
     val anomalies: List<SpaceAnomaly> = emptyList(),
     val battleReports: List<BattleReport> = emptyList(),
-    val spyReports: Map<String, SpyReport> = emptyMap()
+    val spyReports: Map<String, SpyReport> = emptyMap(),
+    /**
+     * Множитель игрового времени, действующий на сервере (1x, 5x, 20x, 60x).
+     *
+     * Клиент интерполирует игровые часы между снимками: `serverTimestamp`
+     * относится к моменту снимка, а дальше время идёт со скоростью [timeScale].
+     * Без этого поля UI считал бы время по 1x и вся анимация дёргалась бы.
+     */
+    val timeScale: Double = 1.0
 ) {
     fun planet(planetId: String): Planet? = planets.firstOrNull { it.id == planetId }
 
@@ -55,6 +63,51 @@ data class GameState(
     /** Готовый к проигрыванию реплей по id боя; `null`, если отчёта нет. */
     fun replayFor(battleId: String): BattleReplay? =
         battleReports.firstOrNull { it.battleId == battleId }?.toReplay()
+
+    /** Система-источник и система-цель миссии (аномалии тоже дают систему). */
+    fun missionSystems(mission: FleetMission): Pair<String?, String?> {
+        val origin = planet(mission.originPlanetId)?.systemId
+        val target = mission.targetPlanetId?.let { planet(it)?.systemId }
+            ?: mission.targetAnomalyId?.let { anomaly(it)?.systemId }
+        return origin to target
+    }
+
+    /**
+     * Миссии, которые должны быть видны на карте системы [systemId]:
+     * локальные, а также межсистемные — на вылете из неё и на подлёте к ней.
+     */
+    fun missionsInSystem(systemId: String?): List<FleetMission> {
+        if (systemId == null) return emptyList()
+        return fleets.filter { mission ->
+            val (origin, target) = missionSystems(mission)
+            origin == systemId || target == systemId
+        }
+    }
+
+    /** Миссия летит между двумя разными системами. */
+    fun isCrossSystem(mission: FleetMission): Boolean {
+        val (origin, target) = missionSystems(mission)
+        return origin != null && target != null && origin != target
+    }
+
+    /** Все подконтрольные планеты игрока (колонии империи). */
+    fun ownedPlanets(): List<Planet> = planets.filter { it.ownerId == player.id }
+
+    /**
+     * Казна империи: суммарные ресурсы всех колоний.
+     *
+     * Склад по-прежнему живёт на каждой планете (вместимость и добыча — её),
+     * но траты и учёт ведутся по всей империи: игрок не обязан возить металл
+     * на другую колонию, чтобы построить там здание.
+     */
+    fun empireResources(): Resources =
+        ownedPlanets().fold(Resources()) { total, planet -> total + planet.resources }
+
+    /** Суммарная добыча всех колоний в секунду. */
+    fun empireProductionPerSecond(): Resources =
+        ownedPlanets().fold(Resources()) { total, planet ->
+            total + com.voidalliances.core.economy.Economy.productionPerSecond(planet, player.faction)
+        }
 
     /** Все корабли игрока: на планетах + в полёте. */
     fun totalShips(): Map<ShipType, Int> {

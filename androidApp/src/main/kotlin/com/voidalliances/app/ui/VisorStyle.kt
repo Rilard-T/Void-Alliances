@@ -34,6 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.voidalliances.core.economy.ColonySummary
+import com.voidalliances.core.economy.CommanderBonus
+import com.voidalliances.core.economy.CommanderProfile
 import com.voidalliances.core.model.CosmeticCatalog
 import com.voidalliances.core.model.CosmeticItem
 import com.voidalliances.core.model.Faction
@@ -174,20 +177,22 @@ fun SettingsGlyph(onClick: () -> Unit, size: Dp = 24.dp) {
 @Composable
 fun ProfileDialog(
     player: PlayerProfile,
-    highestHq: Int,
+    profile: CommanderProfile,
     ownedCosmetics: Set<String>,
     onEquip: (String) -> Unit,
+    onSelectPlanet: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
+    val accent = player.faction.visorAccent()
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(
             modifier = Modifier
-                .width(460.dp)
-                .background(VisorColors.Panel.copy(alpha = 0.95f))
-                .border(1.dp, player.faction.visorAccent().copy(alpha = 0.6f), RoundedCornerShape(2.dp))
+                .width(480.dp)
+                .background(VisorColors.Panel.copy(alpha = 0.96f))
+                .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(2.dp))
                 .padding(16.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -199,7 +204,7 @@ fun ProfileDialog(
                 ) {
                     VisorText(player.nickname.uppercase(Locale.US), style = VisorType.title, color = VisorColors.TextPrimary)
                     VisorText(
-                        "${rankFor(highestHq)} // ${player.faction.shortTag()}",
+                        "${profile.rank} // ${player.faction.shortTag()} // ${profile.colonyCount} КОЛОНИЙ",
                         style = VisorType.micro,
                         color = VisorColors.TextDim,
                     )
@@ -212,20 +217,86 @@ fun ProfileDialog(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 VisorText("VC: ${player.voidCores}", style = VisorType.micro, color = VisorColors.TextDim)
                 VisorText("STL: ${player.stellarCredits}", style = VisorType.micro, color = VisorColors.TextDim)
+                VisorText(
+                    "КАЗНА: ${formatAmount(profile.totalResources.metal)} M · ${formatAmount(profile.totalResources.gas)} G · ${formatAmount(profile.totalResources.crystals)} C",
+                    style = VisorType.micro,
+                    color = VisorColors.TextDim,
+                )
             }
+            VisorText(
+                "ДОБЫЧА: ${formatAmount(profile.productionPerSecond.metal)} / ${formatAmount(profile.productionPerSecond.gas)} / ${formatAmount(profile.productionPerSecond.crystals)} в сек.",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+            )
             Spacer(Modifier.height(8.dp))
+            VisorText("БОНУСЫ КОМАНДИРА", style = VisorType.label, color = accent)
+            LazyColumn(Modifier.fillMaxWidth().height(210.dp).padding(top = 6.dp)) {
+                items(profile.bonuses) { bonus ->
+                    BonusRow(bonus = bonus, accent = accent)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            VisorText("МОИ ПЛАНЕТЫ", style = VisorType.label, color = accent)
+            LazyColumn(Modifier.fillMaxWidth().height(150.dp).padding(top = 6.dp)) {
+                items(profile.colonies) { colony ->
+                    ColonyRow(colony = colony, accent = accent, onClick = { onSelectPlanet(colony.planetId) })
+                }
+            }
+            Spacer(Modifier.height(6.dp))
             VisorText("КОСМЕТИКА", style = VisorType.label, color = VisorColors.TextPrimary)
-            LazyColumn(Modifier.fillMaxWidth().height(220.dp).padding(top = 6.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().height(150.dp).padding(top = 6.dp)) {
                 items(CosmeticCatalog.items) { cosmetic ->
                     CosmeticRow(
                         cosmetic = cosmetic,
                         owned = ownedCosmetics.contains(cosmetic.id),
-                        accent = player.faction.visorAccent(),
+                        accent = accent,
                         onToggle = { onEquip(cosmetic.id) },
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+fun BonusRow(bonus: CommanderBonus, accent: Color) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            VisorText(bonus.label, style = VisorType.label, color = VisorColors.TextPrimary)
+            if (bonus.detail.isNotEmpty()) {
+                VisorText(bonus.detail, style = VisorType.micro, color = VisorColors.TextDim)
+            }
+        }
+        VisorText(bonus.value, style = VisorType.telemetry, color = accent)
+    }
+}
+
+@Composable
+fun ColonyRow(colony: ColonySummary, accent: Color, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .pointerInput(colony.planetId) { detectTapGestures { onClick() } },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            VisorText(colony.name.uppercase(Locale.US), style = VisorType.label, color = VisorColors.TextPrimary)
+            VisorText(
+                "${colony.systemName} · ${colony.biomeName} · HQ ${colony.hqLevel}" +
+                    if (colony.isUpgrading) " · В РАБОТЕ" else "",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+            )
+        }
+        VisorText(
+            "${formatAmount(colony.resources.metal)}M · ФЛОТ ${colony.fleetCount}",
+            style = VisorType.micro,
+            color = accent,
+        )
     }
 }
 
