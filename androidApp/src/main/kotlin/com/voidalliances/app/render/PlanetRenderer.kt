@@ -154,8 +154,7 @@ class PlanetRenderer(
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         GLES30.glDepthMask(true)
-        GLES30.glEnable(GLES30.GL_CULL_FACE)
-        GLES30.glCullFace(GLES30.GL_BACK)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.translateM(modelMatrix, 0, 0f, -0.15f, 0f)
         Matrix.rotateM(modelMatrix, 0, Math.toDegrees(yaw.toDouble()).toFloat(), 0f, 1f, 0f)
@@ -198,7 +197,6 @@ class PlanetRenderer(
         meshCache.get(MeshKeys.PLANET).draw()
         GLES30.glDepthMask(true)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
-        GLES30.glCullFace(GLES30.GL_BACK)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
 
         shipProgram?.let { drawSurfaceBuildings(it, modelMatrix) }
