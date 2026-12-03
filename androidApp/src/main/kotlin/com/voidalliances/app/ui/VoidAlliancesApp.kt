@@ -96,6 +96,7 @@ fun VoidAlliancesApp(
     var showProfile by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showDebugLog by remember { mutableStateOf(false) }
+    var showAdminPanel by remember { mutableStateOf(false) }
     var activeReplay by remember { mutableStateOf<BattleReplay?>(null) }
     var battleSummaryReport by remember { mutableStateOf<BattleReport?>(null) }
     var battleBannerReport by remember { mutableStateOf<BattleReport?>(null) }
@@ -586,8 +587,14 @@ fun VoidAlliancesApp(
                     accent = VisorColors.VesperaAccent,
                     onClick = {
                         speedIndex = (speedIndex + 1) % speedLabels.size
-                        val gameServer = game as? com.voidalliances.core.server.LocalAuthoritativeServer
-                        gameServer?.timeScale = speedValues[speedIndex]
+                        val transport = game as? com.voidalliances.core.transport.LocalServerTransport
+                        scope.launch {
+                            runCatching {
+                                transport?.submitCommand(
+                                    com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = speedValues[speedIndex])
+                                )
+                            }
+                        }
                     },
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -595,6 +602,106 @@ fun VoidAlliancesApp(
                         .width(48.dp)
                         .height(22.dp),
                 )
+
+                if (BuildConfig.DEBUG) {
+                    VisorButton(
+                        label = "DEV",
+                        accent = VisorColors.VesperaAccent,
+                        onClick = { showAdminPanel = !showAdminPanel },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 112.dp, end = 14.dp)
+                            .width(48.dp)
+                            .height(22.dp),
+                    )
+                }
+
+                if (showAdminPanel && BuildConfig.DEBUG) {
+                    val transport = game as? com.voidalliances.core.transport.LocalServerTransport
+                    Column(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 140.dp, end = 14.dp)
+                            .background(VisorColors.Panel.copy(alpha = 0.95f))
+                            .border(1.dp, VisorColors.Hairline)
+                            .padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        VisorButton(
+                            label = "+RES",
+                            accent = VisorColors.VesperaAccent,
+                            onClick = {
+                                val pid = selectedPlanetId
+                                scope.launch {
+                                    runCatching {
+                                        transport?.submitCommand(
+                                            com.voidalliances.core.protocol.AdminAddResourcesCommand(
+                                                planetId = pid,
+                                                metal = 1000.0,
+                                                gas = 1000.0,
+                                                crystals = 1000.0
+                                            )
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.width(64.dp).height(20.dp),
+                        )
+                        VisorButton(
+                            label = "+CUR",
+                            accent = VisorColors.VesperaAccent,
+                            onClick = {
+                                scope.launch {
+                                    runCatching {
+                                        transport?.submitCommand(
+                                            com.voidalliances.core.protocol.AdminAddRareCurrencyCommand(
+                                                stellarCredits = 100L,
+                                                voidCores = 10L
+                                            )
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.width(64.dp).height(20.dp),
+                        )
+                        VisorButton(
+                            label = "-60S",
+                            accent = VisorColors.VesperaAccent,
+                            onClick = {
+                                val pid = selectedPlanetId
+                                scope.launch {
+                                    runCatching {
+                                        transport?.submitCommand(
+                                            com.voidalliances.core.protocol.AdminAdjustTimersCommand(
+                                                planetId = pid,
+                                                deltaMs = -60_000L
+                                            )
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.width(64.dp).height(20.dp),
+                        )
+                        VisorButton(
+                            label = "RESET",
+                            accent = VisorColors.VesperaAccent,
+                            onClick = {
+                                val pid = selectedPlanetId
+                                scope.launch {
+                                    runCatching {
+                                        transport?.submitCommand(
+                                            com.voidalliances.core.protocol.AdminAdjustTimersCommand(
+                                                planetId = pid,
+                                                reset = true
+                                            )
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.width(64.dp).height(20.dp),
+                        )
+                    }
+                }
 
                 error?.let { message ->
                     VisorText(

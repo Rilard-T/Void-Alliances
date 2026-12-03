@@ -58,7 +58,10 @@ data class SpaceAnomaly(
     val rewardResources: Resources = Resources(),
     val guaranteedVoidCores: Long = 0L,
     val cosmeticDropChance: Double = 0.0,
-    val cosmeticDropPool: List<String> = emptyList()
+    val cosmeticDropPool: List<String> = emptyList(),
+    val requiredShipClasses: List<ShipClass> = emptyList(),
+    val riskLevel: Int = 1,
+    val stages: Int = 1
 ) {
     /** Активна ли точка на момент [now]. */
     fun isActiveAt(now: Long): Boolean = expiresAt > now

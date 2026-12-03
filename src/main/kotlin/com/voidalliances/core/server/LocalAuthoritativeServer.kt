@@ -24,6 +24,7 @@ import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
+import com.voidalliances.core.model.SpyReport
 import com.voidalliances.core.model.StarSystem
 import com.voidalliances.core.model.TroopBuildOrder
 import com.voidalliances.core.model.OrbitalDefenseBuildOrder
@@ -82,7 +83,8 @@ class LocalAuthoritativeServer(
     seed: GameState = GameStateSeed.newGame(clock()),
     private val missionIdFactory: () -> String = { "mission_${UUID.randomUUID()}" },
     private val orderIdFactory: () -> String = { "order_${UUID.randomUUID()}" },
-    private val combatEngine: CombatEngine = CombatEngine()
+    private val combatEngine: CombatEngine = CombatEngine(),
+    private val balanceConfig: com.voidalliances.core.balance.BalanceConfig = com.voidalliances.core.balance.BalanceConfig.default()
 ) : GameApiService {
 
     /** Множитель скорости игрового времени (1x, 5x, 20x, 60x для отладки). */
@@ -110,8 +112,9 @@ class LocalAuthoritativeServer(
     override var offlineElapsedMs: Long = 0L
         private set
 
+    private val _authoritativeState: MutableStateFlow<GameState>
     private val _state: MutableStateFlow<GameState>
-    override val state: StateFlow<GameState>
+    override lateinit var state: StateFlow<GameState>
 
     init {
         val initial = loadOrSeed(seed)
@@ -119,7 +122,8 @@ class LocalAuthoritativeServer(
         // Сразу догоняем время: игрок мог отсутствовать, пока сервер не работал.
         val fresh = advance(initial, clock())
         offlineElapsedMs = offlineElapsed
-        _state = MutableStateFlow(fresh)
+        _authoritativeState = MutableStateFlow(fresh)
+        _state = MutableStateFlow(clientState(fresh))
         state = _state.asStateFlow()
         persist(fresh)
     }
@@ -186,7 +190,8 @@ class LocalAuthoritativeServer(
             )
         }
 
-        val durationSeconds = Economy.upgradeDurationSeconds(buildingType, slot.level, planet.hqLevel)
+        val techLabLevel = planet.slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.level } ?: 0
+        val durationSeconds = Economy.upgradeDurationSeconds(buildingType, slot.level, planet.hqLevel, techLabLevel)
         // Ресурсы списываются сразу при старте стройки — так же ведёт себя настоящий сервер.
         val updated = planet.copy(
             resources = planet.resources - cost,
@@ -308,7 +313,7 @@ class LocalAuthoritativeServer(
             orderId = orderIdFactory(),
             shipType = blueprint,
             remainingCount = count,
-            completesAt = startAt + Economy.shipBuildSeconds(blueprint) * count.toLong()
+            completesAt = startAt + Economy.shipBuildSeconds(blueprint, techLabLevel) * count.toLong()
         )
         current.replacePlanet(
             planet.copy(
@@ -367,7 +372,7 @@ class LocalAuthoritativeServer(
             orderId = orderIdFactory(),
             troopType = troopType,
             remainingCount = count,
-            completesAt = startAt + TroopCatalog.buildSeconds(troopType) * count.toLong()
+            completesAt = startAt + (TroopCatalog.buildSeconds(troopType).toDouble() / (1.0 + 0.1 * techLabLevel)).toLong().coerceAtLeast(1L) * count.toLong()
         )
         current.replacePlanet(
             planet.copy(
@@ -475,7 +480,7 @@ class LocalAuthoritativeServer(
     override suspend fun launchFleet(request: LaunchFleetRequest): GameState =
         mutate { current, now -> launchFleetLocked(current, now, request) }
 
-    override suspend fun collectMission(missionId: String): GameState = mutate { current, _ ->
+    override suspend fun collectMission(missionId: String): GameState = mutate { current, now ->
         val mission = current.mission(missionId)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Миссия $missionId не найдена")
         if (mission.status != MissionStatus.ARRIVED) {
@@ -485,6 +490,7 @@ class LocalAuthoritativeServer(
         val planets = current.planets.associateBy { it.id }.toMutableMap()
         val targetPlanet = mission.targetPlanetId?.let { planets[it] }
         var player = current.player
+        var spyReportToAdd: Pair<String, SpyReport>? = null
 
         val isDeployLike = mission.missionType == MissionType.DEPLOY || mission.missionType == MissionType.COLONIZE
         if (isDeployLike && targetPlanet != null) {
@@ -528,6 +534,25 @@ class LocalAuthoritativeServer(
             }
             if (mission.missionType == MissionType.SPY) {
                 player = player.copy(stellarCredits = player.stellarCredits + 50L)
+                if (targetPlanet != null) {
+                    val originPlanet = mission.originPlanetId?.let { planets[it] }
+                    val originScannerLevel = originPlanet?.slots
+                        ?.filter { it.type == BuildingType.SCANNER }
+                        ?.maxOfOrNull { it.level } ?: 0
+                    val report = SpyReport(
+                        planetId = targetPlanet.id,
+                        systemId = targetPlanet.systemId,
+                        observedAt = now,
+                        ownerId = targetPlanet.ownerId,
+                        hqLevel = targetPlanet.hqLevel,
+                        garrison = targetPlanet.garrison,
+                        stationedFleet = targetPlanet.stationedFleet,
+                        orbitalDefenseLevel = targetPlanet.slots.firstOrNull { it.type == BuildingType.ORBITAL_DEFENSE }?.level ?: 0,
+                        resources = targetPlanet.resources,
+                        scannerLevel = originScannerLevel
+                    )
+                    spyReportToAdd = targetPlanet.id to report
+                }
             } else if (mission.missionType == MissionType.TRANSPORT) {
                 val tradeHubLevel = targetPlanet?.slots
                     ?.filter { it.type == BuildingType.TRADE_HUB }
@@ -539,7 +564,8 @@ class LocalAuthoritativeServer(
         current.copy(
             player = player,
             planets = planets.values.toList(),
-            fleets = current.fleets.filterNot { it.missionId == missionId }
+            fleets = current.fleets.filterNot { it.missionId == missionId },
+            spyReports = if (spyReportToAdd != null) current.spyReports + spyReportToAdd else current.spyReports
         )
     }
 
@@ -603,6 +629,89 @@ class LocalAuthoritativeServer(
     }
 
     // ---------------------------------------------------------------------------------------------
+    // Отладочные/админ-команды (только dev/admin)
+    // ---------------------------------------------------------------------------------------------
+
+    /** Добавить базовые ресурсы с капом. planetId=null — всем планетам игрока. */
+    suspend fun adminAddResources(
+        planetId: String?,
+        metal: Double,
+        gas: Double,
+        crystals: Double,
+        cap: Double
+    ): GameState = mutate { current, _ ->
+        current.copy(
+            planets = current.planets.map { planet ->
+                if (planetId != null && planet.id != planetId) planet
+                else planet.copy(
+                    resources = Resources(
+                        metal = (planet.resources.metal + metal).coerceAtMost(cap),
+                        gas = (planet.resources.gas + gas).coerceAtMost(cap),
+                        crystals = (planet.resources.crystals + crystals).coerceAtMost(cap),
+                        serverTimestamp = planet.resources.serverTimestamp
+                    )
+                )
+            }
+        )
+    }
+
+    /** Добавить редкую валюту игроку. */
+    suspend fun adminAddRareCurrency(
+        stellarCredits: Long,
+        voidCores: Long
+    ): GameState = mutate { current, _ ->
+        current.copy(
+            player = current.player.copy(
+                stellarCredits = (current.player.stellarCredits + stellarCredits).coerceAtLeast(0L),
+                voidCores = current.player.voidCores + voidCores
+            )
+        )
+    }
+
+    /**
+     * Изменить активные таймеры.
+     * deltaMs может быть отрицательным; reset=true завершает активные таймеры.
+     */
+    suspend fun adminAdjustTimers(
+        planetId: String?,
+        deltaMs: Long,
+        reset: Boolean
+    ): GameState = mutate { current, now ->
+        val planets = current.planets.map { planet ->
+            if (planetId != null && planet.id != planetId) return@map planet
+            planet.copy(
+                slots = planet.slots.map { slot ->
+                    if (slot.upgradeCompletesAt == null) slot
+                    else slot.copy(
+                        upgradeCompletesAt = if (reset) now else (slot.upgradeCompletesAt + deltaMs).coerceAtLeast(now)
+                    )
+                },
+                shipBuildQueue = planet.shipBuildQueue.map { order ->
+                    order.copy(completesAt = if (reset) now else (order.completesAt + deltaMs).coerceAtLeast(now))
+                },
+                troopBuildQueue = planet.troopBuildQueue.map { order ->
+                    order.copy(completesAt = if (reset) now else (order.completesAt + deltaMs).coerceAtLeast(now))
+                },
+                orbitalDefenseBuildQueue = planet.orbitalDefenseBuildQueue.map { order ->
+                    order.copy(completesAt = if (reset) now else (order.completesAt + deltaMs).coerceAtLeast(now))
+                }
+            )
+        }
+        val fleets = current.fleets.map { mission ->
+            mission.copy(
+                arrivalTime = if (reset) now.coerceAtMost(mission.arrivalTime) else (mission.arrivalTime + deltaMs).coerceAtLeast(now),
+                departureTime = if (reset) mission.departureTime.coerceAtMost(now) else (mission.departureTime + deltaMs).coerceAtLeast(0L)
+            )
+        }
+        val anomalies = current.anomalies.map { anomaly ->
+            anomaly.copy(
+                expiresAt = if (reset) anomaly.expiresAt else (anomaly.expiresAt + deltaMs).coerceAtLeast(now)
+            )
+        }
+        current.copy(planets = planets, fleets = fleets, anomalies = anomalies)
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // Отправка флота
     // ---------------------------------------------------------------------------------------------
 
@@ -644,6 +753,16 @@ class LocalAuthoritativeServer(
                         GameErrorCode.INVALID_REQUEST,
                         "На аномалию отправляют только боевой флот (ATTACK)"
                     )
+                }
+                if (targetAnomaly.requiredShipClasses.isNotEmpty()) {
+                    val present = request.ships.keys.map { it.hull }.toSet()
+                    val missing = targetAnomaly.requiredShipClasses.filter { it !in present }
+                    if (missing.isNotEmpty()) {
+                        throw GameException(
+                            GameErrorCode.INVALID_REQUEST,
+                            "Для сигнала нужны корабли: ${missing.joinToString { it.displayName }}"
+                        )
+                    }
                 }
             }
 
@@ -1225,19 +1344,44 @@ class LocalAuthoritativeServer(
     // ---------------------------------------------------------------------------------------------
 
     /**
+     * Клиентский вид состояния: сервер не отдаёт аномалии, которые не обнаружены
+     * ни одним собственным планетным сканером (радиус = Economy.scanRadiusUnits).
+     * Авторитарное состояние остаётся полным, чтобы скрытые цели могли появиться
+     * после улучшения сканера.
+     */
+    private fun clientState(state: GameState): GameState {
+        val ownedPlanets = state.planets.filter { it.ownerId == state.player.id }
+        val detectableIds = state.anomalies.mapNotNull { anomaly ->
+            if (ownedPlanets.any { planet ->
+                    val from = state.system(planet.systemId)
+                    val to = state.system(anomaly.systemId)
+                    if (from == null || to == null) return@any false
+                    val distance = Economy.distanceUnits(from, planet.orbit, to, 0)
+                    distance <= Economy.scanRadiusUnits(planet.scannerLevel, balanceConfig)
+                }) {
+                anomaly.id
+            } else {
+                null
+            }
+        }.toSet()
+        return state.copy(anomalies = state.anomalies.filter { it.id in detectableIds })
+    }
+
+    /**
      * Выполняет команду под Mutex, предварительно догоняя время.
      * Возвращает новый снимок и сохраняет его в StateFlow + JSON.
      */
     private suspend fun mutate(block: (GameState, Long) -> GameState): GameState = mutex.withLock {
         val realNow = clock()
-        val current = advance(_state.value, realNow)
+        val current = advance(_authoritativeState.value, realNow)
         // Команды получают уже «догнанное» (и, при ускорении, масштабированное)
         // время, чтобы таймеры/прибытие считались в том же масштабе, что и тики.
         val now = current.serverTimestamp
         val next = block(current, now)
-        _state.value = next
+        _authoritativeState.value = next
+        _state.value = clientState(next)
         withContext(Dispatchers.IO) { persist(next) }
-        next
+        clientState(next)
     }
 
     private fun GameState.requireOwnedPlanet(planetId: String): Planet {

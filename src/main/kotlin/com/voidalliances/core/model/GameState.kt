@@ -30,7 +30,8 @@ data class GameState(
     val systems: List<StarSystem> = emptyList(),
     val otherPlayers: List<PlayerProfile> = emptyList(),
     val anomalies: List<SpaceAnomaly> = emptyList(),
-    val battleReports: List<BattleReport> = emptyList()
+    val battleReports: List<BattleReport> = emptyList(),
+    val spyReports: Map<String, SpyReport> = emptyMap()
 ) {
     fun planet(planetId: String): Planet? = planets.firstOrNull { it.id == planetId }
 

@@ -1,5 +1,6 @@
 package com.voidalliances.core.economy
 
+import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FactionBonus
@@ -8,6 +9,7 @@ import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipCatalog
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.model.StarSystem
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -24,6 +26,44 @@ import kotlin.math.pow
 object Economy {
 
     const val SECONDS_PER_HOUR = 3600.0
+
+    /** Модификаторы добычи по биому (metal, gas, crystals). */
+    private val biomeProductionMultipliers: Map<Biome, Triple<Double, Double, Double>> = mapOf(
+        Biome.TERRAN to Triple(1.0, 1.0, 1.0),
+        Biome.VOLCANIC to Triple(1.2, 0.9, 1.0),
+        Biome.ICE to Triple(0.9, 1.2, 1.0),
+        Biome.GAS_GIANT to Triple(0.8, 1.3, 1.1),
+        Biome.DESERT to Triple(1.1, 0.9, 1.0),
+        Biome.TOXIC to Triple(0.9, 1.0, 1.2),
+        Biome.BARREN to Triple(0.9, 0.9, 0.9),
+        Biome.CRYSTAL to Triple(0.95, 0.95, 1.3)
+    )
+
+    fun biomeProductionMultiplier(biome: Biome): Triple<Double, Double, Double> =
+        biomeProductionMultipliers[biome] ?: Triple(1.0, 1.0, 1.0)
+
+    /** Радиус сканирования в условных единицах (базовый + за уровень сканера). */
+    fun scanRadiusUnits(scannerLevel: Int): Double = scanRadiusUnits(scannerLevel, BalanceConfig.default())
+
+    /** Радиус сканирования с учётом конфига баланса. */
+    fun scanRadiusUnits(scannerLevel: Int, config: BalanceConfig): Double =
+        5.0 + config.buildings.scannerRadiusPerLevel * scannerLevel.coerceAtLeast(0)
+
+    /** Сканер ур.1+ раскрывает состав гарнизона/флота цели. */
+    fun revealsFleetComposition(scannerLevel: Int): Boolean = scannerLevel.coerceAtLeast(0) >= 1
+
+    /** Сканер ур.2+ раскрывает ресурсы и детали аномалий. */
+    fun revealsAnomalyDetails(scannerLevel: Int): Boolean = scannerLevel.coerceAtLeast(0) >= 2
+
+    /** Сканер ур.2+ раскрывает точную награду аномалии. */
+    fun revealsReward(scannerLevel: Int): Boolean = scannerLevel.coerceAtLeast(0) >= 2
+
+    /** Скорость строительства кораблей с бонусом TECH_LAB. */
+    fun shipBuildSeconds(ship: ShipType, techLabLevel: Int = 0): Long {
+        val base = ShipCatalog.buildSeconds(ship.hull, ship.tier)
+        val bonus = 1.0 + 0.1 * techLabLevel.coerceAtLeast(0)
+        return (base.toDouble() / bonus).toLong().coerceAtLeast(1L)
+    }
 
     /**
      * Бонус HQ к добыче: +5% за каждый уровень HQ на планете.
@@ -107,18 +147,19 @@ object Economy {
         val hqMultiplier = 1.0 + HQ_PRODUCTION_BONUS_PER_LEVEL * planet.hqLevel
         val factionMultiplier = FactionBonus.productionMultiplier(faction)
         val bonus = planet.resourceBonus
+        val biomeMultiplier = biomeProductionMultiplier(planet.biome)
 
-        fun rate(type: BuildingType, planetBonus: Double): Double {
+        fun rate(type: BuildingType, planetBonus: Double, resourceMultiplier: Double): Double {
             val base = baseProductionPerHour[type] ?: return 0.0
             val levels = planet.slots.filter { it.type == type }.sumOf { it.level }
             if (levels <= 0) return 0.0
-            return base * levels * (1.0 + planetBonus) * hqMultiplier * factionMultiplier / SECONDS_PER_HOUR
+            return base * levels * (1.0 + planetBonus) * hqMultiplier * factionMultiplier * resourceMultiplier / SECONDS_PER_HOUR
         }
 
         return Resources(
-            metal = rate(BuildingType.METAL_MINE, bonus.metalPercent),
-            gas = rate(BuildingType.GAS_EXTRACTOR, bonus.gasPercent),
-            crystals = rate(BuildingType.CRYSTAL_SYNTHESIZER, bonus.crystalsPercent)
+            metal = rate(BuildingType.METAL_MINE, bonus.metalPercent, biomeMultiplier.first),
+            gas = rate(BuildingType.GAS_EXTRACTOR, bonus.gasPercent, biomeMultiplier.second),
+            crystals = rate(BuildingType.CRYSTAL_SYNTHESIZER, bonus.crystalsPercent, biomeMultiplier.third)
         )
     }
 
@@ -158,11 +199,12 @@ object Economy {
      * Бонус HQ применяется к текущему уровню HQ (для самого HQ — к его уровню).
      * Минимум 5 секунд, чтобы UI успевал показать прогресс.
      */
-    fun upgradeDurationSeconds(type: BuildingType, currentLevel: Int, hqLevel: Int): Long {
+    fun upgradeDurationSeconds(type: BuildingType, currentLevel: Int, hqLevel: Int, techLabLevel: Int = 0): Long {
         val baseSeconds = upgradeBaseSeconds.getValue(type)
         val growth = UPGRADE_TIME_GROWTH.pow(currentLevel.toDouble())
         val hqBonus = 1.0 + HQ_BUILD_SPEED_BONUS_PER_LEVEL * hqLevel
-        return (baseSeconds * growth / hqBonus).toLong().coerceAtLeast(MIN_UPGRADE_SECONDS)
+        val techBonus = 1.0 + 0.05 * techLabLevel.coerceAtLeast(0)
+        return (baseSeconds * growth / (hqBonus * techBonus)).toLong().coerceAtLeast(MIN_UPGRADE_SECONDS)
     }
 
     /**

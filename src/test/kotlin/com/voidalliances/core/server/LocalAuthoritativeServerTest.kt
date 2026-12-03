@@ -1,8 +1,12 @@
 package com.voidalliances.core.server
 
+import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.GameErrorCode
+import com.voidalliances.core.model.AnomalyType
+import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameException
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
@@ -10,6 +14,8 @@ import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.SpaceAnomaly
+import com.voidalliances.core.model.StarSystem
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.net.LaunchFleetRequest
 import kotlinx.coroutines.test.runTest
@@ -277,4 +283,55 @@ class LocalAuthoritativeServerTest {
         }
         fail("Ожидалась GameException, но операция завершилась успешно")
     }
+
+    @Test
+    fun `spy mission stores intelligence report`() = runTest {
+        val game = server()
+        val interceptor = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_kepler",
+                missionType = MissionType.SPY,
+                ships = mapOf(interceptor to 1)
+            )
+        )
+        val mission = launched.fleets.single()
+        now = mission.arrivalTime
+        game.getPlayerState()
+        val collected = game.collectMission(mission.missionId)
+        val report = collected.spyReports["planet_kepler"]
+        assertNotNull(report)
+        assertEquals(collected.planet("planet_kepler")!!.ownerId, report!!.ownerId)
+        assertTrue(report.hqLevel >= 0)
+    }
+
+    @Test
+    fun `tech lab reduces ship build time`() {
+        val ship = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
+        assertTrue(Economy.shipBuildSeconds(ship, 1) < Economy.shipBuildSeconds(ship, 0))
+    }
+
+    @Test
+    fun `volcanic biome boosts metal production`() = runTest {
+        val game = server()
+        val base = game.getPlayerState().planet("planet_helios")!!
+        val terran = base.copy(biome = Biome.TERRAN)
+        val volcanic = base.copy(biome = Biome.VOLCANIC)
+        assertTrue(Economy.productionPerSecond(volcanic, Faction.AEGIS).metal > Economy.productionPerSecond(terran, Faction.AEGIS).metal)
+    }
+
+    @Test
+    fun `space anomaly required ship classes default empty`() {
+        val anomaly = SpaceAnomaly(
+            id = "a1",
+            systemId = "sys1",
+            type = AnomalyType.ASTEROID_CACHE,
+            expiresAt = now + 1000
+        )
+        assertTrue(anomaly.requiredShipClasses.isEmpty())
+        assertEquals(1, anomaly.riskLevel)
+        assertEquals(1, anomaly.stages)
+    }
 }
+

@@ -154,7 +154,8 @@ fun SlotActionContent(
         val targetLevel = slot.level + 1
         val blockedByHq = slot.type != BuildingType.HQ && targetLevel > planet.hqLevel
         val cost = Economy.upgradeCost(slot.type, slot.level)
-        val seconds = Economy.upgradeDurationSeconds(slot.type, slot.level, planet.hqLevel)
+        val techLabLevel = planet.slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.level } ?: 0
+        val seconds = Economy.upgradeDurationSeconds(slot.type, slot.level, planet.hqLevel, techLabLevel)
         val hasRes = planet.resources.covers(cost)
         VisorText(
             "Стоимость: ${formatAmount(cost.metal)} M · ${formatAmount(cost.gas)} G · ${formatAmount(cost.crystals)} C",
@@ -263,7 +264,8 @@ fun SlotActionContent(
         buildableClasses.forEach { hull ->
             val shipType = ShipType(hull, selectedTier)
             val cost = Economy.shipCost(shipType, 1)
-            val buildSec = Economy.shipBuildSeconds(shipType)
+            val techLabLevel = planet.slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.level } ?: 0
+            val buildSec = Economy.shipBuildSeconds(shipType, techLabLevel)
             val canAfford = planet.resources.covers(cost)
             Column(
                 Modifier
@@ -560,7 +562,7 @@ fun RemotePlanetActionContent(
     if (underProtectorate) {
         VisorText("PROTECTORATE: АТАКА ЗАБЛОКИРОВАНА, РАЗВЕДКА ДОСТУПНА", style = VisorType.micro, color = VisorColors.VesperaAccent, maxLines = 2)
     }
-    if (originPlanet.scannerLevel >= 1) {
+    if (Economy.revealsFleetComposition(originPlanet.scannerLevel)) {
         val garrison = targetPlanet.garrison.filterValues { it > 0 }
         VisorText(
             "СКАН ГАРНИЗОНА: ${if (garrison.isEmpty()) "НЕТ" else garrison.entries.joinToString(" · ") { "${it.key.displayName} ${it.value}" }}",
@@ -568,14 +570,35 @@ fun RemotePlanetActionContent(
             color = VisorColors.TextDim,
             maxLines = 2,
         )
+    } else {
+        VisorText("СКАН ГАРНИЗОНА: СКРЫТ (СКАНЕР УР.1)", style = VisorType.micro, color = VisorColors.TextDim)
     }
-    if (originPlanet.scannerLevel >= 2) {
+    if (Economy.revealsAnomalyDetails(originPlanet.scannerLevel)) {
         VisorText(
             "СКАН РЕСУРСОВ ЦЕЛИ: ${formatAmount(targetPlanet.resources.metal)} MTL · ${formatAmount(targetPlanet.resources.gas)} GAS · ${formatAmount(targetPlanet.resources.crystals)} CRY",
             style = VisorType.micro,
             color = VisorColors.TextDim,
             maxLines = 2,
         )
+    } else {
+        VisorText("СКАН РЕСУРСОВ ЦЕЛИ: ??? (СКАНЕР УР.2)", style = VisorType.micro, color = VisorColors.TextDim)
+    }
+    VisorText(
+        "РАДИУС ОБНАРУЖЕНИЯ: ${formatAmount(originPlanet.detectionRadius)} ЕД.",
+        style = VisorType.micro,
+        color = VisorColors.TextDim,
+    )
+    val spyReport = state.spyReports[targetPlanet.id]
+    if (spyReport != null) {
+        val ageMinutes = spyReport.ageMs(state.serverTimestamp) / 60_000L
+        VisorText(
+            "РАЗВЕДКА: HQ ${spyReport.hqLevel} · ГАРНИЗОН ${spyReport.garrison.values.sum()} · ФЛОТ ${spyReport.stationedFleet.values.sum()} · РЕСУРСЫ ${formatAmount(spyReport.resources.metal)}/${formatAmount(spyReport.resources.gas)}/${formatAmount(spyReport.resources.crystals)} · АКТУАЛЬНОСТЬ ${ageMinutes} МИН",
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+            maxLines = 3,
+        )
+    } else {
+        VisorText("РАЗВЕДКА: НЕТ ДАННЫХ — ОТПРАВЬТЕ РАЗВЕДКУ", style = VisorType.micro, color = VisorColors.VesperaAccent, maxLines = 2)
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
 
@@ -751,13 +774,19 @@ fun AnomalyActionContent(
 
     VisorText(anomaly.type.displayName.uppercase(Locale.US), style = VisorType.label, color = VisorColors.VesperaAccent)
     VisorText("ИСТЕКАЕТ: ${formatDuration(anomaly.expiresAt - now)}", style = VisorType.micro, color = VisorColors.TextDim)
+    if (anomaly.requiredShipClasses.isNotEmpty()) {
+        VisorText("ТРЕБУЮТСЯ КОРАБЛИ: ${anomaly.requiredShipClasses.joinToString(", ") { it.displayName }}", style = VisorType.micro, color = VisorColors.VesperaAccent, maxLines = 2)
+    }
+    if (anomaly.riskLevel > 1) {
+        VisorText("РИСК: ${anomaly.riskLevel} · ЭТАПОВ: ${anomaly.stages}", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
+    }
     val peaceful = anomaly.isPeaceful
     val scannerLevel = originPlanet.scannerLevel
     if (peaceful) {
         VisorText("МИРНЫЙ СИГНАЛ: ОХРАНЫ НЕТ", style = VisorType.micro, color = VisorColors.KryosAccent)
     } else {
         VisorText("ОХРАНА (${anomaly.guardFaction.name}): ${anomaly.guardFleet.values.sum()} КОР.", style = VisorType.micro, color = VisorColors.ProgressAttack)
-        if (scannerLevel >= 1) {
+        if (Economy.revealsFleetComposition(scannerLevel)) {
             VisorText(
                 "СОСТАВ ОХРАНЫ: ${anomaly.guardFleet.entries.joinToString(" · ") { "${it.key.hull.displayName} ${it.value}" }}",
                 style = VisorType.micro,
@@ -768,7 +797,7 @@ fun AnomalyActionContent(
             VisorText("СОСТАВ ОХРАНЫ: СКРЫТ (СКАНЕР УР.1)", style = VisorType.micro, color = VisorColors.TextDim)
         }
     }
-    if (scannerLevel >= 2) {
+    if (Economy.revealsAnomalyDetails(scannerLevel)) {
         VisorText(
             "НАГРАДА: ${formatAmount(anomaly.rewardResources.metal)} MTL · ${formatAmount(anomaly.rewardResources.gas)} GAS · ${formatAmount(anomaly.rewardResources.crystals)} CRY · ${anomaly.guaranteedVoidCores} VC",
             style = VisorType.micro,
@@ -778,6 +807,11 @@ fun AnomalyActionContent(
     } else {
         VisorText("НАГРАДА: ??? (СКАНЕР УР.2 ДЛЯ ТОЧНЫХ ДАННЫХ)", style = VisorType.micro, color = VisorColors.TextDim)
     }
+    VisorText(
+        "РАДИУС ОБНАРУЖЕНИЯ: ${formatAmount(originPlanet.detectionRadius)} ЕД.",
+        style = VisorType.micro,
+        color = VisorColors.TextDim,
+    )
     if (peaceful) {
         VisorText("СБОР / ИССЛЕДОВАНИЕ: бой не требуется, награда начисляется без потерь", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
     }

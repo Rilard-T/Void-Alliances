@@ -1,5 +1,7 @@
 package com.voidalliances.core.model
 
+import com.voidalliances.core.economy.Economy
+
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.PrimitiveKind
@@ -96,6 +98,18 @@ data class Planet(
     /** Уровень сканера на планете; 0, если сканер не построен. */
     val scannerLevel: Int
         get() = slots.filter { it.type == BuildingType.SCANNER }.maxOfOrNull { it.level } ?: 0
+
+    /** Радиус обнаружения, обеспечиваемый сканером планеты. */
+    val detectionRadius: Double
+        get() = Economy.scanRadiusUnits(scannerLevel)
+
+    /** Раскрывает ли сканер состав флота/гарнизона удалённых целей. */
+    val revealsFleetComposition: Boolean
+        get() = Economy.revealsFleetComposition(scannerLevel)
+
+    /** Раскрывает ли сканер детали и награды аномалий. */
+    val revealsAnomalyDetails: Boolean
+        get() = Economy.revealsAnomalyDetails(scannerLevel)
 
     fun slot(slotId: Int): BuildingSlot? = slots.firstOrNull { it.slotId == slotId }
 

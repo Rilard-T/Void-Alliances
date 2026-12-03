@@ -12,8 +12,11 @@ import androidx.compose.runtime.remember
 import androidx.core.view.WindowCompat
 import com.voidalliances.app.ota.OtaAssets
 import com.voidalliances.app.render.AssetDataCache
+import com.voidalliances.app.BuildConfig
 import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.core.server.LocalAuthoritativeServer
+import com.voidalliances.core.server.LocalGameServer
+import com.voidalliances.core.transport.LocalServerTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,7 +50,12 @@ class MainActivity : ComponentActivity() {
         }
         val storageFile = File(filesDir, "void_alliances_save.json")
         setContent {
-            val game = remember { LocalAuthoritativeServer(storageFile = storageFile) }
+            val game = remember {
+                val authoritative = LocalAuthoritativeServer(storageFile = storageFile)
+                val playerId = authoritative.state.value.player.id
+                val server = LocalGameServer(authoritative, adminEnabled = BuildConfig.DEBUG, playerId = playerId)
+                LocalServerTransport(server, playerId = playerId)
+            }
             VoidAlliancesApp(game = game)
         }
     }
