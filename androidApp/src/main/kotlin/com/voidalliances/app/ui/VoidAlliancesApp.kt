@@ -603,7 +603,8 @@ fun VoidAlliancesApp(
                         .height(22.dp),
                 )
 
-                if (BuildConfig.DEBUG) {
+                // ВРЕМЕННО: админ-панель доступна в релизной сборке для тестов (см. MainActivity).
+                if (true) {
                     VisorButton(
                         label = "DEV",
                         accent = VisorColors.VesperaAccent,
@@ -616,7 +617,7 @@ fun VoidAlliancesApp(
                     )
                 }
 
-                if (showAdminPanel && BuildConfig.DEBUG) {
+                if (showAdminPanel) {
                     val transport = game as? com.voidalliances.core.transport.LocalServerTransport
                     Column(
                         Modifier

@@ -853,6 +853,15 @@ class LocalAuthoritativeServer(
                 }
             } ?: Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
             Economy.anomalyTravelSeconds(dist, ships, current.player.faction)
+        } else if (request.missionType == MissionType.SPY) {
+            // Разведка должна завершаться быстро: используем ускоренный маршрут
+            // (как для PvE-сигналов), чтобы длительность не достигала десятков минут.
+            val dist = current.system(origin.systemId)?.let { from ->
+                current.system(targetSystemId)?.let { to ->
+                    Economy.distanceUnits(from, origin.orbit, to, targetOrbit)
+                }
+            } ?: Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
+            Economy.anomalyTravelSeconds(dist, ships, current.player.faction)
         } else {
             current.travelSecondsBetween(origin.id, targetSystemId, targetOrbit, ships)
         }
