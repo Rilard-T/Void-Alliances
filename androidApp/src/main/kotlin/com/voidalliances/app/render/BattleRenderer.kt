@@ -1,0 +1,941 @@
+package com.voidalliances.app.render
+
+import android.opengl.GLES30
+import android.opengl.Matrix
+import com.voidalliances.core.combat.BattleCameraMode
+import com.voidalliances.core.combat.BattleReplay
+import com.voidalliances.core.combat.BattleSide
+import com.voidalliances.core.combat.CombatantType
+import com.voidalliances.core.combat.PhaseTransition
+import com.voidalliances.core.combat.ShieldImpact
+import com.voidalliances.core.combat.SquadManeuver
+import com.voidalliances.core.combat.UnitDestroyed
+import com.voidalliances.core.combat.WeaponFire
+import com.voidalliances.core.model.Biome
+import com.voidalliances.app.debug.DevLog
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipType
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Mutable playback state shared with Compose. The GL thread polls the volatile
+ * fields every frame so the 3D scene stays in lockstep with the HUD.
+ */
+class BattleSceneState {
+    @Volatile var playbackMs: Long = 0L
+    @Volatile var speed: Int = 1
+    @Volatile var cameraMode: BattleCameraMode = BattleCameraMode.BRIDGE_COCKPIT
+    @Volatile var finished: Boolean = false
+    @Volatile var orbitYaw: Float = 0.22f
+    @Volatile var orbitPitch: Float = 0.30f
+    @Volatile var orbitDistance: Float = 30.0f
+    @Volatile var orbitYawVel: Float = 0f
+    @Volatile var orbitPitchVel: Float = 0f
+}
+
+private data class SquadTrack(
+    val squadId: String,
+    val side: BattleSide,
+    val combatantType: CombatantType,
+    val shipType: ShipType?,
+    val faction: Faction,
+    val maneuverStartMs: Long,
+    val maneuverDurationMs: Long,
+    val startPos: FloatArray,
+    val anchorPos: FloatArray,
+    val initialCount: Int,
+    val phaseSeed: Float,
+    val orbitSign: Float,
+)
+
+class BattleRenderer(
+    private val replay: BattleReplay,
+    private val biome: Biome,
+    private val accent: Rgba,
+    private val sceneState: BattleSceneState,
+    meshProvider: MeshProvider = ProceduralMeshProvider(),
+    private val textureProvider: TextureProvider = NoTextureProvider,
+    private val attackerFaction: Faction = Faction.AEGIS,
+    private val defenderFaction: Faction = Faction.KRYOS,
+) : android.opengl.GLSurfaceView.Renderer {
+
+    private val meshCache = MeshCache(meshProvider)
+    private val materialProvider = DefaultMaterialProvider()
+
+    private class Programs {
+        val planet = GlProgram(Shaders.PLANET_VERT, Shaders.PLANET_FRAG)
+        val atmosphere = GlProgram(Shaders.ATMOSPHERE_VERT, Shaders.ATMOSPHERE_FRAG)
+        val starfield = GlProgram(Shaders.STARFIELD_VERT, Shaders.STARFIELD_FRAG)
+        val ship = GlProgram(Shaders.SHIP_VERT, Shaders.SHIP_FRAG)
+        val beam = GlProgram(Shaders.BEAM_VERT, Shaders.BEAM_FRAG)
+        val shield = GlProgram(Shaders.SHIELD_VERT, Shaders.SHIELD_FRAG)
+        val glow = GlProgram(Shaders.GLOW_VERT, Shaders.GLOW_FRAG)
+
+        fun release() {
+            planet.delete()
+            atmosphere.delete()
+            starfield.delete()
+            ship.delete()
+            beam.delete()
+            shield.delete()
+            glow.delete()
+        }
+    }
+
+    private var programs: Programs? = null
+    private var starfieldMesh: GpuMesh? = null
+
+    private val report = replay.report
+    private val events = report.events.sortedBy { it.timestampMs }
+    private val weaponFires = events.filterIsInstance<WeaponFire>()
+    private val shieldImpacts = events.filterIsInstance<ShieldImpact>()
+    private val unitDestructions = events.filterIsInstance<UnitDestroyed>()
+    private val groundTransitions = events.filterIsInstance<PhaseTransition>().filter { it.newPhase.name == "GROUND_ASSAULT" }
+    private val destroyedBySquad: Map<String, List<UnitDestroyed>> = unitDestructions.groupBy { it.squadId }
+    private val squadTracks: List<SquadTrack>
+
+    private var width: Int = 1
+    private var height: Int = 1
+
+    private var lastFrameNanos: Long = 0L
+    private var localPlaybackMs: Long = 0L
+
+    private val viewMatrix = FloatArray(16)
+    private val projMatrix = FloatArray(16)
+    private val vpMatrix = FloatArray(16)
+    private val modelMatrix = FloatArray(16)
+
+    init {
+        val maneuvers = events.filterIsInstance<SquadManeuver>()
+        val tracks = mutableListOf<SquadTrack>()
+        val groupCounts = mutableMapOf<Pair<BattleSide, ShipType>, MutableList<SquadManeuver>>()
+        maneuvers.forEach { m ->
+            groupCounts.getOrPut(m.side to m.shipType.blueprint) { mutableListOf() }.add(m)
+        }
+
+        val perSideTypeIndex = mutableMapOf<Pair<BattleSide, CombatantType>, Int>()
+        val perSideTypeTotal = mutableMapOf<Pair<BattleSide, CombatantType>, Int>()
+        maneuvers.forEach { m ->
+            val key = m.side to CombatantType.of(m.shipType)
+            perSideTypeTotal[key] = (perSideTypeTotal[key] ?: 0) + 1
+        }
+
+        val allocatedBySquad = allocateInitialCounts(maneuvers, groupCounts)
+
+        maneuvers.forEachIndexed { idx, maneuver ->
+            val combatant = CombatantType.of(maneuver.shipType)
+            val classKey = maneuver.side to combatant
+            val classIdx = perSideTypeIndex[classKey] ?: 0
+            perSideTypeIndex[classKey] = classIdx + 1
+            val classTotal = perSideTypeTotal[classKey] ?: 1
+
+            val anchor = computeEchelonAnchor(
+                side = maneuver.side,
+                combatant = combatant,
+                slotIndex = classIdx,
+                slotTotal = classTotal,
+            )
+            val faction = maneuver.faction ?: if (maneuver.side == BattleSide.ATTACKER) attackerFaction else defenderFaction
+            tracks += SquadTrack(
+                squadId = maneuver.squadId,
+                side = maneuver.side,
+                combatantType = combatant,
+                shipType = maneuver.shipType,
+                faction = faction,
+                maneuverStartMs = maneuver.timestampMs,
+                maneuverDurationMs = maneuver.durationMs.coerceAtLeast(1_200L),
+                startPos = anchor,
+                anchorPos = anchor,
+                initialCount = allocatedBySquad[maneuver.squadId] ?: 1,
+                phaseSeed = idx * 0.85f + stableHash(maneuver.squadId) * (2f * PI.toFloat()),
+                orbitSign = if (classIdx % 2 == 0) 1f else -1f,
+            )
+        }
+
+        // Spawn ORBITAL_DEFENSE batteries on the defender's orbital echelon whenever turrets are present.
+        val orbitalRefPresent = weaponFires.any { it.attackerSquadId.contains("orbital_defense") || it.targetSquadId.contains("orbital_defense") } ||
+            shieldImpacts.any { it.targetSquadId.contains("orbital_defense") } ||
+            unitDestructions.any { it.squadId.contains("orbital_defense") }
+        val orbitalTotal = (report.survivingDefenderTurrets + report.defenderLosses.orbitalDefenseUnits)
+            .let { if (it > 0) it else if (orbitalRefPresent) 1 else 0 }
+        if (orbitalTotal > 0) {
+            val anchor = computeEchelonAnchor(
+                side = BattleSide.DEFENDER,
+                combatant = CombatantType.ORBITAL_DEFENSE,
+                slotIndex = 0,
+                slotTotal = 1,
+            )
+            tracks += SquadTrack(
+                squadId = "defender_orbital_defense",
+                side = BattleSide.DEFENDER,
+                combatantType = CombatantType.ORBITAL_DEFENSE,
+                shipType = null,
+                faction = defenderFaction,
+                maneuverStartMs = 0L,
+                maneuverDurationMs = 1L,
+                startPos = anchor,
+                anchorPos = anchor,
+                initialCount = orbitalTotal,
+                phaseSeed = 0.5f,
+                orbitSign = 1f,
+            )
+        }
+
+        squadTracks = tracks
+    }
+
+    private fun allocateInitialCounts(
+        maneuvers: List<SquadManeuver>,
+        grouped: Map<Pair<BattleSide, ShipType>, List<SquadManeuver>>,
+    ): Map<String, Int> {
+        val result = mutableMapOf<String, Int>()
+        grouped.forEach { (key, list) ->
+            val (side, shipType) = key
+            val survivingMap = if (side == BattleSide.ATTACKER) report.survivingAttackerShips else report.survivingDefenderShips
+            val lostMap = if (side == BattleSide.ATTACKER) report.attackerLosses.ships else report.defenderLosses.ships
+            val total = ((survivingMap[shipType] ?: 0) + (lostMap[shipType] ?: 0)).coerceAtLeast(list.size)
+
+            val destroyedPerSquad = list.associate { m ->
+                m.squadId to (destroyedBySquad[m.squadId]?.sumOf { it.unitsLost } ?: 0)
+            }
+            val destroyedSum = destroyedPerSquad.values.sum()
+            var remainingSurviving = (total - destroyedSum).coerceAtLeast(0)
+
+            val base = IntArray(list.size) { i -> destroyedPerSquad[list[i].squadId] ?: 0 }
+            var idx = 0
+            while (remainingSurviving > 0) {
+                base[idx % list.size]++
+                remainingSurviving--
+                idx++
+            }
+            list.forEachIndexed { i, m ->
+                result[m.squadId] = base[i].coerceAtLeast(1)
+            }
+        }
+        maneuvers.forEach { m ->
+            if (m.squadId !in result) result[m.squadId] = 1
+        }
+        return result
+    }
+
+    /**
+     * 2.5x wider echelon spacing so attacker & defender fleets engage across a vast orbital arena
+     * rather than clumping together in the center.
+     */
+    private fun computeEchelonAnchor(
+        side: BattleSide,
+        combatant: CombatantType,
+        slotIndex: Int,
+        slotTotal: Int,
+    ): FloatArray {
+        val sideSign = if (side == BattleSide.ATTACKER) -1f else 1f
+        val (xDist, yBase, zSpread) = when (combatant) {
+            CombatantType.CARRIER, CombatantType.CARGO -> Triple(24.0f, 1.8f, 12.0f)
+            CombatantType.ORBITAL_DEFENSE -> Triple(20.0f, -0.5f, 10.0f)
+            CombatantType.BOMBER -> Triple(18.0f, 1.2f, 14.0f)
+            CombatantType.FIGHTER -> Triple(13.0f, -0.35f, 16.0f)
+            else -> Triple(10.0f, 2.0f, 18.0f)
+        }
+        val centeredOffset = if (slotTotal <= 1) {
+            0f
+        } else {
+            (slotIndex.toFloat() / (slotTotal - 1).toFloat()) * 2f - 1f
+        }
+        val z = centeredOffset * zSpread + (if (side == BattleSide.ATTACKER) -0.9f else 0.9f)
+        val y = yBase + ((slotIndex % 2) * 2 - 1) * 0.95f
+        return floatArrayOf(sideSign * xDist, y, z)
+    }
+
+    fun applyDrag(dx: Float, dy: Float) {
+        if (sceneState.cameraMode != BattleCameraMode.THIRD_PERSON_ORBIT) return
+        sceneState.orbitYaw -= dx * 0.006f
+        sceneState.orbitPitch = (sceneState.orbitPitch + dy * 0.006f).coerceIn(-0.9f, 0.9f)
+        sceneState.orbitYawVel = (-dx * 0.003f).coerceIn(-0.04f, 0.04f)
+        sceneState.orbitPitchVel = (dy * 0.003f).coerceIn(-0.04f, 0.04f)
+    }
+
+    fun applyZoom(scaleFactor: Float) {
+        if (sceneState.cameraMode != BattleCameraMode.THIRD_PERSON_ORBIT) return
+        sceneState.orbitDistance = (sceneState.orbitDistance / scaleFactor).coerceIn(12f, 56f)
+    }
+
+    fun fling(vx: Float, vy: Float) {
+        if (sceneState.cameraMode != BattleCameraMode.THIRD_PERSON_ORBIT) return
+        sceneState.orbitYawVel = (sceneState.orbitYawVel - vx * 0.00018f).coerceIn(-0.045f, 0.045f)
+        sceneState.orbitPitchVel = (sceneState.orbitPitchVel + vy * 0.00018f).coerceIn(-0.045f, 0.045f)
+    }
+
+    @Volatile var isReleased: Boolean = false
+
+    override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
+        isReleased = false
+        GLES30.glClearColor(0.01f, 0.015f, 0.03f, 1f)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        meshCache.clear()
+        textureProvider.clear()
+        programs = Programs()
+        lastFrameNanos = 0L
+
+        // Build starfield once so the viewport is populated from frame 0.
+        val rng = java.util.Random(101)
+        val starCount = 260
+        val positions = FloatArray(starCount * 3)
+        val normals = FloatArray(starCount * 3)
+        val uvs = FloatArray(starCount * 2)
+        for (i in 0 until starCount) {
+            positions[i * 3] = rng.nextFloat() * 2f - 1f
+            positions[i * 3 + 1] = rng.nextFloat() * 2f - 1f
+            positions[i * 3 + 2] = 0f
+            normals[i * 3] = 1f + rng.nextFloat() * 2.8f
+            uvs[i * 2] = rng.nextFloat()
+        }
+        starfieldMesh = meshCache.put("battle_starfield", MeshData(positions, normals, uvs, IntArray(0)))
+
+        // Fast GPU upload from memory-preloaded AssetDataCache buffers.
+        meshCache.get(MeshKeys.PLANET)
+        meshCache.get(MeshKeys.QUAD)
+        meshCache.get(MeshKeys.BEAM)
+        meshCache.get(MeshKeys.POD)
+        squadTracks.forEach { track ->
+            val asset = ShipAssetCatalog.forCombatant(track.faction, track.combatantType)
+            meshCache.get(asset?.key ?: ShipAssetCatalog.proceduralKey(track.combatantType))
+            asset?.diffusePath?.let(textureProvider::texture)
+            asset?.emissivePath?.let(textureProvider::texture)
+        }
+    }
+
+    override fun onSurfaceChanged(gl: javax.microedition.khronos.opengles.GL10?, w: Int, h: Int) {
+        isReleased = false
+        width = w
+        height = h
+        GLES30.glViewport(0, 0, w, h)
+        val aspect = w.toFloat() / h.coerceAtLeast(1).toFloat()
+        Matrix.perspectiveM(projMatrix, 0, 56f, aspect, 0.2f, 240f)
+    }
+
+    override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
+        if (isReleased) {
+            isReleased = false
+        }
+        if (programs == null || starfieldMesh == null) {
+            DevLog.warn("BattleRenderer", "recreating GL programs/mesh")
+            onSurfaceCreated(gl, null)
+        }
+        val viewport = IntArray(4)
+        GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, viewport, 0)
+        if (viewport[2] > 0 && viewport[3] > 0 && (viewport[2] != width || viewport[3] != height)) {
+            onSurfaceChanged(gl, viewport[2], viewport[3])
+        }
+        GLES30.glViewport(0, 0, width.coerceAtLeast(1), height.coerceAtLeast(1))
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        textureProvider.syncOtaGeneration()
+
+        val progs = programs ?: return
+        val planetProgram = progs.planet
+        val atmosphereProgram = progs.atmosphere
+        val starfieldProgram = progs.starfield
+        val shipProgram = progs.ship
+        val shieldProgram = progs.shield
+
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+
+        // Advance replay timer cleanly from t = 0 to duration and signal completion.
+        val nowNanos = System.nanoTime()
+        val duration = replay.durationMs.coerceAtLeast(1L)
+        if (lastFrameNanos == 0L) {
+            lastFrameNanos = nowNanos
+            localPlaybackMs = sceneState.playbackMs.coerceIn(0L, duration)
+        } else {
+            val dtMs = ((nowNanos - lastFrameNanos) / 1_000_000L).coerceIn(0L, 100L)
+            lastFrameNanos = nowNanos
+            if (!sceneState.finished) {
+                val speed = sceneState.speed.coerceAtLeast(1)
+                val next = localPlaybackMs + dtMs * speed
+                if (next >= duration) {
+                    localPlaybackMs = duration
+                    sceneState.playbackMs = duration
+                    sceneState.finished = true
+                } else {
+                    localPlaybackMs = next
+                    sceneState.playbackMs = next
+                }
+            }
+        }
+        val t = localPlaybackMs
+        val cameraMode = sceneState.cameraMode
+
+        // Starfield backdrop.
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+        starfieldProgram.use()
+        starfieldProgram.setFloat("uTime", t / 1000f)
+        starfieldProgram.setFloat("uScale", height / 190f)
+        starfieldMesh?.drawPoints()
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        // Compute flagship impact shake once for both camera & cockpit inertia.
+        var impactImpulseX = 0f
+        var impactImpulseY = 0f
+        shieldImpacts.forEach { ev ->
+            val isAttackerHit = ev.targetSquadId.startsWith("attacker") || ev.targetSquadId.contains("aegis") || ev.targetSquadId.contains("vespera")
+            if (isAttackerHit) {
+                val age = t - ev.timestampMs
+                if (age in 0..320) {
+                    val k = (1f - age / 320f) * ev.hitIntensity.toFloat()
+                    impactImpulseX += sin((t + ev.timestampMs).toDouble() * 0.045).toFloat() * k
+                    impactImpulseY += cos((t + ev.timestampMs).toDouble() * 0.065).toFloat() * k
+                }
+            }
+        }
+
+        // Camera setup.
+        val eyeX: Float; val eyeY: Float; val eyeZ: Float
+        val centerX: Float; val centerY: Float; val centerZ: Float
+        if (cameraMode == BattleCameraMode.THIRD_PERSON_ORBIT) {
+            sceneState.orbitYaw += sceneState.orbitYawVel
+            sceneState.orbitPitch = (sceneState.orbitPitch + sceneState.orbitPitchVel).coerceIn(-0.9f, 0.9f)
+            sceneState.orbitYawVel *= 0.90f
+            sceneState.orbitPitchVel *= 0.90f
+            val cosP = cos(sceneState.orbitPitch)
+            val sinP = sin(sceneState.orbitPitch)
+            val cosY = cos(sceneState.orbitYaw)
+            val sinY = sin(sceneState.orbitYaw)
+            eyeX = sinY * cosP * sceneState.orbitDistance
+            eyeY = sinP * sceneState.orbitDistance + 1.2f
+            eyeZ = cosY * cosP * sceneState.orbitDistance
+            centerX = 0f; centerY = 0.6f; centerZ = 0f
+        } else {
+            val driftZ = sin(t / 3800.0).toFloat() * 0.45f
+            eyeX = -26.0f + impactImpulseX * 0.14f
+            eyeY = 3.2f + impactImpulseY * 0.10f
+            eyeZ = driftZ
+            centerX = 9.0f
+            centerY = 0.4f
+            centerZ = 0f
+        }
+        Matrix.setLookAtM(viewMatrix, 0, eyeX, eyeY, eyeZ, centerX, centerY, centerZ, 0f, 1f, 0f)
+        Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
+
+        // Background planet behind defender orbital defense line.
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, 36.0f, -5.0f, -13.0f)
+        Matrix.scaleM(modelMatrix, 0, 12.5f, 12.5f, 12.5f)
+        val planetMvp = FloatArray(16)
+        Matrix.multiplyMM(planetMvp, 0, vpMatrix, 0, modelMatrix, 0)
+        val planetMat = materialProvider.planet(biome)
+        planetProgram.use()
+        planetProgram.setMat4("uMvp", planetMvp)
+        planetProgram.setMat4("uModel", modelMatrix)
+        planetProgram.setInt("uBiome", SceneLayout.biomeIndex(biome))
+        planetProgram.setFloat("uTime", t / 1000f)
+        planetProgram.setFloat("uSeed", planetMat.seed)
+        // Same oblique sun as the strategic map so the backdrop planet matches.
+        planetProgram.setVec3("uLightDir", PlanetLighting.X, PlanetLighting.Y, PlanetLighting.Z)
+        planetProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
+        planetProgram.setVec3("uAtmosphere", planetMat.atmosphere.r, planetMat.atmosphere.g, planetMat.atmosphere.b)
+        val planetTextures = PlanetTextureCatalog.wild(biome)
+        val dayMap = textureProvider.texture(planetTextures.dayMap)
+        val emissiveMap = planetTextures.emissiveMap?.let(textureProvider::texture)
+        planetProgram.setInt("uHasTexture", if (dayMap != null) 1 else 0)
+        planetProgram.setInt("uHasEmissive", if (emissiveMap != null) 1 else 0)
+        planetProgram.setFloat("uEmissiveStrength", planetTextures.emissiveStrength)
+        if (dayMap != null) {
+            planetProgram.setInt("uDayMap", 0)
+            dayMap.bind(0)
+        }
+        if (emissiveMap != null) {
+            planetProgram.setInt("uEmissiveMap", 1)
+            emissiveMap.bind(1)
+        }
+        meshCache.get(MeshKeys.PLANET).draw()
+
+        // Atmosphere limb.
+        GLES30.glDepthMask(false)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+        val atmModel = modelMatrix.copyOf()
+        Matrix.scaleM(atmModel, 0, 1.05f, 1.05f, 1.05f)
+        val atmMvp = FloatArray(16)
+        Matrix.multiplyMM(atmMvp, 0, vpMatrix, 0, atmModel, 0)
+        atmosphereProgram.use()
+        atmosphereProgram.setMat4("uMvp", atmMvp)
+        atmosphereProgram.setMat4("uModel", atmModel)
+        atmosphereProgram.setVec3("uColor", planetMat.atmosphere.r, planetMat.atmosphere.g, planetMat.atmosphere.b)
+        atmosphereProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
+        atmosphereProgram.setFloat("uIntensity", 0.7f)
+        meshCache.get(MeshKeys.PLANET).draw()
+        GLES30.glDepthMask(true)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        // Squads (ships & orbital defense batteries) strictly nose-first along velocity.
+        for (track in squadTracks) {
+            val lostSoFar = destroyedBySquad[track.squadId]
+                ?.filter { it.timestampMs <= t }
+                ?.sumOf { it.unitsLost } ?: 0
+            val alive = (track.initialCount - lostSoFar).coerceAtLeast(0)
+            if (alive <= 0) continue
+
+            val pos = squadPosition(track, t)
+            val orientation = squadOrientation(track, t)
+            val fwd = orientation.forward
+            val up = orientation.up
+            val right = orientation.right
+
+            val shipColor = if (track.side == BattleSide.ATTACKER) Rgba(0.22f, 0.55f, 0.95f) else Rgba(0.95f, 0.32f, 0.28f)
+            val asset = ShipAssetCatalog.forCombatant(track.faction, track.combatantType)
+            val meshKey = asset?.key ?: ShipAssetCatalog.proceduralKey(track.combatantType)
+            val diffuseMap = asset?.diffusePath?.let(textureProvider::texture)
+            val emissiveMap = asset?.emissivePath?.let(textureProvider::texture)
+            val textured = diffuseMap != null
+            val shipScale = if (textured) {
+                (asset?.classScale ?: SHIP_SCALE) * ASSET_SCALE_MULT
+            } else {
+                SHIP_SCALE
+            }
+
+            val count = alive.coerceAtMost(6)
+            for (i in 0 until count) {
+                val (lat, vert, aft) = if (track.combatantType == CombatantType.ORBITAL_DEFENSE) {
+                    val row = i - (count - 1) * 0.5f
+                    Triple(row * 3.6f, (i % 2) * 1.4f - 0.5f, (i % 2) * 0.8f)
+                } else {
+                    Triple(
+                        ((i % 3) - 1) * 1.35f,
+                        (i / 3) * 0.95f - 0.40f,
+                        (i % 2) * -1.15f,
+                    )
+                }
+                val wx = pos[0] + right[0] * lat + up[0] * vert + fwd[0] * aft
+                val wy = pos[1] + right[1] * lat + up[1] * vert + fwd[1] * aft
+                val wz = pos[2] + right[2] * lat + up[2] * vert + fwd[2] * aft
+
+                val m = buildOrientedShipMatrix(wx, wy, wz, fwd, up, right, shipScale)
+                val smvp = FloatArray(16)
+                Matrix.multiplyMM(smvp, 0, vpMatrix, 0, m, 0)
+                shipProgram.use()
+                applyShipUniforms(shipProgram, smvp, m, shipColor, 0.08f, 0.05f, diffuseMap, emissiveMap, eyeX, eyeY, eyeZ)
+                meshCache.get(meshKey).draw()
+                // Engine glow / thruster bloom at the ship's tail.
+                val enginePos = floatArrayOf(
+                    wx - fwd[0] * 1.1f,
+                    wy - fwd[1] * 1.1f,
+                    wz - fwd[2] * 1.1f,
+                )
+                drawGlowBillboard(enginePos, 0.7f, shipColor, 0.55f, 2.6f, vpMatrix)
+                // Engine trail (short streak behind the ship).
+                val trailStart = floatArrayOf(
+                    wx - fwd[0] * 3.2f,
+                    wy - fwd[1] * 3.2f,
+                    wz - fwd[2] * 3.2f,
+                )
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+                drawBeam(trailStart, enginePos, 0.12f, shipColor, 0.45f, vpMatrix)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            }
+        }
+
+        // Weapon fire beams + bolts.
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+        weaponFires.forEach { ev ->
+            val age = t - ev.timestampMs
+            if (age !in 0..460) return@forEach
+            val p0 = positionOfSquadOrTurret(ev.attackerSquadId, t) ?: return@forEach
+            val p1 = positionOfSquadOrTurret(ev.targetSquadId, t) ?: return@forEach
+            // Курсовая стрельба: INTERCEPTOR/FIGHTER/BOMBER стреляют только в узкий
+            // фронтальный конус (до 30°). Круговой сектор — только у CARRIER и ORBITAL_DEFENSE.
+            val circularFire = ev.attackerSquadId.contains("carrier") || ev.attackerSquadId.contains("orbital_defense")
+            if (!circularFire) {
+                val attackerTrack = squadTracks.firstOrNull { it.squadId == ev.attackerSquadId }
+                if (attackerTrack != null) {
+                    val orientation = squadOrientation(attackerTrack, t)
+                    val fwd = orientation.forward
+                    val toTarget = floatArrayOf(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
+                    val toTargetNorm = normalize3(toTarget)
+                    val cosAngle = (fwd[0] * toTargetNorm[0] + fwd[1] * toTargetNorm[1] + fwd[2] * toTargetNorm[2]).coerceIn(-1f, 1f)
+                    val angleDeg = Math.toDegrees(kotlin.math.acos(cosAngle.toDouble())).toFloat()
+                    if (angleDeg > 30f) return@forEach
+                }
+            }
+            val beamMat = materialProvider.weapon(ev.weaponStyle, ev.vfxSkinId)
+            val fade = 1f - age / 460f
+            val intensity = beamMat.intensity * fade
+            drawBeam(p0, p1, 0.16f, beamMat.color, intensity, vpMatrix)
+
+            val boltFrac = (age / 260f).coerceIn(0f, 1f)
+            val bx = p0[0] + (p1[0] - p0[0]) * boltFrac
+            val by = p0[1] + (p1[1] - p0[1]) * boltFrac
+            val bz = p0[2] + (p1[2] - p0[2]) * boltFrac
+            drawGlowBillboard(floatArrayOf(bx, by, bz), 0.70f, beamMat.color, intensity * 1.4f, 2.2f, vpMatrix)
+
+            if (age <= 140L) {
+                drawGlowBillboard(p0, 0.55f, beamMat.color, (1f - age / 140f) * 1.3f, 2.5f, vpMatrix)
+            } else if (age in 180L..420L) {
+                val sparkFade = 1f - (age - 180L) / 240f
+                drawGlowBillboard(p1, 0.80f, beamMat.color, sparkFade * 1.3f, 2.0f, vpMatrix)
+            }
+        }
+
+        // Compact translucent shield impacts (half radius, reduced opacity so silhouettes stay crisp).
+        shieldImpacts.forEach { ev ->
+            val age = t - ev.timestampMs
+            if (age !in 0..550) return@forEach
+            val pos = positionOfSquadOrTurret(ev.targetSquadId, t) ?: return@forEach
+            val shieldMat = materialProvider.shield(
+                weaponFires.firstOrNull { it.targetSquadId == ev.targetSquadId }?.vfxSkinId,
+                ev.hitIntensity.toFloat(),
+            )
+            val intensity = shieldMat.intensity * 0.30f * (1f - age / 550f)
+            // Точечная вспышка попадания (без крупной сферы-пузыря).
+            GLES30.glDepthMask(false)
+            drawGlowBillboard(pos, 1.1f, shieldMat.color, intensity * 2.0f, 2.4f, vpMatrix)
+            GLES30.glDepthMask(true)
+        }
+
+        // Explosions when units are destroyed.
+        unitDestructions.forEach { ev ->
+            val age = t - ev.timestampMs
+            if (age !in 0..1150) return@forEach
+            val pos = positionOfSquadOrTurret(ev.squadId, ev.timestampMs) ?: return@forEach
+            val expMat = materialProvider.explosion(null)
+            val frac = (age / 1150f).coerceIn(0f, 1f)
+            val expScale = (1.1f + ev.explosionScale.toFloat() * 3.1f) * (0.45f + frac * 1.15f)
+            val intensity = (1f - frac).coerceAtLeast(0f)
+            drawGlowBillboard(pos, expScale * 2.4f, expMat.color, intensity * 2.0f, expMat.falloff, vpMatrix)
+            drawGlowBillboard(pos, expScale * 1.2f, Rgba(1f, 0.96f, 0.85f), intensity * 1.7f, 3.0f, vpMatrix)
+            for (s in 0 until 4) {
+                val angle = s * 1.57f + ev.timestampMs * 0.01f
+                val dist = frac * expScale * 1.5f
+                val sp = floatArrayOf(
+                    pos[0] + cos(angle) * dist,
+                    pos[1] + sin(angle * 1.7f) * dist * 0.6f,
+                    pos[2] + sin(angle) * dist,
+                )
+                drawGlowBillboard(sp, 0.42f * (1f - frac * 0.5f), Rgba(1f, 0.62f, 0.22f), intensity * 1.2f, 2.2f, vpMatrix)
+            }
+        }
+
+        // Landing pods during ground assault transitions.
+        groundTransitions.forEach { ev ->
+            val age = t - ev.timestampMs
+            if (age !in 0..3200) return@forEach
+            val progress = (age / 3200f).coerceIn(0f, 1f)
+            val eased = progress * progress
+            val y = 9f - eased * 12.5f
+            for (i in 0 until 4) {
+                val x = -2.0f + i * 1.4f
+                val z = 0.8f * (i % 2) - 0.4f
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.translateM(modelMatrix, 0, x, y, z)
+                Matrix.scaleM(modelMatrix, 0, 0.35f, 0.35f, 0.35f)
+                val pmvp = FloatArray(16)
+                Matrix.multiplyMM(pmvp, 0, vpMatrix, 0, modelMatrix, 0)
+                shipProgram.use()
+                shipProgram.setMat4("uMvp", pmvp)
+                shipProgram.setMat4("uModel", modelMatrix)
+                shipProgram.setInt("uHasTexture", 0)
+                shipProgram.setVec3("uColor", 0.28f, 0.32f, 0.40f)
+                shipProgram.setVec3("uAccent", accent.r, accent.g, accent.b)
+                shipProgram.setVec3("uLightDir", 0.4f, 0.6f, 0.5f)
+                shipProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
+                shipProgram.setFloat("uGlow", 0.06f)
+                shipProgram.setFloat("uEmissive", 0.08f)
+                meshCache.get(MeshKeys.POD).draw()
+            }
+        }
+
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+    }
+
+    private fun positionOfSquadOrTurret(squadId: String, timeMs: Long): FloatArray? {
+        val track = squadTracks.firstOrNull { it.squadId == squadId }
+        if (track != null) return squadPosition(track, timeMs)
+        if (squadId.contains("orbital_defense")) return floatArrayOf(15.8f, -0.5f, 0f)
+        return null
+    }
+
+    /**
+     * Smooth zero-jerk launch directly from each squadron's echelon anchor with a
+     * 2-second smoothstep acceleration ramp so ships never lunge at replay start.
+     */
+    private fun squadPosition(track: SquadTrack, timeMs: Long): FloatArray {
+        val sideSign = if (track.side == BattleSide.ATTACKER) -1f else 1f
+        val anchor = track.anchorPos
+        val rawSec = timeMs.toFloat() / 1000f
+        val uRamp = (rawSec / 2.0f).coerceIn(0f, 1f)
+        val ramp = uRamp * uRamp * (3f - 2f * uRamp)
+        // Continuous integral-like time curve: zero velocity at t = 0, ramping smoothly to 1x by t = 2s.
+        val effectiveSec = if (rawSec < 2.0f) rawSec * 0.5f * ramp else rawSec - 1.0f
+
+        return when (track.combatantType) {
+            CombatantType.CARRIER, CombatantType.CARGO, CombatantType.ORBITAL_DEFENSE -> {
+                val theta = effectiveSec * 0.10f
+                val env = ramp
+                floatArrayOf(
+                    anchor[0] + sin(theta * 0.65f) * 0.40f * env,
+                    anchor[1] + (cos(theta * 0.45f) - 1f) * 0.22f * env,
+                    anchor[2] + sin(theta) * 0.55f * env,
+                )
+            }
+            CombatantType.BOMBER -> {
+                val theta = effectiveSec * 0.29f
+                val rx = 13.0f * (0.25f + 0.75f * ramp)
+                val rz = 9.5f * (0.25f + 0.75f * ramp)
+                val ry = 2.1f * (0.25f + 0.75f * ramp)
+                floatArrayOf(
+                    anchor[0] - sideSign * rx * (1f - cos(theta)) * 0.55f,
+                    anchor[1] + sin(theta) * ry * track.orbitSign,
+                    anchor[2] + sin(theta) * rz * track.orbitSign,
+                )
+            }
+            CombatantType.FIGHTER -> {
+                val theta = effectiveSec * 0.40f
+                val rx = 11.5f * (0.25f + 0.75f * ramp)
+                val rz = 10.5f * (0.25f + 0.75f * ramp)
+                val ry = 2.6f * (0.25f + 0.75f * ramp)
+                floatArrayOf(
+                    anchor[0] - sideSign * rx * (1f - cos(theta)) * 0.58f,
+                    anchor[1] + sin(theta) * ry * track.orbitSign,
+                    anchor[2] + sin(theta) * rz * track.orbitSign,
+                )
+            }
+            else -> {
+                val theta = effectiveSec * 0.52f
+                val rx = 13.5f * (0.25f + 0.75f * ramp)
+                val rz = 12.0f * (0.25f + 0.75f * ramp)
+                val ry = 3.1f * (0.25f + 0.75f * ramp)
+                floatArrayOf(
+                    anchor[0] - sideSign * rx * (1f - cos(theta)) * 0.62f,
+                    anchor[1] + sin(theta) * ry * track.orbitSign,
+                    anchor[2] + sin(theta) * rz * track.orbitSign,
+                )
+            }
+        }
+    }
+
+    private class ShipOrientation(
+        val forward: FloatArray,
+        val up: FloatArray,
+        val right: FloatArray,
+    )
+
+    private fun squadOrientation(track: SquadTrack, timeMs: Long): ShipOrientation {
+        val sideSign = if (track.side == BattleSide.ATTACKER) 1f else -1f
+        val baseForward = floatArrayOf(sideSign, 0f, 0f)
+        val worldUp = floatArrayOf(0f, 1f, 0f)
+
+        if (track.combatantType == CombatantType.CARRIER ||
+            track.combatantType == CombatantType.CARGO ||
+            track.combatantType == CombatantType.ORBITAL_DEFENSE
+        ) {
+            val right = normalize3(cross3(baseForward, worldUp))
+            val up = normalize3(cross3(right, baseForward))
+            return ShipOrientation(baseForward, up, right)
+        }
+
+        val pPrev = squadPosition(track, (timeMs - 140L).coerceAtLeast(0L))
+        val pCurr = squadPosition(track, timeMs)
+        val pNext = squadPosition(track, timeMs + 140L)
+        val vCurr = floatArrayOf(pNext[0] - pPrev[0], pNext[1] - pPrev[1], pNext[2] - pPrev[2])
+        val speedNorm = length3(vCurr)
+        val rawFwd = if (speedNorm > 1e-4f) normalize3(vCurr) else baseForward
+        // Smoothly blend initial formation heading into trajectory tangent during start-up acceleration.
+        val blend = (timeMs.toFloat() / 900f).coerceIn(0f, 1f)
+        val fwd = normalize3(
+            floatArrayOf(
+                baseForward[0] * (1f - blend) + rawFwd[0] * blend,
+                baseForward[1] * (1f - blend) + rawFwd[1] * blend,
+                baseForward[2] * (1f - blend) + rawFwd[2] * blend,
+            )
+        )
+
+        var right = cross3(fwd, worldUp)
+        right = if (length3(right) > 1e-4f) normalize3(right) else floatArrayOf(0f, 0f, 1f)
+        val upBase = normalize3(cross3(right, fwd))
+
+        val v0 = normalize3Or(floatArrayOf(pCurr[0] - pPrev[0], 0f, pCurr[2] - pPrev[2]), fwd)
+        val v1 = normalize3Or(floatArrayOf(pNext[0] - pCurr[0], 0f, pNext[2] - pCurr[2]), fwd)
+        val turnCrossY = v0[2] * v1[0] - v0[0] * v1[2]
+        val rollRad = (turnCrossY * 6.0f * blend).coerceIn(-0.42f, 0.42f)
+        val cr = cos(rollRad)
+        val sr = sin(rollRad)
+        val upBanked = floatArrayOf(
+            upBase[0] * cr + right[0] * sr,
+            upBase[1] * cr + right[1] * sr,
+            upBase[2] * cr + right[2] * sr,
+        )
+        val rightBanked = floatArrayOf(
+            right[0] * cr - upBase[0] * sr,
+            right[1] * cr - upBase[1] * sr,
+            right[2] * cr - upBase[2] * sr,
+        )
+        return ShipOrientation(fwd, upBanked, rightBanked)
+    }
+
+    /**
+     * Builds the 4x4 model matrix directly from orthonormal basis vectors.
+     * Note: ObjParser already normalizes all 18 .obj assets (and procedural hulls)
+     * with nose along +X, up along +Y, and right along +Z — so +fwd/+up/+right
+     * aligns every model strictly nose-first without any extra 180-degree inversion.
+     */
+    private fun buildOrientedShipMatrix(
+        wx: Float,
+        wy: Float,
+        wz: Float,
+        fwd: FloatArray,
+        up: FloatArray,
+        right: FloatArray,
+        scale: Float,
+    ): FloatArray {
+        val m = FloatArray(16)
+        m[0] = fwd[0] * scale; m[1] = fwd[1] * scale; m[2] = fwd[2] * scale; m[3] = 0f
+        m[4] = up[0] * scale; m[5] = up[1] * scale; m[6] = up[2] * scale; m[7] = 0f
+        m[8] = right[0] * scale; m[9] = right[1] * scale; m[10] = right[2] * scale; m[11] = 0f
+        m[12] = wx; m[13] = wy; m[14] = wz; m[15] = 1f
+        return m
+    }
+
+    private fun drawGlowBillboard(
+        center: FloatArray,
+        size: Float,
+        color: Rgba,
+        intensity: Float,
+        falloff: Float,
+        viewProj: FloatArray,
+    ) {
+        val glowProgram = programs?.glow ?: return
+        val right = floatArrayOf(viewMatrix[0], viewMatrix[4], viewMatrix[8])
+        val up = floatArrayOf(viewMatrix[1], viewMatrix[5], viewMatrix[9])
+        glowProgram.use()
+        glowProgram.setMat4("uViewProj", viewProj)
+        glowProgram.setVec3("uCenter", center[0], center[1], center[2])
+        glowProgram.setVec3("uCameraRight", right[0], right[1], right[2])
+        glowProgram.setVec3("uCameraUp", up[0], up[1], up[2])
+        glowProgram.setFloat("uSize", size)
+        glowProgram.setFloat("uStretch", 1f)
+        glowProgram.setVec3("uColor", color.r, color.g, color.b)
+        glowProgram.setFloat("uIntensity", intensity)
+        glowProgram.setFloat("uFalloff", falloff)
+        meshCache.get(MeshKeys.QUAD).draw()
+    }
+
+    private fun drawBeam(start: FloatArray, end: FloatArray, width: Float, color: Rgba, intensity: Float, viewProj: FloatArray) {
+        val beamProgram = programs?.beam ?: return
+        val dx = end[0] - start[0]
+        val dy = end[1] - start[1]
+        val dz = end[2] - start[2]
+        val length = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-4f)
+        val zx = dx / length; val zy = dy / length; val zz = dz / length
+        var ux = 0f; var uy = 1f; var uz = 0f
+        if (abs(zy) > 0.99f) { ux = 1f; uy = 0f; uz = 0f }
+        val cx = uy * zz - uz * zy
+        val cy = uz * zx - ux * zz
+        val cz = ux * zy - uy * zx
+        val clen = sqrt(cx * cx + cy * cy + cz * cz).coerceAtLeast(1e-4f)
+        val xx = cx / clen; val xy = cy / clen; val xz = cz / clen
+        val yx = zy * xz - zz * xy
+        val yy = zz * xx - zx * xz
+        val yz = zx * xy - zy * xx
+        val m = FloatArray(16)
+        m[0] = xx * width; m[1] = xy * width; m[2] = xz * width; m[3] = 0f
+        m[4] = yx * width; m[5] = yy * width; m[6] = yz * width; m[7] = 0f
+        m[8] = zx * length; m[9] = zy * length; m[10] = zz * length; m[11] = 0f
+        m[12] = start[0]; m[13] = start[1]; m[14] = start[2]; m[15] = 1f
+        val beamMvp = FloatArray(16)
+        Matrix.multiplyMM(beamMvp, 0, viewProj, 0, m, 0)
+        beamProgram.use()
+        beamProgram.setMat4("uMvp", beamMvp)
+        beamProgram.setVec3("uColor", color.r, color.g, color.b)
+        beamProgram.setFloat("uIntensity", intensity)
+        beamProgram.setFloat("uTime", (System.currentTimeMillis() % 100000) / 1000f)
+        meshCache.get(MeshKeys.BEAM).draw()
+    }
+
+    private fun applyShipUniforms(
+        shipProgram: GlProgram,
+        mvp: FloatArray,
+        model: FloatArray,
+        hullColor: Rgba,
+        glow: Float,
+        emissive: Float,
+        diffuseMap: GpuTexture?,
+        emissiveMap: GpuTexture?,
+        eyeX: Float,
+        eyeY: Float,
+        eyeZ: Float,
+    ) {
+        shipProgram.setMat4("uMvp", mvp)
+        shipProgram.setMat4("uModel", model)
+        shipProgram.setVec3("uColor", hullColor.r, hullColor.g, hullColor.b)
+        shipProgram.setVec3("uAccent", accent.r, accent.g, accent.b)
+        shipProgram.setVec3("uLightDir", 0.4f, 0.6f, 0.5f)
+        shipProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
+        shipProgram.setFloat("uGlow", glow)
+        shipProgram.setFloat("uEmissive", emissive)
+        shipProgram.setInt("uHasTexture", if (diffuseMap != null) 1 else 0)
+        if (diffuseMap != null) {
+            shipProgram.setInt("uDiffuse", 0)
+            shipProgram.setInt("uEmissiveMap", 1)
+            shipProgram.setFloat("uEmissiveBoost", ENGINE_GLOW)
+            diffuseMap.bind(0)
+            (emissiveMap ?: GpuTexture.NONE).bind(1)
+        }
+    }
+
+    fun release() {
+        if (isReleased) return
+        isReleased = true
+        meshCache.release()
+        textureProvider.release()
+        starfieldMesh = null
+        programs?.release()
+        programs = null
+    }
+
+    private fun cross3(a: FloatArray, b: FloatArray): FloatArray = floatArrayOf(
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+
+    private fun length3(v: FloatArray): Float = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+
+    private fun normalize3(v: FloatArray): FloatArray {
+        val len = length3(v).coerceAtLeast(1e-4f)
+        return floatArrayOf(v[0] / len, v[1] / len, v[2] / len)
+    }
+
+    private fun normalize3Or(v: FloatArray, fallback: FloatArray): FloatArray =
+        if (length3(v) > 1e-4f) normalize3(v) else fallback
+
+    private fun stableHash(id: String): Float {
+        var h = 0x811c9dc5.toInt()
+        for (c in id) {
+            h = (h xor c.code) * 0x01000193
+        }
+        return (h and 0x7fffffff).toFloat() / 0x7fffffff.toFloat()
+    }
+
+    companion object {
+        private const val SHIP_SCALE = 0.88f
+        private const val ASSET_SCALE_MULT = 1.45f
+        private const val ENGINE_GLOW = 1.6f
+    }
+}

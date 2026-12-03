@@ -1,0 +1,634 @@
+package com.voidalliances.app.render
+
+import android.opengl.GLES30
+import android.opengl.Matrix
+import com.voidalliances.core.combat.CombatantType
+import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FleetMission
+import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.SpaceAnomaly
+import com.voidalliances.app.debug.DevLog
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Mutable snapshot of the system scene. Updated by Compose on every state tick;
+ * the GL thread reads the volatile fields without locking.
+ */
+class StarSystemScene {
+    @Volatile var planets: List<Planet> = emptyList()
+    @Volatile var anomalies: List<SpaceAnomaly> = emptyList()
+    @Volatile var missions: List<FleetMission> = emptyList()
+    // Игровое время для орбитального движения (мс). Обновляется из Compose,
+    // чтобы планеты двигались плавно и не телепортировались при смене масштаба.
+    @Volatile var simTimeMs: Long = System.currentTimeMillis()
+}
+
+class StarSystemRenderer(
+    private val accent: Rgba,
+    private val projection: ScreenProjection?,
+    private val scene: StarSystemScene,
+    meshProvider: MeshProvider = ProceduralMeshProvider(),
+    private val textureProvider: TextureProvider = NoTextureProvider,
+    private val playerFaction: Faction = Faction.AEGIS,
+) : android.opengl.GLSurfaceView.Renderer {
+
+    private val meshCache = MeshCache(meshProvider)
+    private val materialProvider = DefaultMaterialProvider()
+
+    private class Programs {
+        val star = GlProgram(Shaders.STAR_VERT, Shaders.STAR_FRAG)
+        val planet = GlProgram(Shaders.PLANET_VERT, Shaders.PLANET_FRAG)
+        val atmosphere = GlProgram(Shaders.ATMOSPHERE_VERT, Shaders.ATMOSPHERE_FRAG)
+        val ring = GlProgram(Shaders.RING_VERT, Shaders.RING_FRAG)
+        val glow = GlProgram(Shaders.GLOW_VERT, Shaders.GLOW_FRAG)
+        val beam = GlProgram(Shaders.BEAM_VERT, Shaders.BEAM_FRAG)
+        val ship = GlProgram(Shaders.SHIP_VERT, Shaders.SHIP_FRAG)
+
+        fun release() {
+            star.delete()
+            planet.delete()
+            atmosphere.delete()
+            ring.delete()
+            glow.delete()
+            beam.delete()
+            ship.delete()
+        }
+    }
+
+    private var programs: Programs? = null
+
+    // Camera (spherical orbit around the star).
+    @Volatile var yaw: Float = 0.35f
+    @Volatile var pitch: Float = 0.55f
+    @Volatile var distance: Float = 10.5f
+    @Volatile var desiredDistance: Float = 10.5f
+    @Volatile var yawVel: Float = 0f
+    @Volatile var pitchVel: Float = 0f
+    @Volatile var focusPlanetId: String? = null
+    private var camTargetX: Float = 0f
+    private var camTargetY: Float = 0f
+    private var camTargetZ: Float = 0f
+
+    private var width: Int = 1
+    private var height: Int = 1
+    @Volatile var isReleased: Boolean = false
+
+    private val viewMatrix = FloatArray(16)
+    private val projMatrix = FloatArray(16)
+    private val vpMatrix = FloatArray(16)
+    private val modelMatrix = FloatArray(16)
+    private val tmp = FloatArray(4)
+
+    fun applyDrag(dx: Float, dy: Float) {
+        val s = 0.0022f
+        yaw -= dx * s
+        pitch = (pitch + dy * s).coerceIn(0.15f, 1.2f)
+        yawVel = (-dx * s * 0.35f).coerceIn(-0.04f, 0.04f)
+        pitchVel = (dy * s * 0.35f).coerceIn(-0.04f, 0.04f)
+    }
+
+    fun fling(vx: Float, vy: Float) {
+        yawVel = (yawVel - vx * 0.00018f).coerceIn(-0.045f, 0.045f)
+        pitchVel = (pitchVel + vy * 0.00018f).coerceIn(-0.045f, 0.045f)
+    }
+
+    fun applyZoom(scaleFactor: Float) {
+        // Масштаб меняет только желаемую дистанцию; фактическая дистанция
+        // догоняет её плавно в onDrawFrame, поэтому после отпускания жеста
+        // камера не «откатывается» и не прыгает.
+        desiredDistance = (desiredDistance / scaleFactor).coerceIn(4f, 18f)
+    }
+
+    fun setFocus(planetId: String?) {
+        focusPlanetId = planetId
+        desiredDistance = if (planetId == null) 10.5f else 5f
+    }
+
+    override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
+        GLES30.glClearColor(0f, 0f, 0f, 0f)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        isReleased = false
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        meshCache.clear()
+        textureProvider.clear()
+        programs = Programs()
+    }
+
+    override fun onSurfaceChanged(gl: javax.microedition.khronos.opengles.GL10?, w: Int, h: Int) {
+        isReleased = false
+        width = w
+        height = h
+        GLES30.glViewport(0, 0, w, h)
+        Matrix.perspectiveM(projMatrix, 0, 45f, w.toFloat() / h.toFloat(), 0.1f, 100f)
+    }
+
+    override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
+        if (isReleased) {
+            isReleased = false
+        }
+        if (programs == null) {
+            DevLog.warn("StarSystemRenderer", "recreating GL programs")
+            onSurfaceCreated(gl, null)
+        }
+        val viewport = IntArray(4)
+        GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, viewport, 0)
+        if (viewport[2] > 0 && viewport[3] > 0 && (viewport[2] != width || viewport[3] != height)) {
+            onSurfaceChanged(gl, viewport[2], viewport[3])
+        }
+        GLES30.glViewport(0, 0, width.coerceAtLeast(1), height.coerceAtLeast(1))
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        textureProvider.syncOtaGeneration()
+
+        val progs = programs ?: return
+        val starProgram = progs.star
+        val planetProgram = progs.planet
+        val atmosphereProgram = progs.atmosphere
+        val ringProgram = progs.ring
+        val shipProgram = progs.ship
+
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+
+        val nowMs = scene.simTimeMs
+        val focusPlanet = focusPlanetId?.let { fid -> scene.planets.firstOrNull { it.id == fid } }
+        val focusPos = if (focusPlanet != null) {
+            val idx = scene.planets.indexOf(focusPlanet).coerceAtLeast(0)
+            val radius = 1.4f + (focusPlanet.orbit - 1).coerceAtLeast(0) * 0.75f
+            val baseAngle = idx * 1.37f + focusPlanet.id.hashCode() * 0.013f
+            val angle = baseAngle + (nowMs / 6000.0).toFloat()
+            floatArrayOf(cos(angle) * radius, 0.15f * sin(angle * 0.7f + idx), sin(angle) * radius)
+        } else {
+            floatArrayOf(0f, 0f, 0f)
+        }
+        camTargetX += (focusPos[0] - camTargetX) * 0.08f
+        camTargetY += (focusPos[1] - camTargetY) * 0.08f
+        camTargetZ += (focusPos[2] - camTargetZ) * 0.08f
+        distance += (desiredDistance - distance) * 0.06f
+
+        yaw += yawVel
+        pitch = (pitch + pitchVel).coerceIn(0.15f, 1.2f)
+        yawVel = if (kotlin.math.abs(yawVel) < 1e-5f) 0f else yawVel * 0.93f
+        pitchVel = if (kotlin.math.abs(pitchVel) < 1e-5f) 0f else pitchVel * 0.91f
+
+        val cosP = cos(pitch)
+        val sinP = sin(pitch)
+        val cosY = cos(yaw)
+        val sinY = sin(yaw)
+        val eyeX = camTargetX + sinY * cosP * distance
+        val eyeY = camTargetY + sinP * distance
+        val eyeZ = camTargetZ + cosY * cosP * distance
+        Matrix.setLookAtM(viewMatrix, 0, eyeX, eyeY, eyeZ, camTargetX, camTargetY, camTargetZ, 0f, 1f, 0f)
+        Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
+
+        val now = scene.simTimeMs
+
+        // Star.
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.scaleM(modelMatrix, 0, 0.55f, 0.55f, 0.55f)
+        val starMvp = FloatArray(16)
+        Matrix.multiplyMM(starMvp, 0, vpMatrix, 0, modelMatrix, 0)
+        starProgram.use()
+        starProgram.setMat4("uMvp", starMvp)
+        starProgram.setMat4("uModel", modelMatrix)
+        starProgram.setFloat("uTime", (now % 100000) / 1000f)
+        starProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
+        meshCache.get(MeshKeys.STAR).draw()
+
+        // Star glow billboard.
+        GLES30.glDepthMask(false)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+        val starMat = materialProvider.star()
+        drawGlowBillboard(
+            center = floatArrayOf(0f, 0f, 0f),
+            size = starMat.glowSize,
+            color = starMat.corona,
+            intensity = 1.2f,
+            falloff = 2.0f,
+            viewProj = vpMatrix,
+            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+        )
+        GLES30.glDepthMask(true)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        // Orbit rings + planets.
+        val planets = scene.planets
+        val anomalies = scene.anomalies.filter { it.isActiveAt(now) }
+        val missions = scene.missions
+
+        // Ring radii: orbit 1..N -> radius 1.4 + (orbit-1)*0.75
+        val ringRadii = linkedSetOf<Float>()
+        planets.forEach { p ->
+            ringRadii += 1.4f + (p.orbit - 1).coerceAtLeast(0) * 0.75f
+        }
+        if (ringRadii.isEmpty()) ringRadii += 2.1f
+        ringRadii.forEach { r ->
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.scaleM(modelMatrix, 0, r, 1f, r)
+            val ringMvp = FloatArray(16)
+            Matrix.multiplyMM(ringMvp, 0, vpMatrix, 0, modelMatrix, 0)
+            ringProgram.use()
+            ringProgram.setMat4("uMvp", ringMvp)
+            ringProgram.setMat4("uModel", modelMatrix)
+            ringProgram.setVec3("uColor", accent.r, accent.g, accent.b)
+            ringProgram.setFloat("uAlpha", 0.22f)
+            ringProgram.setFloat("uDash", 0f)
+            meshCache.get(MeshKeys.RING).draw()
+        }
+
+        // Planets: positions on rings.
+        val planetPositions = ArrayList<FloatArray>()
+        planets.forEachIndexed { index, planet ->
+            val radius = 1.4f + (planet.orbit - 1).coerceAtLeast(0) * 0.75f
+            val baseAngle = index * 1.37f + planet.id.hashCode() * 0.013f
+            val angle = baseAngle + (now / 6000.0).toFloat()
+            val px = cos(angle) * radius
+            val pz = sin(angle) * radius
+            val py = 0.15f * sin(angle * 0.7f + index)
+            planetPositions += floatArrayOf(px, py, pz)
+
+            // Planet sphere.
+            // Fixed axial tilt (15-23 deg) + own spin: orbital motion (px/py/pz
+            // above) stays independent from the planet's rotation around its poles.
+            val tiltDeg = 15f + ((planet.id.hashCode() and 0x7fffffff) % 9)
+            val spinDeg = ((now / 1000.0) * 4.5).toFloat()
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+            GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+            GLES30.glDepthMask(true)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, px, py, pz)
+            Matrix.rotateM(modelMatrix, 0, tiltDeg, 1f, 0f, 0f)
+            Matrix.rotateM(modelMatrix, 0, spinDeg, 0f, 1f, 0f)
+            Matrix.scaleM(modelMatrix, 0, 0.22f, 0.22f, 0.22f)
+            val planetMvp = FloatArray(16)
+            Matrix.multiplyMM(planetMvp, 0, vpMatrix, 0, modelMatrix, 0)
+            planetProgram.use()
+            planetProgram.setMat4("uMvp", planetMvp)
+            planetProgram.setMat4("uModel", modelMatrix)
+            planetProgram.setInt("uBiome", SceneLayout.biomeIndex(planet.biome))
+            planetProgram.setFloat("uTime", (now % 100000) / 1000f)
+            planetProgram.setFloat("uSeed", (planet.id.hashCode() and 0xffff).toFloat() / 65535f * 10f)
+            // Same oblique sun as every other planet sphere.
+            planetProgram.setVec3("uLightDir", PlanetLighting.X, PlanetLighting.Y, PlanetLighting.Z)
+            planetProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
+            planetProgram.setVec3("uAtmosphere", accent.r, accent.g, accent.b)
+            val textures = PlanetTextureCatalog.forPlanet(planet)
+            val dayMap = textureProvider.texture(textures.dayMap)
+            val emissiveMap = textures.emissiveMap?.let(textureProvider::texture)
+            planetProgram.setInt("uHasTexture", if (dayMap != null) 1 else 0)
+            planetProgram.setInt("uHasEmissive", if (emissiveMap != null) 1 else 0)
+            planetProgram.setFloat("uEmissiveStrength", textures.emissiveStrength)
+            if (dayMap != null) {
+                planetProgram.setInt("uDayMap", 0)
+                dayMap.bind(0)
+            }
+            if (emissiveMap != null) {
+                planetProgram.setInt("uEmissiveMap", 1)
+                emissiveMap.bind(1)
+            }
+            meshCache.get(MeshKeys.PLANET).draw()
+
+            // Visible rotation axis (tilted 15-23 deg) so spin reads separately from orbit.
+            val tiltRad = Math.toRadians(tiltDeg.toDouble())
+            val axisY = kotlin.math.cos(tiltRad).toFloat()
+            val axisZ = kotlin.math.sin(tiltRad).toFloat()
+            val pole = 0.34f
+            val axisStart = floatArrayOf(px, py + axisY * pole, pz + axisZ * pole)
+            val axisEnd = floatArrayOf(px, py - axisY * pole, pz - axisZ * pole)
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            drawBeam(axisStart, axisEnd, 0.018f, accent, 0.55f, vpMatrix)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+            // Atmosphere halo for owned planets.
+            if (planet.ownerId != null) {
+                GLES30.glDepthMask(false)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+                val atmModel = modelMatrix.copyOf()
+                Matrix.scaleM(atmModel, 0, 1.08f, 1.08f, 1.08f)
+                val atmMvp = FloatArray(16)
+                Matrix.multiplyMM(atmMvp, 0, vpMatrix, 0, atmModel, 0)
+                atmosphereProgram.use()
+                atmosphereProgram.setMat4("uMvp", atmMvp)
+                atmosphereProgram.setMat4("uModel", atmModel)
+                atmosphereProgram.setVec3("uColor", accent.r, accent.g, accent.b)
+                atmosphereProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
+                atmosphereProgram.setFloat("uIntensity", 0.5f)
+                meshCache.get(MeshKeys.PLANET).draw()
+                GLES30.glDepthMask(true)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            }
+        }
+
+        // Anomalies: octahedron markers with glow.
+        anomalies.forEachIndexed { index, anomaly ->
+            if (!anomaly.isActiveAt(now)) return@forEachIndexed
+            val radius = 2.6f + index * 0.45f
+            val angle = index * 2.1f + (now / 5000.0).toFloat()
+            val ax = cos(angle) * radius
+            val az = sin(angle) * radius
+            val ay = 0.35f
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, ax, ay, az)
+            Matrix.scaleM(modelMatrix, 0, 0.16f, 0.16f, 0.16f)
+            val amvp = FloatArray(16)
+            Matrix.multiplyMM(amvp, 0, vpMatrix, 0, modelMatrix, 0)
+            shipProgram.use()
+            shipProgram.setMat4("uMvp", amvp)
+            shipProgram.setMat4("uModel", modelMatrix)
+            shipProgram.setInt("uHasTexture", 0)
+            shipProgram.setVec3("uColor", 1f, 0.78f, 0.28f)
+            shipProgram.setVec3("uAccent", 1f, 0.55f, 0.12f)
+            shipProgram.setVec3("uLightDir", 0.5f, 0.7f, 0.4f)
+            shipProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
+            shipProgram.setFloat("uGlow", 0.35f)
+            shipProgram.setFloat("uEmissive", 0.4f)
+            meshCache.get(MeshKeys.OCTAHEDRON).draw()
+
+            GLES30.glDepthMask(false)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            drawGlowBillboard(
+                center = floatArrayOf(ax, ay, az),
+                size = 0.55f,
+                color = Rgba(1f, 0.72f, 0.22f),
+                intensity = 0.9f,
+                falloff = 2.6f,
+                viewProj = vpMatrix,
+                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+            )
+            GLES30.glDepthMask(true)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        }
+
+        // Fleet arcs (dashed trajectory + moving fleet marker + screen projection for timer badge).
+        val missionMarkers = arrayOfNulls<FloatArray>(missions.size)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        missions.forEachIndexed { missionIdx, mission ->
+            val origin = planets.firstOrNull { it.id == mission.originPlanetId }
+                ?: return@forEachIndexed
+            val targetPlanet = mission.targetPlanetId?.let { tid -> planets.firstOrNull { it.id == tid } }
+            val targetAnomaly = mission.targetAnomalyId?.let { aid -> anomalies.firstOrNull { it.id == aid } }
+            val originIdx = planets.indexOf(origin)
+            if (originIdx !in planetPositions.indices) return@forEachIndexed
+            val originPos = planetPositions[originIdx]
+            val targetPos: FloatArray = when {
+                targetPlanet != null -> {
+                    val ti = planets.indexOf(targetPlanet)
+                    if (ti !in planetPositions.indices) return@forEachIndexed
+                    planetPositions[ti]
+                }
+                targetAnomaly != null -> {
+                    val ai = anomalies.indexOf(targetAnomaly)
+                    val radius = 2.6f + ai * 0.45f
+                    val angle = ai * 2.1f + (now / 5000.0).toFloat()
+                    floatArrayOf(cos(angle) * radius, 0.35f, sin(angle) * radius)
+                }
+                mission.targetAnomalyId != null -> {
+                    // Anomaly cleared on victory; returning fleet departs from last anomaly sector on orbit 2.6f.
+                    val angle = (mission.targetAnomalyId.hashCode() and 0xff) * 0.05f + (now / 5000.0).toFloat()
+                    floatArrayOf(cos(angle) * 2.6f, 0.35f, sin(angle) * 2.6f)
+                }
+                else -> return@forEachIndexed
+            }
+
+            val isReturning = mission.status.name == "RETURNING"
+            val routeStart = if (isReturning) targetPos else originPos
+            val routeEnd = if (isReturning) originPos else targetPos
+
+            // Flat dashed trajectory strictly in the orbital plane (no steep vertical hump).
+            val mid = floatArrayOf(
+                (routeStart[0] + routeEnd[0]) * 0.5f,
+                (routeStart[1] + routeEnd[1]) * 0.5f + 0.04f,
+                (routeStart[2] + routeEnd[2]) * 0.5f,
+            )
+            val arcColor = when {
+                isReturning -> Rgba(0.32f, 0.88f, 1.0f)
+                mission.targetAnomalyId != null -> Rgba(1f, 0.65f, 0.22f)
+                mission.missionType == MissionType.ATTACK -> Rgba(1f, 0.35f, 0.22f)
+                else -> Rgba(0.35f, 0.85f, 1f)
+            }
+            val segments = 26
+            for (i in 0 until segments) {
+                if (i % 2 != 0) continue
+                val t0 = i.toFloat() / segments
+                val t1 = (i + 1).toFloat() / segments
+                val p0 = bezier(routeStart, mid, routeEnd, t0)
+                val p1 = bezier(routeStart, mid, routeEnd, t1)
+                drawBeam(p0, p1, 0.036f, arcColor, 0.85f, vpMatrix)
+            }
+
+            // Scaled 3D player ship model moving along the dashed route, nose oriented toward destination.
+            val progress = if (mission.arrivalTime > mission.departureTime) {
+                ((now - mission.departureTime).toFloat() / (mission.arrivalTime - mission.departureTime).toFloat()).coerceIn(0f, 1f)
+            } else 1f
+            val marker = bezier(routeStart, mid, routeEnd, progress)
+            missionMarkers[missionIdx] = marker
+            val dir = floatArrayOf(
+                routeEnd[0] - routeStart[0],
+                routeEnd[1] - routeStart[1],
+                routeEnd[2] - routeStart[2],
+            )
+            val dirLen = sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).coerceAtLeast(1e-4f)
+            val fwd = floatArrayOf(dir[0] / dirLen, dir[1] / dirLen, dir[2] / dirLen)
+            val worldUp = floatArrayOf(0f, 1f, 0f)
+            var rx = fwd[1] * worldUp[2] - fwd[2] * worldUp[1]
+            var ry = fwd[2] * worldUp[0] - fwd[0] * worldUp[2]
+            var rz = fwd[0] * worldUp[1] - fwd[1] * worldUp[0]
+            val rLen = sqrt(rx * rx + ry * ry + rz * rz).coerceAtLeast(1e-4f)
+            rx /= rLen; ry /= rLen; rz /= rLen
+            val ux = ry * fwd[2] - rz * fwd[1]
+            val uy = rz * fwd[0] - rx * fwd[2]
+            val uz = rx * fwd[1] - ry * fwd[0]
+
+            val missionCombatant = missionCombatantFor(mission)
+            val shipAsset = ShipAssetCatalog.forCombatant(playerFaction, missionCombatant)
+            val shipKey = shipAsset?.key ?: ShipAssetCatalog.proceduralKey(missionCombatant)
+            val shipDiffuse = shipAsset?.diffusePath?.let(textureProvider::texture)
+            val shipEmissive = shipAsset?.emissivePath?.let(textureProvider::texture)
+            val shipScale = (shipAsset?.classScale ?: 1.1f) * 0.34f
+
+            val sm = FloatArray(16)
+            sm[0] = fwd[0] * shipScale; sm[1] = fwd[1] * shipScale; sm[2] = fwd[2] * shipScale; sm[3] = 0f
+            sm[4] = ux * shipScale; sm[5] = uy * shipScale; sm[6] = uz * shipScale; sm[7] = 0f
+            sm[8] = rx * shipScale; sm[9] = ry * shipScale; sm[10] = rz * shipScale; sm[11] = 0f
+            sm[12] = marker[0]; sm[13] = marker[1]; sm[14] = marker[2]; sm[15] = 1f
+
+            val mmvp = FloatArray(16)
+            Matrix.multiplyMM(mmvp, 0, vpMatrix, 0, sm, 0)
+            shipProgram.use()
+            shipProgram.setMat4("uMvp", mmvp)
+            shipProgram.setMat4("uModel", sm)
+            shipProgram.setVec3("uColor", arcColor.r, arcColor.g, arcColor.b)
+            shipProgram.setVec3("uAccent", accent.r, accent.g, accent.b)
+            shipProgram.setVec3("uLightDir", 0.5f, 0.7f, 0.4f)
+            shipProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
+            shipProgram.setFloat("uGlow", 0.25f)
+            shipProgram.setFloat("uEmissive", 0.20f)
+            shipProgram.setInt("uHasTexture", if (shipDiffuse != null) 1 else 0)
+            if (shipDiffuse != null) {
+                shipProgram.setInt("uDiffuse", 0)
+                shipProgram.setInt("uEmissiveMap", 1)
+                shipProgram.setFloat("uEmissiveBoost", 1.5f)
+                shipDiffuse.bind(0)
+                (shipEmissive ?: GpuTexture.NONE).bind(1)
+            }
+            meshCache.get(shipKey).draw()
+
+            // Glow billboard over the moving fleet marker removed to avoid the bright
+            // white additive spot above the 3D ship model on the system map.
+            GLES30.glDepthMask(true)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        }
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+
+        // Publish planet + anomaly + mission screen positions for the Compose overlay.
+        projection?.begin()
+        planets.forEachIndexed { i, _ ->
+            if (i in planetPositions.indices) {
+                val p = planetPositions[i]
+                projectPoint(p[0], p[1], p[2], vpMatrix, width, height, projection, i)
+            }
+        }
+        anomalies.forEachIndexed { i, anomaly ->
+            if (!anomaly.isActiveAt(now)) return@forEachIndexed
+            val radius = 2.6f + i * 0.45f
+            val angle = i * 2.1f + (now / 5000.0).toFloat()
+            val ax = cos(angle) * radius
+            val az = sin(angle) * radius
+            val ay = 0.35f
+            projectPoint(ax, ay, az, vpMatrix, width, height, projection, planets.size + i)
+        }
+        missionMarkers.forEachIndexed { i, mPos ->
+            if (mPos != null) {
+                projectPoint(mPos[0], mPos[1], mPos[2], vpMatrix, width, height, projection, planets.size + anomalies.size + i)
+            }
+        }
+        projection?.commit()
+    }
+
+    private fun bezier(a: FloatArray, b: FloatArray, c: FloatArray, t: Float): FloatArray {
+        val s = 1f - t
+        return floatArrayOf(
+            s * s * a[0] + 2 * s * t * b[0] + t * t * c[0],
+            s * s * a[1] + 2 * s * t * b[1] + t * t * c[1],
+            s * s * a[2] + 2 * s * t * b[2] + t * t * c[2],
+        )
+    }
+
+    private fun projectPoint(x: Float, y: Float, z: Float, vp: FloatArray, w: Int, h: Int, projection: ScreenProjection?, index: Int) {
+        if (projection == null) return
+        if (index >= projection.count) return
+        tmp[0] = x; tmp[1] = y; tmp[2] = z; tmp[3] = 1f
+        Matrix.multiplyMV(tmp, 0, vp, 0, tmp, 0)
+        val clipW = tmp[3]
+        val ndcX = if (clipW != 0f) tmp[0] / clipW else 0f
+        val ndcY = if (clipW != 0f) tmp[1] / clipW else 0f
+        val ndcZ = if (clipW != 0f) tmp[2] / clipW else 0f
+        val sx = (ndcX * 0.5f + 0.5f) * w
+        val sy = (1f - (ndcY * 0.5f + 0.5f)) * h
+        val visible = clipW > 0f && ndcZ in -1f..1f
+        projection.publish(index, sx, sy, visible)
+    }
+
+    private fun drawGlowBillboard(
+        center: FloatArray,
+        size: Float,
+        color: Rgba,
+        intensity: Float,
+        falloff: Float,
+        viewProj: FloatArray,
+        eyeX: Float, eyeY: Float, eyeZ: Float,
+    ) {
+        val glowProgram = programs?.glow ?: return
+        val right = floatArrayOf(viewMatrix[0], viewMatrix[4], viewMatrix[8])
+        val up = floatArrayOf(viewMatrix[1], viewMatrix[5], viewMatrix[9])
+        glowProgram.use()
+        glowProgram.setMat4("uViewProj", viewProj)
+        glowProgram.setVec3("uCenter", center[0], center[1], center[2])
+        glowProgram.setVec3("uCameraRight", right[0], right[1], right[2])
+        glowProgram.setVec3("uCameraUp", up[0], up[1], up[2])
+        glowProgram.setFloat("uSize", size)
+        glowProgram.setFloat("uStretch", 1f)
+        glowProgram.setVec3("uColor", color.r, color.g, color.b)
+        glowProgram.setFloat("uIntensity", intensity)
+        glowProgram.setFloat("uFalloff", falloff)
+        meshCache.get(MeshKeys.QUAD).draw()
+    }
+
+    private fun drawBeam(start: FloatArray, end: FloatArray, width: Float, color: Rgba, intensity: Float, viewProj: FloatArray) {
+        val dx = end[0] - start[0]
+        val dy = end[1] - start[1]
+        val dz = end[2] - start[2]
+        val length = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-4f)
+        val zx = dx / length
+        val zy = dy / length
+        val zz = dz / length
+        var ux = 0f; var uy = 1f; var uz = 0f
+        if (kotlin.math.abs(zy) > 0.99f) { ux = 1f; uy = 0f; uz = 0f }
+        // xAxis = normalize(cross(up, z))
+        val cx = uy * zz - uz * zy
+        val cy = uz * zx - ux * zz
+        val cz = ux * zy - uy * zx
+        val clen = sqrt(cx * cx + cy * cy + cz * cz).coerceAtLeast(1e-4f)
+        val xx = cx / clen
+        val xy = cy / clen
+        val xz = cz / clen
+        // yAxis = cross(z, x)
+        val yx = zy * xz - zz * xy
+        val yy = zz * xx - zx * xz
+        val yz = zx * xy - zy * xx
+
+        val m = FloatArray(16)
+        m[0] = xx * width; m[1] = xy * width; m[2] = xz * width; m[3] = 0f
+        m[4] = yx * width; m[5] = yy * width; m[6] = yz * width; m[7] = 0f
+        m[8] = zx * length; m[9] = zy * length; m[10] = zz * length; m[11] = 0f
+        m[12] = start[0]; m[13] = start[1]; m[14] = start[2]; m[15] = 1f
+
+        val beamProgram = programs?.beam ?: return
+        val beamMvp = FloatArray(16)
+        Matrix.multiplyMM(beamMvp, 0, viewProj, 0, m, 0)
+        beamProgram.use()
+        beamProgram.setMat4("uMvp", beamMvp)
+        beamProgram.setVec3("uColor", color.r, color.g, color.b)
+        beamProgram.setFloat("uIntensity", intensity)
+        beamProgram.setFloat("uTime", (System.currentTimeMillis() % 100000) / 1000f)
+        meshCache.get(MeshKeys.BEAM).draw()
+    }
+
+    fun release() {
+        if (isReleased) return
+        isReleased = true
+        meshCache.release()
+        textureProvider.release()
+        programs?.release()
+        programs = null
+    }
+
+    private fun missionCombatantFor(mission: FleetMission): CombatantType {
+        if (mission.missionType == MissionType.TRANSPORT) return CombatantType.CARGO
+        val hulls = mission.ships.keys.map { it.hull }.toSet()
+        return when {
+            ShipClass.CARRIER in hulls -> CombatantType.CARRIER
+            ShipClass.BOMBER in hulls -> CombatantType.BOMBER
+            ShipClass.FIGHTER in hulls -> CombatantType.FIGHTER
+            ShipClass.INTERCEPTOR in hulls -> CombatantType.INTERCEPTOR
+            ShipClass.CARGO in hulls -> CombatantType.CARGO
+            mission.missionType == MissionType.SPY -> CombatantType.INTERCEPTOR
+            else -> CombatantType.FIGHTER
+        }
+    }
+}

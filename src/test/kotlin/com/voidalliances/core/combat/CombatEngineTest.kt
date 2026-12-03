@@ -1,0 +1,178 @@
+package com.voidalliances.core.combat
+
+import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.BuildingSlot
+import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.CosmeticLoadout
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipTier
+import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.TroopType
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+/**
+ * Чистые JUnit4-тесты боевого движка. Ни Robolectric, ни Android SDK не нужны.
+ */
+class CombatEngineTest {
+
+    private val engine = CombatEngine()
+
+    @Test
+    fun `bomber gets 1_8 counter multiplier against carrier`() {
+        // Чистая проверка матрицы.
+        assertEquals(
+            1.8,
+            CombatRules.counterMultiplier(CombatantType.BOMBER, CombatantType.CARRIER),
+            1e-9
+        )
+        assertEquals(
+            1.8,
+            CombatRules.counterMultiplier(CombatantType.BOMBER, CombatantType.ORBITAL_DEFENSE),
+            1e-9
+        )
+        // Против не-контр-цели множитель нейтральный.
+        assertEquals(
+            1.0,
+            CombatRules.counterMultiplier(CombatantType.BOMBER, CombatantType.FIGHTER),
+            1e-9
+        )
+
+        // И тот же множитель реально применяется к урону залпа.
+        val damage = CombatRules.volleyDamage(
+            unitCount = 1,
+            damagePerUnit = 180.0,
+            attacker = CombatantType.BOMBER,
+            defender = CombatantType.CARRIER
+        )
+        assertEquals(180.0 * 1.8, damage, 1e-9)
+    }
+
+    @Test
+    fun `orbital victory plus ground victory captures planet`() {
+        val target = Planet(
+            id = "planet_target",
+            systemId = "target_system",
+            ownerId = "defender",
+            name = "Target",
+            biome = Biome.DESERT,
+            resources = Resources(metal = 1_000.0, gas = 500.0, crystals = 100.0, serverTimestamp = 1_700_000_000_000L),
+            slots = emptyList(),
+            garrison = mapOf(TroopType.INFANTRY to 5),
+            stationedFleet = emptyMap()
+        )
+
+        val attacker = BattleForce(
+            playerId = "attacker",
+            faction = Faction.KRYOS,
+            ships = mapOf(
+                ShipType(ShipClass.BOMBER, ShipTier.MK3) to 10,
+                ShipType(ShipClass.CARRIER, ShipTier.MK3) to 2
+            ),
+            troops = mapOf(
+                TroopType.INFANTRY to 50,
+                TroopType.MECH to 20,
+                TroopType.SIEGE_TANK to 10
+            ),
+            cosmetics = CosmeticLoadout(shipSkinId = "skin_attacker")
+        )
+        // Силы защитника намеренно не передаются: движок берёт их из планеты
+        // (гарнизон 5 пехотинцев + пустой орбитальный флот).
+        val resolution = engine.resolve(
+            BattleSetup(
+                planet = target,
+                attacker = attacker,
+                defenderPlayerId = "defender",
+                defenderFaction = Faction.AEGIS,
+                defenderCosmetics = CosmeticLoadout(shipSkinId = "skin_defender"),
+                seed = 42L
+            )
+        )
+
+        assertTrue(resolution.report.isPlanetCaptured, "Десант должен захватить планету")
+        assertEquals("attacker", resolution.report.winnerId)
+        assertEquals("attacker", resolution.planet.ownerId)
+        assertTrue(
+            resolution.report.events.any { it is PhaseTransition && it.newPhase == BattlePhase.GROUND_ASSAULT },
+            "В реплее должна быть фаза высадки"
+        )
+        assertTrue(resolution.planet.garrison.isNotEmpty())
+    }
+
+    @Test
+    fun `cosmetics are reported but do not change damage or losses`() {
+        fun setup(attackerCosmetics: CosmeticLoadout, defenderCosmetics: CosmeticLoadout): BattleSetup {
+            val planet = Planet(
+                id = "planet_cosmetic",
+                systemId = "cosmetic_system",
+                ownerId = "defender",
+                name = "Cosmetic Test",
+                biome = Biome.ICE,
+                resources = Resources(metal = 2_000.0, gas = 800.0, crystals = 200.0, serverTimestamp = 1_700_000_000_000L),
+                slots = listOf(BuildingSlot(slotId = 0, type = BuildingType.ORBITAL_DEFENSE, level = 1)),
+                garrison = mapOf(TroopType.INFANTRY to 20),
+                stationedFleet = mapOf(ShipType(ShipClass.BOMBER, ShipTier.MK2) to 8)
+            )
+            return BattleSetup(
+                planet = planet,
+                attacker = BattleForce(
+                    playerId = "attacker",
+                    faction = Faction.KRYOS,
+                    ships = mapOf(ShipType(ShipClass.FIGHTER, ShipTier.MK3) to 12),
+                    troops = emptyMap(),
+                    cosmetics = attackerCosmetics
+                ),
+                defenderPlayerId = "defender",
+                defenderFaction = Faction.AEGIS,
+                defenderCosmetics = defenderCosmetics,
+                seed = 2026L
+            )
+        }
+
+        val plain = engine.resolve(setup(CosmeticLoadout(), CosmeticLoadout()))
+        val fancy = engine.resolve(
+            setup(
+                attackerCosmetics = CosmeticLoadout(
+                    shipSkinId = "skin_void",
+                    weaponVfxId = "weapon_plasma_violet",
+                    shieldVfxId = "shield_hex_amber"
+                ),
+                defenderCosmetics = CosmeticLoadout(
+                    shipSkinId = "skin_concordat_pearl",
+                    shieldVfxId = "shield_hex_amber"
+                )
+            )
+        )
+
+        // Скины дошли до отчёта.
+        assertEquals("skin_void", fancy.report.cosmeticLoadouts.attacker.shipSkinId)
+        assertEquals("shield_hex_amber", fancy.report.cosmeticLoadouts.defender.shieldVfxId)
+
+        // Косметика не изменила ни исход, ни потери, ни добычу.
+        assertEquals(plain.report.winnerId, fancy.report.winnerId)
+        assertEquals(plain.report.isPlanetCaptured, fancy.report.isPlanetCaptured)
+        assertEquals(plain.report.attackerLosses, fancy.report.attackerLosses)
+        assertEquals(plain.report.defenderLosses, fancy.report.defenderLosses)
+        assertEquals(plain.report.survivingAttackerShips, fancy.report.survivingAttackerShips)
+        assertEquals(plain.report.survivingDefenderShips, fancy.report.survivingDefenderShips)
+        assertEquals(plain.report.lootedResources, fancy.report.lootedResources)
+
+        // VFX-ключ попал в события, но последовательность выстрелов та же.
+        val plainShots = plain.report.events.filterIsInstance<WeaponFire>()
+        val fancyShots = fancy.report.events.filterIsInstance<WeaponFire>()
+        assertEquals(
+            plainShots.map { it.timestampMs to (it.attackerSquadId to it.targetSquadId) },
+            fancyShots.map { it.timestampMs to (it.attackerSquadId to it.targetSquadId) }
+        )
+        assertTrue(fancyShots.any { it.vfxSkinId == "weapon_plasma_violet" })
+        assertNotEquals(
+            plainShots.map { it.vfxSkinId }.toSet(),
+            fancyShots.map { it.vfxSkinId }.toSet()
+        )
+    }
+}

@@ -1,0 +1,118 @@
+package com.voidalliances.core.transport
+
+import com.voidalliances.core.model.GameState
+import com.voidalliances.core.net.GameApiService
+import com.voidalliances.core.net.LaunchFleetRequest
+import com.voidalliances.core.net.RaidAnomalyRequest
+import com.voidalliances.core.protocol.BuildOrbitalDefenseCommand
+import com.voidalliances.core.protocol.BuildShipsCommand
+import com.voidalliances.core.protocol.BuildTroopsCommand
+import com.voidalliances.core.protocol.CollectMissionCommand
+import com.voidalliances.core.protocol.DemolishBuildingCommand
+import com.voidalliances.core.protocol.EquipCosmeticCommand
+import com.voidalliances.core.protocol.GetPlayerStateCommand
+import com.voidalliances.core.protocol.LaunchFleetCommand
+import com.voidalliances.core.protocol.RaidAnomalyCommand
+import com.voidalliances.core.protocol.SpeedUpOrbitalDefenseBuildCommand
+import com.voidalliances.core.protocol.SpeedUpShipBuildCommand
+import com.voidalliances.core.protocol.SpeedUpTroopBuildCommand
+import com.voidalliances.core.protocol.SpeedUpWithCoresCommand
+import com.voidalliances.core.protocol.StartUpgradeCommand
+import com.voidalliances.core.protocol.CommandResult
+import com.voidalliances.core.protocol.GameSnapshot
+import com.voidalliances.core.protocol.PlayerCommand
+import com.voidalliances.core.protocol.ServerEvent
+import com.voidalliances.core.server.GameServer
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.util.UUID
+
+/**
+ * Адаптер между внутрипроцессным сервером ([GameServer]) и существующим UI,
+ * который работает через [GameApiService]. Переводит прямые вызовы методов
+ * в команды протокола и возвращает GameState из снимка сервера.
+ */
+class LocalServerTransport(
+    private val server: GameServer,
+    private val playerId: String? = null,
+    private val requestIdFactory: () -> String = { "req_${UUID.randomUUID()}" }
+) : GameApiService, ServerTransport {
+
+    override val state: StateFlow<GameState> = server.state
+
+    override val offlineElapsedMs: Long
+        get() = server.offlineElapsedMs
+
+    override suspend fun getPlayerState(): GameState =
+        server.submitCommand(GetPlayerStateCommand(requestIdFactory(), playerId)).state
+
+    override suspend fun startUpgrade(planetId: String, slotId: Int, buildingType: com.voidalliances.core.model.BuildingType): GameState =
+        server.submitCommand(StartUpgradeCommand(requestIdFactory(), playerId, planetId, slotId, buildingType)).state
+
+    override suspend fun speedUpWithCores(planetId: String, slotId: Int): GameState =
+        server.submitCommand(SpeedUpWithCoresCommand(requestIdFactory(), playerId, planetId, slotId)).state
+
+    override suspend fun buildShips(planetId: String, shipType: com.voidalliances.core.model.ShipType, count: Int): GameState =
+        server.submitCommand(BuildShipsCommand(requestIdFactory(), playerId, planetId, shipType, count)).state
+
+    override suspend fun buildTroops(planetId: String, troopType: com.voidalliances.core.model.TroopType, count: Int): GameState =
+        server.submitCommand(BuildTroopsCommand(requestIdFactory(), playerId, planetId, troopType, count)).state
+
+    override suspend fun buildOrbitalDefense(planetId: String, count: Int): GameState =
+        server.submitCommand(BuildOrbitalDefenseCommand(requestIdFactory(), playerId, planetId, count)).state
+
+    override suspend fun speedUpShipBuild(planetId: String, orderId: String): GameState =
+        server.submitCommand(SpeedUpShipBuildCommand(requestIdFactory(), playerId, planetId, orderId)).state
+
+    override suspend fun speedUpTroopBuild(planetId: String, orderId: String): GameState =
+        server.submitCommand(SpeedUpTroopBuildCommand(requestIdFactory(), playerId, planetId, orderId)).state
+
+    override suspend fun speedUpOrbitalDefenseBuild(planetId: String, orderId: String): GameState =
+        server.submitCommand(SpeedUpOrbitalDefenseBuildCommand(requestIdFactory(), playerId, planetId, orderId)).state
+
+    override suspend fun launchFleet(request: LaunchFleetRequest): GameState =
+        server.submitCommand(LaunchFleetCommand(requestIdFactory(), playerId, request)).state
+
+    override suspend fun collectMission(missionId: String): GameState =
+        server.submitCommand(CollectMissionCommand(requestIdFactory(), playerId, missionId)).state
+
+    override suspend fun demolishBuilding(planetId: String, slotId: Int): GameState =
+        server.submitCommand(DemolishBuildingCommand(requestIdFactory(), playerId, planetId, slotId)).state
+
+    override suspend fun raidAnomaly(request: RaidAnomalyRequest): GameState =
+        server.submitCommand(RaidAnomalyCommand(requestIdFactory(), playerId, request)).state
+
+    override suspend fun equipCosmetic(itemId: String): GameState =
+        server.submitCommand(EquipCosmeticCommand(requestIdFactory(), playerId, itemId)).state
+
+    private val _connectionState = MutableStateFlow(TransportConnectionState.CONNECTED)
+    override val connectionState: StateFlow<TransportConnectionState> = _connectionState
+
+    @Suppress("UNCHECKED_CAST")
+    override val snapshots: StateFlow<GameSnapshot?> =
+        server.snapshots as StateFlow<GameSnapshot?>
+
+    override val events: SharedFlow<ServerEvent> = server.events
+
+    override suspend fun connect(sessionId: String?, playerId: String?): String {
+        _connectionState.value = TransportConnectionState.CONNECTED
+        return server.sessionId
+    }
+
+    override suspend fun disconnect() {
+        _connectionState.value = TransportConnectionState.DISCONNECTED
+    }
+
+    override suspend fun reconnect(): String {
+        _connectionState.value = TransportConnectionState.RECONNECTING
+        _connectionState.value = TransportConnectionState.CONNECTED
+        return server.sessionId
+    }
+
+    override suspend fun submitCommand(command: PlayerCommand): CommandResult =
+        server.submitCommandResult(command)
+
+    override suspend fun syncState(sinceRevision: Long?): GameSnapshot? =
+        server.syncState(sinceRevision)
+}

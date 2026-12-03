@@ -1,0 +1,151 @@
+package com.voidalliances.app.ui
+
+import com.voidalliances.app.render.AssetTextureProvider
+import com.voidalliances.app.render.ObjAssetMeshProvider
+import com.voidalliances.app.render.PlanetRenderer
+import com.voidalliances.app.render.Rgba
+import com.voidalliances.app.render.ScreenProjection
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.Planet
+import android.content.Context
+import android.graphics.PixelFormat
+import android.opengl.GLSurfaceView
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.ViewConfiguration
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlin.math.abs
+
+@Composable
+fun Planet3DView(
+    planet: Planet,
+    accent: Color,
+    projection: ScreenProjection?,
+    modifier: Modifier = Modifier,
+    faction: Faction = Faction.AEGIS,
+    onBackgroundTap: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val renderer = remember(planet.id, planet.biome, planet.ownerId, planet.capitalFaction, faction) {
+        PlanetRenderer(
+            biome = planet.biome,
+            accent = accent.toRgba(),
+            projection = projection,
+            meshProvider = ObjAssetMeshProvider(context.assets),
+            textureProvider = AssetTextureProvider(context.assets),
+            faction = faction,
+            ownerId = planet.ownerId,
+            capitalFaction = planet.capitalFaction,
+        )
+    }
+    var glView by remember { mutableStateOf<PlanetGlSurfaceView?>(null) }
+    SideEffect {
+        renderer.slots = planet.slots
+    }
+    DisposableEffect(renderer, glView) {
+        val view = glView
+        if (view == null) return@DisposableEffect onDispose { }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> view.onPause()
+                Lifecycle.Event.ON_RESUME -> view.onResume()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            view.queueEvent { renderer.release() }
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+    key(renderer) {
+        AndroidView(
+            factory = { PlanetGlSurfaceView(context, renderer).also { glView = it; it.onBackgroundTap = onBackgroundTap } },
+            update = { it.onBackgroundTap = onBackgroundTap },
+            modifier = modifier,
+        )
+    }
+}
+
+class PlanetGlSurfaceView(context: Context, private val renderer: PlanetRenderer) :
+    GLSurfaceView(context) {
+
+    var onBackgroundTap: () -> Unit = {}
+
+    private var velocityTracker: VelocityTracker? = null
+    private var lastX: Float = 0f
+    private var lastY: Float = 0f
+    private var downX: Float = 0f
+    private var downY: Float = 0f
+    private var moved: Boolean = false
+    private val touchSlop: Int = ViewConfiguration.get(context).scaledTouchSlop
+
+    init {
+        setEGLContextClientVersion(3)
+        preserveEGLContextOnPause = true
+        setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+        holder.setFormat(PixelFormat.TRANSLUCENT)
+        setZOrderOnTop(false)
+        setRenderer(renderer)
+        renderMode = RENDERMODE_CONTINUOUSLY
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                lastX = event.x
+                lastY = event.y
+                moved = false
+                velocityTracker = VelocityTracker.obtain()
+                velocityTracker?.addMovement(event)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop) {
+                    moved = true
+                }
+                val dx = event.x - lastX
+                val dy = event.y - lastY
+                renderer.applyDrag(dx, dy)
+                lastX = event.x
+                lastY = event.y
+                velocityTracker?.addMovement(event)
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                velocityTracker?.addMovement(event)
+                velocityTracker?.computeCurrentVelocity(1000)
+                val vx = velocityTracker?.xVelocity ?: 0f
+                val vy = velocityTracker?.yVelocity ?: 0f
+                if (event.actionMasked == MotionEvent.ACTION_UP && !moved) {
+                    onBackgroundTap()
+                } else {
+                    renderer.fling(vx, vy)
+                }
+                velocityTracker?.recycle()
+                velocityTracker = null
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+}
+
+private fun Color.toRgba(): Rgba = Rgba(red, green, blue, alpha)

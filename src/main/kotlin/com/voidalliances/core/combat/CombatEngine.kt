@@ -1,0 +1,607 @@
+package com.voidalliances.core.combat
+
+import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.TroopType
+import kotlin.math.ceil
+import kotlin.math.min
+import kotlin.random.Random
+
+/**
+ * Авторитарный боевой движок.
+ *
+ * Один и тот же код выполняется на сервере (для честного исхода) и может быть
+ * запущен на клиенте для предпросмотра — результат обязан совпасть, потому что
+ * вся случайность берётся из `Random(seed)`, а входные коллекции сортируются.
+ *
+ * Движок не меняет GameState сам: он возвращает [BattleResolution] с обновлённой
+ * планетой, которую серверный слой сохраняет атомарно.
+ */
+class CombatEngine {
+
+    /**
+     * Проводит полный двухфазный штурм.
+     *
+     * 1. ORBITAL_BATTLE: флот атакующего против флота защитника и турелей
+     *    (уровень здания ORBITAL_DEFENSE = количество батарей).
+     * 2. GROUND_ASSAULT: только если атакующий победил на орбите и привёз десант.
+     *    Победа в обеих фазах захватывает планету (меняется ownerId).
+     */
+    fun resolve(setup: BattleSetup): BattleResolution {
+        // Единственный источник случайности. VFX-скины и прочая косметика
+        // не должны вызывать дополнительные вызовы rng, иначе реплей разойдётся.
+        val rng = Random(setup.seed)
+        val events = mutableListOf<BattleVisualEvent>()
+
+        val attackerShips = normalizeShips(setup.attacker.ships)
+        val defenderShips = normalizeShips(setup.defender.ships)
+        val attackerTroops = normalizeTroops(setup.attacker.troops)
+        val defenderTroops = normalizeTroops(setup.defender.troops)
+        val turretLevel = turretLevel(setup.planet)
+
+        val attackerSpace = buildShipSquads(BattleSide.ATTACKER, setup.attacker, attackerShips)
+        val defenderSpace = buildShipSquads(BattleSide.DEFENDER, setup.defender, defenderShips).toMutableList()
+        if (turretLevel > 0) {
+            val stats = CombatCatalog.orbitalDefenseStats(setup.defender.faction)
+            defenderSpace += MutableSquad(
+                squadId = "defender_orbital_defense",
+                side = BattleSide.DEFENDER,
+                type = CombatantType.ORBITAL_DEFENSE,
+                shipType = null,
+                troopType = null,
+                faction = setup.defender.faction,
+                initialCount = turretLevel,
+                hpPerUnit = stats.hp,
+                shieldPerUnit = stats.shield,
+                damagePerUnit = stats.damage
+            )
+        }
+
+        events += PhaseTransition(timestampMs = 0L, newPhase = BattlePhase.ORBITAL_BATTLE)
+
+        // Манёвры показываем до первого залпа: эскадрильи выходят на дистанцию.
+        var clock = 50L
+        clock = emitManeuvers(attackerSpace, BattleSide.ATTACKER, rng, events, clock)
+        clock = emitManeuvers(defenderSpace, BattleSide.DEFENDER, rng, events, clock)
+
+        val combatStart = clock + 200L
+        val attackerVfx = weaponVfx(setup.attacker.cosmetics.weaponVfxId, setup.attacker.cosmetics.shipSkinId)
+        val defenderVfx = weaponVfx(setup.defender.cosmetics.weaponVfxId, setup.defender.cosmetics.shipSkinId)
+
+        var spaceRounds = 0
+        for (round in 1..CombatRules.MAX_SPACE_ROUNDS) {
+            if (attackerSpace.none { it.alive } || defenderSpace.none { it.alive }) break
+            spaceRounds = round
+            clock = combatStart + (round - 1) * CombatRules.ROUND_DURATION_MS
+            runRound(
+                attackerSquads = attackerSpace,
+                defenderSquads = defenderSpace,
+                attackerFaction = setup.attacker.faction,
+                defenderFaction = setup.defender.faction,
+                attackerVfx = attackerVfx,
+                defenderVfx = defenderVfx,
+                at = clock,
+                rng = rng,
+                events = events
+            )
+        }
+
+        val spaceWonByAttacker = attackerSpace.any { it.alive } && defenderSpace.none { it.alive }
+
+        val attackerShipSurvivors = shipSurvivors(attackerSpace)
+        val defenderShipSurvivors = shipSurvivors(defenderSpace)
+        val turretSurvivors = defenderSpace
+            .filter { it.type == CombatantType.ORBITAL_DEFENSE }
+            .sumOf { it.unitCount }
+
+        // --- Фаза 2: наземный штурм ------------------------------------------------
+        var groundRounds = 0
+        var groundWonByAttacker = false
+        var attackerGround: List<MutableSquad> = emptyList()
+        var defenderGround: List<MutableSquad> = emptyList()
+        val landed = spaceWonByAttacker && attackerTroops.isNotEmpty()
+        val groundStart = combatStart + spaceRounds * CombatRules.ROUND_DURATION_MS + 400L
+
+        if (landed) {
+            events += PhaseTransition(timestampMs = groundStart, newPhase = BattlePhase.GROUND_ASSAULT)
+            attackerGround = buildTroopSquads(BattleSide.ATTACKER, setup.attacker, attackerTroops)
+            defenderGround = buildTroopSquads(BattleSide.DEFENDER, setup.defender, defenderTroops)
+
+            if (defenderGround.isEmpty()) {
+                // Гарнизона нет — планета переходит без боя.
+                groundWonByAttacker = attackerGround.any { it.alive }
+            } else {
+                for (round in 1..CombatRules.MAX_GROUND_ROUNDS) {
+                    if (attackerGround.none { it.alive } || defenderGround.none { it.alive }) break
+                    groundRounds = round
+                    runRound(
+                        attackerSquads = attackerGround,
+                        defenderSquads = defenderGround,
+                        attackerFaction = setup.attacker.faction,
+                        defenderFaction = setup.defender.faction,
+                        attackerVfx = attackerVfx,
+                        defenderVfx = defenderVfx,
+                        at = groundStart + 200L + (round - 1) * CombatRules.ROUND_DURATION_MS,
+                        rng = rng,
+                        events = events
+                    )
+                }
+                groundWonByAttacker = defenderGround.none { it.alive } && attackerGround.any { it.alive }
+            }
+        }
+
+        val isPlanetCaptured = landed && groundWonByAttacker
+        val winnerId = when {
+            !spaceWonByAttacker -> setup.defender.playerId
+            landed && !groundWonByAttacker -> setup.defender.playerId
+            else -> setup.attacker.playerId
+        }
+
+        val attackerTroopSurvivors = when {
+            !landed -> if (spaceWonByAttacker) attackerTroops else emptyMap()
+            else -> troopSurvivors(attackerGround)
+        }
+        val defenderTroopSurvivors = if (landed) troopSurvivors(defenderGround) else defenderTroops
+
+        val lootedResources = if (isPlanetCaptured) {
+            calculateLoot(setup.planet.resources, attackerShipSurvivors)
+        } else {
+            Resources()
+        }
+
+        val updatedPlanet = if (isPlanetCaptured) {
+            setup.planet.copy(
+                ownerId = setup.attacker.playerId,
+                resources = setup.planet.resources - lootedResources,
+                garrison = attackerTroopSurvivors,
+                stationedFleet = attackerShipSurvivors
+            )
+        } else {
+            setup.planet.copy(
+                garrison = defenderTroopSurvivors,
+                stationedFleet = defenderShipSurvivors
+            )
+        }
+
+        val report = BattleReport(
+            battleId = "battle_${setup.planet.id}_${setup.seed}",
+            planetId = setup.planet.id,
+            seed = setup.seed,
+            attackerPlayerId = setup.attacker.playerId,
+            defenderPlayerId = setup.defender.playerId,
+            winnerId = winnerId,
+            isPlanetCaptured = isPlanetCaptured,
+            attackerLosses = BattleLosses(
+                ships = shipLosses(attackerShips, attackerShipSurvivors),
+                troops = troopLosses(attackerTroops, attackerTroopSurvivors)
+            ),
+            defenderLosses = BattleLosses(
+                ships = shipLosses(defenderShips, defenderShipSurvivors),
+                troops = troopLosses(defenderTroops, defenderTroopSurvivors),
+                orbitalDefenseUnits = (turretLevel - turretSurvivors).coerceAtLeast(0)
+            ),
+            lootedResources = lootedResources,
+            cosmeticLoadouts = BattleCosmetics(
+                attacker = setup.attacker.cosmetics,
+                defender = setup.defender.cosmetics
+            ),
+            // Сортировка гарантирует монотонный таймлайн для проигрывателя.
+            events = events.sortedBy { it.timestampMs },
+            spaceRounds = spaceRounds,
+            groundRounds = groundRounds,
+            survivingAttackerShips = attackerShipSurvivors,
+            survivingAttackerTroops = attackerTroopSurvivors,
+            survivingDefenderShips = defenderShipSurvivors,
+            survivingDefenderTroops = defenderTroopSurvivors,
+            survivingDefenderTurrets = turretSurvivors
+        )
+
+        return BattleResolution(report = report, planet = updatedPlanet)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Раунд
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * Один раунд пространственного или наземного боя.
+     *
+     * Инициатива VESPERA означает, что его залпы применяются до ответных.
+     * Если VESPERA нет ни с одной стороны (или обе стороны VESPERA),
+     * залпы считаются одновременными.
+     */
+    private fun runRound(
+        attackerSquads: List<MutableSquad>,
+        defenderSquads: List<MutableSquad>,
+        attackerFaction: Faction,
+        defenderFaction: Faction,
+        attackerVfx: String?,
+        defenderVfx: String?,
+        at: Long,
+        rng: Random,
+        events: MutableList<BattleVisualEvent>
+    ) {
+        val attackerFirst = CombatRules.hasInitiative(attackerFaction) &&
+            !CombatRules.hasInitiative(defenderFaction)
+        val defenderFirst = CombatRules.hasInitiative(defenderFaction) &&
+            !CombatRules.hasInitiative(attackerFaction)
+
+        when {
+            attackerFirst -> {
+                val volleys = buildVolleys(attackerSquads, defenderSquads, rng, at, attackerVfx, events)
+                applyVolleys(volleys, at, events)
+                val reply = buildVolleys(defenderSquads, attackerSquads, rng, at + 200L, defenderVfx, events)
+                applyVolleys(reply, at + 200L, events)
+            }
+
+            defenderFirst -> {
+                val volleys = buildVolleys(defenderSquads, attackerSquads, rng, at, defenderVfx, events)
+                applyVolleys(volleys, at, events)
+                val reply = buildVolleys(attackerSquads, defenderSquads, rng, at + 200L, attackerVfx, events)
+                applyVolleys(reply, at + 200L, events)
+            }
+
+            else -> {
+                val attackerVolleys = buildVolleys(attackerSquads, defenderSquads, rng, at, attackerVfx, events)
+                val defenderVolleys = buildVolleys(defenderSquads, attackerSquads, rng, at, defenderVfx, events)
+                applyVolleys(attackerVolleys, at, events)
+                applyVolleys(defenderVolleys, at, events)
+            }
+        }
+    }
+
+    /**
+     * Формирует залпы: каждая живая эскадрилья выбирает случайную живую цель.
+     *
+     * Уклонение проверяется для цели-фракции VESPERA (10%). Промах всё равно
+     * порождает WeaponFire, чтобы в 3D-сцене был выстрел, но без ShieldImpact.
+     */
+    private fun buildVolleys(
+        firing: List<MutableSquad>,
+        targetPool: List<MutableSquad>,
+        rng: Random,
+        at: Long,
+        vfxSkinId: String?,
+        events: MutableList<BattleVisualEvent>
+    ): List<Volley> {
+        val aliveTargets = targetPool.filter { it.alive }.sortedBy { it.squadId }
+        if (aliveTargets.isEmpty()) return emptyList()
+
+        return firing.filter { it.alive }.sortedBy { it.squadId }.map { squad ->
+            val target = aliveTargets[rng.nextInt(aliveTargets.size)]
+            val evaded = rng.nextDouble() < CombatRules.evasionChance(target.faction)
+            val damage = if (evaded) {
+                0.0
+            } else {
+                CombatRules.volleyDamage(
+                    unitCount = squad.unitCount,
+                    damagePerUnit = squad.damagePerUnit,
+                    attacker = squad.type,
+                    defender = target.type
+                )
+            }
+            events += WeaponFire(
+                timestampMs = at,
+                attackerSquadId = squad.squadId,
+                targetSquadId = target.squadId,
+                weaponStyle = weaponStyleFor(squad.type),
+                vfxSkinId = vfxSkinId
+            )
+            Volley(attacker = squad, target = target, damage = damage, evaded = evaded)
+        }
+    }
+
+    private fun applyVolleys(
+        volleys: List<Volley>,
+        at: Long,
+        events: MutableList<BattleVisualEvent>
+    ) {
+        volleys.forEachIndexed { index, volley ->
+            if (volley.evaded || !volley.target.alive || volley.damage <= 0.0) return@forEachIndexed
+
+            val outcome = volley.target.applyDamage(volley.damage)
+            val totalPool = (volley.target.initialHpPool + volley.target.initialShieldPool)
+                .coerceAtLeast(1.0)
+            val hitIntensity = (volley.damage / totalPool).coerceIn(0.0, 1.0)
+
+            events += ShieldImpact(
+                timestampMs = at + 30L + index,
+                targetSquadId = volley.target.squadId,
+                hitIntensity = hitIntensity,
+                remainingShieldRatio = outcome.remainingShieldRatio
+            )
+
+            if (outcome.unitsLost > 0) {
+                val explosionScale = (outcome.unitsLost.toDouble() / volley.target.initialUnitCount)
+                    .coerceIn(0.15, 1.0)
+                events += UnitDestroyed(
+                    timestampMs = at + 60L + index,
+                    squadId = volley.target.squadId,
+                    unitsLost = outcome.unitsLost,
+                    explosionScale = explosionScale
+                )
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // События манёвров
+    // ---------------------------------------------------------------------------------------------
+
+    private fun emitManeuvers(
+        squads: List<MutableSquad>,
+        side: BattleSide,
+        rng: Random,
+        events: MutableList<BattleVisualEvent>,
+        startAt: Long
+    ): Long {
+        var timestamp = startAt
+        squads.filter { it.shipType != null }.forEachIndexed { index, squad ->
+            val sign = if (side == BattleSide.ATTACKER) -1.0 else 1.0
+            val echelonX = when (squad.type) {
+                CombatantType.CARRIER, CombatantType.CARGO -> 220.0
+                CombatantType.BOMBER -> 170.0
+                CombatantType.FIGHTER -> 130.0
+                else -> 100.0
+            }
+            val spreadZ = ((index % 7) - 3) * 40.0
+            val spreadY = ((index % 5) - 2) * 22.0
+            val start = TrajectoryPoint(
+                x = sign * (echelonX + 90.0 + index * 18.0),
+                y = spreadY * 1.25,
+                z = spreadZ * 0.85
+            )
+            val end = TrajectoryPoint(
+                x = sign * echelonX,
+                y = spreadY,
+                z = spreadZ
+            )
+            // Небольшой детерминированный разброс контрольных точек, чтобы строй
+            // не летел идеальной прямой; значения берутся из общего rng.
+            val c1 = TrajectoryPoint(
+                x = start.x * 0.78 + end.x * 0.22,
+                y = start.y * 0.65 + rng.nextDouble(-8.0, 8.0),
+                z = start.z * 0.65 + rng.nextDouble(-6.0, 6.0)
+            )
+            val c2 = TrajectoryPoint(
+                x = start.x * 0.25 + end.x * 0.75,
+                y = end.y + rng.nextDouble(-6.0, 6.0),
+                z = end.z + rng.nextDouble(-5.0, 5.0)
+            )
+            events += SquadManeuver(
+                timestampMs = timestamp,
+                squadId = squad.squadId,
+                side = side,
+                shipType = requireNotNull(squad.shipType),
+                trajectoryControlPoints = listOf(start, c1, c2, end),
+                durationMs = CombatRules.MANEUVER_DURATION_MS,
+                faction = squad.faction
+            )
+            timestamp += 40L
+        }
+        return timestamp
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Сборка отрядов и итогов
+    // ---------------------------------------------------------------------------------------------
+
+    private fun buildShipSquads(
+        side: BattleSide,
+        force: BattleForce,
+        ships: Map<ShipType, Int>
+    ): List<MutableSquad> = ships.map { (ship, count) ->
+        val stats = CombatCatalog.shipStats(ship, force.faction)
+        MutableSquad(
+            squadId = squadId(side, ship.id),
+            side = side,
+            type = CombatantType.of(ship),
+            shipType = ship,
+            troopType = null,
+            faction = force.faction,
+            initialCount = count,
+            hpPerUnit = stats.hp,
+            shieldPerUnit = stats.shield,
+            damagePerUnit = stats.damage
+        )
+    }
+
+    private fun buildTroopSquads(
+        side: BattleSide,
+        force: BattleForce,
+        troops: Map<TroopType, Int>
+    ): List<MutableSquad> = troops.map { (troop, count) ->
+        val stats = CombatCatalog.troopStats(troop, force.faction)
+        MutableSquad(
+            squadId = squadId(side, "ground_${troop.name}"),
+            side = side,
+            type = CombatantType.of(troop),
+            shipType = null,
+            troopType = troop,
+            faction = force.faction,
+            initialCount = count,
+            hpPerUnit = stats.hp,
+            shieldPerUnit = stats.shield,
+            damagePerUnit = stats.damage
+        )
+    }
+
+    private fun shipSurvivors(squads: List<MutableSquad>): Map<ShipType, Int> {
+        val result = mutableMapOf<ShipType, Int>()
+        squads.filter { it.alive && it.shipType != null }.forEach { squad ->
+            result.merge(requireNotNull(squad.shipType).blueprint, squad.unitCount, Int::plus)
+        }
+        return result.toSortedMap(compareBy { it.id })
+    }
+
+    private fun troopSurvivors(squads: List<MutableSquad>): Map<TroopType, Int> {
+        val result = mutableMapOf<TroopType, Int>()
+        squads.filter { it.alive && it.troopType != null }.forEach { squad ->
+            result.merge(requireNotNull(squad.troopType), squad.unitCount, Int::plus)
+        }
+        return result.toSortedMap(compareBy { it.name })
+    }
+
+    private fun shipLosses(initial: Map<ShipType, Int>, survivors: Map<ShipType, Int>): Map<ShipType, Int> {
+        val result = mutableMapOf<ShipType, Int>()
+        initial.forEach { (ship, count) ->
+            val lost = count - (survivors[ship] ?: 0)
+            if (lost > 0) result[ship] = lost
+        }
+        return result.toSortedMap(compareBy { it.id })
+    }
+
+    private fun troopLosses(initial: Map<TroopType, Int>, survivors: Map<TroopType, Int>): Map<TroopType, Int> {
+        val result = mutableMapOf<TroopType, Int>()
+        initial.forEach { (troop, count) ->
+            val lost = count - (survivors[troop] ?: 0)
+            if (lost > 0) result[troop] = lost
+        }
+        return result.toSortedMap(compareBy { it.name })
+    }
+
+    /**
+     * Добыча: 30% каждого ресурса, но не больше свободного трюма выживших
+     * кораблей. Если груз не помещается, все ресурсы урезаются пропорционально.
+     */
+    private fun calculateLoot(planetResources: Resources, survivingShips: Map<ShipType, Int>): Resources {
+        if (planetResources.metal <= 0.0 && planetResources.gas <= 0.0 && planetResources.crystals <= 0.0) {
+            return Resources()
+        }
+        val desired = planetResources * CombatRules.LOOT_FRACTION
+        val capacity = survivingShips.entries.sumOf { (ship, count) ->
+            ship.stats.cargoCapacity * count
+        }
+        if (capacity <= 0.0) return Resources()
+
+        val ratio = if (desired.totalUnits > capacity) capacity / desired.totalUnits else 1.0
+        return desired * ratio
+    }
+
+    private fun turretLevel(planet: Planet): Int =
+        planet.slots
+            .filter { it.type == BuildingType.ORBITAL_DEFENSE }
+            .maxOfOrNull { it.level } ?: 0
+
+    private fun weaponStyleFor(type: CombatantType): WeaponStyle = when (type) {
+        CombatantType.INTERCEPTOR -> WeaponStyle.LASER
+        CombatantType.FIGHTER -> WeaponStyle.PLASMA
+        CombatantType.BOMBER -> WeaponStyle.MISSILE
+        CombatantType.CARRIER -> WeaponStyle.POINT_DEFENSE
+        CombatantType.CARGO -> WeaponStyle.LASER
+        CombatantType.ORBITAL_DEFENSE -> WeaponStyle.ORBITAL_CANNON
+        CombatantType.INFANTRY -> WeaponStyle.GROUND_CANNON
+        CombatantType.MECH -> WeaponStyle.GROUND_CANNON
+        CombatantType.SIEGE_TANK -> WeaponStyle.GROUND_CANNON
+    }
+
+    private fun weaponVfx(weaponVfxId: String?, shipSkinId: String?): String? = weaponVfxId ?: shipSkinId
+
+    private fun squadId(side: BattleSide, suffix: String): String =
+        "${if (side == BattleSide.ATTACKER) "attacker" else "defender"}_$suffix"
+
+    private fun normalizeShips(source: Map<ShipType, Int>): Map<ShipType, Int> {
+        val merged = mutableMapOf<ShipType, Int>()
+        source.forEach { (ship, count) ->
+            if (count > 0) merged.merge(ship.blueprint, count, Int::plus)
+        }
+        return merged.toSortedMap(compareBy { it.id })
+    }
+
+    private fun normalizeTroops(source: Map<TroopType, Int>): Map<TroopType, Int> {
+        val merged = mutableMapOf<TroopType, Int>()
+        source.forEach { (troop, count) ->
+            if (count > 0) merged.merge(troop, count, Int::plus)
+        }
+        return merged.toSortedMap(compareBy { it.name })
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Внутренние структуры
+    // ---------------------------------------------------------------------------------------------
+
+    private data class Volley(
+        val attacker: MutableSquad,
+        val target: MutableSquad,
+        val damage: Double,
+        val evaded: Boolean
+    )
+
+    private data class DamageOutcome(
+        val unitsLost: Int,
+        val remainingShieldRatio: Double
+    )
+
+    /**
+     * Изменяемый отряд с общими пулами щита и брони.
+     *
+     * Щит: пока shieldPool > 0, поглощает 75% входящего урона, а 25% идёт
+     * в броню. Когда щит исчерпан, весь урон идёт в броню.
+     * Живые единицы = ceil(hpPool / hpPerUnit): отряд теряет корабль/солдата,
+     * когда накопленный урон по броне «съедает» его hp.
+     */
+    private class MutableSquad(
+        val squadId: String,
+        val side: BattleSide,
+        val type: CombatantType,
+        val shipType: ShipType?,
+        val troopType: TroopType?,
+        val faction: Faction,
+        initialCount: Int,
+        val hpPerUnit: Double,
+        val shieldPerUnit: Double,
+        val damagePerUnit: Double
+    ) {
+        val initialUnitCount: Int = initialCount
+        var unitCount: Int = initialCount
+            private set
+        var hpPool: Double = initialCount * hpPerUnit
+            private set
+        var shieldPool: Double = initialCount * shieldPerUnit
+            private set
+
+        val initialHpPool: Double = hpPool
+        val initialShieldPool: Double = shieldPool
+
+        val alive: Boolean
+            get() = unitCount > 0
+
+        fun applyDamage(incoming: Double): DamageOutcome {
+            if (!alive || incoming <= 0.0) {
+                return DamageOutcome(0, remainingShieldRatio())
+            }
+
+            if (shieldPool > 0.0) {
+                // 75% гасит щит, 25% всегда проходит в корпус — так щит не делает
+                // отряд неуязвимым и одновременно сохраняет смысл его пула.
+                val absorbed = min(shieldPool, incoming * CombatRules.SHIELD_ABSORPTION_RATIO)
+                shieldPool -= absorbed
+                hpPool -= incoming * CombatRules.SHIELD_LEAK_RATIO
+            } else {
+                hpPool -= incoming
+            }
+
+            val previousCount = unitCount
+            unitCount = if (hpPool <= 0.0) {
+                0
+            } else {
+                ceil(hpPool / hpPerUnit).toInt().coerceAtMost(previousCount)
+            }
+            if (unitCount == 0) {
+                hpPool = 0.0
+                shieldPool = 0.0
+            }
+
+            return DamageOutcome(
+                unitsLost = previousCount - unitCount,
+                remainingShieldRatio = remainingShieldRatio()
+            )
+        }
+
+        private fun remainingShieldRatio(): Double =
+            if (initialShieldPool <= 0.0) 0.0 else (shieldPool / initialShieldPool).coerceIn(0.0, 1.0)
+    }
+}
