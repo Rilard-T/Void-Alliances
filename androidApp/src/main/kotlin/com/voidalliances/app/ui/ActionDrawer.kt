@@ -702,13 +702,21 @@ fun AnomalyActionContent(
 
     VisorText(anomaly.type.displayName.uppercase(Locale.US), style = VisorType.label, color = VisorColors.VesperaAccent)
     VisorText("ИСТЕКАЕТ: ${formatDuration(anomaly.expiresAt - now)}", style = VisorType.micro, color = VisorColors.TextDim)
-    VisorText("ОХРАНА (${anomaly.guardFaction.name}): ${anomaly.guardFleet.values.sum()} КОР.", style = VisorType.micro, color = VisorColors.ProgressAttack)
+    val peaceful = anomaly.isPeaceful
+    if (peaceful) {
+        VisorText("МИРНЫЙ СИГНАЛ: ОХРАНЫ НЕТ", style = VisorType.micro, color = VisorColors.KryosAccent)
+    } else {
+        VisorText("ОХРАНА (${anomaly.guardFaction.name}): ${anomaly.guardFleet.values.sum()} КОР.", style = VisorType.micro, color = VisorColors.ProgressAttack)
+    }
     VisorText(
         "НАГРАДА: ${formatAmount(anomaly.rewardResources.metal)} MTL · ${formatAmount(anomaly.rewardResources.gas)} GAS · ${formatAmount(anomaly.rewardResources.crystals)} CRY · ${anomaly.guaranteedVoidCores} VC",
         style = VisorType.micro,
         color = VisorColors.TextPrimary,
         maxLines = 2,
     )
+    if (peaceful) {
+        VisorText("СБОР / ИССЛЕДОВАНИЕ: бой не требуется, награда начисляется без потерь", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
+    }
     Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
     if (activeMission != null) {
         VisorText(
@@ -724,8 +732,8 @@ fun AnomalyActionContent(
         VisorText("НЕТ СВОБОДНОГО ФЛОТА НА ${originPlanet.name.uppercase(Locale.US)}", style = VisorType.micro, color = VisorColors.ProgressAttack)
     }
     VisorButton(
-        label = "БОЕВОЙ ВЫЛЕТ (PvE)",
-        accent = accent,
+        label = if (peaceful) "СБОР / ИССЛЕДОВАНИЕ" else "БОЕВОЙ ВЫЛЕТ (PvE)",
+        accent = if (peaceful) VisorColors.KryosAccent else accent,
         enabled = combatFleet.isNotEmpty(),
         onClick = { onRaid(combatFleet) },
         modifier = Modifier.fillMaxWidth().height(26.dp),

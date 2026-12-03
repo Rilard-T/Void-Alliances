@@ -12,6 +12,8 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -91,6 +93,23 @@ def build_manifest(assets_dir: Path, tag: str, version: int, revision: str, arch
     return manifest, archive_path, files
 
 
+def optimize_png_assets(assets_dir: Path) -> None:
+    """Losslessly optimize PNG textures when a suitable tool is available."""
+    optimizer = shutil.which("oxipng") or shutil.which("optipng")
+    if optimizer is None:
+        print("warning: no PNG optimizer found (oxipng/optipng); skipping optimization")
+        return
+    pngs = [p for p in asset_paths(assets_dir) if p.suffix.lower() == ".png"]
+    if not pngs:
+        return
+    if os.path.basename(optimizer) == "oxipng":
+        command = [optimizer, "-o", "4", "--strip", "safe", *[str(p) for p in pngs]]
+    else:
+        command = [optimizer, "-o7", "-strip", "all", *[str(p) for p in pngs]]
+    subprocess.run(command, check=False)
+    print(f"optimized {len(pngs)} PNG textures with {os.path.basename(optimizer)}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--assets-dir", default="androidApp/src/main/assets")
@@ -100,12 +119,17 @@ def main() -> int:
     parser.add_argument("--revision", default=None)
     parser.add_argument("--archive-name", default="ota-pack.zip")
     parser.add_argument("--archive-output", default=None)
+    parser.add_argument("--optimize", action="store_true", default=True)
+    parser.add_argument("--no-optimize", dest="optimize", action="store_false")
     args = parser.parse_args()
 
     assets_dir = Path(args.assets_dir)
     if not assets_dir.is_dir():
         print(f"assets directory not found: {assets_dir}", file=sys.stderr)
         return 2
+
+    if args.optimize:
+        optimize_png_assets(assets_dir)
 
     revision = args.revision
     if revision is None:

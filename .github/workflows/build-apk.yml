@@ -101,19 +101,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      - name: Install PNG optimizer
+        run: sudo apt-get update && sudo apt-get install -y optipng
+
       - name: Generate OTA manifest
-        run: python3 tools/generate_ota_manifest.py
+        run: python3 tools/generate_ota_manifest.py --optimize
 
       - name: Publish OTA assets to rolling release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: Latest build
-          body: |
-            OTA assets and manifest for commit ${{ github.sha }}.
-          files: |
-            ota/ota-manifest.json
-            androidApp/src/main/assets/textures/planets/*.png
-          draft: false
-          prerelease: false
-          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload latest \
+            ota/ota-manifest.json \
+            ota/ota-pack.zip \
+            --clobber

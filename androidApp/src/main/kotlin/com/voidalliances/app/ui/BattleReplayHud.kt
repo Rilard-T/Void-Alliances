@@ -17,6 +17,12 @@ import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -877,7 +883,15 @@ private fun GroundAssaultPanel(
     val defShips = report.survivingDefenderShips.values.sum() + report.defenderLosses.ships.values.sum()
     val defTurrets = report.survivingDefenderTurrets + report.defenderLosses.orbitalDefenseUnits
     val sectors = 5
-    val captured = (share * sectors).roundToInt().coerceIn(0, sectors)
+    val animatedShare by animateFloatAsState(targetValue = share.coerceIn(0f, 1f), animationSpec = tween(700), label = "groundShare")
+    val captured = (animatedShare * sectors).roundToInt().coerceIn(0, sectors)
+    val transition = rememberInfiniteTransition(label = "groundAssault")
+    val sweep by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1600), RepeatMode.Restart),
+        label = "groundSweep",
+    )
 
     Column(
         modifier
@@ -953,13 +967,49 @@ private fun GroundAssaultPanel(
                 drawCircle(color = color, radius = 6.dp.toPx(), center = Offset(x, laneY), style = Stroke(1.2.dp.toPx()))
                 drawCircle(color = Color.White, radius = 1.8.dp.toPx(), center = Offset(x, laneY))
             }
+            // Animated vanguard and trailing infantry.
+            val laneWidth = w - 20.dp.toPx()
+            val vanguardX = 10.dp.toPx() + laneWidth * animatedShare
+            drawRoundRect(
+                color = VisorColors.ProgressAttack.copy(alpha = 0.95f),
+                topLeft = Offset(vanguardX - 7.dp.toPx(), laneY - 20.dp.toPx()),
+                size = Size(14.dp.toPx(), 10.dp.toPx()),
+                cornerRadius = CornerRadius(2.dp.toPx()),
+            )
+            drawCircle(
+                color = VisorColors.AegisAccent.copy(alpha = 0.9f),
+                radius = 4.dp.toPx(),
+                center = Offset(vanguardX - 16.dp.toPx(), laneY + 14.dp.toPx()),
+            )
+            drawCircle(
+                color = VisorColors.AegisAccent.copy(alpha = 0.9f),
+                radius = 4.dp.toPx(),
+                center = Offset(vanguardX - 28.dp.toPx(), laneY + 14.dp.toPx()),
+            )
+            // Cover markers behind infantry.
+            for (i in 0..2) {
+                val coverX = vanguardX - 42.dp.toPx() + i * 12.dp.toPx()
+                drawRoundRect(
+                    color = VisorColors.TextDim.copy(alpha = 0.35f),
+                    topLeft = Offset(coverX, laneY + 20.dp.toPx()),
+                    size = Size(8.dp.toPx(), 6.dp.toPx()),
+                    cornerRadius = CornerRadius(1.dp.toPx()),
+                )
+            }
+            // Sweeping assault highlight.
+            drawCircle(
+                color = VisorColors.ProgressAttack.copy(alpha = 0.25f + 0.25f * sweep),
+                radius = (12.dp.toPx() + 6.dp.toPx() * sweep),
+                center = Offset(vanguardX, laneY),
+                style = Stroke(1.6.dp.toPx()),
+            )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             VisorText("ЗАХВАЧЕНО $captured/$sectors", style = VisorType.micro, color = VisorColors.ProgressAttack)
-            VisorText("ПРОГРЕСС ${(share * 100f).roundToInt()}%", style = VisorType.micro, color = VisorColors.TextDim)
+            VisorText("ПРОГРЕСС ${(animatedShare * 100f).roundToInt()}%", style = VisorType.micro, color = VisorColors.TextDim)
         }
         Box(Modifier.fillMaxWidth().height(3.dp).background(VisorColors.Hairline)) {
-            Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).height(3.dp).background(VisorColors.ProgressAttack))
+            Box(Modifier.fillMaxWidth(animatedShare.coerceIn(0f, 1f)).height(3.dp).background(VisorColors.ProgressAttack))
         }
         Spacer(Modifier.height(2.dp))
         VisorText("АТАКА: $atkShips кор. · $atkTroops дес.", style = VisorType.micro, color = VisorColors.ProgressAttack)
