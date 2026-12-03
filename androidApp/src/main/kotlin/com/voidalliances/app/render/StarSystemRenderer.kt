@@ -202,8 +202,14 @@ class StarSystemRenderer(
             planetPositions += floatArrayOf(px, py, pz)
 
             // Planet sphere.
+            // Fixed axial tilt + own spin: orbital motion (px/py/pz above) stays
+            // independent from the planet's rotation around its poles.
+            val tiltDeg = 15f + ((planet.id.hashCode() and 0x7fffffff) % 9)
+            val spinDeg = ((now / 1000.0) * 6.0).toFloat()
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, px, py, pz)
+            Matrix.rotateM(modelMatrix, 0, tiltDeg, 1f, 0f, 0f)
+            Matrix.rotateM(modelMatrix, 0, spinDeg, 0f, 1f, 0f)
             Matrix.scaleM(modelMatrix, 0, 0.22f, 0.22f, 0.22f)
             val planetMvp = FloatArray(16)
             Matrix.multiplyMM(planetMvp, 0, vpMatrix, 0, modelMatrix, 0)

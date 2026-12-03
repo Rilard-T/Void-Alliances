@@ -177,7 +177,7 @@ fun SettingsDialog(
             Modifier
                 .width(360.dp)
                 .heightIn(max = 520.dp)
-                .background(VisorColors.Panel.copy(alpha = 0.95f))
+                .background(VisorColors.Panel)
                 .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
@@ -296,13 +296,19 @@ fun SettingsDialog(
                 color = if (ota.cacheEmpty) VisorColors.TextDim else VisorColors.KryosAccent,
                 maxLines = 2,
             )
+            VisorText(
+                "МАНИФЕСТ: ${ota.manifestUrl}",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+                maxLines = 2,
+            )
             ota.detail?.let { detail ->
                 Spacer(Modifier.height(2.dp))
                 VisorText(
                     detail,
                     style = VisorType.micro,
                     color = if (ota.phase == OtaPhase.FAILED) VisorColors.ProgressAttack else VisorColors.TextDim,
-                    maxLines = 2,
+                    maxLines = 3,
                 )
             }
             ota.progress?.let { fraction ->

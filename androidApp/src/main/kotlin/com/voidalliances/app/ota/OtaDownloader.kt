@@ -187,7 +187,7 @@ class OtaDownloader(
             download(manifestUrl, staged, MAX_MANIFEST_BYTES)
             ManifestFetch.Ok(staged.readText())
         } catch (error: Exception) {
-            ManifestFetch.Error("манифест недоступен: ${describe(error)}")
+            ManifestFetch.Error("манифест недоступен ($manifestUrl): ${describe(error)}")
         } finally {
             runCatching { staged.delete() }
         }

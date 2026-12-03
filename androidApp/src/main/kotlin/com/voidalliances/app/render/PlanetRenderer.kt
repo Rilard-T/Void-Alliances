@@ -156,6 +156,9 @@ class PlanetRenderer(
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
 
         // Planet: T(0, -0.15, 0) * Ry(yaw) * Rx(pitch) * S(1.15) matches slot projection math.
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glDepthMask(true)
         GLES30.glEnable(GLES30.GL_CULL_FACE)
         GLES30.glCullFace(GLES30.GL_BACK)
         Matrix.setIdentityM(modelMatrix, 0)
