@@ -103,9 +103,9 @@ def optimize_png_assets(assets_dir: Path) -> None:
     if not pngs:
         return
     if os.path.basename(optimizer) == "oxipng":
-        command = [optimizer, "-o", "4", "--strip", "safe", *[str(p) for p in pngs]]
+        command = [optimizer, "-o", "2", "--strip", "safe", "--quiet", *[str(p) for p in pngs]]
     else:
-        command = [optimizer, "-o7", "-strip", "all", *[str(p) for p in pngs]]
+        command = [optimizer, "-o3", "-strip", "all", "-quiet", *[str(p) for p in pngs]]
     subprocess.run(command, check=False)
     print(f"optimized {len(pngs)} PNG textures with {os.path.basename(optimizer)}")
 
@@ -119,7 +119,7 @@ def main() -> int:
     parser.add_argument("--revision", default=None)
     parser.add_argument("--archive-name", default="ota-pack.zip")
     parser.add_argument("--archive-output", default=None)
-    parser.add_argument("--optimize", action="store_true", default=True)
+    parser.add_argument("--optimize", action="store_true", default=False)
     parser.add_argument("--no-optimize", dest="optimize", action="store_false")
     args = parser.parse_args()
 

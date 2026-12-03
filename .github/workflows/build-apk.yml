@@ -101,11 +101,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Install PNG optimizer
-        run: sudo apt-get update && sudo apt-get install -y optipng
-
       - name: Generate OTA manifest
-        run: python3 tools/generate_ota_manifest.py --optimize
+        run: python3 tools/generate_ota_manifest.py
 
       - name: Publish OTA assets to rolling release
         env:
