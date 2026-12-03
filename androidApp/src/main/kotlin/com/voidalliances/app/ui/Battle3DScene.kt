@@ -18,8 +18,14 @@ import android.view.VelocityTracker
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -43,6 +49,7 @@ fun Battle3DScene(
         sceneState.cameraMode = cameraMode
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
     val renderer = remember(replay, biome, attackerFaction, defenderFaction) {
         BattleRenderer(
             replay = replay,
@@ -57,10 +64,26 @@ fun Battle3DScene(
             defenderFaction = defenderFaction,
         )
     }
-    DisposableEffect(renderer) { onDispose { renderer.release() } }
+    var glView by remember { mutableStateOf<BattleGlSurfaceView?>(null) }
+    DisposableEffect(renderer, glView) {
+        val view = glView
+        if (view == null) return@DisposableEffect onDispose { }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> view.onPause()
+                Lifecycle.Event.ON_RESUME -> view.onResume()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            view.queueEvent { renderer.release() }
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     AndroidView(
-        factory = { BattleGlSurfaceView(context, renderer) },
+        factory = { BattleGlSurfaceView(context, renderer).also { glView = it } },
         modifier = modifier,
     )
 }
@@ -114,7 +137,7 @@ class BattleGlSurfaceView(context: Context, private val renderer: BattleRenderer
                 velocityTracker?.computeCurrentVelocity(1000)
                 val vx = velocityTracker?.xVelocity ?: 0f
                 val vy = velocityTracker?.yVelocity ?: 0f
-                renderer.applyDrag(0f, 0f)
+                renderer.fling(vx, vy)
                 velocityTracker?.recycle()
                 velocityTracker = null
                 return true

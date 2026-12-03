@@ -16,8 +16,15 @@ import android.view.ViewConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -33,6 +40,7 @@ fun Planet3DView(
     onBackgroundTap: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val renderer = remember(planet.id, planet.biome, planet.ownerId, planet.capitalFaction, faction) {
         PlanetRenderer(
             biome = planet.biome,
@@ -45,15 +53,33 @@ fun Planet3DView(
             capitalFaction = planet.capitalFaction,
         )
     }
+    var glView by remember { mutableStateOf<PlanetGlSurfaceView?>(null) }
     SideEffect {
         renderer.slots = planet.slots
     }
-    DisposableEffect(renderer) { onDispose { renderer.release() } }
-    AndroidView(
-        factory = { PlanetGlSurfaceView(context, renderer).also { it.onBackgroundTap = onBackgroundTap } },
-        update = { it.onBackgroundTap = onBackgroundTap },
-        modifier = modifier,
-    )
+    DisposableEffect(renderer, glView) {
+        val view = glView
+        if (view == null) return@DisposableEffect onDispose { }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> view.onPause()
+                Lifecycle.Event.ON_RESUME -> view.onResume()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            view.queueEvent { renderer.release() }
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+    key(renderer) {
+        AndroidView(
+            factory = { PlanetGlSurfaceView(context, renderer).also { glView = it; it.onBackgroundTap = onBackgroundTap } },
+            update = { it.onBackgroundTap = onBackgroundTap },
+            modifier = modifier,
+        )
+    }
 }
 
 class PlanetGlSurfaceView(context: Context, private val renderer: PlanetRenderer) :

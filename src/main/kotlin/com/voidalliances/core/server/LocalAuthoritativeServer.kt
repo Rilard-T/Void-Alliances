@@ -21,6 +21,7 @@ import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipBuildOrder
 import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.StarSystem
@@ -222,6 +223,22 @@ class LocalAuthoritativeServer(
             )
         }
 
+        // Технологическая лаборатория открывает MK2/MK3 и тяжёлую технику.
+        val techLabLevel = planet.slots
+            .filter { it.type == BuildingType.TECH_LAB }
+            .maxOfOrNull { it.level } ?: 0
+        val requiredTechLabLevel = when (shipType.tier) {
+            ShipTier.MK1 -> 0
+            ShipTier.MK2 -> 1
+            ShipTier.MK3 -> 2
+        }
+        if (techLabLevel < requiredTechLabLevel) {
+            throw GameException(
+                GameErrorCode.SHIPYARD_LEVEL_TOO_LOW,
+                "Для ${shipType.tier} нужна лаборатория уровня $requiredTechLabLevel (есть $techLabLevel)"
+            )
+        }
+
         // Косметика не должна дробить склад на разные стопки одинаковых кораблей.
         val blueprint = shipType.blueprint
         val cost = Economy.shipCost(blueprint, count)
@@ -267,6 +284,21 @@ class LocalAuthoritativeServer(
             throw GameException(
                 GameErrorCode.BARRACKS_LEVEL_TOO_LOW,
                 "Для ${troopType.displayName} нужна казарма уровня $requiredBarracksLevel (есть $barracksLevel)"
+            )
+        }
+
+        val techLabLevel = planet.slots
+            .filter { it.type == BuildingType.TECH_LAB }
+            .maxOfOrNull { it.level } ?: 0
+        val requiredTechLabLevel = when (troopType) {
+            TroopType.INFANTRY -> 0
+            TroopType.MECH -> 1
+            TroopType.SIEGE_TANK -> 2
+        }
+        if (techLabLevel < requiredTechLabLevel) {
+            throw GameException(
+                GameErrorCode.BARRACKS_LEVEL_TOO_LOW,
+                "Для ${troopType.displayName} нужна лаборатория уровня $requiredTechLabLevel (есть $techLabLevel)"
             )
         }
 
@@ -411,15 +443,18 @@ class LocalAuthoritativeServer(
         } else {
             val deliverToTarget = mission.missionType == MissionType.TRANSPORT &&
                 targetPlanet != null && targetPlanet.ownerId == player.id
-            if (deliverToTarget && targetPlanet != null) {
+                            if (deliverToTarget) {
                 planets[targetPlanet.id] = targetPlanet.copy(
                     resources = targetPlanet.resources + mission.cargo
                 )
             }
             planets[mission.originPlanetId]?.let { origin ->
                 val returnedCargo = if (deliverToTarget) Resources() else mission.cargo
+                val tradeHubLevel = origin.slots
+                    .filter { it.type == BuildingType.TRADE_HUB }
+                    .maxOfOrNull { it.level } ?: 0
                 val tradeBonus = if (mission.missionType == MissionType.TRANSPORT && !deliverToTarget) {
-                    Resources(metal = 150.0, gas = 75.0)
+                    Resources(metal = 150.0 * tradeHubLevel.coerceAtLeast(1), gas = 75.0 * tradeHubLevel.coerceAtLeast(1))
                 } else {
                     Resources()
                 }
@@ -432,7 +467,10 @@ class LocalAuthoritativeServer(
             if (mission.missionType == MissionType.SPY) {
                 player = player.copy(stellarCredits = player.stellarCredits + 50L)
             } else if (mission.missionType == MissionType.TRANSPORT) {
-                player = player.copy(stellarCredits = player.stellarCredits + 80L)
+                val tradeHubLevel = targetPlanet?.slots
+                    ?.filter { it.type == BuildingType.TRADE_HUB }
+                    ?.maxOfOrNull { it.level } ?: 0
+                player = player.copy(stellarCredits = player.stellarCredits + 80L + 40L * tradeHubLevel)
             }
         }
 
@@ -666,6 +704,14 @@ class LocalAuthoritativeServer(
 
         val reports = state.battleReports.toMutableList()
         var player = state.player
+        // Пассивный доход stellarCredits от торговых узлов.
+        val elapsedSeconds = ((now - state.serverTimestamp) / 1000L).coerceAtLeast(0L)
+        val tradeHubLevels = state.planets
+            .filter { it.ownerId == state.player.id }
+            .sumOf { planet -> planet.slots.filter { it.type == BuildingType.TRADE_HUB }.sumOf { it.level } }
+        if (elapsedSeconds > 0L && tradeHubLevels > 0) {
+            player = player.copy(stellarCredits = player.stellarCredits + elapsedSeconds * tradeHubLevels.toLong())
+        }
         val ownedCosmetics = state.ownedCosmetics.toMutableSet()
         val resolvedFleets = mutableListOf<FleetMission>()
 
@@ -865,8 +911,9 @@ class LocalAuthoritativeServer(
                             // Груз, привезённый десантом, выгружается на захваченной планете.
                             resources = resolution.planet.resources + mission.cargo
                         )
-                        // Колонизация нейтральной планеты: создаём HQ 1 уровня, если его нет.
-                        val colonized = if (targetPlanet.ownerId == null && capturedPlanet.slots.none { it.type == BuildingType.HQ }) {
+                        // После захвата планета гарантированно становится колонией игрока:
+                        // создаём HQ 1 уровня, если его ещё нет (включая NPC-планеты).
+                        val colonized = if (capturedPlanet.slots.none { it.type == BuildingType.HQ }) {
                             capturedPlanet.copy(slots = capturedPlanet.slots + BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 1))
                         } else {
                             capturedPlanet

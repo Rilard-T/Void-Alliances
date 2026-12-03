@@ -263,6 +263,12 @@ class BattleRenderer(
         sceneState.orbitDistance = (sceneState.orbitDistance / scaleFactor).coerceIn(12f, 56f)
     }
 
+    fun fling(vx: Float, vy: Float) {
+        if (sceneState.cameraMode != BattleCameraMode.THIRD_PERSON_ORBIT) return
+        sceneState.orbitYawVel = (sceneState.orbitYawVel - vx * 0.00018f).coerceIn(-0.045f, 0.045f)
+        sceneState.orbitPitchVel = (sceneState.orbitPitchVel + vy * 0.00018f).coerceIn(-0.045f, 0.045f)
+    }
+
     override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
         GLES30.glClearColor(0.01f, 0.015f, 0.03f, 1f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)

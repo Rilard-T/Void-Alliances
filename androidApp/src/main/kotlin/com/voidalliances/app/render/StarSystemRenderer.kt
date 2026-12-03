@@ -59,9 +59,9 @@ class StarSystemRenderer(
     private var programs: Programs? = null
 
     // Camera (spherical orbit around the star).
-    @Volatile var yaw: Float = 0.3f
-    @Volatile var pitch: Float = 0.4f
-    @Volatile var distance: Float = 8.0f
+    @Volatile var yaw: Float = 0.35f
+    @Volatile var pitch: Float = 0.55f
+    @Volatile var distance: Float = 10.5f
     @Volatile var yawVel: Float = 0f
     @Volatile var pitchVel: Float = 0f
 
@@ -77,7 +77,7 @@ class StarSystemRenderer(
     fun applyDrag(dx: Float, dy: Float) {
         val s = 0.0022f
         yaw -= dx * s
-        pitch = (pitch + dy * s).coerceIn(0.12f, 1.32f)
+        pitch = (pitch + dy * s).coerceIn(0.15f, 1.2f)
         yawVel = (-dx * s * 0.35f).coerceIn(-0.04f, 0.04f)
         pitchVel = (dy * s * 0.35f).coerceIn(-0.04f, 0.04f)
     }
@@ -88,7 +88,7 @@ class StarSystemRenderer(
     }
 
     fun applyZoom(scaleFactor: Float) {
-        distance = (distance / scaleFactor).coerceIn(4.2f, 16f)
+        distance = (distance / scaleFactor).coerceIn(6f, 18f)
     }
 
     override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
@@ -107,7 +107,7 @@ class StarSystemRenderer(
         width = w
         height = h
         GLES30.glViewport(0, 0, w, h)
-        Matrix.perspectiveM(projMatrix, 0, 48f, w.toFloat() / h.toFloat(), 0.1f, 100f)
+        Matrix.perspectiveM(projMatrix, 0, 45f, w.toFloat() / h.toFloat(), 0.1f, 100f)
     }
 
     override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
@@ -121,7 +121,7 @@ class StarSystemRenderer(
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
         yaw += yawVel
-        pitch = (pitch + pitchVel).coerceIn(0.12f, 1.32f)
+        pitch = (pitch + pitchVel).coerceIn(0.15f, 1.2f)
         yawVel = if (kotlin.math.abs(yawVel) < 1e-5f) 0f else yawVel * 0.93f
         pitchVel = if (kotlin.math.abs(pitchVel) < 1e-5f) 0f else pitchVel * 0.91f
 

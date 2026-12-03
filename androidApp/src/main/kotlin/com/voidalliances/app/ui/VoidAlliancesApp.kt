@@ -68,6 +68,8 @@ fun VoidAlliancesApp(
     var selectedSlotId by remember { mutableStateOf<Int?>(null) }
     var selectedRemotePlanetId by remember { mutableStateOf<String?>(null) }
     var selectedAnomalyId by remember { mutableStateOf<String?>(null) }
+    var debugPlanetId by remember { mutableStateOf<String?>(null) }
+    var debugBiomeOverride by remember { mutableStateOf<Biome?>(null) }
     var planetPanelOpen by remember { mutableStateOf(false) }
     var visorVisible by remember { mutableStateOf(true) }
     var showProfile by remember { mutableStateOf(false) }
@@ -94,6 +96,18 @@ fun VoidAlliancesApp(
         state.battleReports.forEach { seenReportIds += it.battleId }
         if (newest != null) {
             battleBannerReport = newest
+            if (newest.isPlanetCaptured) {
+                val capturedPlanet = state.planet(newest.planetId)
+                if (capturedPlanet != null) {
+                    selectedPlanetId = capturedPlanet.id
+                    selectedSystemId = capturedPlanet.systemId
+                    selectedSlotId = null
+                    planetPanelOpen = false
+                    selectedRemotePlanetId = null
+                    selectedAnomalyId = null
+                    scale = MapScale.BASE
+                }
+            }
             if (activeReplay == null) {
                 battleSummaryReport = newest
             }
@@ -108,6 +122,11 @@ fun VoidAlliancesApp(
 
     val ownPlanet = selectedPlanetId?.let { state.planet(it) }
         ?: state.planets.firstOrNull { it.ownerId == state.player.id }
+    val drawerOpen = visorVisible && ownPlanet != null && (selectedSlotId != null || planetPanelOpen || selectedRemotePlanetId != null || selectedAnomalyId != null)
+    val debugBasePlanet = debugPlanetId?.let { state.planet(it) } ?: ownPlanet
+    val debugViewPlanet = debugBasePlanet?.let { planet ->
+        debugBiomeOverride?.let { planet.copy(biome = it) } ?: planet
+    }
     val activeSystemId = selectedSystemId ?: ownPlanet?.systemId ?: state.systems.firstOrNull()?.id
     val safeInsets = WindowInsets.safeDrawing.union(WindowInsets.displayCutout)
     val accent = state.player.faction.visorAccent()
@@ -273,7 +292,7 @@ fun VoidAlliancesApp(
                                 },
                         ) {
                             Planet3DView(
-                                planet = planet,
+                                planet = debugViewPlanet ?: planet,
                                 accent = accent,
                                 projection = projection,
                                 faction = state.player.faction,
@@ -355,26 +374,28 @@ fun VoidAlliancesApp(
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 8.dp),
                     )
-                    VisorButton(
-                        label = "ТЕСТ 3D-БОЯ",
-                        accent = VisorColors.VesperaAccent,
-                        onClick = { launchThreeFactionSandbox() },
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 14.dp, bottom = 8.dp)
-                            .width(126.dp)
-                            .height(24.dp),
-                    )
-                    VisorButton(
-                        label = "ТЕСТ ШТУРМА ПЛАНЕТЫ",
-                        accent = VisorColors.VesperaAccent,
-                        onClick = { launchPlanetAssaultSandbox() },
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 14.dp, bottom = 36.dp)
-                            .width(160.dp)
-                            .height(24.dp),
-                    )
+                    if (!drawerOpen) {
+                        VisorButton(
+                            label = "ТЕСТ 3D-БОЯ",
+                            accent = VisorColors.VesperaAccent,
+                            onClick = { launchThreeFactionSandbox() },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 14.dp, bottom = 8.dp)
+                                .width(126.dp)
+                                .height(24.dp),
+                        )
+                        VisorButton(
+                            label = "ТЕСТ ШТУРМА ПЛАНЕТЫ",
+                            accent = VisorColors.VesperaAccent,
+                            onClick = { launchPlanetAssaultSandbox() },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 14.dp, bottom = 36.dp)
+                                .width(160.dp)
+                                .height(24.dp),
+                        )
+                    }
                 }
 
                 if (visorVisible && ownPlanet != null) {
@@ -590,6 +611,28 @@ fun VoidAlliancesApp(
                     visorVisible = visorVisible,
                     onToggleVisor = { visorVisible = !visorVisible },
                     onLaunchTestBattle = { launchThreeFactionSandbox() },
+                    debugPlanetName = debugBasePlanet?.name ?: "-",
+                    debugBiomeName = (debugBiomeOverride ?: debugBasePlanet?.biome)?.name ?: "-",
+                    onCyclePlanet = {
+                        val planets = state.planets
+                        if (planets.isNotEmpty()) {
+                            val currentId = debugPlanetId ?: ownPlanet?.id
+                            val idx = planets.indexOfFirst { it.id == currentId }
+                            val next = planets.getOrNull(if (idx < 0) 0 else (idx + 1) % planets.size)
+                            debugPlanetId = next?.id
+                            debugBiomeOverride = null
+                        }
+                    },
+                    onCycleBiome = {
+                        val biomes = Biome.entries
+                        val current = debugBiomeOverride ?: debugBasePlanet?.biome ?: Biome.TERRAN
+                        val idx = biomes.indexOf(current).coerceAtLeast(0)
+                        debugBiomeOverride = biomes[(idx + 1) % biomes.size]
+                    },
+                    onResetDebug = {
+                        debugPlanetId = null
+                        debugBiomeOverride = null
+                    },
                     onDismiss = { showSettings = false },
                 )
             }

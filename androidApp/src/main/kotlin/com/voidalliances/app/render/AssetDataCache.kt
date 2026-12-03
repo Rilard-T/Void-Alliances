@@ -3,6 +3,7 @@ package com.voidalliances.app.render
 import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import android.util.Log
 import com.voidalliances.core.combat.CombatantType
 import com.voidalliances.core.model.Faction
@@ -41,7 +42,9 @@ object AssetDataCache {
     private const val MAX_PRELOAD_CONCURRENCY = 3
 
     private val meshes = ConcurrentHashMap<String, MeshData>()
-    private val bitmaps = ConcurrentHashMap<String, Bitmap>()
+    private val bitmaps = object : LruCache<String, Bitmap>(64 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount.coerceAtLeast(1)
+    }
     private val missingAssets = ConcurrentHashMap<String, Boolean>()
     private val locks = ConcurrentHashMap<String, Any>()
     private val preloadStarted = AtomicBoolean(false)
@@ -74,7 +77,7 @@ object AssetDataCache {
      */
     fun notifyOtaChanged() {
         otaGeneration += 1
-        bitmaps.clear()
+        bitmaps.evictAll()
         missingAssets.clear()
         Log.i(TAG, "OTA assets changed (generation $otaGeneration)")
     }
@@ -109,9 +112,22 @@ object AssetDataCache {
                     }.awaitAll()
                 }
                 isPreloaded = true
-                Log.i(TAG, "Preloaded ${meshes.size} OBJ meshes and ${bitmaps.size} textures on IO dispatcher")
+                Log.i(TAG, "Preloaded ${meshes.size} OBJ meshes and ${bitmaps.size()} textures on IO dispatcher")
+            }
+        }
+    }
+
+    fun preloadPlanetTextures(assets: AssetManager, scope: CoroutineScope, planets: List<com.voidalliances.core.model.Planet>) {
+        if (planets.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                planets.forEach { planet ->
+                    val textures = PlanetTextureCatalog.forPlanet(planet)
+                    getOrLoadBitmap(assets, textures.dayMap)
+                    textures.emissiveMap?.let { getOrLoadBitmap(assets, it) }
+                }
             }.onFailure { error ->
-                Log.w(TAG, "Background asset preload failed: $error")
+                Log.w(TAG, "Planet texture preload failed: $error")
             }
         }
     }
@@ -145,7 +161,7 @@ object AssetDataCache {
                 decodeBitmap(assets, assetPath)
             }.onSuccess { bmp ->
                 if (bmp != null) {
-                    bitmaps[assetPath] = bmp
+                    bitmaps.put(assetPath, bmp)
                 } else {
                     missingAssets[assetPath] = true
                 }

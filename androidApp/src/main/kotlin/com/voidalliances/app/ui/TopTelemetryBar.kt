@@ -144,6 +144,11 @@ fun SettingsDialog(
     visorVisible: Boolean,
     onToggleVisor: () -> Unit,
     onLaunchTestBattle: () -> Unit = {},
+    debugPlanetName: String = "",
+    debugBiomeName: String = "",
+    onCyclePlanet: () -> Unit = {},
+    onCycleBiome: () -> Unit = {},
+    onResetDebug: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -285,6 +290,31 @@ fun SettingsDialog(
                     onLaunchTestBattle()
                 },
                 modifier = Modifier.fillMaxWidth().height(28.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+            VisorText("ОТЛАДКА ПЛАНЕТ", style = VisorType.micro, color = VisorColors.TextDim)
+            Spacer(Modifier.height(4.dp))
+            VisorText("ПЛАНЕТА: $debugPlanetName", style = VisorType.micro, color = VisorColors.TextPrimary)
+            VisorButton(
+                label = "СЛЕДУЮЩАЯ ПЛАНЕТА",
+                accent = VisorColors.AegisAccent,
+                onClick = onCyclePlanet,
+                modifier = Modifier.fillMaxWidth().height(24.dp),
+            )
+            Spacer(Modifier.height(4.dp))
+            VisorText("БИОМ: $debugBiomeName", style = VisorType.micro, color = VisorColors.TextPrimary)
+            VisorButton(
+                label = "СЛЕДУЮЩИЙ БИОМ",
+                accent = VisorColors.AegisAccent,
+                onClick = onCycleBiome,
+                modifier = Modifier.fillMaxWidth().height(24.dp),
+            )
+            Spacer(Modifier.height(4.dp))
+            VisorButton(
+                label = "СБРОС ОТЛАДКИ",
+                accent = VisorColors.TextDim,
+                onClick = onResetDebug,
+                modifier = Modifier.fillMaxWidth().height(22.dp),
             )
             Spacer(Modifier.height(10.dp))
             VisorText("OTA ASSETS", style = VisorType.micro, color = VisorColors.TextDim)
