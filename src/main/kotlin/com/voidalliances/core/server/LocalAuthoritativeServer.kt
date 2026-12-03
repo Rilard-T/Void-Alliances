@@ -795,7 +795,10 @@ class LocalAuthoritativeServer(
         val now = if (realNow <= state.serverTimestamp) {
             realNow
         } else {
-            state.serverTimestamp + ((realNow - state.serverTimestamp).toDouble() * scale).toLong()
+            // Ограничиваем реальное dt за кадр, чтобы после сворачивания/паузы
+            // или резкой смены множителя не проматывать симуляцию на часы.
+            val realDelta = (realNow - state.serverTimestamp).coerceAtMost(MAX_REAL_DT_MS)
+            state.serverTimestamp + (realDelta.toDouble() * scale).toLong()
         }
         // Защита от перевода часов назад: время вперёд не идёт, состояние не откатываем.
         if (now <= state.serverTimestamp) return state
@@ -1355,6 +1358,9 @@ class LocalAuthoritativeServer(
     companion object {
         /** Протекторат снимается, когда HQ на планете достигает этого уровня. */
         const val PROTECTORATE_HQ_LEVEL = 3
+
+        /** Максимальный реальный dt за кадр (10 мин), чтобы после паузы не было скачка. */
+        const val MAX_REAL_DT_MS = 600_000L
 
         /** Сколько последних боёв хранится в GameState (иначе JSON растёт бесконечно). */
         const val MAX_BATTLE_REPORTS = 50
