@@ -250,7 +250,7 @@ fun VoidAlliancesApp(
                             },
                             projection = projection,
                             backdrop = false,
-                            showLabels = visorVisible,
+                            showLabels = visorVisible && selectedSlotId == null && !planetPanelOpen && selectedRemotePlanetId == null && selectedAnomalyId == null,
                             labelInsets = safeInsets,
                             now = now,
                             modifier = Modifier

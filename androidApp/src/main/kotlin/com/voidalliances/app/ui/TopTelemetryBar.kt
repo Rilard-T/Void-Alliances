@@ -179,8 +179,8 @@ fun SettingsDialog(
                 .heightIn(max = 520.dp)
                 .background(VisorColors.Panel)
                 .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
         ) {
             Row(
                 Modifier.fillMaxWidth(),

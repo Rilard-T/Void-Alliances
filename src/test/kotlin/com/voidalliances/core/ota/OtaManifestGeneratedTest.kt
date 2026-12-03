@@ -24,10 +24,21 @@ class OtaManifestGeneratedTest {
             assertTrue(file.isFile, "missing asset file: ${asset.path}")
             assertEquals(file.length(), asset.size, "size mismatch: ${asset.path}")
             assertEquals(Sha256.of(file), asset.sha256, "sha256 mismatch: ${asset.path}")
-            assertTrue(
-                asset.url.startsWith("https://github.com/Rilard-T/Void-Alliances/releases/"),
-                "bad release URL: ${asset.url}",
-            )
+            if (asset.isArchiveMember) {
+                assertTrue(
+                    asset.archive?.startsWith("https://github.com/Rilard-T/Void-Alliances/releases/") == true,
+                    "bad archive URL: ${asset.archive}",
+                )
+                assertTrue(
+                    manifest.archiveFor(asset)?.url?.startsWith("https://github.com/Rilard-T/Void-Alliances/releases/") == true,
+                    "archive not declared: ${asset.path}",
+                )
+            } else {
+                assertTrue(
+                    asset.url.startsWith("https://github.com/Rilard-T/Void-Alliances/releases/"),
+                    "bad release URL: ${asset.url}",
+                )
+            }
         }
     }
 }

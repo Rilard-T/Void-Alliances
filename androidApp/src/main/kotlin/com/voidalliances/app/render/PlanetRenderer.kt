@@ -46,10 +46,9 @@ class PlanetRenderer(
 
     // Touch-driven state. Written from the UI thread, read from the GL thread.
     @Volatile var yaw: Float = 0f
-    // Фиксированный наклон оси вращения (≈20°): вращение вокруг полюсов.
+    // Фиксированная ось вращения планеты (≈20°): не меняется касанием/орбитой.
     @Volatile var pitch: Float = 0.35f
     @Volatile var yawVel: Float = 0f
-    @Volatile var pitchVel: Float = 0f
     @Volatile var slots: List<BuildingSlot> = emptyList()
 
     private var width: Int = 1
@@ -67,14 +66,11 @@ class PlanetRenderer(
     fun applyDrag(dx: Float, dy: Float) {
         val s = 0.0025f
         yaw += dx * s
-        pitch = (pitch + dy * s).coerceIn(-1.15f, 1.15f)
         yawVel = (dx * s * 0.35f).coerceIn(-0.04f, 0.04f)
-        pitchVel = (dy * s * 0.35f).coerceIn(-0.02f, 0.02f)
     }
 
     fun fling(vx: Float, vy: Float) {
         yawVel = (yawVel + vx * 0.00020f).coerceIn(-0.045f, 0.045f)
-        pitchVel = (pitchVel + vy * 0.00020f).coerceIn(-0.02f, 0.02f)
     }
 
     override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
@@ -139,11 +135,10 @@ class PlanetRenderer(
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
-        // Smooth inertia + slow idle drift.
-        yaw += 0.00022f + yawVel
-        pitch = (pitch + pitchVel).coerceIn(-1.15f, 1.15f)
+        // Smooth inertia + slow idle drift around a fixed axial tilt.
+        yaw += 0.00030f + yawVel
+        pitch = 0.35f
         yawVel = if (kotlin.math.abs(yawVel) < 1e-5f) 0f else yawVel * 0.94f
-        pitchVel = if (kotlin.math.abs(pitchVel) < 1e-5f) 0f else pitchVel * 0.92f
 
         // Starfield (additive, behind everything).
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)

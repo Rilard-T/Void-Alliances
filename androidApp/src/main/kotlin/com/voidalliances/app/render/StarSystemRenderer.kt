@@ -202,10 +202,13 @@ class StarSystemRenderer(
             planetPositions += floatArrayOf(px, py, pz)
 
             // Planet sphere.
-            // Fixed axial tilt + own spin: orbital motion (px/py/pz above) stays
-            // independent from the planet's rotation around its poles.
+            // Fixed axial tilt (15-23 deg) + own spin: orbital motion (px/py/pz
+            // above) stays independent from the planet's rotation around its poles.
             val tiltDeg = 15f + ((planet.id.hashCode() and 0x7fffffff) % 9)
-            val spinDeg = ((now / 1000.0) * 6.0).toFloat()
+            val spinDeg = ((now / 1000.0) * 4.5).toFloat()
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+            GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+            GLES30.glDepthMask(true)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, px, py, pz)
             Matrix.rotateM(modelMatrix, 0, tiltDeg, 1f, 0f, 0f)

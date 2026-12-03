@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import sys
+import zipfile
 from pathlib import Path
 
 ALLOWED_PREFIXES = ("textures/", "bridges/", "content/")
@@ -44,37 +45,50 @@ def asset_paths(assets_dir: Path) -> list[Path]:
     return result
 
 
-def build_manifest(assets_dir: Path, tag: str, version: int, revision: str) -> dict:
+def build_manifest(assets_dir: Path, tag: str, version: int, revision: str, archive_name: str = "ota-pack.zip", archive_path: Path | None = None) -> tuple[dict, Path, list[Path]]:
+    files = asset_paths(assets_dir)
     assets = []
     seen_paths: set[str] = set()
-    seen_names: set[str] = set()
-    for path in asset_paths(assets_dir):
+    for path in files:
         relative = path.relative_to(assets_dir).as_posix()
         if relative in seen_paths:
             raise ValueError(f"duplicate asset path: {relative}")
         seen_paths.add(relative)
-
-        asset_name = path.name
-        if asset_name in seen_names:
-            raise ValueError(f"duplicate release asset name: {asset_name}")
-        seen_names.add(asset_name)
-
-        url = f"https://github.com/Rilard-T/Void-Alliances/releases/download/{tag}/{asset_name}"
         assets.append({
             "path": relative,
-            "url": url,
+            "url": "",
             "size": path.stat().st_size,
             "sha256": sha256_file(path),
+            "archive": f"https://github.com/Rilard-T/Void-Alliances/releases/download/{tag}/{archive_name}",
+            "archivePath": relative,
         })
 
     if not assets:
         raise ValueError("no OTA assets found")
 
-    return {
+    if archive_path is None:
+        archive_path = Path("ota") / archive_name
+    archive_path = Path(archive_path)
+    archive_path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for path in files:
+            relative = path.relative_to(assets_dir).as_posix()
+            archive.write(path, relative)
+
+    archive_url = f"https://github.com/Rilard-T/Void-Alliances/releases/download/{tag}/{archive_name}"
+    manifest = {
         "version": version,
         "revision": revision,
+        "archives": [
+            {
+                "url": archive_url,
+                "sha256": sha256_file(archive_path),
+                "size": archive_path.stat().st_size,
+            }
+        ],
         "assets": assets,
     }
+    return manifest, archive_path, files
 
 
 def main() -> int:
@@ -84,6 +98,8 @@ def main() -> int:
     parser.add_argument("--tag", default="latest")
     parser.add_argument("--version", type=int, default=1)
     parser.add_argument("--revision", default=None)
+    parser.add_argument("--archive-name", default="ota-pack.zip")
+    parser.add_argument("--archive-output", default=None)
     args = parser.parse_args()
 
     assets_dir = Path(args.assets_dir)
@@ -96,14 +112,21 @@ def main() -> int:
         # Keep the manifest reproducible for a given release date.
         revision = "2026-12-03"
 
-    manifest = build_manifest(assets_dir, args.tag, args.version, revision)
+    default_archive = Path(args.output).resolve().parent / args.archive_name
+    manifest, archive_path, files = build_manifest(assets_dir, args.tag, args.version, revision, args.archive_name, default_archive)
+    if args.archive_output:
+        target = Path(args.archive_output)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        archive_path.replace(target)
+        archive_path = target
+
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("w", encoding="utf-8") as stream:
         json.dump(manifest, stream, indent=2, ensure_ascii=False)
         stream.write("\n")
 
-    print(f"generated {output} with {len(manifest['assets'])} assets")
+    print(f"generated {output} with {len(manifest['assets'])} assets and {archive_path}")
     return 0
 
 

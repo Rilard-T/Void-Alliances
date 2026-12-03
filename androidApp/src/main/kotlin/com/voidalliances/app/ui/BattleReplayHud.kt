@@ -200,44 +200,59 @@ fun BattleReplayHud(
                 }
             }
 
-            // Bottom replay controls.
-            Row(
+            // Bottom replay controls: speed and camera mode are split into separate
+            // rows so labels and buttons never overlap on narrow screens.
+            Column(
                 Modifier
                     .fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(1, 2, 4).forEach { value ->
-                        val selected = speed == value
-                        Box(
-                            Modifier
-                                .width(28.dp)
-                                .height(22.dp)
-                                .background(
-                                    if (selected) accent.copy(alpha = 0.16f) else Color.Transparent,
-                                    RoundedCornerShape(2.dp),
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(1, 2, 4).forEach { value ->
+                            val selected = speed == value
+                            Box(
+                                Modifier
+                                    .width(28.dp)
+                                    .height(22.dp)
+                                    .background(
+                                        if (selected) accent.copy(alpha = 0.16f) else Color.Transparent,
+                                        RoundedCornerShape(2.dp),
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) accent.copy(alpha = 0.7f) else VisorColors.Hairline,
+                                        RoundedCornerShape(2.dp),
+                                    )
+                                    .pointerInput(value) { detectTapGestures { onSpeedChange(value) } },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                VisorText(
+                                    "${value}x",
+                                    style = VisorType.micro,
+                                    color = if (selected) accent else VisorColors.TextDim,
                                 )
-                                .border(
-                                    1.dp,
-                                    if (selected) accent.copy(alpha = 0.7f) else VisorColors.Hairline,
-                                    RoundedCornerShape(2.dp),
-                                )
-                                .pointerInput(value) { detectTapGestures { onSpeedChange(value) } },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            VisorText(
-                                "${value}x",
-                                style = VisorType.micro,
-                                color = if (selected) accent else VisorColors.TextDim,
-                            )
+                            }
                         }
                     }
+                    VisorButton(
+                        label = "SKIP ≫",
+                        accent = VisorColors.ProgressDefender,
+                        onClick = onSkip,
+                        modifier = Modifier.width(64.dp).height(22.dp),
+                    )
                 }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     BattleCameraMode.entries.forEach { mode ->
                         val label = if (mode == BattleCameraMode.BRIDGE_COCKPIT) "BRIDGE COCKPIT" else "ORBIT VIEW"
                         val selected = cameraMode == mode
@@ -265,13 +280,6 @@ fun BattleReplayHud(
                         }
                     }
                 }
-
-                VisorButton(
-                    label = "SKIP ≫",
-                    accent = VisorColors.ProgressDefender,
-                    onClick = onSkip,
-                    modifier = Modifier.width(64.dp).height(22.dp),
-                )
             }
         }
         if (metrics.phaseLabel == "GROUND ASSAULT") {
@@ -873,32 +881,77 @@ private fun GroundAssaultPanel(
 
     Column(
         modifier
-            .width(230.dp)
-            .background(VisorColors.Panel.copy(alpha = 0.88f))
+            .width(250.dp)
+            .background(VisorColors.Panel.copy(alpha = 0.90f))
             .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        VisorText("GROUND ASSAULT // СХЕМА", style = VisorType.label, color = VisorColors.TextPrimary)
-        VisorText("Фаза штурма: захват секторов", style = VisorType.micro, color = VisorColors.TextDim)
+        VisorText("GROUND ASSAULT // HOLO-TABLE", style = VisorType.label, color = VisorColors.TextPrimary)
+        VisorText("Тактический стол: захват секторов", style = VisorType.micro, color = VisorColors.TextDim)
         Spacer(Modifier.height(2.dp))
-        Canvas(Modifier.fillMaxWidth().height(56.dp)) {
-            val spacing = size.width / (sectors + 1)
-            val cy = size.height * 0.45f
-            val r = 9.dp.toPx()
-            // frontline
-            drawLine(
-                color = VisorColors.Hairline,
-                start = Offset(spacing, cy),
-                end = Offset(size.width - spacing, cy),
-                strokeWidth = 1.2.dp.toPx(),
+        Canvas(Modifier.fillMaxWidth().height(92.dp)) {
+            val w = size.width
+            val h = size.height
+            val cell = 18.dp.toPx()
+            val cols = (w / cell).toInt().coerceAtLeast(6)
+            val rows = (h / cell).toInt().coerceAtLeast(4)
+            // Surface grid / relief.
+            for (x in 0..cols) {
+                drawLine(
+                    color = VisorColors.Hairline.copy(alpha = 0.35f),
+                    start = Offset(x * cell, 0f),
+                    end = Offset(x * cell, h),
+                    strokeWidth = 0.6.dp.toPx(),
+                )
+            }
+            for (y in 0..rows) {
+                drawLine(
+                    color = VisorColors.Hairline.copy(alpha = 0.35f),
+                    start = Offset(0f, y * cell),
+                    end = Offset(w, y * cell),
+                    strokeWidth = 0.6.dp.toPx(),
+                )
+            }
+            // Relief contour around the centre.
+            drawOval(
+                color = VisorColors.AegisAccent.copy(alpha = 0.18f),
+                topLeft = Offset(w * 0.18f, h * 0.18f),
+                size = Size(w * 0.64f, h * 0.64f),
+                style = Stroke(1.2.dp.toPx()),
             )
+            // Capture lane and markers.
+            val laneY = h * 0.5f
+            drawLine(
+                color = VisorColors.ProgressDefender.copy(alpha = 0.5f),
+                start = Offset(10.dp.toPx(), laneY),
+                end = Offset(w - 10.dp.toPx(), laneY),
+                strokeWidth = 1.4.dp.toPx(),
+            )
+            val spacing = (w - 20.dp.toPx()) / (sectors - 1).coerceAtLeast(1)
             for (i in 0 until sectors) {
-                val x = spacing * (i + 1)
+                val x = 10.dp.toPx() + spacing * i
                 val color = if (i < captured) VisorColors.ProgressAttack else VisorColors.ProgressDefender
-                drawCircle(color = color.copy(alpha = 0.25f), radius = r * 1.6f, center = Offset(x, cy))
-                drawCircle(color = color, radius = r, center = Offset(x, cy), style = Stroke(1.4.dp.toPx()))
-                drawCircle(color = Color.White, radius = 2.dp.toPx(), center = Offset(x, cy))
+                // Tank/mech forward markers (attacker).
+                if (i <= captured) {
+                    drawRoundRect(
+                        color = VisorColors.ProgressAttack.copy(alpha = 0.85f),
+                        topLeft = Offset(x - 5.dp.toPx(), laneY - 16.dp.toPx()),
+                        size = Size(10.dp.toPx(), 8.dp.toPx()),
+                        cornerRadius = CornerRadius(1.dp.toPx()),
+                    )
+                }
+                // Infantry/support markers follow behind.
+                if (i >= captured - 1 && i <= captured + 1) {
+                    drawCircle(
+                        color = VisorColors.AegisAccent.copy(alpha = 0.8f),
+                        radius = 3.dp.toPx(),
+                        center = Offset(x, laneY + 12.dp.toPx()),
+                    )
+                }
+                drawCircle(color = color.copy(alpha = 0.28f), radius = 10.dp.toPx(), center = Offset(x, laneY))
+                drawCircle(color = color, radius = 6.dp.toPx(), center = Offset(x, laneY), style = Stroke(1.2.dp.toPx()))
+                drawCircle(color = Color.White, radius = 1.8.dp.toPx(), center = Offset(x, laneY))
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
