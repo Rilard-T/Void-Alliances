@@ -24,3 +24,17 @@ tasks.test {
         events("passed", "failed")
     }
 }
+
+tasks.register<Exec>("generateOtaManifest") {
+    group = "ota"
+    description = "Generate ota/ota-manifest.json from Android assets."
+    commandLine(
+        "python3",
+        "tools/generate_ota_manifest.py",
+        "--assets-dir", "androidApp/src/main/assets",
+        "--output", "ota/ota-manifest.json",
+        "--tag", "latest",
+        "--version", "1",
+        "--revision", "2026-12-03",
+    )
+}

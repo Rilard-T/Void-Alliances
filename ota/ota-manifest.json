@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "revision": "2026-12-03",
+  "assets": [
+    {
+      "path": "textures/planets/planet_aegis_emissive.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_aegis_emissive.png",
+      "size": 3425466,
+      "sha256": "741a5d817273f13f2a3c49f1498d3f4672b901f9a8254d0eee49b9c0f7aecba8"
+    },
+    {
+      "path": "textures/planets/planet_aegis_homeworld.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_aegis_homeworld.png",
+      "size": 3873866,
+      "sha256": "336d49ee69867d17f3df398259f3e12c55cb263968ff8bb5559613a9c64a5da0"
+    },
+    {
+      "path": "textures/planets/planet_barren.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_barren.png",
+      "size": 3817916,
+      "sha256": "83b395004792d0b1bc0e52a66fb4af5bc83574d0f70aa28f53fffeb2942f21da"
+    },
+    {
+      "path": "textures/planets/planet_barren_colonized.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_barren_colonized.png",
+      "size": 4255202,
+      "sha256": "f96fbf4c4794cacd6c452254213fc3838392a1a7371c138fb962931cd0ed8539"
+    },
+    {
+      "path": "textures/planets/planet_barren_colonized_emissive.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_barren_colonized_emissive.png",
+      "size": 2669869,
+      "sha256": "f29dab5adc290c21dc47a0eedf7486e4b1a9d37607f242a58daebbaecdc02565"
+    },
+    {
+      "path": "textures/planets/planet_crystal.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_crystal.png",
+      "size": 3737202,
+      "sha256": "5346acb6643bd179a5568bfc4bebe6eb4ce813721168256aaaaece8c4e84e102"
+    },
+    {
+      "path": "textures/planets/planet_crystal_colonized.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_crystal_colonized.png",
+      "size": 3764910,
+      "sha256": "e1285749955e3dc903b5654635611e88c09af9d1a50fd06e24c1a822cc7baae9"
+    },
+    {
+      "path": "textures/planets/planet_crystal_colonized_emissive.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_crystal_colonized_emissive.png",
+      "size": 2539680,
+      "sha256": "83f01f1e0a7047a2b8f190bac499883f50d9ade03969c268217aaa708886c25e"
+    },
+    {
+      "path": "textures/planets/planet_crystal_emissive.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_crystal_emissive.png",
+      "size": 2103511,
+      "sha256": "3cbd4f86898b754792d7cc9209033d0589e78a914973f60bdd4663100da80986"
+    },
+    {
+      "path": "textures/planets/planet_desert.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_desert.png",
+      "size": 3143716,
+      "sha256": "142f49b33253c6dff011e789c0c09a7671d2c7d6a7a6f5db30a641a81df76921"
+    },
+    {
+      "path": "textures/planets/planet_desert_colonized.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_desert_colonized.png",
+      "size": 3346941,
+      "sha256": "7452e81263573997ca72df5ba47908b8395ba62ad9e00ae3bd143421b4a90a6b"
+    },
+    {
+      "path": "textures/planets/planet_desert_colonized_emissive.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_desert_colonized_emissive.png",
+      "size": 2016477,
+      "sha256": "34aad80a6c2f000bd31b0f49a7fc4c605c04754c71dc9601da0d0811a3360c1d"
+    },
+    {
+      "path": "textures/planets/planet_gas_giant.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_gas_giant.png",
+      "size": 3668099,
+      "sha256": "c3eae207cde15c6a2f021ee2c3d531c45f4ea586df9f85c6f08ce1d60050a431"
+    },
+    {
+      "path": "textures/planets/planet_ice.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_ice.png",
+      "size": 3333150,
+      "sha256": "fe756206be475cafd808d9ecdb7c21e49ce912d5af0f3c3fb8355c5696ed4dff"
+    },
+    {
+      "path": "textures/planets/planet_ice_colonized.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_ice_colonized.png",
+      "size": 3833572,
+      "sha256": "8b40c85684e9902d84046a6e0d416aafadfdb30c581205506008dd1fde7cf6e0"
+    },
+    {
+      "path": "textures/planets/planet_ice_colonized_emissive.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_ice_colonized_emissive.png",
+      "size": 2219159,
+      "sha256": "a0398c06c7dd7c7436652ff1741ab967192afb73450b5f43c0d35a52ff79e4c1"
+    },
+    {
+      "path": "textures/planets/planet_kryos_emissive.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_kryos_emissive.png",
+      "size": 2968289,
+      "sha256": "b06dceb1b1543261a9c71096e37dcb0b007834b4cf810bb586e2e9ae98c53ebc"
+    },
+    {
+      "path": "textures/planets/planet_kryos_homeworld.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_kryos_homeworld.png",
+      "size": 3888097,
+      "sha256": "b542c8339174f8828929a000dc724f51acdf3921affeb82fe299306c61602b03"
+    },
+    {
+      "path": "textures/planets/planet_terran.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_terran.png",
+      "size": 3142885,
+      "sha256": "ce31b573ebcaac5738edb9c2f0e6a871b2e105a8170c8bc19e285100da31aadd"
+    },
+    {
+      "path": "textures/planets/planet_terran_colonized.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_terran_colonized.png",
+      "size": 3929796,
+      "sha256": "caca38bf28ac0aae35d8f4f9a2ac9993c6170636540d5c691bd654df399570f6"
+    },
+    {
+      "path": "textures/planets/planet_terran_colonized_emissive.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_terran_colonized_emissive.png",
+      "size": 2841899,
+      "sha256": "5d09a79951687ed3fa3f6b7b5aef898e264647835216bb4f3ab5c605bf58b8a0"
+    },
+    {
+      "path": "textures/planets/planet_toxic.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_toxic.png",
+      "size": 3621304,
+      "sha256": "c2d146ae3e0976fe6f02dab9ebadcaf01f11d24c0ea32fd9b5dddbdf347dd664"
+    },
+    {
+      "path": "textures/planets/planet_toxic_colonized.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_toxic_colonized.png",
+      "size": 3917459,
+      "sha256": "90e17cfffd69f6fe6dae062c94bd3515b71b758711f9cd0b20a7febca7f4b5ac"
+    },
+    {
+      "path": "textures/planets/planet_toxic_colonized_emissive.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_toxic_colonized_emissive.png",
+      "size": 1941871,
+      "sha256": "5a9714437b6a05495ef50666130db94c97862cc02328c3d711012fbffc8f2545"
+    },
+    {
+      "path": "textures/planets/planet_vespera_emissive.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_vespera_emissive.png",
+      "size": 2724870,
+      "sha256": "d680c5a88ce999f0bb7315472261b989549ac2ecae7bb9ccb47e5bf14b3ecf7d"
+    },
+    {
+      "path": "textures/planets/planet_vespera_homeworld.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_vespera_homeworld.png",
+      "size": 3725442,
+      "sha256": "6c6cf5a1520c85ebef589a074ce130b5648125db663c2c556ea3084e7d9da47f"
+    },
+    {
+      "path": "textures/planets/planet_volcanic.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_volcanic.png",
+      "size": 3591176,
+      "sha256": "4c6bd922b135a62575f8e0dd2ff1619022b3194ea53c2668f83c296e272b2385"
+    },
+    {
+      "path": "textures/planets/planet_volcanic_colonized.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_volcanic_colonized.png",
+      "size": 3849058,
+      "sha256": "928ed8034ab817c2b5607b2b5edf6952b569283739250bcce583b31697e9104c"
+    },
+    {
+      "path": "textures/planets/planet_volcanic_colonized_emissive.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_volcanic_colonized_emissive.png",
+      "size": 3473956,
+      "sha256": "9ff291e52e1676df8f07b854a31d85d3116babe50c1a180c9c3265935a695ccf"
+    },
+    {
+      "path": "textures/planets/planet_volcanic_emissive.png",
+      "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/planet_volcanic_emissive.png",
+      "size": 3187420,
+      "sha256": "7bd686960a765c72d939927f636ae145675d6546a2d66f6df7e81709e5065b3f"
+    }
+  ]
+}
