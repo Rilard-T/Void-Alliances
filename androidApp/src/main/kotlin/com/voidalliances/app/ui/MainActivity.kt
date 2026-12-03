@@ -53,7 +53,9 @@ class MainActivity : ComponentActivity() {
             val game = remember {
                 val authoritative = LocalAuthoritativeServer(storageFile = storageFile)
                 val playerId = authoritative.state.value.player.id
-                val server = LocalGameServer(authoritative, adminEnabled = BuildConfig.DEBUG, playerId = playerId)
+                // ВРЕМЕННО: админ-флаг включён в релизной сборке для тестов.
+                // Перед релизом вернуть: adminEnabled = BuildConfig.DEBUG
+                val server = LocalGameServer(authoritative, adminEnabled = true, playerId = playerId)
                 LocalServerTransport(server, playerId = playerId)
             }
             VoidAlliancesApp(game = game)
