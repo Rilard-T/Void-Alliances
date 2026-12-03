@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import com.voidalliances.app.ota.OtaAssets
+import com.voidalliances.app.ota.OtaUiState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +63,19 @@ fun VoidAlliancesApp(
 ) {
     val state by game.state.collectAsState()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val otaState by OtaAssets.state.collectAsState()
+    var otaOverlayDismissed by remember { mutableStateOf(false) }
+    var otaOverlayMinimized by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        OtaAssets.initialize(context)
+    }
+    LaunchedEffect(otaState.phase, otaState.busy, otaState.cacheEmpty) {
+        if (!otaState.busy && (otaState.phase == com.voidalliances.app.ota.OtaPhase.UPDATED || otaState.phase == com.voidalliances.app.ota.OtaPhase.UP_TO_DATE) && !otaState.cacheEmpty) {
+            otaOverlayDismissed = true
+        }
+    }
 
     var scale by remember { mutableStateOf(MapScale.BASE) }
     var selectedPlanetId by remember {
@@ -658,6 +674,17 @@ fun VoidAlliancesApp(
                         battleSummaryReport = null
                         activeReplay = report.toReplay()
                     },
+                )
+            }
+            val showOtaOverlay = !otaOverlayDismissed && !otaOverlayMinimized && (
+                otaState.busy || otaState.cacheEmpty || otaState.phase == com.voidalliances.app.ota.OtaPhase.FAILED
+            )
+            if (showOtaOverlay) {
+                OtaLoadingOverlay(
+                    state = otaState,
+                    onRetry = { OtaAssets.checkForUpdates(scope) },
+                    onEnterWithoutDownload = { otaOverlayDismissed = true },
+                    onMinimize = { otaOverlayMinimized = true },
                 )
             }
             if (showOfflineSummary) {

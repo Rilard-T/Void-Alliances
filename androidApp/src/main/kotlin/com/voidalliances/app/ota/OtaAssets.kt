@@ -25,7 +25,7 @@ import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 
 /** What the OTA block in the settings screen is currently doing. */
-enum class OtaPhase { IDLE, CHECKING, DOWNLOADING, UP_TO_DATE, UPDATED, FAILED, CLEARED }
+enum class OtaPhase { IDLE, CHECKING, DOWNLOADING, VERIFYING, UP_TO_DATE, UPDATED, FAILED, CLEARED, SKIPPED }
 
 /** Everything the settings UI needs, refreshed from the cache and the downloader. */
 data class OtaUiState(
@@ -39,6 +39,11 @@ data class OtaUiState(
     val phase: OtaPhase = OtaPhase.IDLE,
     val detail: String? = null,
     val progress: Float? = null,
+    val filesCompleted: Int = 0,
+    val filesTotal: Int = 0,
+    val downloadedBytes: Long = 0,
+    val totalBytes: Long = 0,
+    val currentAsset: String? = null,
 ) {
     val cacheEmpty: Boolean get() = version == 0 || storedAssets == 0
 }
@@ -169,6 +174,11 @@ object OtaAssets : OtaAssetSource {
                 phase = OtaPhase.CHECKING,
                 detail = "Проверка манифеста…",
                 progress = null,
+                filesCompleted = 0,
+                filesTotal = 0,
+                downloadedBytes = 0,
+                totalBytes = 0,
+                currentAsset = null,
             )
         }
 
@@ -178,8 +188,13 @@ object OtaAssets : OtaAssetSource {
                     current.copy(
                         phase = OtaPhase.DOWNLOADING,
                         progress = progress.fraction,
+                        filesCompleted = progress.completed,
+                        filesTotal = progress.total,
+                        downloadedBytes = progress.downloadedBytes,
+                        totalBytes = progress.totalBytes,
+                        currentAsset = progress.currentAsset,
                         detail = progress.currentAsset?.let { path ->
-                            "Загрузка ${progress.completed + 1}/${progress.total}: $path"
+                            "Загрузка ${progress.completed.coerceAtLeast(1)}/${progress.total.coerceAtLeast(1)}: $path"
                         } ?: "Загрузка ${progress.completed}/${progress.total}",
                     )
                 }
@@ -197,7 +212,10 @@ object OtaAssets : OtaAssetSource {
                         busy = false,
                         phase = OtaPhase.UPDATED,
                         detail = "Обновлено: ревизия ${result.version}, файлов ${result.downloaded}",
-                        progress = null,
+                        progress = 1f,
+                        filesCompleted = it.filesTotal,
+                        downloadedBytes = it.totalBytes,
+                        currentAsset = null,
                     )
                 }
             }
@@ -206,7 +224,8 @@ object OtaAssets : OtaAssetSource {
                     busy = false,
                     phase = OtaPhase.UP_TO_DATE,
                     detail = "Кэш актуален: ревизия ${result.version}",
-                    progress = null,
+                    progress = 1f,
+                    currentAsset = null,
                 )
             }
             is OtaSyncResult.Failed -> _state.update {
@@ -214,7 +233,8 @@ object OtaAssets : OtaAssetSource {
                     busy = false,
                     phase = OtaPhase.FAILED,
                     detail = result.message,
-                    progress = null,
+                    progress = it.progress,
+                    currentAsset = it.currentAsset,
                 )
             }
         }

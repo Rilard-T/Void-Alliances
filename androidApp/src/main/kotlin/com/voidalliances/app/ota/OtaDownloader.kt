@@ -18,8 +18,14 @@ data class OtaProgress(
     val completed: Int,
     val total: Int,
     val currentAsset: String?,
+    val downloadedBytes: Long = 0,
+    val totalBytes: Long = 0,
 ) {
-    val fraction: Float? get() = if (total <= 0) null else (completed.toFloat() / total).coerceIn(0f, 1f)
+    val fraction: Float? get() = when {
+        totalBytes > 0 -> (downloadedBytes.toFloat() / totalBytes).coerceIn(0f, 1f)
+        total > 0 -> (completed.toFloat() / total).coerceIn(0f, 1f)
+        else -> null
+    }
 }
 
 sealed interface OtaSyncResult {
@@ -65,18 +71,19 @@ class OtaDownloader(
         val pending = cache.pendingAssets(remote)
         if (pending.isEmpty()) {
             cache.saveManifest(remote)
-            onProgress(OtaProgress(0, 0, null))
+            onProgress(OtaProgress(0, 0, null, 0, 0))
             return@withContext OtaSyncResult.UpToDate(remote.version, remote.assets.size)
         }
 
         var downloaded = 0
         var bytes = 0L
         var processed = 0
-        onProgress(OtaProgress(processed, pending.size, null))
+        val totalBytes = pending.sumOf { it.size.coerceAtLeast(0L) }
+        onProgress(OtaProgress(processed, pending.size, null, 0, totalBytes))
 
         fun step(asset: OtaAsset) {
             processed += 1
-            onProgress(OtaProgress(processed, pending.size, asset.path))
+            onProgress(OtaProgress(processed, pending.size, asset.path, bytes, totalBytes))
         }
 
         // Standalone files first: one request per asset.
@@ -97,6 +104,7 @@ class OtaDownloader(
                 }
                 downloaded += 1
                 bytes += received
+                onProgress(OtaProgress(processed, pending.size, asset.path, bytes, totalBytes))
             } catch (error: Exception) {
                 runCatching { staged.delete() }
                 return@withContext OtaSyncResult.Failed("${asset.path}: ${describe(error)}")
@@ -118,6 +126,7 @@ class OtaDownloader(
                             is OtaCommitResult.Committed -> {
                                 downloaded += 1
                                 bytes += asset.size.coerceAtLeast(0)
+                                onProgress(OtaProgress(processed, pending.size, asset.path, bytes, totalBytes))
                             }
                             is OtaCommitResult.Rejected ->
                                 return@withContext OtaSyncResult.Failed("${asset.path}: ${commit.reason}")
@@ -130,7 +139,7 @@ class OtaDownloader(
                 }
             }
 
-        onProgress(OtaProgress(pending.size, pending.size, null))
+        onProgress(OtaProgress(pending.size, pending.size, null, bytes, totalBytes))
         // Files that disappeared from the manifest are no longer served.
         cached?.assets
             ?.filterNot { old -> remote.assets.any { it.path == old.path } }
