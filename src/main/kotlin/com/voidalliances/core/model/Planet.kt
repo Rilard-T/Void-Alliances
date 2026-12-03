@@ -93,6 +93,10 @@ data class Planet(
     val hqLevel: Int
         get() = slots.filter { it.type == BuildingType.HQ }.maxOfOrNull { it.level } ?: 0
 
+    /** Уровень сканера на планете; 0, если сканер не построен. */
+    val scannerLevel: Int
+        get() = slots.filter { it.type == BuildingType.SCANNER }.maxOfOrNull { it.level } ?: 0
+
     fun slot(slotId: Int): BuildingSlot? = slots.firstOrNull { it.slotId == slotId }
 
     /** Суммарная вместимость трюма припаркованного флота. */

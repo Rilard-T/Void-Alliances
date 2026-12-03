@@ -123,6 +123,7 @@ fun VoidAlliancesApp(
     val ownPlanet = selectedPlanetId?.let { state.planet(it) }
         ?: state.planets.firstOrNull { it.ownerId == state.player.id }
     val drawerOpen = visorVisible && ownPlanet != null && (selectedSlotId != null || planetPanelOpen || selectedRemotePlanetId != null || selectedAnomalyId != null)
+    val overlayOpen = showSettings || showProfile || battleSummaryReport != null || drawerOpen
     val debugBasePlanet = debugPlanetId?.let { state.planet(it) } ?: ownPlanet
     val debugViewPlanet = debugBasePlanet?.let { planet ->
         debugBiomeOverride?.let { planet.copy(biome = it) } ?: planet
@@ -223,7 +224,7 @@ fun VoidAlliancesApp(
                             clearSelection()
                             scale = MapScale.SYSTEM
                         },
-                        showLabels = visorVisible,
+                        showLabels = visorVisible && !overlayOpen,
                         now = now,
                         modifier = Modifier
                             .fillMaxSize()
@@ -269,7 +270,7 @@ fun VoidAlliancesApp(
                             },
                             projection = projection,
                             backdrop = false,
-                            showLabels = visorVisible && selectedSlotId == null && !planetPanelOpen && selectedRemotePlanetId == null && selectedAnomalyId == null,
+                            showLabels = visorVisible && !overlayOpen && selectedSlotId == null && !planetPanelOpen && selectedRemotePlanetId == null && selectedAnomalyId == null,
                             labelInsets = safeInsets,
                             now = now,
                             modifier = Modifier
@@ -346,6 +347,7 @@ fun VoidAlliancesApp(
                         highestHq = highestHq,
                         onProfileClick = { showProfile = true },
                         onSettingsClick = { showSettings = true },
+                        settingsVisible = !overlayOpen,
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
                     ActiveOperationsHud(
@@ -375,6 +377,7 @@ fun VoidAlliancesApp(
                             .padding(bottom = 8.dp),
                     )
                     if (!drawerOpen) {
+                        if (!overlayOpen) {
                         VisorButton(
                             label = "ТЕСТ 3D-БОЯ",
                             accent = VisorColors.VesperaAccent,
@@ -395,6 +398,7 @@ fun VoidAlliancesApp(
                                 .width(160.dp)
                                 .height(24.dp),
                         )
+                    }
                     }
                 }
 

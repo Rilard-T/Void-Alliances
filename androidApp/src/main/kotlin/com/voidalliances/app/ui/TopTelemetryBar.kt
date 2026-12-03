@@ -50,6 +50,7 @@ fun TopTelemetryBar(
     highestHq: Int,
     onProfileClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    settingsVisible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -94,12 +95,14 @@ fun TopTelemetryBar(
                 ProtectorateBadge()
                 Spacer(Modifier.width(8.dp))
             }
-            VisorButton(
-                label = "SETTINGS",
-                accent = VisorColors.AegisAccent,
-                onClick = onSettingsClick,
-                modifier = Modifier.width(72.dp).height(22.dp),
-            )
+            if (settingsVisible) {
+                VisorButton(
+                    label = "SETTINGS",
+                    accent = VisorColors.AegisAccent,
+                    onClick = onSettingsClick,
+                    modifier = Modifier.width(72.dp).height(22.dp),
+                )
+            }
         }
     }
 }
