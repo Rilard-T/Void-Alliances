@@ -10,6 +10,7 @@ import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.SpaceAnomaly
+import com.voidalliances.app.debug.DevLog
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -129,6 +130,7 @@ class StarSystemRenderer(
             isReleased = false
         }
         if (programs == null) {
+            DevLog.warn("StarSystemRenderer", "recreating GL programs")
             onSurfaceCreated(gl, null)
         }
         val viewport = IntArray(4)

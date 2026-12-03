@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
+import com.voidalliances.app.debug.DevLog
 import com.voidalliances.app.BuildConfig
 import com.voidalliances.app.render.AssetDataCache
 import com.voidalliances.app.render.OtaAssetSource
@@ -200,7 +201,7 @@ object OtaAssets : OtaAssetSource {
                 }
             }
         }.getOrElse { error ->
-            Log.w(TAG, "OTA sync failed: $error")
+                            DevLog.warn(TAG, "OTA sync failed: $error")
             OtaSyncResult.Failed(error.message ?: "ошибка загрузки")
         }
 
@@ -264,7 +265,7 @@ object OtaAssets : OtaAssetSource {
                 _state.update {
                     it.copy(busy = false, phase = OtaPhase.FAILED, detail = "Не удалось очистить кэш")
                 }
-                Log.w(TAG, "OTA reset failed: $error")
+                DevLog.warn(TAG, "OTA reset failed: $error")
             }
         }
     }

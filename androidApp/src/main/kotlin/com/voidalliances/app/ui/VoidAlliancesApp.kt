@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
+import com.voidalliances.app.BuildConfig
 import com.voidalliances.app.ota.OtaAssets
 import com.voidalliances.app.ota.OtaUiState
 import androidx.compose.runtime.getValue
@@ -94,6 +95,7 @@ fun VoidAlliancesApp(
     var visorVisible by remember { mutableStateOf(true) }
     var showProfile by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showDebugLog by remember { mutableStateOf(false) }
     var activeReplay by remember { mutableStateOf<BattleReplay?>(null) }
     var battleSummaryReport by remember { mutableStateOf<BattleReport?>(null) }
     var battleBannerReport by remember { mutableStateOf<BattleReport?>(null) }
@@ -563,6 +565,19 @@ fun VoidAlliancesApp(
                         .padding(start = 20.dp, bottom = 8.dp),
                 )
 
+                if (BuildConfig.DEBUG) {
+                    VisorButton(
+                        label = "LOG",
+                        accent = VisorColors.VesperaAccent,
+                        onClick = { showDebugLog = true },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 56.dp, end = 14.dp)
+                            .width(48.dp)
+                            .height(22.dp),
+                    )
+                }
+
                 error?.let { message ->
                     VisorText(
                         "ERR // $message",
@@ -689,6 +704,9 @@ fun VoidAlliancesApp(
                     onEnterWithoutDownload = { otaOverlayDismissed = true },
                     onMinimize = { otaOverlayMinimized = true },
                 )
+            }
+            if (BuildConfig.DEBUG && showDebugLog) {
+                DebugLogOverlay(onClose = { showDebugLog = false })
             }
             if (showOfflineSummary) {
                 Box(

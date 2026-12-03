@@ -7,6 +7,7 @@ import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
+import com.voidalliances.app.debug.DevLog
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -137,6 +138,7 @@ class PlanetRenderer(
             isReleased = false
         }
         if (planetProgram == null || atmosphereProgram == null || starfieldProgram == null || shipProgram == null || ringProgram == null) {
+            DevLog.warn("PlanetRenderer", "recreating GL programs")
             onSurfaceCreated(gl, null)
         }
         val viewport = IntArray(4)

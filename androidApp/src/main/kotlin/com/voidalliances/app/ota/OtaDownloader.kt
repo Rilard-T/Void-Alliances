@@ -1,6 +1,7 @@
 package com.voidalliances.app.ota
 
 import android.util.Log
+import com.voidalliances.app.debug.DevLog
 import com.voidalliances.core.ota.OtaArchive
 import com.voidalliances.core.ota.OtaAsset
 import com.voidalliances.core.ota.OtaAssetCache
@@ -142,7 +143,7 @@ class OtaDownloader(
                     if (actualHash != expectedHash) {
                         error("архив ${archive.url}: SHA-256 не совпадает (ожидался $expectedHash, получен $actualHash)")
                     }
-                    Log.i(TAG, "OTA archive verified: url=${archive.url}, bytes=$received, sha256=$actualHash")
+                    DevLog.info(TAG, "OTA archive verified: url=${archive.url}, bytes=$received, sha256=$actualHash")
 
                     bytes += received
                     for (asset in members) {
@@ -176,7 +177,7 @@ class OtaDownloader(
             ?.filterNot { old -> remote.assets.any { it.path == old.path } }
             ?.forEach { stale -> cache.discard(stale.path) }
         cache.saveManifest(remote)
-        Log.i(TAG, "OTA sync completed: downloaded=$downloaded, bytes=$bytes, totalBytes=$totalBytes")
+        DevLog.info(TAG, "OTA sync completed: downloaded=$downloaded, bytes=$bytes, totalBytes=$totalBytes")
         OtaSyncResult.Updated(remote.version, downloaded, bytes)
     }
 

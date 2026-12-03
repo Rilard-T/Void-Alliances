@@ -12,6 +12,7 @@ import com.voidalliances.core.combat.SquadManeuver
 import com.voidalliances.core.combat.UnitDestroyed
 import com.voidalliances.core.combat.WeaponFire
 import com.voidalliances.core.model.Biome
+import com.voidalliances.app.debug.DevLog
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
@@ -326,6 +327,7 @@ class BattleRenderer(
             isReleased = false
         }
         if (programs == null || starfieldMesh == null) {
+            DevLog.warn("BattleRenderer", "recreating GL programs/mesh")
             onSurfaceCreated(gl, null)
         }
         val viewport = IntArray(4)
