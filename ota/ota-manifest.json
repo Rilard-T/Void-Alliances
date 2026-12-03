@@ -4,248 +4,248 @@
   "archives": [
     {
       "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "sha256": "b30383841ae7b937d4a966c62efa9d79ca7c76763433846905139d711cce5502",
-      "size": 98550676
+      "sha256": "1b97c2d6be9a1714ae8b0bd41c43b859a83b7f350be11a26f924ea2fb24471ac",
+      "size": 93813097
     }
   ],
   "assets": [
     {
       "path": "textures/planets/planet_aegis_emissive.png",
       "url": "",
-      "size": 3425466,
-      "sha256": "741a5d817273f13f2a3c49f1498d3f4672b901f9a8254d0eee49b9c0f7aecba8",
+      "size": 3280481,
+      "sha256": "2344c50adadbaa5c0271b827167c44ccc8e3ff5ff9add845013a9e687a241d3b",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_aegis_emissive.png"
     },
     {
       "path": "textures/planets/planet_aegis_homeworld.png",
       "url": "",
-      "size": 3873866,
-      "sha256": "336d49ee69867d17f3df398259f3e12c55cb263968ff8bb5559613a9c64a5da0",
+      "size": 3792960,
+      "sha256": "5d7dc0dddbe67ca1685346fe65facc1d1a1cd0748ff7375afa5b02af1cc9c9f4",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_aegis_homeworld.png"
     },
     {
       "path": "textures/planets/planet_barren.png",
       "url": "",
-      "size": 3817916,
-      "sha256": "83b395004792d0b1bc0e52a66fb4af5bc83574d0f70aa28f53fffeb2942f21da",
+      "size": 3624333,
+      "sha256": "9c118897d2b950982a0c5c63381943f11d2df254d7d9451f69263e0747d860a8",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_barren.png"
     },
     {
       "path": "textures/planets/planet_barren_colonized.png",
       "url": "",
-      "size": 4255202,
-      "sha256": "f96fbf4c4794cacd6c452254213fc3838392a1a7371c138fb962931cd0ed8539",
+      "size": 4228806,
+      "sha256": "4fb770769a4d8bf15e1d136b7fb90b07e9f69d64173bf7f2c1e366669c369077",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_barren_colonized.png"
     },
     {
       "path": "textures/planets/planet_barren_colonized_emissive.png",
       "url": "",
-      "size": 2669869,
-      "sha256": "f29dab5adc290c21dc47a0eedf7486e4b1a9d37607f242a58daebbaecdc02565",
+      "size": 2464521,
+      "sha256": "456c2df95f4d92061e5e962b37c4237442d7e049c24dd942ac72d24f6244f018",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_barren_colonized_emissive.png"
     },
     {
       "path": "textures/planets/planet_crystal.png",
       "url": "",
-      "size": 3737202,
-      "sha256": "5346acb6643bd179a5568bfc4bebe6eb4ce813721168256aaaaece8c4e84e102",
+      "size": 3571655,
+      "sha256": "7fa101bf7bb2fd58ec68d3a12ddc9d7bc45cd43739c5236d914b52782ca7d365",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_crystal.png"
     },
     {
       "path": "textures/planets/planet_crystal_colonized.png",
       "url": "",
-      "size": 3764910,
-      "sha256": "e1285749955e3dc903b5654635611e88c09af9d1a50fd06e24c1a822cc7baae9",
+      "size": 3602937,
+      "sha256": "d40bcd855f74566c306263f8dfe003e80190b864c51125cf325819273cbf20d2",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_crystal_colonized.png"
     },
     {
       "path": "textures/planets/planet_crystal_colonized_emissive.png",
       "url": "",
-      "size": 2539680,
-      "sha256": "83f01f1e0a7047a2b8f190bac499883f50d9ade03969c268217aaa708886c25e",
+      "size": 2295853,
+      "sha256": "cd226f079ea3c8592419f15299674b18a91f1c2bfded78a4a9db6be2c3704ad3",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_crystal_colonized_emissive.png"
     },
     {
       "path": "textures/planets/planet_crystal_emissive.png",
       "url": "",
-      "size": 2103511,
-      "sha256": "3cbd4f86898b754792d7cc9209033d0589e78a914973f60bdd4663100da80986",
+      "size": 1946312,
+      "sha256": "81b7309bde326747959b24a0836d290ad3170d54a7dc50ce91004337ca180022",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_crystal_emissive.png"
     },
     {
       "path": "textures/planets/planet_desert.png",
       "url": "",
-      "size": 3143716,
-      "sha256": "142f49b33253c6dff011e789c0c09a7671d2c7d6a7a6f5db30a641a81df76921",
+      "size": 2960810,
+      "sha256": "7263554be4d75e96a46ac0abffe76c7da46d8a4e454b0d0aa11797987d23ae43",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_desert.png"
     },
     {
       "path": "textures/planets/planet_desert_colonized.png",
       "url": "",
-      "size": 3346941,
-      "sha256": "7452e81263573997ca72df5ba47908b8395ba62ad9e00ae3bd143421b4a90a6b",
+      "size": 3114186,
+      "sha256": "312684200b9268c6ac5a02a400f93e35da19e592614f7651b30ceb22bf274ecd",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_desert_colonized.png"
     },
     {
       "path": "textures/planets/planet_desert_colonized_emissive.png",
       "url": "",
-      "size": 2016477,
-      "sha256": "34aad80a6c2f000bd31b0f49a7fc4c605c04754c71dc9601da0d0811a3360c1d",
+      "size": 1867567,
+      "sha256": "6ee5ee259113b93acff8c5bff71c32ae08a4f383fd2fb139418821deaff9a993",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_desert_colonized_emissive.png"
     },
     {
       "path": "textures/planets/planet_gas_giant.png",
       "url": "",
-      "size": 3668099,
-      "sha256": "c3eae207cde15c6a2f021ee2c3d531c45f4ea586df9f85c6f08ce1d60050a431",
+      "size": 3459048,
+      "sha256": "9e69be9da258128f7bbe05c3050b5a3dc9ddfa5f09825526f9e47d7b2cc29dc4",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_gas_giant.png"
     },
     {
       "path": "textures/planets/planet_ice.png",
       "url": "",
-      "size": 3333150,
-      "sha256": "fe756206be475cafd808d9ecdb7c21e49ce912d5af0f3c3fb8355c5696ed4dff",
+      "size": 3234702,
+      "sha256": "c77e42922fec73aa1235d4df94f736e4fe5c00e9d985b1d1d68f3f390f0103c8",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_ice.png"
     },
     {
       "path": "textures/planets/planet_ice_colonized.png",
       "url": "",
-      "size": 3833572,
-      "sha256": "8b40c85684e9902d84046a6e0d416aafadfdb30c581205506008dd1fde7cf6e0",
+      "size": 3706466,
+      "sha256": "4c1f8dc00a31a3d363598240a242143e37b7c7e7d7af66c6eae26bb3d613d6f4",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_ice_colonized.png"
     },
     {
       "path": "textures/planets/planet_ice_colonized_emissive.png",
       "url": "",
-      "size": 2219159,
-      "sha256": "a0398c06c7dd7c7436652ff1741ab967192afb73450b5f43c0d35a52ff79e4c1",
+      "size": 2028963,
+      "sha256": "d325d2886470d83948a5d3600f95dd0ba4c8ac0c5c7dcf11b72c8697eb93aac6",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_ice_colonized_emissive.png"
     },
     {
       "path": "textures/planets/planet_kryos_emissive.png",
       "url": "",
-      "size": 2968289,
-      "sha256": "b06dceb1b1543261a9c71096e37dcb0b007834b4cf810bb586e2e9ae98c53ebc",
+      "size": 2678726,
+      "sha256": "89d5a9cb9403147b55a5497ba1737bfe3f1804215a952b9d18319e37e292abf4",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_kryos_emissive.png"
     },
     {
       "path": "textures/planets/planet_kryos_homeworld.png",
       "url": "",
-      "size": 3888097,
-      "sha256": "b542c8339174f8828929a000dc724f51acdf3921affeb82fe299306c61602b03",
+      "size": 3706183,
+      "sha256": "49d44601574da13bf23d30242d82ee2dbb825e7129535af2722442c37503a406",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_kryos_homeworld.png"
     },
     {
       "path": "textures/planets/planet_terran.png",
       "url": "",
-      "size": 3142885,
-      "sha256": "ce31b573ebcaac5738edb9c2f0e6a871b2e105a8170c8bc19e285100da31aadd",
+      "size": 2995402,
+      "sha256": "7cdc8005fa98627fe05cd4374fa710a55dbb15ffb36f1fb7bf8dd99df4f27afd",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_terran.png"
     },
     {
       "path": "textures/planets/planet_terran_colonized.png",
       "url": "",
-      "size": 3929796,
-      "sha256": "caca38bf28ac0aae35d8f4f9a2ac9993c6170636540d5c691bd654df399570f6",
+      "size": 3852541,
+      "sha256": "28ddf9fda942ad11a9e6591e657c204d105ba0708068d89112f870a0c4dc191e",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_terran_colonized.png"
     },
     {
       "path": "textures/planets/planet_terran_colonized_emissive.png",
       "url": "",
-      "size": 2841899,
-      "sha256": "5d09a79951687ed3fa3f6b7b5aef898e264647835216bb4f3ab5c605bf58b8a0",
+      "size": 2723600,
+      "sha256": "9db6c7a7f1db2c5357c01e08206fbd62c176993e75e3d0aa20af330721a4103f",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_terran_colonized_emissive.png"
     },
     {
       "path": "textures/planets/planet_toxic.png",
       "url": "",
-      "size": 3621304,
-      "sha256": "c2d146ae3e0976fe6f02dab9ebadcaf01f11d24c0ea32fd9b5dddbdf347dd664",
+      "size": 3514333,
+      "sha256": "ed0a6a0626d645064b9142c3aa504cda1c9eb9b00e0d9f79262ae5ea81d16fce",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_toxic.png"
     },
     {
       "path": "textures/planets/planet_toxic_colonized.png",
       "url": "",
-      "size": 3917459,
-      "sha256": "90e17cfffd69f6fe6dae062c94bd3515b71b758711f9cd0b20a7febca7f4b5ac",
+      "size": 3758376,
+      "sha256": "d12fc8c5a599553d4e8551c874c9c57eb631977bd70c8d38c55b2fb76b61bff2",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_toxic_colonized.png"
     },
     {
       "path": "textures/planets/planet_toxic_colonized_emissive.png",
       "url": "",
-      "size": 1941871,
-      "sha256": "5a9714437b6a05495ef50666130db94c97862cc02328c3d711012fbffc8f2545",
+      "size": 1732513,
+      "sha256": "2785cc0a0c6439b4e119c66adda48fad5cab4db66f778bdbd11055f168ddee55",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_toxic_colonized_emissive.png"
     },
     {
       "path": "textures/planets/planet_vespera_emissive.png",
       "url": "",
-      "size": 2724870,
-      "sha256": "d680c5a88ce999f0bb7315472261b989549ac2ecae7bb9ccb47e5bf14b3ecf7d",
+      "size": 2533849,
+      "sha256": "77e3fb6f37ed7ef4776bbc0cb9f9e96bab49095d253852ec414e08fc8332e81d",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_vespera_emissive.png"
     },
     {
       "path": "textures/planets/planet_vespera_homeworld.png",
       "url": "",
-      "size": 3725442,
-      "sha256": "6c6cf5a1520c85ebef589a074ce130b5648125db663c2c556ea3084e7d9da47f",
+      "size": 3571040,
+      "sha256": "8fe0a70037debbb1413603c4ab99b565866bad6521dc70f64170ade98cdd01b7",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_vespera_homeworld.png"
     },
     {
       "path": "textures/planets/planet_volcanic.png",
       "url": "",
-      "size": 3591176,
-      "sha256": "4c6bd922b135a62575f8e0dd2ff1619022b3194ea53c2668f83c296e272b2385",
+      "size": 3500667,
+      "sha256": "9ab544699ca8e7158e721f8d2b68f322a79bb72368ffc91e3d8e580be26e928a",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_volcanic.png"
     },
     {
       "path": "textures/planets/planet_volcanic_colonized.png",
       "url": "",
-      "size": 3849058,
-      "sha256": "928ed8034ab817c2b5607b2b5edf6952b569283739250bcce583b31697e9104c",
+      "size": 3776687,
+      "sha256": "da135123f42eb626f739ca5f7705115d092ecde3a2aa94de5a36d02c4ca955ad",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_volcanic_colonized.png"
     },
     {
       "path": "textures/planets/planet_volcanic_colonized_emissive.png",
       "url": "",
-      "size": 3473956,
-      "sha256": "9ff291e52e1676df8f07b854a31d85d3116babe50c1a180c9c3265935a695ccf",
+      "size": 3318059,
+      "sha256": "bbba1cd196540d05f130f796275a70c96a85347d508041071170ea210573ecab",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_volcanic_colonized_emissive.png"
     },
     {
       "path": "textures/planets/planet_volcanic_emissive.png",
       "url": "",
-      "size": 3187420,
-      "sha256": "7bd686960a765c72d939927f636ae145675d6546a2d66f6df7e81709e5065b3f",
+      "size": 3069429,
+      "sha256": "cc67e9a54b06e6e5b0537da22c11f938b3038e719eac4a2f7c6dd57109e78453",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_volcanic_emissive.png"
     }
