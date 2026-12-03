@@ -237,6 +237,35 @@ class LocalAuthoritativeServerTest {
     }
 
     @Test
+    fun `attack on HQ5 planet in home system captures it`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val target = base.planet("planet_vesta")!!.copy(
+            ownerId = "npc_guard",
+            systemId = "system_sol",
+            slots = listOf(BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 5))
+        )
+        val game = LocalAuthoritativeServer(clock = { now }, seed = base.copy(planets = base.planets.map { if (it.id == "planet_vesta") target else it }))
+        val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
+        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_vesta",
+                missionType = MissionType.ATTACK,
+                ships = mapOf(fighter to 2, cargoShip to 1),
+                troops = mapOf(TroopType.INFANTRY to 20),
+            )
+        )
+        val mission = launched.fleets.single()
+        now = mission.arrivalTime
+        val after = game.getPlayerState()
+        assertEquals("player_local", after.planet("planet_vesta")!!.ownerId)
+        assertTrue(after.battleReports.any { it.isPlanetCaptured })
+        // Здания доступны: HQ присутствует.
+        assertTrue(after.planet("planet_vesta")!!.slots.any { it.type == BuildingType.HQ })
+    }
+
+    @Test
     fun `attack on HQ3 planet captures it`() = runTest {
         val base = GameStateSeed.newGame(now)
         val target = base.planet("planet_kepler")!!.copy(
