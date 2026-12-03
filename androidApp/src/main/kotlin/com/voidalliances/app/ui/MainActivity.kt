@@ -12,7 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.core.view.WindowCompat
 import com.voidalliances.app.ota.OtaAssets
 import com.voidalliances.app.render.AssetDataCache
-import com.voidalliances.app.BuildConfig
 import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.core.server.LocalAuthoritativeServer
 import com.voidalliances.core.server.LocalGameServer
@@ -53,7 +52,9 @@ class MainActivity : ComponentActivity() {
             val game = remember {
                 val authoritative = LocalAuthoritativeServer(storageFile = storageFile)
                 val playerId = authoritative.state.value.player.id
-                val server = LocalGameServer(authoritative, adminEnabled = BuildConfig.DEBUG, playerId = playerId)
+                // Приложение работает с локальным сервером без бэкенда: админ-команды
+                // (ускорение времени, выдача ресурсов) должны работать в любом билде.
+                val server = LocalGameServer(authoritative, adminEnabled = true, playerId = playerId)
                 LocalServerTransport(server, playerId = playerId)
             }
             VoidAlliancesApp(game = game)

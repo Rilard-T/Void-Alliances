@@ -97,6 +97,12 @@ class StarSystemRenderer(
         pitchVel = (pitchVel + vy * 0.00018f).coerceIn(-0.045f, 0.045f)
     }
 
+    /** Гасит инерцию камеры, чтобы после pinch-жеста вид не уезжал. */
+    fun stopMomentum() {
+        yawVel = 0f
+        pitchVel = 0f
+    }
+
     fun applyZoom(scaleFactor: Float) {
         // Масштаб меняет только желаемую дистанцию; фактическая дистанция
         // догоняет её плавно в onDrawFrame, поэтому после отпускания жеста

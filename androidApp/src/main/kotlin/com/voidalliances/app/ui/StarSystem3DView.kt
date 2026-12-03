@@ -103,8 +103,18 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
 
     var onBackgroundTap: () -> Unit = {}
 
+    // Пиковый жест (pinch) не должен превращаться во флинг камеры: иначе после
+    // отпускания пальцев система «прокручивается» и планеты уезжают с экрана.
+    private var pinchGesture = false
+
     private val scaleDetector = ScaleGestureDetector(context,
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                pinchGesture = true
+                renderer.stopMomentum()
+                return true
+            }
+
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 renderer.applyZoom(detector.scaleFactor)
                 return true
@@ -142,6 +152,19 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
                 lastX = event.x
                 lastY = event.y
                 moved = false
+                pinchGesture = false
+                velocityTracker?.recycle()
+                velocityTracker = VelocityTracker.obtain()
+                velocityTracker?.addMovement(event)
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // Второй палец: это масштабирование, а не перетаскивание камеры.
+                pinchGesture = true
+                moved = true
+                lastX = event.x
+                lastY = event.y
+                velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain()
                 velocityTracker?.addMovement(event)
                 return true
@@ -149,6 +172,12 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
             MotionEvent.ACTION_MOVE -> {
                 if (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop) {
                     moved = true
+                }
+                // Во время pinch-жеста камеру не вращаем: два пальца управляют зумом.
+                if (pinchGesture || event.pointerCount > 1) {
+                    lastX = event.x
+                    lastY = event.y
+                    return true
                 }
                 val dx = event.x - lastX
                 val dy = event.y - lastY
@@ -159,15 +188,21 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                velocityTracker?.addMovement(event)
-                velocityTracker?.computeCurrentVelocity(1000)
-                val vx = velocityTracker?.xVelocity ?: 0f
-                val vy = velocityTracker?.yVelocity ?: 0f
-                if (event.actionMasked == MotionEvent.ACTION_UP && !moved) {
-                    onBackgroundTap()
+                if (pinchGesture) {
+                    // После зума камера должна остановиться там, где её оставили.
+                    renderer.stopMomentum()
                 } else {
-                    renderer.fling(vx, vy)
+                    velocityTracker?.addMovement(event)
+                    velocityTracker?.computeCurrentVelocity(1000)
+                    val vx = velocityTracker?.xVelocity ?: 0f
+                    val vy = velocityTracker?.yVelocity ?: 0f
+                    if (event.actionMasked == MotionEvent.ACTION_UP && !moved) {
+                        onBackgroundTap()
+                    } else {
+                        renderer.fling(vx, vy)
+                    }
                 }
+                pinchGesture = false
                 velocityTracker?.recycle()
                 velocityTracker = null
                 return true

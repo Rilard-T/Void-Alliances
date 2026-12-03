@@ -108,6 +108,14 @@ class LocalAuthoritativeServer(
 
     private val mutex = Mutex()
 
+    /**
+     * Реальное время предыдущего вызова [advance]. Дельту считаем от него, а не
+     * от `serverTimestamp`: при ускорении игровое время уходит вперёд реальных
+     * часов, и сравнение с ним замораживало бы симуляцию после перезапуска.
+     */
+    @Volatile
+    private var lastRealNow: Long = 0L
+
     @Volatile
     override var offlineElapsedMs: Long = 0L
         private set
@@ -118,9 +126,15 @@ class LocalAuthoritativeServer(
 
     init {
         val initial = loadOrSeed(seed)
-        val offlineElapsed = (clock() - initial.serverTimestamp).coerceAtLeast(0L)
+        val start = clock()
+        val offlineElapsed = (start - initial.serverTimestamp).coerceAtLeast(0L)
         // Сразу догоняем время: игрок мог отсутствовать, пока сервер не работал.
-        val fresh = advance(initial, clock())
+        // Точкой отсчёта служит метка сейва, поэтому офлайн-прогресс считается
+        // как раньше, а сейв «из будущего» (после ускорения времени) не
+        // замораживает симуляцию на часы.
+        lastRealNow = initial.serverTimestamp
+        val fresh = advance(initial, start)
+        lastRealNow = start
         offlineElapsedMs = offlineElapsed
         _authoritativeState = MutableStateFlow(fresh)
         _state = MutableStateFlow(clientState(fresh))
@@ -916,14 +930,15 @@ class LocalAuthoritativeServer(
         // реальное время умножается на timeScale. При timeScale == 1 поведение
         // полностью совпадает с обычным.
         val scale = timeScale.coerceAtLeast(0.1)
-        val now = if (realNow <= state.serverTimestamp) {
-            realNow
-        } else {
-            // Ограничиваем реальное dt за кадр, чтобы после сворачивания/паузы
-            // или резкой смены множителя не проматывать симуляцию на часы.
-            val realDelta = (realNow - state.serverTimestamp).coerceAtMost(MAX_REAL_DT_MS)
-            state.serverTimestamp + (realDelta.toDouble() * scale).toLong()
-        }
+        val previousRealNow = lastRealNow
+        lastRealNow = realNow
+        // Ограничиваем реальное dt за кадр, чтобы после сворачивания/паузы
+        // или резкой смены множителя не проматывать симуляцию на часы.
+        // Дельта берётся от предыдущего вызова, а не от serverTimestamp: игровое
+        // время может законно опережать реальные часы (ускорение симуляции).
+        val realDelta = (realNow - previousRealNow).coerceIn(0L, MAX_REAL_DT_MS)
+        if (realDelta <= 0L) return state
+        val now = state.serverTimestamp + (realDelta.toDouble() * scale).toLong()
         // Защита от перевода часов назад: время вперёд не идёт, состояние не откатываем.
         if (now <= state.serverTimestamp) return state
 
@@ -1317,7 +1332,20 @@ class LocalAuthoritativeServer(
                 planet
             }
         }
-        return loaded.copy(planets = updatedPlanets)
+        // Миграция старых сейвов: раньше разведка летала обычным маршрутом
+        // (часы), поэтому после обновления в полёте оставались миссии на 2+ часа.
+        // Сжимаем такие миссии до ускоренного маршрута разведки.
+        val updatedFleets = loaded.fleets.map { mission ->
+            val longSpy = mission.missionType == MissionType.SPY &&
+                mission.status == MissionStatus.IN_TRANSIT &&
+                mission.arrivalTime - mission.departureTime > SPY_MAX_TRAVEL_MS
+            if (longSpy) {
+                mission.copy(arrivalTime = mission.departureTime + SPY_MAX_TRAVEL_MS)
+            } else {
+                mission
+            }
+        }
+        return loaded.copy(planets = updatedPlanets, fleets = updatedFleets)
     }
 
     /**
@@ -1405,20 +1433,22 @@ class LocalAuthoritativeServer(
     }
 
     /**
-     * Протекторат новичков: планету живого игрока с HQ ниже [PROTECTORATE_HQ_LEVEL]
-     * нельзя атаковать. PvE (NPC и аномалии) под правило не попадает — иначе
+     * Протекторат новичков: пока штаб игрока ниже [balanceConfig.capture.minimumHqLevel],
+     * PvP-атаки недоступны (сам игрок тоже под защитой). Как только главный штаб
+     * дорастает до порога, захват чужих планет открывается — именно этого ждёт
+     * игрок, поднявший HQ. PvE (NPC и аномалии) под правило не попадает, иначе
      * новичок не смог бы фармить аномалии.
      */
     private fun GameState.ensureAttackAllowed(target: Planet) {
         val ownerId = target.ownerId ?: return
         if (ownerId == player.id) return
         // Если владельца нет среди известных игроков, это NPC — протекторат не действует.
-        val owner = playerById(ownerId) ?: return
-        if (target.hqLevel >= balanceConfig.capture.minimumHqLevel) return
+        playerById(ownerId) ?: return
+        val ownHq = planets.filter { it.ownerId == player.id }.maxOfOrNull { it.hqLevel } ?: 0
+        if (ownHq >= balanceConfig.capture.minimumHqLevel) return
         throw GameException(
             GameErrorCode.PROTECTORATE_ACTIVE,
-            "Планета ${target.name} под протекторатом: HQ ${target.hqLevel} < ${balanceConfig.capture.minimumHqLevel} " +
-                "(владелец ${owner.nickname})"
+            "Захват чужих планет открывается с HQ ${balanceConfig.capture.minimumHqLevel}: ваш HQ $ownHq"
         )
     }
 
@@ -1511,8 +1541,11 @@ class LocalAuthoritativeServer(
     }
 
     companion object {
-        /** Протекторат снимается, когда HQ на планете достигает этого уровня. */
+        /** Протекторат снимается, когда HQ игрока достигает этого уровня. */
         const val PROTECTORATE_HQ_LEVEL = 3
+
+        /** Максимальная длительность полёта разведки (ускоренный маршрут). */
+        const val SPY_MAX_TRAVEL_MS = 15_000L
 
         /** Максимальный реальный dt за кадр (10 мин), чтобы после паузы не было скачка. */
         const val MAX_REAL_DT_MS = 600_000L

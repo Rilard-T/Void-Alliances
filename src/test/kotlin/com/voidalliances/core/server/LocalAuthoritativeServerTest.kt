@@ -361,6 +361,8 @@ class LocalAuthoritativeServerTest {
             )
         )
         val mission = launched.fleets.single()
+        // Разведка летит ускоренным маршрутом, а не обычные часы.
+        assertTrue(mission.arrivalTime - mission.departureTime <= LocalAuthoritativeServer.SPY_MAX_TRAVEL_MS)
         now = mission.arrivalTime
         game.getPlayerState()
         val collected = game.collectMission(mission.missionId)
@@ -383,6 +385,51 @@ class LocalAuthoritativeServerTest {
         val terran = base.copy(biome = Biome.TERRAN)
         val volcanic = base.copy(biome = Biome.VOLCANIC)
         assertTrue(Economy.productionPerSecond(volcanic, Faction.AEGIS).metal > Economy.productionPerSecond(terran, Faction.AEGIS).metal)
+    }
+
+    @Test
+    fun `attack unlocks when player HQ reaches capture threshold`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val home = base.planet("planet_helios")!!
+        val upgradedHome = home.copy(
+            slots = home.slots.map { if (it.type == BuildingType.HQ) it.copy(level = 4) else it }
+        )
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = base.planets.map { if (it.id == home.id) upgradedHome else it })
+        )
+        // Сосед под протекторатом (HQ 1), но у игрока уже HQ 4 — захват должен открыться.
+        val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
+        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = home.id,
+                targetPlanetId = "planet_vesta",
+                missionType = MissionType.ATTACK,
+                ships = mapOf(fighter to 2, cargoShip to 1),
+                troops = mapOf(TroopType.INFANTRY to 20)
+            )
+        )
+        now = launched.fleets.single().arrivalTime
+        val after = game.getPlayerState()
+        assertEquals("player_local", after.planet("planet_vesta")!!.ownerId)
+        assertTrue(after.battleReports.any { it.isPlanetCaptured })
+    }
+
+    @Test
+    fun `game clock keeps running after time acceleration`() = runTest {
+        var clock = 1_700_000_000_000L
+        val game = LocalAuthoritativeServer(clock = { clock })
+        // Ускоряем симуляцию: serverTimestamp уходит вперёд реальных часов.
+        game.timeScale = 60.0
+        clock += 1_000L
+        val accelerated = game.getPlayerState().serverTimestamp
+        assertTrue(accelerated > clock)
+        // Возвращаем 1x: время не замирает, а продолжает идти от последней метки.
+        game.timeScale = 1.0
+        clock += 1_000L
+        val resumed = game.getPlayerState().serverTimestamp
+        assertEquals(accelerated + 1_000L, resumed)
     }
 
     @Test

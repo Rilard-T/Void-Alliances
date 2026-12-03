@@ -521,7 +521,10 @@ fun RemotePlanetActionContent(
     onClose: () -> Unit,
 ) {
     val owner = targetPlanet.ownerId?.let { state.playerById(it) }
-    val underProtectorate = owner != null && targetPlanet.hqLevel < 3
+    // Протекторат ограничивает игрока, а не цель: пока HQ игрока ниже порога,
+    // PvP-атаки недоступны. NPC-планеты и свои планеты не блокируются.
+    val ownHq = state.planets.filter { it.ownerId == state.player.id }.maxOfOrNull { it.hqLevel } ?: 0
+    val underProtectorate = owner != null && targetPlanet.ownerId != state.player.id && ownHq < 3
     val fromSys = state.system(originPlanet.systemId)
     val toSys = state.system(targetPlanet.systemId)
     val distance = if (fromSys != null && toSys != null) {
@@ -560,7 +563,7 @@ fun RemotePlanetActionContent(
         color = if (underProtectorate) VisorColors.VesperaAccent else VisorColors.TextDim,
     )
     if (underProtectorate) {
-        VisorText("PROTECTORATE: АТАКА ЗАБЛОКИРОВАНА, РАЗВЕДКА ДОСТУПНА", style = VisorType.micro, color = VisorColors.VesperaAccent, maxLines = 2)
+        VisorText("ЗАЩИТА НОВИЧКА: PVP-АТАКИ ДО HQ 3, РАЗВЕДКА ДОСТУПНА", style = VisorType.micro, color = VisorColors.VesperaAccent, maxLines = 2)
     }
     if (Economy.revealsFleetComposition(originPlanet.scannerLevel)) {
         val garrison = targetPlanet.garrison.filterValues { it > 0 }
@@ -639,6 +642,9 @@ fun RemotePlanetActionContent(
     VisorText("ТРЮМ: ${formatAmount(cargoCapacity)} · ДЕСАНТ: ${formatAmount(troopCapacity)}", style = VisorType.micro, color = VisorColors.TextDim)
     VisorText("ВРЕМЯ ПОЛЁТА: ${formatDuration(eta)}", style = VisorType.micro, color = VisorColors.TextDim)
     VisorText("РАЗВЕДКА: ${formatDuration(spyEta)}", style = VisorType.micro, color = VisorColors.TextDim)
+    if (targetPlanet.ownerId != state.player.id && selectedFleet.isNotEmpty() && selectedTroops.isEmpty()) {
+        VisorText("ДЛЯ ЗАХВАТА НУЖЕН ДЕСАНТ", style = VisorType.micro, color = VisorColors.ProgressAttack)
+    }
 
     if (troopCapacity > 0) {
         VisorText("ДЕСАНТ", style = VisorType.label, color = accent)
@@ -701,7 +707,7 @@ fun RemotePlanetActionContent(
         val hint = when {
             availableShips.isEmpty() -> "НЕТ КОРАБЛЕЙ НА ${originPlanet.name.uppercase(Locale.US)}"
             !canLaunch -> "ВЫБЕРИТЕ ХОТЯ БЫ ОДИН КОРАБЛЬ ДЛЯ МИССИИ"
-            underProtectorate -> "АТАКА ЗАБЛОКИРОВАНА: ПРОТЕКТОРАТ HQ < 3"
+            underProtectorate -> "АТАКА ЗАБЛОКИРОВАНА: ВАШ HQ < 3"
             else -> null
         }
         if (hint != null) {
@@ -722,7 +728,7 @@ fun RemotePlanetActionContent(
             modifier = Modifier.fillMaxWidth().height(28.dp),
         )
         VisorButton(
-            label = if (underProtectorate) "АТАКА (ПРОТЕКТОРАТ)" else "ОТПРАВИТЬ ФЛОТ (АТАКА)",
+            label = if (underProtectorate) "АТАКА (НУЖЕН HQ 3)" else "ОТПРАВИТЬ ФЛОТ (АТАКА)",
             accent = VisorColors.ProgressAttack,
             enabled = canLaunch && !underProtectorate && hasCombatShip,
             onClick = { onLaunchMission(MissionType.ATTACK, selectedFleet, selectedTroops, Resources()) },

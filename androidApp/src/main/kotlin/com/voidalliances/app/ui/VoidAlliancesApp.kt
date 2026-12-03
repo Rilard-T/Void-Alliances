@@ -31,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
-import com.voidalliances.app.BuildConfig
 import com.voidalliances.app.ota.OtaAssets
 import com.voidalliances.app.ota.OtaUiState
 import androidx.compose.runtime.getValue
@@ -105,11 +104,17 @@ fun VoidAlliancesApp(
         state.battleReports.map { it.battleId }.toMutableSet()
     }
     var error by remember { mutableStateOf<String?>(null) }
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    // Все таймеры миссий и строек живут в серверных метках, поэтому HUD обязан
+    // считать время по часам сервера. После ускорения симуляции serverTimestamp
+    // законно опережает реальные часы, и системные часы давали таймеры на часы вперёд.
+    var lastStateWallMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state.serverTimestamp) {
+        lastStateWallMs = System.currentTimeMillis()
+    }
+    val now = state.serverTimestamp + (System.currentTimeMillis() - lastStateWallMs).coerceAtLeast(0L)
 
     LaunchedEffect(Unit) {
         while (true) {
-            now = System.currentTimeMillis()
             runCatching { game.getPlayerState() }
             delay(500)
         }
@@ -618,18 +623,18 @@ fun VoidAlliancesApp(
                         .height(22.dp),
                 )
 
-                if (com.voidalliances.app.BuildConfig.DEBUG) {
-                    VisorButton(
-                        label = "DEV",
-                        accent = VisorColors.VesperaAccent,
-                        onClick = { showAdminPanel = !showAdminPanel },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 112.dp, end = 14.dp)
-                            .width(48.dp)
-                            .height(22.dp),
-                    )
-                }
+                // Локальная песочница без бэкенда: админ-панель нужна в любом
+                // варианте сборки, иначе ускорение времени и отладка недоступны.
+                VisorButton(
+                    label = "DEV",
+                    accent = VisorColors.VesperaAccent,
+                    onClick = { showAdminPanel = !showAdminPanel },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 112.dp, end = 14.dp)
+                        .width(48.dp)
+                        .height(22.dp),
+                )
 
                 if (showAdminPanel) {
                     val transport = game as? com.voidalliances.core.transport.LocalServerTransport
