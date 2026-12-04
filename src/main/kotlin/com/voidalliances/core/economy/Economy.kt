@@ -167,7 +167,11 @@ object Economy {
      * VESPERA получает +15% (FactionBonus.productionMultiplier), все остальные — 1.0.
      * Timestamp у результата нулевой: это скорость, а не накопленный объём.
      */
-    fun productionPerSecond(planet: Planet, faction: Faction): Resources {
+    fun productionPerSecond(
+        planet: Planet,
+        faction: Faction,
+        config: BalanceConfig = BalanceConfig.default()
+    ): Resources {
         val hqMultiplier = 1.0 + HQ_PRODUCTION_BONUS_PER_LEVEL * planet.hqLevel
         val factionMultiplier = FactionBonus.productionMultiplier(faction)
         val bonus = planet.resourceBonus
@@ -181,9 +185,21 @@ object Economy {
         }
 
         return Resources(
-            metal = rate(BuildingType.METAL_MINE, bonus.metalPercent, biomeMultiplier.first),
-            gas = rate(BuildingType.GAS_EXTRACTOR, bonus.gasPercent, biomeMultiplier.second),
-            crystals = rate(BuildingType.CRYSTAL_SYNTHESIZER, bonus.crystalsPercent, biomeMultiplier.third)
+            metal = rate(
+                BuildingType.METAL_MINE,
+                bonus.metalPercent,
+                biomeMultiplier.first * config.production.metalMultiplier
+            ),
+            gas = rate(
+                BuildingType.GAS_EXTRACTOR,
+                bonus.gasPercent,
+                biomeMultiplier.second * config.production.gasMultiplier
+            ),
+            crystals = rate(
+                BuildingType.CRYSTAL_SYNTHESIZER,
+                bonus.crystalsPercent,
+                biomeMultiplier.third * config.production.crystalsMultiplier
+            )
         )
     }
 

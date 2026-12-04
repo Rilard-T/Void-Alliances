@@ -3,8 +3,10 @@ package com.voidalliances.core.server
 import com.voidalliances.core.combat.BattleForce
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.combat.BattleSetup
+import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.combat.CombatEngine
 import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.economy.EventSpawnRules
 import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
@@ -25,6 +27,9 @@ import com.voidalliances.core.model.ShipBuildOrder
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.FlagshipHangar
+import com.voidalliances.core.model.FlagshipLoad
+import com.voidalliances.core.model.FleetPreset
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.SpyReport
 import com.voidalliances.core.model.StarSystem
@@ -35,6 +40,7 @@ import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.model.equippedWith
 import com.voidalliances.core.net.GameApiService
 import com.voidalliances.core.net.LaunchFleetRequest
+import com.voidalliances.core.net.LaunchFleetsRequest
 import com.voidalliances.core.net.RaidAnomalyRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -86,8 +92,16 @@ class LocalAuthoritativeServer(
     private val missionIdFactory: () -> String = { "mission_${UUID.randomUUID()}" },
     private val orderIdFactory: () -> String = { "order_${UUID.randomUUID()}" },
     private val combatEngine: CombatEngine = CombatEngine(),
-    private val balanceConfig: com.voidalliances.core.balance.BalanceConfig = com.voidalliances.core.balance.BalanceConfig.default()
+    balanceConfig: BalanceConfig = BalanceConfig.default()
 ) : GameApiService {
+
+    /**
+     * Живой конфиг баланса: DEV-консоль применяет JSON без перезапуска матча
+     * ([applyBalance]), сбрасывает к дефолту ([resetBalance]) и экспортирует
+     * текущие значения ([exportBalance]).
+     */
+    @Volatile
+    private var balanceConfig: BalanceConfig = balanceConfig.sanitized()
 
     /** Множитель скорости игрового времени (1x, 5x, 20x, 60x для отладки). */
     @Volatile
@@ -632,7 +646,264 @@ class LocalAuthoritativeServer(
             ?: current.ownedPlanets().firstOrNull()?.systemId
             ?: current.systems.firstOrNull()?.id
             ?: throw GameException(GameErrorCode.NOT_FOUND, "В мире нет ни одной звёздной системы")
+        // Лимит одномоментных событий в системе: шестое не создаём.
+        if (!EventSpawnRules.canSpawn(
+                targetSystemId,
+                current.anomalies,
+                now,
+                balanceConfig.events.maxActivePerSystem
+            )
+        ) {
+            throw GameException(
+                GameErrorCode.INVALID_REQUEST,
+                "В системе уже ${balanceConfig.events.maxActivePerSystem} активных событий — лимит исчерпан"
+            )
+        }
         val type = anomalyType ?: AnomalyType.entries[Random.nextInt(AnomalyType.entries.size)]
+        // Разброс по системе: точка не должна совпадать с другими событиями,
+        // планетами и звездой. Если свободных точек нет — честная ошибка.
+        val spot = EventSpawnRules.pickSpot(
+            systemId = targetSystemId,
+            planets = current.planets,
+            anomalies = current.anomalies,
+            now = now,
+            seed = Random.nextLong(),
+            minDistance = balanceConfig.events.minDistance
+        ) ?: throw GameException(
+            GameErrorCode.INVALID_REQUEST,
+            "В системе нет свободной точки для нового события"
+        )
+        val anomaly = buildAnomaly(
+            type = type,
+            systemId = targetSystemId,
+            now = now,
+            spot = spot,
+            idPrefix = "anomaly_dev"
+        )
+        current.copy(anomalies = current.anomalies + anomaly)
+    }
+
+    /**
+     * Активный поиск событий сканером.
+     *
+     * Доступен только в системе, где у игрока есть планета со сканером
+     * (`scannerLevel > 0`), уважает кулдаун и лимит активных событий, а место
+     * события выбирается с разбросом по системе.
+     */
+    override suspend fun scanForEvent(systemId: String): GameState = mutate { current, now ->
+        val scanner = current.planets
+            .filter { it.ownerId == current.player.id && it.systemId == systemId }
+            .maxByOrNull { it.scannerLevel }
+        if (scanner == null) {
+            throw GameException(GameErrorCode.NOT_FOUND, "В этой системе нет вашей планеты со сканером")
+        }
+        if (scanner.scannerLevel <= 0) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Сканер не построен: нужен уровень 1+")
+        }
+        val readyAt = current.eventScanCooldowns[systemId] ?: 0L
+        if (now < readyAt) {
+            val seconds = ((readyAt - now) / 1000L).coerceAtLeast(1L)
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Сканер перезаряжается: $seconds с")
+        }
+        if (!EventSpawnRules.canSpawn(systemId, current.anomalies, now, balanceConfig.events.maxActivePerSystem)) {
+            throw GameException(
+                GameErrorCode.INVALID_REQUEST,
+                "В системе уже ${balanceConfig.events.maxActivePerSystem} активных событий"
+            )
+        }
+        val seed = (now / 1000L) * 31 + systemId.hashCode()
+        val spot = EventSpawnRules.pickSpot(
+            systemId = systemId,
+            planets = current.planets,
+            anomalies = current.anomalies,
+            now = now,
+            seed = seed,
+            minDistance = balanceConfig.events.minDistance
+        ) ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Свободных точек в системе нет")
+        val type = AnomalyType.entries[Random(seed).nextInt(AnomalyType.entries.size)]
+        val anomaly = buildAnomaly(type, systemId, now, spot, idPrefix = "anomaly_scan")
+        current.copy(
+            anomalies = current.anomalies + anomaly,
+            eventScanCooldowns = current.eventScanCooldowns + (systemId to now + balanceConfig.events.scannerCooldownMs)
+        )
+    }
+
+    /** Применить JSON-пресет баланса на живом сервере (без перезапуска матча). */
+    override suspend fun applyBalance(json: String): GameState = mutate { current, _ ->
+        val parsed = BalanceConfig.parseOrNull(json)
+            ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Некорректный JSON баланса")
+        balanceConfig = parsed
+        current
+    }
+
+    /** Сбросить баланс к дефолтным значениям. */
+    override suspend fun resetBalance(): GameState = mutate { current, _ ->
+        balanceConfig = BalanceConfig.default()
+        current
+    }
+
+    /** Текущий баланс как JSON (для экспорта из DEV-консоли). */
+    override fun exportBalance(): String = balanceConfig.toJson()
+
+    /** Текущие параметры баланса (только чтение, для UI). */
+    fun balance(): BalanceConfig = balanceConfig
+
+    // ---------------------------------------------------------------------------------------------
+    // Флагман: ангар, готовые флоты и отправка нескольких флотов
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * Погрузка малых боевых кораблей в ангар флагмана.
+     *
+     * Флагман остаётся на планете до вылета, а эскорты физически списываются
+     * со `stationedFleet` — иначе их можно было бы отправить дважды.
+     * Транспорт в ангар не грузится (см. [FlagshipHangar.validateLoad]).
+     */
+    override suspend fun loadFlagship(
+        planetId: String,
+        flagship: ShipType,
+        escorts: Map<ShipType, Int>
+    ): GameState = mutate { current, now ->
+        val planet = current.requireOwnedPlanet(planetId)
+        if (flagship.hull != ShipClass.CARRIER) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Флагманом может быть только авианосец")
+        }
+        val ownFleet = normalizeFleet(planet.stationedFleet)
+        if ((ownFleet[flagship.blueprint] ?: 0) <= 0) {
+            throw GameException(GameErrorCode.FLEET_UNAVAILABLE, "На планете нет такого авианосца")
+        }
+        val cleanEscorts = normalizeFleet(escorts)
+        val existing = current.flagshipLoads.firstOrNull {
+            it.planetId == planetId && it.flagship.id == flagship.id
+        }
+        val merged = (existing?.escorts ?: emptyMap()).toMutableMap()
+        cleanEscorts.forEach { (ship, count) ->
+            merged[ship.blueprint] = (merged[ship.blueprint] ?: 0) + count
+        }
+        // Сначала тип корабля: транспорт и второй авианосец в ангар не идут.
+        cleanEscorts.forEach { (ship, count) ->
+            if (count <= 0) return@forEach
+            if (!FlagshipHangar.isHangarCapable(ship)) {
+                throw GameException(GameErrorCode.INVALID_REQUEST, "Этот корабль не грузится в ангар: ${ship.id}")
+            }
+        }
+        // Затем проверяем вместимость ангара (до проверки наличия на планете),
+        // чтобы переполнение давало понятное сообщение «Ангар переполнен».
+        FlagshipHangar.validateLoad(flagship.tier, merged)?.let { reason ->
+            throw GameException(GameErrorCode.CARGO_CAPACITY_EXCEEDED, reason)
+        }
+        // И только потом — что кораблей достаточно на планете.
+        cleanEscorts.forEach { (ship, count) ->
+            if (count <= 0) return@forEach
+            val available = ownFleet[ship.blueprint] ?: 0
+            if (available < count) {
+                throw GameException(GameErrorCode.FLEET_UNAVAILABLE, "На планете только $available ${ship.id}")
+            }
+        }
+        val updatedFleet = ownFleet.mapValues { (ship, total) -> total - (cleanEscorts[ship] ?: 0) }
+            .filterValues { it > 0 }
+        val load = FlagshipLoad(
+            planetId = planetId,
+            flagship = flagship.blueprint,
+            escorts = merged.filterValues { it > 0 },
+            updatedAt = now
+        )
+        current.copy(
+            planets = current.planets.map {
+                if (it.id == planetId) it.copy(stationedFleet = updatedFleet) else it
+            },
+            flagshipLoads = current.flagshipLoads.filterNot {
+                it.planetId == planetId && it.flagship.id == flagship.id
+            } + load
+        )
+    }
+
+    /** Выгрузить ангар флагмана обратно на планету. */
+    override suspend fun unloadFlagship(planetId: String, flagship: ShipType): GameState = mutate { current, _ ->
+        current.requireOwnedPlanet(planetId)
+        val load = current.flagshipLoads.firstOrNull {
+            it.planetId == planetId && it.flagship.id == flagship.id
+        } ?: throw GameException(GameErrorCode.NOT_FOUND, "Ангар флагмана пуст")
+        current.copy(
+            planets = current.planets.map {
+                if (it.id == planetId) it.copy(stationedFleet = mergeShips(it.stationedFleet, load.escorts)) else it
+            },
+            flagshipLoads = current.flagshipLoads - load
+        )
+    }
+
+    /** Сохранить/обновить готовый флот (флагман + ангар). */
+    override suspend fun saveFleetPreset(preset: FleetPreset): GameState = mutate { current, now ->
+        preset.validate()?.let { reason ->
+            throw GameException(GameErrorCode.INVALID_REQUEST, reason)
+        }
+        if (current.planet(preset.homePlanetId)?.ownerId != current.player.id) {
+            throw GameException(GameErrorCode.NOT_OWNER, "Планета пресета не ваша")
+        }
+        val saved = preset.copy(updatedAt = now)
+        current.copy(
+            fleetPresets = current.fleetPresets.filterNot { it.id == preset.id } + saved
+        )
+    }
+
+    override suspend fun deleteFleetPreset(presetId: String): GameState = mutate { current, _ ->
+        current.copy(fleetPresets = current.fleetPresets.filterNot { it.id == presetId })
+    }
+
+    /**
+     * Отправка одного или нескольких готовых флотов одним действием.
+     *
+     * Каждый пресет разворачивает свой ангар обратно на планету и уходит
+     * обычной миссией; это позволяет отправить 2+ флота, не пересчитывая
+     * каждый корабль вручную. Транспорт в пресете летит отдельной миссией
+     * `TRANSPORT` со своим таймером.
+     */
+    override suspend fun launchFleets(request: LaunchFleetsRequest): GameState = mutate { current, now ->
+        if (request.presetIds.isEmpty()) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Не выбрано ни одного флота")
+        }
+        var state = current
+        request.presetIds.forEach { presetId ->
+            val preset = state.fleetPresets.firstOrNull { it.id == presetId }
+                ?: throw GameException(GameErrorCode.NOT_FOUND, "Флот $presetId не найден")
+            // Возвращаем ангар на планету, чтобы launchFleetLocked списал его штатно.
+            val load = state.flagshipLoads.firstOrNull {
+                it.planetId == preset.homePlanetId && it.flagship.id == preset.flagship.id
+            }
+            if (load != null) {
+                state = state.copy(
+                    planets = state.planets.map {
+                        if (it.id == preset.homePlanetId) it.copy(
+                            stationedFleet = mergeShips(it.stationedFleet, load.escorts)
+                        ) else it
+                    },
+                    flagshipLoads = state.flagshipLoads - load
+                )
+            }
+            state = launchFleetLocked(
+                state,
+                now,
+                LaunchFleetRequest(
+                    originPlanetId = preset.homePlanetId,
+                    targetPlanetId = request.targetPlanetId,
+                    missionType = request.missionType,
+                    ships = preset.ships,
+                    troops = preset.troops,
+                    cargo = preset.cargo
+                )
+            )
+        }
+        state
+    }
+
+    /** Фабрика события: охрана/награда/косметика по типу, место — из [spot]. */
+    private fun buildAnomaly(
+        type: AnomalyType,
+        systemId: String,
+        now: Long,
+        spot: com.voidalliances.core.economy.EventSpot,
+        idPrefix: String
+    ): SpaceAnomaly {
         val (guard, reward, cores) = when (type) {
             AnomalyType.PIRATE_AMBUSH -> Triple(
                 mapOf(ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 3),
@@ -650,11 +921,11 @@ class LocalAuthoritativeServer(
                 8L
             )
         }
-        val anomaly = SpaceAnomaly(
-            id = "anomaly_dev_${UUID.randomUUID()}",
-            systemId = targetSystemId,
+        return SpaceAnomaly(
+            id = idPrefix + "_" + UUID.randomUUID().toString(),
+            systemId = systemId,
             type = type,
-            expiresAt = now + 6L * 60L * 60L * 1000L,
+            expiresAt = now + balanceConfig.events.ttlMs,
             guardFleet = guard,
             guardFaction = Faction.KRYOS,
             rewardResources = reward,
@@ -665,9 +936,10 @@ class LocalAuthoritativeServer(
             } else {
                 emptyList()
             },
-            riskLevel = if (type == AnomalyType.PIRATE_AMBUSH) 3 else 1
+            riskLevel = if (type == AnomalyType.PIRATE_AMBUSH) 3 else 1,
+            orbit = spot.orbit,
+            angleRad = spot.angleRad
         )
-        current.copy(anomalies = current.anomalies + anomaly)
     }
 
     /**
@@ -1030,7 +1302,7 @@ class LocalAuthoritativeServer(
                 resolvedFleets += mission.copy(
                     status = MissionStatus.ARRIVED,
                     orbitStartedAt = mission.arrivalTime,
-                    orbitEndsAt = mission.arrivalTime + MissionRules.orbitProcedureMs(mission)
+                    orbitEndsAt = mission.arrivalTime + MissionRules.orbitProcedureMs(mission, balanceConfig)
                 )
                 continue
             }
@@ -1038,7 +1310,7 @@ class LocalAuthoritativeServer(
             val orbitEndsAt = if (mission.orbitEndsAt > orbitStartedAt) {
                 mission.orbitEndsAt
             } else {
-                mission.arrivalTime + MissionRules.orbitProcedureMs(mission)
+                mission.arrivalTime + MissionRules.orbitProcedureMs(mission, balanceConfig)
             }
             val orbitMission = mission.copy(orbitStartedAt = orbitStartedAt, orbitEndsAt = orbitEndsAt)
             // Процедура ещё идёт: флот висит на орбите, ничего не «схлопывается».
@@ -1274,6 +1546,10 @@ class LocalAuthoritativeServer(
         }
 
 
+        // Пассивная генерация: редкий спавн без сканера, с кулдауном,
+        // вероятностью и лимитом активных событий на систему.
+        val lastPassiveEventAt = maybeSpawnPassiveEvent(state, anomalies, planets, now)
+
         return state.copy(
             player = player,
             planets = planets.values.toList(),
@@ -1283,8 +1559,46 @@ class LocalAuthoritativeServer(
             battleReports = reports.takeLast(MAX_BATTLE_REPORTS),
             spyReports = state.spyReports + spyReportsToAdd,
             serverTimestamp = now,
-            timeScale = scale
+            timeScale = scale,
+            lastPassiveEventAt = lastPassiveEventAt
         )
+    }
+
+    /**
+     * «Золотая середина» пассивного спавна: проверка раз в `passiveCheckMs`,
+     * шанс `passiveChance`, не более `maxActivePerSystem` событий на систему.
+     *
+     * @return новая метка последней проверки (её пишем в состояние).
+     */
+    private fun maybeSpawnPassiveEvent(
+        state: GameState,
+        anomalies: MutableMap<String, SpaceAnomaly>,
+        planets: MutableMap<String, Planet>,
+        now: Long
+    ): Long {
+        val rules = balanceConfig.events
+        val last = state.lastPassiveEventAt
+        if (now - last < rules.passiveCheckMs) return last
+        val systems = state.ownedPlanets().map { it.systemId }.distinct()
+        if (systems.isEmpty()) return now
+        val rng = Random(now / rules.passiveCheckMs * 131L + systems.size)
+        if (rng.nextDouble() > rules.passiveChance) return now
+        val systemId = systems[rng.nextInt(systems.size)]
+        if (!EventSpawnRules.canSpawn(systemId, anomalies.values.toList(), now, rules.maxActivePerSystem)) {
+            return now
+        }
+        val spot = EventSpawnRules.pickSpot(
+            systemId = systemId,
+            planets = planets.values.toList(),
+            anomalies = anomalies.values.toList(),
+            now = now,
+            seed = rng.nextLong(),
+            minDistance = rules.minDistance
+        ) ?: return now
+        val type = AnomalyType.entries[rng.nextInt(AnomalyType.entries.size)]
+        val anomaly = buildAnomaly(type, systemId, now, spot, idPrefix = "anomaly_passive")
+        anomalies[anomaly.id] = anomaly
+        return now
     }
 
     /**
@@ -1432,9 +1746,9 @@ class LocalAuthoritativeServer(
         val updatedFleets = loaded.fleets.map { mission ->
             val longSpy = mission.missionType == MissionType.SPY &&
                 mission.status == MissionStatus.IN_TRANSIT &&
-                mission.arrivalTime - mission.departureTime > SPY_MAX_TRAVEL_MS
+                mission.arrivalTime - mission.departureTime > balanceConfig.missions.spyMaxTravelMs
             if (longSpy) {
-                mission.copy(arrivalTime = mission.departureTime + SPY_MAX_TRAVEL_MS)
+                mission.copy(arrivalTime = mission.departureTime + balanceConfig.missions.spyMaxTravelMs)
             } else {
                 mission
             }

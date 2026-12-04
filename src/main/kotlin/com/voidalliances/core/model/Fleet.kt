@@ -1,5 +1,6 @@
 package com.voidalliances.core.model
 
+import com.voidalliances.core.balance.BalanceConfig
 import kotlinx.serialization.Serializable
 
 /** Назначение флота. */
@@ -45,6 +46,17 @@ object MissionRules {
      */
     fun orbitProcedureMs(mission: FleetMission): Long =
         if (mission.targetAnomalyId != null) 10_000L else orbitProcedureMs(mission.missionType)
+
+    /**
+     * Версия с настраиваемым балансом: DEV-консоль может менять тайминги
+     * миссий и SPY без перезапуска матча.
+     */
+    fun orbitProcedureMs(type: MissionType, config: BalanceConfig): Long =
+        config.missions.orbitMs(type)
+
+    fun orbitProcedureMs(mission: FleetMission, config: BalanceConfig): Long =
+        if (mission.targetAnomalyId != null) config.missions.anomalyOrbitMs
+        else config.missions.orbitMs(mission.missionType)
 
     /**
      * Флагман обязателен для боя: без авианосца флот не начинает штурм.

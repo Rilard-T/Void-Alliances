@@ -187,7 +187,7 @@ class CombatEngine {
             isPlanetCaptured = isPlanetCaptured,
             attackerLosses = BattleLosses(
                 ships = shipLosses(attackerShips, attackerShipSurvivors),
-                troops = troopLosses(attackerTroops, attackerTroopSurvivors)
+                troops = if (!landed && !spaceWonByAttacker) emptyMap() else troopLosses(attackerTroops, attackerTroopSurvivors)
             ),
             defenderLosses = BattleLosses(
                 ships = shipLosses(defenderShips, defenderShipSurvivors),
@@ -360,8 +360,10 @@ class CombatEngine {
             val echelonX = when (squad.type) {
                 // Авианосец — тыл строя: он ближе всех к своей базе и дальше всех
                 // от авангарда, чтобы не попадать под первый фокус.
-                CombatantType.CARRIER -> if (isFlagship) 300.0 else 260.0
-                CombatantType.CARGO -> 230.0
+                // Крупная модель флагмана держится дальше от зоны перестрелки:
+                // так корпус не перекрывает обзор из рубки и не задевает мелочь.
+                CombatantType.CARRIER -> if (isFlagship) 420.0 else 300.0
+                CombatantType.CARGO -> 250.0
                 CombatantType.BOMBER -> 170.0
                 CombatantType.FIGHTER -> 130.0
                 else -> 100.0

@@ -1,12 +1,22 @@
 package com.voidalliances.core.balance
 
+import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipTier
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.File
 
 /**
  * Структурированные параметры баланса, загружаемые сервером.
+ *
  * Все поля имеют безопасные значения по умолчанию, поэтому отсутствие файла
- * конфига не ломает сервер.
+ * конфига не ломает сервер, а старые JSON-пресеты (без новых секций) читаются
+ * как есть — kotlinx.serialization подставит дефолты для отсутствующих ключей.
+ *
+ * Конфиг можно менять на живом сервере (`LocalAuthoritativeServer.applyBalance`),
+ * сбрасывать к дефолту и экспортировать в JSON из DEV-консоли.
  */
 @Serializable
 data class BalanceConfig(
@@ -14,7 +24,11 @@ data class BalanceConfig(
     val capture: CaptureRules = CaptureRules(),
     val economy: EconomyRules = EconomyRules(),
     val buildings: BuildingBonuses = BuildingBonuses(),
-    val biomes: BiomeModifiers = BiomeModifiers()
+    val biomes: BiomeModifiers = BiomeModifiers(),
+    val missions: MissionRulesConfig = MissionRulesConfig(),
+    val flagship: FlagshipRules = FlagshipRules(),
+    val events: EventRules = EventRules(),
+    val production: ProductionRules = ProductionRules()
 ) {
     @Serializable
     data class ResourceCaps(
@@ -49,17 +63,133 @@ data class BalanceConfig(
         val crystals: Double = 1.0
     )
 
+    /** Тайминги процедур на орбите по типу миссии (мс). */
+    @Serializable
+    data class MissionRulesConfig(
+        val attackOrbitMs: Long = 12_000L,
+        val spyOrbitMs: Long = 6_000L,
+        val transportOrbitMs: Long = 8_000L,
+        val deployOrbitMs: Long = 4_000L,
+        val colonizeOrbitMs: Long = 10_000L,
+        val anomalyOrbitMs: Long = 10_000L,
+        /** Максимальное время полёта разведки: старые сейвы сжимаются до него. */
+        val spyMaxTravelMs: Long = 1_200_000L
+    ) {
+        fun orbitMs(type: MissionType): Long = when (type) {
+            MissionType.ATTACK -> attackOrbitMs
+            MissionType.SPY -> spyOrbitMs
+            MissionType.TRANSPORT -> transportOrbitMs
+            MissionType.DEPLOY -> deployOrbitMs
+            MissionType.COLONIZE -> colonizeOrbitMs
+        }
+    }
+
+    /** Вместимость ангара флагмана по тирам и место каждого класса. */
+    @Serializable
+    data class FlagshipRules(
+        val mk1Slots: Int = 8,
+        val mk2Slots: Int = 12,
+        val mk3Slots: Int = 18,
+        val interceptorSlots: Int = 1,
+        val fighterSlots: Int = 2,
+        val bomberSlots: Int = 3
+    ) {
+        fun capacitySlots(tier: ShipTier): Int = when (tier) {
+            ShipTier.MK1 -> mk1Slots
+            ShipTier.MK2 -> mk2Slots
+            ShipTier.MK3 -> mk3Slots
+        }.coerceAtLeast(1)
+
+        fun classSlots(hull: ShipClass): Int = when (hull) {
+            ShipClass.INTERCEPTOR -> interceptorSlots
+            ShipClass.FIGHTER -> fighterSlots
+            ShipClass.BOMBER -> bomberSlots
+            ShipClass.CARRIER, ShipClass.CARGO -> 0
+        }.coerceAtLeast(0)
+    }
+
+    /** Пассивная генерация событий и активный поиск сканером. */
+    @Serializable
+    data class EventRules(
+        /** Как часто сервер проверяет пассивный спавн (мс). */
+        val passiveCheckMs: Long = 90_000L,
+        /** Вероятность спавна на одну проверку (0..1). */
+        val passiveChance: Double = 0.18,
+        /** Не более стольких активных событий в одной системе. */
+        val maxActivePerSystem: Int = 5,
+        /** Кулдаун сканера на систему (мс). */
+        val scannerCooldownMs: Long = 120_000L,
+        /** Время жизни события (мс). */
+        val ttlMs: Long = 6L * 60L * 60L * 1000L,
+        /** Минимальная дистанция между событиями (в единицах карты). */
+        val minDistance: Double = 1.1
+    )
+
+    /** Множители добычи ресурсов (биомные модификаторы применяются поверх). */
+    @Serializable
+    data class ProductionRules(
+        val metalMultiplier: Double = 1.0,
+        val gasMultiplier: Double = 1.0,
+        val crystalsMultiplier: Double = 1.0
+    )
+
+    /** Нормализованная копия: отрицательные/нулевые значения заменяются дефолтом. */
+    fun sanitized(): BalanceConfig {
+        val d = BalanceConfig()
+        fun positive(value: Long, fallback: Long) = if (value > 0L) value else fallback
+        fun nonNegative(value: Double) = if (value >= 0.0 && value.isFinite()) value else 1.0
+        return copy(
+            missions = missions.copy(
+                attackOrbitMs = positive(missions.attackOrbitMs, d.missions.attackOrbitMs),
+                spyOrbitMs = positive(missions.spyOrbitMs, d.missions.spyOrbitMs),
+                transportOrbitMs = positive(missions.transportOrbitMs, d.missions.transportOrbitMs),
+                deployOrbitMs = positive(missions.deployOrbitMs, d.missions.deployOrbitMs),
+                colonizeOrbitMs = positive(missions.colonizeOrbitMs, d.missions.colonizeOrbitMs),
+                anomalyOrbitMs = positive(missions.anomalyOrbitMs, d.missions.anomalyOrbitMs),
+                spyMaxTravelMs = positive(missions.spyMaxTravelMs, d.missions.spyMaxTravelMs)
+            ),
+            flagship = flagship.copy(
+                mk1Slots = flagship.mk1Slots.coerceAtLeast(1),
+                mk2Slots = flagship.mk2Slots.coerceAtLeast(1),
+                mk3Slots = flagship.mk3Slots.coerceAtLeast(1)
+            ),
+            events = events.copy(
+                passiveCheckMs = positive(events.passiveCheckMs, d.events.passiveCheckMs),
+                passiveChance = events.passiveChance.coerceIn(0.0, 1.0),
+                maxActivePerSystem = events.maxActivePerSystem.coerceIn(1, 20),
+                scannerCooldownMs = positive(events.scannerCooldownMs, d.events.scannerCooldownMs),
+                ttlMs = positive(events.ttlMs, d.events.ttlMs),
+                minDistance = if (events.minDistance > 0.0) events.minDistance else d.events.minDistance
+            ),
+            production = production.copy(
+                metalMultiplier = nonNegative(production.metalMultiplier),
+                gasMultiplier = nonNegative(production.gasMultiplier),
+                crystalsMultiplier = nonNegative(production.crystalsMultiplier)
+            )
+        )
+    }
+
+    fun toJson(): String = json.encodeToString(this)
+
     companion object {
+        private val json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+            prettyPrint = true
+        }
+
         fun default(): BalanceConfig = BalanceConfig()
+
+        /** Разбор JSON-пресета; при любой ошибке возвращает дефолт (никогда не бросает). */
+        fun parseOrNull(text: String): BalanceConfig? {
+            if (text.isBlank()) return null
+            return runCatching { json.decodeFromString<BalanceConfig>(text).sanitized() }.getOrNull()
+        }
 
         fun load(path: String? = null): BalanceConfig {
             val candidate = path?.let { File(it) }
             if (candidate == null || !candidate.exists() || !candidate.isFile) return default()
-            return try {
-                kotlinx.serialization.json.Json.decodeFromString(candidate.readText())
-            } catch (_: Throwable) {
-                default()
-            }
+            return parseOrNull(candidate.readText()) ?: default()
         }
     }
 }

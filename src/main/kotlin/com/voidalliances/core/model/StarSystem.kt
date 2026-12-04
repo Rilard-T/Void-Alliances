@@ -61,7 +61,14 @@ data class SpaceAnomaly(
     val cosmeticDropPool: List<String> = emptyList(),
     val requiredShipClasses: List<ShipClass> = emptyList(),
     val riskLevel: Int = 1,
-    val stages: Int = 1
+    val stages: Int = 1,
+    /**
+     * Орбита события в системе. Задаётся при спавне (разброс по системе), чтобы
+     * два события не висели в одной точке. Дефолт сохраняет старые сейвы.
+     */
+    val orbit: Int = 2,
+    /** Угол на орбите, радианы. */
+    val angleRad: Double = 0.0
 ) {
     /** Активна ли точка на момент [now]. */
     fun isActiveAt(now: Long): Boolean = expiresAt > now

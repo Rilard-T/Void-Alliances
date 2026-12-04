@@ -1,0 +1,492 @@
+package com.voidalliances.core.server
+
+import com.voidalliances.core.balance.BalanceConfig
+import com.voidalliances.core.combat.BattleForce
+import com.voidalliances.core.combat.BattleSetup
+import com.voidalliances.core.combat.BattleSide
+import com.voidalliances.core.combat.CombatEngine
+import com.voidalliances.core.combat.SquadManeuver
+import com.voidalliances.core.economy.EventSpawnRules
+import com.voidalliances.core.model.AnomalyType
+import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.BuildingSlot
+import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FlagshipHangar
+import com.voidalliances.core.model.FleetPreset
+import com.voidalliances.core.model.GameErrorCode
+import com.voidalliances.core.model.GameException
+import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.MissionStatus
+import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipModelTiers
+import com.voidalliances.core.model.ShipTier
+import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.TroopType
+import com.voidalliances.core.net.LaunchFleetRequest
+import com.voidalliances.core.net.LaunchFleetsRequest
+import com.voidalliances.core.ota.OtaCacheSnapshot
+import com.voidalliances.core.ota.OtaStartup
+import com.voidalliances.core.ota.OtaStartupPlan
+import kotlinx.coroutines.test.runTest
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.fail
+
+/**
+ * Тесты пакета «Starlight»: флагман по тирам, ангар, пресеты флотов,
+ * спавн событий, сканер, живой баланс и старт OTA.
+ */
+class StarlightMechanicsTest {
+
+    private var now: Long = 1_700_000_000_000L
+
+    private val interceptor = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
+    private val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
+    private val cargo = ShipType(ShipClass.CARGO, ShipTier.MK1)
+    private val carrier = ShipType(ShipClass.CARRIER, ShipTier.MK1)
+    private val carrierMk2 = ShipType(ShipClass.CARRIER, ShipTier.MK2)
+
+    private fun seed(anomalies: Boolean = false): GameState {
+        val base = GameStateSeed.newGame(now)
+        return if (anomalies) base else base.copy(anomalies = emptyList())
+    }
+
+    private fun server(
+        state: GameState = seed(),
+        config: BalanceConfig = BalanceConfig.default()
+    ) = LocalAuthoritativeServer(clock = { now }, seed = state, balanceConfig = config)
+
+    // ---------------------------------------------------------------------------------------------
+    // 1. Вместимость ангара по тирам и заглушки моделей
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `flagship hangar capacity grows with tier`() {
+        val mk1 = FlagshipHangar.capacitySlots(ShipTier.MK1)
+        val mk2 = FlagshipHangar.capacitySlots(ShipTier.MK2)
+        val mk3 = FlagshipHangar.capacitySlots(ShipTier.MK3)
+        assertTrue(mk1 < mk2, "MK2 должен вмещать больше MK1: $mk1 / $mk2")
+        assertTrue(mk2 < mk3, "MK3 должен вмещать больше MK2: $mk2 / $mk3")
+
+        // Те же правила доступны из баланса.
+        val rules = BalanceConfig.default().flagship
+        assertEquals(mk1, rules.capacitySlots(ShipTier.MK1))
+        assertEquals(mk3, rules.capacitySlots(ShipTier.MK3))
+    }
+
+    @Test
+    fun `hangar slot cost depends on class and tier and blocks cargo`() {
+        assertEquals(1, FlagshipHangar.slotCost(interceptor))
+        assertEquals(2, FlagshipHangar.slotCost(fighter))
+        assertEquals(4, FlagshipHangar.slotCost(ShipType(ShipClass.FIGHTER, ShipTier.MK2)))
+        assertEquals(6, FlagshipHangar.slotCost(ShipType(ShipClass.FIGHTER, ShipTier.MK3)))
+        // Транспорт и второй авианосец в ангар не грузятся.
+        assertTrue(!FlagshipHangar.isHangarCapable(cargo))
+        assertTrue(!FlagshipHangar.isHangarCapable(carrier))
+        assertNotNull(FlagshipHangar.validateLoad(ShipTier.MK1, mapOf(cargo to 1)))
+        assertNotNull(FlagshipHangar.validateLoad(ShipTier.MK1, mapOf(carrier to 1)))
+
+        // 4 истребителя MK1 = 8 слотов — ровно вместимость MK1.
+        assertNull(FlagshipHangar.validateLoad(ShipTier.MK1, mapOf(fighter to 4)))
+        assertNotNull(FlagshipHangar.validateLoad(ShipTier.MK1, mapOf(fighter to 5)))
+        // На MK3 те же 4 истребителя помещаются с запасом.
+        assertNull(FlagshipHangar.validateLoad(ShipTier.MK3, mapOf(fighter to 4)))
+    }
+
+    @Test
+    fun `mk2 and mk3 models fall back to mk1 stub`() {
+        val available = setOf("fighter_mk1", "carrier_mk1")
+        assertEquals("fighter_mk1", ShipModelTiers.resolveModelId(ShipClass.FIGHTER, ShipTier.MK1, available))
+        assertEquals("fighter_mk1", ShipModelTiers.resolveModelId(ShipClass.FIGHTER, ShipTier.MK2, available))
+        assertEquals("fighter_mk1", ShipModelTiers.resolveModelId(ShipClass.FIGHTER, ShipTier.MK3, available))
+        assertEquals(listOf(ShipTier.MK3, ShipTier.MK2, ShipTier.MK1), ShipModelTiers.fallbackChain(ShipTier.MK3))
+        assertTrue(ShipModelTiers.hasDedicatedModel(ShipTier.MK1))
+        assertTrue(!ShipModelTiers.hasDedicatedModel(ShipTier.MK3))
+
+        // Когда появится ассет MK2, он подхватится без правок логики.
+        assertEquals(
+            "fighter_mk2",
+            ShipModelTiers.resolveModelId(ShipClass.FIGHTER, ShipTier.MK2, available + "fighter_mk2")
+        )
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 2. Флагман в бою: крупная модель и увеличенная дистанция
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `flagship keeps increased distance behind the line`() {
+        val target = Planet(
+            id = "planet_distance_check",
+            systemId = "system_sol",
+            ownerId = "player_rival",
+            name = "Distance Check",
+            biome = Biome.DESERT,
+            stationedFleet = mapOf(fighter to 1)
+        )
+        val resolution = CombatEngine().resolve(
+            BattleSetup(
+                planet = target,
+                attacker = BattleForce(
+                    playerId = "player_local",
+                    faction = Faction.AEGIS,
+                    ships = mapOf(fighter to 4, carrier to 1)
+                ),
+                defenderPlayerId = "player_rival",
+                defenderFaction = Faction.KRYOS,
+                seed = 4242L
+            )
+        )
+        val maneuvers = resolution.report.events.filterIsInstance<SquadManeuver>()
+        val flagship = maneuvers.single { it.flagship }
+        val flagshipDepth = abs(flagship.trajectoryControlPoints.last().x)
+        val fighterDepth = maneuvers
+            .filter { it.side == BattleSide.ATTACKER && it.shipType?.hull == ShipClass.FIGHTER }
+            .maxOf { abs(it.trajectoryControlPoints.last().x) }
+        assertTrue(flagshipDepth >= 420.0, "Флагман должен стоять дальше от зоны боя: $flagshipDepth")
+        assertTrue(flagshipDepth > fighterDepth + 150.0)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 3. Ангар на сервере: погрузка/выгрузка, запрет транспорта
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `loading hangar moves escorts off the planet and unload returns them`() = runTest {
+        val game = server()
+        val before = game.getPlayerState().planet("planet_helios")!!
+        assertEquals(2, before.stationedFleet[fighter])
+
+        val loaded = game.loadFlagship(
+            "planet_helios",
+            carrier,
+            mapOf(fighter to 2, interceptor to 2)
+        )
+        val planet = loaded.planet("planet_helios")!!
+        assertNull(planet.stationedFleet[fighter], "Погруженные истребители списываются с планеты")
+        assertEquals(2, planet.stationedFleet[interceptor])
+        val load = loaded.flagshipLoads.single()
+        assertEquals(6, load.usedSlots)
+        assertEquals(8, load.capacitySlots)
+
+        val unloaded = game.unloadFlagship("planet_helios", carrier)
+        val restored = unloaded.planet("planet_helios")!!
+        assertEquals(2, restored.stationedFleet[fighter])
+        assertEquals(4, restored.stationedFleet[interceptor])
+        assertTrue(unloaded.flagshipLoads.isEmpty())
+    }
+
+    @Test
+    fun `server rejects cargo and overflow in the flagship hangar`() = runTest {
+        val game = server()
+        val cargoError = assertFailsWithGameException {
+            game.loadFlagship("planet_helios", carrier, mapOf(cargo to 1))
+        }
+        assertEquals(GameErrorCode.INVALID_REQUEST, cargoError.code)
+
+        // 5 истребителей = 10 слотов при вместимости MK1 = 8.
+        val overflow = assertFailsWithGameException {
+            game.loadFlagship("planet_helios", carrier, mapOf(fighter to 5))
+        }
+        assertTrue(overflow.message!!.contains("Ангар"))
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 4. Транспорт — отдельный юнит, десант высаживается только после победы в космосе
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `transport flies as a separate mission with its own timer`() = runTest {
+        val base = seed()
+        val home = base.planet("planet_helios")!!
+        val second = home.copy(
+            id = "planet_second",
+            name = "Second Base",
+            orbit = 4,
+            resources = Resources(metal = 100.0),
+            garrison = emptyMap(),
+            stationedFleet = emptyMap()
+        )
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = base.planets + second)
+        )
+
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_second",
+                missionType = MissionType.TRANSPORT,
+                ships = mapOf(cargo to 1),
+                troops = mapOf(TroopType.INFANTRY to 5),
+                cargo = Resources(metal = 100.0)
+            )
+        )
+        val mission = launched.fleets.single()
+        assertEquals(MissionType.TRANSPORT, mission.missionType)
+        assertEquals(1, mission.ships[cargo])
+        // У транспорта собственный таймер и отдельная миссия, а не слот ангара.
+        assertTrue(mission.arrivalTime > mission.departureTime)
+        assertTrue(launched.flagshipLoads.isEmpty())
+        assertTrue(!FlagshipHangar.isHangarCapable(cargo))
+    }
+
+    @Test
+    fun `ground assault does not start when space battle is lost`() {
+        val target = Planet(
+            id = "planet_strong_defense",
+            systemId = "system_sol",
+            ownerId = "player_rival",
+            name = "Strong Defense",
+            biome = Biome.TERRAN,
+            stationedFleet = mapOf(fighter to 40),
+            garrison = mapOf(TroopType.INFANTRY to 10)
+        )
+        val resolution = CombatEngine().resolve(
+            BattleSetup(
+                planet = target,
+                attacker = BattleForce(
+                    playerId = "player_local",
+                    faction = Faction.AEGIS,
+                    ships = mapOf(fighter to 1, carrier to 1),
+                    troops = mapOf(TroopType.INFANTRY to 20)
+                ),
+                defenderPlayerId = "player_rival",
+                defenderFaction = Faction.KRYOS,
+                seed = 9L
+            )
+        )
+        assertTrue(!resolution.report.isPlanetCaptured)
+        assertEquals(0, resolution.report.groundRounds, "Без победы на орбите десант не высаживается")
+        // Транспорт с десантом не вылетает на высадку: наземных потерь нет,
+        // десант просто не высаживался (в отчёте нет выживших в наземной фазе).
+        assertTrue(resolution.report.attackerLosses.troops.isEmpty())
+        assertTrue(resolution.report.survivingAttackerTroops.isEmpty())
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 5. Готовые флоты: отправка 2+ флотов одним действием
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `two ready fleets launch as two separate missions`() = runTest {
+        val base = seed()
+        val helios = base.planet("planet_helios")!!
+        val rich = helios.copy(
+            stationedFleet = mapOf(
+                carrier.blueprint to 2,
+                fighter.blueprint to 4,
+                cargo.blueprint to 1
+            )
+        )
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = base.planets.map { if (it.id == helios.id) rich else it })
+        )
+
+        val first = FleetPreset.of("Alpha", "planet_helios", carrier, mapOf(fighter to 2))
+        val second = FleetPreset.of("Beta", "planet_helios", carrier, mapOf(fighter to 2), now = 1L)
+        game.saveFleetPreset(first)
+        val withPresets = game.saveFleetPreset(second)
+        assertEquals(2, withPresets.fleetPresets.size)
+
+        val launched = game.launchFleets(
+            LaunchFleetsRequest(
+                presetIds = listOf(first.id, second.id),
+                targetPlanetId = "planet_kepler",
+                missionType = MissionType.ATTACK
+            )
+        )
+        assertEquals(2, launched.fleets.size)
+        assertEquals(2, launched.fleets.map { it.missionId }.distinct().size)
+        assertTrue(launched.fleets.all { it.missionType == MissionType.ATTACK })
+        assertTrue(launched.fleets.all { it.ships[carrier] == 1 })
+    }
+
+    @Test
+    fun `preset without flagship or with cargo is rejected`() = runTest {
+        val game = server()
+        val noFlagship = FleetPreset.of("NoFlag", "planet_helios", fighter, mapOf(fighter to 1))
+        val error = assertFailsWithGameException { game.saveFleetPreset(noFlagship) }
+        assertEquals(GameErrorCode.INVALID_REQUEST, error.code)
+
+        val withCargo = FleetPreset.of("Cargo", "planet_helios", carrier, mapOf(cargo to 1))
+        val cargoError = assertFailsWithGameException { game.saveFleetPreset(withCargo) }
+        assertEquals(GameErrorCode.INVALID_REQUEST, cargoError.code)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 6. События: текущая система, разброс и лимит 5
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `events spawn in the requested system and stop at five`() = runTest {
+        val game = server()
+        // Родная система видна целиком (внешние системы фильтруются радиусом
+        // сканера), поэтому проверяем привязку и разброс на ней.
+        repeat(5) {
+            game.adminSpawnAnomaly("system_sol", AnomalyType.ASTEROID_CACHE)
+        }
+        val state = game.getPlayerState()
+        val kepler = state.anomalies.filter { it.systemId == "system_sol" }
+        assertEquals(5, kepler.size)
+        assertTrue(state.anomalies.all { it.systemId == "system_sol" })
+
+        // Точки разнесены: ни одна пара не стоит в одной позиции.
+        val spots = kepler.map { it.orbit to Math.round(it.angleRad * 1000.0) }
+        assertEquals(5, spots.distinct().size)
+
+        val sixth = assertFailsWithGameException {
+            game.adminSpawnAnomaly("system_sol", AnomalyType.ASTEROID_CACHE)
+        }
+        assertEquals(GameErrorCode.INVALID_REQUEST, sixth.code)
+        assertTrue(sixth.message!!.contains("лимит"))
+    }
+
+    @Test
+    fun `scanner search finds an event and respects cooldown`() = runTest {
+        val base = seed()
+        val home = base.planet("planet_helios")!!
+        val withScanner = home.copy(
+            slots = home.slots + BuildingSlot(slotId = 13, type = BuildingType.SCANNER, level = 2)
+        )
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = base.planets.map { if (it.id == home.id) withScanner else it })
+        )
+
+        val scanned = game.scanForEvent("system_sol")
+        val found = scanned.anomalies.filter { it.systemId == "system_sol" }
+        assertEquals(1, found.size)
+        assertTrue(scanned.eventScanCooldowns.containsKey("system_sol"))
+
+        val again = assertFailsWithGameException { game.scanForEvent("system_sol") }
+        assertEquals(GameErrorCode.INVALID_REQUEST, again.code)
+        assertTrue(again.message!!.contains("перезаряжается"))
+
+        // Кулдаун истёк — сканер снова работает.
+        now += BalanceConfig.default().events.scannerCooldownMs + 1_000L
+        val second = game.scanForEvent("system_sol")
+        assertEquals(2, second.anomalies.count { it.systemId == "system_sol" })
+    }
+
+    @Test
+    fun `passive events respect cooldown and per-system cap`() = runTest {
+        val aggressive = BalanceConfig(
+            events = BalanceConfig.EventRules(
+                passiveCheckMs = 1_000L,
+                passiveChance = 1.0,
+                maxActivePerSystem = 2
+            )
+        )
+        val game = server(config = aggressive)
+        repeat(6) {
+            now += 2_000L
+            game.getPlayerState()
+        }
+        val state = game.getPlayerState()
+        assertTrue(state.anomalies.isNotEmpty(), "Пассивный спавн должен срабатывать при chance=1")
+        val perSystem = state.anomalies.groupBy { it.systemId }.mapValues { it.value.size }
+        assertTrue(
+            perSystem.values.all { it <= 2 },
+            "Лимит событий на систему нарушен: $perSystem"
+        )
+        assertTrue(state.lastPassiveEventAt > 0L)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 7. Живой баланс и старт OTA
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `balance can be applied exported and reset on a live server`() = runTest {
+        val game = server()
+        val custom = """
+            {"missions":{"attackOrbitMs":12345,"spyOrbitMs":1000},
+             "events":{"maxActivePerSystem":3},
+             "production":{"metalMultiplier":2.5}}
+        """.trimIndent()
+        game.applyBalance(custom)
+        val exported = game.exportBalance()
+        assertTrue(exported.contains("12345"), "Экспорт должен содержать применённое значение")
+        assertEquals(12_345L, game.balance().missions.attackOrbitMs)
+        assertEquals(3, game.balance().events.maxActivePerSystem)
+        assertEquals(2.5, game.balance().production.metalMultiplier, 1e-9)
+
+        game.resetBalance()
+        assertEquals(12_000L, game.balance().missions.attackOrbitMs)
+        assertEquals(5, game.balance().events.maxActivePerSystem)
+    }
+
+    @Test
+    fun `balance json keeps defaults for missing sections`() {
+        val parsed = BalanceConfig.parseOrNull("""{"production":{"metalMultiplier":2.0}}""")
+        assertNotNull(parsed)
+        assertEquals(2.0, parsed.production.metalMultiplier, 1e-9)
+        assertEquals(12_000L, parsed.missions.attackOrbitMs)
+        assertEquals(8, parsed.flagship.mk1Slots)
+        assertNull(BalanceConfig.parseOrNull("не json"))
+
+        // Некорректные числа не ломают сервер: sanitized() возвращает безопасные.
+        val weird = BalanceConfig(events = BalanceConfig.EventRules(passiveChance = 5.0, maxActivePerSystem = -3))
+            .sanitized()
+        assertEquals(1.0, weird.events.passiveChance, 1e-9)
+        assertEquals(1, weird.events.maxActivePerSystem)
+    }
+
+    @Test
+    fun `ota startup enters fast with valid cache and falls back offline`() {
+        val current = OtaCacheSnapshot(version = 7, declaredAssets = 10, validAssets = 10, apkVersion = 12)
+        val manifest = com.voidalliances.core.ota.OtaManifest(
+            version = 7,
+            assets = (1..10).map {
+                com.voidalliances.core.ota.OtaAsset(
+                    path = "textures/p$it.png",
+                    url = "https://example.com/p$it.png",
+                    sha256 = "0".repeat(64),
+                    size = 10
+                )
+            }
+        )
+        assertEquals(OtaStartupPlan.EnterNow, OtaStartup.plan(current, manifest, networkFailed = false))
+        assertTrue(!OtaStartup.requiresLoadingScreen(OtaStartup.plan(current, manifest, false)))
+
+        // Нет сети, но кэш валиден — входим на кэше, не сбрасывая его.
+        val offline = OtaStartup.plan(current, null, networkFailed = true)
+        assertEquals(OtaStartupPlan.EnterWithCachedAssets(7), offline)
+        assertTrue(OtaStartup.survivesApkUpdate(current, newApkVersion = 13))
+
+        // Неполный кэш → докачиваем только недостающее.
+        val partial = OtaCacheSnapshot(version = 7, declaredAssets = 10, validAssets = 6)
+        val plan = OtaStartup.plan(partial, manifest, networkFailed = false)
+        assertEquals(OtaStartupPlan.Download(7, 4), plan)
+        assertTrue(OtaStartup.requiresLoadingScreen(plan))
+
+        // Новый манифест → качаем весь пакет.
+        val newer = manifest.copy(version = 8)
+        assertEquals(OtaStartupPlan.Download(8, 10), OtaStartup.plan(current, newer, false))
+
+        // Ни сети, ни кэша → встроенные ассеты APK.
+        assertEquals(
+            OtaStartupPlan.EnterWithBundledAssets,
+            OtaStartup.plan(OtaCacheSnapshot(), null, networkFailed = true)
+        )
+    }
+
+    private suspend fun assertFailsWithGameException(block: suspend () -> Unit): GameException {
+        try {
+            block()
+        } catch (error: GameException) {
+            return error
+        }
+        fail("Ожидалась GameException, но операция завершилась успешно")
+    }
+}

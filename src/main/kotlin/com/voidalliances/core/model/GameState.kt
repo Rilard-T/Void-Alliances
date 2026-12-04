@@ -45,7 +45,15 @@ data class GameState(
      * Старые сейвы и тестовые сиды по умолчанию считаются инициализированными,
      * а новый мир создаётся с `false`, чтобы клиент показал стартовое окно.
      */
-    val profileInitialized: Boolean = true
+    val profileInitialized: Boolean = true,
+    /** Готовые флоты (флагман + ангар) для отправки одним действием. */
+    val fleetPresets: List<FleetPreset> = emptyList(),
+    /** Загруженные ангары флагманов по планетам. */
+    val flagshipLoads: List<FlagshipLoad> = emptyList(),
+    /** Кулдаун активного поиска событий сканером: systemId -> момент готовности. */
+    val eventScanCooldowns: Map<String, Long> = emptyMap(),
+    /** Когда сервер последний раз проверял пассивный спавн событий. */
+    val lastPassiveEventAt: Long = 0L
 ) {
     fun planet(planetId: String): Planet? = planets.firstOrNull { it.id == planetId }
 

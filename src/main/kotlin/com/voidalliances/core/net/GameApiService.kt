@@ -2,6 +2,7 @@ package com.voidalliances.core.net
 
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.FleetMission
+import com.voidalliances.core.model.FleetPreset
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionType
@@ -92,6 +93,36 @@ interface GameApiService {
      * профиль с бэкенда, а локальный сервер переопределяет метод.
      */
     suspend fun initializeProfile(nickname: String, faction: Faction): GameState = getPlayerState()
+
+    /**
+     * Погрузить малые боевые корабли в ангар флагмана.
+     * Транспорт и второй авианосец в ангар не принимаются.
+     */
+    suspend fun loadFlagship(planetId: String, flagship: ShipType, escorts: Map<ShipType, Int>): GameState =
+        getPlayerState()
+
+    /** Выгрузить ангар флагмана обратно на планету. */
+    suspend fun unloadFlagship(planetId: String, flagship: ShipType): GameState = getPlayerState()
+
+    /** Сохранить готовый флот (флагман + ангар) для отправки одним действием. */
+    suspend fun saveFleetPreset(preset: FleetPreset): GameState = getPlayerState()
+
+    suspend fun deleteFleetPreset(presetId: String): GameState = getPlayerState()
+
+    /** Отправить один или сразу несколько готовых флотов. */
+    suspend fun launchFleets(request: LaunchFleetsRequest): GameState = getPlayerState()
+
+    /** Активный поиск событий сканером в системе (кулдаун и лимит проверяет сервер). */
+    suspend fun scanForEvent(systemId: String): GameState = getPlayerState()
+
+    /** Применить JSON-пресет баланса на живом сервере. */
+    suspend fun applyBalance(json: String): GameState = getPlayerState()
+
+    /** Сбросить баланс к дефолту. */
+    suspend fun resetBalance(): GameState = getPlayerState()
+
+    /** Экспорт текущего баланса в JSON (пустая строка у удалённого сервера). */
+    fun exportBalance(): String = ""
 }
 
 /**
@@ -120,6 +151,17 @@ data class RaidAnomalyRequest(
     val ships: Map<ShipType, Int> = emptyMap(),
     val troops: Map<TroopType, Int> = emptyMap(),
     val cargo: Resources = Resources()
+)
+
+/**
+ * Отправка сразу нескольких готовых флотов на одну цель.
+ * Пресеты разворачивают свои ангары и уходят отдельными миссиями.
+ */
+@Serializable
+data class LaunchFleetsRequest(
+    val presetIds: List<String>,
+    val targetPlanetId: String,
+    val missionType: MissionType
 )
 
 /** Удобный тип ответа для будущего REST/gRPC слоя (сейчас сервер возвращает GameState). */
