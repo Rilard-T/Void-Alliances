@@ -625,7 +625,7 @@ fun GalaxyMapLayer(
                 val orbitLeft = mission.orbitRemainingSeconds(now) * 1000L
                 val prefix = if (mission.status == MissionStatus.ARRIVED) "ORBIT" else if (isReturning) "RET" else mission.missionType.name.take(3)
                 val timeLabel = if (mission.status == MissionStatus.ARRIVED) formatDuration(orbitLeft)
-                else formatDuration(mission.arrivalTime - now)
+                else formatDuration((mission.arrivalTime - now).coerceAtLeast(0L))
                 Box(
                     Modifier
                         .offset(x = mx - 40.dp, y = my - 24.dp)

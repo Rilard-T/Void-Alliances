@@ -86,3 +86,12 @@
 - `OrbitalMotion.ANGULAR_SPEED` снижен в 2 раза (`1/12` рад/с).
 - `PlanetRenderer`: добавлено плавное медленное вращение планеты вокруг оси в режиме `BASE`.
 - Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+
+## Проход: корректная видимость миссий RETURNING (текущий)
+
+- main @ `5b68873` (якорь старта возврата с аномалии к departureTime; без «мёртвых точек» на краю; бейдж времени обратного рейса).
+
+- StarSystemRenderer.kt: стартовая точка возврата с аномалии привязана к `departureTime` (и для активной, и для закрытой аномалии) вместо `simulationSeconds(now)`; устранено «плывущее» начало.
+- StarSystemRenderer.kt: в межсистемных перелётах маркер больше не «прилипает» к краю вне активного участка — рендер пропускается, если локальный прогресс вне [0,1].
+- MapLayers.kt: в галактической карте время обратного рейса для бейджа ограничено снизу нулём (`arrivalTime - now`).
+- Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.

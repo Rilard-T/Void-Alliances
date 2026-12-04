@@ -448,6 +448,7 @@ class StarSystemRenderer(
         val missionMarkers = arrayOfNulls<FloatArray>(missions.size)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         missions.forEachIndexed { missionIdx, mission ->
+            val isReturning = mission.status.name == "RETURNING"
             val origin = planets.firstOrNull { it.id == mission.originPlanetId }
             val targetPlanet = mission.targetPlanetId?.let { tid -> planets.firstOrNull { it.id == tid } }
             val targetAnomaly = mission.targetAnomalyId?.let { aid -> anomalies.firstOrNull { it.id == aid } }
@@ -457,18 +458,20 @@ class StarSystemRenderer(
                 targetAnomaly != null -> {
                     val ai = anomalies.indexOf(targetAnomaly)
                     val radius = 2.6f + ai * 0.45f
-                    val angle = anomalyAngle(ai, now)
+                    val t = if (isReturning) mission.departureTime else now
+                    val angle = anomalyAngle(ai, t)
                     floatArrayOf((cos(angle) * radius).toFloat(), 0.35f, (sin(angle) * radius).toFloat())
                 }
                 mission.targetAnomalyId != null -> {
                     // Anomaly cleared on victory; returning fleet departs from last anomaly sector on orbit 2.6f.
-                    val angle = (mission.targetAnomalyId.hashCode() and 0xff) * 0.05 + simulationSeconds(now) / 5.0
+                    // Стартовая точка опирается на departureTime, а не на текущий now,
+                    // иначе маркер «плывёт» при каждом кадре.
+                    val angle = (mission.targetAnomalyId.hashCode() and 0xff) * 0.05 + simulationSeconds(mission.departureTime) / 5.0
                     floatArrayOf((cos(angle) * 2.6).toFloat(), 0.35f, (sin(angle) * 2.6).toFloat())
                 }
                 else -> null
             }
 
-            val isReturning = mission.status.name == "RETURNING"
             val p = relativeProgress(mission, now)
             var routeStart: FloatArray
             var routeEnd: FloatArray
@@ -483,11 +486,15 @@ class StarSystemRenderer(
                 val goToEdge = if (isReturning) !leg.leaving else leg.leaving
                 routeStart = if (goToEdge) planetSide else edge
                 routeEnd = if (goToEdge) edge else planetSide
-                localProgress = if (goToEdge) {
-                    (p / CROSS_SYSTEM_LEG_FRACTION).coerceIn(0f, 1f)
+                val rawLocal = if (goToEdge) {
+                    p / CROSS_SYSTEM_LEG_FRACTION
                 } else {
-                    ((p - (1f - CROSS_SYSTEM_LEG_FRACTION)) / CROSS_SYSTEM_LEG_FRACTION).coerceIn(0f, 1f)
+                    (p - (1f - CROSS_SYSTEM_LEG_FRACTION)) / CROSS_SYSTEM_LEG_FRACTION
                 }
+                // Вне активного участка в этой системе не рисуем «мёртвую точку»
+                // на краю: маркер появляется только на своём отрезке пути.
+                if (rawLocal < 0f || rawLocal > 1f) return@forEachIndexed
+                localProgress = rawLocal.coerceIn(0f, 1f)
             } else {
                 val from = originPos ?: return@forEachIndexed
                 val to = targetPos ?: return@forEachIndexed
