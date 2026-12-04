@@ -224,3 +224,15 @@ object CombatCatalog {
         TroopType.SIEGE_TANK -> CombatStats(hp = 480.0, shield = 40.0, damage = 110.0)
     }.withFaction(faction)
 }
+
+
+/**
+ * Константы боевой сцены, нужные движку (тыловая позиция флагмана).
+ *
+ * 3D-хореография удалена; остаются только значения, используемые CombatEngine.
+ */
+object BattleScene {
+    const val TRAJECTORY_SCALE = 0.085
+    const val FLAGSHIP_REAR_X = 60.0
+    const val FLAGSHIP_ECHELON_X_SERVER = FLAGSHIP_REAR_X / TRAJECTORY_SCALE
+}

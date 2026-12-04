@@ -228,35 +228,15 @@ fun VoidAlliancesApp(
     Box(modifier.fillMaxSize().background(VisorColors.Void)) {
         val replay = activeReplay
         if (replay != null) {
-            val replayBiome = state.planet(replay.report.planetId)?.biome ?: Biome.TERRAN
-            val defenderFaction =
-                state.playerById(replay.report.defenderPlayerId)?.faction
-                    ?: state.anomalies.firstOrNull { it.id == replay.report.planetId }?.guardFaction
-                    ?: Faction.KRYOS
             BattleReplayScreen(
                 replay = replay,
                 accent = accent,
                 attackerFaction = state.player.faction,
-                biome = replayBiome,
                 onExit = {
                     activeReplay = null
                     battleSummaryReport = replay.report
                 },
                 modifier = Modifier.fillMaxSize().windowInsetsPadding(safeInsets),
-                scene = { speed, cameraMode, playbackMs, sceneState ->
-                    Battle3DScene(
-                        replay = replay,
-                        speed = speed,
-                        cameraMode = cameraMode,
-                        playbackMs = playbackMs,
-                        biome = replayBiome,
-                        accent = accent,
-                        modifier = Modifier.fillMaxSize(),
-                        attackerFaction = state.player.faction,
-                        defenderFaction = defenderFaction,
-                        sceneState = sceneState,
-                    )
-                },
             )
         } else {
             // --- 1. Слой OpenGL-сцены и карты (zIndex 0f..2f) ---
@@ -461,7 +441,7 @@ fun VoidAlliancesApp(
                     if (!drawerOpen) {
                         if (!overlayOpen) {
                         VisorButton(
-                            label = "ТЕСТ 3D-БОЯ",
+                            label = "ТЕСТ БОЯ",
                             accent = VisorColors.VesperaAccent,
                             onClick = { launchThreeFactionSandbox() },
                             modifier = Modifier
@@ -733,7 +713,7 @@ fun VoidAlliancesApp(
                             )
                             if (!latestReport.isBloodlessCapture()) {
                                 VisorButton(
-                                    label = "3D-РЕПЛЕЙ",
+                                    label = "РЕПЛЕЙ",
                                     accent = VisorColors.VesperaAccent,
                                     onClick = {
                                         battleBannerReport = null

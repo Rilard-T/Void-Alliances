@@ -3,8 +3,6 @@ package com.voidalliances.app.ui
 import com.voidalliances.app.R
 import com.voidalliances.app.ota.OtaAssets
 import com.voidalliances.app.render.AssetDataCache
-import com.voidalliances.app.render.BattleSceneState
-import com.voidalliances.core.combat.BattleCameraMode
 import com.voidalliances.core.combat.BattlePhase
 import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
@@ -92,30 +90,17 @@ fun BattleReplayHud(
     accent: Color,
     attackerFaction: Faction,
     speed: Int,
-    cameraMode: BattleCameraMode,
+    paused: Boolean,
     onSpeedChange: (Int) -> Unit,
-    onCameraChange: (BattleCameraMode) -> Unit,
+    onPauseToggle: () -> Unit,
     onSkip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val metrics = remember(replay, playbackMs / 50L) {
         computeBattleProgressAt(replay, playbackMs)
     }
-    // Visual-only bridge preview: swapping it never touches the player's faction
-    // or the server state, it just picks which `bridge_*.png` is composited.
-    var bridgePreview by remember(replay) { mutableStateOf<Faction?>(null) }
-    val bridgeFaction = bridgePreview ?: attackerFaction
 
     Box(modifier.fillMaxSize()) {
-        if (cameraMode == BattleCameraMode.BRIDGE_COCKPIT) {
-            BridgeCockpitOverlay(
-                faction = bridgeFaction,
-                playbackMs = playbackMs,
-                phaseLabel = metrics.phaseLabel,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
         Column(Modifier.fillMaxSize()) {
             // Top tactical strength balance bar synced to CombatEngine progress.
             Column(
@@ -152,59 +137,6 @@ fun BattleReplayHud(
             }
 
             Spacer(Modifier.weight(1f))
-
-            // Debug bridge picker: sits directly above the replay controls, inside
-            // thumb reach, and only appears while the cockpit art is on screen.
-            if (cameraMode == BattleCameraMode.BRIDGE_COCKPIT) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorText(
-                        "BRIDGE TEST",
-                        style = VisorType.micro,
-                        color = VisorColors.TextDim,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        DEBUG_BRIDGE_FACTIONS.forEach { faction ->
-                            val selected = bridgeFaction == faction
-                            Box(
-                                Modifier
-                                    .height(22.dp)
-                                    .background(
-                                        if (selected) accent.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.35f),
-                                        RoundedCornerShape(2.dp),
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (selected) accent.copy(alpha = 0.75f) else VisorColors.Hairline,
-                                        RoundedCornerShape(2.dp),
-                                    )
-                                    .pointerInput(faction) { detectTapGestures { bridgePreview = faction } }
-                                    .padding(horizontal = 7.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                VisorText(
-                                    faction.shortTag(),
-                                    style = VisorType.micro,
-                                    color = if (selected) accent else VisorColors.TextDim,
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    VisorText(
-                        if (bridgePreview == null) "REAL" else "PREVIEW",
-                        style = VisorType.micro,
-                        color = if (bridgePreview == null) VisorColors.TextDim else accent,
-                    )
-                }
-            }
 
             // Bottom replay controls: speed and camera mode are split into separate
             // rows so labels and buttons never overlap on narrow screens.
@@ -248,43 +180,17 @@ fun BattleReplayHud(
                         }
                     }
                     VisorButton(
+                        label = if (paused) "▶" else "⏸",
+                        accent = VisorColors.TextDim,
+                        onClick = onPauseToggle,
+                        modifier = Modifier.width(28.dp).height(22.dp),
+                    )
+                    VisorButton(
                         label = "SKIP ≫",
                         accent = VisorColors.ProgressDefender,
                         onClick = onSkip,
                         modifier = Modifier.width(64.dp).height(22.dp),
                     )
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BattleCameraMode.entries.forEach { mode ->
-                        val label = if (mode == BattleCameraMode.BRIDGE_COCKPIT) "BRIDGE COCKPIT" else "ORBIT VIEW"
-                        val selected = cameraMode == mode
-                        Box(
-                            Modifier
-                                .height(22.dp)
-                                .background(
-                                    if (selected) accent.copy(alpha = 0.16f) else Color.Transparent,
-                                    RoundedCornerShape(2.dp),
-                                )
-                                .border(
-                                    1.dp,
-                                    if (selected) accent.copy(alpha = 0.7f) else VisorColors.Hairline,
-                                    RoundedCornerShape(2.dp),
-                                )
-                                .pointerInput(mode) { detectTapGestures { onCameraChange(mode) } }
-                                .padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            VisorText(
-                                label,
-                                style = VisorType.micro,
-                                color = if (selected) accent else VisorColors.TextDim,
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -685,14 +591,11 @@ fun BattleReplayScreen(
     replay: BattleReplay,
     accent: Color,
     attackerFaction: Faction = Faction.AEGIS,
-    biome: Biome = Biome.TERRAN,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
-    scene: @Composable BoxScope.(speed: Int, cameraMode: BattleCameraMode, playbackMs: Long, sceneState: BattleSceneState) -> Unit = { _, _, _, _ -> },
 ) {
     var speed by remember(replay) { mutableStateOf(1) }
-    var cameraMode by remember(replay) { mutableStateOf(BattleCameraMode.BRIDGE_COCKPIT) }
-    val sceneState = remember(replay) { BattleSceneState() }
+    var paused by remember(replay) { mutableStateOf(false) }
     var playbackMs by remember(replay) { mutableLongStateOf(0L) }
     var exited by remember(replay) { mutableStateOf(false) }
     val currentOnExit by rememberUpdatedState(onExit)
@@ -704,28 +607,39 @@ fun BattleReplayScreen(
         }
     }
 
-    LaunchedEffect(replay, sceneState) {
+    LaunchedEffect(replay) {
+        var lastFrameNanos = 0L
         while (isActive && !exited) {
-            withFrameNanos {
-                playbackMs = sceneState.playbackMs
-                if (sceneState.finished) {
-                    finishOnce()
+            withFrameNanos { frameNanos ->
+                if (lastFrameNanos == 0L) {
+                    lastFrameNanos = frameNanos
+                } else {
+                    val dtMs = ((frameNanos - lastFrameNanos) / 1_000_000L).coerceIn(0L, 33L)
+                    lastFrameNanos = frameNanos
+                    if (!paused && !exited) {
+                        val duration = replay.durationMs.coerceAtLeast(1L)
+                        val stepMs = (dtMs * speed.coerceAtLeast(1)).coerceAtMost(50L)
+                        val next = (playbackMs + stepMs).coerceAtMost(duration)
+                        playbackMs = next
+                        if (next >= duration) {
+                            finishOnce()
+                        }
+                    }
                 }
             }
         }
     }
 
     Box(modifier.fillMaxSize().background(VisorColors.Void)) {
-        scene(speed, cameraMode, playbackMs, sceneState)
         BattleReplayHud(
             replay = replay,
             playbackMs = playbackMs,
             accent = accent,
             attackerFaction = attackerFaction,
             speed = speed,
-            cameraMode = cameraMode,
+            paused = paused,
             onSpeedChange = { speed = it },
-            onCameraChange = { cameraMode = it },
+            onPauseToggle = { paused = !paused },
             onSkip = { finishOnce() },
             modifier = Modifier.fillMaxSize(),
         )
@@ -737,6 +651,7 @@ fun BattleReplayScreen(
         )
     }
 }
+
 
 fun BattleReport.isBloodlessCapture(): Boolean =
     spaceRounds == 0 &&
@@ -853,7 +768,7 @@ fun BattleSummaryDialog(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (onWatchReplay != null && !bloodless) {
                     VisorButton(
-                        label = "СМОТРЕТЬ 3D-РЕПЛЕЙ",
+                        label = "СМОТРЕТЬ РЕПЛЕЙ",
                         accent = accent,
                         onClick = onWatchReplay,
                         modifier = Modifier.weight(1f).height(26.dp),

@@ -292,7 +292,7 @@ fun SettingsDialog(
             VisorText("BATTLE SANDBOX", style = VisorType.micro, color = VisorColors.TextDim)
             Spacer(Modifier.height(4.dp))
             VisorButton(
-                label = "ТЕСТ 3D-БОЯ (3 ФРАКЦИИ)",
+                label = "ТЕСТ БОЯ (3 ФРАКЦИИ)",
                 accent = VisorColors.VesperaAccent,
                 onClick = {
                     onDismiss()

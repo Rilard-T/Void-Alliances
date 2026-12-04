@@ -66,3 +66,14 @@
 
 ## Правила ведения статуса
 - После каждой крупной задачи / пакета правок перед финальным ответом обязательно обновлять этот файл: актуальный хэш коммита, перечень выполненных пунктов, что проверено тестами/сборкой, что требует визуальной проверки на устройстве и обновлённый список открытых задач.
+
+
+## Проход: отказ от 3D-сцены боя → тактический экран (текущий)
+
+- Удалены `androidApp/.../render/BattleRenderer.kt` и `androidApp/.../ui/Battle3DScene.kt` (OpenGL-рендер космических сражений, GLSurfaceView).
+- `BattleReplayScreen`/`BattleReplayHud` переведены на чистый тактический Compose: фазы `ORBITAL ENGAGEMENT` → `GROUND ASSAULT`, шкала `ATTACKER/DEFENDER`, скорость `1x/2x/4x` + пауза + `SKIP`, `GroundAssaultPanel` (HOLO-TABLE). Воспроизведение таймера теперь управляется самим Compose (без GL-потока). Убраны `BridgeCockpitOverlay`, выбор камеры `BRIDGE COCKPIT/ORBIT VIEW`, debug-пикер мостика.
+- `BattleSceneState` удалён (больше не нужен). `BattleCameraMode`/`BattleReplay.availableCameraModes` сохранены в контрактах.
+- `core`: удалены `BattleChoreography.kt` и `BattleChoreographyTest.kt` (3D-хореография). Константы `BattleScene` (нужные `CombatEngine`) сохранены в `CombatTypes.kt`.
+- Кнопки переименованы: `ТЕСТ 3D-БОЯ` → `ТЕСТ БОЯ` (включая `(3 ФРАКЦИИ)` варианты), `СМОТРЕТЬ 3D-РЕПЛЕЙ` → `СМОТРЕТЬ РЕПЛЕЙ`, `3D-РЕПЛЕЙ (SANDBOX)` → `РЕПЛЕЙ (SANDBOX)`.
+- `StarSystemRenderer.kt`, `MapLayers.kt`, DEV MENU и межсистемное движение не изменены; логика `RETURNING` сохранена.
+- Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.

@@ -286,7 +286,7 @@ private fun DevTestsTab(onLaunchTestBattle: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         VisorText("БЫСТРЫЕ ТЕСТЫ", style = VisorType.micro, color = VisorColors.TextDim)
         VisorButton(
-            label = "3D-РЕПЛЕЙ (SANDBOX)",
+            label = "РЕПЛЕЙ (SANDBOX)",
             accent = VisorColors.VesperaAccent,
             onClick = onLaunchTestBattle,
             modifier = Modifier.fillMaxWidth().height(24.dp),
