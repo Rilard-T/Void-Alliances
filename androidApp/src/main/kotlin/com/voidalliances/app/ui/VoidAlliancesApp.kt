@@ -811,6 +811,7 @@ fun VoidAlliancesApp(
                         debugPlanetId = null
                         debugBiomeOverride = null
                     },
+                    onResetSession = { run { game.resetSession() } },
                     onDismiss = { showSettings = false },
                 )
             }

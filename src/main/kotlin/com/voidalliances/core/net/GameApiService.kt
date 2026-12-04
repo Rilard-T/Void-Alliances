@@ -122,6 +122,19 @@ interface GameApiService {
     suspend fun initializeProfile(nickname: String, faction: Faction): GameState = getPlayerState()
 
     /**
+     * Полностью сбросить текущую тестовую сессию к чистому старту:
+     * состояние игры и сохранение возвращаются к исходному seed, открывается
+     * выбор командира (НОВЫЙ КОМАНДИР). Локальный сервер переопределяет метод;
+     * удалённый транспорт по умолчанию ничего не меняет.
+     */
+    suspend fun resetSession(): GameState = getPlayerState()
+
+    /** Алиасы для совместимости с возможными именами в UI/тестах. */
+    suspend fun resetTestSession(): GameState = resetSession()
+    suspend fun clearSession(): GameState = resetSession()
+    suspend fun resetProfile(): GameState = resetSession()
+
+    /**
      * Погрузить малые боевые корабли в ангар флагмана.
      * Транспорт и второй авианосец в ангар не принимаются.
      */

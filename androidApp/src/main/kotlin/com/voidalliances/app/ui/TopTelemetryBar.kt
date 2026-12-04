@@ -158,6 +158,7 @@ fun SettingsDialog(
     onCyclePlanet: () -> Unit = {},
     onCycleBiome: () -> Unit = {},
     onResetDebug: () -> Unit = {},
+    onResetSession: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -385,7 +386,8 @@ fun SettingsDialog(
                 accent = VisorColors.ProgressAttack,
                 onClick = {
                     runCatching { java.io.File(context.filesDir, "void_alliances_save.json").delete() }
-                    sessionDetail = "Файл сохранения удалён. Перезапустите приложение для чистой сессии."
+                    onResetSession()
+                    sessionDetail = "Сессия сброшена. Выберите командира заново."
                 },
                 modifier = Modifier.fillMaxWidth().height(26.dp),
             )

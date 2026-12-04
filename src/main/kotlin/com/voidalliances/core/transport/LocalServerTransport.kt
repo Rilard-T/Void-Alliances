@@ -92,6 +92,14 @@ class LocalServerTransport(
     override suspend fun equipCosmetic(itemId: String): GameState =
         server.submitCommand(EquipCosmeticCommand(requestIdFactory(), playerId, itemId)).state
 
+    override suspend fun initializeProfile(nickname: String, faction: com.voidalliances.core.model.Faction): GameState =
+        server.initializeProfile(nickname, faction)
+
+    override suspend fun resetSession(): GameState = server.resetSession()
+    override suspend fun resetTestSession(): GameState = server.resetTestSession()
+    override suspend fun clearSession(): GameState = server.clearSession()
+    override suspend fun resetProfile(): GameState = server.resetProfile()
+
     override suspend fun createAlliance(name: String, tag: String): GameState =
         server.submitCommand(com.voidalliances.core.protocol.CreateAllianceCommand(requestIdFactory(), playerId, name, tag)).state
 

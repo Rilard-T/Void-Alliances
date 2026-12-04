@@ -587,6 +587,22 @@ class LocalAuthoritativeServer(
         )
     }
 
+    /**
+     * Полный сброс тестовой сессии к чистому старту (без перезапуска приложения).
+     */
+    override suspend fun resetSession(): GameState = mutex.withLock {
+        val now = clock()
+        val seed = GameStateSeed.newGame(now)
+        val fresh = advance(seed, now)
+        lastRealNow = now
+        offlineElapsedMs = 0L
+        timeScale = 1.0
+        _authoritativeState.value = fresh
+        _state.value = clientState(fresh)
+        withContext(Dispatchers.IO) { persist(fresh) }
+        clientState(fresh)
+    }
+
     override suspend fun createAlliance(name: String, tag: String): GameState = mutate { current, now ->
         val cleanName = name.trim().replace('\n', ' ').take(32)
         val cleanTag = tag.trim().uppercase().replace(Regex("\\s+"), "").take(8)

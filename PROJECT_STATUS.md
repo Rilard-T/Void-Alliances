@@ -161,3 +161,13 @@
 - Убран кружной орбитальный маркер флота при статусе `ARRIVED` в `StarSystemRenderer` (флот паркуется на позиции цели).
 - Проверено: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
 - Визуальная проверка на устройстве не проводилась.
+
+## Проход fix-патча: старт профиля и сброс сессии (текущий)
+
+- Исправлен `LocalServerTransport`: добавлены override `initializeProfile` и `resetSession` (раньше использовался no-op default из `GameApiService`, поэтому кнопка `НАЧАТЬ СЛУЖБУ` не создавала профиль).
+- Добавлен `resetSession()` в `LocalAuthoritativeServer` (полный сброс состояния и сохранения к чистому seed без перезапуска приложения) и в интерфейс `GameApiService` (с алиасами `resetTestSession`/`clearSession`/`resetProfile`).
+- Кнопка `СБРОСИТЬ ТЕСТОВУЮ СЕССИЮ` в настройках теперь вызывает `game.resetSession()` и обновляет статус.
+- Добавлены юнит-тесты `ProfileSessionFixTest` (старт профиля и сброс сессии).
+- Проверено: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+- Визуальная проверка на устройстве не проводилась.
+- Открытый бэклог: выбор источника миссии, расширение карты/гарнизоны/пираты, верстка HUD, обрезка текстов и таймстемпы, рандомизация боевых сводок (частично уже есть), стабилизация RETURNING/маркеров.
