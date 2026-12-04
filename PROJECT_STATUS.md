@@ -106,3 +106,9 @@
 
 - MapLayers.kt: убрано всегда-истинное условие `slot.type != null` внутри `isBuilt` (предупреждение компилятора).
 - Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+
+## Проход: регрессионная безопасность перед вечерней проверкой (текущий)
+
+- Проверено отсутствие ссылок на удалённый 3D-рендер в коде (только комментарии/история).
+- Юнит-тесты core зелёные; androidApp собирается.
+- Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
