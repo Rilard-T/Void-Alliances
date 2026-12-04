@@ -610,7 +610,7 @@ class BattleRenderer(
             }
             // Флагман (авианосец) заметно крупнее остальных кораблей, чтобы
             // читаться как центр флота и в 3D-режиме, и из кокпита.
-            val flagshipScale = if (track.isFlagship) shipScale * 2.0f else shipScale
+            val flagshipScale = if (track.isFlagship) shipScale * 2.4f else shipScale
 
             val count = alive.coerceAtMost(6)
             // Шаг строя привязан к размеру корпуса: у крупных кораблей фиксированные
@@ -645,7 +645,7 @@ class BattleRenderer(
                     wy - fwd[1] * 1.1f,
                     wz - fwd[2] * 1.1f,
                 )
-                drawGlowBillboard(enginePos, 0.7f, shipColor, 0.55f, 2.6f, vpMatrix)
+                drawGlowBillboard(enginePos, 0.5f, shipColor, 0.30f, 2.6f, vpMatrix)
                 // Engine trail (short streak behind the ship).
                 val trailStart = floatArrayOf(
                     wx - fwd[0] * 3.2f,
@@ -690,13 +690,13 @@ class BattleRenderer(
             val bx = p0[0] + (p1[0] - p0[0]) * boltFrac
             val by = p0[1] + (p1[1] - p0[1]) * boltFrac
             val bz = p0[2] + (p1[2] - p0[2]) * boltFrac
-            drawGlowBillboard(floatArrayOf(bx, by, bz), 0.70f, beamMat.color, intensity * 1.4f, 2.2f, vpMatrix)
+            drawGlowBillboard(floatArrayOf(bx, by, bz), 0.50f, beamMat.color, intensity * 0.9f, 2.2f, vpMatrix)
 
             if (age <= 140L) {
-                drawGlowBillboard(p0, 0.55f, beamMat.color, (1f - age / 140f) * 1.3f, 2.5f, vpMatrix)
+                drawGlowBillboard(p0, 0.40f, beamMat.color, (1f - age / 140f) * 0.8f, 2.5f, vpMatrix)
             } else if (age in 180L..420L) {
                 val sparkFade = 1f - (age - 180L) / 240f
-                drawGlowBillboard(p1, 0.80f, beamMat.color, sparkFade * 1.3f, 2.0f, vpMatrix)
+                drawGlowBillboard(p1, 0.55f, beamMat.color, sparkFade * 0.8f, 2.0f, vpMatrix)
             }
         }
 
@@ -712,7 +712,7 @@ class BattleRenderer(
             val intensity = shieldMat.intensity * 0.30f * (1f - age / 550f)
             // Точечная вспышка попадания (без крупной сферы-пузыря).
             GLES30.glDepthMask(false)
-            drawGlowBillboard(pos, 1.1f, shieldMat.color, intensity * 2.0f, 2.4f, vpMatrix)
+            drawGlowBillboard(pos, 0.8f, shieldMat.color, intensity * 1.0f, 2.4f, vpMatrix)
             GLES30.glDepthMask(true)
         }
 
@@ -725,8 +725,8 @@ class BattleRenderer(
             val frac = (age / 1150f).coerceIn(0f, 1f)
             val expScale = (1.1f + ev.explosionScale.toFloat() * 3.1f) * (0.45f + frac * 1.15f)
             val intensity = (1f - frac).coerceAtLeast(0f)
-            drawGlowBillboard(pos, expScale * 2.4f, expMat.color, intensity * 2.0f, expMat.falloff, vpMatrix)
-            drawGlowBillboard(pos, expScale * 1.2f, Rgba(1f, 0.96f, 0.85f), intensity * 1.7f, 3.0f, vpMatrix)
+            drawGlowBillboard(pos, expScale * 1.5f, expMat.color, intensity * 1.0f, expMat.falloff, vpMatrix)
+            drawGlowBillboard(pos, expScale * 0.8f, Rgba(1f, 0.96f, 0.85f), intensity * 0.8f, 3.0f, vpMatrix)
             for (s in 0 until 4) {
                 val angle = s * 1.57f + ev.timestampMs * 0.01f
                 val dist = frac * expScale * 1.5f
@@ -735,7 +735,7 @@ class BattleRenderer(
                     pos[1] + sin(angle * 1.7f) * dist * 0.6f,
                     pos[2] + sin(angle) * dist,
                 )
-                drawGlowBillboard(sp, 0.42f * (1f - frac * 0.5f), Rgba(1f, 0.62f, 0.22f), intensity * 1.2f, 2.2f, vpMatrix)
+                drawGlowBillboard(sp, 0.30f * (1f - frac * 0.5f), Rgba(1f, 0.62f, 0.22f), intensity * 0.6f, 2.2f, vpMatrix)
             }
         }
 
@@ -805,11 +805,15 @@ class BattleRenderer(
         // корабли сдвигаются вперёд к планете, поддерживая десант.
         if (u >= 1f) {
             val dwellSec = (timeMs - startAt - duration).coerceAtLeast(0L) / 1000f
-            val phase = track.phaseSeed + dwellSec * 0.9f
+            // Истребители/перехватчики активно сближаются и заходят на виражи;
+            // ударные/средние держат дистанцию с плавным дрейфом.
+            val isLight = track.combatantType == CombatantType.INTERCEPTOR || track.combatantType == CombatantType.FIGHTER
+            val freq = if (isLight) 1.6f else 0.9f
+            val phase = track.phaseSeed + dwellSec * freq
             val forwardShift = if (groundAssault) {
                 if (track.side == BattleSide.ATTACKER) 6f else -6f
             } else 0f
-            val orbitR = if (groundAssault) 0.6f else 1.4f
+            val orbitR = if (groundAssault) (if (isLight) 0.9f else 0.6f) else (if (isLight) 2.6f else 1.4f)
             position[0] = track.anchorPos[0] + forwardShift + cos(phase) * orbitR * 0.6f + sin(phase * 0.7f) * 0.32f
             position[1] = track.anchorPos[1] + sin(phase * 1.1f) * 0.35f
             position[2] = track.anchorPos[2] + sin(phase) * orbitR * 0.7f + cos(phase * 0.8f) * 0.25f
@@ -1098,7 +1102,7 @@ class BattleRenderer(
         private const val ASSET_SCALE_MULT = 1.45f
         /** Масштаб серверных координат манёвра в координаты боевой сцены. */
         private const val TRAJECTORY_SCALE = 0.085
-        private const val ENGINE_GLOW = 1.6f
+        private const val ENGINE_GLOW = 0.9f
         /** Насколько флагман отодвинут назад относительно обычного авианосца. */
         private const val FLAGSHIP_REAR_MULTIPLIER = 1.6f
         /** Скорость доворота носа к цели (1/с). */

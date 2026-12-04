@@ -680,141 +680,14 @@ fun VoidAlliancesApp(
                 )
 
                 if (showAdminPanel) {
-                    val transport = game as? com.voidalliances.core.transport.LocalServerTransport
-                    Column(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 140.dp, end = 14.dp)
-                            .background(VisorColors.Panel.copy(alpha = 0.95f))
-                            .border(1.dp, VisorColors.Hairline)
-                            .padding(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        VisorButton(
-                            label = "+RES",
-                            accent = VisorColors.VesperaAccent,
-                            onClick = {
-                                val pid = selectedPlanetId
-                                scope.launch {
-                                    runCatching {
-                                        transport?.submitCommand(
-                                            com.voidalliances.core.protocol.AdminAddResourcesCommand(
-                                                planetId = pid,
-                                                metal = 1000.0,
-                                                gas = 1000.0,
-                                                crystals = 1000.0
-                                            )
-                                        )
-                                    }
-                                }
-                            },
-                            modifier = Modifier.width(64.dp).height(20.dp),
-                        )
-                        VisorButton(
-                            label = "+CUR",
-                            accent = VisorColors.VesperaAccent,
-                            onClick = {
-                                scope.launch {
-                                    runCatching {
-                                        transport?.submitCommand(
-                                            com.voidalliances.core.protocol.AdminAddRareCurrencyCommand(
-                                                stellarCredits = 100L,
-                                                voidCores = 10L
-                                            )
-                                        )
-                                    }
-                                }
-                            },
-                            modifier = Modifier.width(64.dp).height(20.dp),
-                        )
-                        VisorButton(
-                            label = "-60S",
-                            accent = VisorColors.VesperaAccent,
-                            onClick = {
-                                val pid = selectedPlanetId
-                                scope.launch {
-                                    runCatching {
-                                        transport?.submitCommand(
-                                            com.voidalliances.core.protocol.AdminAdjustTimersCommand(
-                                                planetId = pid,
-                                                deltaMs = -60_000L
-                                            )
-                                        )
-                                    }
-                                }
-                            },
-                            modifier = Modifier.width(64.dp).height(20.dp),
-                        )
-                        VisorButton(
-                            label = "RESET",
-                            accent = VisorColors.VesperaAccent,
-                            onClick = {
-                                val pid = selectedPlanetId
-                                scope.launch {
-                                    runCatching {
-                                        transport?.submitCommand(
-                                            com.voidalliances.core.protocol.AdminAdjustTimersCommand(
-                                                planetId = pid,
-                                                reset = true
-                                            )
-                                        )
-                                    }
-                                }
-                            },
-                            modifier = Modifier.width(64.dp).height(20.dp),
-                        )
-
-                        // Быстрое переключение расы/командира для тестов.
-                        Box(Modifier.width(64.dp).height(1.dp).background(VisorColors.Hairline))
-                        VisorText("РАСА", style = VisorType.micro, color = VisorColors.TextDim)
-                        listOf(
-                            com.voidalliances.core.model.Faction.AEGIS,
-                            com.voidalliances.core.model.Faction.KRYOS,
-                            com.voidalliances.core.model.Faction.VESPERA,
-                        ).forEach { factionOption ->
-                            VisorButton(
-                                label = factionOption.shortTag(),
-                                accent = factionOption.visorAccent(),
-                                onClick = {
-                                    run {
-                                        game.initializeProfile(
-                                            nickname = if (state.player.nickname.isBlank()) "Commander" else state.player.nickname,
-                                            faction = factionOption,
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.width(64.dp).height(20.dp),
-                            )
-                        }
-
-                        // Подменю спавна событий: список всех типов аномалий
-                        // в текущей системе игрока + вариант «СЛУЧАЙНОЕ».
-                        Box(Modifier.width(64.dp).height(1.dp).background(VisorColors.Hairline))
-                        VisorText("СОБЫТИЕ → СИСТЕМА", style = VisorType.micro, color = VisorColors.TextDim)
-                        val spawnOptions: List<Pair<String, com.voidalliances.core.model.AnomalyType?>> =
-                            listOf("СЛУЧАЙНОЕ" to null) +
-                                com.voidalliances.core.model.AnomalyType.entries.map { it.displayName to it }
-                        spawnOptions.forEach { (label, type) ->
-                            VisorButton(
-                                label = label,
-                                accent = VisorColors.VesperaAccent,
-                                onClick = {
-                                    val systemId = ownPlanet?.systemId
-                                    scope.launch {
-                                        runCatching {
-                                            transport?.submitCommand(
-                                                com.voidalliances.core.protocol.AdminSpawnAnomalyCommand(
-                                                    systemId = systemId,
-                                                    anomalyType = type
-                                                )
-                                            )
-                                        }.onFailure { error = it.message }
-                                    }
-                                },
-                                modifier = Modifier.width(132.dp).height(20.dp),
-                            )
-                        }
-                    }
+                    DevMenuDialog(
+                        game = game,
+                        state = state,
+                        selectedPlanetId = selectedPlanetId,
+                        onDismiss = { showAdminPanel = false },
+                        onLaunchTestBattle = { launchThreeFactionSandbox() },
+                        scope = scope,
+                    )
                 }
 
                 }
