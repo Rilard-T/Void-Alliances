@@ -95,3 +95,9 @@
 - StarSystemRenderer.kt: в межсистемных перелётах маркер больше не «прилипает» к краю вне активного участка — рендер пропускается, если локальный прогресс вне [0,1].
 - MapLayers.kt: в галактической карте время обратного рейса для бейджа ограничено снизу нулём (`arrivalTime - now`).
 - Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+
+## Проход: надёжный цикл боя, HOLO-TABLE, итоги и возврат (текущий)
+
+- CombatEngine: наземная фаза теперь собирает `GroundProgress` в отдельный список; при отсутствии гарнизона длительность `max(GROUND_MIN_DURATION_MS, 5 раундов)`, при наличии — по фактическим раундам; `PhaseTransition` и прогресс эмитятся в корректном порядке.
+- BattleReplayHud: `GroundAssaultPanel` (HOLO-TABLE) показывается по фазе или fallback для старых реплеев (groundRounds/захват с десантом); не рисуется при отсутствии десанта у атакующего; панель потребляет последний `GroundProgress` (секторы/силы) с fallback к отчёту.
+- Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.

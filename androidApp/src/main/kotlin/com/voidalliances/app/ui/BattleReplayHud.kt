@@ -2,6 +2,7 @@ package com.voidalliances.app.ui
 
 import com.voidalliances.core.combat.BattlePhase
 import com.voidalliances.core.combat.BattleReplay
+import com.voidalliances.core.combat.GroundProgress
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.combat.BattleSide
 import com.voidalliances.core.combat.PhaseTransition
@@ -185,7 +186,10 @@ fun BattleReplayHud(
                 }
             }
         }
-        if (metrics.phaseLabel == "GROUND ASSAULT") {
+        val showGroundPanel = metrics.phaseLabel == "GROUND ASSAULT" || hasGroundAssault(replay)
+        val hasAttackerTroops = replay.report.survivingAttackerTroops.isNotEmpty() ||
+            replay.report.attackerLosses.troops.isNotEmpty()
+        if (showGroundPanel && hasAttackerTroops) {
             GroundAssaultPanel(
                 replay = replay,
                 share = metrics.attackerShare,
@@ -364,6 +368,14 @@ fun BattleSummaryDialog(
     }
 }
 
+private fun hasGroundAssault(replay: BattleReplay): Boolean {
+    return replay.report.events.any { it is PhaseTransition && it.newPhase == BattlePhase.GROUND_ASSAULT } ||
+        replay.report.groundRounds > 0 ||
+        (replay.report.isPlanetCaptured &&
+            (replay.report.survivingAttackerTroops.isNotEmpty() ||
+                replay.report.attackerLosses.troops.isNotEmpty()))
+}
+
 @Composable
 private fun GroundAssaultPanel(
     replay: BattleReplay,
@@ -371,14 +383,18 @@ private fun GroundAssaultPanel(
     modifier: Modifier = Modifier,
 ) {
     val report = replay.report
+    val hasAttackerTroops = report.survivingAttackerTroops.isNotEmpty() || report.attackerLosses.troops.isNotEmpty()
+    if (!hasAttackerTroops) return
+    val latestGroundProgress = report.events.filterIsInstance<GroundProgress>().maxByOrNull { it.timestampMs }
     val atkTroops = report.survivingAttackerTroops.values.sum() + report.attackerLosses.troops.values.sum()
     val defTroops = report.survivingDefenderTroops.values.sum() + report.defenderLosses.troops.values.sum()
     val atkShips = report.survivingAttackerShips.values.sum() + report.attackerLosses.ships.values.sum()
     val defShips = report.survivingDefenderShips.values.sum() + report.defenderLosses.ships.values.sum()
     val defTurrets = report.survivingDefenderTurrets + report.defenderLosses.orbitalDefenseUnits
-    val sectors = 5
+    val sectors = latestGroundProgress?.sectorsTotal ?: 5
     val animatedShare by animateFloatAsState(targetValue = share.coerceIn(0f, 1f), animationSpec = tween(700), label = "groundShare")
-    val captured = (animatedShare * sectors).roundToInt().coerceIn(0, sectors)
+    val captured = latestGroundProgress?.sectorsCaptured?.coerceIn(0, sectors)
+        ?: (animatedShare * sectors).roundToInt().coerceIn(0, sectors)
     val transition = rememberInfiniteTransition(label = "groundAssault")
     val sweep by transition.animateFloat(
         initialValue = 0f,

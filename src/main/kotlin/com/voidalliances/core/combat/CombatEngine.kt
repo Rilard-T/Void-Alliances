@@ -118,8 +118,6 @@ class CombatEngine {
         val groundStart = combatStart + spaceRounds * CombatRules.ROUND_DURATION_MS + 400L
 
         if (landed) {
-            val groundDuration = maxOf(CombatRules.GROUND_MIN_DURATION_MS, groundRounds * CombatRules.ROUND_DURATION_MS + 400L)
-            events += PhaseTransition(timestampMs = groundStart, newPhase = BattlePhase.GROUND_ASSAULT, durationMs = groundDuration)
             attackerGround = buildTroopSquads(BattleSide.ATTACKER, setup.attacker, attackerTroops)
             defenderGround = buildTroopSquads(BattleSide.DEFENDER, setup.defender, defenderTroops)
             // Десант получает собственные манёвры в наземном ярусе — те же правила
@@ -128,14 +126,17 @@ class CombatEngine {
             emitManeuvers(attackerGround, BattleSide.ATTACKER, rng, events, groundStart)
             emitManeuvers(defenderGround, BattleSide.DEFENDER, rng, events, groundStart + 80L)
 
+            val groundProgressEvents = mutableListOf<GroundProgress>()
             if (defenderGround.isEmpty()) {
                 // Гарнизона нет — планета переходит без боя, но наземная фаза
                 // всё равно проходит на таймлайне, чтобы клиент видел счётчики.
                 groundWonByAttacker = attackerGround.any { it.alive }
+                val groundDuration = maxOf(CombatRules.GROUND_MIN_DURATION_MS, 5 * CombatRules.ROUND_DURATION_MS)
+                events += PhaseTransition(timestampMs = groundStart, newPhase = BattlePhase.GROUND_ASSAULT, durationMs = groundDuration)
                 for (index in 0 until 5) {
                     val at = groundStart + (index + 1) * (groundDuration / 5)
                     val share = if (attackerGround.any { it.alive }) 1.0 else 0.0
-                    events += GroundProgress(
+                    groundProgressEvents += GroundProgress(
                         timestampMs = at,
                         attackerStrength = share,
                         defenderStrength = 0.0,
@@ -143,6 +144,7 @@ class CombatEngine {
                         sectorsTotal = 5
                     )
                 }
+                events += groundProgressEvents
             } else {
                 for (round in 1..CombatRules.MAX_GROUND_ROUNDS) {
                     if (attackerGround.none { it.alive } || defenderGround.none { it.alive }) break
@@ -166,7 +168,7 @@ class CombatEngine {
                         defenderGround.none { it.alive } && attackerGround.any { it.alive } -> 5
                         else -> (round * 5) / CombatRules.MAX_GROUND_ROUNDS
                     }
-                    events += GroundProgress(
+                    groundProgressEvents += GroundProgress(
                         timestampMs = roundAt + 260L,
                         attackerStrength = attackerStrength,
                         defenderStrength = defenderStrength,
@@ -175,6 +177,9 @@ class CombatEngine {
                     )
                 }
                 groundWonByAttacker = defenderGround.none { it.alive } && attackerGround.any { it.alive }
+                val groundDuration = maxOf(CombatRules.GROUND_MIN_DURATION_MS, maxOf(1, groundRounds) * CombatRules.ROUND_DURATION_MS + 400L)
+                events += PhaseTransition(timestampMs = groundStart, newPhase = BattlePhase.GROUND_ASSAULT, durationMs = groundDuration)
+                events += groundProgressEvents
             }
         }
 
