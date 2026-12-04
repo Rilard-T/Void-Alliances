@@ -2,6 +2,7 @@ package com.voidalliances.core.net
 
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.FleetMission
+import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Resources
@@ -84,6 +85,13 @@ interface GameApiService {
      * Тратит только stellarCredits и не влияет ни на один боевой/экономический стат.
      */
     suspend fun equipCosmetic(itemId: String): GameState
+
+    /**
+     * Задать имя командира и расу (стартовый экран и DEV-переключение).
+     * Реализация по умолчанию ничего не меняет: удалённый транспорт получает
+     * профиль с бэкенда, а локальный сервер переопределяет метод.
+     */
+    suspend fun initializeProfile(nickname: String, faction: Faction): GameState = getPlayerState()
 }
 
 /**

@@ -106,7 +106,13 @@ data class BattleReport(
     val survivingDefenderShips: Map<ShipType, Int> = emptyMap(),
     val survivingDefenderTroops: Map<TroopType, Int> = emptyMap(),
     val rewardVoidCores: Long = 0L,
-    val survivingDefenderTurrets: Int = 0
+    val survivingDefenderTurrets: Int = 0,
+    /**
+     * Флагман атакующего (авианосец), с мостика которого идёт наблюдение.
+     * Даже если такой отряд не попал в лог манёвров (старый реплей), рендер
+     * обязан создать его как реальный юнит на карте.
+     */
+    val flagshipShipType: ShipType? = null
 ) {
     /** Упаковка в объект, который клиент кладёт в проигрыватель 3D-сцены. */
     fun toReplay(): BattleReplay = BattleReplay(

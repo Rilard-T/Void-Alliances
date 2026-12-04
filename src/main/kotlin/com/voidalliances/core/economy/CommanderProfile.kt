@@ -30,6 +30,13 @@ data class ColonySummary(
     val fleetCount: Int,
     val garrisonCount: Int,
     val isUpgrading: Boolean,
+    /** Уровень лаборатории именно на этой планете. */
+    val techLabLevel: Int = 0,
+    /**
+     * Бонусы зданий этой планеты. Они действуют строго локально:
+     * лаборатория на Helios не ускоряет верфь на другой колонии.
+     */
+    val bonuses: List<CommanderBonus> = emptyList(),
 )
 
 /**
@@ -52,10 +59,6 @@ data class CommanderProfile(
 
 fun GameState.commanderProfile(config: BalanceConfig = BalanceConfig.default()): CommanderProfile {
     val owned = ownedPlanets()
-    val bestScanner = owned.maxOfOrNull { it.scannerLevel } ?: 0
-    val bestLab = owned
-        .flatMap { planet -> planet.slots.filter { it.type == BuildingType.TECH_LAB }.map { it.level } }
-        .maxOrNull() ?: 0
     val tradeHubLevels = owned.sumOf { planet ->
         planet.slots.filter { it.type == BuildingType.TRADE_HUB }.sumOf { it.level }
     }
@@ -65,52 +68,9 @@ fun GameState.commanderProfile(config: BalanceConfig = BalanceConfig.default()):
     val captureUnlocked = topHq >= config.capture.minimumHqLevel
 
     val bonuses = buildList {
-        add(
-            CommanderBonus(
-                label = "СКАНЕР · ОБЗОР",
-                value = "${formatUnits(Economy.scanRadiusUnits(bestScanner, config))} ед.",
-                detail = "уровень $bestScanner; +${formatUnits(config.buildings.scannerRadiusPerLevel)} ед. за уровень"
-            )
-        )
-        add(
-            CommanderBonus(
-                label = "СКАНЕР · РАСКРЫТИЕ",
-                value = when {
-                    Economy.revealsAnomalyDetails(bestScanner) -> "полное"
-                    Economy.revealsFleetComposition(bestScanner) -> "состав флота"
-                    else -> "базовое"
-                },
-                detail = "ур.1 — состав гарнизона, ур.2 — ресурсы и награды"
-            )
-        )
-        add(
-            CommanderBonus(
-                label = "ЛАБОРАТОРИЯ · ВЕРФЬ",
-                value = "+${percent(Economy.techLabBuildSpeedBonus(bestLab))}",
-                detail = "ускоряет сборку кораблей (уровень $bestLab)"
-            )
-        )
-        add(
-            CommanderBonus(
-                label = "ЛАБОРАТОРИЯ · СТРОЙКА",
-                value = "+${percent(Economy.techLabUpgradeSpeedBonus(bestLab))}",
-                detail = "ускоряет возведение зданий"
-            )
-        )
-        add(
-            CommanderBonus(
-                label = "ШТАБ · ДОБЫЧА",
-                value = "+${percent(Economy.HQ_PRODUCTION_BONUS_PER_LEVEL * topHq)}",
-                detail = "и столько же к вместимости склада (HQ $topHq)"
-            )
-        )
-        add(
-            CommanderBonus(
-                label = "ШТАБ · СТРОЙКА",
-                value = "+${percent(Economy.HQ_BUILD_SPEED_BONUS_PER_LEVEL * topHq)}",
-                detail = "сокращает время всех строек на планете"
-            )
-        )
+        // Бонусы зданий здесь НЕ суммируются по империи: они считаются по
+        // каждой планете отдельно (см. ColonySummary.bonuses) и действуют
+        // только там, где здание реально построено.
         add(
             CommanderBonus(
                 label = "ЛОГИСТИКА · ТОРГОВЛЯ",
@@ -183,6 +143,8 @@ fun GameState.commanderProfile(config: BalanceConfig = BalanceConfig.default()):
             fleetCount = planet.stationedFleet.values.sum(),
             garrisonCount = planet.garrison.values.sum(),
             isUpgrading = planet.slots.any { it.isUpgrading } || planet.hasProductionInProgress,
+            techLabLevel = planet.techLabLevel,
+            bonuses = planetBonuses(planet, config),
         )
     }
 
@@ -195,6 +157,60 @@ fun GameState.commanderProfile(config: BalanceConfig = BalanceConfig.default()):
         bonuses = bonuses,
         colonies = colonies,
     )
+}
+
+/**
+ * Бонусы построек одной планеты.
+ *
+ * Все они применяются только к этой планете: лаборатория ускоряет верфь и
+ * стройку там, где стоит, сканер раскрывает цели для полётов с этой планеты,
+ * а HQ усиливает её добычу/склад/стройку.
+ */
+private fun planetBonuses(
+    planet: Planet,
+    config: BalanceConfig,
+): List<CommanderBonus> = buildList {
+    if (planet.scannerLevel > 0) {
+        add(
+            CommanderBonus(
+                label = "СКАНЕР · ОБЗОР",
+                value = "${formatUnits(Economy.scanRadiusUnits(planet.scannerLevel, config))} ед.",
+                detail = "уровень ${planet.scannerLevel} · только полёты с этой планеты"
+            )
+        )
+    }
+    if (planet.techLabLevel > 0) {
+        add(
+            CommanderBonus(
+                label = "ЛАБОРАТОРИЯ · ВЕРФЬ",
+                value = "+${percent(Economy.techLabBuildSpeedBonus(planet.techLabLevel))}",
+                detail = "уровень ${planet.techLabLevel} · только эта планета"
+            )
+        )
+        add(
+            CommanderBonus(
+                label = "ЛАБОРАТОРИЯ · СТРОЙКА",
+                value = "+${percent(Economy.techLabUpgradeSpeedBonus(planet.techLabLevel))}",
+                detail = "только эта планета"
+            )
+        )
+    }
+    if (planet.hqLevel > 0) {
+        add(
+            CommanderBonus(
+                label = "ШТАБ · ДОБЫЧА",
+                value = "+${percent(Economy.HQ_PRODUCTION_BONUS_PER_LEVEL * planet.hqLevel)}",
+                detail = "HQ ${planet.hqLevel} · только эта планета"
+            )
+        )
+        add(
+            CommanderBonus(
+                label = "ШТАБ · СТРОЙКА",
+                value = "+${percent(Economy.HQ_BUILD_SPEED_BONUS_PER_LEVEL * planet.hqLevel)}",
+                detail = "только стройки на этой планете"
+            )
+        )
+    }
 }
 
 /** Удобный доступ к производству колонии (для UI). */

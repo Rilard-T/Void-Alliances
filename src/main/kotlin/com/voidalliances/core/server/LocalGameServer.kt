@@ -145,6 +145,8 @@ class LocalGameServer(
                     underlying.raidAnomaly(command.request)
                 is com.voidalliances.core.protocol.EquipCosmeticCommand ->
                     underlying.equipCosmetic(command.itemId)
+                is com.voidalliances.core.protocol.InitializeProfileCommand ->
+                    underlying.initializeProfile(command.nickname, command.faction)
                 is com.voidalliances.core.protocol.AdminAddResourcesCommand -> {
                     val server = underlying as? LocalAuthoritativeServer
                         ?: throw GameException(com.voidalliances.core.model.GameErrorCode.INVALID_REQUEST, "Админ-команды доступны только локальному серверу")

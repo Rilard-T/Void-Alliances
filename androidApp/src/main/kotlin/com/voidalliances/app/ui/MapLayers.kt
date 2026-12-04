@@ -622,8 +622,10 @@ fun GalaxyMapLayer(
                     mission.missionType.name == "ATTACK" -> VisorColors.ProgressAttack
                     else -> VisorColors.VesperaAccent
                 }
-                val prefix = if (mission.status == MissionStatus.ARRIVED) "DONE" else if (isReturning) "RET" else mission.missionType.name.take(3)
-                val timeLabel = if (mission.status == MissionStatus.ARRIVED) "READY" else formatDuration(mission.arrivalTime - now)
+                val orbitLeft = mission.orbitRemainingSeconds(now) * 1000L
+                val prefix = if (mission.status == MissionStatus.ARRIVED) "ORBIT" else if (isReturning) "RET" else mission.missionType.name.take(3)
+                val timeLabel = if (mission.status == MissionStatus.ARRIVED) formatDuration(orbitLeft)
+                else formatDuration(mission.arrivalTime - now)
                 Box(
                     Modifier
                         .offset(x = mx - 40.dp, y = my - 24.dp)

@@ -16,6 +16,7 @@ import com.voidalliances.core.model.Biome
 import com.voidalliances.app.debug.DevLog
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
 import kotlin.math.PI
 import kotlin.math.abs
@@ -54,6 +55,8 @@ private data class SquadTrack(
     val initialCount: Int,
     val phaseSeed: Float,
     val orbitSign: Float,
+    /** Флагман атакующего (авианосец): с него идёт вид из рубки и он держит тыл. */
+    val isFlagship: Boolean = false,
 )
 
 class BattleRenderer(
@@ -106,6 +109,9 @@ class BattleRenderer(
     private var height: Int = 1
 
     private var lastFrameNanos: Long = 0L
+    /** Сглаженное направление каждого отряда (защита от разворотов за кадр). */
+    private val smoothedForward = mutableMapOf<String, FloatArray>()
+    private var orientationDtSec: Float = 0.016f
     private var localPlaybackMs: Long = 0L
     /** Сглаженное время отрисовки: гасит «ступеньки» на больших скоростях. */
     private var renderPlaybackMs: Double = 0.0
@@ -116,7 +122,9 @@ class BattleRenderer(
     private val modelMatrix = FloatArray(16)
 
     init {
-        val maneuvers = events.filterIsInstance<SquadManeuver>()
+        // Один отряд = один трек. Раньше повторный манёвр того же squadId
+        // создавал второй корабль-«дубль», и на карте появлялись лишние модели.
+        val maneuvers = events.filterIsInstance<SquadManeuver>().distinctBy { it.squadId }
         val tracks = mutableListOf<SquadTrack>()
 
         val perSideTypeIndex = mutableMapOf<Pair<BattleSide, CombatantType>, Int>()
@@ -159,6 +167,11 @@ class BattleRenderer(
                 initialCount = allocatedBySquad[maneuver.squadId] ?: 1,
                 phaseSeed = idx * 0.85f + stableHash(maneuver.squadId) * (2f * PI.toFloat()),
                 orbitSign = if (classIdx % 2 == 0) 1f else -1f,
+                isFlagship = maneuver.flagship || (
+                    maneuver.side == BattleSide.ATTACKER &&
+                        maneuver.shipType?.hull == ShipClass.CARRIER &&
+                        tracks.none { it.isFlagship }
+                    ),
             )
         }
 
@@ -194,7 +207,49 @@ class BattleRenderer(
             )
         }
 
+        // Флагман обязан быть на карте: если в реплее нет его манёвра (старый
+        // реплей или авианосец не попал в лог), создаём настоящий боевой юнит
+        // в тылу атакующего. Без него переключение из рубки в ORBIT VIEW
+        // показывало пустоту на месте корабля наблюдения.
+        if (tracks.none { it.isFlagship }) {
+            val carrierType = report.flagshipShipType
+                ?: (report.survivingAttackerShips.keys + report.attackerLosses.ships.keys)
+                    .firstOrNull { it.hull == ShipClass.CARRIER }
+                ?: ShipType(ShipClass.CARRIER, ShipTier.MK1)
+            val rear = flagshipAnchor()
+            tracks += SquadTrack(
+                squadId = "attacker_flagship",
+                side = BattleSide.ATTACKER,
+                combatantType = CombatantType.CARRIER,
+                shipType = carrierType,
+                faction = attackerFaction,
+                maneuverStartMs = 0L,
+                maneuverDurationMs = 1L,
+                startPos = rear,
+                anchorPos = rear,
+                trajectory = listOf(rear, rear, rear, rear),
+                initialCount = 1,
+                phaseSeed = 0.25f,
+                orbitSign = 1f,
+                isFlagship = true,
+            )
+        }
+
         squadTracks = tracks
+    }
+
+    /**
+     * Точка флагмана: дальше всех от линии соприкосновения, в тылу строя.
+     * Авианосец ведёт огонь поддержки с дистанции и не лезет в авангард.
+     */
+    private fun flagshipAnchor(): FloatArray {
+        val base = computeEchelonAnchor(
+            side = BattleSide.ATTACKER,
+            combatant = CombatantType.CARRIER,
+            slotIndex = 0,
+            slotTotal = 1,
+        )
+        return floatArrayOf(base[0] * FLAGSHIP_REAR_MULTIPLIER, base[1] + 0.6f, base[2])
     }
 
     /**
@@ -292,7 +347,8 @@ class BattleRenderer(
     ): FloatArray {
         val sideSign = if (side == BattleSide.ATTACKER) -1f else 1f
         val (xDist, yBase, zSpread) = when (combatant) {
-            CombatantType.CARRIER, CombatantType.CARGO -> Triple(24.0f, 1.8f, 12.0f)
+            // Авианосец/транспорт — тыл строя: дальше от центра, чем боевые корпуса.
+            CombatantType.CARRIER, CombatantType.CARGO -> Triple(30.0f, 1.8f, 12.0f)
             CombatantType.ORBITAL_DEFENSE -> Triple(20.0f, -0.5f, 10.0f)
             CombatantType.BOMBER -> Triple(18.0f, 1.2f, 14.0f)
             CombatantType.FIGHTER -> Triple(13.0f, -0.35f, 16.0f)
@@ -441,6 +497,7 @@ class BattleRenderer(
         // время догоняет реальное экспоненциально: движение остаётся плавным,
         // а расхождение с HUD — в пределах десятых долей секунды.
         val dtSec = (frameDtMs / 1000.0).coerceIn(0.001, 0.1)
+        orientationDtSec = dtSec.toFloat()
         val targetMs = localPlaybackMs.toDouble()
         if (renderPlaybackMs <= 0.0 || renderPlaybackMs > targetMs + 250.0) {
             renderPlaybackMs = targetMs
@@ -559,19 +616,28 @@ class BattleRenderer(
 
         // Squads (ships & orbital defense batteries) strictly nose-first along velocity.
         for (track in squadTracks) {
+            // В виде из рубки мы находимся внутри флагмана: его модель не рисуем,
+            // но при переключении в ORBIT VIEW он сразу появляется на карте.
+            if (track.isFlagship && cameraMode == BattleCameraMode.BRIDGE_COCKPIT) continue
             val lostSoFar = destroyedBySquad[track.squadId]
                 ?.filter { it.timestampMs <= t }
                 ?.sumOf { it.unitsLost } ?: 0
-            val alive = (track.initialCount - lostSoFar).coerceAtLeast(0)
+            // Флагман — корабль наблюдения: он остаётся на карте даже после
+            // тяжёлых потерь, иначе рубилка/обзор теряет точку отсчёта.
+            val alive = if (track.isFlagship) 1
+            else (track.initialCount - lostSoFar).coerceAtLeast(0)
             if (alive <= 0) continue
 
-            val pos = squadPosition(track, t)
+            val pos = if (track.isFlagship) flagshipAnchor() else squadPosition(track, t)
             val orientation = squadOrientation(track, t)
             val fwd = orientation.forward
             val up = orientation.up
             val right = orientation.right
 
-            val shipColor = if (track.side == BattleSide.ATTACKER) Rgba(0.22f, 0.55f, 0.95f) else Rgba(0.95f, 0.32f, 0.28f)
+            // Цвет корпуса — по фракции корабля, а не по стороне боя. Раньше все
+            // атакующие были синими, а защитники красными, из-за чего корабли
+            // одной расы выглядели «чужими» и читались как лишние модели.
+            val shipColor = factionHullColor(track.faction)
             val asset = ShipAssetCatalog.forCombatant(track.faction, track.combatantType)
             val meshKey = asset?.key ?: ShipAssetCatalog.proceduralKey(track.combatantType)
             val diffuseMap = asset?.diffusePath?.let(textureProvider::texture)
@@ -797,11 +863,57 @@ class BattleRenderer(
         val right: FloatArray,
     )
 
+    private fun baseForwardOf(track: SquadTrack): FloatArray =
+        floatArrayOf(if (track.side == BattleSide.ATTACKER) 1f else -1f, 0f, 0f)
+
+    /**
+     * Направление движения отряда по производной кубической кривой.
+     *
+     * Раньше ориентация считалась конечной разностью позиций, а позиция после
+     * прибытия ещё и «дрейфовала» синусоидой — из-за этого вектор скорости
+     * дрожал, и корабли хаотично крутились на месте. Производная Безье
+     * аналитическая, а после прибытия берётся направление захода на точку.
+     */
+    private fun squadTangent(track: SquadTrack, timeMs: Long): FloatArray {
+        val fallback = baseForwardOf(track)
+        val path = track.trajectory
+        if (path.size < 4) return fallback
+        val duration = track.maneuverDurationMs.coerceAtLeast(1L)
+        val u = if (timeMs <= track.maneuverStartMs) 0f
+        else ((timeMs - track.maneuverStartMs).toFloat() / duration).coerceIn(0f, 1f)
+        val eased = u * u * (3f - 2f * u)
+        val travel = normalize3Or(
+            floatArrayOf(path[3][0] - path[0][0], path[3][1] - path[0][1], path[3][2] - path[0][2]),
+            fallback
+        )
+
+        val d = cubicBezierDerivative(path[0], path[1], path[2], path[3], eased)
+        var dir = if (length3(d) > 1e-4f) normalize3(d) else travel
+        // Никогда не летим задом наперёд: знак направления всегда совпадает
+        // с общим направлением на точку рандеву.
+        val dot = dir[0] * travel[0] + dir[1] * travel[1] + dir[2] * travel[2]
+        if (dot < 0f) dir = travel
+        return dir
+    }
+
+    private fun cubicBezierDerivative(p0: FloatArray, p1: FloatArray, p2: FloatArray, p3: FloatArray, t: Float): FloatArray {
+        val mt = 1f - t
+        val a = 3f * mt * mt
+        val b = 6f * mt * t
+        val c = 3f * t * t
+        return floatArrayOf(
+            a * (p1[0] - p0[0]) + b * (p2[0] - p1[0]) + c * (p3[0] - p2[0]),
+            a * (p1[1] - p0[1]) + b * (p2[1] - p1[1]) + c * (p3[1] - p2[1]),
+            a * (p1[2] - p0[2]) + b * (p2[2] - p1[2]) + c * (p3[2] - p2[2]),
+        )
+    }
+
     private fun squadOrientation(track: SquadTrack, timeMs: Long): ShipOrientation {
-        val sideSign = if (track.side == BattleSide.ATTACKER) 1f else -1f
-        val baseForward = floatArrayOf(sideSign, 0f, 0f)
+        val baseForward = baseForwardOf(track)
         val worldUp = floatArrayOf(0f, 1f, 0f)
 
+        // Тяжёлые корпуса и турели не маневрируют: их нос смотрит по оси строя,
+        // поэтому они не «закладывают виражи» и не крутятся на месте.
         if (track.combatantType == CombatantType.CARRIER ||
             track.combatantType == CombatantType.CARGO ||
             track.combatantType == CombatantType.ORBITAL_DEFENSE
@@ -811,30 +923,30 @@ class BattleRenderer(
             return ShipOrientation(baseForward, up, right)
         }
 
-        val pPrev = squadPosition(track, (timeMs - 140L).coerceAtLeast(0L))
-        val pCurr = squadPosition(track, timeMs)
-        val pNext = squadPosition(track, timeMs + 140L)
-        val vCurr = floatArrayOf(pNext[0] - pPrev[0], pNext[1] - pPrev[1], pNext[2] - pPrev[2])
-        val speedNorm = length3(vCurr)
-        val rawFwd = if (speedNorm > 1e-4f) normalize3(vCurr) else baseForward
-        // Smoothly blend initial formation heading into trajectory tangent during start-up acceleration.
-        val blend = (timeMs.toFloat() / 900f).coerceIn(0f, 1f)
-        val fwd = normalize3(
+        val rawFwd = squadTangent(track, timeMs)
+        // Ограниченная скорость разворота: направление догоняет целевое
+        // экспоненциально, поэтому за один кадр корабль не может «перевернуться»
+        // и не дёргается от шума траектории.
+        val prev = smoothedForward[track.squadId]
+        val k = 1f - kotlin.math.exp(-ORIENTATION_FOLLOW_RATE * orientationDtSec)
+        val fwd = if (prev == null) rawFwd else normalize3(
             floatArrayOf(
-                baseForward[0] * (1f - blend) + rawFwd[0] * blend,
-                baseForward[1] * (1f - blend) + rawFwd[1] * blend,
-                baseForward[2] * (1f - blend) + rawFwd[2] * blend,
+                prev[0] + (rawFwd[0] - prev[0]) * k,
+                prev[1] + (rawFwd[1] - prev[1]) * k,
+                prev[2] + (rawFwd[2] - prev[2]) * k,
             )
         )
+        smoothedForward[track.squadId] = fwd
 
         var right = cross3(fwd, worldUp)
         right = if (length3(right) > 1e-4f) normalize3(right) else floatArrayOf(0f, 0f, 1f)
         val upBase = normalize3(cross3(right, fwd))
 
-        val v0 = normalize3Or(floatArrayOf(pCurr[0] - pPrev[0], 0f, pCurr[2] - pPrev[2]), fwd)
-        val v1 = normalize3Or(floatArrayOf(pNext[0] - pCurr[0], 0f, pNext[2] - pCurr[2]), fwd)
-        val turnCrossY = v0[2] * v1[0] - v0[0] * v1[2]
-        val rollRad = (turnCrossY * 6.0f * blend).coerceIn(-0.42f, 0.42f)
+        // Крен только от поперечного ускорения, с жёстким лимитом и без шума
+        // позиции: борт не «трясётся» на месте.
+        val prevDir = prev ?: fwd
+        val turnCrossY = prevDir[2] * fwd[0] - prevDir[0] * fwd[2]
+        val rollRad = (turnCrossY * TURN_BANK_GAIN).coerceIn(-0.25f, 0.25f)
         val cr = cos(rollRad)
         val sr = sin(rollRad)
         val upBanked = floatArrayOf(
@@ -848,6 +960,14 @@ class BattleRenderer(
             right[2] * cr - upBase[2] * sr,
         )
         return ShipOrientation(fwd, upBanked, rightBanked)
+    }
+
+    /** Цвет корпуса по фракции: сторона боя больше не перекрашивает корабли. */
+    private fun factionHullColor(faction: Faction): Rgba = when (faction) {
+        Faction.AEGIS -> Rgba(0.30f, 0.72f, 0.98f)
+        Faction.KRYOS -> Rgba(0.36f, 0.92f, 0.62f)
+        Faction.VESPERA -> Rgba(0.96f, 0.78f, 0.36f)
+        Faction.PIRATES -> Rgba(0.92f, 0.34f, 0.30f)
     }
 
     /**
@@ -1000,5 +1120,11 @@ class BattleRenderer(
         /** Масштаб серверных координат манёвра в координаты боевой сцены. */
         private const val TRAJECTORY_SCALE = 0.085
         private const val ENGINE_GLOW = 1.6f
+        /** Насколько флагман отодвинут назад относительно обычного авианосца. */
+        private const val FLAGSHIP_REAR_MULTIPLIER = 1.35f
+        /** Скорость доворота носа к цели (1/с). */
+        private const val ORIENTATION_FOLLOW_RATE = 5.0f
+        /** Усиление крена на повороте. */
+        private const val TURN_BANK_GAIN = 2.5f
     }
 }

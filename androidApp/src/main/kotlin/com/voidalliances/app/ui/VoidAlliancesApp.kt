@@ -610,12 +610,15 @@ fun VoidAlliancesApp(
                 }
             }
 
-            // --- 3. Кнопка переключения визора (всегда сверху и сдвинута влево от планеты) + ошибки ---
+            // --- 3. Служебные элементы визора (zIndex 12f) ---
+            // Слой специально НИЖЕ панели действий (15f) и модальных окон: раньше
+            // DEV/скорость/LOG/логотип рисовались поверх открытых окон и перекрывали
+            // кнопки. При открытых окнах эти элементы ещё и скрываются.
             Box(
                 Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(safeInsets)
-                    .zIndex(25f),
+                    .zIndex(12f),
             ) {
                 VisorToggle(
                     hidden = !visorVisible,
@@ -626,6 +629,7 @@ fun VoidAlliancesApp(
                         .padding(start = 20.dp, bottom = 8.dp),
                 )
 
+                if (!overlayOpen && !drawerOpen) {
                 VisorButton(
                     label = "LOG",
                     accent = VisorColors.VesperaAccent,
@@ -760,6 +764,29 @@ fun VoidAlliancesApp(
                             modifier = Modifier.width(64.dp).height(20.dp),
                         )
 
+                        // Быстрое переключение расы/командира для тестов.
+                        Box(Modifier.width(64.dp).height(1.dp).background(VisorColors.Hairline))
+                        VisorText("РАСА", style = VisorType.micro, color = VisorColors.TextDim)
+                        listOf(
+                            com.voidalliances.core.model.Faction.AEGIS,
+                            com.voidalliances.core.model.Faction.KRYOS,
+                            com.voidalliances.core.model.Faction.VESPERA,
+                        ).forEach { factionOption ->
+                            VisorButton(
+                                label = factionOption.shortTag(),
+                                accent = factionOption.visorAccent(),
+                                onClick = {
+                                    run {
+                                        game.initializeProfile(
+                                            nickname = if (state.player.nickname.isBlank()) "Commander" else state.player.nickname,
+                                            faction = factionOption,
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.width(64.dp).height(20.dp),
+                            )
+                        }
+
                         // Подменю спавна событий: список всех типов аномалий
                         // в текущей системе игрока + вариант «СЛУЧАЙНОЕ».
                         Box(Modifier.width(64.dp).height(1.dp).background(VisorColors.Hairline))
@@ -790,6 +817,7 @@ fun VoidAlliancesApp(
                     }
                 }
 
+                }
                 error?.let { message ->
                     VisorText(
                         "ERR // $message",
@@ -852,6 +880,16 @@ fun VoidAlliancesApp(
                 }
             }
 
+            // Новый мир: пока профиль не инициализирован, показываем стартовый экран
+            // с вводом имени и выбором расы. Без него игра не начинается.
+            if (!state.profileInitialized) {
+                StartProfileDialog(
+                    initialFaction = state.player.faction,
+                    onConfirm = { nickname, faction ->
+                        run { game.initializeProfile(nickname, faction) }
+                    },
+                )
+            }
             if (showProfile) {
                 ProfileDialog(
                     player = state.player,

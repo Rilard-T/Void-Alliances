@@ -35,6 +35,18 @@ class LocalAuthoritativeServerTest {
     private fun server(storageFile: File? = null) =
         LocalAuthoritativeServer(storageFile = storageFile, clock = { now })
 
+    /** Флагман: без авианосца бой запрещён правилом запуска. */
+    private val carrier = ShipType(ShipClass.CARRIER, ShipTier.MK1)
+
+    /** Дожимает орбитальную процедуру прибывшей миссии до её конца. */
+    private suspend fun advanceOrbit(game: LocalAuthoritativeServer, missionId: String) {
+        val arrived = game.getPlayerState().mission(missionId)
+        assertNotNull(arrived)
+        assertEquals(MissionStatus.ARRIVED, arrived.status)
+        now = arrived.orbitEndsAt
+        game.getPlayerState()
+    }
+
     @Test
     fun `building level cannot exceed HQ level`() = runTest {
         val game = server()
@@ -254,12 +266,13 @@ class LocalAuthoritativeServerTest {
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_vesta",
                 missionType = MissionType.ATTACK,
-                ships = mapOf(fighter to 2, cargoShip to 1),
+                ships = mapOf(fighter to 2, cargoShip to 1, carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to 20),
             )
         )
         val mission = launched.fleets.single()
         now = mission.arrivalTime
+        advanceOrbit(game, mission.missionId)
         val after = game.getPlayerState()
         assertEquals("player_local", after.planet("planet_vesta")!!.ownerId)
         assertTrue(after.battleReports.any { it.isPlanetCaptured })
@@ -282,12 +295,13 @@ class LocalAuthoritativeServerTest {
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_kepler",
                 missionType = MissionType.ATTACK,
-                ships = mapOf(fighter to 2, cargoShip to 1),
+                ships = mapOf(fighter to 2, cargoShip to 1, carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to 20),
             )
         )
         val mission = launched.fleets.single()
         now = mission.arrivalTime
+        advanceOrbit(game, mission.missionId)
         val after = game.getPlayerState()
         assertEquals("player_local", after.planet("planet_kepler")!!.ownerId)
         assertTrue(after.battleReports.any { it.isPlanetCaptured })
@@ -313,11 +327,13 @@ class LocalAuthoritativeServerTest {
                 originPlanetId = origin.id,
                 targetPlanetId = target.id,
                 missionType = MissionType.ATTACK,
-                ships = mapOf(fighter to 2, cargoShip to 1),
+                ships = mapOf(fighter to 2, cargoShip to 1, carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to 20),
             )
         )
-        now = launched.fleets.single().arrivalTime
+        val mission = launched.fleets.single()
+        now = mission.arrivalTime
+        advanceOrbit(game, mission.missionId)
         val after = game.getPlayerState()
         val captured = after.planet(target.id)!!
         assertEquals("player_local", captured.ownerId)
@@ -366,7 +382,8 @@ class LocalAuthoritativeServerTest {
         // Разведка летит ускоренным маршрутом, а не обычные часы.
         assertTrue(mission.arrivalTime - mission.departureTime <= LocalAuthoritativeServer.SPY_MAX_TRAVEL_MS)
         now = mission.arrivalTime
-        game.getPlayerState()
+        val onOrbit = game.getPlayerState()
+        assertEquals(MissionStatus.ARRIVED, onOrbit.mission(mission.missionId)?.status)
         val collected = game.collectMission(mission.missionId)
         val report = collected.spyReports["planet_kepler"]
         assertNotNull(report)
@@ -408,11 +425,13 @@ class LocalAuthoritativeServerTest {
                 originPlanetId = home.id,
                 targetPlanetId = "planet_vesta",
                 missionType = MissionType.ATTACK,
-                ships = mapOf(fighter to 2, cargoShip to 1),
+                ships = mapOf(fighter to 2, cargoShip to 1, carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to 20)
             )
         )
-        now = launched.fleets.single().arrivalTime
+        val mission = launched.fleets.single()
+        now = mission.arrivalTime
+        advanceOrbit(game, mission.missionId)
         val after = game.getPlayerState()
         assertEquals("player_local", after.planet("planet_vesta")!!.ownerId)
         assertTrue(after.battleReports.any { it.isPlanetCaptured })

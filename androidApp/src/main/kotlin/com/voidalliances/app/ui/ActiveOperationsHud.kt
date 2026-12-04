@@ -162,10 +162,13 @@ fun ActiveOperationsHud(
                         ?: mission.targetAnomalyId?.let { state.anomaly(it)?.type?.displayName?.uppercase(Locale.US) ?: "ANOMALY" }
                         ?: "TARGET"
                     val isArrived = mission.status == MissionStatus.ARRIVED
+                    // На орбите флот отрабатывает процедуру: показываем её таймер,
+                    // а не «ARRIVED», иначе казалось, что миссия уже схлопнулась.
+                    val orbitRemaining = mission.orbitRemainingSeconds(now) * 1000L
                     val isReturning = mission.status == MissionStatus.RETURNING
                     val route = if (isReturning) "$targetName → $originName" else "$originName → $targetName"
                     val tag = when {
-                        isArrived -> "DONE"
+                        isArrived -> "ORBIT"
                         isReturning -> "RET"
                         mission.targetAnomalyId != null -> "RAID"
                         else -> when (mission.missionType) {
@@ -186,8 +189,10 @@ fun ActiveOperationsHud(
                         tag = tag,
                         tagColor = tagColor,
                         title = route,
-                        status = if (isArrived) "ARRIVED" else formatDuration(mission.arrivalTime - now),
-                        actionLabel = if (isArrived) "ЗАБРАТЬ" else null,
+                        status = if (isArrived) "НА ОРБИТЕ · ${formatDuration(orbitRemaining)}"
+                        else formatDuration(mission.arrivalTime - now),
+                        // Кнопка лишь ускоряет процедуру: флот не исчезает, а уходит домой.
+                        actionLabel = if (isArrived) "ФОРСАЖ" else null,
                         actionEnabled = true,
                         accent = VisorColors.AegisAccent,
                         onAction = { onCollectMission(mission.missionId) },
@@ -228,7 +233,11 @@ private fun OperationRow(
         }
         Column(Modifier.weight(1f)) {
             VisorText(title, style = VisorType.micro, color = VisorColors.TextPrimary)
-            VisorText(status, style = VisorType.micro, color = if (status == "ARRIVED") tagColor else VisorColors.TextDim)
+            VisorText(
+                status,
+                style = VisorType.micro,
+                color = if (status.startsWith("НА ОРБИТЕ")) tagColor else VisorColors.TextDim,
+            )
         }
         if (actionLabel != null) {
             VisorButton(

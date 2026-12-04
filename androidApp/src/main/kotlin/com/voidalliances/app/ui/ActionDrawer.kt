@@ -1,7 +1,9 @@
 package com.voidalliances.app.ui
 
 import com.voidalliances.core.economy.BuildingEffects
+import com.voidalliances.core.economy.DropStepper
 import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
@@ -583,7 +585,8 @@ fun RemotePlanetActionContent(
     val availableShips = originPlanet.stationedFleet.filterValues { it > 0 }
     val selectedFleet = selectedShips.filterValues { it > 0 }
     val canLaunch = availableShips.isNotEmpty() && selectedFleet.isNotEmpty()
-    val hasCombatShip = selectedFleet.keys.any { it.hull != ShipClass.CARGO }
+    // Бой начинается только с флагманом: авианосец обязателен.
+    val hasFlagship = MissionRules.hasFlagship(selectedFleet)
 
     // Scrollable mission setup on top, fixed launch bar pinned to the bottom edge.
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -688,29 +691,60 @@ fun RemotePlanetActionContent(
     if (targetPlanet.ownerId != state.player.id && selectedFleet.isNotEmpty() && selectedTroops.isEmpty()) {
         VisorText("ДЛЯ ЗАХВАТА НУЖЕН ДЕСАНТ", style = VisorType.micro, color = VisorColors.ProgressAttack)
     }
+    if (selectedFleet.isNotEmpty() && !hasFlagship) {
+        VisorText("ДЛЯ БОЯ НУЖЕН ФЛАГМАН-АВИАНОСЕЦ", style = VisorType.micro, color = VisorColors.ProgressAttack)
+    }
 
     if (troopCapacity > 0) {
         VisorText("ДЕСАНТ", style = VisorType.label, color = accent)
+        val capacityUnits = troopCapacity.toInt()
+        val usedWeight = selectedTroops.entries.sumOf { (troop, count) ->
+            MissionRules.troopWeight(troop) * count
+        }
+        VisorText(
+            "ВМЕСТИМОСТЬ: $usedWeight / $capacityUnits · ШАГ ±${DropStepper.STEP}",
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+        )
         TroopType.entries.forEach { troop ->
             val sel = selectedTroops[troop] ?: 0
-            val totalTroops = selectedTroops.values.sum()
             val availableTroops = originPlanet.garrison[troop] ?: 0
+            val weight = MissionRules.troopWeight(troop)
+            val usedByOthers = (usedWeight - sel * weight).coerceAtLeast(0)
+            val maxCount = DropStepper.maxCount(troop, availableTroops, usedByOthers, capacityUnits)
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                VisorText("${troop.displayName}: $sel", style = VisorType.micro, color = VisorColors.TextPrimary)
+                VisorText(
+                    "${troop.displayName}: $sel / $maxCount",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    VisorButton(label = "-", accent = accent, enabled = sel > 0, onClick = {
-                        selectedTroops = selectedTroops.toMutableMap().apply { put(troop, (sel - 1).coerceAtLeast(0)) }
-                    }, modifier = Modifier.width(24.dp).height(20.dp))
-                    VisorButton(label = "+", accent = accent, enabled = sel < availableTroops && totalTroops < troopCapacity.toInt(), onClick = {
-                        selectedTroops = selectedTroops.toMutableMap().apply { put(troop, sel + 1) }
-                    }, modifier = Modifier.width(24.dp).height(20.dp))
-                    VisorButton(label = "MAX", accent = accent, enabled = sel < availableTroops, onClick = {
-                        val remaining = minOf(availableTroops - sel, (troopCapacity.toInt() - totalTroops + sel).coerceAtLeast(0))
-                        selectedTroops = selectedTroops.toMutableMap().apply { put(troop, sel + remaining.coerceAtLeast(0)) }
+                    // Шаг ±5, а не ±1: 20 пехотинцев или 5 танков набираются парой нажатий.
+                    VisorButton(label = "-${DropStepper.STEP}", accent = accent, enabled = sel > 0, onClick = {
+                        selectedTroops = selectedTroops.toMutableMap().apply {
+                            put(troop, DropStepper.decrease(sel))
+                        }
+                    }, modifier = Modifier.width(32.dp).height(20.dp))
+                    VisorButton(label = "+${DropStepper.STEP}", accent = accent, enabled = sel < maxCount, onClick = {
+                        selectedTroops = selectedTroops.toMutableMap().apply {
+                            put(
+                                troop,
+                                DropStepper.increase(
+                                    troop = troop,
+                                    count = sel,
+                                    available = availableTroops,
+                                    usedWeight = usedWeight,
+                                    capacity = capacityUnits,
+                                ),
+                            )
+                        }
+                    }, modifier = Modifier.width(32.dp).height(20.dp))
+                    VisorButton(label = "MAX", accent = accent, enabled = sel < maxCount, onClick = {
+                        selectedTroops = selectedTroops.toMutableMap().apply { put(troop, maxCount) }
                     }, modifier = Modifier.width(36.dp).height(20.dp))
                 }
             }
@@ -773,7 +807,7 @@ fun RemotePlanetActionContent(
         VisorButton(
             label = if (underProtectorate) "АТАКА (НУЖЕН HQ 3)" else "ОТПРАВИТЬ ФЛОТ (АТАКА)",
             accent = VisorColors.ProgressAttack,
-            enabled = canLaunch && !underProtectorate && hasCombatShip,
+            enabled = canLaunch && !underProtectorate && hasFlagship,
             onClick = { onLaunchMission(MissionType.ATTACK, selectedFleet, selectedTroops, Resources()) },
             modifier = Modifier.fillMaxWidth().height(28.dp),
         )

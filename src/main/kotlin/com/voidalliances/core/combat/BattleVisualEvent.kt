@@ -37,7 +37,15 @@ data class SquadManeuver(
     val trajectoryControlPoints: List<TrajectoryPoint>,
     val durationMs: Long,
     val faction: Faction? = null,
-    val troopType: TroopType? = null
+    val troopType: TroopType? = null,
+    /**
+     * Этот отряд — флагман (авианосец) атакующего.
+     *
+     * Флагман всегда существует как реальный боевой юнит: с его мостика идёт
+     * вид «BRIDGE COCKPIT», и он должен оставаться на карте при переключении
+     * на вид от третьего лица. В строю он держится в тылу.
+     */
+    val flagship: Boolean = false
 ) : BattleVisualEvent()
 
 /**

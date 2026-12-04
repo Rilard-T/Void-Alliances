@@ -99,6 +99,15 @@ data class Planet(
     val scannerLevel: Int
         get() = slots.filter { it.type == BuildingType.SCANNER }.maxOfOrNull { it.level } ?: 0
 
+    /**
+     * Уровень лаборатории именно на этой планете.
+     *
+     * Бонусы лаборатории локальные: сервер считает ускорение верфи/стройки
+     * по лаборатории той планеты, где идёт работа, а не по всей империи.
+     */
+    val techLabLevel: Int
+        get() = slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.level } ?: 0
+
     /** Радиус обнаружения, обеспечиваемый сканером планеты. */
     val detectionRadius: Double
         get() = Economy.scanRadiusUnits(scannerLevel)

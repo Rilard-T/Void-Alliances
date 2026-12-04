@@ -6,6 +6,8 @@ import com.voidalliances.core.combat.CombatantType
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FleetMission
+import com.voidalliances.core.model.MissionStatus
+import com.voidalliances.core.model.OrbitalMotion
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.ShipClass
@@ -224,9 +226,12 @@ class StarSystemRenderer(
         val focusPos = if (focusPlanet != null) {
             val idx = scene.planets.indexOf(focusPlanet).coerceAtLeast(0)
             val radius = 1.4f + (focusPlanet.orbit - 1).coerceAtLeast(0) * 0.75f
-            val baseAngle = idx * 1.37f + focusPlanet.id.hashCode() * 0.013f
-            val angle = baseAngle + (nowMs / 6000.0).toFloat()
-            floatArrayOf(cos(angle) * radius, 0.15f * sin(angle * 0.7f + idx), sin(angle) * radius)
+            val angle = orbitAngle(focusPlanet, idx, nowMs)
+            floatArrayOf(
+                (cos(angle) * radius).toFloat(),
+                (0.15 * sin(angle * 0.7 + idx)).toFloat(),
+                (sin(angle) * radius).toFloat(),
+            )
         } else {
             floatArrayOf(0f, 0f, 0f)
         }
@@ -292,42 +297,26 @@ class StarSystemRenderer(
         val anomalies = scene.anomalies.filter { it.isActiveAt(now) }
         val missions = scene.missions
 
-        // Ring radii: orbit 1..N -> radius 1.4 + (orbit-1)*0.75
-        val ringRadii = linkedSetOf<Float>()
-        planets.forEach { p ->
-            ringRadii += 1.4f + (p.orbit - 1).coerceAtLeast(0) * 0.75f
-        }
-        if (ringRadii.isEmpty()) ringRadii += 2.1f
-        ringRadii.forEach { r ->
-            Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.scaleM(modelMatrix, 0, r, 1f, r)
-            val ringMvp = FloatArray(16)
-            Matrix.multiplyMM(ringMvp, 0, vpMatrix, 0, modelMatrix, 0)
-            ringProgram.use()
-            ringProgram.setMat4("uMvp", ringMvp)
-            ringProgram.setMat4("uModel", modelMatrix)
-            ringProgram.setVec3("uColor", accent.r, accent.g, accent.b)
-            ringProgram.setFloat("uAlpha", 0.22f)
-            ringProgram.setFloat("uDash", 0f)
-            meshCache.get(MeshKeys.RING).draw()
-        }
-
+        // Орбитальные линии рисуются ПОСЛЕ планет тонким кольцом без depth-теста:
+        // линия проходит ровно через центр планеты и не перекрывается текстурой.
         // Planets: positions on rings.
         val planetPositions = ArrayList<FloatArray>()
         planets.forEachIndexed { index, planet ->
             val radius = 1.4f + (planet.orbit - 1).coerceAtLeast(0) * 0.75f
-            val baseAngle = index * 1.37f + planet.id.hashCode() * 0.013f
-            val angle = baseAngle + (now / 6000.0).toFloat()
-            val px = cos(angle) * radius
-            val pz = sin(angle) * radius
-            val py = 0.15f * sin(angle * 0.7f + index)
+            // Угол считается в Double от завёрнутой фазы: раньше `now` (эпоха, ~1.7e12)
+            // приводился к Float, точность мантиссы терялась, и планеты либо стояли,
+            // либо прыгали по орбите.
+            val angle = orbitAngle(planet, index, now)
+            val px = (cos(angle) * radius).toFloat()
+            val pz = (sin(angle) * radius).toFloat()
+            val py = (0.15 * sin(angle * 0.7 + index)).toFloat()
             planetPositions += floatArrayOf(px, py, pz)
 
             // Planet sphere.
             // Fixed axial tilt (15-23 deg) + own spin: orbital motion (px/py/pz
             // above) stays independent from the planet's rotation around its poles.
             val tiltDeg = 15f + ((planet.id.hashCode() and 0x7fffffff) % 9)
-            val spinDeg = ((now / 1000.0) * 4.5).toFloat()
+            val spinDeg = (simulationSeconds(now) * 4.5 % 360.0).toFloat()
             GLES30.glEnable(GLES30.GL_DEPTH_TEST)
             GLES30.glDepthFunc(GLES30.GL_LEQUAL)
             GLES30.glDepthMask(true)
@@ -397,13 +386,21 @@ class StarSystemRenderer(
             }
         }
 
+        // --- Орбитальные линии: тонкие, ровно по центру планеты -------------
+        // Толстый тор (0.72..1.0 радиуса) накрывал диск планеты. Теперь это
+        // узкое кольцо, которое рисуется поверх сцены и проходит через центр.
+        planets.forEach { planet ->
+            val radius = 1.4f + (planet.orbit - 1).coerceAtLeast(0) * 0.75f
+            drawOrbitRing(radius)
+        }
+
         // Anomalies: octahedron markers with glow.
         anomalies.forEachIndexed { index, anomaly ->
             if (!anomaly.isActiveAt(now)) return@forEachIndexed
             val radius = 2.6f + index * 0.45f
-            val angle = index * 2.1f + (now / 5000.0).toFloat()
-            val ax = cos(angle) * radius
-            val az = sin(angle) * radius
+            val angle = anomalyAngle(index, now)
+            val ax = (cos(angle) * radius).toFloat()
+            val az = (sin(angle) * radius).toFloat()
             val ay = 0.35f
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, ax, ay, az)
@@ -450,13 +447,13 @@ class StarSystemRenderer(
                 targetAnomaly != null -> {
                     val ai = anomalies.indexOf(targetAnomaly)
                     val radius = 2.6f + ai * 0.45f
-                    val angle = ai * 2.1f + (now / 5000.0).toFloat()
-                    floatArrayOf(cos(angle) * radius, 0.35f, sin(angle) * radius)
+                    val angle = anomalyAngle(ai, now)
+                    floatArrayOf((cos(angle) * radius).toFloat(), 0.35f, (sin(angle) * radius).toFloat())
                 }
                 mission.targetAnomalyId != null -> {
                     // Anomaly cleared on victory; returning fleet departs from last anomaly sector on orbit 2.6f.
-                    val angle = (mission.targetAnomalyId.hashCode() and 0xff) * 0.05f + (now / 5000.0).toFloat()
-                    floatArrayOf(cos(angle) * 2.6f, 0.35f, sin(angle) * 2.6f)
+                    val angle = (mission.targetAnomalyId.hashCode() and 0xff) * 0.05 + simulationSeconds(now) / 5.0
+                    floatArrayOf((cos(angle) * 2.6).toFloat(), 0.35f, (sin(angle) * 2.6).toFloat())
                 }
                 else -> null
             }
@@ -512,7 +509,20 @@ class StarSystemRenderer(
 
             // Scaled 3D player ship model moving along the dashed route, nose oriented toward destination.
             val progress = localProgress
-            val marker = bezier(routeStart, mid, routeEnd, progress)
+            // Флот на процедуре не «схлопывается» в точку: он кружит по орбите
+            // вокруг цели, пока идёт таймер, и только потом уходит домой.
+            val marker = if (mission.status == MissionStatus.ARRIVED) {
+                val center = targetPos ?: bezier(routeStart, mid, routeEnd, progress)
+                val phase = simulationSeconds(now) * 1.4 +
+                    (mission.missionId.hashCode() and 0xff) * 0.02
+                floatArrayOf(
+                    center[0] + (cos(phase) * ORBIT_PARKING_RADIUS).toFloat(),
+                    center[1] + (0.04 * sin(phase * 2.0)).toFloat(),
+                    center[2] + (sin(phase) * ORBIT_PARKING_RADIUS).toFloat(),
+                )
+            } else {
+                bezier(routeStart, mid, routeEnd, progress)
+            }
             missionMarkers[missionIdx] = marker
             val dir = floatArrayOf(
                 routeEnd[0] - routeStart[0],
@@ -583,9 +593,9 @@ class StarSystemRenderer(
         anomalies.forEachIndexed { i, anomaly ->
             if (!anomaly.isActiveAt(now)) return@forEachIndexed
             val radius = 2.6f + i * 0.45f
-            val angle = i * 2.1f + (now / 5000.0).toFloat()
-            val ax = cos(angle) * radius
-            val az = sin(angle) * radius
+            val angle = anomalyAngle(i, now)
+            val ax = (cos(angle) * radius).toFloat()
+            val az = (sin(angle) * radius).toFloat()
             val ay = 0.35f
             projectPoint(ax, ay, az, vpMatrix, width, height, projection, planets.size + i)
         }
@@ -711,9 +721,60 @@ class StarSystemRenderer(
         programs = null
     }
 
+    /**
+     * Игровое время в секундах, но без потери точности: берётся остаток от суток.
+     * Float не может хранить epoch-мс, поэтому фазу считаем в Double.
+     */
+    private fun simulationSeconds(nowMs: Long): Double =
+        (nowMs / 1000.0) % SIMULATION_WRAP_SECONDS
+
+    /**
+     * Угол планеты на орбите: та же формула, что в core (OrbitalMotion),
+     * поэтому тесты проверяют именно то, что рисует карта.
+     */
+    private fun orbitAngle(planet: Planet, index: Int, nowMs: Long): Double =
+        OrbitalMotion.angleRad(index, planet.id, nowMs)
+
+    private fun anomalyAngle(index: Int, nowMs: Long): Double =
+        index * 2.1 + simulationSeconds(nowMs) / 5.0
+
+    /**
+     * Тонкая орбитальная линия ровно по центру планеты.
+     * Глубина отключена, чтобы линия не «пропадала» под текстурой диска.
+     */
+    private fun drawOrbitRing(radius: Float) {
+        val ringProgram = programs?.ring ?: return
+        val m = FloatArray(16)
+        Matrix.setIdentityM(m, 0)
+        // Кольцо лежит в плоскости орбит (y = 0) и совпадает с центром планеты.
+        Matrix.scaleM(m, 0, radius, 1f, radius)
+        val mvp = FloatArray(16)
+        Matrix.multiplyMM(mvp, 0, vpMatrix, 0, m, 0)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthMask(false)
+        ringProgram.use()
+        ringProgram.setMat4("uMvp", mvp)
+        ringProgram.setMat4("uModel", m)
+        ringProgram.setVec3("uColor", accent.r, accent.g, accent.b)
+        ringProgram.setFloat("uAlpha", 0.32f)
+        ringProgram.setFloat("uDash", 0f)
+        meshCache.get(MeshKeys.RING).draw()
+        GLES30.glDepthMask(true)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+    }
+
     private companion object {
         /** Радиус условной границы системы для маркеров межсистемных флотов. */
         const val SYSTEM_EDGE_RADIUS = 7.5f
+
+        /** Угловая скорость орбит (рад/с): полный оборот ≈ 37 секунд. */
+        const val ORBIT_ANGULAR_SPEED = 1.0 / 6.0
+
+        /** Период, после которого фаза заворачивается (сутки в секундах). */
+        const val SIMULATION_WRAP_SECONDS = 86_400.0
+
+        /** Радиус орбитального «дежурства» флота вокруг цели. */
+        const val ORBIT_PARKING_RADIUS = 0.28
     }
 
     private fun missionCombatantFor(mission: FleetMission): CombatantType {

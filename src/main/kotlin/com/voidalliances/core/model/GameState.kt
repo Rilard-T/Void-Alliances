@@ -39,7 +39,13 @@ data class GameState(
      * относится к моменту снимка, а дальше время идёт со скоростью [timeScale].
      * Без этого поля UI считал бы время по 1x и вся анимация дёргалась бы.
      */
-    val timeScale: Double = 1.0
+    val timeScale: Double = 1.0,
+    /**
+     * Прошёл ли игрок стартовый экран (имя командира + раса).
+     * Старые сейвы и тестовые сиды по умолчанию считаются инициализированными,
+     * а новый мир создаётся с `false`, чтобы клиент показал стартовое окно.
+     */
+    val profileInitialized: Boolean = true
 ) {
     fun planet(planetId: String): Planet? = planets.firstOrNull { it.id == planetId }
 

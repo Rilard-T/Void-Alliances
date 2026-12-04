@@ -135,6 +135,14 @@ data class EquipCosmeticCommand(
 ) : PlayerCommand
 
 @Serializable
+data class InitializeProfileCommand(
+    override val requestId: String = newRequestId(),
+    override val playerId: String? = null,
+    val nickname: String,
+    val faction: com.voidalliances.core.model.Faction
+) : PlayerCommand
+
+@Serializable
 data class SetSimulationSpeedCommand(
     override val requestId: String = newRequestId(),
     override val playerId: String? = null,

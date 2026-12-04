@@ -14,8 +14,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -190,7 +196,7 @@ fun ProfileDialog(
     ) {
         Column(
             modifier = Modifier
-                .width(480.dp)
+                .width(620.dp)
                 .background(VisorColors.Panel.copy(alpha = 0.96f))
                 .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(2.dp))
                 .padding(16.dp),
@@ -228,32 +234,133 @@ fun ProfileDialog(
                 style = VisorType.micro,
                 color = VisorColors.TextDim,
             )
-            Spacer(Modifier.height(8.dp))
-            VisorText("БОНУСЫ КОМАНДИРА", style = VisorType.label, color = accent)
-            LazyColumn(Modifier.fillMaxWidth().height(210.dp).padding(top = 6.dp)) {
-                items(profile.bonuses) { bonus ->
-                    BonusRow(bonus = bonus, accent = accent)
+            Spacer(Modifier.height(10.dp))
+
+            // Двухколоночная раскладка: слева имперские бонусы и косметика,
+            // справа — колонии со своими (локальными) бонусами построек.
+            Row(
+                Modifier.fillMaxWidth().height(420.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    VisorText("ИМПЕРСКИЕ БОНУСЫ", style = VisorType.label, color = accent)
+                    profile.bonuses.forEach { bonus -> BonusRow(bonus = bonus, accent = accent) }
+                    Spacer(Modifier.height(10.dp))
+                    VisorText("КОСМЕТИКА", style = VisorType.label, color = VisorColors.TextPrimary)
+                    CosmeticCatalog.items.forEach { cosmetic ->
+                        CosmeticRow(
+                            cosmetic = cosmetic,
+                            owned = ownedCosmetics.contains(cosmetic.id),
+                            accent = accent,
+                            onToggle = { onEquip(cosmetic.id) },
+                        )
+                    }
+                }
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    VisorText("ПЛАНЕТЫ ИМПЕРИИ", style = VisorType.label, color = accent)
+                    profile.colonies.forEach { colony ->
+                        ColonyRow(colony = colony, accent = accent, onClick = { onSelectPlanet(colony.planetId) })
+                    }
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            VisorText("МОИ ПЛАНЕТЫ", style = VisorType.label, color = accent)
-            LazyColumn(Modifier.fillMaxWidth().height(150.dp).padding(top = 6.dp)) {
-                items(profile.colonies) { colony ->
-                    ColonyRow(colony = colony, accent = accent, onClick = { onSelectPlanet(colony.planetId) })
+        }
+    }
+}
+
+/**
+ * Стартовый экран нового профиля: имя командира и выбор расы.
+ *
+ * Показывается, только если сервер ещё не инициализировал профиль
+ * (`GameState.profileInitialized == false`). В DEV-панели те же данные можно
+ * переключить повторно.
+ */
+@Composable
+fun StartProfileDialog(
+    initialFaction: Faction,
+    onConfirm: (String, Faction) -> Unit,
+) {
+    var nickname by remember { mutableStateOf("") }
+    var faction by remember { mutableStateOf(initialFaction) }
+    val accent = faction.visorAccent()
+    val canStart = nickname.trim().length >= 2
+    Dialog(
+        onDismissRequest = { },
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false),
+    ) {
+        Column(
+            Modifier
+                .width(420.dp)
+                .background(VisorColors.Panel.copy(alpha = 0.98f))
+                .border(1.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            VisorText("НОВЫЙ КОМАНДИР", style = VisorType.title, color = VisorColors.TextPrimary)
+            VisorText("ВВЕДИТЕ ИМЯ И ВЫБЕРИТЕ РАСУ", style = VisorType.micro, color = VisorColors.TextDim)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(32.dp)
+                    .background(VisorColors.Void.copy(alpha = 0.5f), RoundedCornerShape(2.dp))
+                    .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    value = nickname,
+                    onValueChange = { nickname = it.take(18) },
+                    singleLine = true,
+                    textStyle = VisorType.body.copy(color = VisorColors.TextPrimary),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(accent),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (nickname.isEmpty()) {
+                    VisorText("ИМЯ КОМАНДИРА", style = VisorType.micro, color = VisorColors.TextDim)
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            VisorText("КОСМЕТИКА", style = VisorType.label, color = VisorColors.TextPrimary)
-            LazyColumn(Modifier.fillMaxWidth().height(150.dp).padding(top = 6.dp)) {
-                items(CosmeticCatalog.items) { cosmetic ->
-                    CosmeticRow(
-                        cosmetic = cosmetic,
-                        owned = ownedCosmetics.contains(cosmetic.id),
-                        accent = accent,
-                        onToggle = { onEquip(cosmetic.id) },
-                    )
+            VisorText("РАСА", style = VisorType.micro, color = VisorColors.TextDim)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(Faction.AEGIS, Faction.KRYOS, Faction.VESPERA).forEach { option ->
+                    val selected = option == faction
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(30.dp)
+                            .background(
+                                if (selected) option.visorAccent().copy(alpha = 0.18f) else VisorColors.Void.copy(alpha = 0.2f),
+                                RoundedCornerShape(2.dp),
+                            )
+                            .border(
+                                1.dp,
+                                if (selected) option.visorAccent().copy(alpha = 0.8f) else VisorColors.Hairline,
+                                RoundedCornerShape(2.dp),
+                            )
+                            .pointerInput(option) { detectTapGestures { faction = option } },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        VisorText(
+                            option.shortTag(),
+                            style = VisorType.micro,
+                            color = if (selected) option.visorAccent() else VisorColors.TextDim,
+                        )
+                    }
                 }
             }
+            VisorButton(
+                label = "НАЧАТЬ СЛУЖБУ",
+                accent = accent,
+                enabled = canStart,
+                onClick = { onConfirm(nickname.trim(), faction) },
+                modifier = Modifier.fillMaxWidth().height(30.dp),
+            )
         }
     }
 }
@@ -291,6 +398,14 @@ fun ColonyRow(colony: ColonySummary, accent: Color, onClick: () -> Unit) {
                 style = VisorType.micro,
                 color = VisorColors.TextDim,
             )
+            // Бонусы зданий этой планеты: они не переносятся на другие колонии.
+            colony.bonuses.forEach { bonus ->
+                VisorText(
+                    "${bonus.label}: ${bonus.value}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextDim,
+                )
+            }
         }
         VisorText(
             "${formatAmount(colony.resources.metal)}M · ФЛОТ ${colony.fleetCount}",

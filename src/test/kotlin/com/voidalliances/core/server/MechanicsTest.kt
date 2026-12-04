@@ -2,6 +2,10 @@ package com.voidalliances.core.server
 
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.combat.BattleForce
+import com.voidalliances.core.combat.BattleSide
+import com.voidalliances.core.economy.DropStepper
+import com.voidalliances.core.model.GameErrorCode
+import com.voidalliances.core.model.OrbitalMotion
 import com.voidalliances.core.combat.BattleSetup
 import com.voidalliances.core.combat.CombatEngine
 import com.voidalliances.core.combat.SquadManeuver
@@ -25,6 +29,8 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.fail
+import com.voidalliances.core.model.GameException
 import kotlin.test.assertTrue
 
 /**
@@ -40,6 +46,7 @@ class MechanicsTest {
     private val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
     private val cargo = ShipType(ShipClass.CARGO, ShipTier.MK1)
     private val interceptor = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
+    private val carrier = ShipType(ShipClass.CARRIER, ShipTier.MK1)
 
     // ---------------------------------------------------------------------------------------------
     // Генерация систем и планет
@@ -85,11 +92,16 @@ class MechanicsTest {
                 originPlanetId = "planet_helios",
                 targetPlanetId = target.id,
                 missionType = MissionType.ATTACK,
-                ships = mapOf(fighter to 2, cargo to 1),
+                ships = mapOf(fighter to 2, cargo to 1, carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to 20)
             )
         )
-        now = launched.fleets.single().arrivalTime
+        val mission = launched.fleets.single()
+        now = mission.arrivalTime
+        // Бой считается по завершении процедуры на орбите.
+        val onOrbit = game.getPlayerState().mission(mission.missionId)!!
+        assertEquals(MissionStatus.ARRIVED, onOrbit.status)
+        now = onOrbit.orbitEndsAt
         val captured = game.getPlayerState().planet(target.id)!!
         assertEquals("player_local", captured.ownerId)
         assertTrue(captured.slots.count { it.type == null } >= 5, "На захваченной планете должны быть свободные слоты")
@@ -289,12 +301,263 @@ class MechanicsTest {
 
         assertEquals(state.ownedPlanets().size, profile.colonyCount)
         assertEquals(profile.colonyCount, profile.colonies.size)
-        assertTrue(profile.bonuses.any { it.label.contains("СКАНЕР") })
-        assertTrue(profile.bonuses.any { it.label.contains("ЛАБОРАТОРИЯ") })
+        // Бонусы зданий — локальные, поэтому они живут в карточке планеты,
+        // а имперский профиль содержит только общие модификаторы.
+        val planetBonuses = profile.colonies.flatMap { it.bonuses }
+        assertTrue(planetBonuses.any { it.label.contains("СКАНЕР") || it.label.contains("ШТАБ") })
         assertTrue(profile.bonuses.any { it.label.contains("ШТУРМ") })
+        assertTrue(
+            profile.bonuses.none { it.label.contains("ЛАБОРАТОРИЯ") },
+            "Лаборатория не должна давать имперский бонус: он действует только на своей планете"
+        )
         assertTrue(profile.totalResources.metal > 0.0)
         assertTrue(profile.productionPerSecond.metal >= 0.0)
         assertTrue(profile.colonies.any { it.planetId == "planet_helios" })
+    }
+
+    private suspend fun assertFailsWithGameException(block: suspend () -> Unit): GameException {
+        try {
+            block()
+        } catch (error: GameException) {
+            return error
+        }
+        fail("Ожидалась GameException, но операция завершилась успешно")
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Локальные бонусы зданий: лаборатория действует только на своей планете
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `tech lab speeds up production only on its own planet`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val home = base.planet("planet_helios")!!
+        val labPlanet = home.copy(
+            id = "planet_lab",
+            name = "Lab World",
+            orbit = 7,
+            slots = home.slots + BuildingSlot(slotId = 12, type = BuildingType.TECH_LAB, level = 3)
+        )
+        val plainPlanet = home.copy(
+            id = "planet_plain",
+            name = "Plain World",
+            orbit = 8,
+            slots = home.slots
+        )
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = base.planets + labPlanet + plainPlanet)
+        )
+
+        // Верфь на планете с лабораторией строится быстрее, чем на соседней.
+        val labOrder = game.buildShips("planet_lab", fighter, count = 1)
+            .planet("planet_lab")!!.shipBuildQueue.single()
+        val plainOrder = game.buildShips("planet_plain", fighter, count = 1)
+            .planet("planet_plain")!!.shipBuildQueue.single()
+        val labSeconds = labOrder.completesAt - game.getPlayerState().serverTimestamp
+        val plainSeconds = plainOrder.completesAt - game.getPlayerState().serverTimestamp
+        assertTrue(
+            labSeconds < plainSeconds,
+            "Лаборатория должна ускорять верфь только на своей планете: $labSeconds vs $plainSeconds"
+        )
+
+        // Стройка зданий: та же локальность, бонус идёт от лаборатории планеты.
+        val labUpgrade = game.startUpgrade("planet_lab", slotId = 9, buildingType = BuildingType.STORAGE)
+        val plainUpgrade = game.startUpgrade("planet_plain", slotId = 9, buildingType = BuildingType.STORAGE)
+        val labSlot = labUpgrade.planet("planet_lab")!!.slot(9)!!
+        val plainSlot = plainUpgrade.planet("planet_plain")!!.slot(9)!!
+        assertTrue(
+            (labSlot.upgradeCompletesAt!! - labUpgrade.serverTimestamp) <
+                (plainSlot.upgradeCompletesAt!! - plainUpgrade.serverTimestamp),
+            "Лаборатория ускоряет стройку только на планете, где она построена"
+        )
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Флагман: обязателен для боя, в тылу и всегда на карте
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `attack requires a flagship carrier`() = runTest {
+        val game = server()
+        val error = assertFailsWithGameException {
+            game.launchFleet(
+                LaunchFleetRequest(
+                    originPlanetId = "planet_helios",
+                    targetPlanetId = "planet_kepler",
+                    missionType = MissionType.ATTACK,
+                    ships = mapOf(fighter to 2, cargo to 1)
+                )
+            )
+        }
+        assertEquals(GameErrorCode.INVALID_REQUEST, error.code)
+        assertTrue(game.getPlayerState().fleets.isEmpty())
+
+        // С авианосцем миссия запускается.
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_kepler",
+                missionType = MissionType.ATTACK,
+                ships = mapOf(fighter to 2, cargo to 1, carrier to 1)
+            )
+        )
+        assertEquals(1, launched.fleets.size)
+    }
+
+    @Test
+    fun `combat engine marks flagship and keeps it behind the line`() {
+        val target = Planet(
+            id = "planet_flagship_target",
+            systemId = "system_sol",
+            ownerId = "player_rival",
+            name = "Flagship Target",
+            biome = Biome.DESERT,
+            stationedFleet = mapOf(fighter to 1)
+        )
+        val resolution = CombatEngine().resolve(
+            BattleSetup(
+                planet = target,
+                attacker = BattleForce(
+                    playerId = "player_local",
+                    faction = Faction.AEGIS,
+                    ships = mapOf(fighter to 6, carrier to 1)
+                ),
+                defenderPlayerId = "player_rival",
+                defenderFaction = Faction.KRYOS,
+                seed = 777L
+            )
+        )
+        val maneuvers = resolution.report.events.filterIsInstance<SquadManeuver>()
+        val flagship = maneuvers.single { it.flagship }
+        assertEquals(ShipClass.CARRIER, flagship.shipType?.hull)
+        assertEquals(BattleSide.ATTACKER, flagship.side)
+        assertEquals(resolution.report.flagshipShipType?.hull, ShipClass.CARRIER)
+
+        // Флагман стоит дальше от центра боя, чем истребители своего строя.
+        val flagshipX = kotlin.math.abs(flagship.trajectoryControlPoints.last().x)
+        val fighterX = maneuvers
+            .filter { it.side == BattleSide.ATTACKER && it.shipType?.hull == ShipClass.FIGHTER }
+            .maxOf { kotlin.math.abs(it.trajectoryControlPoints.last().x) }
+        assertTrue(flagshipX > fighterX, "Флагман должен держаться в тылу строя")
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Степпер десанта: шаг больше единицы и границы 0..максимум
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `drop stepper changes count by five within limits`() {
+        assertEquals(0, DropStepper.decrease(3))
+        assertEquals(0, DropStepper.decrease(0))
+        // Шаг 5, ограничен доступным гарнизоном и весом.
+        assertEquals(5, DropStepper.increase(TroopType.INFANTRY, 0, available = 20, usedWeight = 0, capacity = 100))
+        assertEquals(20, DropStepper.increase(TroopType.INFANTRY, 18, available = 20, usedWeight = 18, capacity = 100))
+        // Мех весит 4: в остаток 10 влезает только 2 (шаг урезается вместимостью).
+        assertEquals(2, DropStepper.increase(TroopType.MECH, 0, available = 10, usedWeight = 0, capacity = 10))
+        // Ноль и максимум — достижимые границы.
+        assertEquals(0, DropStepper.maxCount(TroopType.INFANTRY, available = 0, usedWeight = 0, capacity = 100))
+        assertEquals(5, DropStepper.maxCount(TroopType.INFANTRY, available = 50, usedWeight = 0, capacity = 5))
+        assertEquals(4, DropStepper.decrease(9))
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Орбитальное движение планет
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `planet orbit angle advances continuously in real time`() {
+        val start = now
+        val a0 = OrbitalMotion.angleRad(0, "planet_helios", start)
+        val a1 = OrbitalMotion.angleRad(0, "planet_helios", start + 5_000L)
+        val a2 = OrbitalMotion.angleRad(0, "planet_helios", start + 10_000L)
+        assertTrue(kotlin.math.abs(a1 - a0) > 0.001, "Планета должна двигаться по орбите уже за 5 секунд")
+        assertTrue(kotlin.math.abs(a2 - a1) > 0.001)
+        // Соседние планеты не совпадают по фазе.
+        assertNotEquals(a0, OrbitalMotion.angleRad(1, "planet_vesta", start))
+        // Позиция действительно смещается (а не только угол).
+        val p0 = OrbitalMotion.position(0, "planet_helios", 2, start)
+        val p1 = OrbitalMotion.position(0, "planet_helios", 2, start + 30_000L)
+        assertNotEquals(p0, p1)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Жизненный цикл миссии: орбитальная фаза + автовозврат
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `mission works an orbit timer then returns home automatically`() = runTest {
+        val game = server()
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_kepler",
+                missionType = MissionType.SPY,
+                ships = mapOf(interceptor to 1)
+            )
+        )
+        val mission = launched.fleets.single()
+        now = mission.arrivalTime
+        val onOrbit = game.getPlayerState().mission(mission.missionId)!!
+        assertEquals(MissionStatus.ARRIVED, onOrbit.status)
+        assertEquals(mission.arrivalTime, onOrbit.orbitStartedAt)
+        assertTrue(onOrbit.orbitEndsAt > onOrbit.orbitStartedAt)
+        // Пока идёт процедура, ничего не «схлопывается».
+        assertTrue(game.getPlayerState().spyReports.isEmpty())
+
+        // Нажатие на плашку лишь ускоряет процедуру: флот уходит в RETURNING.
+        val forced = game.collectMission(mission.missionId)
+        val returning = forced.mission(mission.missionId)!!
+        assertEquals(MissionStatus.RETURNING, returning.status)
+        assertTrue(forced.spyReports.containsKey("planet_kepler"))
+        assertTrue(returning.arrivalTime > forced.serverTimestamp)
+
+        // Автовозврат по таймеру: дома корабль снова на планете.
+        now = returning.arrivalTime
+        val home = game.getPlayerState()
+        assertTrue(home.mission(mission.missionId) == null)
+        assertEquals(4, home.planet("planet_helios")!!.stationedFleet[interceptor])
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Фракции и флагман в 3D-сцене
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `battle maneuvers keep each squad on its own side and faction`() {
+        val target = Planet(
+            id = "planet_faction_filter",
+            systemId = "system_sol",
+            ownerId = "player_rival",
+            name = "Faction Check",
+            biome = Biome.ICE,
+            slots = listOf(
+                BuildingSlot(slotId = BuildingSlot.ORBITAL_SLOT_ID, type = BuildingType.ORBITAL_DEFENSE, level = 1)
+            ),
+            stationedFleet = mapOf(interceptor to 1)
+        )
+        val resolution = CombatEngine().resolve(
+            BattleSetup(
+                planet = target,
+                attacker = BattleForce(
+                    playerId = "player_local",
+                    faction = Faction.VESPERA,
+                    ships = mapOf(fighter to 2, carrier to 1)
+                ),
+                defenderPlayerId = "player_rival",
+                defenderFaction = Faction.AEGIS,
+                seed = 2024L
+            )
+        )
+        val maneuvers = resolution.report.events.filterIsInstance<SquadManeuver>()
+        // Один отряд — одно событие: рендер не должен задваивать модели.
+        assertEquals(maneuvers.size, maneuvers.map { it.squadId }.distinct().size)
+        maneuvers.forEach { m ->
+            val expected = if (m.side == BattleSide.ATTACKER) Faction.VESPERA else Faction.AEGIS
+            assertEquals(expected, m.faction, "Отряд ${m.squadId} должен принадлежать своей стороне")
+        }
+        // Орбитальная оборона не появляется у атакующего.
+        assertTrue(maneuvers.none { it.side == BattleSide.ATTACKER && it.shipType == null && it.troopType == null })
     }
 
     @Test

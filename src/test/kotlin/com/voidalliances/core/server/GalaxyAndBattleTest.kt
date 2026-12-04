@@ -43,6 +43,7 @@ class GalaxyAndBattleTest {
     private val interceptor = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
     private val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
     private val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
+    private val carrier = ShipType(ShipClass.CARRIER, ShipTier.MK1)
 
     // ---------------------------------------------------------------------------------------------
     // а) Полный цикл ATTACK: бой -> отчёт -> захват планеты
@@ -57,7 +58,7 @@ class GalaxyAndBattleTest {
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_kepler",
                 missionType = MissionType.ATTACK,
-                ships = mapOf(fighter to 2, cargoShip to 1),
+                ships = mapOf(fighter to 2, cargoShip to 1, carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to 10),
                 cargo = Resources(metal = 100.0)
             )
@@ -65,9 +66,13 @@ class GalaxyAndBattleTest {
         val mission = launched.fleets.single()
         assertEquals(MissionStatus.IN_TRANSIT, mission.status)
 
-        // Прыгаем к моменту прибытия: сервер сам обязан провести бой.
+        // Прыгаем к моменту прибытия: флот выходит на орбиту, а бой сервер
+        // проводит по завершении орбитальной процедуры.
         now = mission.arrivalTime
-        val after = game.getPlayerState()
+        val onOrbit = game.getPlayerState()
+        assertEquals(MissionStatus.ARRIVED, onOrbit.mission(mission.missionId)?.status)
+        assertTrue(onOrbit.mission(mission.missionId)!!.orbitEndsAt > mission.arrivalTime)
+        val after = advanceOrbit(game, mission.missionId)
 
         val report = after.battleReports.single()
         assertEquals("planet_kepler", report.planetId)
@@ -122,12 +127,14 @@ class GalaxyAndBattleTest {
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_npc_guard",
                 missionType = MissionType.ATTACK,
-                ships = mapOf(fighter to 2)
+                ships = mapOf(fighter to 2, carrier to 1)
             )
         )
         val mission = launched.fleets.single()
         now = mission.arrivalTime
-        val after = game.getPlayerState()
+        // На орбите флот ещё работает: бой считается по окончании процедуры.
+        assertEquals(MissionStatus.ARRIVED, game.getPlayerState().mission(mission.missionId)?.status)
+        val after = advanceOrbit(game, mission.missionId)
 
         val report = after.battleReports.single()
         assertTrue(!report.isPlanetCaptured)
@@ -217,7 +224,7 @@ class GalaxyAndBattleTest {
             RaidAnomalyRequest(
                 originPlanetId = "planet_helios",
                 anomalyId = "anomaly_cache",
-                ships = mapOf(interceptor to 2, cargoShip to 1),
+                ships = mapOf(interceptor to 2, cargoShip to 1, carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to 5)
             )
         )
@@ -225,7 +232,7 @@ class GalaxyAndBattleTest {
         assertEquals("anomaly_cache", mission.targetAnomalyId)
 
         now = mission.arrivalTime
-        val after = game.getPlayerState()
+        val after = advanceOrbit(game, mission.missionId)
 
         // Аномалия одноразовая и исчезает после успешного рейда.
         assertTrue(after.anomalies.none { it.id == "anomaly_cache" })
@@ -337,12 +344,19 @@ class GalaxyAndBattleTest {
         assertNotNull(missionArrived)
         assertEquals(MissionStatus.ARRIVED, missionArrived.status)
 
+        // Плашка лишь ускоряет процедуру: груз выгружен, а транспорт летит домой.
         val collected = game.collectMission(mission.missionId)
         val target = collected.planet("planet_second")!!
         assertTrue(target.resources.metal >= cargo.metal)
-        val origin = collected.planet("planet_helios")!!
+        val returning = collected.mission(mission.missionId)
+        assertNotNull(returning)
+        assertEquals(MissionStatus.RETURNING, returning.status)
+
+        now = returning.arrivalTime
+        val home = game.getPlayerState()
+        val origin = home.planet("planet_helios")!!
         assertEquals(1, origin.stationedFleet[cargoShip])
-        assertNull(collected.mission(mission.missionId))
+        assertNull(home.mission(mission.missionId))
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -376,11 +390,26 @@ class GalaxyAndBattleTest {
             )
         )
         val mission = launched.fleets.single()
+        assertTrue(mission.arrivalTime > now)
         now = mission.arrivalTime
-        val arrived = game.getPlayerState()
+        val arrived = advanceOrbit(game, mission.missionId)
         val planet = arrived.planet("planet_neutral")!!
         assertEquals("player_local", planet.ownerId)
         assertTrue(planet.slots.any { it.type == BuildingType.HQ && it.level >= 1 })
+    }
+
+    /**
+     * Доводит время до конца процедуры на орбите: только тогда сервер считает
+     * исход боя/рейда (флот сначала работает на орбите по таймеру).
+     */
+    private suspend fun advanceOrbit(game: LocalAuthoritativeServer, missionId: String): GameState {
+        val arrived = game.getPlayerState().mission(missionId) ?: fail("Миссия не найдена")
+        assertEquals(MissionStatus.ARRIVED, arrived.status)
+        now = arrived.orbitEndsAt
+        return game.getPlayerState().let { state ->
+            // Один тик: исход уже посчитан (для боя миссия уходит в RETURNING).
+            state
+        }
     }
 
     private suspend fun assertFailsWithGameException(block: suspend () -> Unit): GameException {

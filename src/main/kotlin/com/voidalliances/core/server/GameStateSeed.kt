@@ -88,6 +88,8 @@ object GameStateSeed {
             stationedFleet = mapOf(
                 ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 4,
                 ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 2,
+                // Флагман: без авианосца бой не начинается, поэтому он есть с старта.
+                ShipType(ShipClass.CARRIER, ShipTier.MK1) to 1,
                 ShipType(ShipClass.CARGO, ShipTier.MK1) to 1
             )
         )
@@ -178,6 +180,8 @@ object GameStateSeed {
                 StarSystem(id = "system_orion", name = "Orion Spur", x = 21.0, y = -15.0)
             ),
             otherPlayers = listOf(rival),
+            // Новый мир создаётся без имени/расы: клиент показывает стартовый экран.
+            profileInitialized = false,
             anomalies = listOf(
                 // Стартовая PvE-аномалия в домашней системе Sol: можно сразу вылететь в бой.
                 SpaceAnomaly(

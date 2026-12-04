@@ -80,7 +80,7 @@ class ProceduralMeshProvider : MeshProvider {
     override fun mesh(key: String): MeshData = cache.getOrPut(key) {
         when (key) {
             MeshKeys.PLANET, MeshKeys.STAR -> sphere(64, 40)
-            MeshKeys.RING -> ring(0.72f, 1.0f, 128)
+            MeshKeys.RING -> ring(0.992f, 1.0f, 192)
             MeshKeys.QUAD -> quad()
             MeshKeys.BEAM -> beam()
             MeshKeys.OCTAHEDRON -> octahedron()

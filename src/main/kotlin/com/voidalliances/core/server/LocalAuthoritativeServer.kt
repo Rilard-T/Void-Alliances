@@ -15,6 +15,7 @@ import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
 import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Planet
@@ -469,90 +470,53 @@ class LocalAuthoritativeServer(
     override suspend fun launchFleet(request: LaunchFleetRequest): GameState =
         mutate { current, now -> launchFleetLocked(current, now, request) }
 
+    /**
+     * Досрочно завершить процедуру на орбите.
+     *
+     * Плашка миссии больше не «схлопывает» флот: она лишь сокращает орбитальный
+     * таймер. Исход считается тем же кодом, что и по расписанию, а выжившие
+     * уходят в обратный рейс (RETURNING) и летят домой своим таймером.
+     */
     override suspend fun collectMission(missionId: String): GameState = mutate { current, now ->
         val mission = current.mission(missionId)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Миссия $missionId не найдена")
         if (mission.status != MissionStatus.ARRIVED) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Миссия $missionId ещё не прибыла")
         }
-
-        val planets = current.planets.associateBy { it.id }.toMutableMap()
-        val targetPlanet = mission.targetPlanetId?.let { planets[it] }
-        var player = current.player
-        var spyReportToAdd: Pair<String, SpyReport>? = null
-
-        val isDeployLike = mission.missionType == MissionType.DEPLOY || mission.missionType == MissionType.COLONIZE
-        if (isDeployLike && targetPlanet != null) {
-            val colonizedTarget = if (mission.missionType == MissionType.COLONIZE && targetPlanet.ownerId == null) {
-                targetPlanet.copy(ownerId = player.id).withPlayerHq()
-            } else {
-                targetPlanet
-            }
-            planets[targetPlanet.id] = colonizedTarget.copy(
-                stationedFleet = mergeShips(colonizedTarget.stationedFleet, mission.ships),
-                garrison = mergeTroops(colonizedTarget.garrison, mission.troops),
-                resources = colonizedTarget.resources + mission.cargo
-            )
-        } else {
-            val deliverToTarget = mission.missionType == MissionType.TRANSPORT &&
-                targetPlanet != null && targetPlanet.ownerId == player.id
-                            if (deliverToTarget) {
-                planets[targetPlanet.id] = targetPlanet.copy(
-                    resources = targetPlanet.resources + mission.cargo
-                )
-            }
-            planets[mission.originPlanetId]?.let { origin ->
-                val returnedCargo = if (deliverToTarget) Resources() else mission.cargo
-                val tradeHubLevel = origin.slots
-                    .filter { it.type == BuildingType.TRADE_HUB }
-                    .maxOfOrNull { it.level } ?: 0
-                val tradeBonus = if (mission.missionType == MissionType.TRANSPORT && !deliverToTarget) {
-                    Resources(metal = 150.0 * tradeHubLevel.coerceAtLeast(1), gas = 75.0 * tradeHubLevel.coerceAtLeast(1))
+        val forced = current.copy(
+            fleets = current.fleets.map { m ->
+                // Сжимаем процедуру до минимума, но строго больше её начала:
+                // иначе advance воспримет таймер как «некорректный» и восстановит
+                // полную длительность, и флот останется на орбите.
+                if (m.missionId == missionId) {
+                    val started = if (m.orbitStartedAt > 0L) m.orbitStartedAt else m.arrivalTime
+                    m.copy(orbitEndsAt = (started + 1L).coerceAtMost(m.orbitEndsAt))
                 } else {
-                    Resources()
+                    m
                 }
-                planets[origin.id] = origin.copy(
-                    stationedFleet = mergeShips(origin.stationedFleet, mission.ships),
-                    garrison = mergeTroops(origin.garrison, mission.troops),
-                    resources = origin.resources + returnedCargo + tradeBonus
-                )
             }
-            if (mission.missionType == MissionType.SPY) {
-                player = player.copy(stellarCredits = player.stellarCredits + 50L)
-                if (targetPlanet != null) {
-                    val originPlanet = mission.originPlanetId?.let { planets[it] }
-                    val originScannerLevel = originPlanet?.slots
-                        ?.filter { it.type == BuildingType.SCANNER }
-                        ?.maxOfOrNull { it.level } ?: 0
-                    val report = SpyReport(
-                        planetId = targetPlanet.id,
-                        systemId = targetPlanet.systemId,
-                        observedAt = now,
-                        ownerId = targetPlanet.ownerId,
-                        hqLevel = targetPlanet.hqLevel,
-                        garrison = targetPlanet.garrison,
-                        stationedFleet = targetPlanet.stationedFleet,
-                        orbitalDefenseLevel = targetPlanet.slots.firstOrNull { it.type == BuildingType.ORBITAL_DEFENSE }?.level ?: 0,
-                        resources = targetPlanet.resources,
-                        scannerLevel = originScannerLevel
-                    )
-                    spyReportToAdd = targetPlanet.id to report
-                }
-            } else if (mission.missionType == MissionType.TRANSPORT) {
-                val tradeHubLevel = targetPlanet?.slots
-                    ?.filter { it.type == BuildingType.TRADE_HUB }
-                    ?.maxOfOrNull { it.level } ?: 0
-                player = player.copy(stellarCredits = player.stellarCredits + 80L + 40L * tradeHubLevel)
-            }
-        }
+        )
+        // +1 мс игрового времени: advance должен увидеть, что процедура закончилась.
+        advance(forced, clock(), extraElapsedMs = 1L)
+    }
 
+    /**
+     * Стартовый экран: имя командира и выбор расы.
+     *
+     * Сервер принимает только валидное имя и известную фракцию, поэтому клиент
+     * не может записать пустой ник или «чужую» расу из запроса.
+     */
+    override suspend fun initializeProfile(nickname: String, faction: Faction): GameState = mutate { current, _ ->
+        val clean = nickname.trim().replace("\n", " ").take(18)
+        if (clean.length < 2) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Имя командира должно быть не короче 2 символов")
+        }
         current.copy(
-            player = player,
-            planets = planets.values.toList(),
-            fleets = current.fleets.filterNot { it.missionId == missionId },
-            spyReports = if (spyReportToAdd != null) current.spyReports + spyReportToAdd else current.spyReports
+            player = current.player.copy(nickname = clean, faction = faction),
+            profileInitialized = true
         )
     }
+
 
     /**
      * Рейд на PvE-аномалию — это та же миссия ATTACK, только целью служит
@@ -844,10 +808,12 @@ class LocalAuthoritativeServer(
                 "На планете недостаточно груза для погрузки"
             )
         }
-        if (request.missionType == MissionType.ATTACK && ships.keys.none { it.hull != ShipClass.CARGO }) {
+        // Бой начинается только с флагманом: авианосец — обязательный юнит,
+        // с мостика которого ведётся бой и который держит тыл строя.
+        if (request.missionType == MissionType.ATTACK && !MissionRules.hasFlagship(ships)) {
             throw GameException(
                 GameErrorCode.INVALID_REQUEST,
-                "Для атаки нужен флагман/боевое ядро флота: отправка только транспортов запрещена"
+                "Для боя нужен флагман: включите в состав авианосец"
             )
         }
         if (request.missionType == MissionType.COLONIZE && ships.none { it.key.hull == ShipClass.CARGO }) {
@@ -953,7 +919,7 @@ class LocalAuthoritativeServer(
      * Бой считается здесь же, поэтому исход не зависит от того, был ли клиент
      * онлайн в момент прибытия: он просто увидит готовый BattleReport и реплей.
      */
-    private fun advance(state: GameState, realNow: Long): GameState {
+    private fun advance(state: GameState, realNow: Long, extraElapsedMs: Long = 0L): GameState {
         // Масштабирование игрового времени для ускоренной отладки: прошедшее
         // реальное время умножается на timeScale. При timeScale == 1 поведение
         // полностью совпадает с обычным.
@@ -965,8 +931,9 @@ class LocalAuthoritativeServer(
         // Дельта берётся от предыдущего вызова, а не от serverTimestamp: игровое
         // время может законно опережать реальные часы (ускорение симуляции).
         val realDelta = (realNow - previousRealNow).coerceIn(0L, MAX_REAL_DT_MS)
-        if (realDelta <= 0L) return state
-        val now = state.serverTimestamp + (realDelta.toDouble() * scale).toLong()
+        if (realDelta <= 0L && extraElapsedMs <= 0L) return state
+        val now = state.serverTimestamp + (realDelta.toDouble() * scale).toLong() +
+            (extraElapsedMs * scale).toLong()
         // Защита от перевода часов назад: время вперёд не идёт, состояние не откатываем.
         if (now <= state.serverTimestamp) return state
 
@@ -992,6 +959,8 @@ class LocalAuthoritativeServer(
         }
         val ownedCosmetics = state.ownedCosmetics.toMutableSet()
         val resolvedFleets = mutableListOf<FleetMission>()
+        // Отчёты разведки, собранные на орбите в этом тике.
+        val spyReportsToAdd = mutableMapOf<String, SpyReport>()
 
         /** Отправляет выживших обратно на планету-источник (или закрывает миссию). */
         fun scheduleReturn(
@@ -999,7 +968,8 @@ class LocalAuthoritativeServer(
             ships: Map<ShipType, Int>,
             troops: Map<TroopType, Int>,
             targetSystemId: String?,
-            targetOrbit: Int
+            targetOrbit: Int,
+            cargoReturn: Resources? = null
         ) {
             // Без кораблей десант вернуться не может: миссия просто закрывается.
             if (ships.isEmpty()) return
@@ -1020,7 +990,11 @@ class LocalAuthoritativeServer(
             resolvedFleets += mission.copy(
                 ships = ships,
                 troops = troops,
+                cargo = cargoReturn ?: mission.cargo,
                 status = MissionStatus.RETURNING,
+                // Обратный рейс идёт по тому же маршруту и тоже с анимацией на карте.
+                orbitStartedAt = 0L,
+                orbitEndsAt = 0L,
                 departureTime = now,
                 arrivalTime = now + seconds * 1000L
             )
@@ -1046,28 +1020,46 @@ class LocalAuthoritativeServer(
                 continue
             }
 
-            if (mission.status == MissionStatus.ARRIVED) {
-                resolvedFleets += mission
-                continue
-            }
             if (now < mission.arrivalTime) {
                 resolvedFleets += mission
                 continue
             }
 
-            val targetAnomaly = mission.targetAnomalyId?.let { anomalies[it] }
-            val targetPlanet = mission.targetPlanetId?.let { planets[it] }
+            // --- Прибытие: флот выходит на орбиту цели и отрабатывает процедуру ---
+            if (mission.status == MissionStatus.IN_TRANSIT) {
+                resolvedFleets += mission.copy(
+                    status = MissionStatus.ARRIVED,
+                    orbitStartedAt = mission.arrivalTime,
+                    orbitEndsAt = mission.arrivalTime + MissionRules.orbitProcedureMs(mission)
+                )
+                continue
+            }
+            val orbitStartedAt = if (mission.orbitStartedAt > 0L) mission.orbitStartedAt else mission.arrivalTime
+            val orbitEndsAt = if (mission.orbitEndsAt > orbitStartedAt) {
+                mission.orbitEndsAt
+            } else {
+                mission.arrivalTime + MissionRules.orbitProcedureMs(mission)
+            }
+            val orbitMission = mission.copy(orbitStartedAt = orbitStartedAt, orbitEndsAt = orbitEndsAt)
+            // Процедура ещё идёт: флот висит на орбите, ничего не «схлопывается».
+            if (now < orbitEndsAt) {
+                resolvedFleets += orbitMission
+                continue
+            }
+
+            val targetAnomaly = orbitMission.targetAnomalyId?.let { anomalies[it] }
+            val targetPlanet = orbitMission.targetPlanetId?.let { planets[it] }
 
             when {
                 // --- PvE: рейд на аномалию ---
-                mission.targetAnomalyId != null -> {
+                orbitMission.targetAnomalyId != null -> {
                     if (targetAnomaly == null) {
                         // Аномалия истекла, пока флот летел: возвращаемся без награды.
                         scheduleReturn(
-                            mission,
-                            mission.ships,
-                            mission.troops,
-                            state.systemIdOf(mission.targetAnomalyId),
+                            orbitMission,
+                            orbitMission.ships,
+                            orbitMission.troops,
+                            state.systemIdOf(orbitMission.targetAnomalyId),
                             targetOrbit = 0
                         )
                         continue
@@ -1075,7 +1067,7 @@ class LocalAuthoritativeServer(
 
                     // Мирный сигнал (без охраны): без боя, сразу награда/сбор.
                     if (targetAnomaly.isPeaceful) {
-                        planets[mission.originPlanetId]?.let { origin ->
+                        planets[orbitMission.originPlanetId]?.let { origin ->
                             planets[origin.id] = origin.copy(
                                 resources = origin.resources + targetAnomaly.rewardResources
                             )
@@ -1083,24 +1075,24 @@ class LocalAuthoritativeServer(
                         player = player.copy(voidCores = player.voidCores + targetAnomaly.guaranteedVoidCores)
                         anomalies.remove(targetAnomaly.id)
                         scheduleReturn(
-                            mission,
-                            mission.ships,
-                            mission.troops,
+                            orbitMission,
+                            orbitMission.ships,
+                            orbitMission.troops,
                             targetAnomaly.systemId,
                             targetOrbit = 0
                         )
                         continue
                     }
 
-                    val seed = battleSeed(mission)
+                    val seed = battleSeed(orbitMission)
                     val resolution = combatEngine.resolve(
                         BattleSetup(
                             planet = targetAnomaly.asBattlePlanet(),
                             attacker = BattleForce(
                                 playerId = state.player.id,
                                 faction = state.player.faction,
-                                ships = mission.ships,
-                                troops = mission.troops,
+                                ships = orbitMission.ships,
+                                troops = orbitMission.troops,
                                 cosmetics = state.player.cosmetics
                             ),
                             defenderPlayerId = SpaceAnomaly.PIRATE_OWNER_ID,
@@ -1123,7 +1115,7 @@ class LocalAuthoritativeServer(
                     if (wonAnomaly) {
                         // Награда начисляется сразу на планету-источник, чтобы её
                         // нельзя было потерять вместе с флотом на обратном пути.
-                        planets[mission.originPlanetId]?.let { origin ->
+                        planets[orbitMission.originPlanetId]?.let { origin ->
                             planets[origin.id] = origin.copy(
                                 resources = origin.resources + targetAnomaly.rewardResources
                             )
@@ -1135,7 +1127,7 @@ class LocalAuthoritativeServer(
                     }
 
                     scheduleReturn(
-                        mission,
+                        orbitMission,
                         report.survivingAttackerShips,
                         report.survivingAttackerTroops,
                         targetAnomaly.systemId,
@@ -1143,20 +1135,89 @@ class LocalAuthoritativeServer(
                     )
                 }
 
-                // --- Не-боевые миссии: просто фиксируем прибытие ---
-                targetPlanet == null || mission.missionType != MissionType.ATTACK -> {
-                    // Колонизация нейтральной планеты при прибытии колонизационного флота.
-                    if (targetPlanet != null && targetPlanet.ownerId == null &&
-                        mission.missionType == MissionType.COLONIZE) {
-                        val colonized = targetPlanet.copy(
-                            ownerId = state.player.id,
-                            stationedFleet = mergeShips(targetPlanet.stationedFleet, mission.ships.filter { it.key.hull == ShipClass.CARGO }),
-                            garrison = mergeTroops(targetPlanet.garrison, mission.troops),
-                            resources = targetPlanet.resources + mission.cargo
-                        ).withPlayerHq()
-                        planets[targetPlanet.id] = colonized
+                // Цели больше нет: флот возвращается домой по таймеру.
+                targetPlanet == null -> {
+                    scheduleReturn(orbitMission, orbitMission.ships, orbitMission.troops, null, targetOrbit = 0)
+                }
+
+                // --- Переброска: флот остаётся на своей планете, возврата нет ---
+                orbitMission.missionType == MissionType.DEPLOY -> {
+                    if (targetPlanet.ownerId == state.player.id) {
+                        planets[targetPlanet.id] = targetPlanet.copy(
+                            stationedFleet = mergeShips(targetPlanet.stationedFleet, orbitMission.ships),
+                            garrison = mergeTroops(targetPlanet.garrison, orbitMission.troops),
+                            resources = targetPlanet.resources + orbitMission.cargo
+                        )
                     }
-                    resolvedFleets += mission.copy(status = MissionStatus.ARRIVED)
+                }
+
+                // --- Колонизация: планета становится колонией, флот остаётся там ---
+                orbitMission.missionType == MissionType.COLONIZE -> {
+                    val colonized = if (targetPlanet.ownerId == null) {
+                        targetPlanet.copy(
+                            ownerId = state.player.id,
+                            stationedFleet = mergeShips(
+                                targetPlanet.stationedFleet,
+                                orbitMission.ships.filter { it.key.hull == ShipClass.CARGO }
+                            ),
+                            garrison = mergeTroops(targetPlanet.garrison, orbitMission.troops),
+                            resources = targetPlanet.resources + orbitMission.cargo
+                        ).withPlayerHq()
+                    } else {
+                        targetPlanet
+                    }
+                    planets[colonized.id] = colonized
+                }
+
+                // --- Разведка: отчёт по завершении процедуры + автовозврат ---
+                orbitMission.missionType == MissionType.SPY -> {
+                    val originPlanet = planets[orbitMission.originPlanetId]
+                    val originScannerLevel = originPlanet?.slots
+                        ?.filter { it.type == BuildingType.SCANNER }
+                        ?.maxOfOrNull { it.level } ?: 0
+                    spyReportsToAdd[targetPlanet.id] = SpyReport(
+                        planetId = targetPlanet.id,
+                        systemId = targetPlanet.systemId,
+                        observedAt = now,
+                        ownerId = targetPlanet.ownerId,
+                        hqLevel = targetPlanet.hqLevel,
+                        garrison = targetPlanet.garrison,
+                        stationedFleet = targetPlanet.stationedFleet,
+                        orbitalDefenseLevel = targetPlanet.slots
+                            .firstOrNull { it.type == BuildingType.ORBITAL_DEFENSE }?.level ?: 0,
+                        resources = targetPlanet.resources,
+                        scannerLevel = originScannerLevel
+                    )
+                    player = player.copy(stellarCredits = player.stellarCredits + 50L)
+                    scheduleReturn(
+                        orbitMission,
+                        orbitMission.ships,
+                        orbitMission.troops,
+                        targetPlanet.systemId,
+                        targetPlanet.orbit
+                    )
+                }
+
+                // --- Транспорт: груз выгружается (или возвращается с премией) ---
+                orbitMission.missionType == MissionType.TRANSPORT -> {
+                    val ownTarget = targetPlanet.ownerId == state.player.id
+                    if (ownTarget) {
+                        planets[targetPlanet.id] = targetPlanet.copy(
+                            resources = targetPlanet.resources + orbitMission.cargo
+                        )
+                    }
+                    val tradeHubLevel = targetPlanet.slots
+                        .filter { it.type == BuildingType.TRADE_HUB }
+                        .maxOfOrNull { it.level } ?: 0
+                    player = player.copy(stellarCredits = player.stellarCredits + 80L + 40L * tradeHubLevel)
+                    scheduleReturn(
+                        orbitMission,
+                        orbitMission.ships,
+                        orbitMission.troops,
+                        targetPlanet.systemId,
+                        targetPlanet.orbit,
+                        cargoReturn = if (ownTarget) Resources() else orbitMission.cargo
+                    )
                 }
 
                 // --- PvP: штурм планеты ---
@@ -1167,15 +1228,15 @@ class LocalAuthoritativeServer(
                             attacker = BattleForce(
                                 playerId = state.player.id,
                                 faction = state.player.faction,
-                                ships = mission.ships,
-                                troops = mission.troops,
+                                ships = orbitMission.ships,
+                                troops = orbitMission.troops,
                                 cosmetics = state.player.cosmetics
                             ),
                             defenderPlayerId = targetPlanet.ownerId ?: SpaceAnomaly.PIRATE_OWNER_ID,
                             defenderFaction = state.factionOf(targetPlanet.ownerId),
                             defenderCosmetics = state.playerById(targetPlanet.ownerId)?.cosmetics
                                 ?: CosmeticLoadout(),
-                            seed = battleSeed(mission)
+                            seed = battleSeed(orbitMission)
                         )
                     )
                     val report = resolution.report
@@ -1185,13 +1246,13 @@ class LocalAuthoritativeServer(
                         // Движок уже переписал ownerId, гарнизон и орбитальный флот.
                         val capturedPlanet = resolution.planet.copy(
                             // Груз, привезённый десантом, выгружается на захваченной планете.
-                            resources = resolution.planet.resources + mission.cargo
+                            resources = resolution.planet.resources + orbitMission.cargo
                         )
                         // После захвата планета гарантированно становится колонией игрока:
                         // создаём HQ 1 уровня в свободном слоте, не затирая чужие здания.
                         planets[targetPlanet.id] = capturedPlanet.withPlayerHq()
                         // Трофеи доставляются на планету-источник в момент захвата.
-                        planets[mission.originPlanetId]?.let { origin ->
+                        planets[orbitMission.originPlanetId]?.let { origin ->
                             planets[origin.id] = origin.copy(
                                 resources = origin.resources + report.lootedResources
                             )
@@ -1201,7 +1262,7 @@ class LocalAuthoritativeServer(
                         // и отправляем выживший флот атакующего домой.
                         planets[targetPlanet.id] = resolution.planet
                         scheduleReturn(
-                            mission,
+                            orbitMission,
                             report.survivingAttackerShips,
                             report.survivingAttackerTroops,
                             targetPlanet.systemId,
@@ -1212,6 +1273,7 @@ class LocalAuthoritativeServer(
             }
         }
 
+
         return state.copy(
             player = player,
             planets = planets.values.toList(),
@@ -1219,6 +1281,7 @@ class LocalAuthoritativeServer(
             anomalies = anomalies.values.toList(),
             ownedCosmetics = ownedCosmetics,
             battleReports = reports.takeLast(MAX_BATTLE_REPORTS),
+            spyReports = state.spyReports + spyReportsToAdd,
             serverTimestamp = now,
             timeScale = scale
         )

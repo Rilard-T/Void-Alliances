@@ -62,10 +62,16 @@ class CombatEngine {
 
         events += PhaseTransition(timestampMs = 0L, newPhase = BattlePhase.ORBITAL_BATTLE)
 
+        // Флагман атакующего: первый авианосец в строю. Он ведёт бой из тыла,
+        // с его мостика идёт вид BRIDGE COCKPIT и он остаётся на карте.
+        val flagshipSquadId = attackerSpace
+            .firstOrNull { it.type == CombatantType.CARRIER }
+            ?.squadId
+
         // Манёвры показываем до первого залпа: эскадрильи выходят на дистанцию.
         var clock = 50L
-        clock = emitManeuvers(attackerSpace, BattleSide.ATTACKER, rng, events, clock)
-        clock = emitManeuvers(defenderSpace, BattleSide.DEFENDER, rng, events, clock)
+        clock = emitManeuvers(attackerSpace, BattleSide.ATTACKER, rng, events, clock, flagshipSquadId)
+        clock = emitManeuvers(defenderSpace, BattleSide.DEFENDER, rng, events, clock, null)
 
         val combatStart = clock + 200L
         val attackerVfx = weaponVfx(setup.attacker.cosmetics.weaponVfxId, setup.attacker.cosmetics.shipSkinId)
@@ -201,7 +207,10 @@ class CombatEngine {
             survivingAttackerTroops = attackerTroopSurvivors,
             survivingDefenderShips = defenderShipSurvivors,
             survivingDefenderTroops = defenderTroopSurvivors,
-            survivingDefenderTurrets = turretSurvivors
+            survivingDefenderTurrets = turretSurvivors,
+            flagshipShipType = flagshipSquadId?.let { id ->
+                attackerSpace.firstOrNull { it.squadId == id }?.shipType
+            }
         )
 
         return BattleResolution(report = report, planet = updatedPlanet)
@@ -341,13 +350,18 @@ class CombatEngine {
         side: BattleSide,
         rng: Random,
         events: MutableList<BattleVisualEvent>,
-        startAt: Long
+        startAt: Long,
+        flagshipSquadId: String? = null
     ): Long {
         var timestamp = startAt
         squads.filter { it.shipType != null }.forEachIndexed { index, squad ->
             val sign = if (side == BattleSide.ATTACKER) -1.0 else 1.0
+            val isFlagship = squad.squadId == flagshipSquadId
             val echelonX = when (squad.type) {
-                CombatantType.CARRIER, CombatantType.CARGO -> 220.0
+                // Авианосец — тыл строя: он ближе всех к своей базе и дальше всех
+                // от авангарда, чтобы не попадать под первый фокус.
+                CombatantType.CARRIER -> if (isFlagship) 300.0 else 260.0
+                CombatantType.CARGO -> 230.0
                 CombatantType.BOMBER -> 170.0
                 CombatantType.FIGHTER -> 130.0
                 else -> 100.0
@@ -384,7 +398,8 @@ class CombatEngine {
                 trajectoryControlPoints = listOf(start, c1, c2, end),
                 durationMs = CombatRules.MANEUVER_DURATION_MS,
                 faction = squad.faction,
-                troopType = squad.troopType
+                troopType = squad.troopType,
+                flagship = isFlagship
             )
             timestamp += 40L
         }
@@ -394,6 +409,11 @@ class CombatEngine {
         // боевых бросков и реплей не должны сдвигаться.
         squads.filter { it.shipType == null }.forEachIndexed { index, squad ->
             val sign = if (side == BattleSide.ATTACKER) -1.0 else 1.0
+            if (squad.type == CombatantType.ORBITAL_DEFENSE && side == BattleSide.ATTACKER) {
+                // Орбитальная оборона есть только у защитника: не даём ей задвоиться
+                // у атакующего и выступить «чужим» отрядом в его строю.
+                return@forEachIndexed
+            }
             val (echelonX, yBase, zSpread) = when (squad.type) {
                 CombatantType.ORBITAL_DEFENSE -> Triple(210.0, -1.5, 12.0)
                 CombatantType.INFANTRY -> Triple(64.0, -12.0, 16.0)
