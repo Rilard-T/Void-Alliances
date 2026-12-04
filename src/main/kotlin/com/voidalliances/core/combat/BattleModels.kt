@@ -115,11 +115,17 @@ data class BattleReport(
     val flagshipShipType: ShipType? = null
 ) {
     /** Упаковка в объект, который клиент кладёт в проигрыватель 3D-сцены. */
-    fun toReplay(): BattleReplay = BattleReplay(
-        report = this,
-        availableCameraModes = BattleCameraMode.entries,
-        durationMs = ((events.maxOfOrNull { it.timestampMs } ?: 0L) + 1_000L)
-    )
+    fun toReplay(): BattleReplay {
+        val lastTimestamp = events.maxOfOrNull { it.timestampMs } ?: 0L
+        val withDurations = events.filterIsInstance<SquadManeuver>().maxOfOrNull { it.timestampMs + it.durationMs } ?: 0L
+        val phaseDuration = events.filterIsInstance<PhaseTransition>().onEach { /* стоим */ }.maxOfOrNull { it.timestampMs + it.durationMs } ?: 0L
+        val maxEnd = maxOf(lastTimestamp, withDurations, phaseDuration)
+        return BattleReplay(
+            report = this,
+            availableCameraModes = BattleCameraMode.entries,
+            durationMs = maxEnd + 1_000L
+        )
+    }
 }
 
 /**

@@ -93,9 +93,34 @@ data class UnitDestroyed(
 /**
  * Переход между фазами боя. Для ORBITAL_BATTLE → GROUND_ASSAULT клиент
  * запускает анимацию десантных капсул, входящих в атмосферу.
+ *
+ * @property durationMs длина фазы на таймлайне (0 = неизвестна, старые реплеи).
+ *   Для GROUND_ASSAULT по ней HOLO-TABLE знает, сколько показывать стол,
+ *   даже если гарнизона нет и раундов боя не было.
  */
 @Serializable
 data class PhaseTransition(
     override val timestampMs: Long,
-    val newPhase: BattlePhase
+    val newPhase: BattlePhase,
+    val durationMs: Long = 0L
+) : BattleVisualEvent()
+
+/**
+ * Прогресс наземного штурма для HOLO-TABLE.
+ *
+ * Считается из состояния наземных отрядов после раунда (без обращений к rng),
+ * поэтому реплей остаётся детерминированным. Для старых реплеев события нет:
+ * HUD обязан уметь работать без него.
+ *
+ * @property attackerStrength доля живых сил атакующего на земле, 0..1.
+ * @property defenderStrength доля живых сил защитника на земле, 0..1.
+ * @property sectorsCaptured сколько секторов из [sectorsTotal] уже захвачено.
+ */
+@Serializable
+data class GroundProgress(
+    override val timestampMs: Long,
+    val attackerStrength: Double,
+    val defenderStrength: Double,
+    val sectorsCaptured: Int,
+    val sectorsTotal: Int = 5
 ) : BattleVisualEvent()

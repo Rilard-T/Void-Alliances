@@ -52,5 +52,11 @@
 3. Визуальная проверка на устройстве: корабли и флагман в 3D-бою (маневрирование, отсутствие засветов), новое DEV-меню.
 4. Полировка UI флагмана, OTA-экрана и DEV-вкладки баланса на устройстве.
 
+## Проход 1 (core + тесты) — применён (commit this revision)
+- Заменён `BattleChoreography.kt` на каноническую реализацию (Vec3, BattleChoreography, positionAt/headingAt/smoothstep и др.); исправлены ошибки компиляции (`anchor.third`, `GROUND_ADVANCE_RAMP_MS`).
+- `BattleVisualEvent.kt` синхронизирован с канонической версией (`GroundProgress`, `PhaseTransition.durationMs = 0L`).
+- `CombatEngine.kt` / `CombatTypes.kt` / `BattleModels.kt` уже содержали изменения Прохода 1 (флагман, `GROUND_MIN_DURATION_MS`, наземная фаза с `GroundProgress`, `toReplay()` с `durationMs`).
+- Проверка: `gradle clean test --offline -x generateOtaManifest` — BUILD SUCCESSFUL (все core-тесты зелёные).
+
 ## Правила ведения статуса
 - После каждой крупной задачи / пакета правок перед финальным ответом обязательно обновлять этот файл: актуальный хэш коммита, перечень выполненных пунктов, что проверено тестами/сборкой, что требует визуальной проверки на устройстве и обновлённый список открытых задач.

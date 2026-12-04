@@ -62,20 +62,21 @@ class CombatEngine {
 
         events += PhaseTransition(timestampMs = 0L, newPhase = BattlePhase.ORBITAL_BATTLE)
 
-        // Флагман атакующего: первый авианосец в строю. Он ведёт бой из тыла,
-        // с его мостика идёт вид BRIDGE COCKPIT и он остаётся на карте.
-        val flagshipSquadId = attackerSpace
-            .firstOrNull { it.type == CombatantType.CARRIER }
-            ?.squadId
         // Флагман защитника тоже держит тыл: передаём его squadId, чтобы
         // emitManeuvers пометил его как flagship и отодвинул назад.
         val defenderFlagshipSquadId = defenderSpace
             .firstOrNull { it.type == CombatantType.CARRIER }
             ?.squadId
 
+        // Флагман атакующего ведёт бой из тыла, с его мостика идёт вид BRIDGE COCKPIT
+        // и он остаётся на карте.
+        val attackerFlagshipSquadId = attackerSpace
+            .firstOrNull { it.type == CombatantType.CARRIER }
+            ?.squadId
+
         // Манёвры показываем до первого залпа: эскадрильи выходят на дистанцию.
         var clock = 50L
-        clock = emitManeuvers(attackerSpace, BattleSide.ATTACKER, rng, events, clock, flagshipSquadId)
+        clock = emitManeuvers(attackerSpace, BattleSide.ATTACKER, rng, events, clock, attackerFlagshipSquadId)
         clock = emitManeuvers(defenderSpace, BattleSide.DEFENDER, rng, events, clock, defenderFlagshipSquadId)
 
         val combatStart = clock + 200L
@@ -117,7 +118,8 @@ class CombatEngine {
         val groundStart = combatStart + spaceRounds * CombatRules.ROUND_DURATION_MS + 400L
 
         if (landed) {
-            events += PhaseTransition(timestampMs = groundStart, newPhase = BattlePhase.GROUND_ASSAULT)
+            val groundDuration = maxOf(CombatRules.GROUND_MIN_DURATION_MS, groundRounds * CombatRules.ROUND_DURATION_MS + 400L)
+            events += PhaseTransition(timestampMs = groundStart, newPhase = BattlePhase.GROUND_ASSAULT, durationMs = groundDuration)
             attackerGround = buildTroopSquads(BattleSide.ATTACKER, setup.attacker, attackerTroops)
             defenderGround = buildTroopSquads(BattleSide.DEFENDER, setup.defender, defenderTroops)
             // Десант получает собственные манёвры в наземном ярусе — те же правила
@@ -127,12 +129,25 @@ class CombatEngine {
             emitManeuvers(defenderGround, BattleSide.DEFENDER, rng, events, groundStart + 80L)
 
             if (defenderGround.isEmpty()) {
-                // Гарнизона нет — планета переходит без боя.
+                // Гарнизона нет — планета переходит без боя, но наземная фаза
+                // всё равно проходит на таймлайне, чтобы клиент видел счётчики.
                 groundWonByAttacker = attackerGround.any { it.alive }
+                for (index in 0 until 5) {
+                    val at = groundStart + (index + 1) * (groundDuration / 5)
+                    val share = if (attackerGround.any { it.alive }) 1.0 else 0.0
+                    events += GroundProgress(
+                        timestampMs = at,
+                        attackerStrength = share,
+                        defenderStrength = 0.0,
+                        sectorsCaptured = (index + 1).coerceAtMost(5),
+                        sectorsTotal = 5
+                    )
+                }
             } else {
                 for (round in 1..CombatRules.MAX_GROUND_ROUNDS) {
                     if (attackerGround.none { it.alive } || defenderGround.none { it.alive }) break
                     groundRounds = round
+                    val roundAt = groundStart + 200L + (round - 1) * CombatRules.ROUND_DURATION_MS
                     runRound(
                         attackerSquads = attackerGround,
                         defenderSquads = defenderGround,
@@ -140,9 +155,23 @@ class CombatEngine {
                         defenderFaction = setup.defender.faction,
                         attackerVfx = attackerVfx,
                         defenderVfx = defenderVfx,
-                        at = groundStart + 200L + (round - 1) * CombatRules.ROUND_DURATION_MS,
+                        at = roundAt,
                         rng = rng,
                         events = events
+                    )
+                    // Прогресс наземной фазы: живые единицы на момент roundAt.
+                    val attackerStrength = if (attackerGround.any { it.alive }) 1.0 else 0.0
+                    val defenderStrength = if (defenderGround.any { it.alive }) 1.0 else 0.0
+                    val sectorsCaptured = when {
+                        defenderGround.none { it.alive } && attackerGround.any { it.alive } -> 5
+                        else -> (round * 5) / CombatRules.MAX_GROUND_ROUNDS
+                    }
+                    events += GroundProgress(
+                        timestampMs = roundAt + 260L,
+                        attackerStrength = attackerStrength,
+                        defenderStrength = defenderStrength,
+                        sectorsCaptured = sectorsCaptured,
+                        sectorsTotal = 5
                     )
                 }
                 groundWonByAttacker = defenderGround.none { it.alive } && attackerGround.any { it.alive }
@@ -213,7 +242,7 @@ class CombatEngine {
             survivingDefenderShips = defenderShipSurvivors,
             survivingDefenderTroops = defenderTroopSurvivors,
             survivingDefenderTurrets = turretSurvivors,
-            flagshipShipType = flagshipSquadId?.let { id ->
+            flagshipShipType = attackerFlagshipSquadId?.let { id ->
                 attackerSpace.firstOrNull { it.squadId == id }?.shipType
             }
         )
@@ -367,7 +396,7 @@ class CombatEngine {
                 // от авангарда, чтобы не попадать под первый фокус.
                 // Крупная модель флагмана держится дальше от зоны перестрелки:
                 // так корпус не перекрывает обзор из рубки и не задевает мелочь.
-                CombatantType.CARRIER -> if (isFlagship) 420.0 else 300.0
+                CombatantType.CARRIER -> if (isFlagship) BattleScene.FLAGSHIP_ECHELON_X_SERVER else (BattleScene.FLAGSHIP_ECHELON_X_SERVER * 0.71)
                 CombatantType.CARGO -> 250.0
                 CombatantType.BOMBER -> 170.0
                 CombatantType.FIGHTER -> 130.0
