@@ -112,3 +112,9 @@
 - Проверено отсутствие ссылок на удалённый 3D-рендер в коде (только комментарии/история).
 - Юнит-тесты core зелёные; androidApp собирается.
 - Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+
+## Проход: экономический цикл и тесты (текущий)
+
+- Добавлен `src/test/kotlin/com/voidalliances/core/economy/EconomyResourcesTest.kt`: начисление ресурсов за прошедшее время, лимиты складов, рост вместимости от уровня склада/HQ, добыча на развитой планете, завершение апгрейда по таймеру.
+- Публичные контракты сервера и рендер не менялись.
+- Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
