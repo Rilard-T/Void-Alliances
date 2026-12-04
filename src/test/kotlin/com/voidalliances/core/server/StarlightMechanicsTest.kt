@@ -204,6 +204,42 @@ class StarlightMechanicsTest {
     // ---------------------------------------------------------------------------------------------
 
     @Test
+    fun `cancel mission returns fleet troops and cargo`() = runTest {
+        val base = seed()
+        val home = base.planet("planet_helios")!!
+        val second = home.copy(
+            id = "planet_second",
+            name = "Second Base",
+            orbit = 4,
+            resources = Resources(metal = 100.0),
+            garrison = emptyMap(),
+            stationedFleet = emptyMap()
+        )
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = base.planets + second)
+        )
+        val originBefore = game.state.value.planet("planet_helios")!!
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_second",
+                missionType = MissionType.TRANSPORT,
+                ships = mapOf(cargo to 1),
+                troops = mapOf(TroopType.INFANTRY to 5),
+                cargo = Resources(metal = 100.0)
+            )
+        )
+        val mission = launched.fleets.single()
+        val cancelled = game.cancelMission(mission.missionId)
+        assertTrue(cancelled.fleets.isEmpty())
+        val restored = cancelled.planet("planet_helios")!!
+        assertEquals(1, restored.stationedFleet[cargo])
+        assertEquals(originBefore.garrison[TroopType.INFANTRY], restored.garrison[TroopType.INFANTRY])
+        assertEquals(originBefore.resources.metal, restored.resources.metal)
+    }
+
+    @Test
     fun `transport flies as a separate mission with its own timer`() = runTest {
         val base = seed()
         val home = base.planet("planet_helios")!!

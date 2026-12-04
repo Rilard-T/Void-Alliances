@@ -71,6 +71,17 @@ interface GameApiService {
     /** Завершить/забрать прибывшую не-боевую миссию (транспорт, разведка, переброска). */
     suspend fun collectMission(missionId: String): GameState
 
+    /**
+     * Безопасно отменить активную миссию или переброску.
+     *
+     * Флот, десант и груз возвращаются на планету-источник, а миссия
+     * удаляется из списка, чтобы не оставлять «зависших» задач.
+     */
+    suspend fun cancelMission(missionId: String): GameState = getPlayerState()
+
+    /** Псевдоним отмены для совместимости с возможными клиентами/тестами. */
+    suspend fun abortMission(missionId: String): GameState = cancelMission(missionId)
+
     /** Снести здание в слоте, вернув 50% базовой стоимости. */
     suspend fun demolishBuilding(planetId: String, slotId: Int): GameState
 

@@ -515,6 +515,30 @@ class LocalAuthoritativeServer(
     }
 
     /**
+     * Безопасно отменить активную миссию или переброску.
+     *
+     * Миссия удаляется из списка, а её флот, десант и груз возвращаются на
+     * планету-источник. Для уже возвращающегося флота возврат завершается
+     * немедленно, чтобы не оставлять «зависших» задач после перезапуска.
+     */
+    override suspend fun cancelMission(missionId: String): GameState = mutate { current, _ ->
+        val mission = current.mission(missionId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Миссия $missionId не найдена")
+        val origin = current.planet(mission.originPlanetId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Планета-источник не найдена")
+        val restored = origin.copy(
+            stationedFleet = mergeShips(origin.stationedFleet, mission.ships),
+            garrison = mergeTroops(origin.garrison, mission.troops),
+            resources = origin.resources + mission.cargo
+        )
+        current.replacePlanet(restored).copy(
+            fleets = current.fleets.filterNot { it.missionId == missionId }
+        )
+    }
+
+    override suspend fun abortMission(missionId: String): GameState = cancelMission(missionId)
+
+    /**
      * Стартовый экран: имя командира и выбор расы.
      *
      * Сервер принимает только валидное имя и известную фракцию, поэтому клиент

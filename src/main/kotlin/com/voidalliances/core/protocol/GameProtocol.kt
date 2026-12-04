@@ -113,6 +113,13 @@ data class CollectMissionCommand(
 ) : PlayerCommand
 
 @Serializable
+data class CancelMissionCommand(
+    override val requestId: String = newRequestId(),
+    override val playerId: String? = null,
+    val missionId: String
+) : PlayerCommand
+
+@Serializable
 data class DemolishBuildingCommand(
     override val requestId: String = newRequestId(),
     override val playerId: String? = null,

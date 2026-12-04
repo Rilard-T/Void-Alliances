@@ -139,6 +139,8 @@ class LocalGameServer(
                     underlying.launchFleet(command.request)
                 is com.voidalliances.core.protocol.CollectMissionCommand ->
                     underlying.collectMission(command.missionId)
+                is com.voidalliances.core.protocol.CancelMissionCommand ->
+                    underlying.cancelMission(command.missionId)
                 is com.voidalliances.core.protocol.DemolishBuildingCommand ->
                     underlying.demolishBuilding(command.planetId, command.slotId)
                 is com.voidalliances.core.protocol.RaidAnomalyCommand ->

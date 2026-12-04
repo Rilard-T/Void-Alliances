@@ -8,6 +8,7 @@ import com.voidalliances.core.protocol.BuildOrbitalDefenseCommand
 import com.voidalliances.core.protocol.BuildShipsCommand
 import com.voidalliances.core.protocol.BuildTroopsCommand
 import com.voidalliances.core.protocol.CollectMissionCommand
+import com.voidalliances.core.protocol.CancelMissionCommand
 import com.voidalliances.core.protocol.DemolishBuildingCommand
 import com.voidalliances.core.protocol.EquipCosmeticCommand
 import com.voidalliances.core.protocol.GetPlayerStateCommand
@@ -76,6 +77,11 @@ class LocalServerTransport(
 
     override suspend fun collectMission(missionId: String): GameState =
         server.submitCommand(CollectMissionCommand(requestIdFactory(), playerId, missionId)).state
+
+    override suspend fun cancelMission(missionId: String): GameState =
+        server.submitCommand(CancelMissionCommand(requestIdFactory(), playerId, missionId)).state
+
+    override suspend fun abortMission(missionId: String): GameState = cancelMission(missionId)
 
     override suspend fun demolishBuilding(planetId: String, slotId: Int): GameState =
         server.submitCommand(DemolishBuildingCommand(requestIdFactory(), playerId, planetId, slotId)).state
