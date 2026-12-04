@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -95,6 +96,8 @@ fun VoidAlliancesApp(
     var showProfile by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showDebugLog by remember { mutableStateOf(false) }
+    var showEmpireLog by remember { mutableStateOf(false) }
+    var seenEmpireEventIds by remember { mutableStateOf(emptySet<String>()) }
     var showAdminPanel by remember { mutableStateOf(false) }
     var activeReplay by remember { mutableStateOf<BattleReplay?>(null) }
     var battleSummaryReport by remember { mutableStateOf<BattleReport?>(null) }
@@ -616,6 +619,20 @@ fun VoidAlliancesApp(
                         .width(48.dp)
                         .height(22.dp),
                 )
+                val unreadEmpireEvents = state.empireEvents.count { it.id !in seenEmpireEventIds }
+                VisorButton(
+                    label = if (unreadEmpireEvents > 0) "ЖУРНАЛ $unreadEmpireEvents" else "ЖУРНАЛ",
+                    accent = if (unreadEmpireEvents > 0) VisorColors.VesperaAccent else VisorColors.TextDim,
+                    onClick = {
+                        showEmpireLog = true
+                        seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 28.dp, end = 14.dp)
+                        .width(84.dp)
+                        .height(22.dp),
+                )
 
                 // Dev-контрол скорости игрового времени (легко скрыть в релизе).
                 val speedLabels = listOf("1x", "5x", "20x", "60x")
@@ -808,6 +825,58 @@ fun VoidAlliancesApp(
             }
             if (showDebugLog) {
                 DebugLogOverlay(onClose = { showDebugLog = false })
+            }
+            if (showEmpireLog) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .pointerInput(Unit) { detectTapGestures { showEmpireLog = false } },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        Modifier
+                            .background(VisorColors.Panel, RoundedCornerShape(4.dp))
+                            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(4.dp))
+                            .padding(12.dp)
+                            .width(360.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        VisorText("ЖУРНАЛ СОБЫТИЙ ИМПЕРИИ", style = VisorType.label, color = VisorColors.TextPrimary)
+                        val events = state.empireEvents.takeLast(12).reversed()
+                        if (events.isEmpty()) {
+                            VisorText("СОБЫТИЙ ПОКА НЕТ", style = VisorType.micro, color = VisorColors.TextDim)
+                        } else {
+                            events.forEach { event ->
+                                Column(Modifier.fillMaxWidth()) {
+                                    VisorText("${event.timestamp} · ${event.kind.displayName}", style = VisorType.micro, color = VisorColors.TextDim)
+                                    VisorText(event.title, style = VisorType.micro, color = VisorColors.TextPrimary)
+                                    if (event.detail.isNotBlank()) {
+                                        VisorText(event.detail, style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
+                                    }
+                                    if (event.battleId != null) {
+                                        VisorButton(
+                                            label = "ОТЧЁТ",
+                                            accent = VisorColors.VesperaAccent,
+                                            onClick = {
+                                                val rep = state.battleReports.firstOrNull { it.battleId == event.battleId }
+                                                if (rep != null) battleSummaryReport = rep
+                                            },
+                                            modifier = Modifier.width(72.dp).height(20.dp),
+                                        )
+                                    }
+                                }
+                                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+                            }
+                        }
+                        VisorButton(
+                            label = "ЗАКРЫТЬ",
+                            accent = VisorColors.TextDim,
+                            onClick = { showEmpireLog = false },
+                            modifier = Modifier.width(80.dp).height(22.dp),
+                        )
+                    }
+                }
             }
             if (showOfflineSummary) {
                 Box(

@@ -96,6 +96,16 @@
 - MapLayers.kt: в галактической карте время обратного рейса для бейджа ограничено снизу нулём (`arrivalTime - now`).
 - Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
 
+## Проход: журнал событий империи и прозрачность аномалий (текущий)
+
+- Добавлена модель `EmpireEvent`/`EmpireEventKind` и поле `empireEvents` в `GameState` (с дефолтом для совместимости сейвов).
+- `LocalAuthoritativeServer.advance` и команды ускорения записывают события: завершение стройки/найма, разведка и рейды на аномалии, бои/захват планеты, разведка планет, транспорт, колонизация, возврат флота на базу.
+- `AnomalyActionContent`: показывает тип объекта, риск засады/этапы, время исследования, награду и статус назначенной миссии (в пути/на орбите/возврат/не назначена).
+- `VoidAlliancesApp`: компактный журнал событий империи с меткой непрочитанного и кнопкой открытия тактической сводки по `battleId`.
+- Добавлен тест `anomaly exploration completes by timer and grants reward without desync` в `GalaxyAndBattleTest`.
+- Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+- Визуальная проверка на устройстве не проводилась.
+
 ## Проход: надёжный цикл боя, HOLO-TABLE, итоги и возврат (текущий)
 
 - CombatEngine: наземная фаза теперь собирает `GroundProgress` в отдельный список; при отсутствии гарнизона длительность `max(GROUND_MIN_DURATION_MS, 5 раундов)`, при наличии — по фактическим раундам; `PhaseTransition` и прогресс эмитятся в корректном порядке.

@@ -32,6 +32,8 @@ data class GameState(
     val anomalies: List<SpaceAnomaly> = emptyList(),
     val battleReports: List<BattleReport> = emptyList(),
     val spyReports: Map<String, SpyReport> = emptyMap(),
+    /** Журнал недавних событий империи (стройки, разведка, бои, возвраты). */
+    val empireEvents: List<EmpireEvent> = emptyList(),
     /**
      * Множитель игрового времени, действующий на сервере (1x, 5x, 20x, 60x).
      *

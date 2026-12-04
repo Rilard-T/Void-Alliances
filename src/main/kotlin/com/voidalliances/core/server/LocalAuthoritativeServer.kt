@@ -12,6 +12,8 @@ import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.CosmeticCatalog
 import com.voidalliances.core.model.CosmeticLoadout
+import com.voidalliances.core.model.EmpireEvent
+import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameErrorCode
@@ -278,9 +280,18 @@ class LocalAuthoritativeServer(
                 }
             }
         )
+        val slotType = planet.slot(slotId)?.type
         current
             .replacePlanet(updatedPlanet)
             .copy(player = current.player.copy(voidCores = current.player.voidCores - coreCost))
+            .copy(empireEvents = current.empireEvents + EmpireEvent(
+                id = "evt_${UUID.randomUUID()}",
+                timestamp = now,
+                kind = EmpireEventKind.BUILDING_COMPLETED,
+                title = "СТРОЙКА (УСКОРЕНИЕ): ${slotType}",
+                detail = "УР.${(planet.slot(slotId)?.level ?: 0) + 1}",
+                planetId = planetId
+            ))
     }
 
     override suspend fun buildShips(
@@ -459,6 +470,14 @@ class LocalAuthoritativeServer(
                     )
                 )
                 .copy(player = current.player.copy(voidCores = current.player.voidCores - coreCost))
+                .copy(empireEvents = current.empireEvents + EmpireEvent(
+                    id = "evt_${UUID.randomUUID()}",
+                    timestamp = now,
+                    kind = EmpireEventKind.SHIP_BUILT,
+                    title = "ВЕРФЬ (УСКОРЕНИЕ): ${order.shipType.hull.displayName}",
+                    detail = "${order.remainingCount} ШТ.",
+                    planetId = planetId
+                ))
         }
 
     override suspend fun speedUpTroopBuild(planetId: String, orderId: String): GameState =
@@ -479,6 +498,14 @@ class LocalAuthoritativeServer(
                     )
                 )
                 .copy(player = current.player.copy(voidCores = current.player.voidCores - coreCost))
+                .copy(empireEvents = current.empireEvents + EmpireEvent(
+                    id = "evt_${UUID.randomUUID()}",
+                    timestamp = now,
+                    kind = EmpireEventKind.TROOP_BUILT,
+                    title = "КАЗАРМА (УСКОРЕНИЕ): ${order.troopType.displayName}",
+                    detail = "${order.remainingCount} ШТ.",
+                    planetId = planetId
+                ))
         }
 
     override suspend fun launchFleet(request: LaunchFleetRequest): GameState =
@@ -1257,6 +1284,8 @@ class LocalAuthoritativeServer(
         val resolvedFleets = mutableListOf<FleetMission>()
         // Отчёты разведки, собранные на орбите в этом тике.
         val spyReportsToAdd = mutableMapOf<String, SpyReport>()
+        // Новые записи журнала событий империи за этот тик.
+        val empireEventsToAdd = mutableListOf<EmpireEvent>()
 
         /** Отправляет выживших обратно на планету-источник (или закрывает миссию). */
         fun scheduleReturn(
@@ -1313,6 +1342,14 @@ class LocalAuthoritativeServer(
                     )
                 }
                 // Долетевшая обратная миссия выполнена и удаляется из списка.
+                empireEventsToAdd += EmpireEvent(
+                    id = "evt_${UUID.randomUUID()}",
+                    timestamp = now,
+                    kind = EmpireEventKind.FLEET_RETURNED,
+                    title = "ФЛОТ ВЕРНУЛСЯ НА БАЗУ",
+                    detail = mission.ships.entries.joinToString(" · ") { "${it.key.hull.displayName} ${it.value}" },
+                    planetId = mission.originPlanetId
+                )
                 continue
             }
 
@@ -1370,6 +1407,15 @@ class LocalAuthoritativeServer(
                         }
                         player = player.copy(voidCores = player.voidCores + targetAnomaly.guaranteedVoidCores)
                         anomalies.remove(targetAnomaly.id)
+                        empireEventsToAdd += EmpireEvent(
+                            id = "evt_${UUID.randomUUID()}",
+                            timestamp = now,
+                            kind = EmpireEventKind.ANOMALY_SCOUTED,
+                            title = "РАЗВЕДКА: ${targetAnomaly.type.displayName.uppercase()}",
+                            detail = "+${targetAnomaly.rewardResources.metal.toInt()} MTL · +${targetAnomaly.rewardResources.gas.toInt()} GAS · +${targetAnomaly.rewardResources.crystals.toInt()} CRY · +${targetAnomaly.guaranteedVoidCores} VC",
+                            planetId = orbitMission.originPlanetId,
+                            anomalyId = targetAnomaly.id
+                        )
                         scheduleReturn(
                             orbitMission,
                             orbitMission.ships,
@@ -1420,6 +1466,27 @@ class LocalAuthoritativeServer(
                         // Успешный рейд «закрывает» точку: она одноразовая.
                         anomalies.remove(targetAnomaly.id)
                         rollCosmeticDrop(targetAnomaly, seed)?.let { ownedCosmetics += it }
+                        empireEventsToAdd += EmpireEvent(
+                            id = "evt_${UUID.randomUUID()}",
+                            timestamp = now,
+                            kind = EmpireEventKind.ANOMALY_RAIDED,
+                            title = "РЕЙД: ${targetAnomaly.type.displayName.uppercase()}",
+                            detail = "ПОБЕДА · +${targetAnomaly.rewardResources.metal.toInt()} MTL · +${targetAnomaly.guaranteedVoidCores} VC",
+                            planetId = orbitMission.originPlanetId,
+                            battleId = report.battleId,
+                            anomalyId = targetAnomaly.id
+                        )
+                    } else {
+                        empireEventsToAdd += EmpireEvent(
+                            id = "evt_${UUID.randomUUID()}",
+                            timestamp = now,
+                            kind = EmpireEventKind.ANOMALY_FAILED,
+                            title = "РЕЙД ПРОВАЛЕН: ${targetAnomaly.type.displayName.uppercase()}",
+                            detail = "ОТСТУПЛЕНИЕ",
+                            planetId = orbitMission.originPlanetId,
+                            battleId = report.battleId,
+                            anomalyId = targetAnomaly.id
+                        )
                     }
 
                     scheduleReturn(
@@ -1463,6 +1530,14 @@ class LocalAuthoritativeServer(
                         targetPlanet
                     }
                     planets[colonized.id] = colonized
+                    empireEventsToAdd += EmpireEvent(
+                        id = "evt_${UUID.randomUUID()}",
+                        timestamp = now,
+                        kind = EmpireEventKind.COLONIZATION_COMPLETED,
+                        title = "КОЛОНИЗАЦИЯ: ${targetPlanet.name.uppercase()}",
+                        detail = "HQ 1",
+                        planetId = colonized.id
+                    )
                 }
 
                 // --- Разведка: отчёт по завершении процедуры + автовозврат ---
@@ -1485,6 +1560,14 @@ class LocalAuthoritativeServer(
                         scannerLevel = originScannerLevel
                     )
                     player = player.copy(stellarCredits = player.stellarCredits + 50L)
+                    empireEventsToAdd += EmpireEvent(
+                        id = "evt_${UUID.randomUUID()}",
+                        timestamp = now,
+                        kind = EmpireEventKind.SPY_COMPLETED,
+                        title = "РАЗВЕДКА: ${targetPlanet.name.uppercase()}",
+                        detail = "HQ ${targetPlanet.hqLevel} · +50 SC",
+                        planetId = orbitMission.originPlanetId
+                    )
                     scheduleReturn(
                         orbitMission,
                         orbitMission.ships,
@@ -1506,6 +1589,14 @@ class LocalAuthoritativeServer(
                         .filter { it.type == BuildingType.TRADE_HUB }
                         .maxOfOrNull { it.level } ?: 0
                     player = player.copy(stellarCredits = player.stellarCredits + 80L + 40L * tradeHubLevel)
+                    empireEventsToAdd += EmpireEvent(
+                        id = "evt_${UUID.randomUUID()}",
+                        timestamp = now,
+                        kind = EmpireEventKind.TRANSPORT_COMPLETED,
+                        title = "ТРАНСПОРТ: ${targetPlanet.name.uppercase()}",
+                        detail = "+${80L + 40L * tradeHubLevel} SC",
+                        planetId = orbitMission.originPlanetId
+                    )
                     scheduleReturn(
                         orbitMission,
                         orbitMission.ships,
@@ -1537,6 +1628,23 @@ class LocalAuthoritativeServer(
                     )
                     val report = resolution.report
                     reports += report
+                    empireEventsToAdd += EmpireEvent(
+                        id = "evt_${UUID.randomUUID()}",
+                        timestamp = now,
+                        kind = when {
+                            report.isPlanetCaptured -> EmpireEventKind.PLANET_CAPTURED
+                            report.winnerId == state.player.id -> EmpireEventKind.BATTLE_WON
+                            else -> EmpireEventKind.BATTLE_LOST
+                        },
+                        title = when {
+                            report.isPlanetCaptured -> "ПЛАНЕТА ЗАХВАЧЕНА: ${targetPlanet.name.uppercase()}"
+                            report.winnerId == state.player.id -> "БОЙ ВЫИГРАН: ${targetPlanet.name.uppercase()}"
+                            else -> "ПОРАЖЕНИЕ: ${targetPlanet.name.uppercase()}"
+                        },
+                        detail = "РАУНДЫ ${report.spaceRounds + report.groundRounds}",
+                        planetId = targetPlanet.id,
+                        battleId = report.battleId
+                    )
 
                     if (report.isPlanetCaptured) {
                         // Движок уже переписал ownerId, гарнизон и орбитальный флот.
@@ -1570,6 +1678,50 @@ class LocalAuthoritativeServer(
         }
 
 
+        // Журнал событий: завершение строек/найма по таймерам.
+        state.planets.forEach { oldPlanet ->
+            val newPlanet = planets[oldPlanet.id] ?: return@forEach
+            oldPlanet.slots.forEach { oldSlot ->
+                val newSlot = newPlanet.slots.firstOrNull { it.slotId == oldSlot.slotId } ?: return@forEach
+                if (oldSlot.upgradeCompletesAt != null && oldSlot.upgradeCompletesAt <= now &&
+                    newSlot.upgradeCompletesAt == null && newSlot.level > oldSlot.level && oldSlot.type != null
+                ) {
+                    empireEventsToAdd += EmpireEvent(
+                        id = "evt_${UUID.randomUUID()}",
+                        timestamp = now,
+                        kind = EmpireEventKind.BUILDING_COMPLETED,
+                        title = "СТРОЙКА: ${oldSlot.type}",
+                        detail = "УР.${newSlot.level}",
+                        planetId = oldPlanet.id
+                    )
+                }
+            }
+            oldPlanet.shipBuildQueue.forEach { oldOrder ->
+                if (oldOrder.completesAt <= now && newPlanet.shipBuildQueue.none { it.orderId == oldOrder.orderId }) {
+                    empireEventsToAdd += EmpireEvent(
+                        id = "evt_${UUID.randomUUID()}",
+                        timestamp = now,
+                        kind = EmpireEventKind.SHIP_BUILT,
+                        title = "ВЕРФЬ: ${oldOrder.shipType.hull.displayName}",
+                        detail = "${oldOrder.remainingCount} ШТ.",
+                        planetId = oldPlanet.id
+                    )
+                }
+            }
+            oldPlanet.troopBuildQueue.forEach { oldOrder ->
+                if (oldOrder.completesAt <= now && newPlanet.troopBuildQueue.none { it.orderId == oldOrder.orderId }) {
+                    empireEventsToAdd += EmpireEvent(
+                        id = "evt_${UUID.randomUUID()}",
+                        timestamp = now,
+                        kind = EmpireEventKind.TROOP_BUILT,
+                        title = "КАЗАРМА: ${oldOrder.troopType.displayName}",
+                        detail = "${oldOrder.remainingCount} ШТ.",
+                        planetId = oldPlanet.id
+                    )
+                }
+            }
+        }
+
         // Пассивная генерация: редкий спавн без сканера, с кулдауном,
         // вероятностью и лимитом активных событий на систему.
         val lastPassiveEventAt = maybeSpawnPassiveEvent(state, anomalies, planets, now)
@@ -1582,6 +1734,7 @@ class LocalAuthoritativeServer(
             ownedCosmetics = ownedCosmetics,
             battleReports = reports.takeLast(MAX_BATTLE_REPORTS),
             spyReports = state.spyReports + spyReportsToAdd,
+            empireEvents = (state.empireEvents + empireEventsToAdd).takeLast(80),
             serverTimestamp = now,
             timeScale = scale,
             lastPassiveEventAt = lastPassiveEventAt

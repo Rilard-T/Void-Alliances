@@ -398,6 +398,41 @@ class GalaxyAndBattleTest {
         assertTrue(planet.slots.any { it.type == BuildingType.HQ && it.level >= 1 })
     }
 
+    @Test
+    fun `anomaly exploration completes by timer and grants reward without desync`() = runTest {
+        val game = server()
+        val coresBefore = game.getPlayerState().player.voidCores
+        val metalBefore = game.getPlayerState().planet("planet_helios")!!.resources.metal
+
+        val launched = game.raidAnomaly(
+            RaidAnomalyRequest(
+                originPlanetId = "planet_helios",
+                anomalyId = "anomaly_cache",
+                ships = mapOf(interceptor to 2, cargoShip to 1, carrier to 1),
+                troops = mapOf(TroopType.INFANTRY to 5)
+            )
+        )
+        val mission = launched.fleets.single()
+
+        // До прибытия награды нет.
+        now = mission.arrivalTime - 1
+        val inFlight = game.getPlayerState()
+        assertEquals(coresBefore, inFlight.player.voidCores)
+
+        // В момент прибытия — только выход на орбиту, процедура ещё идёт.
+        now = mission.arrivalTime
+        val arrived = game.getPlayerState()
+        assertEquals(MissionStatus.ARRIVED, arrived.mission(mission.missionId)?.status)
+        assertEquals(coresBefore, arrived.player.voidCores)
+
+        // После завершения процедуры — награда начислена, аномалия закрыта.
+        now = arrived.mission(mission.missionId)!!.orbitEndsAt
+        val completed = game.getPlayerState()
+        assertTrue(completed.player.voidCores > coresBefore)
+        assertTrue(completed.planet("planet_helios")!!.resources.metal > metalBefore)
+        assertTrue(completed.empireEvents.any { it.kind == com.voidalliances.core.model.EmpireEventKind.ANOMALY_SCOUTED })
+    }
+
     /**
      * Доводит время до конца процедуры на орбите: только тогда сервер считает
      * исход боя/рейда (флот сначала работает на орбите по таймеру).

@@ -1,0 +1,40 @@
+package com.voidalliances.core.model
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Запись в журнале событий империи.
+ *
+ * Сервер добавляет записи при завершении строек/найма, разведке и рейдах на
+ * аномалии, боях и захвате планет, возврате флотов на базу. Клиент показывает
+ * их в компактном журнале и помечает непрочитанными по локальному счётчику
+ * просмотренных id, поэтому поле [read] не является источником истины.
+ */
+@Serializable
+enum class EmpireEventKind(val displayName: String) {
+    BUILDING_COMPLETED("СТРОЙКА ЗАВЕРШЕНА"),
+    SHIP_BUILT("КОРАБЛИ ПОСТРОЕНЫ"),
+    TROOP_BUILT("ДЕСАНТ НАЙМЕН"),
+    ANOMALY_SCOUTED("РАЗВЕДКА АНОМАЛИИ"),
+    ANOMALY_RAIDED("РЕЙД НА АНОМАЛИЮ"),
+    ANOMALY_FAILED("РЕЙД ПРОВАЛЕН"),
+    SPY_COMPLETED("РАЗВЕДКА ЗАВЕРШЕНА"),
+    TRANSPORT_COMPLETED("ТРАНСПОРТ ВЫПОЛНЕН"),
+    COLONIZATION_COMPLETED("КОЛОНИЗАЦИЯ"),
+    BATTLE_WON("БОЙ ВЫИГРАН"),
+    PLANET_CAPTURED("ПЛАНЕТА ЗАХВАЧЕНА"),
+    BATTLE_LOST("ПОРАЖЕНИЕ"),
+    FLEET_RETURNED("ФЛОТ ВЕРНУЛСЯ")
+}
+
+@Serializable
+data class EmpireEvent(
+    val id: String,
+    val timestamp: Long = 0L,
+    val kind: EmpireEventKind = EmpireEventKind.BUILDING_COMPLETED,
+    val title: String = "",
+    val detail: String = "",
+    val planetId: String? = null,
+    val battleId: String? = null,
+    val anomalyId: String? = null
+)

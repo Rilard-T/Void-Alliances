@@ -873,12 +873,28 @@ fun AnomalyActionContent(
         Economy.distanceUnits(fromSys, originPlanet.orbit, toSys, 0)
     } else Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
 
-    val activeMission = state.fleets.firstOrNull {
-        it.targetAnomalyId == anomaly.id && it.status == com.voidalliances.core.model.MissionStatus.IN_TRANSIT
-    }
+    val assignedMission = state.fleets.firstOrNull { it.targetAnomalyId == anomaly.id }
+    val activeMission = assignedMission?.takeIf { it.status == com.voidalliances.core.model.MissionStatus.IN_TRANSIT }
 
     VisorText(anomaly.type.displayName.uppercase(Locale.US), style = VisorType.label, color = VisorColors.VesperaAccent)
     VisorText("ИСТЕКАЕТ: ${formatDuration(anomaly.expiresAt - now)}", style = VisorType.micro, color = VisorColors.TextDim)
+    VisorText("ТИП ОБЪЕКТА: ${anomaly.type.displayName.uppercase(Locale.US)}", style = VisorType.micro, color = VisorColors.TextDim)
+    VisorText("РИСК ЗАСАДЫ: ${if (anomaly.isPeaceful) "НЕТ" else anomaly.riskLevel} · ЭТАПОВ: ${anomaly.stages}", style = VisorType.micro, color = if (anomaly.isPeaceful) VisorColors.KryosAccent else VisorColors.TextDim)
+    VisorText("ВРЕМЯ ИССЛЕДОВАНИЯ: ${formatDuration(Economy.anomalyTravelSeconds(distance, if (selectedFleet.isEmpty()) emptyMap() else selectedFleet, state.player.faction) * 1000L + 10000L)}", style = VisorType.micro, color = VisorColors.TextDim)
+    if (assignedMission != null) {
+        VisorText(
+            "СТАТУС МИССИИ: ${when (assignedMission.status) {
+                com.voidalliances.core.model.MissionStatus.IN_TRANSIT -> "В ПУТИ"
+                com.voidalliances.core.model.MissionStatus.ARRIVED -> "НА ОРБИТЕ"
+                com.voidalliances.core.model.MissionStatus.RETURNING -> "ВОЗВРАТ"
+                else -> assignedMission.status.name
+            }}",
+            style = VisorType.micro,
+            color = VisorColors.VesperaAccent,
+        )
+    } else {
+        VisorText("СТАТУС МИССИИ: НЕ НАЗНАЧЕНА", style = VisorType.micro, color = VisorColors.TextDim)
+    }
     if (anomaly.requiredShipClasses.isNotEmpty()) {
         VisorText("ТРЕБУЮТСЯ КОРАБЛИ: ${anomaly.requiredShipClasses.joinToString(", ") { it.displayName }}", style = VisorType.micro, color = VisorColors.VesperaAccent, maxLines = 2)
     }
