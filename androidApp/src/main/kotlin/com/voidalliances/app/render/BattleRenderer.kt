@@ -95,6 +95,8 @@ class BattleRenderer(
 
     private var programs: Programs? = null
     private var starfieldMesh: GpuMesh? = null
+    /** Время последней попытки восстановить GL-состояние; защита от пересоздания каждый кадр. */
+    private var lastGlRecreateMs: Long = 0L
 
     private val report = replay.report
     private val events = report.events.sortedBy { it.timestampMs }
@@ -382,10 +384,19 @@ class BattleRenderer(
         if (isReleased) {
             isReleased = false
         }
-        // Не пересоздаём GL-программы, если контекст/ресурсы ещё не готовы:
-        // ждём onSurfaceCreated от системы, иначе каждый кадр будет
-        // заново строить шейдеры и терять состояние.
+        // Если GL-состояние ещё не готово (первый кадр, потеря контекста,
+        // release()), восстанавливаем его один раз, а не каждый кадр:
+        // иначе шейдеры будут пересобираться постоянно и сцена будет мерцать.
         if (programs == null || starfieldMesh == null) {
+            val now = System.currentTimeMillis()
+            if (now - lastGlRecreateMs > 500L) {
+                lastGlRecreateMs = now
+                try {
+                    onSurfaceCreated(gl, null)
+                } catch (t: Throwable) {
+                    android.util.Log.e("BattleRenderer", "GL recreate failed", t)
+                }
+            }
             return
         }
         val viewport = IntArray(4)

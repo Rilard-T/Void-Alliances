@@ -41,6 +41,7 @@ class PlanetRenderer(
     private var atmosphereProgram: GlProgram? = null
     private var starfieldProgram: GlProgram? = null
     private var shipProgram: GlProgram? = null
+    private var lastGlRecreateMs: Long = 0L
 
     private val planetMaterial = materialProvider.planet(biome)
 
@@ -149,9 +150,17 @@ class PlanetRenderer(
             // A stale release flag must never permanently blank the surface.
             isReleased = false
         }
-        // Не пересоздаём GL-программы каждый кадр: если они ещё не готовы,
-        // ждём onSurfaceCreated от системы.
+        // Восстанавливаем GL-состояние при необходимости, но не каждый кадр.
         if (planetProgram == null || atmosphereProgram == null || starfieldProgram == null || shipProgram == null) {
+            val now = System.currentTimeMillis()
+            if (now - lastGlRecreateMs > 500L) {
+                lastGlRecreateMs = now
+                try {
+                    onSurfaceCreated(gl, null)
+                } catch (t: Throwable) {
+                    android.util.Log.e("PlanetRenderer", "GL recreate failed", t)
+                }
+            }
             return
         }
         val viewport = IntArray(4)

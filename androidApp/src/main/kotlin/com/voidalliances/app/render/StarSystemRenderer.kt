@@ -93,6 +93,7 @@ class StarSystemRenderer(
     }
 
     private var programs: Programs? = null
+    private var lastGlRecreateMs: Long = 0L
 
     // Camera (spherical orbit around the star).
     @Volatile var yaw: Float = 0.35f
@@ -180,9 +181,17 @@ class StarSystemRenderer(
         if (isReleased) {
             isReleased = false
         }
-        // Не пересоздаём GL-программы каждый кадр: если они ещё не готовы,
-        // ждём onSurfaceCreated от системы.
+        // Восстанавливаем GL-состояние при необходимости, но не каждый кадр.
         if (programs == null) {
+            val now = System.currentTimeMillis()
+            if (now - lastGlRecreateMs > 500L) {
+                lastGlRecreateMs = now
+                try {
+                    onSurfaceCreated(gl, null)
+                } catch (t: Throwable) {
+                    android.util.Log.e("StarSystemRenderer", "GL recreate failed", t)
+                }
+            }
             return
         }
         val viewport = IntArray(4)
