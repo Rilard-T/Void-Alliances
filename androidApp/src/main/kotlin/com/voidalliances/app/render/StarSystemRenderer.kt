@@ -523,7 +523,8 @@ class StarSystemRenderer(
             // вокруг цели, пока идёт таймер, и только потом уходит домой.
             val marker = if (mission.status == MissionStatus.ARRIVED) {
                 val center = targetPos ?: bezier(routeStart, mid, routeEnd, progress)
-                val phase = simulationSeconds(now) * 1.4 +
+                // Спокойная орбитальная парковка без быстрого вращения.
+                val phase = simulationSeconds(now) * 0.3 +
                     (mission.missionId.hashCode() and 0xff) * 0.02
                 floatArrayOf(
                     center[0] + (cos(phase) * ORBIT_PARKING_RADIUS).toFloat(),

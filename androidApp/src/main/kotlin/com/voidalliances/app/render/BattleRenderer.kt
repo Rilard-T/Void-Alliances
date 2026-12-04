@@ -170,9 +170,8 @@ class BattleRenderer(
                 phaseSeed = idx * 0.85f + stableHash(maneuver.squadId) * (2f * PI.toFloat()),
                 orbitSign = if (classIdx % 2 == 0) 1f else -1f,
                 isFlagship = maneuver.flagship || (
-                    maneuver.side == BattleSide.ATTACKER &&
-                        maneuver.shipType?.hull == ShipClass.CARRIER &&
-                        tracks.none { it.isFlagship }
+                    maneuver.shipType?.hull == ShipClass.CARRIER &&
+                        tracks.none { it.isFlagship && it.side == maneuver.side }
                     ),
             )
         }
@@ -190,6 +189,19 @@ class BattleRenderer(
     private fun flagshipAnchor(): FloatArray {
         val base = computeEchelonAnchor(
             side = BattleSide.ATTACKER,
+            combatant = CombatantType.CARRIER,
+            slotIndex = 0,
+            slotTotal = 1,
+        )
+        return floatArrayOf(base[0] * FLAGSHIP_REAR_MULTIPLIER, base[1] + 0.6f, base[2])
+    }
+
+    /**
+     * Точка флагмана защитника: зеркально — в тылу своей группы.
+     */
+    private fun defenderFlagshipAnchor(): FloatArray {
+        val base = computeEchelonAnchor(
+            side = BattleSide.DEFENDER,
             combatant = CombatantType.CARRIER,
             slotIndex = 0,
             slotTotal = 1,
@@ -788,7 +800,7 @@ class BattleRenderer(
      */
     private fun squadPosition(track: SquadTrack, timeMs: Long): FloatArray {
         // Флагман всегда в тылу: его позиция не зависит от фазы и траектории.
-        if (track.isFlagship) return flagshipAnchor()
+        if (track.isFlagship) return if (track.side == BattleSide.ATTACKER) flagshipAnchor() else defenderFlagshipAnchor()
         val path = track.trajectory
         if (path.size < 4) return track.anchorPos
         val startAt = track.maneuverStartMs
@@ -809,12 +821,13 @@ class BattleRenderer(
             // ударные/средние держат дистанцию с плавным дрейфом.
             val isLight = track.combatantType == CombatantType.INTERCEPTOR || track.combatantType == CombatantType.FIGHTER
             // Активное маневрирование в стиле GoF: широкие виражи, частые заходы.
-            val freq = if (isLight) 2.2f else 1.4f
+            // Спокойное орбитальное поведение без быстрого вращения.
+            val freq = if (isLight) 0.6f else 0.35f
             val phase = track.phaseSeed + dwellSec * freq
             val forwardShift = if (groundAssault) {
                 if (track.side == BattleSide.ATTACKER) 8f else -8f
             } else 0f
-            val orbitR = if (groundAssault) (if (isLight) 1.4f else 0.9f) else (if (isLight) 4.0f else 2.2f)
+            val orbitR = if (groundAssault) (if (isLight) 1.4f else 0.9f) else (if (isLight) 1.6f else 0.9f)
             position[0] = track.anchorPos[0] + forwardShift + cos(phase) * orbitR * 0.6f + sin(phase * 0.7f) * 0.32f
             position[1] = track.anchorPos[1] + sin(phase * 1.1f) * 0.6f + cos(phase * 0.5f) * 0.25f
             position[2] = track.anchorPos[2] + sin(phase) * orbitR * 0.7f + cos(phase * 0.8f) * 0.25f
