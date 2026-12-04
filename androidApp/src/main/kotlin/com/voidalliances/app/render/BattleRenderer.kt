@@ -187,26 +187,15 @@ class BattleRenderer(
      * Авианосец ведёт огонь поддержки с дистанции и не лезет в авангард.
      */
     private fun flagshipAnchor(): FloatArray {
-        val base = computeEchelonAnchor(
-            side = BattleSide.ATTACKER,
-            combatant = CombatantType.CARRIER,
-            slotIndex = 0,
-            slotTotal = 1,
-        )
-        return floatArrayOf(base[0] * FLAGSHIP_REAR_MULTIPLIER, base[1] + 0.6f, base[2])
+        // Строго позади строя атакующих по оси -battleAxis, независимо от камеры.
+        return floatArrayOf(-FLAGSHIP_REAR_DISTANCE, 1.8f + 0.6f, 0f)
     }
 
     /**
-     * Точка флагмана защитника: зеркально — в тылу своей группы.
+     * Точка флагмана защитника: строго позади строя обороняющихся по оси +battleAxis.
      */
     private fun defenderFlagshipAnchor(): FloatArray {
-        val base = computeEchelonAnchor(
-            side = BattleSide.DEFENDER,
-            combatant = CombatantType.CARRIER,
-            slotIndex = 0,
-            slotTotal = 1,
-        )
-        return floatArrayOf(base[0] * FLAGSHIP_REAR_MULTIPLIER, base[1] + 0.6f, base[2])
+        return floatArrayOf(FLAGSHIP_REAR_DISTANCE, 1.8f + 0.6f, 0f)
     }
 
     /**
@@ -444,12 +433,15 @@ class BattleRenderer(
             lastFrameNanos = nowNanos
             localPlaybackMs = sceneState.playbackMs.coerceIn(0L, duration)
         } else {
-            val dtMs = ((nowNanos - lastFrameNanos) / 1_000_000L).coerceIn(0L, 100L)
+            val dtMs = ((nowNanos - lastFrameNanos) / 1_000_000L).coerceIn(0L, 33L)
             frameDtMs = dtMs
             lastFrameNanos = nowNanos
             if (!sceneState.finished) {
                 val speed = sceneState.speed.coerceAtLeast(1)
-                val next = localPlaybackMs + dtMs * speed
+                // Жёсткое ограничение шага симуляции на кадр: не более 50 мс
+                // даже на 2x/4x, чтобы избежать скачков координат.
+                val stepMs = (dtMs * speed).coerceAtMost(50L)
+                val next = localPlaybackMs + stepMs
                 if (next >= duration) {
                     localPlaybackMs = duration
                     sceneState.playbackMs = duration
@@ -467,13 +459,8 @@ class BattleRenderer(
         val dtSec = (frameDtMs / 1000.0).coerceIn(0.001, 0.1)
         orientationDtSec = dtSec.toFloat()
         val targetMs = localPlaybackMs.toDouble()
-        if (renderPlaybackMs <= 0.0 || renderPlaybackMs > targetMs + 250.0) {
-            renderPlaybackMs = targetMs
-        } else {
-            val follow = 1.0 - kotlin.math.exp(-30.0 * dtSec)
-            renderPlaybackMs += (targetMs - renderPlaybackMs) * follow
-            if (targetMs - renderPlaybackMs < 0.5) renderPlaybackMs = targetMs
-        }
+        // Прямое следование без экспоненциального сглаживания: устраняет лаги и дёргания.
+        renderPlaybackMs = targetMs
         sceneState.playbackMs = renderPlaybackMs.toLong().coerceAtLeast(sceneState.playbackMs)
 
         val t = renderPlaybackMs.toLong()
@@ -816,21 +803,13 @@ class BattleRenderer(
         // якорной точки, чтобы бой читался как живой. При наземной операции
         // корабли сдвигаются вперёд к планете, поддерживая десант.
         if (u >= 1f) {
-            val dwellSec = (timeMs - startAt - duration).coerceAtLeast(0L) / 1000f
-            // Истребители/перехватчики активно сближаются и заходят на виражи;
-            // ударные/средние держат дистанцию с плавным дрейфом.
-            val isLight = track.combatantType == CombatantType.INTERCEPTOR || track.combatantType == CombatantType.FIGHTER
-            // Активное маневрирование в стиле GoF: широкие виражи, частые заходы.
-            // Спокойное орбитальное поведение без быстрого вращения.
-            val freq = if (isLight) 0.6f else 0.35f
-            val phase = track.phaseSeed + dwellSec * freq
+            // Плавная статичная позиция без синусоидальных скачков.
             val forwardShift = if (groundAssault) {
                 if (track.side == BattleSide.ATTACKER) 8f else -8f
             } else 0f
-            val orbitR = if (groundAssault) (if (isLight) 1.4f else 0.9f) else (if (isLight) 1.6f else 0.9f)
-            position[0] = track.anchorPos[0] + forwardShift + cos(phase) * orbitR * 0.6f + sin(phase * 0.7f) * 0.32f
-            position[1] = track.anchorPos[1] + sin(phase * 1.1f) * 0.6f + cos(phase * 0.5f) * 0.25f
-            position[2] = track.anchorPos[2] + sin(phase) * orbitR * 0.7f + cos(phase * 0.8f) * 0.25f
+            position[0] = track.anchorPos[0] + forwardShift
+            position[1] = track.anchorPos[1]
+            position[2] = track.anchorPos[2]
         } else if (groundAssault) {
             val shift = if (track.side == BattleSide.ATTACKER) 4f * (1f - u) else -4f * (1f - u)
             position[0] += shift
@@ -1117,8 +1096,8 @@ class BattleRenderer(
         /** Масштаб серверных координат манёвра в координаты боевой сцены. */
         private const val TRAJECTORY_SCALE = 0.085
         private const val ENGINE_GLOW = 0.9f
-        /** Насколько флагман отодвинут назад относительно обычного авианосца. */
-        private const val FLAGSHIP_REAR_MULTIPLIER = 1.6f
+        /** Дистанция тыла флагмана от центра боя (больше глубины фронтов). */
+        private const val FLAGSHIP_REAR_DISTANCE = 60.0f
         /** Скорость доворота носа к цели (1/с). */
         private const val ORIENTATION_FOLLOW_RATE = 8.0f
         /** Усиление крена на повороте. */

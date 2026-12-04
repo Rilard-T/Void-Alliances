@@ -15,6 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertNotNull
 
 /**
  * Чистые JUnit4-тесты боевого движка. Ни Robolectric, ни Android SDK не нужны.
@@ -173,6 +174,82 @@ class CombatEngineTest {
         assertNotEquals(
             plainShots.map { it.vfxSkinId }.toSet(),
             fancyShots.map { it.vfxSkinId }.toSet()
+        )
+    }
+
+    @Test
+    fun `flagships are on opposite sides with distance greater than front depth`() {
+        val planet = Planet(
+            id = "planet_target",
+            systemId = "target_system",
+            ownerId = "defender",
+            name = "Target",
+            biome = Biome.TERRAN,
+            resources = Resources(),
+            garrison = mapOf(TroopType.INFANTRY to 10),
+            stationedFleet = mapOf(ShipType(ShipClass.CARRIER, ShipTier.MK1) to 1, ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 2),
+        )
+        val attacker = BattleForce(
+            playerId = "attacker",
+            faction = Faction.AEGIS,
+            ships = mapOf(ShipType(ShipClass.CARRIER, ShipTier.MK1) to 1, ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 3),
+            troops = mapOf(TroopType.INFANTRY to 10),
+        )
+        val resolution = engine.resolve(
+            BattleSetup(
+                planet = planet,
+                attacker = attacker,
+                defenderPlayerId = "defender",
+                defenderFaction = Faction.KRYOS,
+                seed = 42L,
+            )
+        )
+        val maneuvers = resolution.report.events.filterIsInstance<SquadManeuver>()
+        val attackerFlagship = maneuvers.firstOrNull { it.side == BattleSide.ATTACKER && it.flagship }
+        val defenderFlagship = maneuvers.firstOrNull { it.side == BattleSide.DEFENDER && it.flagship }
+        assertNotNull(attackerFlagship)
+        assertNotNull(defenderFlagship)
+        val attackerX = attackerFlagship.trajectoryControlPoints.last().x
+        val defenderX = defenderFlagship.trajectoryControlPoints.last().x
+        // Скалярное произведение векторов смещения от центра строго отрицательное
+        assertTrue(attackerX * defenderX < 0, "Флагманы должны быть по разные стороны от центра")
+        // Дистанция между флагманами больше глубины фронтов
+        val distance = kotlin.math.abs(defenderX - attackerX)
+        val frontDepth = 300.0 // максимальный echelonX для обычных кораблей
+        assertTrue(distance > 2 * frontDepth, "Дистанция между флагманами должна превышать глубину фронтов")
+    }
+
+    @Test
+    fun `planet assault passes through ground assault phase`() {
+        val planet = Planet(
+            id = "planet_target",
+            systemId = "target_system",
+            ownerId = "defender",
+            name = "Target",
+            biome = Biome.TERRAN,
+            resources = Resources(),
+            garrison = mapOf(TroopType.INFANTRY to 10),
+            stationedFleet = mapOf(ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 2),
+        )
+        val attacker = BattleForce(
+            playerId = "attacker",
+            faction = Faction.AEGIS,
+            ships = mapOf(ShipType(ShipClass.CARRIER, ShipTier.MK1) to 1, ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 3),
+            troops = mapOf(TroopType.INFANTRY to 10),
+        )
+        val resolution = engine.resolve(
+            BattleSetup(
+                planet = planet,
+                attacker = attacker,
+                defenderPlayerId = "defender",
+                defenderFaction = Faction.KRYOS,
+                seed = 42L,
+            )
+        )
+        val phaseTransitions = resolution.report.events.filterIsInstance<PhaseTransition>()
+        assertTrue(
+            phaseTransitions.any { it.newPhase == BattlePhase.GROUND_ASSAULT },
+            "Реплей должен содержать фазу GROUND ASSAULT"
         )
     }
 }
