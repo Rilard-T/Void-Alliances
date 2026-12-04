@@ -171,3 +171,13 @@
 - Проверено: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
 - Визуальная проверка на устройстве не проводилась.
 - Открытый бэклог: выбор источника миссии, расширение карты/гарнизоны/пираты, верстка HUD, обрезка текстов и таймстемпы, рандомизация боевых сводок (частично уже есть), стабилизация RETURNING/маркеров.
+
+## Проход: fix-патч (старт/сброс, HUD, источники миссий, события, гарнизоны/пираты)
+
+- Старт/сброс сессии: `LocalServerTransport.initializeProfile` теперь делегирует в сервер; `resetSession` сохраняет seed и возвращает чистый старт без перезапуска приложения. Тесты `ProfileSessionFixTest`.
+- Выбор источника миссии: в `RemotePlanetActionContent` и `AnomalyActionContent` добавлен выбор планеты-источника среди owned-планет с кораблями; запуск использует выбранную планету.
+- HUD и карточки: верхний правый HUD перестроен в `Column`/`Row` с `spacedBy`; `ActiveOperationsHud` показывает `mission.targetName` с fallback и допускает 2 строки заголовка.
+- События: `FleetMission.targetName` добавлен и заполняется сервером для сохранения названия аномалии после удаления; журнал использует читаемое время (`только что`, `N мин назад`, `HH:mm:ss`).
+- Гарнизоны и пираты: добавлен `EmpireEventKind.PIRATE_RAID`, базовый расчёт обороны колонии (гарнизон + флот на орбите) и периодические случайные налёты с записью в журнал; публичные методы `pirateRaid`/`triggerPirateRaid`/`defendColony`.
+- Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+- Визуальная проверка на устройстве не проводилась.

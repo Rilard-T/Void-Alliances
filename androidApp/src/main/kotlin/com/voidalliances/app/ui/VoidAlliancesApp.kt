@@ -531,13 +531,14 @@ fun VoidAlliancesApp(
                                 RemotePlanetActionContent(
                                     state = state,
                                     originPlanet = ownPlanet,
+                                    originOptions = state.planets.filter { it.ownerId == state.player.id },
                                     targetPlanet = remotePlanet,
                                     accent = accent,
-                                    onLaunchMission = { missionType, ships, troops, cargo ->
+                                    onLaunchMission = { origin, missionType, ships, troops, cargo ->
                                         run {
                                             game.launchFleet(
                                                 LaunchFleetRequest(
-                                                    originPlanetId = ownPlanet.id,
+                                                    originPlanetId = origin.id,
                                                     targetPlanetId = remotePlanet.id,
                                                     missionType = missionType,
                                                     ships = ships,
@@ -555,14 +556,15 @@ fun VoidAlliancesApp(
                                 AnomalyActionContent(
                                     state = state,
                                     originPlanet = ownPlanet,
+                                    originOptions = state.planets.filter { it.ownerId == state.player.id },
                                     anomaly = selectedAnomaly,
                                     now = now,
                                     accent = accent,
-                                    onRaid = { ships ->
+                                    onRaid = { origin, ships ->
                                         run {
                                             game.raidAnomaly(
                                                 RaidAnomalyRequest(
-                                                    originPlanetId = ownPlanet.id,
+                                                    originPlanetId = origin.id,
                                                     anomalyId = selectedAnomaly.id,
                                                     ships = ships,
                                                 )
@@ -616,78 +618,68 @@ fun VoidAlliancesApp(
                 )
 
                 if (!overlayOpen && !drawerOpen) {
-                VisorButton(
-                    label = "АЛЬЯНС",
-                    accent = VisorColors.VesperaAccent,
-                    onClick = { showAlliance = true },
+                Column(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 28.dp, end = 70.dp)
-                        .width(84.dp)
-                        .height(22.dp),
-                )
-                VisorButton(
-                    label = "LOG",
-                    accent = VisorColors.VesperaAccent,
-                    onClick = { showDebugLog = true },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 56.dp, end = 14.dp)
-                        .width(48.dp)
-                        .height(22.dp),
-                )
-                val unreadEmpireEvents = state.empireEvents.count { it.id !in seenEmpireEventIds }
-                VisorButton(
-                    label = if (unreadEmpireEvents > 0) "ЖУРНАЛ $unreadEmpireEvents" else "ЖУРНАЛ",
-                    accent = if (unreadEmpireEvents > 0) VisorColors.VesperaAccent else VisorColors.TextDim,
-                    onClick = {
-                        showEmpireLog = true
-                        seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
-                    },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 28.dp, end = 14.dp)
-                        .width(84.dp)
-                        .height(22.dp),
-                )
+                        .padding(top = 24.dp, end = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        VisorButton(
+                            label = "АЛЬЯНС",
+                            accent = VisorColors.VesperaAccent,
+                            onClick = { showAlliance = true },
+                            modifier = Modifier.width(84.dp).height(22.dp),
+                        )
+                        val unreadEmpireEvents = state.empireEvents.count { it.id !in seenEmpireEventIds }
+                        VisorButton(
+                            label = if (unreadEmpireEvents > 0) "ЖУРНАЛ $unreadEmpireEvents" else "ЖУРНАЛ",
+                            accent = if (unreadEmpireEvents > 0) VisorColors.VesperaAccent else VisorColors.TextDim,
+                            onClick = {
+                                showEmpireLog = true
+                                seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
+                            },
+                            modifier = Modifier.width(84.dp).height(22.dp),
+                        )
+                    }
+                    VisorButton(
+                        label = "LOG",
+                        accent = VisorColors.VesperaAccent,
+                        onClick = { showDebugLog = true },
+                        modifier = Modifier.width(48.dp).height(22.dp),
+                    )
 
-                // Dev-контрол скорости игрового времени (легко скрыть в релизе).
-                val speedLabels = listOf("1x", "5x", "20x", "60x")
-                val speedValues = listOf(1.0, 5.0, 20.0, 60.0)
-                var speedIndex by remember { mutableStateOf(0) }
-                VisorButton(
-                    label = speedLabels[speedIndex],
-                    accent = VisorColors.VesperaAccent,
-                    onClick = {
-                        speedIndex = (speedIndex + 1) % speedLabels.size
-                        val transport = game as? com.voidalliances.core.transport.LocalServerTransport
-                        scope.launch {
-                            runCatching {
-                                transport?.submitCommand(
-                                    com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = speedValues[speedIndex])
-                                )
+                    // Dev-контрол скорости игрового времени (легко скрыть в релизе).
+                    val speedLabels = listOf("1x", "5x", "20x", "60x")
+                    val speedValues = listOf(1.0, 5.0, 20.0, 60.0)
+                    var speedIndex by remember { mutableStateOf(0) }
+                    VisorButton(
+                        label = speedLabels[speedIndex],
+                        accent = VisorColors.VesperaAccent,
+                        onClick = {
+                            speedIndex = (speedIndex + 1) % speedLabels.size
+                            val transport = game as? com.voidalliances.core.transport.LocalServerTransport
+                            scope.launch {
+                                runCatching {
+                                    transport?.submitCommand(
+                                        com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = speedValues[speedIndex])
+                                    )
+                                }
                             }
-                        }
-                    },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 84.dp, end = 14.dp)
-                        .width(48.dp)
-                        .height(22.dp),
-                )
+                        },
+                        modifier = Modifier.width(48.dp).height(22.dp),
+                    )
 
-                // Локальная песочница без бэкенда: админ-панель нужна в любом
-                // варианте сборки, иначе ускорение времени и отладка недоступны.
-                VisorButton(
-                    label = "DEV",
-                    accent = VisorColors.VesperaAccent,
-                    onClick = { showAdminPanel = !showAdminPanel },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 112.dp, end = 14.dp)
-                        .width(48.dp)
-                        .height(22.dp),
-                )
+                    // Локальная песочница без бэкенда: админ-панель нужна в любом
+                    // варианте сборки, иначе ускорение времени и отладка недоступны.
+                    VisorButton(
+                        label = "DEV",
+                        accent = VisorColors.VesperaAccent,
+                        onClick = { showAdminPanel = !showAdminPanel },
+                        modifier = Modifier.width(48.dp).height(22.dp),
+                    )
+                }
 
                 if (showAdminPanel) {
                     DevMenuDialog(
@@ -979,7 +971,7 @@ fun VoidAlliancesApp(
                         } else {
                             events.forEach { event ->
                                 Column(Modifier.fillMaxWidth()) {
-                                    VisorText("${event.timestamp} · ${event.kind.displayName}", style = VisorType.micro, color = VisorColors.TextDim)
+                                    VisorText("${formatEventTime(event.timestamp, now)} · ${event.kind.displayName}", style = VisorType.micro, color = VisorColors.TextDim)
                                     VisorText(event.title, style = VisorType.micro, color = VisorColors.TextPrimary)
                                     if (event.detail.isNotBlank()) {
                                         VisorText(event.detail, style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
@@ -1037,5 +1029,14 @@ fun VoidAlliancesApp(
                 }
             }
         }
+    }
+}
+
+fun formatEventTime(timestamp: Long, now: Long): String {
+    val diff = (now - timestamp).coerceAtLeast(0L)
+    return when {
+        diff < 60_000L -> "только что"
+        diff < 3_600_000L -> "${diff / 60_000L} мин назад"
+        else -> java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(timestamp))
     }
 }

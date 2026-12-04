@@ -24,7 +24,8 @@ enum class EmpireEventKind(val displayName: String) {
     BATTLE_WON("БОЙ ВЫИГРАН"),
     PLANET_CAPTURED("ПЛАНЕТА ЗАХВАЧЕНА"),
     BATTLE_LOST("ПОРАЖЕНИЕ"),
-    FLEET_RETURNED("ФЛОТ ВЕРНУЛСЯ")
+    FLEET_RETURNED("ФЛОТ ВЕРНУЛСЯ"),
+    PIRATE_RAID("НАЛЁТ ПИРАТОВ")
 }
 
 @Serializable

@@ -118,6 +118,8 @@ data class FleetMission(
     val arrivalTime: Long,
     val status: MissionStatus = MissionStatus.IN_TRANSIT,
     val targetAnomalyId: String? = null,
+    /** Читаемое имя цели (планета или аномалия) для HUD/журнала, чтобы не терять название после удаления аномалии. */
+    val targetName: String? = null,
     /**
      * Начало процедуры на орбите цели (равно моменту прибытия).
      * Пока [orbitEndsAt] не наступил, флот висит на орбите и ничего не

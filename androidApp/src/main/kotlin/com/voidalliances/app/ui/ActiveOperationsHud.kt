@@ -158,7 +158,8 @@ fun ActiveOperationsHud(
                 // 4. Active fleets (transports, scouts, attacks, PvE raids, returning)
                 missions.forEach { mission ->
                     val originName = state.planet(mission.originPlanetId)?.name?.uppercase(Locale.US) ?: mission.originPlanetId
-                    val targetName = mission.targetPlanetId?.let { state.planet(it)?.name?.uppercase(Locale.US) }
+                    val targetName = mission.targetName?.uppercase(Locale.US)
+                        ?: mission.targetPlanetId?.let { state.planet(it)?.name?.uppercase(Locale.US) }
                         ?: mission.targetAnomalyId?.let { state.anomaly(it)?.type?.displayName?.uppercase(Locale.US) ?: "ANOMALY" }
                         ?: "TARGET"
                     val isArrived = mission.status == MissionStatus.ARRIVED
@@ -233,7 +234,7 @@ private fun OperationRow(
             VisorText(tag, style = VisorType.micro, color = tagColor)
         }
         Column(Modifier.weight(1f)) {
-            VisorText(title, style = VisorType.micro, color = VisorColors.TextPrimary)
+            VisorText(title, style = VisorType.micro, color = VisorColors.TextPrimary, maxLines = 2)
             VisorText(
                 status,
                 style = VisorType.micro,

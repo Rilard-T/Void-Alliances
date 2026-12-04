@@ -42,6 +42,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -580,9 +581,10 @@ fun PlanetActionContent(
 fun RemotePlanetActionContent(
     state: GameState,
     originPlanet: Planet,
+    originOptions: List<Planet> = listOf(originPlanet),
     targetPlanet: Planet,
     accent: Color,
-    onLaunchMission: (MissionType, Map<ShipType, Int>, Map<TroopType, Int>, Resources) -> Unit,
+    onLaunchMission: (Planet, MissionType, Map<ShipType, Int>, Map<TroopType, Int>, Resources) -> Unit,
     onClose: () -> Unit,
 ) {
     val owner = targetPlanet.ownerId?.let { state.playerById(it) }
@@ -590,10 +592,15 @@ fun RemotePlanetActionContent(
     // PvP-атаки недоступны. NPC-планеты и свои планеты не блокируются.
     val ownHq = state.planets.filter { it.ownerId == state.player.id }.maxOfOrNull { it.hqLevel } ?: 0
     val underProtectorate = owner != null && targetPlanet.ownerId != state.player.id && ownHq < 3
-    val fromSys = state.system(originPlanet.systemId)
+
+    var selectedOrigin by remember(originPlanet.id, originOptions) {
+        mutableStateOf(originOptions.firstOrNull { it.id == originPlanet.id } ?: originOptions.firstOrNull() ?: originPlanet)
+    }
+
+    val fromSys = state.system(selectedOrigin.systemId)
     val toSys = state.system(targetPlanet.systemId)
     val distance = if (fromSys != null && toSys != null) {
-        Economy.distanceUnits(fromSys, originPlanet.orbit, toSys, targetPlanet.orbit)
+        Economy.distanceUnits(fromSys, selectedOrigin.orbit, toSys, targetPlanet.orbit)
     } else Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
 
     var selectedShips by remember { mutableStateOf<Map<ShipType, Int>>(emptyMap()) }
@@ -602,7 +609,15 @@ fun RemotePlanetActionContent(
     var cargoGas by remember { mutableStateOf(0.0) }
     var cargoCrystal by remember { mutableStateOf(0.0) }
 
-    val availableShips = originPlanet.stationedFleet.filterValues { it > 0 }
+    LaunchedEffect(selectedOrigin.id) {
+        selectedShips = emptyMap()
+        selectedTroops = emptyMap()
+        cargoMetal = 0.0
+        cargoGas = 0.0
+        cargoCrystal = 0.0
+    }
+
+    val availableShips = selectedOrigin.stationedFleet.filterValues { it > 0 }
     val selectedFleet = selectedShips.filterValues { it > 0 }
     val canLaunch = availableShips.isNotEmpty() && selectedFleet.isNotEmpty()
     // Бой начинается только с флагманом: авианосец обязателен.
@@ -631,7 +646,7 @@ fun RemotePlanetActionContent(
     if (underProtectorate) {
         VisorText("ЗАЩИТА НОВИЧКА: PVP-АТАКИ ДО HQ 3, РАЗВЕДКА ДОСТУПНА", style = VisorType.micro, color = VisorColors.VesperaAccent, maxLines = 2)
     }
-    if (Economy.revealsFleetComposition(originPlanet.scannerLevel)) {
+    if (Economy.revealsFleetComposition(selectedOrigin.scannerLevel)) {
         val garrison = targetPlanet.garrison.filterValues { it > 0 }
         VisorText(
             "СКАН ГАРНИЗОНА: ${if (garrison.isEmpty()) "НЕТ" else garrison.entries.joinToString(" · ") { "${it.key.displayName} ${it.value}" }}",
@@ -642,7 +657,7 @@ fun RemotePlanetActionContent(
     } else {
         VisorText("СКАН ГАРНИЗОНА: СКРЫТ (СКАНЕР УР.1)", style = VisorType.micro, color = VisorColors.TextDim)
     }
-    if (Economy.revealsAnomalyDetails(originPlanet.scannerLevel)) {
+    if (Economy.revealsAnomalyDetails(selectedOrigin.scannerLevel)) {
         VisorText(
             "СКАН РЕСУРСОВ ЦЕЛИ: ${formatAmount(targetPlanet.resources.metal)} MTL · ${formatAmount(targetPlanet.resources.gas)} GAS · ${formatAmount(targetPlanet.resources.crystals)} CRY",
             style = VisorType.micro,
@@ -653,7 +668,7 @@ fun RemotePlanetActionContent(
         VisorText("СКАН РЕСУРСОВ ЦЕЛИ: ??? (СКАНЕР УР.2)", style = VisorType.micro, color = VisorColors.TextDim)
     }
     VisorText(
-        "РАДИУС ОБНАРУЖЕНИЯ: ${formatAmount(originPlanet.detectionRadius)} ЕД.",
+        "РАДИУС ОБНАРУЖЕНИЯ: ${formatAmount(selectedOrigin.detectionRadius)} ЕД.",
         style = VisorType.micro,
         color = VisorColors.TextDim,
     )
@@ -671,9 +686,23 @@ fun RemotePlanetActionContent(
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
 
+    if (originOptions.size > 1) {
+        VisorText("ИСТОЧНИК ВЫЛЕТА", style = VisorType.label, color = accent)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            originOptions.forEach { origin ->
+                val selected = origin.id == selectedOrigin.id
+                VisorButton(
+                    label = "${origin.name.take(10)} · ${origin.stationedFleet.values.sum()}",
+                    accent = if (selected) accent else VisorColors.TextDim,
+                    onClick = { selectedOrigin = origin },
+                    modifier = Modifier.weight(1f).height(22.dp),
+                )
+            }
+        }
+    }
     VisorText("FLEET COMPOSER", style = VisorType.label, color = accent)
     if (availableShips.isEmpty()) {
-        VisorText("НЕТ КОРАБЛЕЙ НА ${originPlanet.name.uppercase(Locale.US)}", style = VisorType.micro, color = VisorColors.ProgressAttack)
+        VisorText("НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}", style = VisorType.micro, color = VisorColors.ProgressAttack)
     } else {
         availableShips.forEach { (ship, maxCount) ->
             val sel = selectedShips[ship] ?: 0
@@ -728,7 +757,7 @@ fun RemotePlanetActionContent(
         )
         TroopType.entries.forEach { troop ->
             val sel = selectedTroops[troop] ?: 0
-            val availableTroops = originPlanet.garrison[troop] ?: 0
+            val availableTroops = selectedOrigin.garrison[troop] ?: 0
             val weight = MissionRules.troopWeight(troop)
             val usedByOthers = (usedWeight - sel * weight).coerceAtLeast(0)
             val maxCount = DropStepper.maxCount(troop, availableTroops, usedByOthers, capacityUnits)
@@ -776,24 +805,24 @@ fun RemotePlanetActionContent(
         VisorText("MTL: ${formatAmount(cargoMetal)}", style = VisorType.micro, color = VisorColors.TextPrimary)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             VisorButton(label = "-", accent = accent, enabled = cargoMetal > 0, onClick = { cargoMetal = (cargoMetal - 100.0).coerceAtLeast(0.0) }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "+", accent = accent, enabled = cargoMetal + 100 <= cargoCapacity && cargoMetal + 100 <= originPlanet.resources.metal, onClick = { cargoMetal += 100.0 }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "MAX", accent = accent, enabled = cargoCapacity > 0 && originPlanet.resources.metal > 0, onClick = { cargoMetal = minOf(cargoCapacity, originPlanet.resources.metal) }, modifier = Modifier.width(36.dp).height(20.dp))
+            VisorButton(label = "+", accent = accent, enabled = cargoMetal + 100 <= cargoCapacity && cargoMetal + 100 <= selectedOrigin.resources.metal, onClick = { cargoMetal += 100.0 }, modifier = Modifier.width(24.dp).height(20.dp))
+            VisorButton(label = "MAX", accent = accent, enabled = cargoCapacity > 0 && selectedOrigin.resources.metal > 0, onClick = { cargoMetal = minOf(cargoCapacity, selectedOrigin.resources.metal) }, modifier = Modifier.width(36.dp).height(20.dp))
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         VisorText("GAS: ${formatAmount(cargoGas)}", style = VisorType.micro, color = VisorColors.TextPrimary)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             VisorButton(label = "-", accent = accent, enabled = cargoGas > 0, onClick = { cargoGas = (cargoGas - 100.0).coerceAtLeast(0.0) }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "+", accent = accent, enabled = cargoGas + 100 <= cargoCapacity && cargoGas + 100 <= originPlanet.resources.gas, onClick = { cargoGas += 100.0 }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "MAX", accent = accent, enabled = cargoCapacity > 0 && originPlanet.resources.gas > 0, onClick = { cargoGas = minOf(cargoCapacity, originPlanet.resources.gas) }, modifier = Modifier.width(36.dp).height(20.dp))
+            VisorButton(label = "+", accent = accent, enabled = cargoGas + 100 <= cargoCapacity && cargoGas + 100 <= selectedOrigin.resources.gas, onClick = { cargoGas += 100.0 }, modifier = Modifier.width(24.dp).height(20.dp))
+            VisorButton(label = "MAX", accent = accent, enabled = cargoCapacity > 0 && selectedOrigin.resources.gas > 0, onClick = { cargoGas = minOf(cargoCapacity, selectedOrigin.resources.gas) }, modifier = Modifier.width(36.dp).height(20.dp))
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         VisorText("CRY: ${formatAmount(cargoCrystal)}", style = VisorType.micro, color = VisorColors.TextPrimary)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             VisorButton(label = "-", accent = accent, enabled = cargoCrystal > 0, onClick = { cargoCrystal = (cargoCrystal - 50.0).coerceAtLeast(0.0) }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "+", accent = accent, enabled = cargoCrystal + 50 <= cargoCapacity && cargoCrystal + 50 <= originPlanet.resources.crystals, onClick = { cargoCrystal += 50.0 }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "MAX", accent = accent, enabled = cargoCapacity > 0 && originPlanet.resources.crystals > 0, onClick = { cargoCrystal = minOf(cargoCapacity, originPlanet.resources.crystals) }, modifier = Modifier.width(36.dp).height(20.dp))
+            VisorButton(label = "+", accent = accent, enabled = cargoCrystal + 50 <= cargoCapacity && cargoCrystal + 50 <= selectedOrigin.resources.crystals, onClick = { cargoCrystal += 50.0 }, modifier = Modifier.width(24.dp).height(20.dp))
+            VisorButton(label = "MAX", accent = accent, enabled = cargoCapacity > 0 && selectedOrigin.resources.crystals > 0, onClick = { cargoCrystal = minOf(cargoCapacity, selectedOrigin.resources.crystals) }, modifier = Modifier.width(36.dp).height(20.dp))
         }
     }
 
@@ -802,7 +831,7 @@ fun RemotePlanetActionContent(
         // Pinned launch zone: always reachable above the system navigation bar.
         Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
         val hint = when {
-            availableShips.isEmpty() -> "НЕТ КОРАБЛЕЙ НА ${originPlanet.name.uppercase(Locale.US)}"
+            availableShips.isEmpty() -> "НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}"
             !canLaunch -> "ВЫБЕРИТЕ ХОТЯ БЫ ОДИН КОРАБЛЬ ДЛЯ МИССИИ"
             underProtectorate -> "АТАКА ЗАБЛОКИРОВАНА: ВАШ HQ < 3"
             else -> null
@@ -814,21 +843,21 @@ fun RemotePlanetActionContent(
             label = "РАЗВЕДКА (SPY)",
             accent = accent,
             enabled = canLaunch,
-            onClick = { onLaunchMission(MissionType.SPY, selectedFleet, selectedTroops, Resources()) },
+            onClick = { onLaunchMission(selectedOrigin, MissionType.SPY, selectedFleet, selectedTroops, Resources()) },
             modifier = Modifier.fillMaxWidth().height(28.dp),
         )
         VisorButton(
             label = "ТРАНСПОРТ",
             accent = accent,
             enabled = canLaunch,
-            onClick = { onLaunchMission(MissionType.TRANSPORT, selectedFleet, selectedTroops, Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal)) },
+            onClick = { onLaunchMission(selectedOrigin, MissionType.TRANSPORT, selectedFleet, selectedTroops, Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal)) },
             modifier = Modifier.fillMaxWidth().height(28.dp),
         )
         VisorButton(
             label = if (underProtectorate) "АТАКА (НУЖЕН HQ 3)" else "ОТПРАВИТЬ ФЛОТ (АТАКА)",
             accent = VisorColors.ProgressAttack,
             enabled = canLaunch && !underProtectorate && hasFlagship,
-            onClick = { onLaunchMission(MissionType.ATTACK, selectedFleet, selectedTroops, Resources()) },
+            onClick = { onLaunchMission(selectedOrigin, MissionType.ATTACK, selectedFleet, selectedTroops, Resources()) },
             modifier = Modifier.fillMaxWidth().height(28.dp),
         )
         if (targetPlanet.ownerId == state.player.id) {
@@ -836,7 +865,7 @@ fun RemotePlanetActionContent(
                 label = "ПЕРЕБРОСКА (DEPLOY)",
                 accent = accent,
                 enabled = canLaunch,
-                onClick = { onLaunchMission(MissionType.DEPLOY, selectedFleet, selectedTroops, Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal)) },
+                onClick = { onLaunchMission(selectedOrigin, MissionType.DEPLOY, selectedFleet, selectedTroops, Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal)) },
                 modifier = Modifier.fillMaxWidth().height(28.dp),
             )
         }
@@ -845,7 +874,7 @@ fun RemotePlanetActionContent(
                 label = "КОЛОНИЗАЦИЯ",
                 accent = accent,
                 enabled = canLaunch,
-                onClick = { onLaunchMission(MissionType.COLONIZE, selectedFleet, selectedTroops, Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal)) },
+                onClick = { onLaunchMission(selectedOrigin, MissionType.COLONIZE, selectedFleet, selectedTroops, Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal)) },
                 modifier = Modifier.fillMaxWidth().height(28.dp),
             )
         }
@@ -856,26 +885,44 @@ fun RemotePlanetActionContent(
 fun AnomalyActionContent(
     state: GameState,
     originPlanet: Planet,
+    originOptions: List<Planet> = listOf(originPlanet),
     anomaly: SpaceAnomaly,
     now: Long,
     accent: Color,
-    onRaid: (Map<ShipType, Int>) -> Unit,
+    onRaid: (Planet, Map<ShipType, Int>) -> Unit,
     onClose: () -> Unit,
 ) {
-    val availableShips = originPlanet.stationedFleet.filterValues { it > 0 }
+    var selectedOrigin by remember(originPlanet.id, originOptions) {
+        mutableStateOf(originOptions.firstOrNull { it.id == originPlanet.id } ?: originOptions.firstOrNull() ?: originPlanet)
+    }
     var selectedShips by remember { mutableStateOf<Map<ShipType, Int>>(emptyMap()) }
+    LaunchedEffect(selectedOrigin.id) { selectedShips = emptyMap() }
+    val availableShips = selectedOrigin.stationedFleet.filterValues { it > 0 }
     val selectedFleet = selectedShips.filterValues { it > 0 }
     val canLaunch = availableShips.isNotEmpty() && selectedFleet.isNotEmpty()
     val hasCombatShip = selectedFleet.keys.any { it.hull != ShipClass.CARGO }
-    val fromSys = state.system(originPlanet.systemId)
+    val fromSys = state.system(selectedOrigin.systemId)
     val toSys = state.system(anomaly.systemId)
     val distance = if (fromSys != null && toSys != null) {
-        Economy.distanceUnits(fromSys, originPlanet.orbit, toSys, 0)
+        Economy.distanceUnits(fromSys, selectedOrigin.orbit, toSys, 0)
     } else Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
 
     val assignedMission = state.fleets.firstOrNull { it.targetAnomalyId == anomaly.id }
     val activeMission = assignedMission?.takeIf { it.status == com.voidalliances.core.model.MissionStatus.IN_TRANSIT }
 
+    if (originOptions.size > 1) {
+        VisorText("ИСТОЧНИК ВЫЛЕТА", style = VisorType.micro, color = VisorColors.TextDim)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            originOptions.forEach { origin ->
+                VisorButton(
+                    label = "${origin.name.take(10)} · ${origin.stationedFleet.values.sum()}",
+                    accent = if (origin.id == selectedOrigin.id) accent else VisorColors.TextDim,
+                    onClick = { selectedOrigin = origin },
+                    modifier = Modifier.weight(1f).height(20.dp),
+                )
+            }
+        }
+    }
     VisorText(anomaly.type.displayName.uppercase(Locale.US), style = VisorType.label, color = VisorColors.VesperaAccent)
     VisorText("ИСТЕКАЕТ: ${formatDuration(anomaly.expiresAt - now)}", style = VisorType.micro, color = VisorColors.TextDim)
     VisorText("ТИП ОБЪЕКТА: ${anomaly.type.displayName.uppercase(Locale.US)}", style = VisorType.micro, color = VisorColors.TextDim)
@@ -997,7 +1044,7 @@ fun AnomalyActionContent(
         label = if (peaceful) "СБОР / ИССЛЕДОВАНИЕ" else "БОЕВОЙ ВЫЛЕТ (PvE)",
         accent = if (peaceful) VisorColors.KryosAccent else accent,
         enabled = canLaunch && (peaceful || hasCombatShip),
-        onClick = { onRaid(selectedFleet) },
+        onClick = { onRaid(selectedOrigin, selectedFleet) },
         modifier = Modifier.fillMaxWidth().height(26.dp),
     )
 }

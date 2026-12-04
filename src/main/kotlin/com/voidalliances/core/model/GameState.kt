@@ -56,7 +56,9 @@ data class GameState(
     /** Кулдаун активного поиска событий сканером: systemId -> момент готовности. */
     val eventScanCooldowns: Map<String, Long> = emptyMap(),
     /** Когда сервер последний раз проверял пассивный спавн событий. */
-    val lastPassiveEventAt: Long = 0L
+    val lastPassiveEventAt: Long = 0L,
+    /** Когда сервер последний раз проверял пиратский налёт на колонии. */
+    val lastPirateRaidAt: Long = 0L
 ) {
     fun planet(planetId: String): Planet? = planets.firstOrNull { it.id == planetId }
 

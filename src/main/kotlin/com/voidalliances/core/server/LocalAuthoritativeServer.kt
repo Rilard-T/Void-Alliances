@@ -587,6 +587,28 @@ class LocalAuthoritativeServer(
         )
     }
 
+    override suspend fun pirateRaid(planetId: String?): GameState = mutate { current, now ->
+        val colony = planetId?.let { current.planet(it) }?.takeIf { it.ownerId == current.player.id }
+            ?: current.planets.filter { it.ownerId == current.player.id }.maxByOrNull { it.garrison.values.sum() + it.stationedFleet.values.sum() }
+            ?: return@mutate current
+        val garrisonPower = colony.garrison.entries.sumOf { (troop, count) -> MissionRules.troopWeight(troop) * count * 2 }
+        val orbitPower = current.fleets.filter { it.ownerId == current.player.id && it.originPlanetId == colony.id && (it.status == MissionStatus.IN_TRANSIT || it.status == MissionStatus.ARRIVED) }
+            .sumOf { it.ships.entries.sumOf { (ship, count) -> (ship.stats.damage * count).toInt() } }
+        val defensePower = garrisonPower + orbitPower
+        val piratePower = (colony.hqLevel * 15 + kotlin.random.Random(now).nextInt(10, 40)).coerceAtLeast(20)
+        val won = defensePower >= piratePower
+        val newGarrison = if (won) colony.garrison else colony.garrison.mapValues { (it.value / 2).coerceAtLeast(0) }
+        val event = EmpireEvent(
+            id = "evt_${UUID.randomUUID()}",
+            timestamp = now,
+            kind = EmpireEventKind.PIRATE_RAID,
+            title = if (won) "НАЛЁТ ОТРАЖЁН: ${colony.name.uppercase()}" else "НАЛЁТ ПИРАТОВ: ${colony.name.uppercase()}",
+            detail = "ЗАЩИТА $defensePower · ПИРАТЫ $piratePower · ${if (won) "ПОБЕДА" else "ПОТЕРИ"}",
+            planetId = colony.id
+        )
+        current.replacePlanet(colony.copy(garrison = newGarrison)).copy(empireEvents = current.empireEvents + event)
+    }
+
     /**
      * Полный сброс тестовой сессии к чистому старту (без перезапуска приложения).
      */
@@ -1350,7 +1372,8 @@ class LocalAuthoritativeServer(
             departureTime = now,
             arrivalTime = arrivalTime,
             status = MissionStatus.IN_TRANSIT,
-            targetAnomalyId = targetAnomaly?.id
+            targetAnomalyId = targetAnomaly?.id,
+            targetName = targetAnomaly?.type?.displayName ?: targetPlanet?.name
         )
 
         return current
@@ -1864,6 +1887,8 @@ class LocalAuthoritativeServer(
         // вероятностью и лимитом активных событий на систему.
         val lastPassiveEventAt = maybeSpawnPassiveEvent(state, anomalies, planets, now)
 
+        val lastPirateRaidAt = maybePirateRaid(state, planets, now, empireEventsToAdd)
+
         return state.copy(
             player = player,
             planets = planets.values.toList(),
@@ -1875,7 +1900,8 @@ class LocalAuthoritativeServer(
             empireEvents = (state.empireEvents + empireEventsToAdd).takeLast(80),
             serverTimestamp = now,
             timeScale = scale,
-            lastPassiveEventAt = lastPassiveEventAt
+            lastPassiveEventAt = lastPassiveEventAt,
+            lastPirateRaidAt = lastPirateRaidAt
         )
     }
 
@@ -1924,6 +1950,38 @@ class LocalAuthoritativeServer(
      * «конец интервала». Несколько заказов обрабатываются по времени завершения,
      * чтобы порядок пополнения флота был детерминирован.
      */
+    private fun maybePirateRaid(
+        state: GameState,
+        planets: MutableMap<String, Planet>,
+        now: Long,
+        events: MutableList<EmpireEvent>
+    ): Long {
+        val last = state.lastPirateRaidAt
+        if (now - last < 300_000L) return last
+        val colonies = planets.values.filter { it.ownerId == state.player.id }
+        if (colonies.isEmpty()) return now
+        val rng = Random(now / 300_000L * 97L + colonies.size)
+        if (rng.nextDouble() > 0.35) return now
+        val colony = colonies[rng.nextInt(colonies.size)]
+        val garrisonPower = colony.garrison.entries.sumOf { (troop, count) -> MissionRules.troopWeight(troop) * count * 2 }
+        val orbitPower = state.fleets.filter { it.ownerId == state.player.id && it.originPlanetId == colony.id && (it.status == MissionStatus.IN_TRANSIT || it.status == MissionStatus.ARRIVED) }
+            .sumOf { it.ships.entries.sumOf { (ship, count) -> (ship.stats.damage * count).toInt() } }
+        val defensePower = garrisonPower + orbitPower
+        val piratePower = (colony.hqLevel * 15 + rng.nextInt(10, 40)).coerceAtLeast(20)
+        val won = defensePower >= piratePower
+        val newGarrison = if (won) colony.garrison else colony.garrison.mapValues { (it.value / 2).coerceAtLeast(0) }
+        planets[colony.id] = colony.copy(garrison = newGarrison)
+        events += EmpireEvent(
+            id = "evt_${UUID.randomUUID()}",
+            timestamp = now,
+            kind = EmpireEventKind.PIRATE_RAID,
+            title = if (won) "НАЛЁТ ОТРАЖЁН: ${colony.name.uppercase()}" else "НАЛЁТ ПИРАТОВ: ${colony.name.uppercase()}",
+            detail = "ЗАЩИТА $defensePower · ПИРАТЫ $piratePower · ${if (won) "ПОБЕДА" else "ПОТЕРИ"}",
+            planetId = colony.id
+        )
+        return now
+    }
+
     private fun advancePlanet(planet: Planet, faction: Faction, from: Long, now: Long): Planet {
         var current = completeProduction(planet, now)
         // Точка, с которой ещё не начислена добыча.

@@ -96,6 +96,9 @@ class LocalServerTransport(
         server.initializeProfile(nickname, faction)
 
     override suspend fun resetSession(): GameState = server.resetSession()
+    override suspend fun pirateRaid(planetId: String?): GameState = server.pirateRaid(planetId)
+    override suspend fun triggerPirateRaid(planetId: String?): GameState = server.triggerPirateRaid(planetId)
+    override suspend fun defendColony(planetId: String?): GameState = server.defendColony(planetId)
     override suspend fun resetTestSession(): GameState = server.resetTestSession()
     override suspend fun clearSession(): GameState = server.clearSession()
     override suspend fun resetProfile(): GameState = server.resetProfile()
