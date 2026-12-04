@@ -214,15 +214,13 @@ fun PlanetBaseScreen(
                             modifier = Modifier.offset(y = 14.dp),
                         )
                     } else if (isBuilt) {
-                        val slotType = slot.type
-                        if (slotType != null) {
-                            VisorText(
-                                "${shortName(slotType)} L${slot.level}",
-                                style = VisorType.micro,
-                                color = markerColor,
-                                modifier = Modifier.offset(y = 14.dp),
-                            )
-                        }
+                        val slotType = slot.type!!
+                        VisorText(
+                            "${shortName(slotType)} L${slot.level}",
+                            style = VisorType.micro,
+                            color = markerColor,
+                            modifier = Modifier.offset(y = 14.dp),
+                        )
                     }
                 }
             }

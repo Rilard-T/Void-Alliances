@@ -101,3 +101,8 @@
 - CombatEngine: наземная фаза теперь собирает `GroundProgress` в отдельный список; при отсутствии гарнизона длительность `max(GROUND_MIN_DURATION_MS, 5 раундов)`, при наличии — по фактическим раундам; `PhaseTransition` и прогресс эмитятся в корректном порядке.
 - BattleReplayHud: `GroundAssaultPanel` (HOLO-TABLE) показывается по фазе или fallback для старых реплеев (groundRounds/захват с десантом); не рисуется при отсутствии десанта у атакующего; панель потребляет последний `GroundProgress` (секторы/силы) с fallback к отчёту.
 - Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+
+## Проход: мелочи BASE/системы/галактики (текущий)
+
+- MapLayers.kt: убрано всегда-истинное условие `slot.type != null` внутри `isBuilt` (предупреждение компилятора).
+- Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
