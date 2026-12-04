@@ -1,8 +1,5 @@
 package com.voidalliances.app.ui
 
-import com.voidalliances.app.R
-import com.voidalliances.app.ota.OtaAssets
-import com.voidalliances.app.render.AssetDataCache
 import com.voidalliances.core.combat.BattlePhase
 import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
@@ -60,11 +57,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -79,9 +73,6 @@ private data class BattleProgressMetrics(
     val attackerShare: Float,
     val phaseLabel: String,
 )
-
-/** Factions whose cockpit art can be inspected from the bridge test picker. */
-private val DEBUG_BRIDGE_FACTIONS = listOf(Faction.VESPERA, Faction.AEGIS, Faction.KRYOS)
 
 @Composable
 fun BattleReplayHud(
@@ -206,386 +197,6 @@ fun BattleReplayHud(
     }
 }
 
-/**
- * Faction-specific panoramic flagship bridge in the spirit of Galaxy on Fire: Alliances:
- * - AEGIS: heavy angular armor struts, massive tactical consoles, 3 crew operator seats & #00E5FF holographics.
- * - KRYOS: curved bio-mechanical chitinous ribs, obsidian-emerald hull & #FF9100 amber holographics.
- * - VESPERA: sleek cobalt/chrome thin panoramic struts, curved glass visors & #FFD54F gold holographics.
- */
-@Composable
-private fun BridgeCockpitOverlay(
-    faction: Faction,
-    playbackMs: Long,
-    phaseLabel: String,
-    modifier: Modifier = Modifier,
-) {
-    val holoColor = when (faction) {
-        Faction.AEGIS -> Color(0xFF00E5FF)
-        Faction.KRYOS -> Color(0xFFFF9100)
-        Faction.VESPERA -> Color(0xFFFFD54F)
-        Faction.PIRATES -> Color(0xFFFF5252)
-    }
-
-    Box(modifier) {
-        // Faction bridge art with a transparent viewport: drawn above the GL battle
-        // scene, so the alpha channel composites the hull frame around the action.
-        val bridgeArt = when (faction) {
-            Faction.AEGIS -> R.drawable.bridge_aegis
-            Faction.KRYOS -> R.drawable.bridge_kryos
-            Faction.VESPERA -> R.drawable.bridge_vespera
-            Faction.PIRATES -> R.drawable.bridge_kryos
-        }
-        val factionKey = faction.name.lowercase()
-        // An OTA pack may replace the bridge art; otherwise the APK drawable is used.
-        val cachedBridge = remember(factionKey, AssetDataCache.otaGeneration) {
-            OtaAssets.bridgeBitmap(factionKey)?.asImageBitmap()
-        }
-        if (cachedBridge != null) {
-            Image(
-                bitmap = cachedBridge,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Image(
-                painter = painterResource(bridgeArt),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        VisorText(
-            "${faction.shortTag()} BRIDGE // $phaseLabel",
-            style = VisorType.micro,
-            color = holoColor.copy(alpha = 0.78f),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 78.dp),
-        )
-    }
-}
-
-private fun DrawScope.drawAegisBridge(holo: Color, playbackMs: Long) {
-    val w = size.width
-    val h = size.height
-    val cx = w * 0.5f
-    val cy = h * 0.45f
-    val armorDark = Color(0xFF101822).copy(alpha = 0.90f)
-    val armorMid = Color(0xFF1C2B3B).copy(alpha = 0.88f)
-    val bevelEdge = Color(0xFF4F6B88).copy(alpha = 0.55f)
-    val strokeThick = 2.dp.toPx()
-    val strokeThin = 1.dp.toPx()
-
-    // Heavy angular upper armored canopy visor.
-    val topCanopy = Path().apply {
-        moveTo(0f, 0f)
-        lineTo(w, 0f)
-        lineTo(w, h * 0.14f)
-        lineTo(w * 0.82f, h * 0.08f)
-        lineTo(w * 0.64f, h * 0.06f)
-        lineTo(w * 0.36f, h * 0.06f)
-        lineTo(w * 0.18f, h * 0.08f)
-        lineTo(0f, h * 0.14f)
-        close()
-    }
-    drawPath(topCanopy, color = armorDark)
-    drawLine(bevelEdge, Offset(0f, h * 0.14f), Offset(w * 0.18f, h * 0.08f), strokeThick)
-    drawLine(bevelEdge, Offset(w * 0.18f, h * 0.08f), Offset(w * 0.82f, h * 0.08f), strokeThin)
-    drawLine(bevelEdge, Offset(w * 0.82f, h * 0.08f), Offset(w, h * 0.14f), strokeThick)
-
-    // Left & right thick armored diagonal pillars.
-    val leftPillar = Path().apply {
-        moveTo(0f, h * 0.14f)
-        lineTo(w * 0.16f, h * 0.08f)
-        lineTo(w * 0.19f, h * 0.09f)
-        lineTo(w * 0.10f, h * 0.78f)
-        lineTo(0f, h * 0.84f)
-        close()
-    }
-    val rightPillar = Path().apply {
-        moveTo(w, h * 0.14f)
-        lineTo(w * 0.84f, h * 0.08f)
-        lineTo(w * 0.81f, h * 0.09f)
-        lineTo(w * 0.90f, h * 0.78f)
-        lineTo(w, h * 0.84f)
-        close()
-    }
-    drawPath(leftPillar, color = armorMid)
-    drawPath(rightPillar, color = armorMid)
-    drawPath(leftPillar, color = bevelEdge, style = Stroke(strokeThin))
-    drawPath(rightPillar, color = bevelEdge, style = Stroke(strokeThin))
-
-    // Massive lower tactical console deck.
-    val lowerConsole = Path().apply {
-        moveTo(0f, h * 0.82f)
-        lineTo(w * 0.16f, h * 0.75f)
-        lineTo(w * 0.34f, h * 0.80f)
-        lineTo(w * 0.66f, h * 0.80f)
-        lineTo(w * 0.84f, h * 0.75f)
-        lineTo(w, h * 0.82f)
-        lineTo(w, h)
-        lineTo(0f, h)
-        close()
-    }
-    drawPath(lowerConsole, color = armorDark)
-    drawLine(bevelEdge, Offset(0f, h * 0.82f), Offset(w * 0.16f, h * 0.75f), strokeThick)
-    drawLine(bevelEdge, Offset(w * 0.16f, h * 0.75f), Offset(w * 0.34f, h * 0.80f), strokeThin)
-    drawLine(bevelEdge, Offset(w * 0.34f, h * 0.80f), Offset(w * 0.66f, h * 0.80f), strokeThin)
-    drawLine(bevelEdge, Offset(w * 0.66f, h * 0.80f), Offset(w * 0.84f, h * 0.75f), strokeThin)
-    drawLine(bevelEdge, Offset(w * 0.84f, h * 0.75f), Offset(w, h * 0.82f), strokeThick)
-
-    // 3 operator seats along the lower bridge deck (left, center-commander, right) + holographic monitors.
-    val seatColor = Color(0xFF192433)
-    val seatTrim = Color(0xFF49627D)
-    fun drawSeat(sx: Float, sy: Float, seatW: Float, seatH: Float) {
-        val backrest = Path().apply {
-            moveTo(sx - seatW * 0.45f, sy + seatH)
-            lineTo(sx - seatW * 0.50f, sy + seatH * 0.28f)
-            lineTo(sx - seatW * 0.25f, sy)
-            lineTo(sx + seatW * 0.25f, sy)
-            lineTo(sx + seatW * 0.50f, sy + seatH * 0.28f)
-            lineTo(sx + seatW * 0.45f, sy + seatH)
-            close()
-        }
-        drawPath(backrest, color = seatColor)
-        drawPath(backrest, color = seatTrim, style = Stroke(strokeThin))
-        // Glowing tactical screen right in front of the operator.
-        drawRoundRect(
-            color = holo.copy(alpha = 0.28f),
-            topLeft = Offset(sx - seatW * 0.55f, sy - 10.dp.toPx()),
-            size = Size(seatW * 1.1f, 7.dp.toPx()),
-            cornerRadius = CornerRadius(1.dp.toPx()),
-        )
-        drawRect(
-            color = holo.copy(alpha = 0.65f),
-            topLeft = Offset(sx - seatW * 0.55f, sy - 10.dp.toPx()),
-            size = Size(seatW * 1.1f, 7.dp.toPx()),
-            style = Stroke(0.8.dp.toPx()),
-        )
-    }
-    drawSeat(w * 0.24f, h * 0.79f, 26.dp.toPx(), 42.dp.toPx())
-    drawSeat(w * 0.50f, h * 0.82f, 30.dp.toPx(), 46.dp.toPx())
-    drawSeat(w * 0.76f, h * 0.79f, 26.dp.toPx(), 42.dp.toPx())
-
-    // Angular cyan (#00E5FF) holographic octagonal radar & aiming reticle.
-    val rOut = 28.dp.toPx()
-    val rIn = 11.dp.toPx()
-    val oct = Path()
-    for (i in 0 until 8) {
-        val a = (i * 45.0 + 22.5) * PI / 180.0
-        val px = cx + cos(a).toFloat() * rOut
-        val py = cy + sin(a).toFloat() * rOut
-        if (i == 0) oct.moveTo(px, py) else oct.lineTo(px, py)
-    }
-    oct.close()
-    drawPath(oct, color = holo.copy(alpha = 0.26f), style = Stroke(strokeThin))
-    drawRect(
-        color = holo.copy(alpha = 0.45f),
-        topLeft = Offset(cx - rIn, cy - rIn),
-        size = Size(rIn * 2, rIn * 2),
-        style = Stroke(strokeThin),
-    )
-    val gap = 14.dp.toPx()
-    drawLine(holo.copy(alpha = 0.45f), Offset(cx - rOut - 14.dp.toPx(), cy), Offset(cx - gap, cy), strokeThin)
-    drawLine(holo.copy(alpha = 0.45f), Offset(cx + gap, cy), Offset(cx + rOut + 14.dp.toPx(), cy), strokeThin)
-
-    // Upper angular course bracket.
-    val drift = sin(playbackMs / 3200.0).toFloat() * 14f
-    val tapeY = h * 0.11f
-    drawLine(holo.copy(alpha = 0.35f), Offset(cx - w * 0.15f, tapeY), Offset(cx + w * 0.15f, tapeY), strokeThin)
-    for (i in -4..4) {
-        val tx = cx + i * 16.dp.toPx() + (drift % 16f)
-        drawLine(holo.copy(alpha = 0.55f), Offset(tx, tapeY), Offset(tx, tapeY + 4.dp.toPx()), strokeThin)
-    }
-}
-
-private fun DrawScope.drawKryosBridge(holo: Color, playbackMs: Long) {
-    val w = size.width
-    val h = size.height
-    val cx = w * 0.5f
-    val cy = h * 0.45f
-    val obsidianDark = Color(0xFF07120E).copy(alpha = 0.92f)
-    val chitinEmerald = Color(0xFF102A20).copy(alpha = 0.86f)
-    val bioVein = Color(0xFF287455).copy(alpha = 0.55f)
-    val strokeThin = 1.dp.toPx()
-    val strokeRib = 2.dp.toPx()
-
-    // Curved chitinous upper arch frame.
-    val topArch = Path().apply {
-        moveTo(0f, 0f)
-        lineTo(w, 0f)
-        lineTo(w, h * 0.18f)
-        cubicTo(w * 0.78f, h * 0.04f, w * 0.22f, h * 0.04f, 0f, h * 0.18f)
-        close()
-    }
-    drawPath(topArch, color = obsidianDark)
-    val archVein = Path().apply {
-        moveTo(0f, h * 0.18f)
-        cubicTo(w * 0.22f, h * 0.04f, w * 0.78f, h * 0.04f, w, h * 0.18f)
-    }
-    drawPath(archVein, color = bioVein, style = Stroke(strokeRib))
-
-    // Left & right organic curved chitin ribs.
-    val leftRib = Path().apply {
-        moveTo(0f, h * 0.16f)
-        quadraticTo(w * 0.17f, h * 0.15f, w * 0.14f, h * 0.50f)
-        quadraticTo(w * 0.12f, h * 0.74f, w * 0.04f, h * 0.88f)
-        lineTo(0f, h * 0.90f)
-        close()
-    }
-    val rightRib = Path().apply {
-        moveTo(w, h * 0.16f)
-        quadraticTo(w * 0.83f, h * 0.15f, w * 0.86f, h * 0.50f)
-        quadraticTo(w * 0.88f, h * 0.74f, w * 0.96f, h * 0.88f)
-        lineTo(w, h * 0.90f)
-        close()
-    }
-    drawPath(leftRib, color = chitinEmerald)
-    drawPath(rightRib, color = chitinEmerald)
-    drawPath(leftRib, color = bioVein, style = Stroke(strokeThin))
-    drawPath(rightRib, color = bioVein, style = Stroke(strokeThin))
-
-    // Organic segmented bio-console at bottom.
-    val bioConsole = Path().apply {
-        moveTo(0f, h * 0.84f)
-        cubicTo(w * 0.24f, h * 0.74f, w * 0.76f, h * 0.74f, w, h * 0.84f)
-        lineTo(w, h)
-        lineTo(0f, h)
-        close()
-    }
-    drawPath(bioConsole, color = obsidianDark)
-    val consoleRim = Path().apply {
-        moveTo(0f, h * 0.84f)
-        cubicTo(w * 0.24f, h * 0.74f, w * 0.76f, h * 0.74f, w, h * 0.84f)
-    }
-    drawPath(consoleRim, color = bioVein, style = Stroke(strokeRib))
-
-    // Amber (#FF9100) organic bio-scanner pods & hexagonal aiming lattice.
-    val pulse = (0.65f + 0.35f * sin(playbackMs / 600.0)).toFloat()
-    val hexR = 26.dp.toPx()
-    val hex = Path()
-    for (i in 0 until 6) {
-        val a = (i * 60.0) * PI / 180.0
-        val px = cx + cos(a).toFloat() * hexR
-        val py = cy + sin(a).toFloat() * hexR
-        if (i == 0) hex.moveTo(px, py) else hex.lineTo(px, py)
-    }
-    hex.close()
-    drawPath(hex, color = holo.copy(alpha = 0.32f * pulse), style = Stroke(strokeThin))
-    drawArc(
-        color = holo.copy(alpha = 0.45f),
-        startAngle = 210f,
-        sweepAngle = 120f,
-        useCenter = false,
-        topLeft = Offset(cx - 42.dp.toPx(), cy - 42.dp.toPx()),
-        size = Size(84.dp.toPx(), 84.dp.toPx()),
-        style = Stroke(strokeThin),
-    )
-    drawArc(
-        color = holo.copy(alpha = 0.45f),
-        startAngle = 30f,
-        sweepAngle = 120f,
-        useCenter = false,
-        topLeft = Offset(cx - 42.dp.toPx(), cy - 42.dp.toPx()),
-        size = Size(84.dp.toPx(), 84.dp.toPx()),
-        style = Stroke(strokeThin),
-    )
-    // Amber bio-nodes along lower chitin console.
-    for (i in -2..2) {
-        val nx = cx + i * 48.dp.toPx()
-        val ny = h * 0.83f + kotlin.math.abs(i) * 4.dp.toPx()
-        drawCircle(holo.copy(alpha = 0.22f * pulse), radius = 10.dp.toPx(), center = Offset(nx, ny))
-        drawCircle(holo.copy(alpha = 0.65f), radius = 4.dp.toPx(), center = Offset(nx, ny), style = Stroke(strokeThin))
-    }
-}
-
-private fun DrawScope.drawVesperaBridge(holo: Color, playbackMs: Long) {
-    val w = size.width
-    val h = size.height
-    val cx = w * 0.5f
-    val cy = h * 0.46f
-    val cobaltDark = Color(0xFF0D1528).copy(alpha = 0.80f)
-    val chromeTrim = Color(0xFF9FB8EA).copy(alpha = 0.65f)
-    val strokeChrome = 1.6.dp.toPx()
-    val strokeThin = 1.dp.toPx()
-
-    // Sleek futuristic chrome/cobalt panoramic thin struts leaving maximum open view.
-    val leftArch = Path().apply {
-        moveTo(0f, h * 0.24f)
-        quadraticTo(w * 0.14f, h * 0.08f, w * 0.32f, 0f)
-    }
-    val rightArch = Path().apply {
-        moveTo(w, h * 0.24f)
-        quadraticTo(w * 0.86f, h * 0.08f, w * 0.68f, 0f)
-    }
-    drawPath(leftArch, color = cobaltDark, style = Stroke(8.dp.toPx()))
-    drawPath(rightArch, color = cobaltDark, style = Stroke(8.dp.toPx()))
-    drawPath(leftArch, color = chromeTrim, style = Stroke(strokeChrome))
-    drawPath(rightArch, color = chromeTrim, style = Stroke(strokeChrome))
-
-    // Thin lower streamlined cobalt dashboard with chrome accent edge.
-    val dash = Path().apply {
-        moveTo(0f, h * 0.88f)
-        quadraticTo(cx, h * 0.78f, w, h * 0.88f)
-        lineTo(w, h)
-        lineTo(0f, h)
-        close()
-    }
-    drawPath(dash, color = cobaltDark)
-    val dashRim = Path().apply {
-        moveTo(0f, h * 0.88f)
-        quadraticTo(cx, h * 0.78f, w, h * 0.88f)
-    }
-    drawPath(dashRim, color = chromeTrim, style = Stroke(strokeChrome))
-
-    // Smooth curved glass visor arcs (Signature Vespera glass HUD).
-    val arcDash = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
-    drawArc(
-        color = holo.copy(alpha = 0.28f),
-        startAngle = 135f,
-        sweepAngle = 90f,
-        useCenter = false,
-        topLeft = Offset(cx - h * 0.44f, cy - h * 0.44f),
-        size = Size(h * 0.88f, h * 0.88f),
-        style = Stroke(strokeThin, pathEffect = arcDash),
-    )
-    drawArc(
-        color = holo.copy(alpha = 0.28f),
-        startAngle = -45f,
-        sweepAngle = 90f,
-        useCenter = false,
-        topLeft = Offset(cx - h * 0.44f, cy - h * 0.44f),
-        size = Size(h * 0.88f, h * 0.88f),
-        style = Stroke(strokeThin, pathEffect = arcDash),
-    )
-
-    // Gold (#FFD54F) sleek circular targeting reticle & azimuth sweep.
-    val sweepAngle = ((playbackMs / 35L) % 360L).toFloat()
-    drawCircle(holo.copy(alpha = 0.25f), radius = 24.dp.toPx(), center = Offset(cx, cy), style = Stroke(strokeThin))
-    drawArc(
-        color = holo.copy(alpha = 0.65f),
-        startAngle = sweepAngle,
-        sweepAngle = 60f,
-        useCenter = false,
-        topLeft = Offset(cx - 24.dp.toPx(), cy - 24.dp.toPx()),
-        size = Size(48.dp.toPx(), 48.dp.toPx()),
-        style = Stroke(1.6.dp.toPx()),
-    )
-    drawCircle(holo.copy(alpha = 0.60f), radius = 4.dp.toPx(), center = Offset(cx, cy), style = Stroke(strokeThin))
-
-    // Gold glass telemetry arc under top edge.
-    drawArc(
-        color = holo.copy(alpha = 0.36f),
-        startAngle = 240f,
-        sweepAngle = 60f,
-        useCenter = false,
-        topLeft = Offset(cx - w * 0.25f, h * 0.06f),
-        size = Size(w * 0.50f, h * 0.22f),
-        style = Stroke(strokeThin),
-    )
-}
-
 @Composable
 fun BattleReplayScreen(
     replay: BattleReplay,
@@ -594,9 +205,8 @@ fun BattleReplayScreen(
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var speed by remember(replay) { mutableStateOf(1) }
-    var paused by remember(replay) { mutableStateOf(false) }
-    var playbackMs by remember(replay) { mutableLongStateOf(0L) }
+    // Реплей больше не анимируется: показываем итоговую тактическую сводку.
+    var playbackMs by remember(replay) { mutableLongStateOf(replay.durationMs.coerceAtLeast(0L)) }
     var exited by remember(replay) { mutableStateOf(false) }
     val currentOnExit by rememberUpdatedState(onExit)
 
@@ -607,39 +217,16 @@ fun BattleReplayScreen(
         }
     }
 
-    LaunchedEffect(replay) {
-        var lastFrameNanos = 0L
-        while (isActive && !exited) {
-            withFrameNanos { frameNanos ->
-                if (lastFrameNanos == 0L) {
-                    lastFrameNanos = frameNanos
-                } else {
-                    val dtMs = ((frameNanos - lastFrameNanos) / 1_000_000L).coerceIn(0L, 33L)
-                    lastFrameNanos = frameNanos
-                    if (!paused && !exited) {
-                        val duration = replay.durationMs.coerceAtLeast(1L)
-                        val stepMs = (dtMs * speed.coerceAtLeast(1)).coerceAtMost(50L)
-                        val next = (playbackMs + stepMs).coerceAtMost(duration)
-                        playbackMs = next
-                        if (next >= duration) {
-                            finishOnce()
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     Box(modifier.fillMaxSize().background(VisorColors.Void)) {
         BattleReplayHud(
             replay = replay,
             playbackMs = playbackMs,
             accent = accent,
             attackerFaction = attackerFaction,
-            speed = speed,
-            paused = paused,
-            onSpeedChange = { speed = it },
-            onPauseToggle = { paused = !paused },
+            speed = 1,
+            paused = true,
+            onSpeedChange = { },
+            onPauseToggle = { },
             onSkip = { finishOnce() },
             modifier = Modifier.fillMaxSize(),
         )
@@ -766,19 +353,11 @@ fun BattleSummaryDialog(
 
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (onWatchReplay != null && !bloodless) {
-                    VisorButton(
-                        label = "СМОТРЕТЬ РЕПЛЕЙ",
-                        accent = accent,
-                        onClick = onWatchReplay,
-                        modifier = Modifier.weight(1f).height(26.dp),
-                    )
-                }
                 VisorButton(
                     label = "ЗАКРЫТЬ",
                     accent = VisorColors.TextDim,
                     onClick = onDismiss,
-                    modifier = Modifier.weight(1f).height(26.dp),
+                    modifier = Modifier.fillMaxWidth().height(26.dp),
                 )
             }
         }

@@ -185,9 +185,8 @@ class PlanetRenderer(
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
-        // Никакого самопроизвольного вращения: планета остаётся в том повороте,
-        // в котором игрок её оставил (только короткая инерция свайпа).
-        yaw += yawVel
+        // Плавное медленное вращение планеты вокруг своей оси (BASE).
+        yaw += yawVel + 0.0008f
         pitch = 0.35f
         yawVel = if (kotlin.math.abs(yawVel) < 1e-5f) 0f else yawVel * 0.90f
 

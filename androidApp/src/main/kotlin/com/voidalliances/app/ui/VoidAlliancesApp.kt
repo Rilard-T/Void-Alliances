@@ -574,11 +574,7 @@ fun VoidAlliancesApp(
                                     onOpenReplay = { battleId ->
                                         val rep = state.battleReports.firstOrNull { it.battleId == battleId }
                                         if (rep != null) {
-                                            if (rep.isBloodlessCapture()) {
-                                                battleSummaryReport = rep
-                                            } else {
-                                                activeReplay = rep.toReplay()
-                                            }
+                                            battleSummaryReport = rep
                                         }
                                     },
                                     onLaunchTestBattle = { launchThreeFactionSandbox() },
@@ -711,17 +707,6 @@ fun VoidAlliancesApp(
                                 onClick = { battleSummaryReport = latestReport },
                                 modifier = Modifier.width(56.dp).height(20.dp),
                             )
-                            if (!latestReport.isBloodlessCapture()) {
-                                VisorButton(
-                                    label = "РЕПЛЕЙ",
-                                    accent = VisorColors.VesperaAccent,
-                                    onClick = {
-                                        battleBannerReport = null
-                                        activeReplay = latestReport.toReplay()
-                                    },
-                                    modifier = Modifier.width(74.dp).height(20.dp),
-                                )
-                            }
                             VisorButton(
                                 label = "×",
                                 accent = VisorColors.TextDim,

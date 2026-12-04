@@ -526,7 +526,7 @@ fun PlanetActionContent(
     if (lastBattleId != null) {
         Spacer(Modifier.height(4.dp))
         VisorButton(
-            label = "LAST BATTLE · REPLAY",
+            label = "LAST BATTLE · RESULT",
             accent = VisorColors.ProgressDefender,
             onClick = { onOpenReplay(lastBattleId) },
             modifier = Modifier.fillMaxWidth().height(24.dp),

@@ -77,3 +77,12 @@
 - Кнопки переименованы: `ТЕСТ 3D-БОЯ` → `ТЕСТ БОЯ` (включая `(3 ФРАКЦИИ)` варианты), `СМОТРЕТЬ 3D-РЕПЛЕЙ` → `СМОТРЕТЬ РЕПЛЕЙ`, `3D-РЕПЛЕЙ (SANDBOX)` → `РЕПЛЕЙ (SANDBOX)`.
 - `StarSystemRenderer.kt`, `MapLayers.kt`, DEV MENU и межсистемное движение не изменены; логика `RETURNING` сохранена.
 - Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+
+## Проход: тактический бой без визуализации + спокойная орбита/возврат + вращение планет (текущий)
+
+- Удалены кокпит-оверлей `BridgeCockpitOverlay` и функции `draw*Aegis/Kryos/VesperaBridge`, debug-список `DEBUG_BRIDGE_FACTIONS`; кнопки «РЕПЛЕЙ» в баннере боя и «СМОТРЕТЬ РЕПЛЕЙ» в `BattleSummaryDialog` убраны — прямой просмотр итогов/сводки.
+- `BattleReplayScreen` больше не анимирует таймер: показывает финальную тактическую сводку (`BattleReplayHud` с `playbackMs = durationMs`); `LAST BATTLE · REPLAY` → `LAST BATTLE · RESULT`.
+- Орбитальный маркер миссии привязан к `orbitProgress` (smoothstep, 2 витка) вместо `simulationSeconds(now) × timeScale`; `RETURNING` использует корректные `departureTime/arrivalTime`.
+- `OrbitalMotion.ANGULAR_SPEED` снижен в 2 раза (`1/12` рад/с).
+- `PlanetRenderer`: добавлено плавное медленное вращение планеты вокруг оси в режиме `BASE`.
+- Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
