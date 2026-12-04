@@ -1,7 +1,7 @@
 # PROJECT_STATUS.md — Void Alliances: Starlight
 
 ## Базовый коммит
-- main @ `a5c962c` (пакет правок этого прохода).
+- main @ `b1443c5` (пакет правок этого прохода).
 
 ## Архитектура и модули
 - Модули: `core` и `androidApp/`.
