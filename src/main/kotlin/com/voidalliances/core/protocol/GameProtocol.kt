@@ -1,6 +1,8 @@
 package com.voidalliances.core.protocol
 
+import com.voidalliances.core.model.AllianceRole
 import com.voidalliances.core.model.AnomalyType
+import com.voidalliances.core.model.DiplomaticStatus
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.TroopType
@@ -295,6 +297,47 @@ data class AdminSpawnAnomalyCommand(
     val systemId: String? = null,
     val anomalyType: AnomalyType? = null
 ) : PlayerCommand, AdminMarked
+
+/** Создать альянс. Имя и тег проверяются сервером. */
+@Serializable
+data class CreateAllianceCommand(
+    override val requestId: String = newRequestId(),
+    override val playerId: String? = null,
+    val name: String = "",
+    val tag: String = ""
+) : PlayerCommand
+
+/** Вступить в альянс по id. */
+@Serializable
+data class JoinAllianceCommand(
+    override val requestId: String = newRequestId(),
+    override val playerId: String? = null,
+    val allianceId: String = ""
+) : PlayerCommand
+
+/** Покинуть текущий альянс. */
+@Serializable
+data class LeaveAllianceCommand(
+    override val requestId: String = newRequestId(),
+    override val playerId: String? = null
+) : PlayerCommand
+
+/** Отправить сообщение в общий чат альянса. */
+@Serializable
+data class SendAllianceMessageCommand(
+    override val requestId: String = newRequestId(),
+    override val playerId: String? = null,
+    val text: String = ""
+) : PlayerCommand
+
+/** Задать дипломатический статус по отношению к игроку (лидер/офицер). */
+@Serializable
+data class SetAllianceDiplomacyCommand(
+    override val requestId: String = newRequestId(),
+    override val playerId: String? = null,
+    val targetPlayerId: String = "",
+    val status: DiplomaticStatus = DiplomaticStatus.NEUTRAL
+) : PlayerCommand
 
 /** Запрос синхронизации состояния после переподключения. */
 @Serializable

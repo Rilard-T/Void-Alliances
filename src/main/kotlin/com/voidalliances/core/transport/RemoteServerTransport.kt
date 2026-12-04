@@ -158,4 +158,19 @@ class RemoteServerTransport(
 
     override suspend fun equipCosmetic(itemId: String): GameState =
         cmd(EquipCosmeticCommand(requestIdFactory(), playerId, itemId))
+
+    override suspend fun createAlliance(name: String, tag: String): GameState =
+        cmd(com.voidalliances.core.protocol.CreateAllianceCommand(requestIdFactory(), playerId, name, tag))
+
+    override suspend fun joinAlliance(allianceId: String): GameState =
+        cmd(com.voidalliances.core.protocol.JoinAllianceCommand(requestIdFactory(), playerId, allianceId))
+
+    override suspend fun leaveAlliance(): GameState =
+        cmd(com.voidalliances.core.protocol.LeaveAllianceCommand(requestIdFactory(), playerId))
+
+    override suspend fun sendAllianceMessage(text: String): GameState =
+        cmd(com.voidalliances.core.protocol.SendAllianceMessageCommand(requestIdFactory(), playerId, text))
+
+    override suspend fun setAllianceDiplomacy(targetPlayerId: String, status: com.voidalliances.core.model.DiplomaticStatus): GameState =
+        cmd(com.voidalliances.core.protocol.SetAllianceDiplomacyCommand(requestIdFactory(), playerId, targetPlayerId, status))
 }

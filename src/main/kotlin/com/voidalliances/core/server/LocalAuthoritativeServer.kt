@@ -7,7 +7,12 @@ import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.combat.CombatEngine
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.economy.EventSpawnRules
+import com.voidalliances.core.model.Alliance
+import com.voidalliances.core.model.AllianceMember
+import com.voidalliances.core.model.AllianceMessage
+import com.voidalliances.core.model.AllianceRole
 import com.voidalliances.core.model.AnomalyType
+import com.voidalliances.core.model.DiplomaticStatus
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.CosmeticCatalog
@@ -580,6 +585,123 @@ class LocalAuthoritativeServer(
             player = current.player.copy(nickname = clean, faction = faction),
             profileInitialized = true
         )
+    }
+
+    override suspend fun createAlliance(name: String, tag: String): GameState = mutate { current, now ->
+        val cleanName = name.trim().replace('\n', ' ').take(32)
+        val cleanTag = tag.trim().uppercase().replace(Regex("\\s+"), "").take(8)
+        if (cleanName.length < 2) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Название альянса должно быть не короче 2 символов")
+        }
+        if (cleanTag.length < 2) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Тег альянса должен быть не короче 2 символов")
+        }
+        if (current.playerAlliance() != null) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Игрок уже состоит в альянсе")
+        }
+        if (current.alliances.any { it.tag.equals(cleanTag, ignoreCase = true) }) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Тег альянса уже занят")
+        }
+        val alliance = Alliance(
+            id = "alliance_${UUID.randomUUID()}",
+            name = cleanName,
+            tag = cleanTag,
+            leaderId = current.player.id,
+            members = listOf(
+                AllianceMember(
+                    playerId = current.player.id,
+                    nickname = current.player.nickname,
+                    faction = current.player.faction,
+                    role = AllianceRole.LEADER,
+                    joinedAt = now
+                )
+            ),
+            createdAt = now
+        )
+        current.copy(
+            alliances = current.alliances + alliance,
+            player = current.player.copy(allianceTag = cleanTag)
+        )
+    }
+
+    override suspend fun joinAlliance(allianceId: String): GameState = mutate { current, now ->
+        val alliance = current.alliances.firstOrNull { it.id == allianceId }
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Альянс $allianceId не найден")
+        if (current.playerAlliance() != null) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Игрок уже состоит в альянсе")
+        }
+        if (alliance.contains(current.player.id)) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Игрок уже в этом альянсе")
+        }
+        val member = AllianceMember(
+            playerId = current.player.id,
+            nickname = current.player.nickname,
+            faction = current.player.faction,
+            role = AllianceRole.MEMBER,
+            joinedAt = now
+        )
+        val updated = alliance.copy(members = alliance.members + member)
+        current.copy(
+            alliances = current.alliances.map { if (it.id == allianceId) updated else it },
+            player = current.player.copy(allianceTag = alliance.tag)
+        )
+    }
+
+    override suspend fun leaveAlliance(): GameState = mutate { current, _ ->
+        val alliance = current.playerAlliance()
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Игрок не состоит в альянсе")
+        val remaining = alliance.members.filterNot { it.playerId == current.player.id }
+        val updatedAlliances = if (remaining.isEmpty()) {
+            current.alliances.filterNot { it.id == alliance.id }
+        } else {
+            val newLeaderId = if (alliance.leaderId == current.player.id) remaining.first().playerId else alliance.leaderId
+            current.alliances.map { existing ->
+                if (existing.id != alliance.id) existing
+                else existing.copy(
+                    leaderId = newLeaderId,
+                    members = remaining.map { member ->
+                        if (member.playerId == newLeaderId && alliance.leaderId == current.player.id) {
+                            member.copy(role = AllianceRole.LEADER)
+                        } else member
+                    }
+                )
+            }
+        }
+        current.copy(
+            alliances = updatedAlliances,
+            player = current.player.copy(allianceTag = null)
+        )
+    }
+
+    override suspend fun sendAllianceMessage(text: String): GameState = mutate { current, now ->
+        val alliance = current.playerAlliance()
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Игрок не состоит в альянсе")
+        val clean = text.trim().take(500)
+        if (clean.isBlank()) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Сообщение не может быть пустым")
+        }
+        val message = AllianceMessage(
+            id = "msg_${UUID.randomUUID()}",
+            senderId = current.player.id,
+            text = clean,
+            timestamp = now
+        )
+        val updated = alliance.copy(messages = (alliance.messages + message).takeLast(100))
+        current.copy(alliances = current.alliances.map { if (it.id == alliance.id) updated else it })
+    }
+
+    override suspend fun setAllianceDiplomacy(targetPlayerId: String, status: DiplomaticStatus): GameState = mutate { current, _ ->
+        val alliance = current.playerAlliance()
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Игрок не состоит в альянсе")
+        if (!alliance.isOfficerOrLeader(current.player.id)) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Недостаточно прав для изменения дипломатии")
+        }
+        val target = targetPlayerId.trim()
+        if (target.isBlank()) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Не указан игрок")
+        }
+        val updated = alliance.copy(diplomacy = alliance.diplomacy + (target to status))
+        current.copy(alliances = current.alliances.map { if (it.id == alliance.id) updated else it })
     }
 
 

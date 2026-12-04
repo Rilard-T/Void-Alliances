@@ -142,3 +142,16 @@
 - В `ActionDrawer.kt` добавлены роли/статы кораблей (перехват, удар, удар по крупным, носитель/флагман, транспорт) и десанта (штурмовой десант, тяжёлый штурм, осада) с ключевыми статами.
 - Усилено предупреждение при атаке без десанта: орбита зачищается, но планета не захватывается.
 - Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+
+
+## Проход: модуль альянсов и готовность серверного состояния к онлайн-синхронизации (текущий)
+
+- Добавлена сериализуемая модель `Alliance` и связанные типы `AllianceRole`, `DiplomaticStatus`, `AllianceMember`, `AllianceMessage`.
+- `GameState` расширен полем `alliances: List<Alliance>` и helper-методами `playerAlliance()` / `diplomaticStatus(...)`.
+- В `GameProtocol` добавлены команды `CreateAllianceCommand`, `JoinAllianceCommand`, `LeaveAllianceCommand`, `SendAllianceMessageCommand`, `SetAllianceDiplomacyCommand`.
+- `GameApiService`, `LocalAuthoritativeServer`, `LocalServerTransport` реализуют операции альянсов: создание/вступление/выход, общий чат, базовые дипломатические статусы (союзник/нейтрал/враг).
+- Android UI получил экран-диалог альянса: участники и роли, чат, дипломатия, базовые действия; видимость союзных систем/планет через helper-методы состояния.
+- Добавлен юнит-тест `SerializationRoundTripTest`: round-trip JSON для `GameState`, `GameSnapshot`, `ServerEvent`, `PlayerCommand`, `Alliance`, а также восстановление `LocalAuthoritativeServer` после перезапуска.
+- Публичные сигнатуры `ServerTransport` / `GameServer` / `LocalAuthoritativeServer` сохранены.
+- Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+- Визуальная проверка на устройстве не проводилась.

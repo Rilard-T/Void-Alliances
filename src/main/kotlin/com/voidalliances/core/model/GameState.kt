@@ -29,6 +29,7 @@ data class GameState(
     val serverTimestamp: Long = 0L,
     val systems: List<StarSystem> = emptyList(),
     val otherPlayers: List<PlayerProfile> = emptyList(),
+    val alliances: List<Alliance> = emptyList(),
     val anomalies: List<SpaceAnomaly> = emptyList(),
     val battleReports: List<BattleReport> = emptyList(),
     val spyReports: Map<String, SpyReport> = emptyMap(),
@@ -108,6 +109,13 @@ data class GameState(
 
     /** Все подконтрольные планеты игрока (колонии империи). */
     fun ownedPlanets(): List<Planet> = planets.filter { it.ownerId == player.id }
+
+    /** Альянс, в котором состоит локальный игрок. */
+    fun playerAlliance(): Alliance? = alliances.firstOrNull { it.contains(player.id) }
+
+    /** Дипломатический статус по отношению к игроку; по умолчанию нейтрал. */
+    fun diplomaticStatus(playerId: String): DiplomaticStatus =
+        playerAlliance()?.diplomacy[playerId] ?: DiplomaticStatus.NEUTRAL
 
     /**
      * Казна империи: суммарные ресурсы всех колоний.

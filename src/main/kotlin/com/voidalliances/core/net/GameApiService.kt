@@ -3,6 +3,7 @@ package com.voidalliances.core.net
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.FleetPreset
+import com.voidalliances.core.model.DiplomaticStatus
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionType
@@ -97,6 +98,21 @@ interface GameApiService {
      * Тратит только stellarCredits и не влияет ни на один боевой/экономический стат.
      */
     suspend fun equipCosmetic(itemId: String): GameState
+
+    /** Создать альянс и стать его лидером. */
+    suspend fun createAlliance(name: String, tag: String): GameState = getPlayerState()
+
+    /** Вступить в альянс по id. */
+    suspend fun joinAlliance(allianceId: String): GameState = getPlayerState()
+
+    /** Покинуть текущий альянс. */
+    suspend fun leaveAlliance(): GameState = getPlayerState()
+
+    /** Отправить сообщение в общий чат текущего альянса. */
+    suspend fun sendAllianceMessage(text: String): GameState = getPlayerState()
+
+    /** Задать дипломатический статус по отношению к игроку. */
+    suspend fun setAllianceDiplomacy(targetPlayerId: String, status: DiplomaticStatus): GameState = getPlayerState()
 
     /**
      * Задать имя командира и расу (стартовый экран и DEV-переключение).

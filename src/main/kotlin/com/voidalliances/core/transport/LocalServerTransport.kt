@@ -92,6 +92,21 @@ class LocalServerTransport(
     override suspend fun equipCosmetic(itemId: String): GameState =
         server.submitCommand(EquipCosmeticCommand(requestIdFactory(), playerId, itemId)).state
 
+    override suspend fun createAlliance(name: String, tag: String): GameState =
+        server.submitCommand(com.voidalliances.core.protocol.CreateAllianceCommand(requestIdFactory(), playerId, name, tag)).state
+
+    override suspend fun joinAlliance(allianceId: String): GameState =
+        server.submitCommand(com.voidalliances.core.protocol.JoinAllianceCommand(requestIdFactory(), playerId, allianceId)).state
+
+    override suspend fun leaveAlliance(): GameState =
+        server.submitCommand(com.voidalliances.core.protocol.LeaveAllianceCommand(requestIdFactory(), playerId)).state
+
+    override suspend fun sendAllianceMessage(text: String): GameState =
+        server.submitCommand(com.voidalliances.core.protocol.SendAllianceMessageCommand(requestIdFactory(), playerId, text)).state
+
+    override suspend fun setAllianceDiplomacy(targetPlayerId: String, status: com.voidalliances.core.model.DiplomaticStatus): GameState =
+        server.submitCommand(com.voidalliances.core.protocol.SetAllianceDiplomacyCommand(requestIdFactory(), playerId, targetPlayerId, status)).state
+
     private val _connectionState = MutableStateFlow(TransportConnectionState.CONNECTED)
     override val connectionState: StateFlow<TransportConnectionState> = _connectionState
 

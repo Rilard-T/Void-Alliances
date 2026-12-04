@@ -6,6 +6,7 @@ import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.combat.BattleSandbox
 import com.voidalliances.core.economy.commanderProfile
 import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.DiplomaticStatus
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
@@ -42,6 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.pointer.pointerInput
@@ -97,6 +100,10 @@ fun VoidAlliancesApp(
     var showSettings by remember { mutableStateOf(false) }
     var showDebugLog by remember { mutableStateOf(false) }
     var showEmpireLog by remember { mutableStateOf(false) }
+    var showAlliance by remember { mutableStateOf(false) }
+    var allianceNameInput by remember { mutableStateOf("") }
+    var allianceTagInput by remember { mutableStateOf("") }
+    var allianceMessageInput by remember { mutableStateOf("") }
     var seenEmpireEventIds by remember { mutableStateOf(emptySet<String>()) }
     var showAdminPanel by remember { mutableStateOf(false) }
     var activeReplay by remember { mutableStateOf<BattleReplay?>(null) }
@@ -610,6 +617,16 @@ fun VoidAlliancesApp(
 
                 if (!overlayOpen && !drawerOpen) {
                 VisorButton(
+                    label = "АЛЬЯНС",
+                    accent = VisorColors.VesperaAccent,
+                    onClick = { showAlliance = true },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 28.dp, end = 70.dp)
+                        .width(84.dp)
+                        .height(22.dp),
+                )
+                VisorButton(
                     label = "LOG",
                     accent = VisorColors.VesperaAccent,
                     onClick = { showDebugLog = true },
@@ -822,6 +839,118 @@ fun VoidAlliancesApp(
                     onEnterWithoutDownload = { otaOverlayDismissed = true },
                     onMinimize = { otaOverlayMinimized = true },
                 )
+            }
+            if (showAlliance) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .pointerInput(Unit) { detectTapGestures { showAlliance = false } },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        Modifier
+                            .background(VisorColors.Panel, RoundedCornerShape(4.dp))
+                            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(4.dp))
+                            .padding(12.dp)
+                            .width(420.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val alliance = state.playerAlliance()
+                        VisorText("АЛЬЯНС", style = VisorType.label, color = VisorColors.TextPrimary)
+                        if (alliance == null) {
+                            VisorText("ВЫ НЕ СОСТОИТЕ В АЛЬЯНСЕ", style = VisorType.micro, color = VisorColors.TextDim)
+                            state.alliances.take(8).forEach { candidate ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    VisorText("${candidate.tag} · ${candidate.name} · ${candidate.members.size}", style = VisorType.micro, color = VisorColors.TextPrimary, modifier = Modifier.weight(1f))
+                                    VisorButton(
+                                        label = "ВСТУПИТЬ",
+                                        accent = VisorColors.VesperaAccent,
+                                        onClick = { run { game.joinAlliance(candidate.id) } },
+                                        modifier = Modifier.width(84.dp).height(20.dp),
+                                    )
+                                }
+                            }
+                            BasicTextField(
+                                value = allianceNameInput,
+                                onValueChange = { allianceNameInput = it },
+                                textStyle = TextStyle(color = VisorColors.TextPrimary),
+                                modifier = Modifier.fillMaxWidth().background(VisorColors.Void).padding(4.dp),
+                                decorationBox = { inner ->
+                                    if (allianceNameInput.isBlank()) VisorText("НАЗВАНИЕ", style = VisorType.micro, color = VisorColors.TextDim)
+                                    inner()
+                                },
+                            )
+                            BasicTextField(
+                                value = allianceTagInput,
+                                onValueChange = { allianceTagInput = it },
+                                textStyle = TextStyle(color = VisorColors.TextPrimary),
+                                modifier = Modifier.fillMaxWidth().background(VisorColors.Void).padding(4.dp),
+                                decorationBox = { inner ->
+                                    if (allianceTagInput.isBlank()) VisorText("ТЕГ", style = VisorType.micro, color = VisorColors.TextDim)
+                                    inner()
+                                },
+                            )
+                            VisorButton(
+                                label = "СОЗДАТЬ",
+                                accent = VisorColors.VesperaAccent,
+                                onClick = { run { game.createAlliance(allianceNameInput, allianceTagInput) } },
+                                modifier = Modifier.width(100.dp).height(22.dp),
+                            )
+                        } else {
+                            VisorText("${alliance.tag} · ${alliance.name}", style = VisorType.label, color = VisorColors.TextPrimary)
+                            VisorText("УЧАСТНИКИ", style = VisorType.micro, color = VisorColors.TextDim)
+                            alliance.members.take(12).forEach { member ->
+                                VisorText("${member.nickname} · ${member.role.displayName} · ${member.faction.displayName}", style = VisorType.micro, color = VisorColors.TextPrimary)
+                            }
+                            VisorText("ЧАТ", style = VisorType.micro, color = VisorColors.TextDim)
+                            alliance.messages.takeLast(8).forEach { message ->
+                                VisorText("${message.senderId}: ${message.text}", style = VisorType.micro, color = VisorColors.TextPrimary)
+                            }
+                            BasicTextField(
+                                value = allianceMessageInput,
+                                onValueChange = { allianceMessageInput = it },
+                                textStyle = TextStyle(color = VisorColors.TextPrimary),
+                                modifier = Modifier.fillMaxWidth().background(VisorColors.Void).padding(4.dp),
+                                decorationBox = { inner ->
+                                    if (allianceMessageInput.isBlank()) VisorText("СООБЩЕНИЕ", style = VisorType.micro, color = VisorColors.TextDim)
+                                    inner()
+                                },
+                            )
+                            VisorButton(
+                                label = "ОТПРАВИТЬ",
+                                accent = VisorColors.VesperaAccent,
+                                onClick = {
+                                    run { game.sendAllianceMessage(allianceMessageInput) }
+                                    allianceMessageInput = ""
+                                },
+                                modifier = Modifier.width(100.dp).height(22.dp),
+                            )
+                            VisorText("ДИПЛОМАТИЯ", style = VisorType.micro, color = VisorColors.TextDim)
+                            state.otherPlayers.take(6).forEach { other ->
+                                val status = alliance.diplomacy[other.id] ?: DiplomaticStatus.NEUTRAL
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    VisorText("${other.nickname} · ${status.displayName}", style = VisorType.micro, color = VisorColors.TextPrimary, modifier = Modifier.weight(1f))
+                                    VisorButton(label = "С", accent = VisorColors.VesperaAccent, onClick = { run { game.setAllianceDiplomacy(other.id, DiplomaticStatus.ALLY) } }, modifier = Modifier.width(24.dp).height(18.dp))
+                                    VisorButton(label = "Н", accent = VisorColors.TextDim, onClick = { run { game.setAllianceDiplomacy(other.id, DiplomaticStatus.NEUTRAL) } }, modifier = Modifier.width(24.dp).height(18.dp))
+                                    VisorButton(label = "В", accent = VisorColors.ProgressAttack, onClick = { run { game.setAllianceDiplomacy(other.id, DiplomaticStatus.ENEMY) } }, modifier = Modifier.width(24.dp).height(18.dp))
+                                }
+                            }
+                            VisorButton(
+                                label = "ПОКИНУТЬ",
+                                accent = VisorColors.ProgressAttack,
+                                onClick = { run { game.leaveAlliance() } },
+                                modifier = Modifier.width(100.dp).height(22.dp),
+                            )
+                        }
+                        VisorButton(
+                            label = "ЗАКРЫТЬ",
+                            accent = VisorColors.TextDim,
+                            onClick = { showAlliance = false },
+                            modifier = Modifier.width(80.dp).height(22.dp),
+                        )
+                    }
+                }
             }
             if (showDebugLog) {
                 DebugLogOverlay(onClose = { showDebugLog = false })

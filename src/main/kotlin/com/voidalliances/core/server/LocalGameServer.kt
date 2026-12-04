@@ -169,6 +169,16 @@ class LocalGameServer(
                         ?: throw GameException(com.voidalliances.core.model.GameErrorCode.INVALID_REQUEST, "Админ-команды доступны только локальному серверу")
                     server.adminAdjustTimers(command.planetId, command.deltaMs, command.reset)
                 }
+                is com.voidalliances.core.protocol.CreateAllianceCommand ->
+                    underlying.createAlliance(command.name, command.tag)
+                is com.voidalliances.core.protocol.JoinAllianceCommand ->
+                    underlying.joinAlliance(command.allianceId)
+                is com.voidalliances.core.protocol.LeaveAllianceCommand ->
+                    underlying.leaveAlliance()
+                is com.voidalliances.core.protocol.SendAllianceMessageCommand ->
+                    underlying.sendAllianceMessage(command.text)
+                is com.voidalliances.core.protocol.SetAllianceDiplomacyCommand ->
+                    underlying.setAllianceDiplomacy(command.targetPlayerId, command.status)
                 is SetSimulationSpeedCommand -> {
                     if (underlying is LocalAuthoritativeServer) {
                         underlying.timeScale = command.scale
