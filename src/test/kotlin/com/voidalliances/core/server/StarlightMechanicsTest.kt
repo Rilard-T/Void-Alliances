@@ -17,6 +17,7 @@ import com.voidalliances.core.model.FleetPreset
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
 import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Planet
@@ -121,6 +122,71 @@ class StarlightMechanicsTest {
     // ---------------------------------------------------------------------------------------------
     // 2. Флагман в бою: крупная модель и увеличенная дистанция
     // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `maneuvers keep calm orbital spread without extreme rotation`() {
+        val target = Planet(
+            id = "planet_calm_orbit",
+            systemId = "system_sol",
+            ownerId = "player_rival",
+            name = "Calm Orbit",
+            biome = Biome.DESERT,
+            stationedFleet = mapOf(fighter to 2)
+        )
+        val resolution = CombatEngine().resolve(
+            BattleSetup(
+                planet = target,
+                attacker = BattleForce(
+                    playerId = "player_local",
+                    faction = Faction.AEGIS,
+                    ships = mapOf(fighter to 2, carrier to 1)
+                ),
+                defenderPlayerId = "player_rival",
+                defenderFaction = Faction.KRYOS,
+                seed = 7L
+            )
+        )
+        val maneuvers = resolution.report.events.filterIsInstance<SquadManeuver>()
+        // Разброс по Z не должен быть чрезмерным (спокойная орбита).
+        maneuvers.forEach { m ->
+            val zValues = m.trajectoryControlPoints.map { it.z }
+            val zSpread = zValues.maxOrNull()!! - zValues.minOrNull()!!
+            assertTrue(zSpread <= 200.0, "Слишком большой разброс по Z (быстрое вращение): $zSpread")
+        }
+    }
+
+    @Test
+    fun `defender flagship keeps increased distance behind the line`() {
+        val target = Planet(
+            id = "planet_distance_check_def",
+            systemId = "system_sol",
+            ownerId = "player_rival",
+            name = "Distance Check Def",
+            biome = Biome.DESERT,
+            stationedFleet = mapOf(fighter to 1, carrier to 1)
+        )
+        val resolution = CombatEngine().resolve(
+            BattleSetup(
+                planet = target,
+                attacker = BattleForce(
+                    playerId = "player_local",
+                    faction = Faction.AEGIS,
+                    ships = mapOf(fighter to 2)
+                ),
+                defenderPlayerId = "player_rival",
+                defenderFaction = Faction.KRYOS,
+                seed = 4242L
+            )
+        )
+        val maneuvers = resolution.report.events.filterIsInstance<SquadManeuver>()
+        val defenderFlagship = maneuvers.single { it.flagship && it.side == BattleSide.DEFENDER }
+        val flagshipDepth = abs(defenderFlagship.trajectoryControlPoints.last().x)
+        val fighterDepth = maneuvers
+            .filter { it.side == BattleSide.DEFENDER && it.shipType?.hull == ShipClass.FIGHTER }
+            .maxOf { abs(it.trajectoryControlPoints.last().x) }
+        assertTrue(flagshipDepth >= 420.0, "Флагман защитника должен стоять в тылу: $flagshipDepth")
+        assertTrue(flagshipDepth > fighterDepth + 150.0)
+    }
 
     @Test
     fun `flagship keeps increased distance behind the line`() {

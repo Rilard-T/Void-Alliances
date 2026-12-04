@@ -67,11 +67,16 @@ class CombatEngine {
         val flagshipSquadId = attackerSpace
             .firstOrNull { it.type == CombatantType.CARRIER }
             ?.squadId
+        // Флагман защитника тоже держит тыл: передаём его squadId, чтобы
+        // emitManeuvers пометил его как flagship и отодвинул назад.
+        val defenderFlagshipSquadId = defenderSpace
+            .firstOrNull { it.type == CombatantType.CARRIER }
+            ?.squadId
 
         // Манёвры показываем до первого залпа: эскадрильи выходят на дистанцию.
         var clock = 50L
         clock = emitManeuvers(attackerSpace, BattleSide.ATTACKER, rng, events, clock, flagshipSquadId)
-        clock = emitManeuvers(defenderSpace, BattleSide.DEFENDER, rng, events, clock, null)
+        clock = emitManeuvers(defenderSpace, BattleSide.DEFENDER, rng, events, clock, defenderFlagshipSquadId)
 
         val combatStart = clock + 200L
         val attackerVfx = weaponVfx(setup.attacker.cosmetics.weaponVfxId, setup.attacker.cosmetics.shipSkinId)
