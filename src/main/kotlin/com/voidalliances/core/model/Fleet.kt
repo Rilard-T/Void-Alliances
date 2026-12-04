@@ -136,6 +136,10 @@ data class FleetMission(
         if (status != MissionStatus.ARRIVED) 0L
         else ((orbitEndsAt - now) / 1000L).coerceAtLeast(0L)
 
+    /** Есть ли в составе флота десант для фазы GROUND ASSAULT (захват планеты). */
+    val hasGroundAssaultForce: Boolean
+        get() = troops.values.sum() > 0
+
     /** Доля процедуры на орбите 0..1 (для анимации вращения вокруг планеты). */
     fun orbitProgress(now: Long): Double {
         if (orbitEndsAt <= orbitStartedAt) return 1.0

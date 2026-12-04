@@ -118,3 +118,11 @@
 - Добавлен `src/test/kotlin/com/voidalliances/core/economy/EconomyResourcesTest.kt`: начисление ресурсов за прошедшее время, лимиты складов, рост вместимости от уровня склада/HQ, добыча на развитой планете, завершение апгрейда по таймеру.
 - Публичные контракты сервера и рендер не менялись.
 - Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+
+## Проход: ударные группы и сводка флотов (текущий)
+
+- `FleetMission.hasGroundAssaultForce` — признак наличия десанта для фазы `GROUND ASSAULT`.
+- `ActiveOperationsHud` помечает атакующие миссии без десанта как `(БЕЗ ДЕСАНТА)`.
+- Добавлен `src/test/kotlin/com/voidalliances/core/model/FleetMissionTest.kt`.
+- Публичные контракты сервера не менялись.
+- Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.

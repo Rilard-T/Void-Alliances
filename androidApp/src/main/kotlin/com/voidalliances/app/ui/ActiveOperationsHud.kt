@@ -167,6 +167,7 @@ fun ActiveOperationsHud(
                     val orbitRemaining = mission.orbitRemainingSeconds(now) * 1000L
                     val isReturning = mission.status == MissionStatus.RETURNING
                     val route = if (isReturning) "$targetName → $originName" else "$originName → $targetName"
+                    val noGroundForce = mission.missionType == MissionType.ATTACK && !mission.hasGroundAssaultForce
                     val tag = when {
                         isArrived -> "ORBIT"
                         isReturning -> "RET"
@@ -188,7 +189,7 @@ fun ActiveOperationsHud(
                     OperationRow(
                         tag = tag,
                         tagColor = tagColor,
-                        title = route,
+                        title = if (noGroundForce) "$route (БЕЗ ДЕСАНТА)" else route,
                         status = if (isArrived) "НА ОРБИТЕ · ${formatDuration(orbitRemaining)}"
                         else formatDuration(mission.arrivalTime - now),
                         // Кнопка лишь ускоряет процедуру: флот не исчезает, а уходит домой.
