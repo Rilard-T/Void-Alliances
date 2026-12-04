@@ -510,10 +510,14 @@ class BattleRenderer(
             centerX = 0f; centerY = 0.6f; centerZ = 0f
         } else {
             val driftZ = sin(t / 3800.0).toFloat() * 0.45f
-            eyeX = -26.0f + impactImpulseX * 0.14f
-            eyeY = 3.2f + impactImpulseY * 0.10f
+            // Вид из рубки привязан к реальному положению флагмана в тылу:
+            // камера стоит позади авианосца и смотрит на поле боя, а не
+            // висит в произвольной точке карты.
+            val fAnchor = flagshipAnchor()
+            eyeX = fAnchor[0] + 8.0f + impactImpulseX * 0.14f
+            eyeY = fAnchor[1] + 2.0f + impactImpulseY * 0.10f
             eyeZ = driftZ
-            centerX = 9.0f
+            centerX = 0f
             centerY = 0.4f
             centerZ = 0f
         }
@@ -771,7 +775,8 @@ class BattleRenderer(
     private fun positionOfSquadOrTurret(squadId: String, timeMs: Long): FloatArray? {
         val track = squadTracks.firstOrNull { it.squadId == squadId }
         if (track != null) return squadPosition(track, timeMs)
-        if (squadId.contains("orbital_defense")) return floatArrayOf(15.8f, -0.5f, 0f)
+        // Никаких синтетических заглушек: если отряда нет в серверном реплее,
+        // его позицию не выдумываем — оружейный огонь просто не рисуется.
         return null
     }
 
@@ -782,6 +787,8 @@ class BattleRenderer(
      * smoothstep убирает рывок на старте, а после прибытия остаётся лёгкий дрейф.
      */
     private fun squadPosition(track: SquadTrack, timeMs: Long): FloatArray {
+        // Флагман всегда в тылу: его позиция не зависит от фазы и траектории.
+        if (track.isFlagship) return flagshipAnchor()
         val path = track.trajectory
         if (path.size < 4) return track.anchorPos
         val startAt = track.maneuverStartMs
@@ -791,17 +798,30 @@ class BattleRenderer(
         val eased = u * u * (3f - 2f * u)
         val position = cubicBezier(path[0], path[1], path[2], path[3], eased)
 
-        // После прибытия эскадрилья держит строй и слегка дрейфует,
-        // чтобы сцена не выглядела застывшей.
+        val groundAssault = isGroundAssaultActive(timeMs)
+
+        // После прибытия эскадрилья не «застывает»: она патрулирует вокруг
+        // якорной точки, чтобы бой читался как живой. При наземной операции
+        // корабли сдвигаются вперёд к планете, поддерживая десант.
         if (u >= 1f) {
             val dwellSec = (timeMs - startAt - duration).coerceAtLeast(0L) / 1000f
-            val phase = track.phaseSeed + dwellSec * 0.55f
-            position[0] += sin(phase * 0.7f) * 0.32f
-            position[1] += cos(phase * 0.9f) * 0.20f
-            position[2] += sin(phase) * 0.42f
+            val phase = track.phaseSeed + dwellSec * 0.9f
+            val forwardShift = if (groundAssault) {
+                if (track.side == BattleSide.ATTACKER) 6f else -6f
+            } else 0f
+            val orbitR = if (groundAssault) 0.6f else 1.4f
+            position[0] = track.anchorPos[0] + forwardShift + cos(phase) * orbitR * 0.6f + sin(phase * 0.7f) * 0.32f
+            position[1] = track.anchorPos[1] + sin(phase * 1.1f) * 0.35f
+            position[2] = track.anchorPos[2] + sin(phase) * orbitR * 0.7f + cos(phase * 0.8f) * 0.25f
+        } else if (groundAssault) {
+            val shift = if (track.side == BattleSide.ATTACKER) 4f * (1f - u) else -4f * (1f - u)
+            position[0] += shift
         }
         return position
     }
+
+    private fun isGroundAssaultActive(timeMs: Long): Boolean =
+        groundTransitions.any { it.timestampMs <= timeMs }
 
     private fun cubicBezier(p0: FloatArray, p1: FloatArray, p2: FloatArray, p3: FloatArray, t: Float): FloatArray {
         val mt = 1f - t
@@ -1080,7 +1100,7 @@ class BattleRenderer(
         private const val TRAJECTORY_SCALE = 0.085
         private const val ENGINE_GLOW = 1.6f
         /** Насколько флагман отодвинут назад относительно обычного авианосца. */
-        private const val FLAGSHIP_REAR_MULTIPLIER = 1.35f
+        private const val FLAGSHIP_REAR_MULTIPLIER = 1.6f
         /** Скорость доворота носа к цели (1/с). */
         private const val ORIENTATION_FOLLOW_RATE = 5.0f
         /** Усиление крена на повороте. */
