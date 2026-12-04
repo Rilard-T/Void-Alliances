@@ -53,6 +53,12 @@
 4. Полировка UI флагмана, OTA-экрана и DEV-вкладки баланса на устройстве.
 
 ## Проход 1 (core + тесты) — применён (commit this revision)
+
+## Доработка BattleVisualEvent / BattleChoreography
+- `BattleVisualEvent.kt`: KDoc поля `flagship` в `SquadManeuver` уточнён — флагман может быть у любой стороны (`ATTACKER` и `DEFENDER`).
+- `BattleChoreography.kt`: добавлена чистая функция `flagshipSeparationOk(...)` (несколько перегрузок) для проверки разнесения флагманов и дистанции до ближайшего фронта; проверены согласованность `BattleScene`-констант с позициями флагманов; `positionAt` сохраняет отсутствие наземного сдвига при `groundStartMs == null` и плавный ramp по `smoothstep` при активном `groundStartMs`.
+- `BattleChoreographyTest`: добавлены тесты непрерывности по `dt`, детерминированности/независимости от шага запроса, поведения `groundStartMs`, `flagshipSeparationOk`.
+- Проверка: `gradle clean test --offline -x generateOtaManifest` — BUILD SUCCESSFUL.
 - Заменён `BattleChoreography.kt` на каноническую реализацию (Vec3, BattleChoreography, positionAt/headingAt/smoothstep и др.); исправлены ошибки компиляции (`anchor.third`, `GROUND_ADVANCE_RAMP_MS`).
 - `BattleVisualEvent.kt` синхронизирован с канонической версией (`GroundProgress`, `PhaseTransition.durationMs = 0L`).
 - `CombatEngine.kt` / `CombatTypes.kt` / `BattleModels.kt` уже содержали изменения Прохода 1 (флагман, `GROUND_MIN_DURATION_MS`, наземная фаза с `GroundProgress`, `toReplay()` с `durationMs`).

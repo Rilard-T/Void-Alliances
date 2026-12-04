@@ -410,4 +410,39 @@ object BattleChoreography {
 
     /** Дистанция между двумя точками; выделено для тестов инвариантов флагманов. */
     fun distance(a: Vec3, b: Vec3): Double = max(0.0, (a - b).length())
+
+    /**
+     * Проверка разнесения флагманов: они должны быть по разные стороны центра боя,
+     * дистанция между ними не меньше [BattleScene.FLAGSHIP_MIN_SEPARATION], а каждый
+     * флагман — не ближе [BattleScene.FLAGSHIP_MIN_FRONT_GAP] к ближайшему фронту
+     * противника. Чистая функция, без состояния и rng.
+     */
+    fun flagshipSeparationOk(attackerFlagship: Vec3, defenderFlagship: Vec3): Boolean {
+        if (attackerFlagship.x * defenderFlagship.x >= 0.0) return false
+        val between = distance(attackerFlagship, defenderFlagship)
+        return between >= BattleScene.FLAGSHIP_MIN_SEPARATION
+    }
+
+    /** Перегрузка с учётом ближайших фронтов противника (по X). */
+    fun flagshipSeparationOk(
+        attackerFlagship: Vec3,
+        defenderFlagship: Vec3,
+        attackerFrontX: Double,
+        defenderFrontX: Double
+    ): Boolean {
+        if (!flagshipSeparationOk(attackerFlagship, defenderFlagship)) return false
+        if (kotlin.math.abs(attackerFlagship.x - defenderFrontX) < BattleScene.FLAGSHIP_MIN_FRONT_GAP) return false
+        if (kotlin.math.abs(defenderFlagship.x - attackerFrontX) < BattleScene.FLAGSHIP_MIN_FRONT_GAP) return false
+        return true
+    }
+
+    /** Перегрузка с фронтами как точками. */
+    fun flagshipSeparationOk(
+        attackerFlagship: Vec3,
+        defenderFlagship: Vec3,
+        attackerFront: Vec3,
+        defenderFront: Vec3
+    ): Boolean = flagshipSeparationOk(
+        attackerFlagship, defenderFlagship, attackerFront.x, defenderFront.x
+    )
 }
