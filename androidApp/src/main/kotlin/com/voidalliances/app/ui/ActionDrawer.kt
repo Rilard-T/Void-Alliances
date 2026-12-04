@@ -340,6 +340,17 @@ fun SlotActionContent(
                     style = VisorType.micro,
                     color = if (canAfford) VisorColors.TextDim else VisorColors.ProgressAttack,
                 )
+                VisorText(
+                    when (hull) {
+                        ShipClass.INTERCEPTOR -> "ПЕРЕХВАТ"
+                        ShipClass.FIGHTER -> "УДАР"
+                        ShipClass.BOMBER -> "УДАР ПО КРУПНЫМ"
+                        ShipClass.CARRIER -> "НОСИТЕЛЬ / ФЛАГМАН"
+                        ShipClass.CARGO -> "ТРАНСПОРТ"
+                    } + " · HP ${formatAmount(shipType.stats.hp)} · DMG ${formatAmount(shipType.stats.damage)} · SPD ${formatAmount(shipType.stats.speed)} · TR ${formatAmount(shipType.stats.troopCapacity)}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextDim,
+                )
             }
         }
 
@@ -414,6 +425,15 @@ fun SlotActionContent(
                 }
                 VisorText(
                     "${formatAmount(cost1.metal)} M · ${formatAmount(cost1.gas)} G · ${formatAmount(cost1.crystals)} C · ${formatDuration(buildSec * 1000L)}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextDim,
+                )
+                VisorText(
+                    when (troop) {
+                        TroopType.INFANTRY -> "ШТУРМОВОЙ ДЕСАНТ"
+                        TroopType.MECH -> "ТЯЖЁЛЫЙ ШТУРМ"
+                        TroopType.SIEGE_TANK -> "ОСАДА"
+                    } + " · ВЕС ${MissionRules.troopWeight(troop)}",
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
                 )
@@ -689,7 +709,7 @@ fun RemotePlanetActionContent(
     VisorText("ВРЕМЯ ПОЛЁТА: ${formatDuration(eta)}", style = VisorType.micro, color = VisorColors.TextDim)
     VisorText("РАЗВЕДКА: ${formatDuration(spyEta)}", style = VisorType.micro, color = VisorColors.TextDim)
     if (targetPlanet.ownerId != state.player.id && selectedFleet.isNotEmpty() && selectedTroops.isEmpty()) {
-        VisorText("ДЛЯ ЗАХВАТА НУЖЕН ДЕСАНТ", style = VisorType.micro, color = VisorColors.ProgressAttack)
+        VisorText("БЕЗ ДЕСАНТА: ОРБИТА БУДЕТ ЗАЧИЩЕНА, НО ПЛАНЕТА НЕ ЗАХВАЧЕНА", style = VisorType.micro, color = VisorColors.ProgressAttack)
     }
     if (selectedFleet.isNotEmpty() && !hasFlagship) {
         VisorText("ДЛЯ БОЯ НУЖЕН ФЛАГМАН-АВИАНОСЕЦ", style = VisorType.micro, color = VisorColors.ProgressAttack)
@@ -916,7 +936,20 @@ fun AnomalyActionContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                VisorText("${ship.hull.displayName} (${ship.tier.name}): $sel / $maxCount", style = VisorType.micro, color = VisorColors.TextPrimary)
+                Column(Modifier.weight(1f)) {
+                    VisorText("${ship.hull.displayName} (${ship.tier.name}): $sel / $maxCount", style = VisorType.micro, color = VisorColors.TextPrimary)
+                    VisorText(
+                        when (ship.hull) {
+                            ShipClass.INTERCEPTOR -> "ПЕРЕХВАТ"
+                            ShipClass.FIGHTER -> "УДАР"
+                            ShipClass.BOMBER -> "УДАР ПО КРУПНЫМ"
+                            ShipClass.CARRIER -> "НОСИТЕЛЬ / ФЛАГМАН"
+                            ShipClass.CARGO -> "ТРАНСПОРТ"
+                        } + " · HP ${formatAmount(ship.stats.hp)} · DMG ${formatAmount(ship.stats.damage)} · SPD ${formatAmount(ship.stats.speed)}",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     VisorButton(label = "-", accent = accent, enabled = sel > 0, onClick = {
                         selectedShips = selectedShips.toMutableMap().apply { put(ship, (sel - 1).coerceAtLeast(0)) }

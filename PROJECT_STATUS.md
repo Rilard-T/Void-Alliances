@@ -126,3 +126,9 @@
 - Добавлен `src/test/kotlin/com/voidalliances/core/model/FleetMissionTest.kt`.
 - Публичные контракты сервера не менялись.
 - Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+
+## Проход: тактические карточки юнитов (текущий)
+
+- В `ActionDrawer.kt` добавлены роли/статы кораблей (перехват, удар, удар по крупным, носитель/флагман, транспорт) и десанта (штурмовой десант, тяжёлый штурм, осада) с ключевыми статами.
+- Усилено предупреждение при атаке без десанта: орбита зачищается, но планета не захватывается.
+- Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
