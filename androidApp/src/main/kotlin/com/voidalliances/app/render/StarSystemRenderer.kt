@@ -180,9 +180,10 @@ class StarSystemRenderer(
         if (isReleased) {
             isReleased = false
         }
+        // Не пересоздаём GL-программы каждый кадр: если они ещё не готовы,
+        // ждём onSurfaceCreated от системы.
         if (programs == null) {
-            DevLog.warn("StarSystemRenderer", "recreating GL programs")
-            onSurfaceCreated(gl, null)
+            return
         }
         val viewport = IntArray(4)
         GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, viewport, 0)

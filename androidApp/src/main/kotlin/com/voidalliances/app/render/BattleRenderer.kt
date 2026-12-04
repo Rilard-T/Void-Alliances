@@ -175,65 +175,8 @@ class BattleRenderer(
             )
         }
 
-        // Spawn ORBITAL_DEFENSE batteries on the defender's orbital echelon whenever turrets are present.
-        val orbitalRefPresent = weaponFires.any { it.attackerSquadId.contains("orbital_defense") || it.targetSquadId.contains("orbital_defense") } ||
-            shieldImpacts.any { it.targetSquadId.contains("orbital_defense") } ||
-            unitDestructions.any { it.squadId.contains("orbital_defense") }
-        val orbitalTotal = (report.survivingDefenderTurrets + report.defenderLosses.orbitalDefenseUnits)
-            .let { if (it > 0) it else if (orbitalRefPresent) 1 else 0 }
-        // Синтетическая становая точка нужна только если сервер не прислал манёвр
-        // для орбитальной обороны (старые реплеи без таких событий).
-        if (orbitalTotal > 0 && tracks.none { it.squadId == "defender_orbital_defense" }) {
-            val anchor = computeEchelonAnchor(
-                side = BattleSide.DEFENDER,
-                combatant = CombatantType.ORBITAL_DEFENSE,
-                slotIndex = 0,
-                slotTotal = 1,
-            )
-            tracks += SquadTrack(
-                squadId = "defender_orbital_defense",
-                side = BattleSide.DEFENDER,
-                combatantType = CombatantType.ORBITAL_DEFENSE,
-                shipType = null,
-                faction = defenderFaction,
-                maneuverStartMs = 0L,
-                maneuverDurationMs = 1L,
-                startPos = anchor,
-                anchorPos = anchor,
-                trajectory = listOf(anchor, anchor, anchor, anchor),
-                initialCount = orbitalTotal,
-                phaseSeed = 0.5f,
-                orbitSign = 1f,
-            )
-        }
-
-        // Флагман обязан быть на карте: если в реплее нет его манёвра (старый
-        // реплей или авианосец не попал в лог), создаём настоящий боевой юнит
-        // в тылу атакующего. Без него переключение из рубки в ORBIT VIEW
-        // показывало пустоту на месте корабля наблюдения.
-        if (tracks.none { it.isFlagship }) {
-            val carrierType = report.flagshipShipType
-                ?: (report.survivingAttackerShips.keys + report.attackerLosses.ships.keys)
-                    .firstOrNull { it.hull == ShipClass.CARRIER }
-                ?: ShipType(ShipClass.CARRIER, ShipTier.MK1)
-            val rear = flagshipAnchor()
-            tracks += SquadTrack(
-                squadId = "attacker_flagship",
-                side = BattleSide.ATTACKER,
-                combatantType = CombatantType.CARRIER,
-                shipType = carrierType,
-                faction = attackerFaction,
-                maneuverStartMs = 0L,
-                maneuverDurationMs = 1L,
-                startPos = rear,
-                anchorPos = rear,
-                trajectory = listOf(rear, rear, rear, rear),
-                initialCount = 1,
-                phaseSeed = 0.25f,
-                orbitSign = 1f,
-                isFlagship = true,
-            )
-        }
+        // Никаких синтетических заглушек: каждый отряд берётся только из
+        // серверного реплея и сохраняет свою фракцию и класс.
 
         squadTracks = tracks
     }
@@ -439,9 +382,11 @@ class BattleRenderer(
         if (isReleased) {
             isReleased = false
         }
+        // Не пересоздаём GL-программы, если контекст/ресурсы ещё не готовы:
+        // ждём onSurfaceCreated от системы, иначе каждый кадр будет
+        // заново строить шейдеры и терять состояние.
         if (programs == null || starfieldMesh == null) {
-            DevLog.warn("BattleRenderer", "recreating GL programs/mesh")
-            onSurfaceCreated(gl, null)
+            return
         }
         val viewport = IntArray(4)
         GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, viewport, 0)
@@ -648,13 +593,16 @@ class BattleRenderer(
             } else {
                 SHIP_SCALE
             }
+            // Флагман (авианосец) заметно крупнее остальных кораблей, чтобы
+            // читаться как центр флота и в 3D-режиме, и из кокпита.
+            val flagshipScale = if (track.isFlagship) shipScale * 2.0f else shipScale
 
             val count = alive.coerceAtMost(6)
             // Шаг строя привязан к размеру корпуса: у крупных кораблей фиксированные
             // 1.35/0.95 единицы меньше самого меша, из-за чего они слипались.
-            val lateralStep = (shipScale * 1.8f).coerceIn(2.4f, 4.6f)
-            val verticalStep = (shipScale * 1.0f).coerceIn(1.5f, 2.8f)
-            val aftStep = (shipScale * 1.2f).coerceIn(1.8f, 3.2f)
+            val lateralStep = (flagshipScale * 1.8f).coerceIn(2.4f, 4.6f)
+            val verticalStep = (flagshipScale * 1.0f).coerceIn(1.5f, 2.8f)
+            val aftStep = (flagshipScale * 1.2f).coerceIn(1.8f, 3.2f)
             for (i in 0 until count) {
                 val (lat, vert, aft) = if (track.combatantType == CombatantType.ORBITAL_DEFENSE) {
                     val row = i - (count - 1) * 0.5f
@@ -670,7 +618,7 @@ class BattleRenderer(
                 val wy = pos[1] + right[1] * lat + up[1] * vert + fwd[1] * aft
                 val wz = pos[2] + right[2] * lat + up[2] * vert + fwd[2] * aft
 
-                val m = buildOrientedShipMatrix(wx, wy, wz, fwd, up, right, shipScale)
+                val m = buildOrientedShipMatrix(wx, wy, wz, fwd, up, right, flagshipScale)
                 val smvp = FloatArray(16)
                 Matrix.multiplyMM(smvp, 0, vpMatrix, 0, m, 0)
                 shipProgram.use()

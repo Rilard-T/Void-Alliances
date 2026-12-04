@@ -149,9 +149,10 @@ class PlanetRenderer(
             // A stale release flag must never permanently blank the surface.
             isReleased = false
         }
+        // Не пересоздаём GL-программы каждый кадр: если они ещё не готовы,
+        // ждём onSurfaceCreated от системы.
         if (planetProgram == null || atmosphereProgram == null || starfieldProgram == null || shipProgram == null) {
-            DevLog.warn("PlanetRenderer", "recreating GL programs")
-            onSurfaceCreated(gl, null)
+            return
         }
         val viewport = IntArray(4)
         GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, viewport, 0)
