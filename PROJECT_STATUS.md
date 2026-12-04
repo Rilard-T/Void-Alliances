@@ -155,3 +155,9 @@
 - Публичные сигнатуры `ServerTransport` / `GameServer` / `LocalAuthoritativeServer` сохранены.
 - Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
 - Визуальная проверка на устройстве не проводилась.
+
+## Проход fix-патча (повтор) — текущий коммит
+
+- Убран кружной орбитальный маркер флота при статусе `ARRIVED` в `StarSystemRenderer` (флот паркуется на позиции цели).
+- Проверено: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+- Визуальная проверка на устройстве не проводилась.

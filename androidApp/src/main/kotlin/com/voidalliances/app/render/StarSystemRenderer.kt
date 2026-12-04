@@ -528,20 +528,10 @@ class StarSystemRenderer(
             val progress = localProgress
             // Флот на процедуре не «схлопывается» в точку: он кружит по орбите
             // вокруг цели, пока идёт таймер, и только потом уходит домой.
+            // При ARRIVED флот припаркован на орбите цели: кружной маркер убран,
+            // чтобы не было визуального «вращения» вокруг планеты.
             val marker = if (mission.status == MissionStatus.ARRIVED) {
-                val center = targetPos ?: bezier(routeStart, mid, routeEnd, progress)
-                // Фаза привязана к прогрессу процедуры (orbitProgress): целое число витков,
-                // плавный вход/выход через smoothstep, без суточного сброса.
-                val rawProgress = mission.orbitProgress(now).coerceIn(0.0, 1.0)
-                val eased = rawProgress * rawProgress * (3.0 - 2.0 * rawProgress)
-                val turns = 2.0
-                val phase = eased * (turns * kotlin.math.PI * 2.0) +
-                    (mission.missionId.hashCode() and 0xff) * 0.02
-                floatArrayOf(
-                    center[0] + (cos(phase) * ORBIT_PARKING_RADIUS).toFloat(),
-                    center[1] + (0.04 * sin(phase * 2.0)).toFloat(),
-                    center[2] + (sin(phase) * ORBIT_PARKING_RADIUS).toFloat(),
-                )
+                targetPos ?: bezier(routeStart, mid, routeEnd, progress)
             } else {
                 bezier(routeStart, mid, routeEnd, progress)
             }
