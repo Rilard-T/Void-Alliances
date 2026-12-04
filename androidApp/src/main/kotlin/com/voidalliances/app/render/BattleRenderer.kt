@@ -293,11 +293,11 @@ class BattleRenderer(
         val sideSign = if (side == BattleSide.ATTACKER) -1f else 1f
         val (xDist, yBase, zSpread) = when (combatant) {
             // Авианосец/транспорт — тыл строя: дальше от центра, чем боевые корпуса.
-            CombatantType.CARRIER, CombatantType.CARGO -> Triple(30.0f, 1.8f, 12.0f)
-            CombatantType.ORBITAL_DEFENSE -> Triple(20.0f, -0.5f, 10.0f)
-            CombatantType.BOMBER -> Triple(18.0f, 1.2f, 14.0f)
-            CombatantType.FIGHTER -> Triple(13.0f, -0.35f, 16.0f)
-            else -> Triple(10.0f, 2.0f, 18.0f)
+            CombatantType.CARRIER, CombatantType.CARGO -> Triple(40.0f, 1.8f, 18.0f)
+            CombatantType.ORBITAL_DEFENSE -> Triple(28.0f, -0.5f, 14.0f)
+            CombatantType.BOMBER -> Triple(24.0f, 1.2f, 20.0f)
+            CombatantType.FIGHTER -> Triple(18.0f, -0.35f, 22.0f)
+            else -> Triple(14.0f, 2.0f, 24.0f)
         }
         val centeredOffset = if (slotTotal <= 1) {
             0f
@@ -615,8 +615,8 @@ class BattleRenderer(
             val count = alive.coerceAtMost(6)
             // Шаг строя привязан к размеру корпуса: у крупных кораблей фиксированные
             // 1.35/0.95 единицы меньше самого меша, из-за чего они слипались.
-            val lateralStep = (flagshipScale * 1.8f).coerceIn(2.4f, 4.6f)
-            val verticalStep = (flagshipScale * 1.0f).coerceIn(1.5f, 2.8f)
+            val lateralStep = (flagshipScale * 2.2f).coerceIn(3.0f, 5.5f)
+            val verticalStep = (flagshipScale * 1.3f).coerceIn(2.0f, 3.5f)
             val aftStep = (flagshipScale * 1.2f).coerceIn(1.8f, 3.2f)
             for (i in 0 until count) {
                 val (lat, vert, aft) = if (track.combatantType == CombatantType.ORBITAL_DEFENSE) {
@@ -808,14 +808,15 @@ class BattleRenderer(
             // Истребители/перехватчики активно сближаются и заходят на виражи;
             // ударные/средние держат дистанцию с плавным дрейфом.
             val isLight = track.combatantType == CombatantType.INTERCEPTOR || track.combatantType == CombatantType.FIGHTER
-            val freq = if (isLight) 1.6f else 0.9f
+            // Активное маневрирование в стиле GoF: широкие виражи, частые заходы.
+            val freq = if (isLight) 2.2f else 1.4f
             val phase = track.phaseSeed + dwellSec * freq
             val forwardShift = if (groundAssault) {
-                if (track.side == BattleSide.ATTACKER) 6f else -6f
+                if (track.side == BattleSide.ATTACKER) 8f else -8f
             } else 0f
-            val orbitR = if (groundAssault) (if (isLight) 0.9f else 0.6f) else (if (isLight) 2.6f else 1.4f)
+            val orbitR = if (groundAssault) (if (isLight) 1.4f else 0.9f) else (if (isLight) 4.0f else 2.2f)
             position[0] = track.anchorPos[0] + forwardShift + cos(phase) * orbitR * 0.6f + sin(phase * 0.7f) * 0.32f
-            position[1] = track.anchorPos[1] + sin(phase * 1.1f) * 0.35f
+            position[1] = track.anchorPos[1] + sin(phase * 1.1f) * 0.6f + cos(phase * 0.5f) * 0.25f
             position[2] = track.anchorPos[2] + sin(phase) * orbitR * 0.7f + cos(phase * 0.8f) * 0.25f
         } else if (groundAssault) {
             val shift = if (track.side == BattleSide.ATTACKER) 4f * (1f - u) else -4f * (1f - u)
@@ -1106,8 +1107,8 @@ class BattleRenderer(
         /** Насколько флагман отодвинут назад относительно обычного авианосца. */
         private const val FLAGSHIP_REAR_MULTIPLIER = 1.6f
         /** Скорость доворота носа к цели (1/с). */
-        private const val ORIENTATION_FOLLOW_RATE = 5.0f
+        private const val ORIENTATION_FOLLOW_RATE = 8.0f
         /** Усиление крена на повороте. */
-        private const val TURN_BANK_GAIN = 2.5f
+        private const val TURN_BANK_GAIN = 3.5f
     }
 }
