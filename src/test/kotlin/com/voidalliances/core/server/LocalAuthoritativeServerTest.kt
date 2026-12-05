@@ -47,6 +47,24 @@ class LocalAuthoritativeServerTest {
         game.getPlayerState()
     }
 
+    /** Двигает часы шагами, которые не режутся лимитом dt сервера. */
+    private suspend fun advanceTo(game: LocalAuthoritativeServer, target: Long) {
+        while (now < target) {
+            now = minOf(target, now + 300_000L)
+            game.getPlayerState()
+        }
+    }
+
+    /** Вторая своя планета рядом: цель переброски/транспорта в тестах. */
+    private fun GameStateSeedSecondHome(base: com.voidalliances.core.model.GameState) =
+        base.planet("planet_helios")!!.copy(
+            id = "planet_second",
+            name = "Second Home",
+            orbit = 4,
+            garrison = emptyMap(),
+            stationedFleet = emptyMap()
+        )
+
     @Test
     fun `building level cannot exceed HQ level`() = runTest {
         val game = server()
@@ -451,6 +469,198 @@ class LocalAuthoritativeServerTest {
         clock += 1_000L
         val resumed = game.getPlayerState().serverTimestamp
         assertEquals(accelerated + 1_000L, resumed)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Переброска и колонизация: флот, десант и груз не исчезают без следа
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `deploy returns the fleet home when the target planet is lost`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val seed = base.copy(planets = base.planets + GameStateSeedSecondHome(base))
+        val game = LocalAuthoritativeServer(clock = { now }, seed = seed)
+        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
+        // Домашняя планета уже имеет флот и гарнизон из сида: сравниваем прирост.
+        val homeFleet = game.getPlayerState().planet("planet_helios")!!.stationedFleet
+        val homeCargo = homeFleet.getOrDefault(cargoShip, 0)
+        val homeInfantry = game.getPlayerState().planet("planet_helios")!!.garrison
+            .getOrDefault(TroopType.INFANTRY, 0)
+
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_second",
+                missionType = MissionType.DEPLOY,
+                ships = mapOf(cargoShip to 1),
+                troops = mapOf(TroopType.INFANTRY to 2)
+            )
+        )
+        val mission = launched.fleets.single()
+        // Планету-цель захватил соперник, пока флот был в пути.
+        val hijacked = launched.copy(
+            planets = launched.planets.map { planet ->
+                if (planet.id == "planet_second") planet.copy(ownerId = "player_rival") else planet
+            }
+        )
+        now = mission.arrivalTime
+        val target = LocalAuthoritativeServer(clock = { now }, seed = hijacked)
+        advanceTo(target, mission.arrivalTime)
+        val orbitEnds = target.getPlayerState().mission(mission.missionId)!!.orbitEndsAt
+        advanceTo(target, orbitEnds)
+
+        val arrived = target.getPlayerState()
+        // Корабли и десант не оседают у соперника: флот ушёл в обратный рейс.
+        assertEquals(0, arrived.planet("planet_second")!!.stationedFleet.getOrDefault(cargoShip, 0))
+        assertEquals(0, arrived.planet("planet_second")!!.garrison.getOrDefault(TroopType.INFANTRY, 0))
+        val returning = arrived.fleets.single()
+        assertEquals(MissionStatus.RETURNING, returning.status)
+
+        advanceTo(target, returning.arrivalTime)
+        val home = target.getPlayerState()
+        // Флот ушёл с базы и вернулся целиком: состав совпадает с исходным.
+        assertEquals(homeCargo, home.planet("planet_helios")!!.stationedFleet.getOrDefault(cargoShip, 0))
+        assertEquals(homeInfantry, home.planet("planet_helios")!!.garrison.getOrDefault(TroopType.INFANTRY, 0))
+        assertTrue(home.fleets.isEmpty())
+    }
+
+    @Test
+    fun `colonization keeps the whole escort on the new colony`() = runTest {
+        val game = server()
+        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
+        val interceptor = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
+
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_sol_horizon",
+                missionType = MissionType.COLONIZE,
+                ships = mapOf(cargoShip to 1, interceptor to 1),
+                troops = mapOf(TroopType.INFANTRY to 3),
+                cargo = Resources(metal = 100.0, gas = 50.0, crystals = 10.0)
+            )
+        )
+        val mission = launched.fleets.single()
+        advanceTo(game, mission.arrivalTime)
+        val orbitEnds = game.getPlayerState().mission(mission.missionId)!!.orbitEndsAt
+        advanceTo(game, orbitEnds)
+
+        val colonized = game.getPlayerState().planet("planet_sol_horizon")!!
+        assertEquals(launched.player.id, colonized.ownerId)
+        // Эскорт не исчезает: на колонии остаются и транспорт, и перехватчик.
+        assertEquals(1, colonized.stationedFleet.getOrDefault(cargoShip, 0))
+        assertEquals(1, colonized.stationedFleet.getOrDefault(interceptor, 0))
+        assertEquals(3, colonized.garrison.getOrDefault(TroopType.INFANTRY, 0))
+        assertTrue(game.getPlayerState().fleets.isEmpty())
+    }
+
+    @Test
+    fun `colonization returns the fleet when the target is taken first`() = runTest {
+        val game = server()
+        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
+        val homeBefore = game.getPlayerState().planet("planet_helios")!!
+        val homeCargo = homeBefore.stationedFleet.getOrDefault(cargoShip, 0)
+        val homeInfantry = homeBefore.garrison.getOrDefault(TroopType.INFANTRY, 0)
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_sol_horizon",
+                missionType = MissionType.COLONIZE,
+                ships = mapOf(cargoShip to 1),
+                troops = mapOf(TroopType.INFANTRY to 2),
+                cargo = Resources(metal = 100.0, gas = 50.0, crystals = 10.0)
+            )
+        )
+        val mission = launched.fleets.single()
+        // Время шло, и на планету уже сел соперник.
+        val hijacked = launched.copy(
+            planets = launched.planets.map { planet ->
+                if (planet.id == "planet_sol_horizon") planet.copy(ownerId = "player_rival") else planet
+            }
+        )
+        now = mission.arrivalTime
+        val target = LocalAuthoritativeServer(clock = { now }, seed = hijacked)
+        advanceTo(target, mission.arrivalTime)
+        val orbitEnds = target.getPlayerState().mission(mission.missionId)!!.orbitEndsAt
+        advanceTo(target, orbitEnds)
+
+        val arrived = target.getPlayerState()
+        assertEquals(0, arrived.planet("planet_sol_horizon")!!.stationedFleet.getOrDefault(cargoShip, 0))
+        assertEquals(0, arrived.planet("planet_sol_horizon")!!.garrison.getOrDefault(TroopType.INFANTRY, 0))
+        val returning = arrived.fleets.single()
+        assertEquals(MissionStatus.RETURNING, returning.status)
+
+        advanceTo(target, returning.arrivalTime)
+        val home = target.getPlayerState().planet("planet_helios")!!
+        // Корабли и десант возвращаются домой, а не оседают на чужой планете.
+        assertEquals(homeCargo, home.stationedFleet.getOrDefault(cargoShip, 0))
+        assertEquals(homeInfantry, home.garrison.getOrDefault(TroopType.INFANTRY, 0))
+    }
+
+    @Test
+    fun `cancelled mission returns to another own planet when the origin is lost`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val seed = base.copy(planets = base.planets + GameStateSeedSecondHome(base))
+        val game = LocalAuthoritativeServer(clock = { now }, seed = seed)
+        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
+
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_second",
+                missionType = MissionType.TRANSPORT,
+                ships = mapOf(cargoShip to 1),
+                troops = mapOf(TroopType.INFANTRY to 2),
+                cargo = Resources(metal = 50.0)
+            )
+        )
+        val mission = launched.fleets.single()
+        // Домашнюю планету захватили, пока транспорт был в пути.
+        val hijacked = launched.copy(
+            planets = launched.planets.map { planet ->
+                if (planet.id == "planet_helios") planet.copy(ownerId = "player_rival") else planet
+            }
+        )
+        now = mission.arrivalTime
+        val server = LocalAuthoritativeServer(clock = { now }, seed = hijacked)
+        val cancelled = server.cancelMission(mission.missionId)
+
+        assertEquals(0, cancelled.planet("planet_helios")!!.stationedFleet.getOrDefault(cargoShip, 0))
+        val berth = cancelled.planet("planet_second")!!
+        assertEquals(1, berth.stationedFleet.getOrDefault(cargoShip, 0))
+        assertEquals(2, berth.garrison.getOrDefault(TroopType.INFANTRY, 0))
+        assertTrue(cancelled.fleets.isEmpty())
+    }
+
+    @Test
+    fun `mk3 needs a third level tech lab`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        fun withLab(level: Int) = base.copy(
+            planets = base.planets.map { planet ->
+                if (planet.id != "planet_helios") planet else planet.copy(
+                    slots = planet.slots.map { slot ->
+                        when (slot.slotId) {
+                            5 -> slot.copy(level = 3) // верфь 3 уровня
+                            8 -> slot.copy(type = BuildingType.TECH_LAB, level = level)
+                            else -> slot
+                        }
+                    }
+                )
+            }
+        )
+        val mk3 = ShipType(ShipClass.FIGHTER, ShipTier.MK3)
+
+        // Лаборатория 2: MK3 ещё закрыт.
+        val lab2 = LocalAuthoritativeServer(clock = { now }, seed = withLab(2))
+        val error = assertFailsWithGameException { lab2.buildShips("planet_helios", mk3, count = 1) }
+        assertEquals(GameErrorCode.SHIPYARD_LEVEL_TOO_LOW, error.code)
+        // MK2 не требует «ложного» высокого уровня: хватает лаборатории 1.
+        lab2.buildShips("planet_helios", ShipType(ShipClass.FIGHTER, ShipTier.MK2), count = 1)
+
+        // Лаборатория 3: MK3 разрешён.
+        val lab3 = LocalAuthoritativeServer(clock = { now }, seed = withLab(3))
+        val ordered = lab3.buildShips("planet_helios", mk3, count = 1)
+        assertEquals(1, ordered.planet("planet_helios")!!.shipBuildQueue.size)
     }
 
     @Test

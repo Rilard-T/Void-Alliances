@@ -34,6 +34,7 @@ import com.voidalliances.core.model.ShipBuildOrder
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.ShipyardRules
 import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.FlagshipLoad
 import com.voidalliances.core.model.FleetPreset
@@ -309,11 +310,11 @@ class LocalAuthoritativeServer(
         }
         val planet = current.requireOwnedPlanet(planetId)
 
-        // Верфь должна соответствовать tier: MK1 — уровень 1, MK2 — 2, MK3 — 3.
+        // Верфь должна соответствовать тиру: MK1 — уровень 1, MK2 — 2, MK3 — 3.
         val shipyardLevel = planet.slots
             .filter { it.type == BuildingType.SHIPYARD }
             .maxOfOrNull { it.level } ?: 0
-        val requiredShipyardLevel = shipType.tier.ordinal + 1
+        val requiredShipyardLevel = ShipyardRules.shipyardLevelRequired(shipType.tier)
         if (shipyardLevel < requiredShipyardLevel) {
             throw GameException(
                 GameErrorCode.SHIPYARD_LEVEL_TOO_LOW,
@@ -321,15 +322,12 @@ class LocalAuthoritativeServer(
             )
         }
 
-        // Технологическая лаборатория открывает MK2/MK3 и тяжёлую технику.
+        // Технологическая лаборатория открывает MK2/MK3: MK2 — с лаборатории 1,
+        // MK3 — только с лаборатории 3 (та же таблица, что видит игрок в верфи).
         val techLabLevel = planet.slots
             .filter { it.type == BuildingType.TECH_LAB }
             .maxOfOrNull { it.level } ?: 0
-        val requiredTechLabLevel = when (shipType.tier) {
-            ShipTier.MK1 -> 0
-            ShipTier.MK2 -> 1
-            ShipTier.MK3 -> 2
-        }
+        val requiredTechLabLevel = ShipyardRules.techLabLevelRequired(shipType.tier)
         if (techLabLevel < requiredTechLabLevel) {
             throw GameException(
                 GameErrorCode.SHIPYARD_LEVEL_TOO_LOW,
@@ -556,7 +554,9 @@ class LocalAuthoritativeServer(
     override suspend fun cancelMission(missionId: String): GameState = mutate { current, _ ->
         val mission = current.mission(missionId)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Миссия $missionId не найдена")
-        val origin = current.planet(mission.originPlanetId)
+        // Планета-источник могла быть потеряна, пока флот летел: корабли, десант и
+        // груз возвращаются на ближайшую свою планету, а не пропадают.
+        val origin = current.ownedBerth(mission.originPlanetId)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Планета-источник не найдена")
         val restored = origin.copy(
             stationedFleet = mergeShips(origin.stationedFleet, mission.ships),
@@ -1458,8 +1458,18 @@ class LocalAuthoritativeServer(
             targetOrbit: Int,
             cargoReturn: Resources? = null
         ) {
-            // Без кораблей десант вернуться не может: миссия просто закрывается.
-            if (ships.isEmpty()) return
+            val returnCargo = cargoReturn ?: mission.cargo
+            // Без кораблей лететь некому. Но десант и груз не должны пропадать
+            // без следа: высаживаем их на ближайшую свою планету.
+            if (ships.isEmpty()) {
+                if (troops.isEmpty() && returnCargo.totalUnits <= Resources.EPSILON) return
+                val berth = state.ownedBerth(mission.originPlanetId) ?: return
+                planets[berth.id] = berth.copy(
+                    garrison = mergeTroops(berth.garrison, troops),
+                    resources = berth.resources + returnCargo
+                )
+                return
+            }
             val seconds = if (mission.targetAnomalyId != null) {
                 val origin = state.planet(mission.originPlanetId)
                 val dist = if (origin != null && targetSystemId != null) {
@@ -1495,12 +1505,28 @@ class LocalAuthoritativeServer(
                     continue
                 }
                 val home = planets[mission.originPlanetId]
-                if (home != null) {
-                    planets[home.id] = home.copy(
-                        stationedFleet = mergeShips(home.stationedFleet, mission.ships),
-                        garrison = mergeTroops(home.garrison, mission.troops),
+                val homeIsOurs = home != null && home.ownerId == state.player.id
+                val berth = if (homeIsOurs) home else state.ownedBerth(mission.originPlanetId)
+                if (home != null && !homeIsOurs && berth != null) {
+                    // База потеряна, пока флот был в рейде: корабли, десант и груз
+                    // не отдаются врагу и не телепортируются — флот идёт на
+                    // ближайшую свою планету своим обычным ходом.
+                    val seconds = state.travelSecondsBetween(berth.id, home.systemId, home.orbit, mission.ships)
+                    resolvedFleets += mission.copy(
+                        originPlanetId = berth.id,
+                        status = MissionStatus.RETURNING,
+                        departureTime = now,
+                        arrivalTime = now + seconds * 1000L
+                    )
+                    continue
+                }
+                val landing = if (homeIsOurs) home else berth
+                if (landing != null) {
+                    planets[landing.id] = landing.copy(
+                        stationedFleet = mergeShips(landing.stationedFleet, mission.ships),
+                        garrison = mergeTroops(landing.garrison, mission.troops),
                         // Груз, взятый в рейд, возвращается домой.
-                        resources = home.resources + mission.cargo
+                        resources = landing.resources + mission.cargo
                     )
                 }
                 // Долетевшая обратная миссия выполнена и удаляется из списка.
@@ -1510,7 +1536,7 @@ class LocalAuthoritativeServer(
                     kind = EmpireEventKind.FLEET_RETURNED,
                     title = "ФЛОТ ВЕРНУЛСЯ НА БАЗУ",
                     detail = mission.ships.entries.joinToString(" · ") { "${it.key.hull.displayName} ${it.value}" },
-                    planetId = mission.originPlanetId
+                    planetId = landing?.id ?: mission.originPlanetId
                 )
                 continue
             }
@@ -1673,33 +1699,50 @@ class LocalAuthoritativeServer(
                             garrison = mergeTroops(targetPlanet.garrison, orbitMission.troops),
                             resources = targetPlanet.resources + orbitMission.cargo
                         )
+                    } else {
+                        // Планета больше не наша: корабли, десант и груз не оседают
+                        // у соперника, а идут обратным рейсом на базу.
+                        scheduleReturn(
+                            orbitMission,
+                            orbitMission.ships,
+                            orbitMission.troops,
+                            targetPlanet.systemId,
+                            targetPlanet.orbit
+                        )
                     }
                 }
 
                 // --- Колонизация: планета становится колонией, флот остаётся там ---
                 orbitMission.missionType == MissionType.COLONIZE -> {
-                    val colonized = if (targetPlanet.ownerId == null) {
-                        targetPlanet.copy(
+                    if (targetPlanet.ownerId == null) {
+                        // Вся эскадра остаётся на новой колонии: раньше здесь
+                        // оставляли только транспорты, и боевой эскорт молча исчезал.
+                        val colonized = targetPlanet.copy(
                             ownerId = state.player.id,
-                            stationedFleet = mergeShips(
-                                targetPlanet.stationedFleet,
-                                orbitMission.ships.filter { it.key.hull == ShipClass.CARGO }
-                            ),
+                            stationedFleet = mergeShips(targetPlanet.stationedFleet, orbitMission.ships),
                             garrison = mergeTroops(targetPlanet.garrison, orbitMission.troops),
                             resources = targetPlanet.resources + orbitMission.cargo
                         ).withPlayerHq()
+                        planets[colonized.id] = colonized
+                        empireEventsToAdd += EmpireEvent(
+                            id = "evt_${UUID.randomUUID()}",
+                            timestamp = now,
+                            kind = EmpireEventKind.COLONIZATION_COMPLETED,
+                            title = "КОЛОНИЗАЦИЯ: ${targetPlanet.name.uppercase()}",
+                            detail = "HQ 1",
+                            planetId = colonized.id
+                        )
                     } else {
-                        targetPlanet
+                        // Планету заняли, пока колонизатор летел: корабли, десант и
+                        // груз возвращаются домой, а не пропадают без следа.
+                        scheduleReturn(
+                            orbitMission,
+                            orbitMission.ships,
+                            orbitMission.troops,
+                            targetPlanet.systemId,
+                            targetPlanet.orbit
+                        )
                     }
-                    planets[colonized.id] = colonized
-                    empireEventsToAdd += EmpireEvent(
-                        id = "evt_${UUID.randomUUID()}",
-                        timestamp = now,
-                        kind = EmpireEventKind.COLONIZATION_COMPLETED,
-                        title = "КОЛОНИЗАЦИЯ: ${targetPlanet.name.uppercase()}",
-                        detail = "HQ 1",
-                        planetId = colonized.id
-                    )
                 }
 
                 // --- Разведка: отчёт по завершении процедуры + автовозврат ---
@@ -2352,6 +2395,23 @@ class LocalAuthoritativeServer(
             remaining = remaining - take
         }
         return copy(planets = planets.map { paid[it.id] ?: it })
+    }
+
+    /**
+     * Планета, куда реально может сесть флот игрока.
+     *
+     * Приоритет: планета-источник (если она всё ещё своя), затем своя планета в
+     * той же системе (по орбите), затем любая своя планета (по id). Выбор
+     * детерминированный, чтобы один и тот же сейв давал одинаковый исход.
+     */
+    private fun GameState.ownedBerth(originPlanetId: String): Planet? {
+        val origin = planet(originPlanetId)
+        if (origin != null && origin.ownerId == player.id) return origin
+        val sameSystem = planets
+            .filter { it.ownerId == player.id && origin != null && it.systemId == origin.systemId }
+            .sortedWith(compareBy({ it.orbit }, { it.id }))
+        return sameSystem.firstOrNull()
+            ?: planets.filter { it.ownerId == player.id }.minByOrNull { it.id }
     }
 
     private fun GameState.replacePlanet(planet: Planet): GameState =

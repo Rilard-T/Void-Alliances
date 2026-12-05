@@ -139,3 +139,26 @@ object ShipCatalog {
     fun buildSeconds(hull: ShipClass, tier: ShipTier): Long =
         (baseBuildSeconds.getValue(hull) * tier.costMultiplier).toLong().coerceAtLeast(1L)
 }
+
+/**
+ * Требования верфи и лаборатории для тиров кораблей.
+ *
+ * Единая точка правды: сервер проверяет ровно эти уровни, а экран верфи
+ * показывает те же требования. Так кнопка не обещает недоступный тир и не
+ * требует «ложного» уровня лаборатории для MK1/MK2.
+ */
+object ShipyardRules {
+
+    /** Уровень верфи на планете: MK1 — 1, MK2 — 2, MK3 — 3. */
+    fun shipyardLevelRequired(tier: ShipTier): Int = tier.ordinal + 1
+
+    /**
+     * Уровень лаборатории на планете: MK1 строится без лаборатории,
+     * MK2 — с лаборатории 1, MK3 — только с лаборатории 3.
+     */
+    fun techLabLevelRequired(tier: ShipTier): Int = when (tier) {
+        ShipTier.MK1 -> 0
+        ShipTier.MK2 -> 1
+        ShipTier.MK3 -> 3
+    }
+}

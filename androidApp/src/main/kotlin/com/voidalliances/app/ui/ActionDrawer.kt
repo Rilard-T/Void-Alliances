@@ -14,6 +14,7 @@ import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
+import com.voidalliances.core.model.ShipyardRules
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopType
@@ -141,6 +142,8 @@ fun SlotActionContent(
     onBuildTroop: (TroopType, Int) -> Unit = { _, _ -> },
     onBuildOrbitalDefense: (Int) -> Unit = {},
     onDemolish: () -> Unit = {},
+    /** Сбрасывает прошлую ошибку верфи при смене вкладки MK1/MK2/MK3 или выборе корабля. */
+    onClearError: () -> Unit = {},
     /** Казна империи: стоимость строительства проверяется по всем колониям. */
     empireResources: Resources = planet.resources,
 ) {
@@ -260,6 +263,10 @@ fun SlotActionContent(
         val maxYardLevel = planet.slots
             .filter { it.type == BuildingType.SHIPYARD }
             .maxOfOrNull { it.level } ?: slot.level
+        // Лаборатория этой планеты: MK2 открывается с уровня 1, MK3 — с уровня 3.
+        val techLabLevel = planet.slots
+            .filter { it.type == BuildingType.TECH_LAB }
+            .maxOfOrNull { it.level } ?: 0
         var selectedTier by remember { mutableStateOf(ShipTier.MK1) }
 
         Spacer(Modifier.height(4.dp))
@@ -269,8 +276,9 @@ fun SlotActionContent(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ShipTier.entries.forEach { tier ->
                 val active = tier == selectedTier
-                val reqLevel = tier.ordinal + 1
-                val unlocked = maxYardLevel >= reqLevel
+                val reqLevel = ShipyardRules.shipyardLevelRequired(tier)
+                val reqLab = ShipyardRules.techLabLevelRequired(tier)
+                val unlocked = maxYardLevel >= reqLevel && techLabLevel >= reqLab
                 Box(
                     Modifier
                         .weight(1f)
@@ -284,11 +292,23 @@ fun SlotActionContent(
                             if (active) accent else VisorColors.Hairline,
                             RoundedCornerShape(2.dp),
                         )
-                        .pointerInput(tier) { detectTapGestures { selectedTier = tier } },
+                        .pointerInput(tier, maxYardLevel, techLabLevel) {
+                            detectTapGestures {
+                                selectedTier = tier
+                                // Ошибка прошлой вкладки не должна висеть на новой.
+                                onClearError()
+                            }
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     VisorText(
-                        "${tier.name}${if (!unlocked) " L$reqLevel" else ""}",
+                        "${tier.name}${
+                            when {
+                                maxYardLevel < reqLevel -> " L$reqLevel"
+                                techLabLevel < reqLab -> " LAB$reqLab"
+                                else -> ""
+                            }
+                        }",
                         style = VisorType.micro,
                         color = if (active) accent else if (unlocked) VisorColors.TextPrimary else VisorColors.TextDim,
                     )
@@ -296,8 +316,11 @@ fun SlotActionContent(
             }
         }
 
-        val reqYardLevel = selectedTier.ordinal + 1
-        val tierUnlocked = maxYardLevel >= reqYardLevel
+        val reqYardLevel = ShipyardRules.shipyardLevelRequired(selectedTier)
+        val reqLabLevel = ShipyardRules.techLabLevelRequired(selectedTier)
+        // Тир открыт только когда хватает и верфи, и лаборатории: иначе сервер
+        // отклонит заказ, а игрок увидит ошибку уже после нажатия.
+        val tierUnlocked = maxYardLevel >= reqYardLevel && techLabLevel >= reqLabLevel
         val buildableClasses = listOf(
             ShipClass.INTERCEPTOR,
             ShipClass.FIGHTER,
@@ -308,7 +331,6 @@ fun SlotActionContent(
         buildableClasses.forEach { hull ->
             val shipType = ShipType(hull, selectedTier)
             val cost = Economy.shipCost(shipType, 1)
-            val techLabLevel = planet.slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.level } ?: 0
             val buildSec = Economy.shipBuildSeconds(shipType, techLabLevel)
             // Стоимость списывается с казны империи — по ней же и проверяем.
             val canAfford = empireResources.covers(cost)
@@ -331,10 +353,18 @@ fun SlotActionContent(
                         color = VisorColors.TextPrimary,
                     )
                     VisorButton(
-                        label = if (!tierUnlocked) "YARD L$reqYardLevel" else "СТРОИТЬ",
+                        label = when {
+                            maxYardLevel < reqYardLevel -> "YARD L$reqYardLevel"
+                            techLabLevel < reqLabLevel -> "LAB L$reqLabLevel"
+                            else -> "СТРОИТЬ"
+                        },
                         accent = accent,
                         enabled = tierUnlocked && canAfford,
-                        onClick = { onBuildShip(shipType) },
+                        onClick = {
+                            // Выбор доступного корабля снимает прошлую ошибку верфи.
+                            onClearError()
+                            onBuildShip(shipType)
+                        },
                         modifier = Modifier.width(84.dp).height(20.dp),
                     )
                 }
@@ -343,6 +373,15 @@ fun SlotActionContent(
                     style = VisorType.micro,
                     color = if (canAfford) VisorColors.TextDim else VisorColors.ProgressAttack,
                 )
+                if (maxYardLevel >= reqYardLevel && techLabLevel < reqLabLevel) {
+                    // Прямо в строке корабля: чего не хватает для этого тира.
+                    VisorText(
+                        "НУЖНА ЛАБОРАТОРИЯ L$reqLabLevel (ЕСТЬ $techLabLevel)",
+                        style = VisorType.micro,
+                        color = VisorColors.VesperaAccent,
+                        maxLines = 2,
+                    )
+                }
                 VisorText(
                     when (hull) {
                         ShipClass.INTERCEPTOR -> "ПЕРЕХВАТ"
