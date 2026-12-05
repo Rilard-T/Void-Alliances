@@ -1,0 +1,235 @@
+package com.voidalliances.core.fleet
+
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FleetMission
+import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.PlayerProfile
+import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipTier
+import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.StarSystem
+import com.voidalliances.core.model.TroopType
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class FleetLoadoutTest {
+
+    private val carrier = ShipType(ShipClass.CARRIER, ShipTier.MK1)
+    private val cargo = ShipType(ShipClass.CARGO, ShipTier.MK1)
+    private val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
+
+    @Test
+    fun `troop capacity sums ship slots`() {
+        // CARRIER MK1 = 100 мест, CARGO MK1 = 50, FIGHTER = 0.
+        val ships = mapOf(carrier to 1, cargo to 1, fighter to 3)
+        assertEquals(150.0, FleetLoadout.troopCapacity(ships))
+        assertEquals(800.0, FleetLoadout.cargoCapacity(mapOf(cargo to 1)))
+        assertEquals(0.0, FleetLoadout.cargoCapacity(mapOf(cargo to 0, carrier to 0)))
+    }
+
+    @Test
+    fun `negative counts do not create capacity`() {
+        assertEquals(0.0, FleetLoadout.troopCapacity(mapOf(carrier to -2)))
+    }
+
+    @Test
+    fun `load weight uses mission weights`() {
+        val troops = mapOf(
+            TroopType.INFANTRY to 10, // 10
+            TroopType.MECH to 2,      // 8
+            TroopType.SIEGE_TANK to 1, // 10
+        )
+        assertEquals(28, FleetLoadout.loadWeight(troops))
+    }
+
+    @Test
+    fun `suggested load fills capacity with heavy units first`() {
+        val garrison = mapOf(
+            TroopType.INFANTRY to 500,
+            TroopType.MECH to 50,
+            TroopType.SIEGE_TANK to 10,
+        )
+        val load = FleetLoadout.suggestedLoad(mapOf(carrier to 1), garrison)
+        assertEquals(10, load[TroopType.SIEGE_TANK])
+        assertEquals(0, load[TroopType.MECH] ?: 0)
+        assertEquals(100, FleetLoadout.loadWeight(load))
+    }
+
+    @Test
+    fun `suggested load never exceeds the garrison`() {
+        val garrison = mapOf(TroopType.INFANTRY to 3)
+        val load = FleetLoadout.suggestedLoad(mapOf(carrier to 1), garrison)
+        assertEquals(mapOf(TroopType.INFANTRY to 3), load)
+    }
+
+    @Test
+    fun `normalize drops overflow beyond capacity`() {
+        val garrison = mapOf(TroopType.SIEGE_TANK to 20, TroopType.INFANTRY to 50)
+        val requested = mapOf(TroopType.SIEGE_TANK to 20, TroopType.INFANTRY to 50)
+        val normalized = FleetLoadout.normalize(mapOf(cargo to 1), garrison, requested)
+        // У CARGO 50 мест: 5 осадных танков по 10 = ровно 50, пехота не влезает.
+        assertEquals(mapOf(TroopType.SIEGE_TANK to 5), normalized)
+        assertTrue(FleetLoadout.fits(mapOf(cargo to 1), normalized))
+    }
+
+    @Test
+    fun `normalize drops troops that are no longer in the garrison`() {
+        val normalized = FleetLoadout.normalize(
+            ships = mapOf(carrier to 1),
+            garrison = mapOf(TroopType.INFANTRY to 4),
+            troops = mapOf(TroopType.INFANTRY to 40, TroopType.MECH to 5),
+        )
+        assertEquals(mapOf(TroopType.INFANTRY to 4), normalized)
+    }
+
+    @Test
+    fun `normalize is idempotent`() {
+        val ships = mapOf(carrier to 1)
+        val garrison = mapOf(TroopType.MECH to 30, TroopType.INFANTRY to 20)
+        val once = FleetLoadout.normalize(ships, garrison, mapOf(TroopType.MECH to 30, TroopType.INFANTRY to 20))
+        val twice = FleetLoadout.normalize(ships, garrison, once)
+        assertEquals(once, twice)
+    }
+
+    @Test
+    fun `maxTroops respects weight and availability`() {
+        // 20 свободных мест, мех весит 4: влезет 5, но на складе только 3.
+        assertEquals(3, FleetLoadout.maxTroops(TroopType.MECH, available = 3, otherWeight = 80.0, capacity = 100.0))
+        assertEquals(5, FleetLoadout.maxTroops(TroopType.MECH, available = 30, otherWeight = 80.0, capacity = 100.0))
+        assertEquals(0, FleetLoadout.maxTroops(TroopType.INFANTRY, available = 10, otherWeight = 100.0, capacity = 100.0))
+    }
+
+    @Test
+    fun `problems report missing ships and missing flagship`() {
+        val noShips = FleetLoadout.problems(emptyMap(), mapOf(TroopType.INFANTRY to 5), mapOf(TroopType.INFANTRY to 5))
+        assertTrue(noShips.any { it.contains("нет кораблей") })
+
+        // Транспорт есть, но авианосца нет — штурм не начнётся.
+        val noFlagship = FleetLoadout.problems(
+            ships = mapOf(cargo to 1),
+            garrison = mapOf(TroopType.INFANTRY to 5),
+            troops = mapOf(TroopType.INFANTRY to 5),
+        )
+        assertTrue(noFlagship.any { it.contains("флагман") })
+    }
+
+    @Test
+    fun `problems are empty for a valid loadout`() {
+        val problems = FleetLoadout.problems(
+            ships = mapOf(carrier to 1),
+            garrison = mapOf(TroopType.INFANTRY to 10),
+            troops = mapOf(TroopType.INFANTRY to 10),
+        )
+        assertTrue(problems.isEmpty())
+    }
+
+    @Test
+    fun `problems report capacity overflow and short garrison`() {
+        val problems = FleetLoadout.problems(
+            ships = mapOf(cargo to 1),
+            garrison = mapOf(TroopType.INFANTRY to 2),
+            troops = mapOf(TroopType.SIEGE_TANK to 10, TroopType.INFANTRY to 5),
+        )
+        assertTrue(problems.any { it.contains("больше вместимости") })
+        assertTrue(problems.any { it.contains("осад") || it.contains("Осадный") || it.contains("выбрано") })
+    }
+
+    @Test
+    fun `overview groups ships and troops by owned planet`() {
+        val player = PlayerProfile(id = "p1", nickname = "Cmdr", faction = Faction.AEGIS)
+        val home = Planet(
+            id = "home",
+            systemId = "sol",
+            ownerId = "p1",
+            name = "Home",
+            biome = com.voidalliances.core.model.Biome.TERRAN,
+            garrison = mapOf(TroopType.INFANTRY to 12),
+            stationedFleet = mapOf(carrier to 1),
+        )
+        val colony = Planet(
+            id = "col",
+            systemId = "sol",
+            ownerId = "p1",
+            name = "Colony",
+            biome = com.voidalliances.core.model.Biome.ICE,
+            garrison = mapOf(TroopType.MECH to 4),
+            stationedFleet = mapOf(cargo to 2),
+        )
+        val npc = Planet(
+            id = "npc",
+            systemId = "sol",
+            ownerId = "npc",
+            name = "Neutral",
+            biome = com.voidalliances.core.model.Biome.DESERT,
+            garrison = mapOf(TroopType.SIEGE_TANK to 7),
+        )
+        val mission = FleetMission(
+            missionId = "m1",
+            ownerId = "p1",
+            originPlanetId = "home",
+            targetPlanetId = "npc",
+            missionType = MissionType.ATTACK,
+            ships = mapOf(fighter to 2),
+            troops = mapOf(TroopType.INFANTRY to 5),
+            departureTime = 0L,
+            arrivalTime = 10_000L,
+        )
+        val state = GameState(
+            player = player,
+            planets = listOf(home, colony, npc),
+            fleets = listOf(mission),
+            systems = listOf(StarSystem(id = "sol", name = "Sol", x = 0.0, y = 0.0)),
+        )
+
+        val summaries = FleetTroopOverview.summarize(state)
+        assertEquals(listOf("home", "col"), summaries.map { it.planetId })
+
+        val homeSummary = assertNotNull(FleetTroopOverview.summaryFor(state, "home"))
+        assertEquals(1, homeSummary.shipCount)
+        assertEquals(12, homeSummary.garrisonCount)
+        assertEquals(2, homeSummary.inTransitShipCount)
+        assertEquals(5, homeSummary.inTransitTroopCount)
+        assertEquals("Sol", homeSummary.systemName)
+
+        val totals = FleetTroopOverview.totals(state)
+        assertEquals(3, totals.shipCount)          // carrier + 2 cargo
+        assertEquals(16, totals.garrisonCount)     // 12 infantry + 4 mech
+        assertEquals(2, totals.inTransitShipCount)
+        assertEquals(5, totals.inTransitTroopCount)
+        // Десант NPC-планеты в империю не попадает.
+        assertFalse(totals.garrison.containsKey(TroopType.SIEGE_TANK))
+    }
+
+    @Test
+    fun `overview excludes missions launched by other players`() {
+        val player = PlayerProfile(id = "p1", nickname = "Cmdr", faction = Faction.KRYOS)
+        val planet = Planet(
+            id = "home",
+            systemId = "sol",
+            ownerId = "p1",
+            name = "Home",
+            biome = com.voidalliances.core.model.Biome.TERRAN,
+        )
+        val foreignMission = FleetMission(
+            missionId = "m9",
+            ownerId = "p2",
+            originPlanetId = "home",
+            targetPlanetId = "elsewhere",
+            missionType = MissionType.ATTACK,
+            troops = mapOf(TroopType.MECH to 9),
+            departureTime = 0L,
+            arrivalTime = 1_000L,
+        )
+        val state = GameState(
+            player = player,
+            planets = listOf(planet),
+            fleets = listOf(foreignMission),
+        )
+        assertFalse(FleetTroopOverview.totals(state).inTransitTroops.containsKey(TroopType.MECH))
+    }
+}

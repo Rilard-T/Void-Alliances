@@ -1,0 +1,283 @@
+package com.voidalliances.core.fleet
+
+import com.voidalliances.core.model.FleetMission
+import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.MissionRules
+import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.TroopType
+
+/**
+ * Правила загрузки десанта на корабли — единый источник истины для экрана
+ * «Флот и десант» и для серверной проверки при вылете.
+ *
+ * Сервер при отправке миссии сравнивает вес десанта с суммой
+ * `ShipStats.troopCapacity` выбранных кораблей; здесь те же правила вынесены
+ * в чистые функции, чтобы UI показывал ровно ту вместимость, по которой
+ * миссия реально будет принята или отклонена. Никакого состояния: всё
+ * считается из переданного снимка `GameState`, поэтому счётчики не могут
+ * разойтись с сервером.
+ */
+object FleetLoadout {
+
+    /** Допуск при сравнении веса десанта с вместимостью (как на сервере). */
+    const val EPSILON: Double = 1e-9
+
+    /** Порядок разбора десанта: сначала тяжёлые юниты, затем лёгкие. */
+    val LOAD_ORDER: List<TroopType> = listOf(
+        TroopType.SIEGE_TANK,
+        TroopType.MECH,
+        TroopType.INFANTRY,
+    )
+
+    /** Вес одной единицы десанта в трюме. */
+    fun troopWeight(troop: TroopType): Int = MissionRules.troopWeight(troop)
+
+    /** Вместимость десанта для набора кораблей (только положительные количества). */
+    fun troopCapacity(ships: Map<ShipType, Int>): Double =
+        ships.entries.sumOf { (ship, count) -> ship.stats.troopCapacity * count.coerceAtLeast(0) }
+
+    /** Вместимость грузового трюма для набора кораблей. */
+    fun cargoCapacity(ships: Map<ShipType, Int>): Double =
+        ships.entries.sumOf { (ship, count) -> ship.stats.cargoCapacity * count.coerceAtLeast(0) }
+
+    /** Сколько десантных мест занято выбранным составом. */
+    fun loadWeight(troops: Map<TroopType, Int>): Int =
+        troops.entries.sumOf { (troop, count) -> troopWeight(troop) * count.coerceAtLeast(0) }
+
+    /** Итоговый вес десанта в виде дробного числа для сравнения с вместимостью. */
+    fun loadWeightExact(troops: Map<TroopType, Int>): Double = loadWeight(troops).toDouble()
+
+    /** Свободная вместимость под десант. */
+    fun freeCapacity(ships: Map<ShipType, Int>, troops: Map<TroopType, Int>): Double =
+        (troopCapacity(ships) - loadWeightExact(troops)).coerceAtLeast(0.0)
+
+    /** Помещается ли десант в выбранные корабли. */
+    fun fits(ships: Map<ShipType, Int>, troops: Map<TroopType, Int>): Boolean =
+        loadWeightExact(troops) <= troopCapacity(ships) + EPSILON
+
+    /**
+     * Сколько единиц [troop] ещё влезает:
+     * ограничение — остаток вместимости и склад планеты.
+     */
+    fun maxTroops(
+        troop: TroopType,
+        available: Int,
+        otherWeight: Double,
+        capacity: Double,
+    ): Int {
+        val weight = troopWeight(troop).coerceAtLeast(1)
+        val free = (capacity - otherWeight).coerceAtLeast(0.0)
+        val byWeight = (free / weight).toInt()
+        return minOf(available.coerceAtLeast(0), byWeight)
+    }
+
+    /**
+     * Рекомендуемая загрузка: заполняет вместимость начиная с тяжёлых юнитов.
+     * Детерминирована: при одинаковом состоянии всегда даёт один и тот же состав.
+     */
+    fun suggestedLoad(ships: Map<ShipType, Int>, garrison: Map<TroopType, Int>): Map<TroopType, Int> {
+        val capacity = troopCapacity(ships)
+        var remaining = capacity
+        val result = linkedMapOf<TroopType, Int>()
+        LOAD_ORDER.forEach { troop ->
+            val weight = troopWeight(troop)
+            val available = (garrison[troop] ?: 0).coerceAtLeast(0)
+            val byWeight = if (weight <= 0) 0 else (remaining / weight).toInt()
+            val take = minOf(available, byWeight)
+            if (take > 0) {
+                result[troop] = take
+                remaining -= (take * weight).toDouble()
+            }
+        }
+        return result
+    }
+
+    /**
+     * Приводит намерение игрока к реальному состоянию: убирает перебор по
+     * складу планеты и по вместимости кораблей.
+     *
+     * Порядок фиксирован ([LOAD_ORDER]), поэтому после частичного набора
+     * состава или уничтожения части десанта план не «прыгает» случайно.
+     */
+    fun normalize(
+        ships: Map<ShipType, Int>,
+        garrison: Map<TroopType, Int>,
+        troops: Map<TroopType, Int>,
+    ): Map<TroopType, Int> {
+        val capacity = troopCapacity(ships)
+        var remaining = capacity
+        val result = linkedMapOf<TroopType, Int>()
+        LOAD_ORDER.forEach { troop ->
+            val weight = troopWeight(troop).coerceAtLeast(1)
+            val available = (garrison[troop] ?: 0).coerceAtLeast(0)
+            val wanted = (troops[troop] ?: 0).coerceAtLeast(0)
+            val byWeight = (remaining / weight).toInt()
+            val take = minOf(available, wanted, byWeight)
+            if (take > 0) {
+                result[troop] = take
+                remaining -= (take * weight).toDouble()
+            }
+        }
+        return result
+    }
+
+    /**
+     * Понятные причины, по которым такой флот с таким десантом не уйдёт.
+     * Пустой список — состав валиден.
+     */
+    fun problems(
+        ships: Map<ShipType, Int>,
+        garrison: Map<TroopType, Int>,
+        troops: Map<TroopType, Int>,
+    ): List<String> {
+        val issues = mutableListOf<String>()
+        val activeShips = ships.filterValues { it > 0 }
+        if (activeShips.isEmpty()) {
+            issues += "На орбите нет кораблей — грузить десант некуда"
+        }
+        troops.forEach { (troop, count) ->
+            if (count <= 0) return@forEach
+            val available = garrison[troop] ?: 0
+            if (count > available) {
+                issues += "На планете только $available × ${troop.displayName}, выбрано $count"
+            }
+        }
+        if (activeShips.isNotEmpty() && !fits(activeShips, troops)) {
+            issues += "Десант ${loadWeight(troops)} больше вместимости ${formatCapacity(troopCapacity(activeShips))}"
+        }
+        if (loadWeight(troops) > 0 && activeShips.isNotEmpty() && !MissionRules.hasFlagship(activeShips)) {
+            issues += "Для штурма нужен флагман-авианосец в составе флота"
+        }
+        return issues
+    }
+
+    /** Компактная запись вместимости без хвостовых нулей: «300», «12.5». */
+    fun formatCapacity(value: Double): String {
+        val rounded = kotlin.math.round(value)
+        return if (kotlin.math.abs(value - rounded) < 1e-6) rounded.toLong().toString()
+        else String.format(java.util.Locale.US, "%.1f", value)
+    }
+}
+
+/**
+ * Сводка по одной планете: что стоит на орбите, что лежит в казарме и что уже
+ * ушло в миссии с этой планеты.
+ *
+ * Все числа берутся из одного снимка [GameState]; сводка не кэшируется и не
+ * хранит собственных счётчиков, поэтому не расходится с сервером.
+ */
+data class FleetTroopSummary(
+    val planetId: String,
+    val planetName: String,
+    val systemId: String,
+    val systemName: String,
+    val hqLevel: Int,
+    val ships: Map<ShipType, Int> = emptyMap(),
+    val garrison: Map<TroopType, Int> = emptyMap(),
+    val inTransitShips: Map<ShipType, Int> = emptyMap(),
+    val inTransitTroops: Map<TroopType, Int> = emptyMap(),
+) {
+    val troopCapacity: Double get() = FleetLoadout.troopCapacity(ships)
+    val cargoCapacity: Double get() = FleetLoadout.cargoCapacity(ships)
+    val shipCount: Int get() = ships.values.sum()
+    val garrisonCount: Int get() = garrison.values.sum()
+    val inTransitShipCount: Int get() = inTransitShips.values.sum()
+    val inTransitTroopCount: Int get() = inTransitTroops.values.sum()
+    val hasFleet: Boolean get() = ships.values.any { it > 0 }
+
+    /** Рекомендуемая загрузка десанта под текущий флот планеты. */
+    fun suggestedLoad(): Map<TroopType, Int> = FleetLoadout.suggestedLoad(ships, garrison)
+}
+
+/** Итоги по всей империи: корабли, десант на планетах и десант в полёте. */
+data class FleetTroopTotals(
+    val ships: Map<ShipType, Int> = emptyMap(),
+    val garrison: Map<TroopType, Int> = emptyMap(),
+    val inTransitShips: Map<ShipType, Int> = emptyMap(),
+    val inTransitTroops: Map<TroopType, Int> = emptyMap(),
+) {
+    val shipCount: Int get() = ships.values.sum()
+    val garrisonCount: Int get() = garrison.values.sum()
+    val inTransitShipCount: Int get() = inTransitShips.values.sum()
+    val inTransitTroopCount: Int get() = inTransitTroops.values.sum()
+}
+
+/**
+ * Сборка сводок «Флот и десант» из авторитетного снимка состояния.
+ *
+ * Планеты идут в порядке `GameState.planets`, миссии прикладываются к своей
+ * планете-источнику: так игрок видит, что именно ушло с орбиты, а что ещё
+ * стоит на месте.
+ */
+object FleetTroopOverview {
+
+    fun summarize(state: GameState): List<FleetTroopSummary> {
+        val owned = state.planets.filter { it.ownerId == state.player.id }
+        val missionsByOrigin: Map<String, List<FleetMission>> =
+            state.fleets.groupBy { it.originPlanetId }
+        return owned.map { planet ->
+            val missions = missionsByOrigin[planet.id].orEmpty()
+            FleetTroopSummary(
+                planetId = planet.id,
+                planetName = planet.name,
+                systemId = planet.systemId,
+                systemName = state.system(planet.systemId)?.name ?: planet.systemId,
+                hqLevel = planet.hqLevel,
+                ships = normalizeShipCounts(planet.stationedFleet),
+                garrison = normalizeTroopCounts(planet.garrison),
+                inTransitShips = mergeShipCounts(missions.map { it.ships }),
+                inTransitTroops = mergeTroopCounts(missions.map { it.troops }),
+            )
+        }
+    }
+
+    fun totals(state: GameState): FleetTroopTotals {
+        val owned = state.planets.filter { it.ownerId == state.player.id }
+        val ownedIds = owned.map { it.id }.toSet()
+        val ownMissions = state.fleets.filter { it.ownerId == state.player.id && it.originPlanetId in ownedIds }
+        return FleetTroopTotals(
+            ships = mergeShipCounts(owned.map { it.stationedFleet }),
+            garrison = mergeTroopCounts(owned.map { it.garrison }),
+            inTransitShips = mergeShipCounts(ownMissions.map { it.ships }),
+            inTransitTroops = mergeTroopCounts(ownMissions.map { it.troops }),
+        )
+    }
+
+    /** Сводка по конкретной планете; `null`, если она не принадлежит игроку. */
+    fun summaryFor(state: GameState, planetId: String): FleetTroopSummary? =
+        summarize(state).firstOrNull { it.planetId == planetId }
+
+    private fun normalizeTroopCounts(map: Map<TroopType, Int>): Map<TroopType, Int> =
+        map.filterValues { it > 0 }
+
+    private fun normalizeShipCounts(map: Map<ShipType, Int>): Map<ShipType, Int> =
+        map.filterValues { it > 0 }
+
+    private fun mergeTroopCounts(maps: List<Map<TroopType, Int>>): Map<TroopType, Int> {
+        val result = linkedMapOf<TroopType, Int>()
+        maps.forEach { map ->
+            map.forEach { (troop, count) ->
+                if (count > 0) result[troop] = (result[troop] ?: 0) + count
+            }
+        }
+        return result
+    }
+
+    private fun mergeShipCounts(maps: List<Map<ShipType, Int>>): Map<ShipType, Int> {
+        val result = linkedMapOf<ShipType, Int>()
+        maps.forEach { map ->
+            map.forEach { (ship, count) ->
+                if (count > 0) {
+                    val key = ship.blueprint
+                    result[key] = (result[key] ?: 0) + count
+                }
+            }
+        }
+        return result
+    }
+}
+
+/** Удобный переход: сводка по планете прямо из состояния. */
+fun GameState.fleetTroopSummary(planet: Planet): FleetTroopSummary? =
+    FleetTroopOverview.summaryFor(this, planet.id)

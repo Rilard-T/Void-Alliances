@@ -1,0 +1,312 @@
+package com.voidalliances.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import com.voidalliances.core.fleet.FleetLoadout
+import com.voidalliances.core.fleet.FleetTroopOverview
+import com.voidalliances.core.fleet.FleetTroopSummary
+import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.TroopType
+import java.util.Locale
+
+/**
+ * Раздел «Флот и десант»: отдельный экран, не связанный с окном отправки в бой.
+ *
+ * Здесь игрок видит по каждой колонии, что стоит на орбите, что находится в
+ * казарме и что уже ушло в миссии, а затем проверяет и настраивает загрузку
+ * десанта на свои корабли.
+ *
+ * Все числа каждый кадр пересчитываются из авторитетного [GameState], а план
+ * загрузки хранится только как намерение и каждый раз нормализуется
+ * ([FleetLoadout.normalize]): если десант погиб или ушёл в другой миссии,
+ * счётчики экрана уменьшатся сами, без рассинхрона с сервером.
+ */
+@Composable
+fun FleetTroopScreen(
+    state: GameState,
+    accent: Color,
+    onClose: () -> Unit,
+) {
+    // План загрузки по планетам: id планеты -> выбранный десант.
+    var plans by remember { mutableStateOf<Map<String, Map<TroopType, Int>>>(emptyMap()) }
+    val summaries = remember(state) { FleetTroopOverview.summarize(state) }
+    val totals = remember(state) { FleetTroopOverview.totals(state) }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            .pointerInput(Unit) { detectTapGestures { onClose() } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth(0.94f)
+                .heightIn(max = 620.dp)
+                .background(VisorColors.Panel, RoundedCornerShape(4.dp))
+                .border(1.dp, VisorColors.Hairline, RoundedCornerShape(4.dp))
+                .pointerInput(Unit) { detectTapGestures { } }
+                .padding(14.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorText("ФЛОТ И ДЕСАНТ", style = VisorType.title, color = VisorColors.TextPrimary)
+                VisorButton(
+                    label = "[ X ]",
+                    accent = VisorColors.TextDim,
+                    onClick = onClose,
+                    modifier = Modifier.width(56.dp).height(22.dp),
+                )
+            }
+            VisorText(
+                "КОРАБЛИ: ${totals.shipCount} · ДЕСАНТ НА ПЛАНЕТАХ: ${totals.garrisonCount} · " +
+                    "В ПОЛЁТЕ: ${totals.inTransitShipCount} КОР. / ${totals.inTransitTroopCount} ДЕС.",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+                maxLines = 2,
+            )
+            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+
+            if (summaries.isEmpty()) {
+                VisorText("НЕТ КОЛОНИЙ ПОД КОНТРОЛЕМ", style = VisorType.micro, color = VisorColors.TextDim)
+            } else {
+                summaries.forEach { summary ->
+                    FleetTroopPlanetCard(
+                        summary = summary,
+                        accent = accent,
+                        plan = FleetLoadout.normalize(
+                            summary.ships,
+                            summary.garrison,
+                            plans[summary.planetId].orEmpty(),
+                        ),
+                        onPlanChange = { next ->
+                            plans = plans + (summary.planetId to next)
+                        },
+                    )
+                }
+            }
+
+            VisorButton(
+                label = "ЗАКРЫТЬ",
+                accent = VisorColors.TextDim,
+                onClick = onClose,
+                modifier = Modifier.width(96.dp).height(22.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FleetTroopPlanetCard(
+    summary: FleetTroopSummary,
+    accent: Color,
+    plan: Map<TroopType, Int>,
+    onPlanChange: (Map<TroopType, Int>) -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(VisorColors.Void.copy(alpha = 0.6f), RoundedCornerShape(2.dp))
+            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        VisorText(
+            "${summary.planetName.uppercase(Locale.US)} · ${summary.systemName.uppercase(Locale.US)} · HQ ${summary.hqLevel}",
+            style = VisorType.label,
+            color = VisorColors.TextPrimary,
+            maxLines = 2,
+        )
+
+        // --- Флот на орбите ---
+        VisorText(
+            "ФЛОТ: ${summary.shipCount} КОР. · ДЕСАНТНЫХ МЕСТ ${FleetLoadout.formatCapacity(summary.troopCapacity)} · " +
+                "ТРЮМ ${FleetLoadout.formatCapacity(summary.cargoCapacity)}",
+            style = VisorType.micro,
+            color = if (summary.hasFleet) accent else VisorColors.TextDim,
+            maxLines = 2,
+        )
+        if (summary.hasFleet) {
+            summary.ships.forEach { (ship, count) ->
+                VisorText(
+                    "· ${ship.hull.displayName.uppercase(Locale.US)} ${ship.tier.name} × $count",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                )
+            }
+        } else {
+            VisorText("ОРБИТА ПУСТА", style = VisorType.micro, color = VisorColors.TextDim)
+        }
+        if (summary.inTransitShipCount > 0 || summary.inTransitTroopCount > 0) {
+            VisorText(
+                "В ПУТИ: " + summary.inTransitShips.entries.joinToString(" · ") {
+                    "${it.key.hull.displayName} ${it.key.tier.name} × ${it.value}"
+                } + if (summary.inTransitTroopCount > 0) {
+                    " · ДЕСАНТ ${summary.inTransitTroops.entries.joinToString(" · ") { "${it.key.displayName} ${it.value}" }}"
+                } else "",
+                style = VisorType.micro,
+                color = VisorColors.VesperaAccent,
+                maxLines = 2,
+            )
+        }
+
+        // --- Десант на планете ---
+        VisorText(
+            "КАЗАРМА: " + if (summary.garrisonCount == 0) "НЕТ ДЕСАНТА" else
+                summary.garrison.entries.joinToString(" · ") { "${it.key.displayName} ${it.value}" },
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+            maxLines = 2,
+        )
+
+        // --- Загрузка десанта на корабли ---
+        val capacity = summary.troopCapacity
+        val used = FleetLoadout.loadWeight(plan)
+        VisorText(
+            "ЗАГРУЗКА ДЕСАНТА: $used / ${FleetLoadout.formatCapacity(capacity)}",
+            style = VisorType.micro,
+            color = if (used > 0) VisorColors.KryosAccent else VisorColors.TextDim,
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(VisorColors.Hairline),
+        ) {
+            if (capacity > 0 && used > 0) {
+                Box(
+                    Modifier
+                        .fillMaxWidth((used / capacity).toFloat().coerceIn(0f, 1f))
+                        .height(3.dp)
+                        .background(if (used <= capacity) VisorColors.KryosAccent else VisorColors.ProgressAttack),
+                )
+            }
+        }
+
+        if (summary.garrisonCount == 0) {
+            VisorText(
+                "ДЕСАНТА НЕТ — НАЙМИТЕ В КАЗАРМЕ",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+            )
+        } else if (!summary.hasFleet) {
+            VisorText(
+                "НЕТ КОРАБЛЕЙ С ДЕСАНТНЫМИ МЕСТАМИ",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+            )
+        } else {
+            FleetLoadout.LOAD_ORDER.forEach { troop ->
+                val available = summary.garrison[troop] ?: 0
+                if (available <= 0) return@forEach
+                val current = plan[troop] ?: 0
+                val otherWeight = FleetLoadout.loadWeight(plan - troop).toDouble()
+                val max = FleetLoadout.maxTroops(troop, available, otherWeight, capacity)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        "${troop.displayName.uppercase(Locale.US)}: $current / $available",
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        VisorButton(
+                            label = "−",
+                            accent = accent,
+                            enabled = current > 0,
+                            onClick = {
+                                onPlanChange(
+                                    FleetLoadout.normalize(
+                                        summary.ships,
+                                        summary.garrison,
+                                        plan + (troop to (current - 1).coerceAtLeast(0)),
+                                    ),
+                                )
+                            },
+                            modifier = Modifier.width(24.dp).height(20.dp),
+                        )
+                        VisorButton(
+                            label = "+",
+                            accent = accent,
+                            enabled = current < max,
+                            onClick = {
+                                onPlanChange(
+                                    FleetLoadout.normalize(
+                                        summary.ships,
+                                        summary.garrison,
+                                        plan + (troop to (current + 1).coerceAtMost(max)),
+                                    ),
+                                )
+                            },
+                            modifier = Modifier.width(24.dp).height(20.dp),
+                        )
+                    }
+                }
+            }
+
+            val problems = FleetLoadout.problems(summary.ships, summary.garrison, plan)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                VisorButton(
+                    label = "АВТО",
+                    accent = accent,
+                    onClick = { onPlanChange(summary.suggestedLoad()) },
+                    modifier = Modifier.width(56.dp).height(20.dp),
+                )
+                VisorButton(
+                    label = "СБРОС",
+                    accent = VisorColors.TextDim,
+                    enabled = plan.isNotEmpty(),
+                    onClick = { onPlanChange(emptyMap()) },
+                    modifier = Modifier.width(64.dp).height(20.dp),
+                )
+                if (problems.isEmpty() && plan.isNotEmpty()) {
+                    VisorText("ПЛАН ГОТОВ", style = VisorType.micro, color = VisorColors.KryosAccent)
+                }
+            }
+            problems.forEach { problem ->
+                VisorText(
+                    problem,
+                    style = VisorType.micro,
+                    color = VisorColors.ProgressAttack,
+                    maxLines = 2,
+                )
+            }
+        }
+        Spacer(Modifier.height(1.dp))
+    }
+}

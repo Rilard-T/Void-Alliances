@@ -196,3 +196,26 @@
 - Гарнизоны и пираты: добавлен `EmpireEventKind.PIRATE_RAID`, базовый расчёт обороны колонии (гарнизон + флот на орбите) и периодические случайные налёты с записью в журнал; публичные методы `pirateRaid`/`triggerPirateRaid`/`defendColony`.
 - Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
 - Визуальная проверка на устройстве не проводилась.
+
+## Подпись APK: новый release-ключ (2026-12-05)
+
+- Старый ключ был доступен только как write-only секреты GitHub Actions (`KEYSTORE_BASE64` и др.), прочитать его обратно невозможно, локальной копии не существовало. По решению владельца ключ перевыпущен.
+- Новый ключ: PKCS12 `.signing/release.keystore`, alias `voidalliances`, RSA 4096, SHA256withRSA, срок до 2056-11-27, SHA-256 отпечаток `E8:5D:26:98:FF:FD:A0:DF:0C:25:3C:76:5E:42:51:70:0A:4C:8D:13:F3:28:68:9B:94:9E:55:29:C6:74:07:87`.
+- Копия ключа лежит в облачной папке проекта: `.signing/` (`release.keystore`, `release.keystore.b64`, `keystore.properties`, `README.md`). Папка добавлена в `.gitignore` и в git не попадает.
+- Секреты GitHub Actions `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` перезаписаны новым ключом (обновлены 2026-12-05 07:21 UTC).
+- Проверено локально: `gradle -p androidApp assembleRelease --offline` (без `lintVital*`, которых нет в offline-кэше) — BUILD SUCCESSFUL; `apksigner verify --print-certs` у собранного APK показывает новый отпечаток, то есть APK подписан новым ключом, а не debug-фолбэком.
+- CI с новым ключом не запускался (следующий push в `main` или ручной `workflow_dispatch` проверит декодирование `KEYSTORE_BASE64` в раннере).
+- Важно: подпись сменилась, поэтому обновление «поверх» старых сборок невозможно — предыдущие установки придётся удалить и поставить APK заново.
+- Визуальная проверка на устройстве не проводилась.
+
+## Раздел «Флот и десант» (2026-12-05)
+
+- Новый модуль `core/src/main/kotlin/com/voidalliances/core/fleet/FleetLoadout.kt`: чистые правила загрузки десанта без состояния — `FleetLoadout` (вместимость десанта/трюма по составу кораблей, вес единицы через `MissionRules.troopWeight`, `fits`, `maxTroops`, `suggestedLoad`, `normalize`, `problems`).
+- Сводки по империи: `FleetTroopOverview.summarize/totals/summaryFor` и `FleetTroopSummary` / `FleetTroopTotals` — корабли на орбите, гарнизон планеты и уже отправленные в миссии силы по каждой колонии. Данные только читаются из `GameState`, собственных счётчиков нет.
+- Новый экран `androidApp/.../ui/FleetTroopScreen.kt`: раздел «ФЛОТ И ДЕСАНТ» по планетам и системам — состав флота с тирами, вместимость десанта и трюма, гарнизон, силы в полёте, полоса загрузки, пошаговая настройка десанта (`−`/`+`, `АВТО`, `СБРОС`) и понятные причины, почему состав не уйдёт.
+- План загрузки хранится только как намерение и каждый кадр нормализуется по живому `GameState`: при потере десанта или отправке миссии счётчики уменьшаются сами (без рассинхрона с сервером).
+- Точка входа: кнопка `ФЛОТ И ДЕСАНТ` в правом верхнем блоке навигации `VoidAlliancesApp`.
+- Контракты `ServerTransport`, `GameServer`, `LocalAuthoritativeServer` и модели `@Serializable` не менялись; окно отправки в бой, счётчики `+`/`-` атаки, чат альянса и тайминги миссий не затронуты.
+- Тесты: новый `src/test/kotlin/com/voidalliances/core/fleet/FleetLoadoutTest.kt` — 14 тестов (вместимость, вес, автозагрузка, нормализация/идемпотентность, `maxTroops`, причины отказа, сводки по планетам и totals без чужих миссий).
+- Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL (14/14 в `FleetLoadoutTest`); `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+- Визуальная проверка на устройстве не проводилась (экран не открывался в эмуляторе).

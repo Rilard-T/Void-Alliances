@@ -102,6 +102,7 @@ fun VoidAlliancesApp(
     var showDebugLog by remember { mutableStateOf(false) }
     var showEmpireLog by remember { mutableStateOf(false) }
     var showAlliance by remember { mutableStateOf(false) }
+    var showFleetTroops by remember { mutableStateOf(false) }
     var allianceNameInput by remember { mutableStateOf("") }
     var allianceTagInput by remember { mutableStateOf("") }
     var allianceMessageInput by remember { mutableStateOf("") }
@@ -649,6 +650,14 @@ fun VoidAlliancesApp(
                             modifier = Modifier.width(84.dp).height(22.dp),
                         )
                     }
+                    // Отдельный раздел управления флотом и десантом: не путать с
+                    // окном отправки в бой, там свои счётчики.
+                    VisorButton(
+                        label = "ФЛОТ И ДЕСАНТ",
+                        accent = accent,
+                        onClick = { showFleetTroops = true },
+                        modifier = Modifier.width(172.dp).height(22.dp),
+                    )
                     VisorButton(
                         label = "LOG",
                         accent = VisorColors.VesperaAccent,
@@ -953,6 +962,13 @@ fun VoidAlliancesApp(
                         )
                     }
                 }
+            }
+            if (showFleetTroops) {
+                FleetTroopScreen(
+                    state = state,
+                    accent = accent,
+                    onClose = { showFleetTroops = false },
+                )
             }
             if (showDebugLog) {
                 DebugLogOverlay(onClose = { showDebugLog = false })
