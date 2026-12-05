@@ -458,7 +458,8 @@ class StarSystemRenderer(
                 targetAnomaly != null -> {
                     val ai = anomalies.indexOf(targetAnomaly)
                     val radius = 2.6f + ai * 0.45f
-                    val t = if (isReturning) mission.departureTime else now
+                    // При ARRIVED фиксируем маркер на точке прибытия, а не крутим по орбите.
+                    val t = if (mission.status == MissionStatus.ARRIVED || isReturning) mission.departureTime else now
                     val angle = anomalyAngle(ai, t)
                     floatArrayOf((cos(angle) * radius).toFloat(), 0.35f, (sin(angle) * radius).toFloat())
                 }
