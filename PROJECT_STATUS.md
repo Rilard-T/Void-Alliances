@@ -1,4 +1,5 @@
 # PROJECT_STATUS.md — Void Alliances: Starlight
+- cosmetic: заменена косметика кораблей на скины планет (атмосферы, ночные огни городов, орбитальные кольца/лифты) и звёзд (спектры/короны, двойные звёзды, свечение туманностей) для owned-планет/систем; расширены CosmeticCategory, CosmeticLoadout и CosmeticCatalog.
 - androidApp: ACTIVE OPS HUD height capped for sensorLandscape (bottom safe margin 120dp, `contentMaxHeight` via `(maxHeight - 217.dp).coerceIn(48.dp, 195.dp)`); Empire Log modal resized to `fillMaxWidth(0.84f).widthIn(max = 560.dp)`, `fillMaxHeight(0.82f)` with opaque backdrop (0.97f) and click interception to prevent underlying button bleed-through.
 
 ## Проход: сводка боя, скорость, верфь и переброска флота (текущий)
