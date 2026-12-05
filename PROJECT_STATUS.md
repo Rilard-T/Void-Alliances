@@ -219,3 +219,4 @@
 - Тесты: новый `src/test/kotlin/com/voidalliances/core/fleet/FleetLoadoutTest.kt` — 14 тестов (вместимость, вес, автозагрузка, нормализация/идемпотентность, `maxTroops`, причины отказа, сводки по планетам и totals без чужих миссий).
 - Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL (14/14 в `FleetLoadoutTest`); `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
 - Визуальная проверка на устройстве не проводилась (экран не открывался в эмуляторе).
+- Коммит: `1debadc` (поверх HUD-фикса `61d7592`/`eeedc12` после ребейза), запушен в `main`.
