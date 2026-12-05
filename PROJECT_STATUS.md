@@ -1,6 +1,16 @@
 # PROJECT_STATUS.md — Void Alliances: Starlight
 
-## Проход: PROTECTORATE в столбце кнопок и развязка низа для landscape (текущий)
+## Проход: удалены заглушки тестового боя/штурма, стратегический темп полётов (текущий)
+
+- main @ `13db17d` (UI + баланс/тайминги в core; обычные миссии, боевая логика, счётчики `+`/`-`, чат альянса и экран «Флот и десант» не менялись).
+- Удалены заглушки тестового боя и штурма: `core/combat/BattleSandbox.kt` (`createThreeFactionReplay`, `createPlanetAssaultReplay`), кнопки `ТЕСТ БОЯ` / `ТЕСТ ШТУРМА ПЛАНЕТЫ` в HUD, `ТЕСТ БОЯ (3 ФРАКЦИИ)` в настройках и панели планеты, вкладка `ТЕСТЫ`/`РЕПЛЕЙ (SANDBOX)` в DEV-меню и параметры `onLaunchTestBattle` во всех панелях. Настоящие реплеи боёв (`report.toReplay()`, `BattleReplayScreen`) и боевые миссии остались.
+- Полёты: `Economy.MIN_TRAVEL_SECONDS = 120` — даже прыжок внутри системы не короче 120 с; `anomalyTravelSeconds` (разведка и PvE) → 120–300 с (`MAX_ANOMALY_TRAVEL_SECONDS = 300`); `SPY_MAX_TRAVEL_MS` 15 с → 300 с. Перелёты на дистанциях Kepler→Vega занимают ~120–300 с.
+- Процедуры на орбите (`BalanceConfig.MissionRulesConfig` и `MissionRules`): бой/транспорт/колонизация/аномалия — 300 с, разведка/переброска — 120 с (было 4–12 с).
+- Тесты: `StarlightMechanicsTest` — новые дефолты (300 000) и новый тест `mission procedures keep strategic duration` (конфиг + статичные дефолты + аномалия); `GalaxyAndBattleTest` — проверка минимума 120 с и полёта на аномалию 120–300 с.
+- Проверки: `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+- Визуальная проверка на устройстве не проводилась (удалённые кнопки и обновлённый HUD стоит проверить глазами в landscape 360dp).
+
+## Проход: PROTECTORATE в столбце кнопок и развязка низа для landscape
 
 - main @ `8d8d56d` (только Compose/UI; серверная логика, тайминги, правила боя/миссий, счётчики `+`/`-` и чат альянса не менялись).
 - Игра заперта в `sensorLandscape`, т.е. 360dp — это высота экрана: прошлые отступы под портрет давали пересечения HUD с нижними элементами.
