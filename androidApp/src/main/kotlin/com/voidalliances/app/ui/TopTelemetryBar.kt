@@ -54,7 +54,6 @@ fun TopTelemetryBar(
      */
     resources: Resources,
     voidCores: Long,
-    highestHq: Int,
     onProfileClick: () -> Unit,
     onSettingsClick: () -> Unit,
     settingsVisible: Boolean = true,
@@ -70,7 +69,10 @@ fun TopTelemetryBar(
         // На узких экранах три блока не помещаются рядом: сжимаем подписи и
         // складываем казну в одну строку, чтобы элементы не наезжали друг на
         // друга и SETTINGS не оказывался под цифрами ресурсов.
-        val compact = maxWidth < 640.dp
+        // Полная шапка с бейджем-строкой ресурсов занимает ~505dp, поэтому
+        // порог компактного режима держим ниже: на landscape-телефонах
+        // (640–780dp по ширине) ресурсы остаются четырьмя блоками.
+        val compact = maxWidth < 560.dp
         Row(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
@@ -120,12 +122,9 @@ fun TopTelemetryBar(
 
             Spacer(Modifier.weight(1f))
 
-            // Right: protectorate badge + settings
+            // Right: настройки. Бейдж PROTECTORATE живёт в правом столбце
+            // служебных кнопок, чтобы на телефонах он не пропадал.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!compact && highestHq < 3) {
-                    ProtectorateBadge()
-                    Spacer(Modifier.width(8.dp))
-                }
                 if (settingsVisible) {
                     VisorButton(
                         label = if (compact) "SET" else "SETTINGS",

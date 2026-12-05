@@ -16,8 +16,10 @@ import com.voidalliances.core.net.RaidAnomalyRequest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -44,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.Color
@@ -375,12 +378,17 @@ fun VoidAlliancesApp(
             }
 
             // --- 2. Основной HUD визора поверх OpenGL-сцены (zIndex 10f..15f) ---
-            Box(
+            BoxWithConstraints(
                 Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(safeInsets)
                     .zIndex(10f),
             ) {
+                // Игра заперта в landscape, поэтому 360dp — это высота экрана.
+                // Ограничиваем контент ACTIVE OPS так, чтобы левая колонка
+                // (HUD + баннер боя + ERR) не доходила до полосы колоний и
+                // нижней навигации даже на низком экране.
+                val hudContentMax = (maxHeight - 217.dp).coerceIn(48.dp, 195.dp)
                 if (visorVisible) {
                     TopTelemetryBar(
                         player = state.player,
@@ -388,38 +396,92 @@ fun VoidAlliancesApp(
                         // колоний — именно с них списывается стоимость.
                         resources = state.empireResources(),
                         voidCores = state.player.voidCores,
-                        highestHq = highestHq,
                         onProfileClick = { showProfile = true },
                         onSettingsClick = { showSettings = true },
                         settingsVisible = !overlayOpen,
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
-                    ActiveOperationsHud(
-                        state = uiState,
-                        now = now,
-                        accent = accent,
-                        onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
-                        onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
-                        onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
-                        onCollectMission = { mid -> collectMissionSafely(mid) },
+                    // Левая колонка: ACTIVE OPS, баннер боя и ERR стоят друг
+                    // под другом, поэтому сами себя перекрыть не могут.
+                    Column(
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(start = 16.dp, top = 66.dp),
-                    )
+                            .padding(start = 16.dp, top = 44.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ActiveOperationsHud(
+                            state = uiState,
+                            now = now,
+                            accent = accent,
+                            onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
+                            onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
+                            onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
+                            onCollectMission = { mid -> collectMissionSafely(mid) },
+                            contentMaxHeight = hudContentMax,
+                        )
+                        battleBannerReport?.let { latestReport ->
+                            if (battleSummaryReport == null) {
+                                val won = latestReport.winnerId == state.player.id
+                                val bannerAccent = if (won) accent else VisorColors.ProgressAttack
+                                Row(
+                                    Modifier
+                                        .widthIn(max = 320.dp)
+                                        .background(VisorColors.Panel.copy(alpha = 0.94f))
+                                        .border(1.dp, bannerAccent.copy(alpha = 0.7f))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    VisorText(
+                                        when {
+                                            latestReport.isBloodlessCapture() -> "СЕКТОР ЗАНЯТ БЕЗ БОЯ"
+                                            won -> "БОЙ ЗАВЕРШЁН · НАГРАДА НА СЧЕТУ"
+                                            else -> "БОЙ ЗАВЕРШЁН"
+                                        },
+                                        style = VisorType.micro,
+                                        color = bannerAccent,
+                                        maxLines = 2,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    VisorButton(
+                                        label = "ОТЧЁТ",
+                                        accent = bannerAccent,
+                                        onClick = { battleSummaryReport = latestReport },
+                                        modifier = Modifier.width(56.dp).height(20.dp),
+                                    )
+                                    VisorButton(
+                                        label = "×",
+                                        accent = VisorColors.TextDim,
+                                        onClick = { battleBannerReport = null },
+                                        modifier = Modifier.width(22.dp).height(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                        error?.let { message ->
+                            VisorText(
+                                "ERR // $message",
+                                style = VisorType.micro,
+                                color = VisorColors.ProgressAttack,
+                                maxLines = 2,
+                            )
+                        }
+                    }
                     // Быстрый список планет империи: один тап — переход к колонии.
+                    // Горизонтальная полоса над навигацией и левее кнопок тестов.
                     if (!overlayOpen) {
                         val ownedPlanets = state.planets.filter { it.ownerId == state.player.id }
                         if (ownedPlanets.size > 1) {
-                            // Список колоний — ниже ACTIVE OPS HUD, а не по центру
-                            // экрана: иначе строки наезжают на заголовок и таймеры.
-                            Column(
+                            Row(
                                 Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(start = 6.dp, top = 300.dp)
+                                    .align(Alignment.BottomStart)
+                                    .padding(start = 8.dp, end = 180.dp, bottom = 40.dp)
                                     .background(VisorColors.Panel.copy(alpha = 0.94f))
                                     .border(1.dp, VisorColors.Hairline)
-                                    .padding(4.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    .padding(4.dp)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 ownedPlanets.take(8).forEach { colony ->
                                     val active = colony.id == ownPlanet?.id
@@ -432,7 +494,9 @@ fun VoidAlliancesApp(
                                             clearSelection()
                                             scale = MapScale.BASE
                                         },
-                                        modifier = Modifier.width(96.dp).height(20.dp),
+                                        modifier = Modifier
+                                            .widthIn(min = 72.dp, max = 112.dp)
+                                            .height(20.dp),
                                     )
                                 }
                             }
@@ -632,6 +696,11 @@ fun VoidAlliancesApp(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     horizontalAlignment = Alignment.End,
                 ) {
+                    // Статус новичка нужен и на телефонах: держим его в столбце
+                    // служебных кнопок, а не в узкой верхней панели.
+                    if (highestHq < 3) {
+                        ProtectorateBadge()
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         VisorButton(
                             label = "АЛЬЯНС",
@@ -707,57 +776,6 @@ fun VoidAlliancesApp(
                     )
                 }
 
-                }
-                error?.let { message ->
-                    VisorText(
-                        "ERR // $message",
-                        style = VisorType.micro,
-                        color = VisorColors.ProgressAttack,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(start = 24.dp, end = 24.dp, bottom = 96.dp),
-                    )
-                }
-
-                battleBannerReport?.let { latestReport ->
-                    if (battleSummaryReport == null) {
-                        val won = latestReport.winnerId == state.player.id
-                        val bannerAccent = if (won) accent else VisorColors.ProgressAttack
-                        Row(
-                            Modifier
-                                // Баннер боя — над нижней навигацией, чтобы не лезть
-                                // на верхнюю панель и ACTIVE OPS HUD.
-                                .align(Alignment.BottomCenter)
-                                .padding(start = 20.dp, end = 20.dp, bottom = 132.dp)
-                                .background(VisorColors.Panel.copy(alpha = 0.92f))
-                                .border(1.dp, bannerAccent.copy(alpha = 0.7f))
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            VisorText(
-                                when {
-                                    latestReport.isBloodlessCapture() -> "СЕКТОР ЗАНЯТ БЕЗ БОЯ"
-                                    won -> "БОЙ ЗАВЕРШЁН · НАГРАДА НА СЧЕТУ"
-                                    else -> "БОЙ ЗАВЕРШЁН"
-                                },
-                                style = VisorType.micro,
-                                color = bannerAccent,
-                            )
-                            VisorButton(
-                                label = "ОТЧЁТ",
-                                accent = bannerAccent,
-                                onClick = { battleSummaryReport = latestReport },
-                                modifier = Modifier.width(56.dp).height(20.dp),
-                            )
-                            VisorButton(
-                                label = "×",
-                                accent = VisorColors.TextDim,
-                                onClick = { battleBannerReport = null },
-                                modifier = Modifier.width(22.dp).height(20.dp),
-                            )
-                        }
-                    }
                 }
             }
 

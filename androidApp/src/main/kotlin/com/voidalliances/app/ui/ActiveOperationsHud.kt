@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.voidalliances.core.economy.Economy
@@ -48,6 +49,11 @@ fun ActiveOperationsHud(
     onSpeedUpTroopOrder: (planetId: String, orderId: String) -> Unit,
     onCollectMission: (missionId: String) -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * Потолок высоты прокручиваемого списка операций. Экран задаёт его сам,
+     * чтобы HUD не доходил до нижней полосы колоний и навигации.
+     */
+    contentMaxHeight: Dp = 195.dp,
 ) {
     var expanded by remember { mutableStateOf(true) }
 
@@ -99,7 +105,7 @@ fun ActiveOperationsHud(
                 Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp)
-                    .heightIn(max = 195.dp)
+                    .heightIn(max = contentMaxHeight)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {

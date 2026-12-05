@@ -35,7 +35,8 @@ fun BottomScaleNavBar(
 ) {
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // Плотнее чипы: на 360dp полоса не доходит до VISOR и кнопок справа.
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MapScale.entries.forEach { scale ->
@@ -53,7 +54,7 @@ fun BottomScaleNavBar(
                         RoundedCornerShape(2.dp),
                     )
                     .pointerInput(scale) { detectTapGestures { onSelect(scale) } }
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 VisorText(
