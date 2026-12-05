@@ -3,7 +3,6 @@ package com.voidalliances.app.ui
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
-import com.voidalliances.core.combat.BattleSandbox
 import com.voidalliances.core.economy.commanderProfile
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.DiplomaticStatus
@@ -230,14 +229,6 @@ fun VoidAlliancesApp(
                     }
                 }
         }
-    }
-
-    fun launchThreeFactionSandbox() {
-        activeReplay = BattleSandbox.createThreeFactionReplay()
-    }
-
-    fun launchPlanetAssaultSandbox() {
-        activeReplay = BattleSandbox.createPlanetAssaultReplay()
     }
 
     Box(modifier.fillMaxSize().background(VisorColors.Void)) {
@@ -516,32 +507,6 @@ fun VoidAlliancesApp(
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 8.dp),
                     )
-                    if (!drawerOpen) {
-                        if (!overlayOpen) {
-                        VisorButton(
-                            label = "ТЕСТ БОЯ",
-                            accent = VisorColors.VesperaAccent,
-                            onClick = { launchThreeFactionSandbox() },
-                            // Кнопки тестового боя стоят выше нижней навигации,
-                            // иначе наезжали на чипы GALAXY/SYSTEM/BASE.
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 14.dp, bottom = 36.dp)
-                                .width(126.dp)
-                                .height(24.dp),
-                        )
-                        VisorButton(
-                            label = "ТЕСТ ШТУРМА ПЛАНЕТЫ",
-                            accent = VisorColors.VesperaAccent,
-                            onClick = { launchPlanetAssaultSandbox() },
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 14.dp, bottom = 64.dp)
-                                .width(160.dp)
-                                .height(24.dp),
-                        )
-                    }
-                    }
                 }
 
                 if (visorVisible && ownPlanet != null) {
@@ -659,7 +624,6 @@ fun VoidAlliancesApp(
                                             battleSummaryReport = rep
                                         }
                                     },
-                                    onLaunchTestBattle = { launchThreeFactionSandbox() },
                                     empireResources = state.empireResources(),
                                 )
                             }
@@ -771,7 +735,6 @@ fun VoidAlliancesApp(
                         state = state,
                         selectedPlanetId = selectedPlanetId,
                         onDismiss = { showAdminPanel = false },
-                        onLaunchTestBattle = { launchThreeFactionSandbox() },
                         scope = scope,
                     )
                 }
@@ -815,7 +778,6 @@ fun VoidAlliancesApp(
                 SettingsDialog(
                     visorVisible = visorVisible,
                     onToggleVisor = { visorVisible = !visorVisible },
-                    onLaunchTestBattle = { launchThreeFactionSandbox() },
                     debugPlanetName = debugBasePlanet?.name ?: "-",
                     debugBiomeName = (debugBiomeOverride ?: debugBasePlanet?.biome)?.name ?: "-",
                     onCyclePlanet = {

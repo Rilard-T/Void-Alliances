@@ -177,7 +177,6 @@ fun ProtectorateBadge() {
 fun SettingsDialog(
     visorVisible: Boolean,
     onToggleVisor: () -> Unit,
-    onLaunchTestBattle: () -> Unit = {},
     debugPlanetName: String = "",
     debugBiomeName: String = "",
     onCyclePlanet: () -> Unit = {},
@@ -315,18 +314,6 @@ fun SettingsDialog(
             toggleRow("ЭФФЕКТЫ", effects, PlanetLightSettings.KEY_EFFECTS) { effects = it }
             toggleRow("ЗВУК", sound, PlanetLightSettings.KEY_SOUND) { sound = it }
             toggleRow("ВИБРООТКЛИК", vibro, PlanetLightSettings.KEY_VIBRO) { vibro = it }
-            Spacer(Modifier.height(10.dp))
-            VisorText("BATTLE SANDBOX", style = VisorType.micro, color = VisorColors.TextDim)
-            Spacer(Modifier.height(4.dp))
-            VisorButton(
-                label = "ТЕСТ БОЯ (3 ФРАКЦИИ)",
-                accent = VisorColors.VesperaAccent,
-                onClick = {
-                    onDismiss()
-                    onLaunchTestBattle()
-                },
-                modifier = Modifier.fillMaxWidth().height(28.dp),
-            )
             Spacer(Modifier.height(10.dp))
             VisorText("ОТЛАДКА ПЛАНЕТ", style = VisorType.micro, color = VisorColors.TextDim)
             Spacer(Modifier.height(4.dp))

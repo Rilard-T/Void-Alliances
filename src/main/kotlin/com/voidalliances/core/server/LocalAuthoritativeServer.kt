@@ -1330,7 +1330,8 @@ class LocalAuthoritativeServer(
         }
 
         // Дистанция считается по координатам систем и орбитам планет, а скорость
-        // ограничена самым медленным кораблём флота. Для PvE-аномалий полёт ускорен (10-15 с).
+        // ограничена самым медленным кораблём флота. Для PvE-аномалий и разведки
+        // полёт идёт в спокойном темпе 120–300 с.
         val targetSystemId = targetPlanet?.systemId ?: requireNotNull(targetAnomaly).systemId
         val targetOrbit = targetPlanet?.orbit ?: 0
         val travelSeconds = if (targetAnomaly != null) {
@@ -2380,8 +2381,8 @@ class LocalAuthoritativeServer(
         /** Протекторат снимается, когда HQ игрока достигает этого уровня. */
         const val PROTECTORATE_HQ_LEVEL = 3
 
-        /** Максимальная длительность полёта разведки (ускоренный маршрут). */
-        const val SPY_MAX_TRAVEL_MS = 15_000L
+        /** Максимальная длительность полёта разведки (ускоренный маршрут), 300 с. */
+        const val SPY_MAX_TRAVEL_MS = 300_000L
 
         /** Максимальный реальный dt за кадр (10 мин), чтобы после паузы не было скачка. */
         const val MAX_REAL_DT_MS = 600_000L

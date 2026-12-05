@@ -498,7 +498,6 @@ fun PlanetActionContent(
     lastBattleId: String?,
     accent: Color = VisorColors.AegisAccent,
     onOpenReplay: (String) -> Unit,
-    onLaunchTestBattle: () -> Unit = {},
     /** Суммарные ресурсы империи: по ним списывается стоимость построек. */
     empireResources: Resources = planet.resources,
 ) {
@@ -569,13 +568,6 @@ fun PlanetActionContent(
             )
         }
     }
-    Spacer(Modifier.height(4.dp))
-    VisorButton(
-        label = "ТЕСТ БОЯ (3 ФРАКЦИИ)",
-        accent = VisorColors.VesperaAccent,
-        onClick = onLaunchTestBattle,
-        modifier = Modifier.fillMaxWidth().height(24.dp),
-    )
 }
 
 @Composable

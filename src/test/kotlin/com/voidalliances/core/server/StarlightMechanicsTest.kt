@@ -13,6 +13,7 @@ import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FlagshipHangar
+import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.FleetPreset
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
@@ -524,7 +525,7 @@ class StarlightMechanicsTest {
         assertEquals(2.5, game.balance().production.metalMultiplier, 1e-9)
 
         game.resetBalance()
-        assertEquals(12_000L, game.balance().missions.attackOrbitMs)
+        assertEquals(300_000L, game.balance().missions.attackOrbitMs)
         assertEquals(5, game.balance().events.maxActivePerSystem)
     }
 
@@ -533,7 +534,7 @@ class StarlightMechanicsTest {
         val parsed = BalanceConfig.parseOrNull("""{"production":{"metalMultiplier":2.0}}""")
         assertNotNull(parsed)
         assertEquals(2.0, parsed.production.metalMultiplier, 1e-9)
-        assertEquals(12_000L, parsed.missions.attackOrbitMs)
+        assertEquals(300_000L, parsed.missions.attackOrbitMs)
         assertEquals(8, parsed.flagship.mk1Slots)
         assertNull(BalanceConfig.parseOrNull("не json"))
 
@@ -542,6 +543,30 @@ class StarlightMechanicsTest {
             .sanitized()
         assertEquals(1.0, weird.events.passiveChance, 1e-9)
         assertEquals(1, weird.events.maxActivePerSystem)
+    }
+
+    @Test
+    fun `mission procedures keep strategic duration`() {
+        val config = BalanceConfig.default()
+        // Боевые и дальние процедуры — 300 с, разведка и переброска — 120 с.
+        assertEquals(300_000L, config.missions.attackOrbitMs)
+        assertEquals(120_000L, config.missions.spyOrbitMs)
+        assertEquals(300_000L, MissionRules.orbitProcedureMs(MissionType.ATTACK, config))
+        assertEquals(120_000L, MissionRules.orbitProcedureMs(MissionType.SPY, config))
+        // Статичные дефолты без конфига совпадают с конфигом.
+        assertEquals(300_000L, MissionRules.orbitProcedureMs(MissionType.ATTACK))
+        assertEquals(120_000L, MissionRules.orbitProcedureMs(MissionType.SPY))
+        // Флот на аномалии работает столько же, сколько бой на планете.
+        val anomaly = FleetMission(
+            missionId = "mission_anomaly_timing",
+            ownerId = "player_local",
+            originPlanetId = "planet_helios",
+            missionType = MissionType.ATTACK,
+            targetAnomalyId = "anomaly_timing",
+            departureTime = 0L,
+            arrivalTime = 60_000L
+        )
+        assertEquals(300_000L, MissionRules.orbitProcedureMs(anomaly, config))
     }
 
     @Test

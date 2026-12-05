@@ -268,9 +268,20 @@ class GalaxyAndBattleTest {
         assertEquals(6.0, Economy.distanceUnits(sol, 1, sol, 4), 1e-9)
 
         // Время полёта ограничено самым медленным кораблём флота.
-        val mixed = Economy.travelSeconds(5.0, mapOf(interceptor to 1, cargoShip to 1), Faction.AEGIS)
-        val fastOnly = Economy.travelSeconds(5.0, mapOf(interceptor to 1), Faction.AEGIS)
+        // Дистанция Kepler→Vega (~31 unit): перехватчик упирается в минимум,
+        // транспорт всё ещё летит дольше него.
+        val mixed = Economy.travelSeconds(31.0, mapOf(interceptor to 1, cargoShip to 1), Faction.AEGIS)
+        val fastOnly = Economy.travelSeconds(31.0, mapOf(interceptor to 1), Faction.AEGIS)
         assertTrue(mixed > fastOnly, "Транспорт медленнее перехватчика и задаёт время полёта")
+
+        // Стратегический темп: даже короткий прыжок занимает не меньше 120 с.
+        assertEquals(Economy.MIN_TRAVEL_SECONDS, fastOnly)
+        assertTrue(mixed >= Economy.MIN_TRAVEL_SECONDS)
+        val anomaly = Economy.anomalyTravelSeconds(5.0, mapOf(interceptor to 1), Faction.AEGIS)
+        assertTrue(
+            anomaly in Economy.MIN_TRAVEL_SECONDS..Economy.MAX_ANOMALY_TRAVEL_SECONDS,
+            "Полёт на аномалию должен длиться 120–300 с, а не $anomaly"
+        )
     }
 
     // ---------------------------------------------------------------------------------------------

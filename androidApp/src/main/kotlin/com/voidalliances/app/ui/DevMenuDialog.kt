@@ -49,7 +49,6 @@ import kotlinx.coroutines.launch
  *  - Раса
  *  - Спавн событий (разброс, лимит до 5)
  *  - Баланс
- *  - Быстрые тесты
  *
  * Окно полностью помещается в экран без обрезки по краям.
  */
@@ -59,12 +58,11 @@ fun DevMenuDialog(
     state: com.voidalliances.core.model.GameState,
     selectedPlanetId: String?,
     onDismiss: () -> Unit,
-    onLaunchTestBattle: () -> Unit = {},
     scope: CoroutineScope,
 ) {
     val transport = game as? LocalServerTransport
     var selectedTab by remember { mutableStateOf(0) }
-    val tabs = listOf("РЕСУРСЫ", "РАСА", "СОБЫТИЯ", "БАЛАНС", "ТЕСТЫ")
+    val tabs = listOf("РЕСУРСЫ", "РАСА", "СОБЫТИЯ", "БАЛАНС")
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -113,7 +111,6 @@ fun DevMenuDialog(
                 1 -> DevFactionTab(game, state, scope)
                 2 -> DevSpawnTab(state, transport, scope)
                 3 -> DevBalanceTab()
-                4 -> DevTestsTab(onLaunchTestBattle)
             }
         }
     }
@@ -280,18 +277,5 @@ private fun DevBalanceTab() {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         VisorText("БАЛАНС", style = VisorType.micro, color = VisorColors.TextDim)
         VisorText("Экспорт/импорт баланса через DEV-консоль сервера", style = VisorType.micro, color = VisorColors.TextDim)
-    }
-}
-
-@Composable
-private fun DevTestsTab(onLaunchTestBattle: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        VisorText("БЫСТРЫЕ ТЕСТЫ", style = VisorType.micro, color = VisorColors.TextDim)
-        VisorButton(
-            label = "РЕПЛЕЙ (SANDBOX)",
-            accent = VisorColors.VesperaAccent,
-            onClick = onLaunchTestBattle,
-            modifier = Modifier.fillMaxWidth().height(24.dp),
-        )
     }
 }

@@ -30,13 +30,16 @@ enum class MissionStatus {
  */
 object MissionRules {
 
-    /** Длительность процедуры на орбите по типу миссии. */
+    /**
+     * Длительность процедуры на орбите по типу миссии. Значения совпадают с
+     * дефолтами [BalanceConfig]: боевые/дальние — 300 с, разведка и переброска — 120 с.
+     */
     fun orbitProcedureMs(type: MissionType): Long = when (type) {
-        MissionType.ATTACK -> 12_000L
-        MissionType.SPY -> 6_000L
-        MissionType.TRANSPORT -> 8_000L
-        MissionType.DEPLOY -> 4_000L
-        MissionType.COLONIZE -> 10_000L
+        MissionType.ATTACK -> 300_000L
+        MissionType.SPY -> 120_000L
+        MissionType.TRANSPORT -> 300_000L
+        MissionType.DEPLOY -> 120_000L
+        MissionType.COLONIZE -> 300_000L
     }
 
     /**
@@ -45,7 +48,7 @@ object MissionRules {
      * боевая процедура.
      */
     fun orbitProcedureMs(mission: FleetMission): Long =
-        if (mission.targetAnomalyId != null) 10_000L else orbitProcedureMs(mission.missionType)
+        if (mission.targetAnomalyId != null) 300_000L else orbitProcedureMs(mission.missionType)
 
     /**
      * Версия с настраиваемым балансом: DEV-консоль может менять тайминги

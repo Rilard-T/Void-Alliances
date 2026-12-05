@@ -63,15 +63,20 @@ data class BalanceConfig(
         val crystals: Double = 1.0
     )
 
-    /** Тайминги процедур на орбите по типу миссии (мс). */
+    /**
+     * Тайминги процедур на орбите по типу миссии (мс).
+     *
+     * Спокойный стратегический темп: боевые и дальние процедуры длятся
+     * 300 с, разведка и переброска — 120 с, вместо прежних 4–12 с.
+     */
     @Serializable
     data class MissionRulesConfig(
-        val attackOrbitMs: Long = 12_000L,
-        val spyOrbitMs: Long = 6_000L,
-        val transportOrbitMs: Long = 8_000L,
-        val deployOrbitMs: Long = 4_000L,
-        val colonizeOrbitMs: Long = 10_000L,
-        val anomalyOrbitMs: Long = 10_000L,
+        val attackOrbitMs: Long = 300_000L,
+        val spyOrbitMs: Long = 120_000L,
+        val transportOrbitMs: Long = 300_000L,
+        val deployOrbitMs: Long = 120_000L,
+        val colonizeOrbitMs: Long = 300_000L,
+        val anomalyOrbitMs: Long = 300_000L,
         /** Максимальное время полёта разведки: старые сейвы сжимаются до него. */
         val spyMaxTravelMs: Long = 1_200_000L
     ) {

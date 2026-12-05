@@ -283,6 +283,15 @@ object Economy {
     /** Минимальная дистанция: даже соседние орбиты требуют времени полёта. */
     const val MIN_DISTANCE_UNITS = 4.0
 
+    /**
+     * Минимальное время полёта: 120 секунд. Даже короткий прыжок внутри системы
+     * — стратегическое решение, а не мгновенный переход.
+     */
+    const val MIN_TRAVEL_SECONDS = 120L
+
+    /** Потолок ускоренного маршрута (разведка, PvE-аномалии): 300 секунд. */
+    const val MAX_ANOMALY_TRAVEL_SECONDS = 300L
+
     /** Дистанция-заглушка, если системы нет в GameState (старый сейв без координат). */
     const val UNKNOWN_SYSTEM_DISTANCE_UNITS = 25.0
 
@@ -310,8 +319,8 @@ object Economy {
      *
      *   seconds = distance / (slowestSpeed * speedMultiplier) * 3600
      *
-     * Минимум 5 секунд нужен только для того, чтобы UI успевал показать полёт
-     * и не было миссий с нулевой длительностью.
+     * Минимум [MIN_TRAVEL_SECONDS] (120 с) нужен и для темпа стратегии, и для
+     * того, чтобы UI успевал показать полёт и не было мгновенных миссий.
      */
     fun travelSeconds(
         distanceUnits: Double,
@@ -321,18 +330,20 @@ object Economy {
         if (ships.isEmpty()) return 0L
         val slowest = ships.keys.minOf { it.stats.speed }
         val effectiveSpeed = slowest * FactionBonus.speedMultiplier(faction)
-        return (distanceUnits / effectiveSpeed * SECONDS_PER_HOUR).toLong().coerceAtLeast(5L)
+        return (distanceUnits / effectiveSpeed * SECONDS_PER_HOUR).toLong()
+            .coerceAtLeast(MIN_TRAVEL_SECONDS)
     }
 
     /**
-     * Время полёта на PvE-аномалию (10–15 с), чтобы маршрут и бой можно было
-     * наблюдать в реальном времени без многоминутного ожидания.
+     * Время полёта на PvE-аномалию и в разведку: 120–300 с, чтобы маршрут и бой
+     * шли в спокойном стратегическом темпе, как и обычные перелёты.
      */
     fun anomalyTravelSeconds(
         distanceUnits: Double,
         ships: Map<ShipType, Int>,
         faction: Faction
-    ): Long = travelSeconds(distanceUnits, ships, faction).coerceIn(10L, 15L)
+    ): Long = travelSeconds(distanceUnits, ships, faction)
+        .coerceIn(MIN_TRAVEL_SECONDS, MAX_ANOMALY_TRAVEL_SECONDS)
 
     /** Бонус к скорости полёта от tier корабля (для UI-предпросмотра). */
     fun tierSpeedMultiplier(tier: ShipTier): Double = tier.speedMultiplier
