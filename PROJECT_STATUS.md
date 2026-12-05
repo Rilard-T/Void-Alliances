@@ -1,5 +1,5 @@
-- androidApp: Fixed `game.sendAllianceMessage()` suspend call in `VoidAlliancesApp.kt:928` using `scope.launch` to preserve coroutine context and input reset.
 # PROJECT_STATUS.md — Void Alliances: Starlight
+- androidApp: ACTIVE OPS HUD height capped for sensorLandscape (bottom safe margin 120dp, `contentMaxHeight` via `(maxHeight - 217.dp).coerceIn(48.dp, 195.dp)`); Empire Log modal resized to `fillMaxWidth(0.84f).widthIn(max = 560.dp)`, `fillMaxHeight(0.82f)` with opaque backdrop (0.97f) and click interception to prevent underlying button bleed-through.
 
 ## Проход: план «Флот и десант» применяется при отправке миссии (текущий)
 

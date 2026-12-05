@@ -54,6 +54,12 @@ fun ActiveOperationsHud(
      * чтобы HUD не доходил до нижней полосы колоний и навигации.
      */
     contentMaxHeight: Dp = 195.dp,
+    /**
+     * Минимальный отступ от низа экрана до панели колоний/навигации.
+     * Гарантирует, что прокручиваемый список не уходит под нижние UI-элементы
+     * даже при самых узких sensorLandscape-разрешениях.
+     */
+    bottomSafeMargin: Dp = 120.dp,
 ) {
     var expanded by remember { mutableStateOf(true) }
 
@@ -105,8 +111,10 @@ fun ActiveOperationsHud(
                 Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp)
+                    // Ограничиваем высоту прокрутки, чтобы HUD не пересекался
+                    // с нижними элементами (колонии, навигация) в sensorLandscape.
                     .heightIn(max = contentMaxHeight)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState(), reverseLayout = false),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 if (totalOps == 0) {

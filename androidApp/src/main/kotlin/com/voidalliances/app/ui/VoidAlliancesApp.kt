@@ -385,6 +385,7 @@ fun VoidAlliancesApp(
                 // (HUD + баннер боя + ERR) не доходила до полосы колоний и
                 // нижней навигации даже на низком экране.
                 val hudContentMax = (maxHeight - 217.dp).coerceIn(48.dp, 195.dp)
+                val bottomSafe = 120.dp // отступ до колоний/навигации в sensorLandscape
                 if (visorVisible) {
                     TopTelemetryBar(
                         player = state.player,
@@ -414,6 +415,7 @@ fun VoidAlliancesApp(
                             onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
                             onCollectMission = { mid -> collectMissionSafely(mid) },
                             contentMaxHeight = hudContentMax,
+                            bottomSafeMargin = bottomSafe,
                         )
                         battleBannerReport?.let { latestReport ->
                             if (battleSummaryReport == null) {
@@ -972,24 +974,27 @@ fun VoidAlliancesApp(
                 DebugLogOverlay(onClose = { showDebugLog = false })
             }
             if (showEmpireLog) {
+                // Полупрозрачный фон 0.97f с перехватом всех тапов, чтобы
+                // кнопки и элементы под модальным окном не получали клики.
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.45f))
+                        .background(Color.Black.copy(alpha = 0.97f))
                         .pointerInput(Unit) { detectTapGestures { showEmpireLog = false } },
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
                         Modifier
-                            .background(VisorColors.Panel, RoundedCornerShape(4.dp))
-                            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(4.dp))
-                            .fillMaxWidth(0.94f)
-                            .widthIn(max = 360.dp)
-                            .padding(12.dp),
+                            .background(VisorColors.Panel, RoundedCornerShape(6.dp))
+                            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(6.dp))
+                            .fillMaxWidth(0.84f)
+                            .widthIn(max = 560.dp)
+                            .fillMaxHeight(0.82f)
+                            .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         VisorText("ЖУРНАЛ СОБЫТИЙ ИМПЕРИИ", style = VisorType.label, color = VisorColors.TextPrimary)
-                        val events = state.empireEvents.takeLast(12).reversed()
+                        val events = state.empireEvents.takeLast(24).reversed()
                         if (events.isEmpty()) {
                             VisorText("СОБЫТИЙ ПОКА НЕТ", style = VisorType.micro, color = VisorColors.TextDim)
                         } else {
