@@ -925,7 +925,10 @@ fun VoidAlliancesApp(
                                 label = "ОТПРАВИТЬ",
                                 accent = VisorColors.VesperaAccent,
                                 onClick = {
-                                    game.sendAllianceMessage(allianceMessageInput)
+                                    val text = allianceMessageInput
+                                    scope.launch {
+                                        game.sendAllianceMessage(text)
+                                    }
                                     allianceMessageInput = ""
                                 },
                                 modifier = Modifier.width(100.dp).height(22.dp),

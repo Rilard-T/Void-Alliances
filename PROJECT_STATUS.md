@@ -1,3 +1,4 @@
+- androidApp: Fixed `game.sendAllianceMessage()` suspend call in `VoidAlliancesApp.kt:928` using `scope.launch` to preserve coroutine context and input reset.
 # PROJECT_STATUS.md — Void Alliances: Starlight
 
 ## Проход: план «Флот и десант» применяется при отправке миссии (текущий)
