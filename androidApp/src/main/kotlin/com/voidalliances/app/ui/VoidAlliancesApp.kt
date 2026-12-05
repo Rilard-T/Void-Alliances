@@ -912,7 +912,7 @@ fun VoidAlliancesApp(
                                 label = "ОТПРАВИТЬ",
                                 accent = VisorColors.VesperaAccent,
                                 onClick = {
-                                    run { game.sendAllianceMessage(allianceMessageInput) }
+                                    game.sendAllianceMessage(allianceMessageInput)
                                     allianceMessageInput = ""
                                 },
                                 modifier = Modifier.width(100.dp).height(22.dp),
