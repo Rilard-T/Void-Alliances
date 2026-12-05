@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -42,7 +43,8 @@ fun DebugLogOverlay(onClose: () -> Unit) {
     ) {
         Column(
             modifier = Modifier
-                .width(360.dp)
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 360.dp)
                 .height(420.dp)
                 .background(VisorColors.Panel)
                 .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))

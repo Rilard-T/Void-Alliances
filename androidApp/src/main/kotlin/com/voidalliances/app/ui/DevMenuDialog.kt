@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
@@ -71,7 +72,8 @@ fun DevMenuDialog(
     ) {
         Column(
             Modifier
-                .width(420.dp)
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 420.dp)
                 .heightIn(max = 620.dp)
                 .background(VisorColors.Panel)
                 .border(1.dp, VisorColors.Hairline, RoundedCornerShape(4.dp))

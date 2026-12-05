@@ -11,15 +11,18 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -57,57 +60,80 @@ fun TopTelemetryBar(
     settingsVisible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(36.dp)
-            .background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent)))
-            .padding(horizontal = 16.dp),
+            .background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)))
+            .padding(horizontal = 12.dp),
     ) {
-        // Left: avatar + faction tag
+        // На узких экранах три блока не помещаются рядом: сжимаем подписи и
+        // складываем казну в одну строку, чтобы элементы не наезжали друг на
+        // друга и SETTINGS не оказывался под цифрами ресурсов.
+        val compact = maxWidth < 640.dp
         Row(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .pointerInput(Unit) { detectTapGestures { onProfileClick() } },
+            modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PlayerAvatar(player.faction, player.nickname, size = 22.dp)
-            Spacer(Modifier.width(7.dp))
-            VisorText(player.nickname.uppercase(Locale.US), style = VisorType.label, color = VisorColors.TextPrimary)
-            Spacer(Modifier.width(6.dp))
-            FactionTag(player.faction)
-        }
-
-        // Center: compact resource string
-        Row(
-            modifier = Modifier.align(Alignment.Center),
-            horizontalArrangement = Arrangement.spacedBy(11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // «ИМП» = империя: сумма по всем подконтрольным планетам.
-            VisorText("ИМП", style = VisorType.micro, color = VisorColors.TextDim)
-            ResourceReadout("MTL", resources.metal)
-            ResourceReadout("GAS", resources.gas)
-            ResourceReadout("CRY", resources.crystals)
-            ResourceReadout("VC", voidCores.toDouble())
-        }
-
-        // Right: protectorate badge + settings
-        Row(
-            modifier = Modifier.align(Alignment.CenterEnd),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (highestHq < 3) {
-                ProtectorateBadge()
-                Spacer(Modifier.width(8.dp))
-            }
-            if (settingsVisible) {
-                VisorButton(
-                    label = "SETTINGS",
-                    accent = VisorColors.AegisAccent,
-                    onClick = onSettingsClick,
-                    modifier = Modifier.width(72.dp).height(22.dp),
+            // Left: avatar + nickname (+ faction tag на широких экранах)
+            Row(
+                modifier = Modifier.pointerInput(Unit) { detectTapGestures { onProfileClick() } },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PlayerAvatar(player.faction, player.nickname, size = if (compact) 20.dp else 22.dp)
+                Spacer(Modifier.width(if (compact) 5.dp else 7.dp))
+                VisorText(
+                    player.nickname.uppercase(Locale.US),
+                    style = VisorType.label,
+                    color = VisorColors.TextPrimary,
+                    modifier = Modifier.widthIn(max = if (compact) 76.dp else 150.dp),
                 )
+                if (!compact) {
+                    Spacer(Modifier.width(6.dp))
+                    FactionTag(player.faction)
+                }
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            // Center: казна империи (сумма по всем подконтрольным планетам).
+            if (compact) {
+                VisorText(
+                    "М${formatAmount(resources.metal)}·Г${formatAmount(resources.gas)}" +
+                        "·К${formatAmount(resources.crystals)}·VC$voidCores",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                )
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // «ИМП» = империя: сумма по всем подконтрольным планетам.
+                    VisorText("ИМП", style = VisorType.micro, color = VisorColors.TextDim)
+                    ResourceReadout("MTL", resources.metal)
+                    ResourceReadout("GAS", resources.gas)
+                    ResourceReadout("CRY", resources.crystals)
+                    ResourceReadout("VC", voidCores.toDouble())
+                }
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            // Right: protectorate badge + settings
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!compact && highestHq < 3) {
+                    ProtectorateBadge()
+                    Spacer(Modifier.width(8.dp))
+                }
+                if (settingsVisible) {
+                    VisorButton(
+                        label = if (compact) "SET" else "SETTINGS",
+                        accent = VisorColors.AegisAccent,
+                        onClick = onSettingsClick,
+                        modifier = Modifier.width(if (compact) 48.dp else 72.dp).height(22.dp),
+                    )
+                }
             }
         }
     }
@@ -190,7 +216,8 @@ fun SettingsDialog(
     ) {
         Column(
             Modifier
-                .width(360.dp)
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 360.dp)
                 .heightIn(max = 520.dp)
                 .background(VisorColors.Panel)
                 .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))

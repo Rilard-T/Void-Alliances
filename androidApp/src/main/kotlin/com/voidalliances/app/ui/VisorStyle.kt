@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -94,6 +95,23 @@ fun formatDuration(ms: Long): String {
         m > 0 -> String.format(Locale.US, "%02d:%02d", m, s)
         else -> String.format(Locale.US, "00:%02d", s)
     }
+}
+
+/**
+ * Аккуратное сокращение подписи для кнопок и чипов HUD.
+ *
+ * Сначала отдаём целое первое слово (или всю подпись, если она помещается),
+ * и только потом режем по границе слова с многоточием. Так в интерфейсе нет
+ * тупых обрывов вида «АЛЬФА ЦЕН» — либо «АЛЬФА», либо «АЛЬФА ЦЕН…».
+ */
+fun shortLabel(text: String, maxChars: Int = 12): String {
+    val trimmed = text.trim()
+    if (trimmed.length <= maxChars) return trimmed
+    val firstWord = trimmed.substringBefore(' ').trim()
+    if (firstWord.length in 1..maxChars) return firstWord
+    val cut = trimmed.take((maxChars - 1).coerceAtLeast(2)).trimEnd()
+    val boundary = cut.lastIndexOf(' ')
+    return (if (boundary > 0) cut.substring(0, boundary) else cut) + "…"
 }
 
 fun rankFor(hq: Int): String = when {
@@ -196,7 +214,8 @@ fun ProfileDialog(
     ) {
         Column(
             modifier = Modifier
-                .width(620.dp)
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 620.dp)
                 .background(VisorColors.Panel.copy(alpha = 0.96f))
                 .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(2.dp))
                 .padding(16.dp),
@@ -297,7 +316,8 @@ fun StartProfileDialog(
     ) {
         Column(
             Modifier
-                .width(420.dp)
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 420.dp)
                 .background(VisorColors.Panel.copy(alpha = 0.98f))
                 .border(1.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
                 .padding(18.dp),

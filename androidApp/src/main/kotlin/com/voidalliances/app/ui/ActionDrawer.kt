@@ -76,7 +76,8 @@ fun ActionDrawer(
             Modifier
                 .width(300.dp)
                 .fillMaxHeight()
-                .background(VisorColors.Panel.copy(alpha = 0.85f))
+                // Плотный фон: поверх звёзд, орбит и планеты текст должен остаться читаемым.
+                .background(VisorColors.Panel.copy(alpha = 0.97f))
                 .border(1.dp, accent.copy(alpha = 0.6f))
                 .pointerInput(Unit) { detectTapGestures { } }
                 .padding(16.dp),
@@ -692,7 +693,7 @@ fun RemotePlanetActionContent(
             originOptions.forEach { origin ->
                 val selected = origin.id == selectedOrigin.id
                 VisorButton(
-                    label = "${origin.name.take(10)} · ${origin.stationedFleet.values.sum()}",
+                    label = "${shortLabel(origin.name, 12)} · ${origin.stationedFleet.values.sum()}",
                     accent = if (selected) accent else VisorColors.TextDim,
                     onClick = { selectedOrigin = origin },
                     modifier = Modifier.weight(1f).height(22.dp),
@@ -915,7 +916,7 @@ fun AnomalyActionContent(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             originOptions.forEach { origin ->
                 VisorButton(
-                    label = "${origin.name.take(10)} · ${origin.stationedFleet.values.sum()}",
+                    label = "${shortLabel(origin.name, 12)} · ${origin.stationedFleet.values.sum()}",
                     accent = if (origin.id == selectedOrigin.id) accent else VisorColors.TextDim,
                     onClick = { selectedOrigin = origin },
                     modifier = Modifier.weight(1f).height(20.dp),

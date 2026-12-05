@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -277,7 +278,8 @@ fun BattleSummaryDialog(
     ) {
         Column(
             Modifier
-                .width(420.dp)
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 420.dp)
                 .background(VisorColors.Panel.copy(alpha = 0.96f))
                 .border(1.dp, headlineColor.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
                 .padding(16.dp)

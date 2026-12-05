@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -65,8 +66,12 @@ fun ActiveOperationsHud(
 
     Column(
         modifier
-            .width(248.dp)
-            .background(VisorColors.Panel.copy(alpha = 0.82f), RoundedCornerShape(2.dp))
+            // Не залезаем под служебные кнопки справа: на узких экранах
+            // ширина панели сжимается вместе с экраном.
+            .fillMaxWidth(0.62f)
+            .widthIn(max = 248.dp)
+            // Плотная подложка: под HUD проходит 3D-сцена с орбитами и звёздами.
+            .background(VisorColors.Panel.copy(alpha = 0.95f), RoundedCornerShape(2.dp))
             .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(2.dp))
             .padding(8.dp),
     ) {

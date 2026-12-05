@@ -44,7 +44,7 @@ fun BottomScaleNavBar(
                 Modifier
                     .height(24.dp)
                     .background(
-                        if (isSelected) accent.copy(alpha = 0.18f) else VisorColors.Panel.copy(alpha = 0.72f),
+                        if (isSelected) accent.copy(alpha = 0.18f) else VisorColors.Panel.copy(alpha = 0.92f),
                         RoundedCornerShape(2.dp),
                     )
                     .border(
@@ -76,14 +76,16 @@ fun VisorToggle(
     Box(
         modifier
             .height(24.dp)
-            .background(VisorColors.Panel.copy(alpha = 0.78f), RoundedCornerShape(2.dp))
+            .background(VisorColors.Panel.copy(alpha = 0.92f), RoundedCornerShape(2.dp))
             .border(1.dp, accent.copy(alpha = if (hidden) 0.8f else 0.45f), RoundedCornerShape(2.dp))
             .pointerInput(Unit) { detectTapGestures { onToggle() } }
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         VisorText(
-            if (hidden) "SHOW VISOR" else "HIDE VISOR",
+            // Короткая подпись: переключатель не должен наезжать на чипы
+            // GALAXY/SYSTEM/BASE в нижнем центре экрана.
+            if (hidden) "▸ VISOR" else "▾ VISOR",
             style = VisorType.micro,
             color = if (hidden) accent else VisorColors.TextDim,
         )

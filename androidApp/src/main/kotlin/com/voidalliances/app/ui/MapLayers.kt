@@ -7,6 +7,7 @@ import com.voidalliances.app.render.rememberProjectionFrame
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionStatus
+import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.StarSystem
@@ -233,10 +234,11 @@ fun PlanetBaseScreen(
             label = "ИНФО",
             accent = accent,
             onClick = onPlanetSelected,
+            // Кнопка не должна попадать под ACTIVE OPS HUD на TopStart.
             modifier = Modifier
-                .align(Alignment.TopStart)
+                .align(Alignment.BottomStart)
                 .windowInsetsPadding(labelInsets)
-                .padding(start = 16.dp, top = 66.dp)
+                .padding(start = 20.dp, bottom = 40.dp)
                 .width(64.dp)
                 .height(22.dp),
         )
@@ -440,7 +442,7 @@ fun SystemMapLayer(
                     mission.targetAnomalyId != null -> VisorColors.VesperaAccent
                     else -> VisorColors.ProgressAttack
                 }
-                val prefix = if (isReturning) "HOME" else if (mission.targetAnomalyId != null) "RAID" else mission.missionType.name
+                val prefix = if (isReturning) "HOME" else if (mission.targetAnomalyId != null) "RAID" else missionTag(mission.missionType)
                 val remaining = formatDuration((mission.arrivalTime - now).coerceAtLeast(0L))
                 Box(
                     Modifier
@@ -621,7 +623,8 @@ fun GalaxyMapLayer(
                     else -> VisorColors.VesperaAccent
                 }
                 val orbitLeft = mission.orbitRemainingSeconds(now) * 1000L
-                val prefix = if (mission.status == MissionStatus.ARRIVED) "ORBIT" else if (isReturning) "RET" else mission.missionType.name.take(3)
+                // Тег миссии — явный, без обрезки enum-имени по символам (TRAN/TRA).
+                val prefix = if (mission.status == MissionStatus.ARRIVED) "ORBIT" else if (isReturning) "RET" else missionTag(mission.missionType)
                 val timeLabel = if (mission.status == MissionStatus.ARRIVED) formatDuration(orbitLeft)
                 else formatDuration((mission.arrivalTime - now).coerceAtLeast(0L))
                 Box(
@@ -640,6 +643,15 @@ fun GalaxyMapLayer(
             }
         }
     }
+}
+
+/** Короткий читаемый тег типа миссии для орбитального маркера. */
+private fun missionTag(type: MissionType): String = when (type) {
+    MissionType.ATTACK -> "ATT"
+    MissionType.TRANSPORT -> "TRAN"
+    MissionType.DEPLOY -> "DEPL"
+    MissionType.COLONIZE -> "COL"
+    MissionType.SPY -> "SPY"
 }
 
 @Composable

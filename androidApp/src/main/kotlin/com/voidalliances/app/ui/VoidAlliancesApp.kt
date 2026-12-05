@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -408,11 +409,13 @@ fun VoidAlliancesApp(
                     if (!overlayOpen) {
                         val ownedPlanets = state.planets.filter { it.ownerId == state.player.id }
                         if (ownedPlanets.size > 1) {
+                            // Список колоний — ниже ACTIVE OPS HUD, а не по центру
+                            // экрана: иначе строки наезжают на заголовок и таймеры.
                             Column(
                                 Modifier
-                                    .align(Alignment.CenterStart)
-                                    .padding(start = 6.dp)
-                                    .background(VisorColors.Panel.copy(alpha = 0.72f))
+                                    .align(Alignment.TopStart)
+                                    .padding(start = 6.dp, top = 300.dp)
+                                    .background(VisorColors.Panel.copy(alpha = 0.94f))
                                     .border(1.dp, VisorColors.Hairline)
                                     .padding(4.dp),
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -420,7 +423,7 @@ fun VoidAlliancesApp(
                                 ownedPlanets.take(8).forEach { colony ->
                                     val active = colony.id == ownPlanet?.id
                                     VisorButton(
-                                        label = "${colony.name.take(9)} · ${colony.hqLevel}",
+                                        label = "${shortLabel(colony.name, 11)} · ${colony.hqLevel}",
                                         accent = if (active) accent else VisorColors.TextDim,
                                         onClick = {
                                             selectedPlanetId = colony.id
@@ -454,9 +457,11 @@ fun VoidAlliancesApp(
                             label = "ТЕСТ БОЯ",
                             accent = VisorColors.VesperaAccent,
                             onClick = { launchThreeFactionSandbox() },
+                            // Кнопки тестового боя стоят выше нижней навигации,
+                            // иначе наезжали на чипы GALAXY/SYSTEM/BASE.
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .padding(end = 14.dp, bottom = 8.dp)
+                                .padding(end = 14.dp, bottom = 36.dp)
                                 .width(126.dp)
                                 .height(24.dp),
                         )
@@ -466,7 +471,7 @@ fun VoidAlliancesApp(
                             onClick = { launchPlanetAssaultSandbox() },
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .padding(end = 14.dp, bottom = 36.dp)
+                                .padding(end = 14.dp, bottom = 64.dp)
                                 .width(160.dp)
                                 .height(24.dp),
                         )
@@ -621,7 +626,8 @@ fun VoidAlliancesApp(
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 24.dp, end = 14.dp),
+                        // Служебные кнопки — строго под верхней панелью (36dp).
+                        .padding(top = 44.dp, end = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     horizontalAlignment = Alignment.End,
                 ) {
@@ -700,7 +706,7 @@ fun VoidAlliancesApp(
                         color = VisorColors.ProgressAttack,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(start = 24.dp, end = 24.dp, bottom = 38.dp),
+                            .padding(start = 24.dp, end = 24.dp, bottom = 96.dp),
                     )
                 }
 
@@ -710,8 +716,10 @@ fun VoidAlliancesApp(
                         val bannerAccent = if (won) accent else VisorColors.ProgressAttack
                         Row(
                             Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 56.dp)
+                                // Баннер боя — над нижней навигацией, чтобы не лезть
+                                // на верхнюю панель и ACTIVE OPS HUD.
+                                .align(Alignment.BottomCenter)
+                                .padding(start = 20.dp, end = 20.dp, bottom = 132.dp)
                                 .background(VisorColors.Panel.copy(alpha = 0.92f))
                                 .border(1.dp, bannerAccent.copy(alpha = 0.7f))
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
@@ -845,8 +853,9 @@ fun VoidAlliancesApp(
                         Modifier
                             .background(VisorColors.Panel, RoundedCornerShape(4.dp))
                             .border(1.dp, VisorColors.Hairline, RoundedCornerShape(4.dp))
-                            .padding(12.dp)
-                            .width(420.dp),
+                            .fillMaxWidth(0.94f)
+                            .widthIn(max = 420.dp)
+                            .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         val alliance = state.playerAlliance()
@@ -960,8 +969,9 @@ fun VoidAlliancesApp(
                         Modifier
                             .background(VisorColors.Panel, RoundedCornerShape(4.dp))
                             .border(1.dp, VisorColors.Hairline, RoundedCornerShape(4.dp))
-                            .padding(12.dp)
-                            .width(360.dp),
+                            .fillMaxWidth(0.94f)
+                            .widthIn(max = 360.dp)
+                            .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         VisorText("ЖУРНАЛ СОБЫТИЙ ИМПЕРИИ", style = VisorType.label, color = VisorColors.TextPrimary)
