@@ -75,6 +75,19 @@ data class GameState(
         return otherPlayers.firstOrNull { it.id == playerId }
     }
 
+    /**
+     * Родная (стартовая) система игрока.
+     *
+     * Сначала берём явную метку профиля, затем — систему его столицы
+     * (`capitalFaction`), чтобы старые сейвы без поля тоже были защищены.
+     * `null` значит: система неизвестна, правило захвата не применяется.
+     */
+    fun homeSystemIdOf(playerId: String?): String? {
+        if (playerId == null) return null
+        playerById(playerId)?.homeSystemId?.let { return it }
+        return planets.firstOrNull { it.ownerId == playerId && it.capitalFaction != null }?.systemId
+    }
+
     /** Система, в которой находится планета или аномалия (для расчёта дистанции). */
     fun systemIdOf(locationId: String): String? =
         planet(locationId)?.systemId ?: anomaly(locationId)?.systemId

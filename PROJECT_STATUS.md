@@ -2,7 +2,18 @@
 - cosmetic: заменена косметика кораблей на скины планет (атмосферы, ночные огни городов, орбитальные кольца/лифты) и звёзд (спектры/короны, двойные звёзды, свечение туманностей) для owned-планет/систем; расширены CosmeticCategory, CosmeticLoadout и CosmeticCatalog.
 - androidApp: ACTIVE OPS HUD height capped for sensorLandscape (bottom safe margin 120dp, `contentMaxHeight` via `(maxHeight - 217.dp).coerceIn(48.dp, 195.dp)`); Empire Log modal resized to `fillMaxWidth(0.84f).widthIn(max = 560.dp)`, `fillMaxHeight(0.82f)` with opaque backdrop (0.97f) and click interception to prevent underlying button bleed-through.
 
-## Проход: сводка боя, скорость, верфь и переброска флота (текущий)
+## Проход: колонизация возвращает флот, родная система неприкосновенна (текущий)
+
+- main @ `c9762ef` (перед работой взят `git pull --rebase`; правки в `core`, строке сводки боя и два compile-фикса чужого прохода ACTIVE OPS; после rebase проверки прогнаны повторно).
+- **Колонизация:** на новой колонии остаются только высаженный десант и груз; **вся эскадра** (транспорты и боевой эскорт) уходит домой отдельной миссией `RETURNING` со своим таймером и возвращается на базу целиком (раньше корабли оседали на колонии). Если планету заняли, пока колонизатор летел, правило прежнее: всё возвращается домой.
+- **Защита родной системы:** у `PlayerProfile` появилось поле `homeSystemId` (в сиде — `system_sol`), а `GameState.homeSystemIdOf` для старых сейвов берёт систему столицы (`capitalFaction`). Планеты родной системы владельца **не меняют владельца** даже после победы в обеих фазах: `ownerId`/`capitalFaction`/ресурсы остаются у защитника, трофеи не начисляются, выживший флот атакующего возвращается домой. В сводке боя — строка «ПЛАНЕТА НЕ ЗАХВАЧЕНА · РОДНАЯ СИСТЕМА ЗАЩИЩЕНА» (флаг `BattleReport.homeSystemProtected`, дефолт `false` для старых реплеев), в журнале — событие «РОДНАЯ СИСТЕМА ЗАЩИЩЕНА».
+- **Ветка `scheduleReturn` без кораблей:** недостижима (без живых кораблей орбиту не удержать, десант не высаживается) — высадка десанта/груза на `ownedBerth` удалена, остался только безопасный выход.
+- **MK3 и лаборатория:** UI и DEV-меню уже читают `ShipyardRules` (MK1/MK2/MK3 = 0/1/3); устаревших упоминаний лаборатории 2-го уровня для MK3 через `grep` не найдено, таблица закреплена тестом `core`.
+- Тесты: `gradle clean test --offline` — BUILD SUCCESSFUL, 143 теста, 0 падений (новые: `colonization lands the troops and sends the whole fleet home`, `home system planet is not captured even when the assault wins`, `shipyard and lab requirements share a single table`; старый `colonization keeps the whole escort on the new colony` заменён).
+- Сборка: `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL (попутно два compile-фикса прохода ACTIVE OPS: `reverseScrolling` вместо `reverseLayout` и импорт `fillMaxHeight`; раскладка и высота HUD не менялись).
+- Визуальная проверка на устройстве не проводилась: строку «РОДНАЯ СИСТЕМА ЗАЩИЩЕНА» в сводке боя стоит открыть глазами.
+
+## Проход: сводка боя, скорость, верфь и переброска флота
 
 - main @ `4b5b275` (UI `androidApp/.../ui` + правила флота/миссий в `core`; чат альянса, раскладка ACTIVE OPS/HUD/журнала, косметика планет/звёзд и вращение маркеров на орбите не менялись).
 - **Сводка боя:** `BattleSummaryDialog` (`BattleReplayHud.kt`) для незахваченной планеты пишет отдельной строкой «ПЛАНЕТА НЕ ЗАХВАЧЕНА · ДЕСАНТ НЕ ВЫСАЖЕН» (когда десанта в бою не было), «… · ОРБИТУ УДЕРЖАЛ ГАРНИЗОН» или «… · АТАКА ОТБИТА»; окно компактное под `sensorLandscape` (`fillMaxWidth(0.86f)`, `widthIn(max = 520.dp)`, `heightIn(max = 300.dp)`, прокрутка внутри рамки), а не растянуто на весь экран.

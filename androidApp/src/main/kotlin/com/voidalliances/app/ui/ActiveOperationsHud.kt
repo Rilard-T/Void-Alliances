@@ -114,7 +114,7 @@ fun ActiveOperationsHud(
                     // Ограничиваем высоту прокрутки, чтобы HUD не пересекался
                     // с нижними элементами (колонии, навигация) в sensorLandscape.
                     .heightIn(max = contentMaxHeight)
-                    .verticalScroll(rememberScrollState(), reverseLayout = false),
+                    .verticalScroll(rememberScrollState(), reverseScrolling = false),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 if (totalOps == 0) {

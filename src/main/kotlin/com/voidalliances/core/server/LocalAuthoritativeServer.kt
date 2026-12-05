@@ -1459,17 +1459,10 @@ class LocalAuthoritativeServer(
             cargoReturn: Resources? = null
         ) {
             val returnCargo = cargoReturn ?: mission.cargo
-            // Без кораблей лететь некому. Но десант и груз не должны пропадать
-            // без следа: высаживаем их на ближайшую свою планету.
-            if (ships.isEmpty()) {
-                if (troops.isEmpty() && returnCargo.totalUnits <= Resources.EPSILON) return
-                val berth = state.ownedBerth(mission.originPlanetId) ?: return
-                planets[berth.id] = berth.copy(
-                    garrison = mergeTroops(berth.garrison, troops),
-                    resources = berth.resources + returnCargo
-                )
-                return
-            }
+            // Кораблей не осталось — лететь некому, миссия закрывается.
+            // Из боя сюда не попадают: победить на орбите без живых кораблей
+            // нельзя, поэтому десант не высаживается, а выживших кораблей нет.
+            if (ships.isEmpty()) return
             val seconds = if (mission.targetAnomalyId != null) {
                 val origin = state.planet(mission.originPlanetId)
                 val dist = if (origin != null && targetSystemId != null) {
@@ -1712,14 +1705,14 @@ class LocalAuthoritativeServer(
                     }
                 }
 
-                // --- Колонизация: планета становится колонией, флот остаётся там ---
+                // --- Колонизация: на планете остаётся десант, флот летит домой ---
                 orbitMission.missionType == MissionType.COLONIZE -> {
                     if (targetPlanet.ownerId == null) {
-                        // Вся эскадра остаётся на новой колонии: раньше здесь
-                        // оставляли только транспорты, и боевой эскорт молча исчезал.
+                        // На новой колонии остаются только высаженные войска и
+                        // груз: корабли (и транспорты, и боевой эскорт) не
+                        // пропадают, а возвращаются на базу своим ходом.
                         val colonized = targetPlanet.copy(
                             ownerId = state.player.id,
-                            stationedFleet = mergeShips(targetPlanet.stationedFleet, orbitMission.ships),
                             garrison = mergeTroops(targetPlanet.garrison, orbitMission.troops),
                             resources = targetPlanet.resources + orbitMission.cargo
                         ).withPlayerHq()
@@ -1729,8 +1722,17 @@ class LocalAuthoritativeServer(
                             timestamp = now,
                             kind = EmpireEventKind.COLONIZATION_COMPLETED,
                             title = "КОЛОНИЗАЦИЯ: ${targetPlanet.name.uppercase()}",
-                            detail = "HQ 1",
+                            detail = "HQ 1 · ДЕСАНТ ВЫСАЖЕН",
                             planetId = colonized.id
+                        )
+                        // Груз выгружен на колонии, поэтому обратно он не летит.
+                        scheduleReturn(
+                            orbitMission,
+                            orbitMission.ships,
+                            emptyMap(),
+                            targetPlanet.systemId,
+                            targetPlanet.orbit,
+                            cargoReturn = Resources()
                         )
                     } else {
                         // Планету заняли, пока колонизатор летел: корабли, десант и
@@ -1831,22 +1833,45 @@ class LocalAuthoritativeServer(
                             seed = battleSeed(orbitMission)
                         )
                     )
-                    val report = resolution.report
+                    val rawReport = resolution.report
+                    // Родная (стартовая) система владельца неприкосновенна:
+                    // выигранный штурм не меняет ownerId, иначе один удачный
+                    // бой отнимал бы стартовый мир и приводил к game over.
+                    val homeProtected = targetPlanet.ownerId
+                        ?.let { owner -> state.homeSystemIdOf(owner) == targetPlanet.systemId } ?: false
+                    val report = if (rawReport.isPlanetCaptured && homeProtected) {
+                        rawReport.copy(
+                            isPlanetCaptured = false,
+                            lootedResources = Resources(),
+                            homeSystemProtected = true
+                        )
+                    } else {
+                        rawReport
+                    }
                     reports += report
                     empireEventsToAdd += EmpireEvent(
                         id = "evt_${UUID.randomUUID()}",
                         timestamp = now,
                         kind = when {
                             report.isPlanetCaptured -> EmpireEventKind.PLANET_CAPTURED
+                            report.homeSystemProtected && report.winnerId == state.player.id ->
+                                EmpireEventKind.BATTLE_WON
+                            report.homeSystemProtected -> EmpireEventKind.BATTLE_LOST
                             report.winnerId == state.player.id -> EmpireEventKind.BATTLE_WON
                             else -> EmpireEventKind.BATTLE_LOST
                         },
                         title = when {
                             report.isPlanetCaptured -> "ПЛАНЕТА ЗАХВАЧЕНА: ${targetPlanet.name.uppercase()}"
+                            report.homeSystemProtected ->
+                                "РОДНАЯ СИСТЕМА ЗАЩИЩЕНА: ${targetPlanet.name.uppercase()}"
                             report.winnerId == state.player.id -> "БОЙ ВЫИГРАН: ${targetPlanet.name.uppercase()}"
                             else -> "ПОРАЖЕНИЕ: ${targetPlanet.name.uppercase()}"
                         },
-                        detail = "РАУНДЫ ${report.spaceRounds + report.groundRounds}",
+                        detail = if (report.homeSystemProtected) {
+                            "РОДНАЯ СИСТЕМА · РАУНДЫ ${report.spaceRounds + report.groundRounds}"
+                        } else {
+                            "РАУНДЫ ${report.spaceRounds + report.groundRounds}"
+                        },
                         planetId = targetPlanet.id,
                         battleId = report.battleId
                     )
@@ -1869,7 +1894,19 @@ class LocalAuthoritativeServer(
                     } else {
                         // Планета осталась за защитником: сохраняем его потери
                         // и отправляем выживший флот атакующего домой.
-                        planets[targetPlanet.id] = resolution.planet
+                        planets[targetPlanet.id] = if (report.homeSystemProtected) {
+                            // Родная система: планета и трофеи остаются у защитника,
+                            // а выживший десант уходит обратно вместе с флотом.
+                            resolution.planet.copy(
+                                ownerId = targetPlanet.ownerId,
+                                capitalFaction = targetPlanet.capitalFaction,
+                                garrison = report.survivingDefenderTroops,
+                                stationedFleet = report.survivingDefenderShips,
+                                resources = targetPlanet.resources
+                            )
+                        } else {
+                            resolution.planet
+                        }
                         scheduleReturn(
                             orbitMission,
                             report.survivingAttackerShips,

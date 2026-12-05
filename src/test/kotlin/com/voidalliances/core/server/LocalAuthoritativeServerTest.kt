@@ -23,6 +23,7 @@ import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -525,10 +526,13 @@ class LocalAuthoritativeServerTest {
     }
 
     @Test
-    fun `colonization keeps the whole escort on the new colony`() = runTest {
+    fun `colonization lands the troops and sends the whole fleet home`() = runTest {
         val game = server()
         val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
         val interceptor = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
+        val homeBefore = game.getPlayerState().planet("planet_helios")!!
+        val homeCargo = homeBefore.stationedFleet.getOrDefault(cargoShip, 0)
+        val homeInterceptor = homeBefore.stationedFleet.getOrDefault(interceptor, 0)
 
         val launched = game.launchFleet(
             LaunchFleetRequest(
@@ -545,13 +549,93 @@ class LocalAuthoritativeServerTest {
         val orbitEnds = game.getPlayerState().mission(mission.missionId)!!.orbitEndsAt
         advanceTo(game, orbitEnds)
 
-        val colonized = game.getPlayerState().planet("planet_sol_horizon")!!
+        val colonizedState = game.getPlayerState()
+        val colonized = colonizedState.planet("planet_sol_horizon")!!
         assertEquals(launched.player.id, colonized.ownerId)
-        // Эскорт не исчезает: на колонии остаются и транспорт, и перехватчик.
-        assertEquals(1, colonized.stationedFleet.getOrDefault(cargoShip, 0))
-        assertEquals(1, colonized.stationedFleet.getOrDefault(interceptor, 0))
+        // На колонии остаются только высаженный десант и груз.
+        assertTrue(colonized.stationedFleet.isEmpty())
         assertEquals(3, colonized.garrison.getOrDefault(TroopType.INFANTRY, 0))
+        assertTrue(colonized.resources.metal >= 600.0)
+
+        // Вся эскадра, включая боевой эскорт, летит домой своим ходом.
+        val returning = colonizedState.fleets.single()
+        assertEquals(MissionStatus.RETURNING, returning.status)
+        assertEquals(1, returning.ships.getOrDefault(cargoShip, 0))
+        assertEquals(1, returning.ships.getOrDefault(interceptor, 0))
+
+        advanceTo(game, returning.arrivalTime)
+        val home = game.getPlayerState().planet("planet_helios")!!
+        // Корабли не пропали: транспорт и перехватчик вернулись на базу.
+        assertEquals(homeCargo, home.stationedFleet.getOrDefault(cargoShip, 0))
+        assertEquals(homeInterceptor, home.stationedFleet.getOrDefault(interceptor, 0))
         assertTrue(game.getPlayerState().fleets.isEmpty())
+    }
+
+    @Test
+    fun `home system planet is not captured even when the assault wins`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val home = base.planet("planet_helios")!!
+        // Игрок дорос до HQ 4: протекторат больше не блокирует атаку.
+        val upgradedHome = home.copy(
+            slots = home.slots.map { if (it.type == BuildingType.HQ) it.copy(level = 4) else it }
+        )
+        // У соперника есть родная система Sol: её планеты неприкосновенны.
+        val rival = base.otherPlayers.single { it.id == "player_rival" }
+        val target = base.planet("planet_vesta")!!.copy(
+            slots = listOf(BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 5))
+        )
+        val seed = base.copy(
+            planets = base.planets.map {
+                when (it.id) {
+                    home.id -> upgradedHome
+                    target.id -> target
+                    else -> it
+                }
+            },
+            otherPlayers = base.otherPlayers.map {
+                if (it.id == rival.id) rival.copy(homeSystemId = "system_sol") else it
+            }
+        )
+        val game = LocalAuthoritativeServer(clock = { now }, seed = seed)
+        val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
+        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
+
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = home.id,
+                targetPlanetId = target.id,
+                missionType = MissionType.ATTACK,
+                ships = mapOf(fighter to 2, cargoShip to 1, carrier to 1),
+                troops = mapOf(TroopType.INFANTRY to 20)
+            )
+        )
+        val mission = launched.fleets.single()
+        advanceTo(game, mission.arrivalTime)
+        val orbitEnds = game.getPlayerState().mission(mission.missionId)!!.orbitEndsAt
+        advanceTo(game, orbitEnds)
+
+        val after = game.getPlayerState()
+        val planet = after.planet(target.id)!!
+        val report = after.battleReports.single()
+        // Штурм выигран (десант выжил), но планета родной системы не отдана.
+        assertEquals(launched.player.id, report.winnerId)
+        assertTrue(report.survivingAttackerTroops.isNotEmpty())
+        assertTrue(report.homeSystemProtected)
+        assertFalse(report.isPlanetCaptured)
+        assertEquals(rival.id, planet.ownerId)
+        // Трофеи не начислены: захвата не было.
+        assertTrue(report.lootedResources.totalUnits <= Resources.EPSILON)
+
+        // Выживший флот вернулся домой, а не осел у соперника.
+        val returning = after.fleets.single()
+        assertEquals(MissionStatus.RETURNING, returning.status)
+        advanceTo(game, returning.arrivalTime)
+        val finalState = game.getPlayerState()
+        assertTrue(finalState.fleets.isEmpty())
+        val homeAfter = finalState.planet(home.id)!!.stationedFleet
+        // На базе ровно вернувшиеся корабли: истребители и транспорт не пропали.
+        assertEquals(returning.ships.getOrDefault(fighter, 0), homeAfter.getOrDefault(fighter, 0))
+        assertEquals(returning.ships.getOrDefault(cargoShip, 0), homeAfter.getOrDefault(cargoShip, 0))
     }
 
     @Test

@@ -23,6 +23,7 @@ import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.ShipyardRules
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.net.LaunchFleetRequest
 import kotlinx.coroutines.test.runTest
@@ -573,5 +574,23 @@ class MechanicsTest {
 
         val mine = BuildingEffects.describe(BuildingType.METAL_MINE, level = 2, hqLevel = 4)
         assertTrue(mine.current.contains("/ч"))
+    }
+
+    @Test
+    fun `shipyard and lab requirements share a single table`() {
+        // Верфь: MK1/MK2/MK3 = 1/2/3 уровня.
+        assertEquals(1, ShipyardRules.shipyardLevelRequired(ShipTier.MK1))
+        assertEquals(2, ShipyardRules.shipyardLevelRequired(ShipTier.MK2))
+        assertEquals(3, ShipyardRules.shipyardLevelRequired(ShipTier.MK3))
+        // Лаборатория: MK1 без лаборатории, MK2 — 1, MK3 — 3.
+        // UI (`ActionDrawer`) и сервер читают эту таблицу, поэтому MK3 нигде
+        // не требует лабораторию 2-го уровня.
+        assertEquals(0, ShipyardRules.techLabLevelRequired(ShipTier.MK1))
+        assertEquals(1, ShipyardRules.techLabLevelRequired(ShipTier.MK2))
+        assertEquals(3, ShipyardRules.techLabLevelRequired(ShipTier.MK3))
+        assertTrue(
+            ShipyardRules.techLabLevelRequired(ShipTier.MK3) >
+                ShipyardRules.techLabLevelRequired(ShipTier.MK2)
+        )
     }
 }
