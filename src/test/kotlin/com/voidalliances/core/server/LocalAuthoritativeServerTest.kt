@@ -10,6 +10,7 @@ import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameException
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
@@ -569,6 +570,96 @@ class LocalAuthoritativeServerTest {
         assertEquals(homeCargo, home.stationedFleet.getOrDefault(cargoShip, 0))
         assertEquals(homeInterceptor, home.stationedFleet.getOrDefault(interceptor, 0))
         assertTrue(game.getPlayerState().fleets.isEmpty())
+    }
+
+    /**
+     * Сквозной сценарий поставки: колонизация с пустым складом → транспорт
+     * с грузом → разгрузка на колонии → постройка первого HQ.
+     *
+     * Стартовый склад не тянет HQ 1, поэтому в сид добавляются транспорты:
+     * в игре их строит верфь, здесь — сетап теста, чтобы проверять доставку.
+     */
+    @Test
+    fun `cargo delivery builds the first HQ on a fresh colony end to end`() = runTest {
+        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
+        val base = GameStateSeed.newGame(now)
+        val frontier = Planet(
+            id = "planet_frontier",
+            systemId = "system_vega",
+            ownerId = null,
+            name = "Frontier",
+            biome = Biome.BARREN,
+            orbit = 4,
+            resources = Resources(serverTimestamp = now)
+        )
+        val home = base.planet("planet_helios")!!
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(
+                planets = base.planets.filterNot { it.id == home.id } + home.copy(
+                    // merge, а не `+`: иначе значение по ключу заменялось, а не складывалось.
+                    stationedFleet = home.stationedFleet.toMutableMap().apply { merge(cargoShip, 3, Int::plus) }
+                ) + frontier
+            )
+        )
+
+        // 1. Колонизация с пустым трюмом: у колонии пустой склад и нет HQ.
+        val colonization = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_frontier",
+                missionType = MissionType.COLONIZE,
+                ships = mapOf(cargoShip to 1),
+                troops = mapOf(TroopType.INFANTRY to 2),
+                cargo = Resources()
+            )
+        )
+        val colonyMission = colonization.fleets.single()
+        advanceTo(game, colonyMission.arrivalTime)
+        advanceTo(game, game.getPlayerState().mission(colonyMission.missionId)!!.orbitEndsAt)
+
+        val fresh = game.getPlayerState().planet("planet_frontier")!!
+        assertEquals("player_local", fresh.ownerId)
+        assertEquals(0, fresh.hqLevel)
+        assertEquals(0.0, fresh.resources.totalUnits, 1e-9)
+        val rejected = runCatching {
+            game.startUpgrade("planet_frontier", slotId = 0, buildingType = BuildingType.HQ)
+        }.exceptionOrNull() as? GameException
+        assertEquals(GameErrorCode.INSUFFICIENT_RESOURCES, rejected?.code)
+
+        // 2. Транспорт с грузом: ровно стоимость HQ 1 на трёх транспортах.
+        val cost = Economy.upgradeCost(BuildingType.HQ, 0)
+        val homeBefore = game.getPlayerState().planet("planet_helios")!!.resources
+        val delivery = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_frontier",
+                missionType = MissionType.DEPLOY,
+                ships = mapOf(cargoShip to 3),
+                cargo = cost
+            )
+        )
+        // Колонизационная эскадра уже летит домой — выбираем именно транспорт.
+        val transportMission = delivery.fleets.first {
+            it.missionType == MissionType.DEPLOY && it.targetPlanetId == "planet_frontier"
+        }
+        advanceTo(game, transportMission.arrivalTime)
+        advanceTo(game, game.getPlayerState().mission(transportMission.missionId)!!.orbitEndsAt)
+
+        val supplied = game.getPlayerState().planet("planet_frontier")!!
+        assertTrue(supplied.resources.covers(cost), "Груз должен лечь на локальный склад колонии")
+        assertTrue(
+            game.getPlayerState().planet("planet_helios")!!.resources.metal < homeBefore.metal,
+            "Стоимость груза списывается со склада планеты вылета"
+        )
+
+        // 3. Первый HQ строится на доставленные ресурсы со склада колонии.
+        val after = game.startUpgrade("planet_frontier", slotId = 0, buildingType = BuildingType.HQ)
+        val building = after.planet("planet_frontier")!!.slot(0)!!
+        assertEquals(BuildingType.HQ, building.type)
+        assertTrue(building.isUpgrading)
+        advanceTo(game, building.upgradeCompletesAt!!)
+        assertEquals(1, game.getPlayerState().planet("planet_frontier")!!.hqLevel)
     }
 
     @Test

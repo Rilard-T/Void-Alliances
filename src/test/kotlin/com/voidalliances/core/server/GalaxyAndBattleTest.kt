@@ -375,7 +375,7 @@ class GalaxyAndBattleTest {
     // ---------------------------------------------------------------------------------------------
 
     @Test
-    fun `transport colonizes neutral planet with HQ level 1`() = runTest {
+    fun `transport colonizes neutral planet without a free HQ`() = runTest {
         val base = GameStateSeed.newGame(now)
         val neutral = Planet(
             id = "planet_neutral",
@@ -406,7 +406,13 @@ class GalaxyAndBattleTest {
         val arrived = advanceOrbit(game, mission.missionId)
         val planet = arrived.planet("planet_neutral")!!
         assertEquals("player_local", planet.ownerId)
-        assertTrue(planet.slots.any { it.type == BuildingType.HQ && it.level >= 1 })
+        // Бесплатного штаба нет: склад колонии пуст, поэтому первый HQ
+        // строится только после доставки ресурсов транспортом.
+        assertEquals(0, planet.hqLevel)
+        // На складе только высаженный груз (нейтральные 100 + привезённые 50):
+        // бесплатного штаба и бесплатных ресурсов нет.
+        assertEquals(150.0, planet.resources.metal, 1e-9)
+        assertTrue(planet.slots.any { it.slotId == 0 && it.type == null }, "Сетка слотов должна быть готова")
     }
 
     @Test

@@ -932,28 +932,50 @@ fun RemotePlanetActionContent(
     }
 
     VisorText("ГРУЗ (MTL/GAS/CRY)", style = VisorType.label, color = accent)
+    // Груз режется двумя лимитами сразу: локальный склад планеты вылета и
+    // свободный трюм выбранных кораблей. MAX берёт минимум из остатков, иначе
+    // три MAX-нажатия превышали трюм и сервер отвечал CARGO_CAPACITY_EXCEEDED.
+    val cargoSelected = cargoMetal + cargoGas + cargoCrystal
+    val cargoFree = (cargoCapacity - cargoSelected).coerceAtLeast(0.0)
+    VisorText(
+        "В ТРЮМЕ: ${formatAmount(cargoSelected)} / ${formatAmount(cargoCapacity)} · СВОБОДНО ${formatAmount(cargoFree)}",
+        style = VisorType.micro,
+        color = if (cargoFree <= 0.0 && cargoCapacity > 0) VisorColors.VesperaAccent else VisorColors.TextDim,
+    )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         VisorText("MTL: ${formatAmount(cargoMetal)}", style = VisorType.micro, color = VisorColors.TextPrimary)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             VisorButton(label = "-", accent = accent, enabled = cargoMetal > 0, onClick = { cargoMetal = (cargoMetal - 100.0).coerceAtLeast(0.0) }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "+", accent = accent, enabled = cargoMetal + 100 <= cargoCapacity && cargoMetal + 100 <= selectedOrigin.resources.metal, onClick = { cargoMetal += 100.0 }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "MAX", accent = accent, enabled = cargoCapacity > 0 && selectedOrigin.resources.metal > 0, onClick = { cargoMetal = minOf(cargoCapacity, selectedOrigin.resources.metal) }, modifier = Modifier.width(36.dp).height(20.dp))
+            VisorButton(label = "+", accent = accent, enabled = cargoFree >= 1.0 && selectedOrigin.resources.metal > cargoMetal, onClick = {
+                cargoMetal = minOf(cargoMetal + 100.0, cargoMetal + cargoFree, selectedOrigin.resources.metal)
+            }, modifier = Modifier.width(24.dp).height(20.dp))
+            VisorButton(label = "MAX", accent = accent, enabled = cargoFree > 0.0 && selectedOrigin.resources.metal > cargoMetal, onClick = {
+                cargoMetal = minOf(selectedOrigin.resources.metal, cargoMetal + cargoFree)
+            }, modifier = Modifier.width(36.dp).height(20.dp))
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         VisorText("GAS: ${formatAmount(cargoGas)}", style = VisorType.micro, color = VisorColors.TextPrimary)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             VisorButton(label = "-", accent = accent, enabled = cargoGas > 0, onClick = { cargoGas = (cargoGas - 100.0).coerceAtLeast(0.0) }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "+", accent = accent, enabled = cargoGas + 100 <= cargoCapacity && cargoGas + 100 <= selectedOrigin.resources.gas, onClick = { cargoGas += 100.0 }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "MAX", accent = accent, enabled = cargoCapacity > 0 && selectedOrigin.resources.gas > 0, onClick = { cargoGas = minOf(cargoCapacity, selectedOrigin.resources.gas) }, modifier = Modifier.width(36.dp).height(20.dp))
+            VisorButton(label = "+", accent = accent, enabled = cargoFree >= 1.0 && selectedOrigin.resources.gas > cargoGas, onClick = {
+                cargoGas = minOf(cargoGas + 100.0, cargoGas + cargoFree, selectedOrigin.resources.gas)
+            }, modifier = Modifier.width(24.dp).height(20.dp))
+            VisorButton(label = "MAX", accent = accent, enabled = cargoFree > 0.0 && selectedOrigin.resources.gas > cargoGas, onClick = {
+                cargoGas = minOf(selectedOrigin.resources.gas, cargoGas + cargoFree)
+            }, modifier = Modifier.width(36.dp).height(20.dp))
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         VisorText("CRY: ${formatAmount(cargoCrystal)}", style = VisorType.micro, color = VisorColors.TextPrimary)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             VisorButton(label = "-", accent = accent, enabled = cargoCrystal > 0, onClick = { cargoCrystal = (cargoCrystal - 50.0).coerceAtLeast(0.0) }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "+", accent = accent, enabled = cargoCrystal + 50 <= cargoCapacity && cargoCrystal + 50 <= selectedOrigin.resources.crystals, onClick = { cargoCrystal += 50.0 }, modifier = Modifier.width(24.dp).height(20.dp))
-            VisorButton(label = "MAX", accent = accent, enabled = cargoCapacity > 0 && selectedOrigin.resources.crystals > 0, onClick = { cargoCrystal = minOf(cargoCapacity, selectedOrigin.resources.crystals) }, modifier = Modifier.width(36.dp).height(20.dp))
+            VisorButton(label = "+", accent = accent, enabled = cargoFree >= 1.0 && selectedOrigin.resources.crystals > cargoCrystal, onClick = {
+                cargoCrystal = minOf(cargoCrystal + 50.0, cargoCrystal + cargoFree, selectedOrigin.resources.crystals)
+            }, modifier = Modifier.width(24.dp).height(20.dp))
+            VisorButton(label = "MAX", accent = accent, enabled = cargoFree > 0.0 && selectedOrigin.resources.crystals > cargoCrystal, onClick = {
+                cargoCrystal = minOf(selectedOrigin.resources.crystals, cargoCrystal + cargoFree)
+            }, modifier = Modifier.width(36.dp).height(20.dp))
         }
     }
 

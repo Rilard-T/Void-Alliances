@@ -58,7 +58,13 @@ data class GameState(
     /** Когда сервер последний раз проверял пассивный спавн событий. */
     val lastPassiveEventAt: Long = 0L,
     /** Когда сервер последний раз проверял пиратский налёт на колонии. */
-    val lastPirateRaidAt: Long = 0L
+    val lastPirateRaidAt: Long = 0L,
+    /**
+     * Сколько налётов уже случилось в текущей офлайн-сессии (догоне времени).
+     * Счётчик ограничивает волны налётов ([com.voidalliances.core.raid.RaidResolver.Rules.maxPerOfflineSession])
+     * и сбрасывается, когда игрок снова действует в мире.
+     */
+    val pirateRaidCount: Int = 0
 ) {
     fun planet(planetId: String): Planet? = planets.firstOrNull { it.id == planetId }
 
