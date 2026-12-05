@@ -29,6 +29,7 @@ import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.fleet.FleetTroopOverview
 import com.voidalliances.core.fleet.FleetTroopSummary
 import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
 import java.util.Locale
 
@@ -56,6 +57,10 @@ fun FleetTroopScreen(
     // отправки миссии, а не локальный для этого экрана.
     plans: Map<String, Map<TroopType, Int>> = emptyMap(),
     onPlansChange: (Map<String, Map<TroopType, Int>>) -> Unit = {},
+    // Выбранный флагман по планетам (id планеты -> авианосец) — общий с окном
+    // отправки миссии, поэтому в обоих окнах это один и тот же корабль.
+    flagships: Map<String, ShipType> = emptyMap(),
+    onFlagshipsChange: (Map<String, ShipType>) -> Unit = {},
     onClose: () -> Unit,
 ) {
     val summaries = remember(state) { FleetTroopOverview.summarize(state) }
@@ -120,6 +125,13 @@ fun FleetTroopScreen(
                             summary.garrison,
                             plans[summary.planetId].orEmpty(),
                         ),
+                        // Флагман нормализуется по живому флоту планеты: если
+                        // выбранный авианосец ушёл/погиб, карточка показывает
+                        // старший доступный, а не выдуманный корабль.
+                        flagship = FleetLoadout.resolveFlagship(summary.ships, flagships[summary.planetId]),
+                        onFlagshipChange = { ship ->
+                            onFlagshipsChange(flagships + (summary.planetId to ship))
+                        },
                         onPlanChange = { next ->
                             onPlansChange(plans + (summary.planetId to next))
                         },
@@ -142,6 +154,8 @@ private fun FleetTroopPlanetCard(
     summary: FleetTroopSummary,
     accent: Color,
     plan: Map<TroopType, Int>,
+    flagship: ShipType?,
+    onFlagshipChange: (ShipType) -> Unit,
     onPlanChange: (Map<TroopType, Int>) -> Unit,
 ) {
     Column(
@@ -169,11 +183,38 @@ private fun FleetTroopPlanetCard(
         )
         if (summary.hasFleet) {
             summary.ships.forEach { (ship, count) ->
+                val isFlagship = ship == flagship
                 VisorText(
-                    "· ${ship.hull.displayName.uppercase(Locale.US)} ${ship.tier.name} × $count",
+                    "· ${ship.hull.displayName.uppercase(Locale.US)} ${ship.tier.name} × $count" +
+                        if (isFlagship) " · ФЛАГМАН" else "",
                     style = VisorType.micro,
-                    color = VisorColors.TextPrimary,
+                    color = if (isFlagship) accent else VisorColors.TextPrimary,
                 )
+            }
+            // --- Выбор флагмана из доступных авианосцев ---
+            val candidates = FleetLoadout.flagshipCandidates(summary.ships)
+            if (candidates.isEmpty()) {
+                VisorText(
+                    "НЕТ ФЛАГМАНА · НУЖЕН АВИАНОСЕЦ",
+                    style = VisorType.micro,
+                    color = VisorColors.ProgressAttack,
+                )
+            } else {
+                VisorText(
+                    "ФЛАГМАН: ${flagship?.let { "${it.hull.displayName} ${it.tier.name}" } ?: "НЕ ВЫБРАН"}",
+                    style = VisorType.micro,
+                    color = accent,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    candidates.forEach { ship ->
+                        VisorButton(
+                            label = "${ship.hull.displayName} ${ship.tier.name}",
+                            accent = if (ship == flagship) accent else VisorColors.TextDim,
+                            onClick = { onFlagshipChange(ship) },
+                            modifier = Modifier.width(96.dp).height(20.dp),
+                        )
+                    }
+                }
             }
         } else {
             VisorText("ОРБИТА ПУСТА", style = VisorType.micro, color = VisorColors.TextDim)
@@ -283,6 +324,23 @@ private fun FleetTroopPlanetCard(
                                 )
                             },
                             modifier = Modifier.width(24.dp).height(20.dp),
+                        )
+                        // MAX ставит максимум для этого юнита: остаток на
+                        // планете и свободная вместимость носителей.
+                        VisorButton(
+                            label = "MAX",
+                            accent = accent,
+                            enabled = current < max,
+                            onClick = {
+                                onPlanChange(
+                                    FleetLoadout.normalize(
+                                        summary.ships,
+                                        summary.garrison,
+                                        plan + (troop to max),
+                                    ),
+                                )
+                            },
+                            modifier = Modifier.width(40.dp).height(20.dp),
                         )
                     }
                 }

@@ -2,7 +2,17 @@
 - cosmetic: заменена косметика кораблей на скины планет (атмосферы, ночные огни городов, орбитальные кольца/лифты) и звёзд (спектры/короны, двойные звёзды, свечение туманностей) для owned-планет/систем; расширены CosmeticCategory, CosmeticLoadout и CosmeticCatalog.
 - androidApp: ACTIVE OPS HUD height capped for sensorLandscape (bottom safe margin 120dp, `contentMaxHeight` via `(maxHeight - 217.dp).coerceIn(48.dp, 195.dp)`); Empire Log modal resized to `fillMaxWidth(0.84f).widthIn(max = 560.dp)`, `fillMaxHeight(0.82f)` with opaque backdrop (0.97f) and click interception to prevent underlying button bleed-through.
 
-## Проход: колонизация возвращает флот, родная система неприкосновенна (текущий)
+## Проход: «Флот и десант» — шаг ±1, MAX и выбор флагмана (текущий)
+
+- main @ `7c48e6b` (перед работой взят `git pull --rebase`; правки только в экране «Флот и десант», окне отправки/наборе состава и `core`; чат альянса, сводка боя, верфь, скорость, ACTIVE OPS, журнал, защита родной системы и скины не менялись).
+- **Шаг ровно ±1:** `DropStepper.STEP = 1`, `increase`/`decrease` без блока по 5; в `ActionDrawer` подписи `-1`/`+1` и комментарий «шаг ровно ±1», в `FleetTroopScreen` — уже ±1. Тест `drop stepper changes count by one within limits` (`core`, `MechanicsTest`).
+- **Кнопка `MAX` для каждого юнита:** в `FleetTroopScreen` у каждого типа десанта добавлена `MAX` рядом с `±` (ставит `FleetLoadout.maxTroops`: остаток казармы и свободная вместимость носителей); в `ActionDrawer` `MAX` уже был у каждого корабля и типа десанта и проверяется той же таблицей.
+- **Выбор флагмана:** в `FleetLoadout` добавлены `flagshipCandidates` (только авианосцы, старшие тиры первыми, детерминированный порядок) и `resolveFlagship` (выбранный, пока он на орбите, иначе старший доступный; `null`, если авианосцев нет). Выбор хранится в общем состоянии приложения (`flagshipPlans`, id планеты → авианосец), показывается и в `FleetTroopScreen` (пометка «ФЛАГМАН» в списке флота + кнопки выбора), и в окне отправки (`ActionDrawer`: строка «ФЛАГМАН: … · ВХОДИТ В СОСТАВ», кнопки-кандидаты, метка `★ ФЛАГМАН` у корабля). Флагман входит в состав, а при потере/уходе с орбиты нормализуется на старший доступный; если авианосцев не осталось — показывается предупреждение, а атака остаётся выключенной. Тесты `flagship candidates are carriers from the highest tier`, `chosen flagship is normalized when the fleet changes` (`FleetLoadoutTest`).
+- Тесты: `gradle clean test --offline` — BUILD SUCCESSFUL, 145 тестов, 0 падений.
+- Сборка: `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
+- Визуальная проверка на устройстве не проводилась: новые `MAX` и кнопки флагмана в обоих окнах стоит открыть глазами в landscape.
+
+## Проход: колонизация возвращает флот, родная система неприкосновенна
 
 - main @ `c9762ef` (перед работой взят `git pull --rebase`; правки в `core`, строке сводки боя и два compile-фикса чужого прохода ACTIVE OPS; после rebase проверки прогнаны повторно).
 - **Колонизация:** на новой колонии остаются только высаженный десант и груз; **вся эскадра** (транспорты и боевой эскорт) уходит домой отдельной миссией `RETURNING` со своим таймером и возвращается на базу целиком (раньше корабли оседали на колонии). Если планету заняли, пока колонизатор летел, правило прежнее: всё возвращается домой.

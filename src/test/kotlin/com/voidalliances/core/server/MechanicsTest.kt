@@ -444,22 +444,23 @@ class MechanicsTest {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // Степпер десанта: шаг больше единицы и границы 0..максимум
+    // Степпер десанта: шаг ровно 1 и границы 0..максимум
     // ---------------------------------------------------------------------------------------------
 
     @Test
-    fun `drop stepper changes count by five within limits`() {
-        assertEquals(0, DropStepper.decrease(3))
+    fun `drop stepper changes count by one within limits`() {
+        assertEquals(1, DropStepper.STEP)
+        assertEquals(2, DropStepper.decrease(3))
         assertEquals(0, DropStepper.decrease(0))
-        // Шаг 5, ограничен доступным гарнизоном и весом.
-        assertEquals(5, DropStepper.increase(TroopType.INFANTRY, 0, available = 20, usedWeight = 0, capacity = 100))
-        assertEquals(20, DropStepper.increase(TroopType.INFANTRY, 18, available = 20, usedWeight = 18, capacity = 100))
-        // Мех весит 4: в остаток 10 влезает только 2 (шаг урезается вместимостью).
-        assertEquals(2, DropStepper.increase(TroopType.MECH, 0, available = 10, usedWeight = 0, capacity = 10))
+        assertEquals(8, DropStepper.decrease(9))
+        // Шаг 1, ограничен доступным гарнизоном и весом.
+        assertEquals(1, DropStepper.increase(TroopType.INFANTRY, 0, available = 20, usedWeight = 0, capacity = 100))
+        assertEquals(19, DropStepper.increase(TroopType.INFANTRY, 18, available = 20, usedWeight = 18, capacity = 100))
+        // Мех весит 4: шаг 1 урезается остатком вместимости и складом.
+        assertEquals(1, DropStepper.increase(TroopType.MECH, 0, available = 10, usedWeight = 0, capacity = 10))
         // Ноль и максимум — достижимые границы.
         assertEquals(0, DropStepper.maxCount(TroopType.INFANTRY, available = 0, usedWeight = 0, capacity = 100))
         assertEquals(5, DropStepper.maxCount(TroopType.INFANTRY, available = 50, usedWeight = 0, capacity = 5))
-        assertEquals(4, DropStepper.decrease(9))
     }
 
     // ---------------------------------------------------------------------------------------------

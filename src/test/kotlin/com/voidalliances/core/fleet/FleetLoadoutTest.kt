@@ -15,11 +15,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FleetLoadoutTest {
 
     private val carrier = ShipType(ShipClass.CARRIER, ShipTier.MK1)
+    private val carrierMk2 = ShipType(ShipClass.CARRIER, ShipTier.MK2)
     private val cargo = ShipType(ShipClass.CARGO, ShipTier.MK1)
     private val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
 
@@ -304,5 +306,28 @@ class FleetLoadoutTest {
         val garrison = mapOf(TroopType.INFANTRY to 40)
         val once = FleetLoadout.planForMission(ships, garrison, mapOf(TroopType.INFANTRY to 40))
         assertEquals(once, FleetLoadout.planForMission(ships, garrison, once))
+    }
+
+    @Test
+    fun `flagship candidates are carriers from the highest tier`() {
+        // Флагманами бывают только авианосцы: истребители и транспорты нет.
+        val ships = mapOf(cargo to 2, fighter to 3, carrier to 1, carrierMk2 to 1)
+        assertEquals(listOf(carrierMk2, carrier), FleetLoadout.flagshipCandidates(ships))
+        // Нулевой счётчик — корабля нет, в кандидаты он не попадает.
+        assertTrue(FleetLoadout.flagshipCandidates(mapOf(carrier to 0, cargo to 1)).isEmpty())
+        assertTrue(FleetLoadout.flagshipCandidates(emptyMap()).isEmpty())
+    }
+
+    @Test
+    fun `chosen flagship is normalized when the fleet changes`() {
+        val both = mapOf(carrier to 1, carrierMk2 to 1)
+        // Выбранный флагман учитывается, пока он на орбите.
+        assertEquals(carrier, FleetLoadout.resolveFlagship(both, carrier))
+        // Планета без выбора: берётся старший доступный авианосец.
+        assertEquals(carrierMk2, FleetLoadout.resolveFlagship(both, null))
+        // Выбранный MK2 погиб — план переезжает на живой MK1, а не на призрак.
+        assertEquals(carrier, FleetLoadout.resolveFlagship(mapOf(carrier to 1), carrierMk2))
+        // Авианосцев не осталось — флагмана нет, и план его не выдумывает.
+        assertNull(FleetLoadout.resolveFlagship(mapOf(cargo to 1, fighter to 2), carrier))
     }
 }

@@ -9,6 +9,7 @@ import com.voidalliances.core.model.DiplomaticStatus
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
+import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.net.GameApiService
 import com.voidalliances.core.net.LaunchFleetRequest
@@ -111,6 +112,8 @@ fun VoidAlliancesApp(
     // и для окна отправки миссии с этой планеты-источника, чтобы десант
     // не приходилось набирать заново.
     var troopPlans by remember { mutableStateOf<Map<String, Map<TroopType, Int>>>(emptyMap()) }
+    // Выбранный флагман по планетам: общий выбор для обоих окон состава.
+    var flagshipPlans by remember { mutableStateOf<Map<String, ShipType>>(emptyMap()) }
     var allianceNameInput by remember { mutableStateOf("") }
     var allianceTagInput by remember { mutableStateOf("") }
     var allianceMessageInput by remember { mutableStateOf("") }
@@ -588,6 +591,12 @@ fun VoidAlliancesApp(
                                             troopPlans = troopPlans + (planetId to plan)
                                         }
                                     },
+                                    flagships = flagshipPlans,
+                                    onFlagshipChange = { planetId, ship ->
+                                        if (flagshipPlans[planetId] != ship) {
+                                            flagshipPlans = flagshipPlans + (planetId to ship)
+                                        }
+                                    },
                                     onLaunchMission = { origin, missionType, ships, troops, cargo ->
                                         run {
                                             game.launchFleet(
@@ -976,6 +985,8 @@ fun VoidAlliancesApp(
                     accent = accent,
                     plans = troopPlans,
                     onPlansChange = { troopPlans = it },
+                    flagships = flagshipPlans,
+                    onFlagshipsChange = { flagshipPlans = it },
                     onClose = { showFleetTroops = false },
                 )
             }

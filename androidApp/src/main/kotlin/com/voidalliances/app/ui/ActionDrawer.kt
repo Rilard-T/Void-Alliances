@@ -620,6 +620,10 @@ fun RemotePlanetActionContent(
     // Общий план «Флот и десант» по планетам-источникам: id планеты -> десант.
     troopPlans: Map<String, Map<TroopType, Int>> = emptyMap(),
     onTroopPlanChange: (String, Map<TroopType, Int>) -> Unit = { _, _ -> },
+    // Выбранный флагман по планетам-источникам: id планеты -> авианосец.
+    // Выбор общий с разделом «Флот и десант», поэтому это один и тот же корабль.
+    flagships: Map<String, ShipType> = emptyMap(),
+    onFlagshipChange: (String, ShipType) -> Unit = { _, _ -> },
     onLaunchMission: (Planet, MissionType, Map<ShipType, Int>, Map<TroopType, Int>, Resources) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -690,6 +694,20 @@ fun RemotePlanetActionContent(
     }
 
     val availableShips = selectedOrigin.stationedFleet.filterValues { it > 0 }
+    // Флагман: авианосец на орбите выбранной планеты. Выбор нормализуется по
+    // живому флоту: если выбранный корабль погиб или ушёл с орбиты, план
+    // переезжает на старший доступный авианосец, а не на несуществующий.
+    val flagship = FleetLoadout.resolveFlagship(availableShips, flagships[selectedOrigin.id])
+    LaunchedEffect(selectedOrigin.id, availableShips.keys) {
+        if (flagship != null && flagship != flagships[selectedOrigin.id]) {
+            onFlagshipChange(selectedOrigin.id, flagship)
+            // Флагман обязателен для боя: он входит в состав, но не больше,
+            // чем стоит на орбите.
+            if ((selectedShips[flagship] ?: 0) < 1) {
+                selectedShips = selectedShips.toMutableMap().apply { put(flagship, 1) }
+            }
+        }
+    }
     val selectedFleet = selectedShips.filterValues { it > 0 }
     val canLaunch = availableShips.isNotEmpty() && selectedFleet.isNotEmpty()
     // Бой начинается только с флагманом: авианосец обязателен.
@@ -776,6 +794,39 @@ fun RemotePlanetActionContent(
     if (availableShips.isEmpty()) {
         VisorText("НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}", style = VisorType.micro, color = VisorColors.ProgressAttack)
     } else {
+        // --- Выбор флагмана из доступных авианосцев ---
+        val flagshipCandidates = FleetLoadout.flagshipCandidates(availableShips)
+        if (flagshipCandidates.isEmpty()) {
+            VisorText(
+                "НЕТ ФЛАГМАНА · НУЖЕН АВИАНОСЕЦ НА ОРБИТЕ",
+                style = VisorType.micro,
+                color = VisorColors.ProgressAttack,
+                maxLines = 2,
+            )
+        } else {
+            VisorText(
+                "ФЛАГМАН: ${flagship?.let { "${it.hull.displayName} ${it.tier.name}" } ?: "НЕ ВЫБРАН"} · ВХОДИТ В СОСТАВ",
+                style = VisorType.micro,
+                color = accent,
+                maxLines = 2,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                flagshipCandidates.forEach { ship ->
+                    val selected = ship == flagship
+                    VisorButton(
+                        label = "${ship.hull.displayName} ${ship.tier.name}",
+                        accent = if (selected) accent else VisorColors.TextDim,
+                        onClick = {
+                            onFlagshipChange(selectedOrigin.id, ship)
+                            if ((selectedShips[ship] ?: 0) < 1) {
+                                selectedShips = selectedShips.toMutableMap().apply { put(ship, 1) }
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(22.dp),
+                    )
+                }
+            }
+        }
         availableShips.forEach { (ship, maxCount) ->
             val sel = selectedShips[ship] ?: 0
             Row(
@@ -783,7 +834,12 @@ fun RemotePlanetActionContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                VisorText("${ship.hull.displayName} (${ship.tier.name}): $sel / $maxCount", style = VisorType.micro, color = VisorColors.TextPrimary)
+                VisorText(
+                    "${ship.hull.displayName} (${ship.tier.name}): $sel / $maxCount" +
+                        if (ship == flagship) " · ★ ФЛАГМАН" else "",
+                    style = VisorType.micro,
+                    color = if (ship == flagship) accent else VisorColors.TextPrimary,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     VisorButton(label = "-", accent = accent, enabled = sel > 0, onClick = {
                         selectedShips = selectedShips.toMutableMap().apply { put(ship, (sel - 1).coerceAtLeast(0)) }
@@ -852,7 +908,7 @@ fun RemotePlanetActionContent(
                     color = VisorColors.TextPrimary,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // Шаг ±5, а не ±1: 20 пехотинцев или 5 танков набираются парой нажатий.
+                    // Шаг ровно ±1: значение меняется на единицу за нажатие.
                     VisorButton(label = "-${DropStepper.STEP}", accent = accent, enabled = sel > 0, onClick = {
                         updateTroops(selectedTroops + (troop to DropStepper.decrease(sel)))
                     }, modifier = Modifier.width(32.dp).height(20.dp))

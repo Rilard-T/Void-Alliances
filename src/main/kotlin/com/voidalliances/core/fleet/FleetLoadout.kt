@@ -4,6 +4,7 @@ import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
 
@@ -47,6 +48,29 @@ object FleetLoadout {
 
     /** Итоговый вес десанта в виде дробного числа для сравнения с вместимостью. */
     fun loadWeightExact(troops: Map<TroopType, Int>): Double = loadWeight(troops).toDouble()
+
+    /**
+     * Кандидаты во флагманы из кораблей на орбите: только авианосцы
+     * (без носителя бой не начинается), сначала старшие тиры, затем по id.
+     * Детерминированный порядок: одинаковый флот всегда даёт один список.
+     */
+    fun flagshipCandidates(ships: Map<ShipType, Int>): List<ShipType> =
+        ships.entries
+            .filter { (ship, count) -> count > 0 && ship.hull == ShipClass.CARRIER }
+            .map { it.key }
+            .sortedWith(compareByDescending<ShipType> { it.tier.ordinal }.thenBy { it.id })
+
+    /**
+     * Действующий флагман: выбранный, пока он ещё на орбите, иначе старший
+     * доступный авианосец. `null` — авианосцев не осталось, и выдумывать
+     * флагман нельзя: бой без него сервер всё равно отклонит.
+     */
+    fun resolveFlagship(ships: Map<ShipType, Int>, selected: ShipType?): ShipType? {
+        val candidates = flagshipCandidates(ships)
+        if (candidates.isEmpty()) return null
+        if (selected != null && selected in candidates) return selected
+        return candidates.first()
+    }
 
     /** Свободная вместимость под десант. */
     fun freeCapacity(ships: Map<ShipType, Int>, troops: Map<TroopType, Int>): Double =
