@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -271,15 +272,22 @@ fun BattleSummaryDialog(
         else -> "ПОРАЖЕНИЕ // ОТСТУПЛЕНИЕ"
     }
     val headlineColor = if (playerWon) accent else VisorColors.ProgressAttack
+    // Десант не высаживали вовсе (чистый космический бой) — это и есть причина,
+    // по которой планету не взяли.
+    val noLandingTroops = report.survivingAttackerTroops.isEmpty() &&
+        report.attackerLosses.troops.isEmpty()
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(
+            // sensorLandscape: окно сводки компактное по ширине и высоте, чтобы не
+            // растягиваться на весь экран, и прокручивается внутри рамки.
             Modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = 420.dp)
+                .fillMaxWidth(0.86f)
+                .widthIn(max = 520.dp)
+                .heightIn(max = 300.dp)
                 .background(VisorColors.Panel.copy(alpha = 0.96f))
                 .border(1.dp, headlineColor.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
                 .padding(16.dp)
@@ -305,9 +313,22 @@ fun BattleSummaryDialog(
                 } else {
                     "БОЙ ${report.battleId.take(16).uppercase(Locale.US)} · РАУНДЫ: ${report.spaceRounds} КОСМ. / ${report.groundRounds} НАЗ."
                 },
-                style = VisorType.micro,
-                color = VisorColors.TextDim,
-            )
+                                    style = VisorType.micro,
+                    color = VisorColors.TextDim,
+                )
+            if (!report.isPlanetCaptured) {
+                // Планета не была захвачена — сводка говорит об этом прямо.
+                VisorText(
+                    when {
+                        noLandingTroops -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · ДЕСАНТ НЕ ВЫСАЖЕН"
+                        playerWon -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · ОРБИТУ УДЕРЖАЛ ГАРНИЗОН"
+                        else -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · АТАКА ОТБИТА"
+                    },
+                    style = VisorType.micro,
+                    color = VisorColors.ProgressDefender,
+                    maxLines = 2,
+                )
+            }
             Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {

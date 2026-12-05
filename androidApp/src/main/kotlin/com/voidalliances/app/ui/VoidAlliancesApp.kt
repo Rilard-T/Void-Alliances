@@ -564,6 +564,9 @@ fun VoidAlliancesApp(
                                     onDemolish = {
                                         run { game.demolishBuilding(ownPlanet.id, slot.slotId) }
                                     },
+                                    // Переключение MK1/MK2/MK3 и выбор корабля снимают
+                                    // прошлую ошибку верфи, а не держат её на экране.
+                                    onClearError = { error = null },
                                     empireResources = state.empireResources(),
                                 )
                             }
@@ -712,19 +715,24 @@ fun VoidAlliancesApp(
                     )
 
                     // Dev-контрол скорости игрового времени (легко скрыть в релизе).
+                    // Подпись берётся из реальной скорости сервера, а не из локального
+                    // счётчика: иначе индикатор сбрасывался на 1x при перестройке панели
+                    // или переходе к фазе миссии, хотя симуляция шла на 20x/60x.
                     val speedLabels = listOf("1x", "5x", "20x", "60x")
                     val speedValues = listOf(1.0, 5.0, 20.0, 60.0)
-                    var speedIndex by remember { mutableStateOf(0) }
+                    val speedIndex = speedValues.indices.minByOrNull {
+                        kotlin.math.abs(speedValues[it] - state.timeScale)
+                    } ?: 0
                     VisorButton(
                         label = speedLabels[speedIndex],
                         accent = VisorColors.VesperaAccent,
                         onClick = {
-                            speedIndex = (speedIndex + 1) % speedLabels.size
+                            val next = (speedIndex + 1) % speedValues.size
                             val transport = game as? com.voidalliances.core.transport.LocalServerTransport
                             scope.launch {
                                 runCatching {
                                     transport?.submitCommand(
-                                        com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = speedValues[speedIndex])
+                                        com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = speedValues[next])
                                     )
                                 }
                             }
