@@ -76,15 +76,14 @@ data class GameState(
     }
 
     /**
-     * Родная (стартовая) система игрока.
+     * Родная (стартовая) система игрока — система его планеты-столицы.
      *
-     * Сначала берём явную метку профиля, затем — систему его столицы
-     * (`capitalFaction`), чтобы старые сейвы без поля тоже были защищены.
-     * `null` значит: система неизвестна, правило захвата не применяется.
+     * Отдельного сериализуемого поля в профиле нет: столицу уже помечает
+     * [Planet.capitalFaction]. `null` значит: столицы в снимке нет (NPC или
+     * старый сейв), и правило защиты родной системы не применяется.
      */
     fun homeSystemIdOf(playerId: String?): String? {
         if (playerId == null) return null
-        playerById(playerId)?.homeSystemId?.let { return it }
         return planets.firstOrNull { it.ownerId == playerId && it.capitalFaction != null }?.systemId
     }
 

@@ -579,9 +579,10 @@ class LocalAuthoritativeServerTest {
         val upgradedHome = home.copy(
             slots = home.slots.map { if (it.type == BuildingType.HQ) it.copy(level = 4) else it }
         )
-        // У соперника есть родная система Sol: её планеты неприкосновенны.
-        val rival = base.otherPlayers.single { it.id == "player_rival" }
+        // Планета-столица соперника (`capitalFaction`) лежит в его родной
+        // системе Sol: даже выигранный штурм не меняет её владельца.
         val target = base.planet("planet_vesta")!!.copy(
+            capitalFaction = Faction.AEGIS,
             slots = listOf(BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 5))
         )
         val seed = base.copy(
@@ -591,9 +592,6 @@ class LocalAuthoritativeServerTest {
                     target.id -> target
                     else -> it
                 }
-            },
-            otherPlayers = base.otherPlayers.map {
-                if (it.id == rival.id) rival.copy(homeSystemId = "system_sol") else it
             }
         )
         val game = LocalAuthoritativeServer(clock = { now }, seed = seed)
@@ -622,7 +620,9 @@ class LocalAuthoritativeServerTest {
         assertTrue(report.survivingAttackerTroops.isNotEmpty())
         assertTrue(report.homeSystemProtected)
         assertFalse(report.isPlanetCaptured)
-        assertEquals(rival.id, planet.ownerId)
+        assertEquals("player_rival", planet.ownerId)
+        // Столица соперника остаётся его столицей: признак не стирается.
+        assertEquals(Faction.AEGIS, planet.capitalFaction)
         // Трофеи не начислены: захвата не было.
         assertTrue(report.lootedResources.totalUnits <= Resources.EPSILON)
 

@@ -49,13 +49,5 @@ data class PlayerProfile(
     val faction: Faction,
     val voidCores: Long = 0L,
     val stellarCredits: Long = 0L,
-    val cosmetics: CosmeticLoadout = CosmeticLoadout(),
-    /**
-     * Родная (стартовая) система игрока.
-     *
-     * Планеты этой системы нельзя захватить: даже выигранный штурм оставляет
-     * их за владельцем (защита от game over). `null` — у старых сейвов и NPC
-     * метки нет, тогда сервер берёт систему столицы по `capitalFaction`.
-     */
-    val homeSystemId: String? = null
+    val cosmetics: CosmeticLoadout = CosmeticLoadout()
 )

@@ -41,9 +41,7 @@ object GameStateSeed {
             allianceTag = "VOID",
             faction = Faction.VESPERA,
             voidCores = 250L,
-            stellarCredits = 1_200L,
-            // Родная система защищена от захвата: игрок не теряет стартовый мир.
-            homeSystemId = "system_sol"
+            stellarCredits = 1_200L
         )
 
         // Соперник нужен, чтобы правило протектората было видно локально:
