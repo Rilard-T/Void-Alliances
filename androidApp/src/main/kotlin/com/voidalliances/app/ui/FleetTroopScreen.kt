@@ -19,10 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,15 +43,21 @@ import java.util.Locale
  * загрузки хранится только как намерение и каждый раз нормализуется
  * ([FleetLoadout.normalize]): если десант погиб или ушёл в другой миссии,
  * счётчики экрана уменьшатся сами, без рассинхрона с сервером.
+ *
+ * План хранится не здесь, а в общем состоянии приложения: то же самое
+ * намерение применяется в окне отправки миссии с этой планеты-источника
+ * ([FleetLoadout.planForMission]), поэтому десант не нужно набирать заново.
  */
 @Composable
 fun FleetTroopScreen(
     state: GameState,
     accent: Color,
+    // План загрузки по планетам (id планеты -> десант) — общий с окном
+    // отправки миссии, а не локальный для этого экрана.
+    plans: Map<String, Map<TroopType, Int>> = emptyMap(),
+    onPlansChange: (Map<String, Map<TroopType, Int>>) -> Unit = {},
     onClose: () -> Unit,
 ) {
-    // План загрузки по планетам: id планеты -> выбранный десант.
-    var plans by remember { mutableStateOf<Map<String, Map<TroopType, Int>>>(emptyMap()) }
     val summaries = remember(state) { FleetTroopOverview.summarize(state) }
     val totals = remember(state) { FleetTroopOverview.totals(state) }
 
@@ -97,6 +100,12 @@ fun FleetTroopScreen(
                 color = VisorColors.TextDim,
                 maxLines = 2,
             )
+            VisorText(
+                "ПЛАН ПОДСТАВИТСЯ ПРИ ОТПРАВКЕ МИССИИ С ЭТОЙ ПЛАНЕТЫ",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+                maxLines = 2,
+            )
             Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
 
             if (summaries.isEmpty()) {
@@ -112,7 +121,7 @@ fun FleetTroopScreen(
                             plans[summary.planetId].orEmpty(),
                         ),
                         onPlanChange = { next ->
-                            plans = plans + (summary.planetId to next)
+                            onPlansChange(plans + (summary.planetId to next))
                         },
                     )
                 }

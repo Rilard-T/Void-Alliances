@@ -9,6 +9,7 @@ import com.voidalliances.core.model.DiplomaticStatus
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
+import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.net.GameApiService
 import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.net.RaidAnomalyRequest
@@ -105,6 +106,10 @@ fun VoidAlliancesApp(
     var showEmpireLog by remember { mutableStateOf(false) }
     var showAlliance by remember { mutableStateOf(false) }
     var showFleetTroops by remember { mutableStateOf(false) }
+    // План загрузки «Флот и десант» по планетам: общий для раздела
+    // и для окна отправки миссии с этой планеты-источника, чтобы десант
+    // не приходилось набирать заново.
+    var troopPlans by remember { mutableStateOf<Map<String, Map<TroopType, Int>>>(emptyMap()) }
     var allianceNameInput by remember { mutableStateOf("") }
     var allianceTagInput by remember { mutableStateOf("") }
     var allianceMessageInput by remember { mutableStateOf("") }
@@ -569,6 +574,14 @@ fun VoidAlliancesApp(
                                     originOptions = state.planets.filter { it.ownerId == state.player.id },
                                     targetPlanet = remotePlanet,
                                     accent = accent,
+                                    troopPlans = troopPlans,
+                                    onTroopPlanChange = { planetId, plan ->
+                                        if (plan.isEmpty()) {
+                                            troopPlans = troopPlans - planetId
+                                        } else if (troopPlans[planetId] != plan) {
+                                            troopPlans = troopPlans + (planetId to plan)
+                                        }
+                                    },
                                     onLaunchMission = { origin, missionType, ships, troops, cargo ->
                                         run {
                                             game.launchFleet(
@@ -947,6 +960,8 @@ fun VoidAlliancesApp(
                 FleetTroopScreen(
                     state = state,
                     accent = accent,
+                    plans = troopPlans,
+                    onPlansChange = { troopPlans = it },
                     onClose = { showFleetTroops = false },
                 )
             }

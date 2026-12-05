@@ -1,6 +1,7 @@
 package com.voidalliances.app.ui
 
 import com.voidalliances.core.economy.BuildingEffects
+import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.economy.DropStepper
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.MissionRules
@@ -577,6 +578,9 @@ fun RemotePlanetActionContent(
     originOptions: List<Planet> = listOf(originPlanet),
     targetPlanet: Planet,
     accent: Color,
+    // Общий план «Флот и десант» по планетам-источникам: id планеты -> десант.
+    troopPlans: Map<String, Map<TroopType, Int>> = emptyMap(),
+    onTroopPlanChange: (String, Map<TroopType, Int>) -> Unit = { _, _ -> },
     onLaunchMission: (Planet, MissionType, Map<ShipType, Int>, Map<TroopType, Int>, Resources) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -602,12 +606,48 @@ fun RemotePlanetActionContent(
     var cargoGas by remember { mutableStateOf(0.0) }
     var cargoCrystal by remember { mutableStateOf(0.0) }
 
+    // Правка десанта здесь сразу уходит в общий план: при следующем
+    // открытии окна состав подставится сам, и им же пользуется раздел
+    // «Флот и десант».
+    val updateTroops: (Map<TroopType, Int>) -> Unit = { next ->
+        val normalized = FleetLoadout.planForMission(
+            ships = selectedShips,
+            garrison = selectedOrigin.garrison,
+            planned = next,
+        )
+        selectedTroops = normalized
+        onTroopPlanChange(selectedOrigin.id, normalized)
+    }
+
+    // План из раздела «Флот и десант» применяется при открытии отправки:
+    // десант подрезается по живому гарнизону и вместимости кораблей на
+    // орбите, поэтому улететь больше, чем есть и чем влезает, нельзя.
     LaunchedEffect(selectedOrigin.id) {
-        selectedShips = emptyMap()
-        selectedTroops = emptyMap()
+        val availableShips = selectedOrigin.stationedFleet.filterValues { it > 0 }
+        val plan = FleetLoadout.planForMission(
+            ships = availableShips,
+            garrison = selectedOrigin.garrison,
+            planned = troopPlans[selectedOrigin.id].orEmpty(),
+        )
+        selectedShips = if (plan.isEmpty()) emptyMap() else availableShips
+        selectedTroops = plan
         cargoMetal = 0.0
         cargoGas = 0.0
         cargoCrystal = 0.0
+    }
+
+    // Корабли или гарнизон изменились (потери, возврат флота): уже
+    // выбранный десант подрезается по живому состоянию, без выхода за
+    // пределы вместимости и склада.
+    LaunchedEffect(selectedOrigin, selectedShips) {
+        if (selectedTroops.isNotEmpty()) {
+            val normalized = FleetLoadout.planForMission(
+                ships = selectedShips,
+                garrison = selectedOrigin.garrison,
+                planned = selectedTroops,
+            )
+            if (normalized != selectedTroops) selectedTroops = normalized
+        }
     }
 
     val availableShips = selectedOrigin.stationedFleet.filterValues { it > 0 }
@@ -739,6 +779,14 @@ fun RemotePlanetActionContent(
 
     if (troopCapacity > 0) {
         VisorText("ДЕСАНТ", style = VisorType.label, color = accent)
+        if (troopPlans[selectedOrigin.id].orEmpty().values.any { it > 0 }) {
+            VisorText(
+                "ЕСТЬ ПЛАН ИЗ РАЗДЕЛА «ФЛОТ И ДЕСАНТ»",
+                style = VisorType.micro,
+                color = accent,
+                maxLines = 2,
+            )
+        }
         val capacityUnits = troopCapacity.toInt()
         val usedWeight = selectedTroops.entries.sumOf { (troop, count) ->
             MissionRules.troopWeight(troop) * count
@@ -767,26 +815,21 @@ fun RemotePlanetActionContent(
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     // Шаг ±5, а не ±1: 20 пехотинцев или 5 танков набираются парой нажатий.
                     VisorButton(label = "-${DropStepper.STEP}", accent = accent, enabled = sel > 0, onClick = {
-                        selectedTroops = selectedTroops.toMutableMap().apply {
-                            put(troop, DropStepper.decrease(sel))
-                        }
+                        updateTroops(selectedTroops + (troop to DropStepper.decrease(sel)))
                     }, modifier = Modifier.width(32.dp).height(20.dp))
                     VisorButton(label = "+${DropStepper.STEP}", accent = accent, enabled = sel < maxCount, onClick = {
-                        selectedTroops = selectedTroops.toMutableMap().apply {
-                            put(
-                                troop,
-                                DropStepper.increase(
-                                    troop = troop,
-                                    count = sel,
-                                    available = availableTroops,
-                                    usedWeight = usedWeight,
-                                    capacity = capacityUnits,
-                                ),
-                            )
-                        }
+                        updateTroops(
+                            selectedTroops + (troop to DropStepper.increase(
+                                troop = troop,
+                                count = sel,
+                                available = availableTroops,
+                                usedWeight = usedWeight,
+                                capacity = capacityUnits,
+                            )),
+                        )
                     }, modifier = Modifier.width(32.dp).height(20.dp))
                     VisorButton(label = "MAX", accent = accent, enabled = sel < maxCount, onClick = {
-                        selectedTroops = selectedTroops.toMutableMap().apply { put(troop, maxCount) }
+                        updateTroops(selectedTroops + (troop to maxCount))
                     }, modifier = Modifier.width(36.dp).height(20.dp))
                 }
             }

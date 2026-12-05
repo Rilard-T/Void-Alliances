@@ -232,4 +232,77 @@ class FleetLoadoutTest {
         )
         assertFalse(FleetTroopOverview.totals(state).inTransitTroops.containsKey(TroopType.MECH))
     }
+
+    @Test
+    fun `mission plan applies the saved loadout within live garrison`() {
+        // План из «Флот и десант»: 10 осадных танков. В казарме осталось 4,
+        // поэтому на авианосец (100 мест) уйдут только 4 танка.
+        val applied = FleetLoadout.planForMission(
+            ships = mapOf(carrier to 1),
+            garrison = mapOf(TroopType.SIEGE_TANK to 4, TroopType.MECH to 10),
+            planned = mapOf(TroopType.SIEGE_TANK to 10, TroopType.MECH to 10),
+        )
+        assertEquals(mapOf(TroopType.SIEGE_TANK to 4, TroopType.MECH to 10), applied)
+        assertTrue(FleetLoadout.fits(mapOf(carrier to 1), applied))
+    }
+
+    @Test
+    fun `mission plan is clipped by the ships left on orbit`() {
+        // План набирался под авианосец и транспорт (150 мест).
+        val saved = mapOf(TroopType.SIEGE_TANK to 10, TroopType.MECH to 10)
+        val garrison = mapOf(TroopType.SIEGE_TANK to 10, TroopType.MECH to 10)
+        val before = FleetLoadout.planForMission(
+            ships = mapOf(carrier to 1, cargo to 1),
+            garrison = garrison,
+            planned = saved,
+        )
+        assertEquals(saved, before)
+
+        // Авианосец погиб — на транспорте (50 мест) влезает 5 танков.
+        val after = FleetLoadout.planForMission(
+            ships = mapOf(cargo to 1),
+            garrison = garrison,
+            planned = saved,
+        )
+        assertEquals(mapOf(TroopType.SIEGE_TANK to 5), after)
+        assertTrue(FleetLoadout.fits(mapOf(cargo to 1), after))
+    }
+
+    @Test
+    fun `mission plan without ships or garrison launches no troops`() {
+        assertTrue(
+            FleetLoadout.planForMission(
+                ships = emptyMap(),
+                garrison = mapOf(TroopType.INFANTRY to 50),
+                planned = mapOf(TroopType.INFANTRY to 10),
+            ).isEmpty(),
+        )
+        assertTrue(
+            FleetLoadout.planForMission(
+                ships = mapOf(carrier to 1),
+                garrison = emptyMap(),
+                planned = mapOf(TroopType.INFANTRY to 10),
+            ).isEmpty(),
+        )
+    }
+
+    @Test
+    fun `mission plan matches the load suggested on the fleet screen`() {
+        val ships = mapOf(carrier to 1, cargo to 1)
+        val garrison = mapOf(
+            TroopType.SIEGE_TANK to 10,
+            TroopType.MECH to 50,
+            TroopType.INFANTRY to 500,
+        )
+        val suggested = FleetLoadout.suggestedLoad(ships, garrison)
+        assertEquals(suggested, FleetLoadout.planForMission(ships, garrison, suggested))
+    }
+
+    @Test
+    fun `mission plan is idempotent`() {
+        val ships = mapOf(carrier to 1)
+        val garrison = mapOf(TroopType.INFANTRY to 40)
+        val once = FleetLoadout.planForMission(ships, garrison, mapOf(TroopType.INFANTRY to 40))
+        assertEquals(once, FleetLoadout.planForMission(ships, garrison, once))
+    }
 }
