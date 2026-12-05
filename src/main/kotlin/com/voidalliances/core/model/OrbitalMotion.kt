@@ -25,9 +25,19 @@ object OrbitalMotion {
     /** Радиус орбиты в единицах сцены (орбита 1 = 1.4). */
     fun radius(orbit: Int): Float = 1.4f + (orbit - 1).coerceAtLeast(0) * 0.75f
 
+    /**
+     * Неподвижный угол планеты на орбите для режима системы.
+     *
+     * В просмотре системы планеты не должны уезжать с орбит: позиция зависит
+     * только от индекса и id, поэтому камера и фокус не дёргаются, пока игрок
+     * рассматривает карту. Живое вращение остаётся только у флотов и аномалий.
+     */
+    fun staticAngleRad(index: Int, planetId: String): Double =
+        index * 1.37 + planetId.hashCode() * 0.013
+
     /** Текущий угол планеты на орбите (радианы). */
     fun angleRad(index: Int, planetId: String, nowMs: Long): Double =
-        index * 1.37 + planetId.hashCode() * 0.013 + seconds(nowMs) * ANGULAR_SPEED
+        staticAngleRad(index, planetId) + seconds(nowMs) * ANGULAR_SPEED
 
     /** Позиция планеты в плоскости орбит (x, y, z). */
     fun position(index: Int, planetId: String, orbit: Int, nowMs: Long): Triple<Float, Float, Float> {

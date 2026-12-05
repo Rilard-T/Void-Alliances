@@ -115,7 +115,7 @@ class MechanicsTest {
     }
 
     @Test
-    fun `colony build is paid from the imperial treasury`() = runTest {
+    fun `colony build is paid only from its own planet stock`() = runTest {
         val base = GameStateSeed.newGame(now)
         val colonySlots = listOf(BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 1)) +
             (1..9).map { BuildingSlot(slotId = it) } +
@@ -136,15 +136,33 @@ class MechanicsTest {
         )
 
         val homeBefore = game.getPlayerState().planet("planet_helios")!!.resources
+        // Общего котла больше нет: пустая колония не оплачивает стройку
+        // ресурсами метрополии, сервер честно отказывает.
+        val rejected = runCatching {
+            game.startUpgrade("planet_colony", slotId = 1, buildingType = BuildingType.METAL_MINE)
+        }.exceptionOrNull() as? GameException
+        assertEquals(GameErrorCode.INSUFFICIENT_RESOURCES, rejected?.code)
+
+        // Ресурсы попадают на колонию только явной логистикой (перевозка флотом
+        // или админ-начисление), а не переливом из общей казны.
+        game.adminAddResources(
+            planetId = "planet_colony",
+            metal = 2_000.0,
+            gas = 1_000.0,
+            crystals = 200.0,
+            cap = 200_000.0
+        )
         val after = game.startUpgrade("planet_colony", slotId = 1, buildingType = BuildingType.METAL_MINE)
 
-        assertEquals(0.0, after.planet("planet_colony")!!.resources.metal, 1e-9)
-        assertTrue(
-            after.planet("planet_helios")!!.resources.metal < homeBefore.metal,
-            "Стоимость должна списываться из казны империи, а не только с планеты стройки"
+        assertTrue(after.planet("planet_colony")!!.resources.metal < 2_000.0, "Стоимость платит колония")
+        assertEquals(
+            homeBefore.metal,
+            after.planet("planet_helios")!!.resources.metal,
+            1e-6,
+            "Метрополия не оплачивает стройку другой колонии"
         )
         assertTrue(after.planet("planet_colony")!!.slot(1)!!.isUpgrading)
-        // Добыча и учёт считаются по всей империи.
+        // Суммарная сводка по империи остаётся только для отображения.
         assertTrue(after.empireResources().metal > 0.0)
         assertEquals(
             after.ownedPlanets().size,

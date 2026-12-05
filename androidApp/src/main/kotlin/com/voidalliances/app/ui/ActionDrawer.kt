@@ -120,9 +120,9 @@ fun ActionDrawer(
  * поэтому они же показываются рядом с ценами.
  */
 @Composable
-fun EmpireTreasury(resources: Resources, accent: Color) {
+fun PlanetStock(resources: Resources, accent: Color) {
     VisorText(
-        "КАЗНА ИМПЕРИИ: ${formatAmount(resources.metal)} M · ${formatAmount(resources.gas)} G · ${formatAmount(resources.crystals)} C",
+        "СКЛАД ПЛАНЕТЫ: ${formatAmount(resources.metal)} M · ${formatAmount(resources.gas)} G · ${formatAmount(resources.crystals)} C",
         style = VisorType.micro,
         color = accent,
     )
@@ -144,8 +144,8 @@ fun SlotActionContent(
     onDemolish: () -> Unit = {},
     /** Сбрасывает прошлую ошибку верфи при смене вкладки MK1/MK2/MK3 или выборе корабля. */
     onClearError: () -> Unit = {},
-    /** Казна империи: стоимость строительства проверяется по всем колониям. */
-    empireResources: Resources = planet.resources,
+    /** Склад этой планеты: стоимость строительства списывается только отсюда. */
+    localResources: Resources = planet.resources,
 ) {
     VisorText(
         if (slot.isOrbitalSlot) "ORBITAL SLOT" else "SLOT ${"%02d".format(slot.slotId)}",
@@ -158,7 +158,7 @@ fun SlotActionContent(
         style = VisorType.label,
         color = VisorColors.TextPrimary,
     )
-    EmpireTreasury(empireResources, accent)
+    PlanetStock(localResources, accent)
     Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
     if (slot.isUpgrading) {
         VisorText("СТРОЙКА ИДЁТ", style = VisorType.micro, color = VisorColors.TextDim)
@@ -195,8 +195,8 @@ fun SlotActionContent(
         VisorText(effect.description, style = VisorType.micro, color = VisorColors.TextDim)
         VisorText("Сейчас: ${effect.current}", style = VisorType.micro, color = accent)
         VisorText("След. ур.: ${effect.next}", style = VisorType.micro, color = VisorColors.VesperaAccent)
-        // Стоимость платится из казны империи, а не только с этой планеты.
-        val hasRes = empireResources.covers(cost)
+        // Стоимость платится со склада этой планеты, а не из общего котла.
+        val hasRes = localResources.covers(cost)
         VisorText(
             "Стоимость: ${formatAmount(cost.metal)} M · ${formatAmount(cost.gas)} G · ${formatAmount(cost.crystals)} C",
             style = VisorType.micro,
@@ -204,7 +204,7 @@ fun SlotActionContent(
         )
         if (!hasRes) {
             VisorText(
-                "НЕ ХВАТАЕТ В КАЗНЕ ИМПЕРИИ",
+                "НЕ ХВАТАЕТ НА СКЛАДЕ ПЛАНЕТЫ · ПЕРЕВЕЗИ РЕСУРСЫ ФЛОТОМ",
                 style = VisorType.micro,
                 color = VisorColors.ProgressAttack,
             )
@@ -332,8 +332,8 @@ fun SlotActionContent(
             val shipType = ShipType(hull, selectedTier)
             val cost = Economy.shipCost(shipType, 1)
             val buildSec = Economy.shipBuildSeconds(shipType, techLabLevel)
-            // Стоимость списывается с казны империи — по ней же и проверяем.
-            val canAfford = empireResources.covers(cost)
+            // Стоимость списывается со склада этой планеты — по нему и проверяем.
+            val canAfford = localResources.covers(cost)
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -454,7 +454,7 @@ fun SlotActionContent(
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf(1, 5, 10).forEach { count ->
                             val cost = TroopCatalog.cost(troop, count)
-                            val canAfford = empireResources.covers(cost)
+                            val canAfford = localResources.covers(cost)
                             VisorButton(
                                 label = "$count",
                                 accent = accent,
@@ -502,7 +502,7 @@ fun SlotActionContent(
             listOf(1, 5, 10).forEach { count ->
                 val cost = Economy.orbitalDefenseCost(slot.level, count)
                 val buildSec = Economy.orbitalDefenseBuildSeconds(slot.level, count)
-                val canAfford = empireResources.covers(cost)
+                val canAfford = localResources.covers(cost)
                 VisorButton(
                     label = "+$count",
                     accent = accent,
@@ -538,13 +538,13 @@ fun PlanetActionContent(
     lastBattleId: String?,
     accent: Color = VisorColors.AegisAccent,
     onOpenReplay: (String) -> Unit,
-    /** Суммарные ресурсы империи: по ним списывается стоимость построек. */
-    empireResources: Resources = planet.resources,
+    /** Склад этой планеты: по нему списывается стоимость построек и заказов. */
+    localResources: Resources = planet.resources,
 ) {
     VisorText(planet.name.uppercase(Locale.US), style = VisorType.label, color = VisorColors.TextPrimary)
     VisorText("ORBIT ${planet.orbit} · HQ ${planet.hqLevel}", style = VisorType.micro, color = VisorColors.TextDim)
     Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-    EmpireTreasury(empireResources, accent)
+    PlanetStock(localResources, accent)
     VisorText(
         "НА ПЛАНЕТЕ: ${formatAmount(planet.resources.metal)} M · ${formatAmount(planet.resources.gas)} G · ${formatAmount(planet.resources.crystals)} C",
         style = VisorType.micro,

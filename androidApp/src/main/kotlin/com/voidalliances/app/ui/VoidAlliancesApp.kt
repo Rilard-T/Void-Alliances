@@ -9,6 +9,7 @@ import com.voidalliances.core.model.DiplomaticStatus
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
+import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.net.GameApiService
@@ -393,9 +394,9 @@ fun VoidAlliancesApp(
                 if (visorVisible) {
                     TopTelemetryBar(
                         player = state.player,
-                        // Имперский учёт: вверху показываем суммарные ресурсы всех
-                        // колоний — именно с них списывается стоимость.
-                        resources = state.empireResources(),
+                        // Локальный склад: вверху показываем ресурсы выбранной
+                        // планеты — именно с них списывается стоимость.
+                        resources = ownPlanet?.resources ?: Resources.ZERO,
                         voidCores = state.player.voidCores,
                         onProfileClick = { showProfile = true },
                         onSettingsClick = { showSettings = true },
@@ -418,6 +419,7 @@ fun VoidAlliancesApp(
                             onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
                             onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
                             onCollectMission = { mid -> collectMissionSafely(mid) },
+                            onCancelMission = { mid -> run { game.cancelMission(mid) } },
                             contentMaxHeight = hudContentMax,
                             bottomSafeMargin = bottomSafe,
                         )
@@ -573,7 +575,7 @@ fun VoidAlliancesApp(
                                     // Переключение MK1/MK2/MK3 и выбор корабля снимают
                                     // прошлую ошибку верфи, а не держат её на экране.
                                     onClearError = { error = null },
-                                    empireResources = state.empireResources(),
+                                    localResources = ownPlanet.resources,
                                 )
                             }
                             remotePlanet != null -> {
@@ -652,7 +654,7 @@ fun VoidAlliancesApp(
                                             battleSummaryReport = rep
                                         }
                                     },
-                                    empireResources = state.empireResources(),
+                                    localResources = ownPlanet.resources,
                                 )
                             }
                         }
@@ -941,15 +943,21 @@ fun VoidAlliancesApp(
                                     inner()
                                 },
                             )
+                            // Пустой ввод нельзя отправить: кнопка выключена, а нажатие
+                            // проверяет trim() ещё раз, чтобы пробелы не улетали в чат.
+                            val canSendAllianceMessage = allianceMessageInput.trim().isNotEmpty()
                             VisorButton(
                                 label = "ОТПРАВИТЬ",
                                 accent = VisorColors.VesperaAccent,
+                                enabled = canSendAllianceMessage,
                                 onClick = {
-                                    val text = allianceMessageInput
-                                    scope.launch {
-                                        game.sendAllianceMessage(text)
+                                    val text = allianceMessageInput.trim()
+                                    if (text.isNotEmpty()) {
+                                        scope.launch {
+                                            runCatching { game.sendAllianceMessage(text) }
+                                        }
+                                        allianceMessageInput = ""
                                     }
-                                    allianceMessageInput = ""
                                 },
                                 modifier = Modifier.width(100.dp).height(22.dp),
                             )

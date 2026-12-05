@@ -106,4 +106,23 @@ object CosmeticCatalog {
     )
 
     fun find(itemId: String): CosmeticItem? = items.firstOrNull { it.id == itemId }
+
+    /** Категории, которые видно в профиле командира: планеты, звёзды и туманности. */
+    val profileCategories: Set<CosmeticCategory> = setOf(
+        CosmeticCategory.PLANET_ATMOSPHERE,
+        CosmeticCategory.PLANET_NIGHT_LIGHTS,
+        CosmeticCategory.PLANET_ORBITAL_RING,
+        CosmeticCategory.STAR_SPECTRUM,
+        CosmeticCategory.STAR_CORONA,
+        CosmeticCategory.BINARY_SYSTEM,
+        CosmeticCategory.NEBULA_GLOW
+    )
+
+    /**
+     * Косметика профиля: скины планет и звёзд.
+     *
+     * Косметику кораблей (SHIP_SKIN, TRAIL/SHIELD/WEAPON VFX) в профиле не
+     * показываем: она относится к отдельному экрану флота и путала список.
+     */
+    val profileItems: List<CosmeticItem> = items.filter { it.category in profileCategories }
 }

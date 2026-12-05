@@ -269,8 +269,10 @@ fun ProfileDialog(
                     VisorText("ИМПЕРСКИЕ БОНУСЫ", style = VisorType.label, color = accent)
                     profile.bonuses.forEach { bonus -> BonusRow(bonus = bonus, accent = accent) }
                     Spacer(Modifier.height(10.dp))
-                    VisorText("КОСМЕТИКА", style = VisorType.label, color = VisorColors.TextPrimary)
-                    CosmeticCatalog.items.forEach { cosmetic ->
+                    // Косметика кораблей живёт на отдельном экране флота: в профиле
+                    // показываем только скины планет, звёзд и туманностей.
+                    VisorText("КОСМЕТИКА ПЛАНЕТ И ЗВЁЗД", style = VisorType.label, color = VisorColors.TextPrimary)
+                    CosmeticCatalog.profileItems.forEach { cosmetic ->
                         CosmeticRow(
                             cosmetic = cosmetic,
                             owned = ownedCosmetics.contains(cosmetic.id),

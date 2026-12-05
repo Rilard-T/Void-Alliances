@@ -48,6 +48,11 @@ fun ActiveOperationsHud(
     onSpeedUpShipOrder: (planetId: String, orderId: String) -> Unit,
     onSpeedUpTroopOrder: (planetId: String, orderId: String) -> Unit,
     onCollectMission: (missionId: String) -> Unit,
+    /**
+     * Ручной отзыв флота домой (кнопка [ВЕРНУТЬ] в строке миссии).
+     * Сервер снимает миссию и возвращает корабли/десант/груз на базу.
+     */
+    onCancelMission: (missionId: String) -> Unit = {},
     modifier: Modifier = Modifier,
     /**
      * Потолок высоты прокручиваемого списка операций. Экран задаёт его сам,
@@ -215,6 +220,10 @@ fun ActiveOperationsHud(
                         // Кнопка лишь ускоряет процедуру: флот не исчезает, а уходит домой.
                         actionLabel = if (isArrived) "ФОРСАЖ" else null,
                         actionEnabled = true,
+                        // Пока флот в пути, его можно вернуть вручную, не довозя
+                        // миссию до цели: корабли вернутся на базу.
+                        recallLabel = if (!isArrived && !isReturning) "ВЕРНУТЬ" else null,
+                        onRecall = { onCancelMission(mission.missionId) },
                         accent = VisorColors.AegisAccent,
                         onAction = { onCollectMission(mission.missionId) },
                     )
@@ -234,6 +243,9 @@ private fun OperationRow(
     actionEnabled: Boolean,
     accent: Color,
     onAction: () -> Unit,
+    /** Вторая кнопка (ручной отзыв флота); null — не показывать. */
+    recallLabel: String? = null,
+    onRecall: () -> Unit = {},
 ) {
     Row(
         Modifier
@@ -258,6 +270,14 @@ private fun OperationRow(
                 status,
                 style = VisorType.micro,
                 color = if (status.startsWith("НА ОРБИТЕ")) tagColor else VisorColors.TextDim,
+            )
+        }
+        if (recallLabel != null) {
+            VisorButton(
+                label = recallLabel,
+                accent = VisorColors.TextDim,
+                onClick = onRecall,
+                modifier = Modifier.width(58.dp).height(20.dp),
             )
         }
         if (actionLabel != null) {

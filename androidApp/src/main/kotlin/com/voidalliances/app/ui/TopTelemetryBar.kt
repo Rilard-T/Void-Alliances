@@ -49,8 +49,8 @@ import java.util.Locale
 fun TopTelemetryBar(
     player: PlayerProfile,
     /**
-     * Суммарные ресурсы империи (все колонии), а не одной планеты:
-     * сервер списывает стоимость построек именно из этой казны.
+     * Ресурсы выбранной планеты: общего котла нет, сервер списывает стоимость
+     * построек и заказов со склада конкретной колонии.
      */
     resources: Resources,
     voidCores: Long,
@@ -98,7 +98,7 @@ fun TopTelemetryBar(
 
             Spacer(Modifier.weight(1f))
 
-            // Center: казна империи (сумма по всем подконтрольным планетам).
+            // Center: склад выбранной планеты (траты — только из него).
             if (compact) {
                 VisorText(
                     "М${formatAmount(resources.metal)}·Г${formatAmount(resources.gas)}" +
@@ -111,8 +111,8 @@ fun TopTelemetryBar(
                     horizontalArrangement = Arrangement.spacedBy(11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // «ИМП» = империя: сумма по всем подконтрольным планетам.
-                    VisorText("ИМП", style = VisorType.micro, color = VisorColors.TextDim)
+                    // «ПЛ» = выбранная планета: траты идут с её склада.
+                    VisorText("ПЛ", style = VisorType.micro, color = VisorColors.TextDim)
                     ResourceReadout("MTL", resources.metal)
                     ResourceReadout("GAS", resources.gas)
                     ResourceReadout("CRY", resources.crystals)

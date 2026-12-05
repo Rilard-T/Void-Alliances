@@ -236,7 +236,7 @@ class StarSystemRenderer(
         val focusPos = if (focusPlanet != null) {
             val idx = scene.planets.indexOf(focusPlanet).coerceAtLeast(0)
             val radius = 1.4f + (focusPlanet.orbit - 1).coerceAtLeast(0) * 0.75f
-            val angle = orbitAngle(focusPlanet, idx, nowMs)
+            val angle = orbitAngle(focusPlanet, idx)
             floatArrayOf(
                 (cos(angle) * radius).toFloat(),
                 (0.15 * sin(angle * 0.7 + idx)).toFloat(),
@@ -316,7 +316,7 @@ class StarSystemRenderer(
             // Угол считается в Double от завёрнутой фазы: раньше `now` (эпоха, ~1.7e12)
             // приводился к Float, точность мантиссы терялась, и планеты либо стояли,
             // либо прыгали по орбите.
-            val angle = orbitAngle(planet, index, now)
+            val angle = orbitAngle(planet, index)
             val px = (cos(angle) * radius).toFloat()
             val pz = (sin(angle) * radius).toFloat()
             val py = (0.15 * sin(angle * 0.7 + index)).toFloat()
@@ -742,11 +742,12 @@ class StarSystemRenderer(
         (nowMs / 1000.0) % SIMULATION_WRAP_SECONDS
 
     /**
-     * Угол планеты на орбите: та же формула, что в core (OrbitalMotion),
-     * поэтому тесты проверяют именно то, что рисует карта.
+     * Угол планеты на орбите: неподвижный (та же формула, что в core),
+     * поэтому в режиме системы планеты не смещаются во время просмотра.
+     * Живое вращение оставлено флотам и аномалиям.
      */
-    private fun orbitAngle(planet: Planet, index: Int, nowMs: Long): Double =
-        OrbitalMotion.angleRad(index, planet.id, nowMs)
+    private fun orbitAngle(planet: Planet, index: Int): Double =
+        OrbitalMotion.staticAngleRad(index, planet.id)
 
     private fun anomalyAngle(index: Int, nowMs: Long): Double =
         index * 2.1 + simulationSeconds(nowMs) / 5.0

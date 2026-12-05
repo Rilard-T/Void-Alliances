@@ -222,8 +222,8 @@ class LocalAuthoritativeServer(
 
         val cost = Economy.upgradeCost(buildingType, slot.level)
         // Стоимость проверяется и списывается по казне всей империи, а не по
-        // одной планете: иначе на новой колонии с пустым складом нельзя было
-        // начать даже первую постройку.
+        // этой планете: склад колонии локальный, общий котёл империи больше не
+        // оплачивает стройку — ресурсы нужно завезти на планету заранее.
         val techLabLevel = planet.slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.level } ?: 0
         val durationSeconds = Economy.upgradeDurationSeconds(buildingType, slot.level, planet.hqLevel, techLabLevel)
         // Ресурсы списываются сразу при старте стройки — так же ведёт себя настоящий сервер.
@@ -239,7 +239,7 @@ class LocalAuthoritativeServer(
                 }
             }
         )
-        current.replacePlanet(updated).payEmpireCost(planet.id, cost)
+        current.replacePlanet(updated).payPlanetCost(planet.id, cost)
     }
 
     override suspend fun demolishBuilding(planetId: String, slotId: Int): GameState = mutate { current, _ ->
@@ -352,7 +352,7 @@ class LocalAuthoritativeServer(
             planet.copy(
                 shipBuildQueue = planet.shipBuildQueue + order
             )
-        ).payEmpireCost(planet.id, cost)
+        ).payPlanetCost(planet.id, cost)
     }
 
     override suspend fun buildTroops(
@@ -404,7 +404,7 @@ class LocalAuthoritativeServer(
             planet.copy(
                 troopBuildQueue = planet.troopBuildQueue + order
             )
-        ).payEmpireCost(planet.id, cost)
+        ).payPlanetCost(planet.id, cost)
     }
 
     override suspend fun buildOrbitalDefense(
@@ -432,7 +432,7 @@ class LocalAuthoritativeServer(
             planet.copy(
                 orbitalDefenseBuildQueue = planet.orbitalDefenseBuildQueue + order
             )
-        ).payEmpireCost(planet.id, cost)
+        ).payPlanetCost(planet.id, cost)
     }
 
     override suspend fun speedUpOrbitalDefenseBuild(planetId: String, orderId: String): GameState =
@@ -2400,38 +2400,25 @@ class LocalAuthoritativeServer(
         maxOf(now, completesAtValues.maxOrNull() ?: now)
 
     /**
-     * Списывает стоимость с казны империи.
+     * Списывает стоимость со склада самой планеты.
      *
-     * Порядок детерминирован: сначала планета-инициатор, затем остальные колонии
-     * по id. Так постройка на новой колонии оплачивается ресурсами метрополии,
-     * а тесты остаются воспроизводимыми (никаких случайных порядков Map).
+     * Общего котла нет: каждая колония живёт на своём складе, поэтому стройка,
+     * верфь, казарма и оборона оплачиваются только тем, что уже лежит на этой
+     * планете. Перевозка ресурсов на другую колонию — отдельная логистика:
+     * миссия TRANSPORT/DEPLOY с грузом и проверкой трюма кораблей
+     * (см. `launchFleet`), плюс админ-начисление в DEV-меню.
      */
-    private fun GameState.payEmpireCost(planetId: String, cost: Resources): GameState {
+    private fun GameState.payPlanetCost(planetId: String, cost: Resources): GameState {
         if (cost.totalUnits <= Resources.EPSILON) return this
-        val pool = empireResources()
-        if (!pool.covers(cost)) {
+        val planet = planet(planetId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Планета $planetId не найдена")
+        if (!planet.resources.covers(cost)) {
             throw GameException(
                 GameErrorCode.INSUFFICIENT_RESOURCES,
-                "Нужно $cost, в казне империи $pool"
+                "Нужно $cost, на планете ${planet.name} ${planet.resources}"
             )
         }
-        var remaining = cost
-        val payer = listOfNotNull(planet(planetId)) +
-            planets.filter { it.ownerId == player.id && it.id != planetId }.sortedBy { it.id }
-        val paid = mutableMapOf<String, Planet>()
-        for (planet in payer) {
-            if (remaining.totalUnits <= Resources.EPSILON) break
-            val take = Resources(
-                metal = minOf(planet.resources.metal, remaining.metal),
-                gas = minOf(planet.resources.gas, remaining.gas),
-                crystals = minOf(planet.resources.crystals, remaining.crystals),
-                serverTimestamp = planet.resources.serverTimestamp
-            )
-            if (take.totalUnits <= Resources.EPSILON) continue
-            paid[planet.id] = planet.copy(resources = planet.resources - take)
-            remaining = remaining - take
-        }
-        return copy(planets = planets.map { paid[it.id] ?: it })
+        return replacePlanet(planet.copy(resources = planet.resources - cost))
     }
 
     /**
