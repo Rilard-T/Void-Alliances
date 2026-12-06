@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -32,13 +31,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -47,7 +49,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -165,16 +169,27 @@ fun Faction.visorSecondary(): Color = visorPalette().secondary
 
 /**
  * Тактическая форма со скошенными под 45° углами (верхний левый и нижний правый).
+ * Переводит [chamferSize] в пиксели через `Density`, чтобы контур `VisorPanel`
+ * и обрезка совпадали пиксел-в-пиксель и не срезали шапки скролла.
  */
-fun TacticalChamferShape(chamferSize: Dp = 8.dp): Shape = GenericShape { size, _ ->
-    val c = chamferSize.value.coerceAtMost(minOf(size.width, size.height) * 0.25f)
-    moveTo(c, 0f)
-    lineTo(size.width, 0f)
-    lineTo(size.width, size.height - c)
-    lineTo(size.width - c, size.height)
-    lineTo(0f, size.height)
-    lineTo(0f, c)
-    close()
+fun TacticalChamferShape(chamferSize: Dp = 8.dp): Shape = object : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val c = with(density) { chamferSize.toPx() }.coerceAtMost(minOf(size.width, size.height) * 0.25f)
+        val path = Path().apply {
+            moveTo(c, 0f)
+            lineTo(size.width, 0f)
+            lineTo(size.width, size.height - c)
+            lineTo(size.width - c, size.height)
+            lineTo(0f, size.height)
+            lineTo(0f, c)
+            close()
+        }
+        return Outline.Generic(path)
+    }
 }
 
 /**
@@ -353,10 +368,11 @@ fun PlayerAvatar(
 
 @Composable
 fun SettingsGlyph(onClick: () -> Unit, size: Dp = 24.dp) {
+    val currentOnClick by rememberUpdatedState(onClick)
     Box(
         Modifier
             .size(size)
-            .pointerInput(Unit) { detectTapGestures { onClick() } },
+            .pointerInput(Unit) { detectTapGestures { currentOnClick() } },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(size)) {
@@ -635,11 +651,12 @@ fun BonusRow(bonus: CommanderBonus, accent: Color) {
 
 @Composable
 fun ColonyRow(colony: ColonySummary, accent: Color, onClick: () -> Unit) {
+    val currentOnClick by rememberUpdatedState(onClick)
     Row(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp)
-            .pointerInput(colony.planetId) { detectTapGestures { onClick() } },
+            .pointerInput(colony.planetId) { detectTapGestures { currentOnClick() } },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -706,20 +723,26 @@ fun VisorButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Всегда держим актуальную лямбду: иначе `pointerInput(enabled)` при
+    // неизменном `enabled = true` вызывает устаревшее замыкание (ломало `-`/`+`
+    // в ActionDrawer и заставляло кнопку скорости залипать на `5x`).
+    val currentOnClick by rememberUpdatedState(onClick)
     Box(
         modifier = modifier
+            .clip(RoundedCornerShape(2.dp))
             .background(
-                if (enabled) VisorColors.Void.copy(alpha = 0.08f) else VisorColors.ButtonDisabled,
+                if (enabled) VisorColors.Panel.copy(alpha = 0.82f) else VisorColors.ButtonDisabled,
                 RoundedCornerShape(2.dp),
             )
             .border(
                 1.dp,
-                if (enabled) accent.copy(alpha = 0.4f) else VisorColors.Hairline,
+                if (enabled) accent.copy(alpha = 0.55f) else VisorColors.Hairline,
                 RoundedCornerShape(2.dp),
             )
             .pointerInput(enabled) {
-                if (enabled) detectTapGestures { onClick() }
-            },
+                if (enabled) detectTapGestures { currentOnClick() }
+            }
+            .padding(horizontal = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         VisorText(

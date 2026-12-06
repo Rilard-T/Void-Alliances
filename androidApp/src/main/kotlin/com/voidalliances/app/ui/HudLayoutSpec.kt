@@ -17,6 +17,7 @@ data class HudLayoutSpec(
     val heightClass: HudHeightClass,
     val showFullTelemetry: Boolean,
     val leftColumnMaxWidth: Dp,
+    val rightColumnWidth: Dp,
     val drawerMaxWidthFraction: Float,
     val drawerTwoColumns: Boolean,
     val modalMaxWidth: Dp,
@@ -41,6 +42,11 @@ data class HudLayoutSpec(
                     HudWidthClass.NARROW -> (maxWidth * 0.44f).coerceAtLeast(168.dp)
                     HudWidthClass.STANDARD -> 260.dp
                     HudWidthClass.WIDE -> 320.dp
+                },
+                rightColumnWidth = when (widthClass) {
+                    HudWidthClass.NARROW -> 180.dp
+                    HudWidthClass.STANDARD -> 188.dp
+                    HudWidthClass.WIDE -> 196.dp
                 },
                 drawerMaxWidthFraction = when (widthClass) {
                     HudWidthClass.NARROW -> 0.92f

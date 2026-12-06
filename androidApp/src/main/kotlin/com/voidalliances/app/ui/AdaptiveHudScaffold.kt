@@ -72,6 +72,10 @@ fun AdaptiveHudScaffold(
 
                 Spacer(Modifier.height(4.dp))
 
+                val safeLeftMax = minOf(
+                    spec.leftColumnMaxWidth,
+                    (maxWidth - spec.rightColumnWidth - 24.dp).coerceAtLeast(120.dp),
+                )
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -80,7 +84,7 @@ fun AdaptiveHudScaffold(
                 ) {
                     Column(
                         modifier = Modifier
-                            .widthIn(min = 168.dp, max = spec.leftColumnMaxWidth)
+                            .widthIn(min = minOf(168.dp, safeLeftMax), max = safeLeftMax)
                             .fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -92,9 +96,10 @@ fun AdaptiveHudScaffold(
 
                     Column(
                         modifier = Modifier
+                            .width(spec.rightColumnWidth)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
                         horizontalAlignment = Alignment.End,
                     ) {
                         rightContent(spec)
@@ -268,15 +273,15 @@ private fun AdaptiveHudPreviewSample() {
             },
             rightContent = {
                 ProtectorateBadge()
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    VisorButton(label = "АЛЬЯНС", accent = VisorColors.VesperaSecondary, onClick = {}, modifier = Modifier.width(82.dp).height(22.dp))
-                    VisorButton(label = "ЖУРНАЛ 1", accent = VisorColors.PirateRaid, onClick = {}, modifier = Modifier.width(82.dp).height(22.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    VisorButton(label = "АЛЬЯНС", accent = VisorColors.VesperaSecondary, onClick = {}, modifier = Modifier.weight(1f).height(22.dp))
+                    VisorButton(label = "ЖУРНАЛ 1", accent = VisorColors.PirateRaid, onClick = {}, modifier = Modifier.weight(1f).height(22.dp))
                 }
-                VisorButton(label = "ФЛОТ И ДЕСАНТ", accent = accent, onClick = {}, modifier = Modifier.width(168.dp).height(22.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    VisorButton(label = "LOG", accent = VisorColors.VesperaSecondary, onClick = {}, modifier = Modifier.width(52.dp).height(22.dp))
-                    VisorButton(label = "1x", accent = VisorColors.VesperaSecondary, onClick = {}, modifier = Modifier.width(52.dp).height(22.dp))
-                    VisorButton(label = "DEV", accent = VisorColors.VesperaSecondary, onClick = {}, modifier = Modifier.width(52.dp).height(22.dp))
+                VisorButton(label = "ФЛОТ И ДЕСАНТ", accent = accent, onClick = {}, modifier = Modifier.fillMaxWidth().height(22.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    VisorButton(label = "LOG", accent = VisorColors.VesperaSecondary, onClick = {}, modifier = Modifier.weight(1f).height(22.dp))
+                    VisorButton(label = "1x", accent = VisorColors.VesperaSecondary, onClick = {}, modifier = Modifier.weight(1f).height(22.dp))
+                    VisorButton(label = "DEV", accent = VisorColors.VesperaSecondary, onClick = {}, modifier = Modifier.weight(1f).height(22.dp))
                 }
             },
             bottomBar = { spec ->

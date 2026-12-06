@@ -1,6 +1,7 @@
 package com.voidalliances.app.ui
 
 import com.voidalliances.app.render.ScreenProjection
+import com.voidalliances.core.balance.SimulationSpeed
 import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.economy.commanderProfile
@@ -304,13 +305,15 @@ fun VoidAlliancesApp(
                     val projection = remember(activeSystemId) {
                         ScreenProjection(64)
                     }
+                    val systemFocusPlanetId = selectedRemotePlanetId ?: if (planetPanelOpen) ownPlanet?.id else null
                     Box(Modifier.fillMaxSize()) {
                         StarSystem3DView(
                             state = uiState,
                             accent = accent,
                             projection = projection,
                             systemId = activeSystemId,
-                            focusPlanetId = selectedRemotePlanetId,
+                            focusPlanetId = systemFocusPlanetId,
+                            now = now,
                             onBackgroundTap = { clearSelection() },
                             modifier = Modifier.fillMaxSize().zIndex(0f),
                         )
@@ -321,9 +324,13 @@ fun VoidAlliancesApp(
                             onPlanet = { planet ->
                                 selectedSystemId = planet.systemId
                                 if (planet.ownerId == state.player.id) {
+                                    // Тап по своей планете в режиме SYSTEM плавно приближает камеру
+                                    // и открывает инфо-шторку планеты вместо резкого прыжка в BASE.
                                     selectedPlanetId = planet.id
-                                    clearSelection()
-                                    scale = MapScale.BASE
+                                    selectedSlotId = null
+                                    selectedRemotePlanetId = null
+                                    selectedAnomalyId = null
+                                    planetPanelOpen = true
                                 } else {
                                     selectedAnomalyId = null
                                     selectedSlotId = null
@@ -498,12 +505,12 @@ fun VoidAlliancesApp(
                         if (highestHq < 3) {
                             ProtectorateBadge()
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             VisorButton(
                                 label = "АЛЬЯНС",
                                 accent = VisorColors.VesperaSecondary,
                                 onClick = { showAlliance = true },
-                                modifier = Modifier.width(82.dp).height(22.dp),
+                                modifier = Modifier.weight(1f).height(22.dp),
                             )
                             VisorButton(
                                 label = if (unreadEmpireEvents > 0) "ЖУРНАЛ $unreadEmpireEvents" else "ЖУРНАЛ",
@@ -516,48 +523,44 @@ fun VoidAlliancesApp(
                                     showEmpireLog = true
                                     seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
                                 },
-                                modifier = Modifier.width(82.dp).height(22.dp),
+                                modifier = Modifier.weight(1f).height(22.dp),
                             )
                         }
                         VisorButton(
                             label = "ФЛОТ И ДЕСАНТ",
                             accent = accent,
                             onClick = { showFleetTroops = true },
-                            modifier = Modifier.width(168.dp).height(22.dp),
+                            modifier = Modifier.fillMaxWidth().height(22.dp),
                         )
-                        val speedLabels = listOf("1x", "5x", "20x", "60x")
-                        val speedValues = listOf(1.0, 5.0, 20.0, 60.0)
-                        val speedIndex = speedValues.indices.minByOrNull {
-                            kotlin.math.abs(speedValues[it] - state.timeScale)
-                        } ?: 0
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val speedLabel = SimulationSpeed.labelFor(state.timeScale)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             VisorButton(
                                 label = "LOG",
                                 accent = VisorColors.VesperaSecondary,
                                 onClick = { showDebugLog = true },
-                                modifier = Modifier.width(52.dp).height(22.dp),
+                                modifier = Modifier.weight(1f).height(22.dp),
                             )
                             VisorButton(
-                                label = speedLabels[speedIndex],
+                                label = speedLabel,
                                 accent = VisorColors.VesperaSecondary,
                                 onClick = {
-                                    val next = (speedIndex + 1) % speedValues.size
+                                    val nextScale = SimulationSpeed.nextScale(game.state.value.timeScale)
                                     val transport = game as? com.voidalliances.core.transport.LocalServerTransport
                                     scope.launch {
                                         runCatching {
                                             transport?.submitCommand(
-                                                com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = speedValues[next])
+                                                com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = nextScale)
                                             )
                                         }
                                     }
                                 },
-                                modifier = Modifier.width(52.dp).height(22.dp),
+                                modifier = Modifier.weight(1f).height(22.dp),
                             )
                             VisorButton(
                                 label = "DEV",
                                 accent = VisorColors.VesperaSecondary,
                                 onClick = { showAdminPanel = !showAdminPanel },
-                                modifier = Modifier.width(52.dp).height(22.dp),
+                                modifier = Modifier.weight(1f).height(22.dp),
                             )
                         }
                     }
@@ -623,7 +626,7 @@ fun VoidAlliancesApp(
                         visible = drawerOpen,
                         accent = accent,
                         onClose = { clearSelection() },
-                        scrollable = drawerOpen && remotePlanet == null,
+                        scrollable = drawerOpen && remotePlanet == null && selectedAnomaly == null,
                         widthFraction = spec.drawerMaxWidthFraction,
                         modifier = Modifier.align(Alignment.CenterEnd).zIndex(15f),
                     ) {
@@ -708,6 +711,12 @@ fun VoidAlliancesApp(
                                     anomaly = selectedAnomaly,
                                     now = now,
                                     accent = accent,
+                                    flagships = flagshipPlans,
+                                    onFlagshipChange = { planetId, ship ->
+                                        if (flagshipPlans[planetId] != ship) {
+                                            flagshipPlans = flagshipPlans + (planetId to ship)
+                                        }
+                                    },
                                     onRaid = { origin, ships ->
                                         run {
                                             game.raidAnomaly(
@@ -738,6 +747,29 @@ fun VoidAlliancesApp(
                                         }
                                     },
                                     localResources = ownPlanet.resources,
+                                    onOpenBase = if (scale == MapScale.SYSTEM) {
+                                        {
+                                            selectedSystemId = ownPlanet.systemId
+                                            clearSelection()
+                                            scale = MapScale.BASE
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onOpenFleetTroops = {
+                                        clearSelection()
+                                        showFleetTroops = true
+                                    },
+                                    onOpenTransfer = if (ownedPlanets.size > 1) {
+                                        {
+                                            planetPanelOpen = false
+                                            selectedSlotId = null
+                                            selectedAnomalyId = null
+                                            selectedRemotePlanetId = ownPlanet.id
+                                        }
+                                    } else {
+                                        null
+                                    },
                                 )
                             }
                         }

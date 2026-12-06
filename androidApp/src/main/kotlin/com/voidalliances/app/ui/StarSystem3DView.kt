@@ -41,6 +41,7 @@ fun StarSystem3DView(
     modifier: Modifier = Modifier,
     systemId: String? = null,
     focusPlanetId: String? = null,
+    now: Long = state.serverTimestamp,
     onBackgroundTap: () -> Unit = {},
 ) {
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
@@ -48,9 +49,10 @@ fun StarSystem3DView(
 
     val scene = remember(activeSystemId) { StarSystemScene() }
     SideEffect {
-        val now = System.currentTimeMillis()
         val sysPlanets = state.planets.filter { it.systemId == activeSystemId }
         scene.planets = sysPlanets
+        // Фильтруем аномалии по тому же игровому времени `now`, что и SystemMapLayer,
+        // чтобы индексы проекции и хит-тест совпадали 1-в-1.
         scene.anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
         // Межсистемные флоты тоже входят в сцену: показываем их на вылете/подлёте.
         scene.missions = state.missionsInSystem(activeSystemId)

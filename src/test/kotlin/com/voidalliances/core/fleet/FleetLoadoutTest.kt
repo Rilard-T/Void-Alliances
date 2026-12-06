@@ -1,11 +1,13 @@
 package com.voidalliances.core.fleet
 
+import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.PlayerProfile
+import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
@@ -329,5 +331,99 @@ class FleetLoadoutTest {
         assertEquals(carrier, FleetLoadout.resolveFlagship(mapOf(carrier to 1), carrierMk2))
         // Авианосцев не осталось — флагмана нет, и план его не выдумывает.
         assertNull(FleetLoadout.resolveFlagship(mapOf(cargo to 1, fighter to 2), carrier))
+    }
+
+    @Test
+    fun `resolveOrigin keeps chosen second planet across state refreshes and excludes self target`() {
+        val helios = Planet(
+            id = "planet_helios",
+            systemId = "sys_1",
+            name = "Helios Prime",
+            orbit = 1,
+            biome = Biome.TERRAN,
+            ownerId = "p1",
+            resources = Resources(metal = 1000.0),
+            stationedFleet = mapOf(fighter to 2),
+        )
+        val horizonTick1 = Planet(
+            id = "planet_horizon",
+            systemId = "sys_1",
+            name = "Horizon Gate",
+            orbit = 2,
+            biome = Biome.TERRAN,
+            ownerId = "p1",
+            resources = Resources(metal = 500.0),
+            stationedFleet = mapOf(carrier to 1, fighter to 18),
+        )
+        val horizonTick2 = horizonTick1.copy(resources = Resources(metal = 540.0))
+
+        // После 500мс-тика список originOptions содержит новый экземпляр Planet,
+        // но выбор по selectedOriginId остаётся на второй планете с её свежими ресурсами.
+        val resolved = FleetLoadout.resolveOrigin(
+            originOptions = listOf(helios, horizonTick2),
+            selectedOriginId = horizonTick1.id,
+            fallbackOrigin = helios,
+        )
+        assertEquals("planet_horizon", resolved.id)
+        assertEquals(540.0, resolved.resources.metal)
+        assertEquals(19, resolved.stationedFleet.values.sum())
+
+        // При переброске на свою планету сама цель исключается из источников.
+        val deployOrigin = FleetLoadout.resolveOrigin(
+            originOptions = listOf(helios, horizonTick2),
+            selectedOriginId = helios.id,
+            fallbackOrigin = helios,
+            excludePlanetId = helios.id,
+        )
+        assertEquals("planet_horizon", deployOrigin.id)
+    }
+
+    @Test
+    fun `draftForOrigin resets leftovers from previous planet and auto-selects origin flagship`() {
+        val horizon = Planet(
+            id = "planet_horizon",
+            systemId = "sys_1",
+            name = "Horizon Gate",
+            orbit = 2,
+            biome = Biome.TERRAN,
+            ownerId = "p1",
+            resources = Resources(metal = 800.0, gas = 400.0, crystals = 150.0),
+            stationedFleet = mapOf(carrier to 1, fighter to 18),
+            garrison = mapOf(TroopType.INFANTRY to 30),
+        )
+
+        val draft = FleetLoadout.draftForOrigin(
+            origin = horizon,
+            savedTroopPlan = emptyMap(),
+            savedFlagship = null,
+            includeFlagship = true,
+        )
+        assertEquals("planet_horizon", draft.originId)
+        assertEquals(carrier, draft.flagship)
+        assertEquals(mapOf(carrier to 1), draft.selectedShips)
+        assertTrue(draft.selectedTroops.isEmpty())
+        assertEquals(Resources.ZERO, draft.cargo)
+
+        // Если выбран сохранённый план десанта, подставляются корабли и нормализованный десант именно этой планеты.
+        val withPlan = FleetLoadout.draftForOrigin(
+            origin = horizon,
+            savedTroopPlan = mapOf(TroopType.INFANTRY to 50),
+            savedFlagship = carrier,
+            includeFlagship = true,
+        )
+        assertEquals(horizon.stationedFleet, withPlan.selectedShips)
+        assertEquals(mapOf(TroopType.INFANTRY to 30), withPlan.selectedTroops)
+    }
+
+    @Test
+    fun `clampCargo clips cargo to local planet stock and ship capacity`() {
+        val clamped = FleetLoadout.clampCargo(
+            requested = Resources(metal = 500.0, gas = 400.0, crystals = 200.0),
+            available = Resources(metal = 300.0, gas = 400.0, crystals = 200.0),
+            capacity = 550.0,
+        )
+        assertEquals(300.0, clamped.metal)
+        assertEquals(250.0, clamped.gas)
+        assertEquals(0.0, clamped.crystals)
     }
 }

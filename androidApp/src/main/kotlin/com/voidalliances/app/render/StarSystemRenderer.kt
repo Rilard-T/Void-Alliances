@@ -99,6 +99,7 @@ class StarSystemRenderer(
     @Volatile var pitch: Float = 0.55f
     @Volatile var distance: Float = 10.5f
     @Volatile var desiredDistance: Float = 10.5f
+    @Volatile private var preFocusDistance: Float? = null
     @Volatile var yawVel: Float = 0f
     @Volatile var pitchVel: Float = 0f
     @Volatile var focusPlanetId: String? = null
@@ -141,18 +142,30 @@ class StarSystemRenderer(
     fun applyZoom(scaleFactor: Float) {
         // Масштаб меняет только желаемую дистанцию; фактическая дистанция
         // догоняет её плавно в onDrawFrame, поэтому после отпускания жеста
-        // камера не «откатывается» и не прыгает.
+        // камера не «откатывается» и не прыгает. Ручной pinch отменяет автооткат.
+        preFocusDistance = null
         desiredDistance = (desiredDistance / scaleFactor).coerceIn(4f, 18f)
     }
 
     /**
-     * Фокусирует камеру на планете.
-     *
-     * Масштаб и угол при этом НЕ сбрасываются: игрок возвращается к системе
-     * в том положении, в котором её оставил (снятие фокуса — тоже без сброса).
+     * Плавно фокусирует и приближает камеру к выбранной планете (аналогично
+     * Galaxy on Fire: Alliances). При снятии фокуса камера плавно возвращает
+     * исходную обзорную дистанцию, если пользователь не менял зум вручную.
      */
     fun setFocus(planetId: String?) {
+        val previous = focusPlanetId
         focusPlanetId = planetId
+        if (planetId != null) {
+            if (previous == null) {
+                preFocusDistance = desiredDistance
+            }
+            desiredDistance = minOf(desiredDistance, FOCUS_ZOOM_DISTANCE)
+        } else if (previous != null) {
+            preFocusDistance?.let { saved ->
+                desiredDistance = saved.coerceIn(4f, 18f)
+            }
+            preFocusDistance = null
+        }
     }
 
     override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
@@ -390,14 +403,13 @@ class StarSystemRenderer(
             drawOrbitRing(OrbitalMotion.radius(planet.orbit))
         }
 
-        // Anomalies: octahedron markers with glow.
+        // Anomalies: static octahedron markers with glow (no orbital rotation).
         anomalies.forEachIndexed { index, anomaly ->
             if (!anomaly.isActiveAt(now)) return@forEachIndexed
-            val radius = 2.6f + index * 0.45f
-            val angle = anomalyAngle(index, now)
-            val ax = (cos(angle) * radius).toFloat()
-            val az = (sin(angle) * radius).toFloat()
-            val ay = 0.35f
+            val pos = anomalyWorldPos(anomaly, index)
+            val ax = pos[0]
+            val ay = pos[1]
+            val az = pos[2]
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, ax, ay, az)
             Matrix.scaleM(modelMatrix, 0, 0.16f, 0.16f, 0.16f)
@@ -443,18 +455,12 @@ class StarSystemRenderer(
                 targetPlanet != null -> planetPositions.getOrNull(planets.indexOf(targetPlanet))
                 targetAnomaly != null -> {
                     val ai = anomalies.indexOf(targetAnomaly)
-                    val radius = 2.6f + ai * 0.45f
-                    // При ARRIVED фиксируем маркер на точке прибытия, а не крутим по орбите.
-                    val t = if (mission.status == MissionStatus.ARRIVED || isReturning) mission.departureTime else now
-                    val angle = anomalyAngle(ai, t)
-                    floatArrayOf((cos(angle) * radius).toFloat(), 0.35f, (sin(angle) * radius).toFloat())
+                    anomalyWorldPos(targetAnomaly, ai)
                 }
                 mission.targetAnomalyId != null -> {
-                    // Anomaly cleared on victory; returning fleet departs from last anomaly sector on orbit 2.6f.
-                    // Стартовая точка опирается на departureTime, а не на текущий now,
-                    // иначе маркер «плывёт» при каждом кадре.
-                    val angle = (mission.targetAnomalyId.hashCode() and 0xff) * 0.05 + simulationSeconds(mission.departureTime) / 5.0
-                    floatArrayOf((cos(angle) * 2.6).toFloat(), 0.35f, (sin(angle) * 2.6).toFloat())
+                    // Зачищенная аномалия: статичный сектор возврата без привязки ко времени.
+                    val (cx, cy, cz) = OrbitalMotion.staticClearedAnomalyPosition(mission.targetAnomalyId)
+                    floatArrayOf(cx, cy, cz)
                 }
                 else -> null
             }
@@ -591,12 +597,8 @@ class StarSystemRenderer(
         }
         anomalies.forEachIndexed { i, anomaly ->
             if (!anomaly.isActiveAt(now)) return@forEachIndexed
-            val radius = 2.6f + i * 0.45f
-            val angle = anomalyAngle(i, now)
-            val ax = (cos(angle) * radius).toFloat()
-            val az = (sin(angle) * radius).toFloat()
-            val ay = 0.35f
-            projectPoint(ax, ay, az, vpMatrix, width, height, projection, planets.size + i)
+            val pos = anomalyWorldPos(anomaly, i)
+            projectPoint(pos[0], pos[1], pos[2], vpMatrix, width, height, projection, planets.size + i)
         }
         missionMarkers.forEachIndexed { i, mPos ->
             if (mPos != null) {
@@ -746,8 +748,11 @@ class StarSystemRenderer(
         )
     }
 
-    private fun anomalyAngle(index: Int, nowMs: Long): Double =
-        index * 2.1 + simulationSeconds(nowMs) / 5.0
+    /** Статичная 3D-позиция сигнала/аномалии (без орбитального движения). */
+    private fun anomalyWorldPos(anomaly: SpaceAnomaly, index: Int): FloatArray {
+        val (ax, ay, az) = OrbitalMotion.staticAnomalyPosition(index, anomaly)
+        return floatArrayOf(ax, ay, az)
+    }
 
     /**
      * Тонкая орбитальная линия ровно по центру планеты.
@@ -775,6 +780,9 @@ class StarSystemRenderer(
     }
 
     private companion object {
+        /** Дистанция плавного зума при фокусировке камеры на выбранной планете. */
+        const val FOCUS_ZOOM_DISTANCE = 5.4f
+
         /** Радиус условной границы системы для маркеров межсистемных флотов. */
         const val SYSTEM_EDGE_RADIUS = 7.5f
 

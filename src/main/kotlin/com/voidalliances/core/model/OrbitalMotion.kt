@@ -30,10 +30,44 @@ object OrbitalMotion {
      *
      * В просмотре системы планеты не должны уезжать с орбит: позиция зависит
      * только от индекса и id, поэтому камера и фокус не дёргаются, пока игрок
-     * рассматривает карту. Живое вращение остаётся только у флотов и аномалий.
+     * рассматривает карту.
      */
     fun staticAngleRad(index: Int, planetId: String): Double =
         index * 1.37 + planetId.hashCode() * 0.013
+
+    /**
+     * Неподвижный угол сигнала/аномалии на карте системы (без орбитального
+     * вращения). Если точка задана генератором событий ([angleRad] != 0),
+     * используется именно она; для сидовых аномалий с дефолтным `0.0` берётся
+     * детерминированный угол от индекса и id.
+     */
+    fun staticAnomalyAngleRad(index: Int, anomalyId: String, angleRad: Double = 0.0): Double =
+        if (angleRad != 0.0) angleRad else staticAngleRad(index, anomalyId) + 0.85
+
+    /** Статичный радиус сигнала/аномалии в единицах 3D-сцены системы. */
+    fun staticAnomalyRadius(index: Int, orbit: Int, angleRad: Double = 0.0): Float =
+        if (angleRad != 0.0) radius(orbit) else 2.6f + index * 0.45f
+
+    /** Статичная 3D-позиция сигнала/аномалии на карте системы `(x, y, z)`. */
+    fun staticAnomalyPosition(index: Int, anomaly: SpaceAnomaly): Triple<Float, Float, Float> {
+        val r = staticAnomalyRadius(index, anomaly.orbit, anomaly.angleRad)
+        val angle = staticAnomalyAngleRad(index, anomaly.id, anomaly.angleRad)
+        return Triple(
+            (cos(angle) * r).toFloat(),
+            0.35f,
+            (sin(angle) * r).toFloat(),
+        )
+    }
+
+    /** Статичная 3D-позиция сектора уже зачищенной аномалии для обратного маршрута флота. */
+    fun staticClearedAnomalyPosition(anomalyId: String): Triple<Float, Float, Float> {
+        val angle = (anomalyId.hashCode() and 0xff) * 0.05
+        return Triple(
+            (cos(angle) * 2.6).toFloat(),
+            0.35f,
+            (sin(angle) * 2.6).toFloat(),
+        )
+    }
 
     /** Текущий угол планеты на орбите (радианы). */
     fun angleRad(index: Int, planetId: String, nowMs: Long): Double =

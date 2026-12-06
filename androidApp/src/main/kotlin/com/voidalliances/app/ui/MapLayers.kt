@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -354,11 +356,13 @@ fun SystemMapLayer(
                 }
                 val isOwn = p.ownerId == state.player.id
                 val ringColor = if (isOwn) accent else VisorColors.VesperaAccent
+                val currentPlanet by rememberUpdatedState(p)
+                val currentOnPlanet by rememberUpdatedState(onPlanet)
                 Box(
                     Modifier
                         .offset(x = posX - 36.dp, y = posY - 36.dp)
                         .size(72.dp)
-                        .pointerInput(p.id) { detectTapGestures { onPlanet(p) } },
+                        .pointerInput(p.id) { detectTapGestures { currentOnPlanet(currentPlanet) } },
                     contentAlignment = Alignment.Center,
                 ) {
                     Canvas(Modifier.size(34.dp)) {
@@ -398,11 +402,13 @@ fun SystemMapLayer(
                 }
                 val selected = selectedAnomalyId == a.id
                 val anomalyColor = if (a.isPeaceful) VisorColors.KryosAccent else VisorColors.VesperaAccent
+                val currentAnomaly by rememberUpdatedState(a)
+                val currentOnAnomaly by rememberUpdatedState(onAnomaly)
                 Box(
                     Modifier
                         .offset(x = posX - 32.dp, y = posY - 32.dp)
                         .size(64.dp)
-                        .pointerInput(a.id) { detectTapGestures { onAnomaly(a) } },
+                        .pointerInput(a.id) { detectTapGestures { currentOnAnomaly(currentAnomaly) } },
                     contentAlignment = Alignment.Center,
                 ) {
                     // Компактная иконка по типу события вместо длинной подписи.
@@ -486,7 +492,7 @@ fun GalaxyMapLayer(
     now: Long = System.currentTimeMillis(),
 ) {
     fun systemScreenPos(s: StarSystem, w: Float, h: Float): Offset {
-        val x = ((s.x + 30.0) / 60.0).coerceIn(0.12, 0.88) * w
+        val x = ((s.x + 30.0) / 60.0).coerceIn(0.16, 0.78) * w
         val y = ((s.y + 30.0) / 60.0).coerceIn(0.22, 0.82) * h
         return Offset(x.toFloat(), y.toFloat())
     }
@@ -569,16 +575,18 @@ fun GalaxyMapLayer(
             }
         }
         state.systems.forEach { s ->
-            val fx = ((s.x + 30.0) / 60.0).coerceIn(0.12, 0.88)
+            val fx = ((s.x + 30.0) / 60.0).coerceIn(0.16, 0.78)
             val fy = ((s.y + 30.0) / 60.0).coerceIn(0.22, 0.82)
             val isSelected = s.id == selectedSystemId
             val planetCount = state.planets.count { it.systemId == s.id }
             val anomalyCount = state.anomalies.count { it.systemId == s.id }
+            val currentSystem by rememberUpdatedState(s)
+            val currentOnSystem by rememberUpdatedState(onSystem)
             Box(
                 Modifier
                     .offset(x = maxWidth * fx.toFloat() - 56.dp, y = maxHeight * fy.toFloat() - 22.dp)
                     .width(112.dp)
-                    .pointerInput(s.id) { detectTapGestures { onSystem(s) } },
+                    .pointerInput(s.id) { detectTapGestures { currentOnSystem(currentSystem) } },
                 contentAlignment = Alignment.Center,
             ) {
                 if (showLabels) {
@@ -607,9 +615,9 @@ fun GalaxyMapLayer(
                 val isReturning = mission.status == MissionStatus.RETURNING
                 val startSys = if (isReturning) targetSys else originSys
                 val endSys = if (isReturning) originSys else targetSys
-                val fx1 = ((startSys.x + 30.0) / 60.0).coerceIn(0.12, 0.88).toFloat()
+                val fx1 = ((startSys.x + 30.0) / 60.0).coerceIn(0.16, 0.78).toFloat()
                 val fy1 = ((startSys.y + 30.0) / 60.0).coerceIn(0.22, 0.82).toFloat()
-                val fx2 = ((endSys.x + 30.0) / 60.0).coerceIn(0.12, 0.88).toFloat()
+                val fx2 = ((endSys.x + 30.0) / 60.0).coerceIn(0.16, 0.78).toFloat()
                 val fy2 = ((endSys.y + 30.0) / 60.0).coerceIn(0.22, 0.82).toFloat()
                 val a = Offset(maxWidth.value * fx1, maxHeight.value * fy1)
                 val b = Offset(maxWidth.value * fx2, maxHeight.value * fy2)

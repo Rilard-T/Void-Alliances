@@ -4,6 +4,7 @@ import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
@@ -198,7 +199,93 @@ object FleetLoadout {
         return if (kotlin.math.abs(value - rounded) < 1e-6) rounded.toLong().toString()
         else String.format(java.util.Locale.US, "%.1f", value)
     }
+
+    /**
+     * Выбирает живую планету-источник по [selectedOriginId] из свежего списка
+     * [originOptions], чтобы 500мс-обновление состояния не сбрасывало выбор
+     * обратно на стартовую планету. При необходимости исключает [excludePlanetId]
+     * (например, саму целевую планету при переброске между своими колониями).
+     */
+    fun resolveOrigin(
+        originOptions: List<Planet>,
+        selectedOriginId: String?,
+        fallbackOrigin: Planet,
+        excludePlanetId: String? = null,
+    ): Planet {
+        val candidates = if (excludePlanetId != null) {
+            originOptions.filter { it.id != excludePlanetId }.ifEmpty { originOptions }
+        } else {
+            originOptions
+        }
+        return candidates.firstOrNull { it.id == selectedOriginId }
+            ?: candidates.firstOrNull { it.id == fallbackOrigin.id }
+            ?: candidates.firstOrNull()
+            ?: fallbackOrigin
+    }
+
+    /**
+     * Стартовый черновик миссии после открытия или смены планеты-источника:
+     * полностью сбрасывает хвосты от прежней планеты, подбирает флагман-авианосец
+     * выбранной планеты и нормализует сохранённый план десанта по её гарнизону.
+     */
+    fun draftForOrigin(
+        origin: Planet,
+        savedTroopPlan: Map<TroopType, Int> = emptyMap(),
+        savedFlagship: ShipType? = null,
+        includeFlagship: Boolean = true,
+    ): MissionOriginDraft {
+        val availableShips = origin.stationedFleet.filterValues { it > 0 }
+        val flagship = resolveFlagship(availableShips, savedFlagship)
+        val plan = planForMission(
+            ships = availableShips,
+            garrison = origin.garrison,
+            planned = savedTroopPlan,
+        )
+        val initialShips = when {
+            plan.isNotEmpty() -> availableShips
+            includeFlagship && flagship != null -> mapOf(flagship to 1)
+            else -> emptyMap()
+        }
+        return MissionOriginDraft(
+            originId = origin.id,
+            availableShips = availableShips,
+            flagship = flagship,
+            selectedShips = initialShips,
+            selectedTroops = plan,
+            cargo = Resources.ZERO,
+        )
+    }
+
+    /**
+     * Подрезает выбранный груз по локальному складу планеты-источника и
+     * суммарной вместимости трюма выбранных кораблей.
+     */
+    fun clampCargo(
+        requested: Resources,
+        available: Resources,
+        capacity: Double,
+    ): Resources {
+        val maxCap = capacity.coerceAtLeast(0.0)
+        val metal = requested.metal.coerceIn(0.0, available.metal.coerceAtLeast(0.0)).coerceAtMost(maxCap)
+        val remAfterMetal = (maxCap - metal).coerceAtLeast(0.0)
+        val gas = requested.gas.coerceIn(0.0, available.gas.coerceAtLeast(0.0)).coerceAtMost(remAfterMetal)
+        val remAfterGas = (remAfterMetal - gas).coerceAtLeast(0.0)
+        val crystals = requested.crystals.coerceIn(0.0, available.crystals.coerceAtLeast(0.0)).coerceAtMost(remAfterGas)
+        return Resources(metal = metal, gas = gas, crystals = crystals)
+    }
 }
+
+/**
+ * Чистый снимок черновика миссии для конкретной планеты-источника.
+ */
+data class MissionOriginDraft(
+    val originId: String,
+    val availableShips: Map<ShipType, Int>,
+    val flagship: ShipType?,
+    val selectedShips: Map<ShipType, Int>,
+    val selectedTroops: Map<TroopType, Int>,
+    val cargo: Resources,
+)
 
 /**
  * Сводка по одной планете: что стоит на орбите, что лежит в казарме и что уже
