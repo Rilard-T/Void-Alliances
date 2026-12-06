@@ -67,12 +67,11 @@ fun BottomScaleNavBar(
             } else {
                 ScaleNavTier(VisorType.label, 9.dp, 24.dp)
             }
+            // Три читаемых уровня: обычный, плотный и минимальный.
             val tiers = listOf(
                 base,
-                ScaleNavTier(VisorType.micro.copy(letterSpacing = 0.2.sp), 6.dp, 24.dp),
-                ScaleNavTier(VisorType.micro.copy(fontSize = 7.sp, letterSpacing = 0.sp), 4.dp, 22.dp),
-                ScaleNavTier(VisorType.micro.copy(fontSize = 6.sp, letterSpacing = 0.sp), 3.dp, 20.dp),
-                ScaleNavTier(VisorType.micro.copy(fontSize = 5.sp, letterSpacing = 0.sp), 2.dp, 18.dp),
+                ScaleNavTier(VisorType.micro.copy(letterSpacing = 0.2.sp), 6.dp, 23.dp),
+                ScaleNavTier(VisorType.micro.copy(fontSize = 7.sp, letterSpacing = 0.sp), 4.dp, 20.dp),
             )
             fun widthOf(candidate: ScaleNavTier): Dp {
                 val widest = entries.maxOf { entry ->
