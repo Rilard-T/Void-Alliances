@@ -210,13 +210,17 @@ fun SettingsDialog(
     }
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
                 .background(VisorColors.Void.copy(alpha = 0.96f))
                 .safeDrawingPadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
                 .pointerInput(Unit) { detectTapGestures { onDismiss() } },
             contentAlignment = Alignment.Center,
         ) {
@@ -225,31 +229,34 @@ fun SettingsDialog(
                 accent = VisorColors.AegisAccent,
                 containerAlpha = 0.98f,
                 consumeClicks = true,
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(14.dp),
                 modifier = Modifier
                     .fillMaxWidth(0.92f)
-                    .widthIn(max = spec.modalMaxWidth.coerceAtMost(440.dp))
-                    .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(240.dp)),
+                    .widthIn(max = spec.modalMaxWidth.coerceAtMost(460.dp))
+                    .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(220.dp)),
             ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText("НАСТРОЙКИ", style = VisorType.title, color = VisorColors.TextPrimary)
+                    VisorButton(
+                        label = "[ X ]",
+                        accent = VisorColors.TextDim,
+                        onClick = onDismiss,
+                        modifier = Modifier.width(48.dp).height(22.dp),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+                Spacer(Modifier.height(6.dp))
                 Column(
                     Modifier
                         .fillMaxWidth()
+                        .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
                 ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                VisorText("НАСТРОЙКИ", style = VisorType.title, color = VisorColors.TextPrimary)
-                VisorButton(
-                    label = "[ X ]",
-                    accent = VisorColors.TextDim,
-                    onClick = onDismiss,
-                    modifier = Modifier.width(42.dp).height(22.dp),
-                )
-            }
-            Spacer(Modifier.height(8.dp))
             VisorText("VISOR DISPLAY", style = VisorType.micro, color = VisorColors.TextDim)
             Spacer(Modifier.height(4.dp))
             VisorButton(

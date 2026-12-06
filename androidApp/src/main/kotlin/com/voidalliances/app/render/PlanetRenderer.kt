@@ -158,7 +158,7 @@ class PlanetRenderer(
                 try {
                     onSurfaceCreated(gl, null)
                 } catch (t: Throwable) {
-                    android.util.Log.e("PlanetRenderer", "GL recreate failed", t)
+                    DevLog.error("PlanetRenderer", "GL recreate failed: ${t.message}")
                 }
             }
             return

@@ -8,6 +8,8 @@ import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.combat.CombatEngine
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.economy.EventSpawnRules
+import com.voidalliances.core.fleet.FleetLoadout
+import com.voidalliances.core.model.OrbitalMotion
 import com.voidalliances.core.model.Alliance
 import com.voidalliances.core.model.AllianceMember
 import com.voidalliances.core.model.AllianceMessage
@@ -451,6 +453,16 @@ class LocalAuthoritativeServer(
 
         // Косметика не должна дробить склад на разные стопки одинаковых кораблей.
         val blueprint = shipType.blueprint
+        if (blueprint.hull == ShipClass.CARRIER) {
+            val currentFlagships = FleetLoadout.empireFlagshipCount(current)
+            val flagshipLimit = FleetLoadout.flagshipLimit(current, balanceConfig.flagship)
+            if (currentFlagships + count > flagshipLimit) {
+                throw GameException(
+                    GameErrorCode.INVALID_REQUEST,
+                    "Достигнут лимит флагманов: $currentFlagships / $flagshipLimit (расширьте империю новыми колониями)"
+                )
+            }
+        }
         val cost = Economy.shipCost(blueprint, count)
 
         // Очередь последовательная: новый заказ стартует после последнего в очереди,
@@ -678,7 +690,15 @@ class LocalAuthoritativeServer(
             resources = origin.resources + mission.cargo
         )
         current.replacePlanet(restored).copy(
-            fleets = current.fleets.filterNot { it.missionId == missionId }
+            fleets = current.fleets.filterNot { it.missionId == missionId },
+            empireEvents = (current.empireEvents + EmpireEvent(
+                id = "evt_${UUID.randomUUID()}",
+                timestamp = current.serverTimestamp,
+                kind = EmpireEventKind.MISSION_CANCELLED,
+                title = "ФЛОТ ОТОЗВАН: ${mission.targetName ?: mission.targetId}",
+                detail = mission.ships.entries.joinToString(" · ") { "${it.key.hull.displayName} ${it.value}" },
+                planetId = origin.id
+            )).takeLast(80)
         )
     }
 
@@ -1489,29 +1509,24 @@ class LocalAuthoritativeServer(
             )
         }
 
-        // Дистанция считается по координатам систем и орбитам планет, а скорость
-        // ограничена самым медленным кораблём флота. Для PvE-аномалий и разведки
-        // полёт идёт в спокойном темпе 120–300 с.
+        // Дистанция считается по реальным 2D-координатам (x, y) внутри системы
+        // и 3-сегментному маршруту с варпом по координатам систем (gx, gy).
         val targetSystemId = targetPlanet?.systemId ?: requireNotNull(targetAnomaly).systemId
-        val targetOrbit = targetPlanet?.orbit ?: 0
-        val travelSeconds = if (targetAnomaly != null) {
-            val dist = current.system(origin.systemId)?.let { from ->
-                current.system(targetSystemId)?.let { to ->
-                    Economy.distanceUnits(from, origin.orbit, to, targetOrbit)
-                }
-            } ?: Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
-            Economy.anomalyTravelSeconds(dist, ships, current.player.faction)
-        } else if (request.missionType == MissionType.SPY) {
-            // Разведка должна завершаться быстро: используем ускоренный маршрут
-            // (как для PvE-сигналов), чтобы длительность не достигала десятков минут.
-            val dist = current.system(origin.systemId)?.let { from ->
-                current.system(targetSystemId)?.let { to ->
-                    Economy.distanceUnits(from, origin.orbit, to, targetOrbit)
-                }
-            } ?: Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
+        val originCoords = current.planetLocalCoords(origin)
+        val targetCoords = when {
+            targetPlanet != null -> current.planetLocalCoords(targetPlanet)
+            else -> current.anomalyLocalCoords(requireNotNull(targetAnomaly))
+        }
+        val dist = current.system(origin.systemId)?.let { from ->
+            current.system(targetSystemId)?.let { to ->
+                Economy.distanceUnits(from, originCoords, to, targetCoords)
+            }
+        } ?: Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
+        val travelSeconds = if (targetAnomaly != null || request.missionType == MissionType.SPY) {
+            // Разведка и PvE-сигналы используют ускоренный маршрут (120–300 с).
             Economy.anomalyTravelSeconds(dist, ships, current.player.faction)
         } else {
-            current.travelSecondsBetween(origin.id, targetSystemId, targetOrbit, ships)
+            Economy.travelSeconds(dist, ships, current.player.faction)
         }
         val arrivalTime = now + travelSeconds * 1000L
 
@@ -1521,6 +1536,7 @@ class LocalAuthoritativeServer(
             total - (request.troops[troop] ?: 0)
         }.filterValues { it > 0 }
 
+        val targetDisplayName = targetAnomaly?.type?.displayName ?: targetPlanet?.name
         val mission = FleetMission(
             missionId = missionIdFactory(),
             ownerId = current.player.id,
@@ -1534,7 +1550,8 @@ class LocalAuthoritativeServer(
             arrivalTime = arrivalTime,
             status = MissionStatus.IN_TRANSIT,
             targetAnomalyId = targetAnomaly?.id,
-            targetName = targetAnomaly?.type?.displayName ?: targetPlanet?.name
+            targetName = targetDisplayName,
+            targetSystemId = targetSystemId
         )
 
         return current
@@ -1545,7 +1562,18 @@ class LocalAuthoritativeServer(
                     garrison = remainingGarrison
                 )
             )
-            .copy(fleets = current.fleets + mission)
+            .copy(
+                fleets = current.fleets + mission,
+                empireEvents = (current.empireEvents + EmpireEvent(
+                    id = "evt_${UUID.randomUUID()}",
+                    timestamp = now,
+                    kind = EmpireEventKind.FLEET_LAUNCHED,
+                    title = "${request.missionType.displayName.uppercase()}: ${targetDisplayName ?: targetSystemId}",
+                    detail = "ИЗ ${origin.name.uppercase()} · ${ships.values.sum()} КОР. · ${travelSeconds}С",
+                    planetId = origin.id,
+                    anomalyId = targetAnomaly?.id
+                )).takeLast(80)
+            )
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1625,19 +1653,25 @@ class LocalAuthoritativeServer(
             // Из боя сюда не попадают: победить на орбите без живых кораблей
             // нельзя, поэтому десант не высаживается, а выживших кораблей нет.
             if (ships.isEmpty()) return
-            val seconds = if (mission.targetAnomalyId != null) {
+            val seconds = run {
                 val origin = state.planet(mission.originPlanetId)
-                val dist = if (origin != null && targetSystemId != null) {
-                    val from = state.system(origin.systemId)
-                    val to = state.system(targetSystemId)
-                    if (from != null && to != null) Economy.distanceUnits(from, origin.orbit, to, targetOrbit)
-                    else Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
+                val destSystemId = targetSystemId ?: mission.targetSystemId
+                val from = origin?.let { state.system(it.systemId) }
+                val to = destSystemId?.let { state.system(it) }
+                val dist = if (origin != null && from != null && to != null) {
+                    val originCoords = state.planetLocalCoords(origin)
+                    val targetCoords = mission.targetPlanetId?.let { state.planet(it)?.let { p -> state.planetLocalCoords(p) } }
+                        ?: mission.targetAnomalyId?.let { state.anomaly(it)?.let { a -> state.anomalyLocalCoords(a) } }
+                        ?: (OrbitalMotion.radius(targetOrbit).toDouble() to 0.0)
+                    Economy.distanceUnits(from, originCoords, to, targetCoords)
                 } else {
                     Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
                 }
-                Economy.anomalyTravelSeconds(dist, ships, state.player.faction)
-            } else {
-                state.travelSecondsBetween(mission.originPlanetId, targetSystemId, targetOrbit, ships)
+                if (mission.targetAnomalyId != null || mission.missionType == MissionType.SPY) {
+                    Economy.anomalyTravelSeconds(dist, ships, state.player.faction)
+                } else {
+                    Economy.travelSeconds(dist, ships, state.player.faction)
+                }
             }
             resolvedFleets += mission.copy(
                 ships = ships,
@@ -1853,6 +1887,14 @@ class LocalAuthoritativeServer(
                             stationedFleet = mergeShips(targetPlanet.stationedFleet, orbitMission.ships),
                             garrison = mergeTroops(targetPlanet.garrison, orbitMission.troops),
                             resources = targetPlanet.resources + orbitMission.cargo
+                        )
+                        empireEventsToAdd += EmpireEvent(
+                            id = "evt_${UUID.randomUUID()}",
+                            timestamp = now,
+                            kind = EmpireEventKind.DEPLOY_COMPLETED,
+                            title = "ПЕРЕБРОСКА НА ${targetPlanet.name.uppercase()}",
+                            detail = "${orbitMission.ships.values.sum()} КОР. · ${orbitMission.troops.values.sum()} ДЕС.",
+                            planetId = targetPlanet.id
                         )
                     } else {
                         // Планета больше не наша: корабли, десант и груз не оседают
@@ -2628,7 +2670,9 @@ class LocalAuthoritativeServer(
         val fromSystem: StarSystem? = system(origin.systemId)
         val toSystem: StarSystem? = targetSystemId?.let { system(it) }
         val distance = if (fromSystem != null && toSystem != null) {
-            Economy.distanceUnits(fromSystem, origin.orbit, toSystem, targetOrbit)
+            val originCoords = planetLocalCoords(origin)
+            val targetCoords = OrbitalMotion.radius(targetOrbit).toDouble() to 0.0
+            Economy.distanceUnits(fromSystem, originCoords, toSystem, targetCoords)
         } else {
             Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
         }

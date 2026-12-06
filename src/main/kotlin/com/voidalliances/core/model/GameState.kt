@@ -116,7 +116,22 @@ data class GameState(
         val origin = planet(mission.originPlanetId)?.systemId
         val target = mission.targetPlanetId?.let { planet(it)?.systemId }
             ?: mission.targetAnomalyId?.let { anomaly(it)?.systemId }
+            ?: mission.targetSystemId
         return origin to target
+    }
+
+    /** Детерминированные локальные координаты `(x, y)` планеты в её системе. */
+    fun planetLocalCoords(planet: Planet): Pair<Double, Double> {
+        val sysPlanets = planets.filter { it.systemId == planet.systemId }
+        val index = sysPlanets.indexOfFirst { it.id == planet.id }.coerceAtLeast(0)
+        return OrbitalMotion.planetLocalCoords(index, planet.id, planet.orbit)
+    }
+
+    /** Детерминированные локальные координаты `(x, y)` аномалии в её системе. */
+    fun anomalyLocalCoords(anomaly: SpaceAnomaly): Pair<Double, Double> {
+        val sysAnomalies = anomalies.filter { it.systemId == anomaly.systemId }
+        val index = sysAnomalies.indexOfFirst { it.id == anomaly.id }.coerceAtLeast(0)
+        return OrbitalMotion.anomalyLocalCoords(index, anomaly)
     }
 
     /**

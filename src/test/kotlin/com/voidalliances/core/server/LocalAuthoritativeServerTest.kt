@@ -5,6 +5,7 @@ import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.Faction
@@ -1014,6 +1015,53 @@ class LocalAuthoritativeServerTest {
         assertTrue(anomaly.requiredShipClasses.isEmpty())
         assertEquals(1, anomaly.riskLevel)
         assertEquals(1, anomaly.stages)
+    }
+
+    @Test
+    fun `flagship build respects empire colony limit`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val helios = base.planet("planet_helios")!!.copy(
+            resources = Resources(metal = 50_000.0, gas = 50_000.0, crystals = 50_000.0),
+            stationedFleet = mapOf(ShipType(ShipClass.CARRIER, ShipTier.MK1) to 1),
+        )
+        val server = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = base.planets.map { if (it.id == helios.id) helios else it }),
+        )
+        // При 1 колонии и 1 уже имеющемся флагмане второй флагман блокируется.
+        val err = assertFailsWithGameException {
+            server.buildShips("planet_helios", ShipType(ShipClass.CARRIER, ShipTier.MK1), count = 1)
+        }
+        assertEquals(GameErrorCode.INVALID_REQUEST, err.code)
+        assertTrue(err.message!!.contains("лимит флагманов", ignoreCase = true))
+    }
+
+    @Test
+    fun `launch cancel and deploy write empire events`() = runTest {
+        val clockNow = now
+        val base = GameStateSeed.newGame(clockNow)
+        val ownPlanets = base.planets.filter { it.ownerId == base.player.id }
+        val helios = ownPlanets.first().copy(
+            stationedFleet = mapOf(ShipType(ShipClass.CARGO, ShipTier.MK1) to 1),
+            resources = Resources(metal = 1000.0, gas = 1000.0, crystals = 1000.0),
+        )
+        val target = base.planets.first { it.ownerId == null }
+        val server = LocalAuthoritativeServer(
+            clock = { clockNow },
+            seed = base.copy(planets = base.planets.map { if (it.id == helios.id) helios else it }),
+        )
+        val launched = server.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = helios.id,
+                targetPlanetId = target.id,
+                missionType = MissionType.TRANSPORT,
+                ships = mapOf(ShipType(ShipClass.CARGO, ShipTier.MK1) to 1),
+            )
+        )
+        assertTrue(launched.empireEvents.any { it.kind == EmpireEventKind.FLEET_LAUNCHED })
+        val missionId = launched.fleets.last().missionId
+        val cancelled = server.cancelMission(missionId)
+        assertTrue(cancelled.empireEvents.any { it.kind == EmpireEventKind.MISSION_CANCELLED })
     }
 }
 

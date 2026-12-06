@@ -5,6 +5,7 @@ import com.voidalliances.core.model.BiomeYield
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FactionBonus
+import com.voidalliances.core.model.OrbitalMotion
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipCatalog
@@ -317,6 +318,47 @@ object Economy {
         }
         return hypot(to.x - from.x, to.y - from.y).coerceAtLeast(MIN_DISTANCE_UNITS)
     }
+
+    /**
+     * Реальная дистанция внутри системы по 2D-координатам `(x, y)` источника и цели.
+     * Учитывает как разницу орбит, так и расположение объектов с разных сторон звезды.
+     */
+    fun intraSystemDistanceUnits(
+        originCoords: Pair<Double, Double>,
+        targetCoords: Pair<Double, Double>,
+    ): Double {
+        val planar = hypot(targetCoords.first - originCoords.first, targetCoords.second - originCoords.second)
+        return (planar * ORBIT_SPACING_UNITS).coerceAtLeast(MIN_DISTANCE_UNITS)
+    }
+
+    /**
+     * Полная дистанция между двумя системами с учётом трёх участков:
+     * 1) путь внутри исходной системы от [originCoords] до точки варп-выхода на границе;
+     * 2) межсистемный варп по галактическим координатам `(gx, gy)` ([StarSystem.x], [StarSystem.y]);
+     * 3) подлёт в целевой системе от границы варп-выхода до [targetCoords].
+     */
+    fun interSystemDistanceUnits(
+        from: StarSystem,
+        originCoords: Pair<Double, Double>,
+        to: StarSystem,
+        targetCoords: Pair<Double, Double>,
+    ): Double {
+        if (from.id == to.id) return intraSystemDistanceUnits(originCoords, targetCoords)
+        val exitCoords = OrbitalMotion.systemBoundaryCoords(from, to)
+        val entryCoords = OrbitalMotion.systemBoundaryCoords(to, from)
+        val exitLeg = hypot(exitCoords.first - originCoords.first, exitCoords.second - originCoords.second) * 0.5
+        val entryLeg = hypot(targetCoords.first - entryCoords.first, targetCoords.second - entryCoords.second) * 0.5
+        val warpDistance = hypot(to.x - from.x, to.y - from.y)
+        return (exitLeg + warpDistance + entryLeg).coerceAtLeast(MIN_DISTANCE_UNITS)
+    }
+
+    /** Универсальный расчёт реальной дистанции с учётом системных и межсистемных координат. */
+    fun distanceUnits(
+        from: StarSystem,
+        originCoords: Pair<Double, Double>,
+        to: StarSystem,
+        targetCoords: Pair<Double, Double>,
+    ): Double = interSystemDistanceUnits(from, originCoords, to, targetCoords)
 
     /**
      * Время полёта флота в секундах.

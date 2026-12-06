@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.voidalliances.app.render.PlanetLightSettings
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 
@@ -69,6 +70,8 @@ fun ActionDrawer(
     /** When false the content owns its scrolling and can pin a footer to the drawer bottom. */
     scrollable: Boolean = true,
     widthFraction: Float = 0.66f,
+    minWidth: Dp = 260.dp,
+    maxWidth: Dp = 640.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     AnimatedVisibility(
@@ -85,7 +88,7 @@ fun ActionDrawer(
             contentPadding = PaddingValues(14.dp),
             modifier = Modifier
                 .fillMaxWidth(widthFraction)
-                .widthIn(min = 260.dp, max = 640.dp)
+                .widthIn(min = minWidth, max = maxWidth)
                 .fillMaxHeight(),
         ) {
             Column(
@@ -154,6 +157,9 @@ fun SlotActionContent(
     onClearError: () -> Unit = {},
     /** Склад этой планеты: стоимость строительства списывается только отсюда. */
     localResources: Resources = planet.resources,
+    /** Текущее число флагманов (авианосцев) игрока и лимит по империи. */
+    empireFlagshipCount: Int = 0,
+    flagshipLimit: Int = 1,
 ) {
     VisorText(
         if (slot.isOrbitalSlot) "ORBITAL SLOT" else "SLOT ${"%02d".format(slot.slotId)}",
@@ -329,6 +335,13 @@ fun SlotActionContent(
         // Тир открыт только когда хватает и верфи, и лаборатории: иначе сервер
         // отклонит заказ, а игрок увидит ошибку уже после нажатия.
         val tierUnlocked = maxYardLevel >= reqYardLevel && techLabLevel >= reqLabLevel
+        val flagshipCapReached = empireFlagshipCount >= flagshipLimit
+        VisorText(
+            "ЛИМИТ ФЛАГМАНОВ: $empireFlagshipCount / $flagshipLimit" +
+                if (flagshipCapReached) " · ЛИМИТ ДОСТИГНУТ" else "",
+            style = VisorType.micro,
+            color = if (flagshipCapReached) VisorColors.VesperaSecondary else VisorColors.TextDim,
+        )
         val buildableClasses = listOf(
             ShipClass.INTERCEPTOR,
             ShipClass.FIGHTER,
@@ -342,6 +355,7 @@ fun SlotActionContent(
             val buildSec = Economy.shipBuildSeconds(shipType, techLabLevel)
             // Стоимость списывается со склада этой планеты — по нему и проверяем.
             val canAfford = localResources.covers(cost)
+            val blockedByFlagshipCap = hull == ShipClass.CARRIER && flagshipCapReached
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -364,16 +378,25 @@ fun SlotActionContent(
                         label = when {
                             maxYardLevel < reqYardLevel -> "YARD L$reqYardLevel"
                             techLabLevel < reqLabLevel -> "LAB L$reqLabLevel"
+                            blockedByFlagshipCap -> "ЛИМИТ"
                             else -> "СТРОИТЬ"
                         },
                         accent = accent,
-                        enabled = tierUnlocked && canAfford,
+                        enabled = tierUnlocked && canAfford && !blockedByFlagshipCap,
                         onClick = {
                             // Выбор доступного корабля снимает прошлую ошибку верфи.
                             onClearError()
                             onBuildShip(shipType)
                         },
                         modifier = Modifier.width(84.dp).height(20.dp),
+                    )
+                }
+                if (blockedByFlagshipCap) {
+                    VisorText(
+                        "ДОСТИГНУТ ЛИМИТ ФЛАГМАНОВ ($empireFlagshipCount / $flagshipLimit) — ОСНУЙТЕ ИЛИ ЗАХВАТИТЕ КОЛОНИЮ",
+                        style = VisorType.micro,
+                        color = VisorColors.ProgressAttack,
+                        maxLines = 2,
                     )
                 }
                 VisorText(
@@ -728,7 +751,12 @@ fun RemotePlanetActionContent(
     val fromSys = state.system(selectedOrigin.systemId)
     val toSys = state.system(targetPlanet.systemId)
     val distance = if (fromSys != null && toSys != null) {
-        Economy.distanceUnits(fromSys, selectedOrigin.orbit, toSys, targetPlanet.orbit)
+        Economy.distanceUnits(
+            from = fromSys,
+            originCoords = state.planetLocalCoords(selectedOrigin),
+            to = toSys,
+            targetCoords = state.planetLocalCoords(targetPlanet),
+        )
     } else Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
 
     var selectedShips by remember(targetPlanet.id) { mutableStateOf<Map<ShipType, Int>>(emptyMap()) }
@@ -1282,7 +1310,12 @@ fun AnomalyActionContent(
     val fromSys = state.system(selectedOrigin.systemId)
     val toSys = state.system(anomaly.systemId)
     val distance = if (fromSys != null && toSys != null) {
-        Economy.distanceUnits(fromSys, selectedOrigin.orbit, toSys, 0)
+        Economy.distanceUnits(
+            from = fromSys,
+            originCoords = state.planetLocalCoords(selectedOrigin),
+            to = toSys,
+            targetCoords = state.anomalyLocalCoords(anomaly),
+        )
     } else Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
 
     val assignedMission = state.fleets.firstOrNull { it.targetAnomalyId == anomaly.id }

@@ -3,7 +3,6 @@ package com.voidalliances.app.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -25,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.voidalliances.core.economy.Economy
@@ -57,9 +56,11 @@ fun ActiveOperationsHud(
      * Необязательный потолок высоты; при `Dp.Unspecified` высоту регулирует
      * родительский `Column` через `weight(1f, fill = false)`.
      */
-    contentMaxHeight: Dp = Dp.Unspecified,
+    contentMaxHeight: Dp = 240.dp,
 ) {
-    var expanded by remember { mutableStateOf(true) }
+    // По умолчанию список операций свёрнут в компактную кнопку `OPS · N`,
+    // чтобы не загромождать карту системы и галактики.
+    var expanded by remember { mutableStateOf(false) }
 
     val ownPlanets = state.planets.filter { it.ownerId == state.player.id }
     val activeUpgrades = ownPlanets.flatMap { planet ->
@@ -74,47 +75,60 @@ fun ActiveOperationsHud(
     val missions = state.fleets
     val totalOps = activeUpgrades.size + shipOrders.size + troopOrders.size + missions.size
 
-    VisorPanel(
-        modifier = modifier.fillMaxWidth(),
-        accent = accent,
-        containerAlpha = 0.92f,
-        chamfer = 6.dp,
-        consumeClicks = true,
-        contentPadding = PaddingValues(8.dp),
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.Start,
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .pointerInput(Unit) { detectTapGestures { expanded = !expanded } },
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VisorText(
-                "ACTIVE OPS [$totalOps]",
-                style = VisorType.micro,
-                color = if (totalOps > 0) accent else VisorColors.TextDim,
-            )
-            VisorText(
-                if (expanded) "▾" else "▸",
-                style = VisorType.label,
-                color = accent,
-            )
-        }
+        VisorButton(
+            label = if (expanded) "OPS · $totalOps ▴" else "OPS · $totalOps ▾",
+            accent = if (totalOps > 0) accent else VisorColors.TextDim,
+            onClick = { expanded = !expanded },
+            modifier = Modifier
+                .widthIn(min = 104.dp, max = 148.dp)
+                .height(24.dp),
+        )
 
         AnimatedVisibility(visible = expanded) {
-            val heightConstraint = if (contentMaxHeight != Dp.Unspecified) {
-                Modifier.heightIn(max = contentMaxHeight)
-            } else {
-                Modifier
-            }
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp)
-                    .then(heightConstraint)
-                    .verticalScroll(rememberScrollState(), reverseScrolling = false),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+            VisorPanel(
+                modifier = Modifier.fillMaxWidth(),
+                accent = accent,
+                containerAlpha = 0.96f,
+                chamfer = 6.dp,
+                consumeClicks = true,
+                contentPadding = PaddingValues(8.dp),
             ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        "ACTIVE OPS [$totalOps]",
+                        style = VisorType.micro,
+                        color = if (totalOps > 0) accent else VisorColors.TextDim,
+                    )
+                    VisorButton(
+                        label = "×",
+                        accent = VisorColors.TextDim,
+                        onClick = { expanded = false },
+                        modifier = Modifier.width(24.dp).height(18.dp),
+                    )
+                }
+
+                val heightConstraint = if (contentMaxHeight != Dp.Unspecified) {
+                    Modifier.heightIn(max = contentMaxHeight)
+                } else {
+                    Modifier
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .then(heightConstraint)
+                        .verticalScroll(rememberScrollState(), reverseScrolling = false),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
                 if (totalOps == 0) {
                     VisorText(
                         "Нет активных строек и полётов",

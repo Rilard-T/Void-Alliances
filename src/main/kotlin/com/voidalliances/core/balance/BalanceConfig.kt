@@ -99,7 +99,7 @@ data class BalanceConfig(
         }
     }
 
-    /** Вместимость ангара флагмана по тирам и место каждого класса. */
+    /** Вместимость ангара флагмана по тирам, место каждого класса и лимит флагманов. */
     @Serializable
     data class FlagshipRules(
         val mk1Slots: Int = 8,
@@ -107,7 +107,13 @@ data class BalanceConfig(
         val mk3Slots: Int = 18,
         val interceptorSlots: Int = 1,
         val fighterSlots: Int = 2,
-        val bomberSlots: Int = 3
+        val bomberSlots: Int = 3,
+        /** Базовый лимит флагманов при первой колонии. */
+        val maxFlagshipsBase: Int = 1,
+        /** Прирост лимита флагманов за каждую следующую колонию. */
+        val extraFlagshipsPerColony: Int = 1,
+        /** Жёсткий потолок флагманов на империю. */
+        val maxFlagshipsAbsolute: Int = 12
     ) {
         fun capacitySlots(tier: ShipTier): Int = when (tier) {
             ShipTier.MK1 -> mk1Slots
@@ -121,6 +127,15 @@ data class BalanceConfig(
             ShipClass.BOMBER -> bomberSlots
             ShipClass.CARRIER, ShipClass.CARGO -> 0
         }.coerceAtLeast(0)
+
+        /** Допустимое число флагманов (авианосцев) для империи с [colonyCount] колониями. */
+        fun maxFlagshipsForEmpire(colonyCount: Int): Int {
+            if (colonyCount <= 0) return 0
+            val base = maxFlagshipsBase.coerceAtLeast(1)
+            val extra = extraFlagshipsPerColony.coerceAtLeast(0)
+            val absMax = maxFlagshipsAbsolute.coerceAtLeast(base)
+            return (base + (colonyCount - 1) * extra).coerceIn(1, absMax)
+        }
     }
 
     /** Пассивная генерация событий и активный поиск сканером. */
@@ -220,7 +235,10 @@ data class BalanceConfig(
             flagship = flagship.copy(
                 mk1Slots = flagship.mk1Slots.coerceAtLeast(1),
                 mk2Slots = flagship.mk2Slots.coerceAtLeast(1),
-                mk3Slots = flagship.mk3Slots.coerceAtLeast(1)
+                mk3Slots = flagship.mk3Slots.coerceAtLeast(1),
+                maxFlagshipsBase = flagship.maxFlagshipsBase.coerceAtLeast(1),
+                extraFlagshipsPerColony = flagship.extraFlagshipsPerColony.coerceAtLeast(0),
+                maxFlagshipsAbsolute = flagship.maxFlagshipsAbsolute.coerceAtLeast(flagship.maxFlagshipsBase.coerceAtLeast(1))
             ),
             events = events.copy(
                 passiveCheckMs = positive(events.passiveCheckMs, d.events.passiveCheckMs),

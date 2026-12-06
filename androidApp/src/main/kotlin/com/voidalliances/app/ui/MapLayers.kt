@@ -15,6 +15,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -31,7 +32,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -444,12 +448,19 @@ fun SystemMapLayer(
                 val posX = with(density) { frame[projIdx * 3].toDp() }
                 val posY = with(density) { frame[projIdx * 3 + 1].toDp() }
                 val isReturning = mission.status == MissionStatus.RETURNING
+                val isCross = state.isCrossSystem(mission)
                 val badgeColor = when {
                     isReturning -> accent
                     mission.targetAnomalyId != null -> VisorColors.VesperaAccent
                     else -> VisorColors.ProgressAttack
                 }
-                val prefix = if (isReturning) "HOME" else if (mission.targetAnomalyId != null) "RAID" else missionTag(mission.missionType)
+                val prefix = when {
+                    isCross && isReturning -> "WARP IN"
+                    isCross -> "WARP"
+                    isReturning -> "HOME"
+                    mission.targetAnomalyId != null -> "RAID"
+                    else -> missionTag(mission.missionType)
+                }
                 val remaining = formatDuration((mission.arrivalTime - now).coerceAtLeast(0L))
                 Box(
                     Modifier
@@ -491,24 +502,48 @@ fun GalaxyMapLayer(
     showHeaderLabel: Boolean = false,
     now: Long = System.currentTimeMillis(),
 ) {
+    // Панорамирование и зум галактики работают по всей рабочей области экрана,
+    // включая пространство за пределами сферы графа систем.
+    var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var zoomScale by remember { mutableStateOf(1f) }
+
     fun systemScreenPos(s: StarSystem, w: Float, h: Float): Offset {
-        val x = ((s.x + 30.0) / 60.0).coerceIn(0.16, 0.78) * w
-        val y = ((s.y + 30.0) / 60.0).coerceIn(0.22, 0.82) * h
-        return Offset(x.toFloat(), y.toFloat())
+        val baseX = ((s.x + 30.0) / 60.0).coerceIn(0.16, 0.78) * w
+        val baseY = ((s.y + 30.0) / 60.0).coerceIn(0.22, 0.82) * h
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        return Offset(
+            x = cx + (baseX.toFloat() - cx) * zoomScale + panOffset.x,
+            y = cy + (baseY.toFloat() - cy) * zoomScale + panOffset.y,
+        )
     }
 
     val interSystemMissions = state.fleets.mapNotNull { mission ->
-        val originSysId = state.planet(mission.originPlanetId)?.systemId ?: return@mapNotNull null
-        val targetSysId = mission.targetPlanetId?.let { state.planet(it)?.systemId }
-            ?: mission.targetAnomalyId?.let { state.anomaly(it)?.systemId }
-            ?: return@mapNotNull null
-        if (originSysId == targetSysId) return@mapNotNull null
+        val (originSysId, targetSysId) = state.missionSystems(mission)
+        if (originSysId == null || targetSysId == null || originSysId == targetSysId) return@mapNotNull null
         val originSys = state.system(originSysId) ?: return@mapNotNull null
         val targetSys = state.system(targetSysId) ?: return@mapNotNull null
         Triple(mission, originSys, targetSys)
     }
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    zoomScale = (zoomScale * zoom).coerceIn(0.65f, 2.4f)
+                    val maxPanX = size.width * 0.45f
+                    val maxPanY = size.height * 0.45f
+                    panOffset = Offset(
+                        x = (panOffset.x + pan.x).coerceIn(-maxPanX, maxPanX),
+                        y = (panOffset.y + pan.y).coerceIn(-maxPanY, maxPanY),
+                    )
+                }
+            },
+    ) {
+        val density = LocalDensity.current
+        val maxWPx = with(density) { maxWidth.toPx() }
+        val maxHPx = with(density) { maxHeight.toPx() }
         Canvas(Modifier.fillMaxSize()) {
             val rng = java.util.Random(21)
             repeat(150) {
@@ -529,8 +564,7 @@ fun GalaxyMapLayer(
                 )
             }
 
-            // Inter-system fleet dashed trajectories and moving markers.
-            val dashEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f)
+            // Межсистемные варп-коридоры: чистая сплошная траектория без пунктира.
             interSystemMissions.forEach { (mission, originSys, targetSys) ->
                 val isReturning = mission.status == MissionStatus.RETURNING
                 val startSys = if (isReturning) targetSys else originSys
@@ -547,7 +581,7 @@ fun GalaxyMapLayer(
                     mission.missionType.name == "ATTACK" -> VisorColors.ProgressAttack
                     else -> VisorColors.VesperaAccent
                 }
-                drawPath(routePath, color = color.copy(alpha = 0.78f), style = Stroke(width = 1.6.dp.toPx(), pathEffect = dashEffect))
+                drawPath(routePath, color = color.copy(alpha = 0.72f), style = Stroke(width = 1.6.dp.toPx()))
 
                 val progress = if (mission.arrivalTime > mission.departureTime) {
                     ((now - mission.departureTime).toFloat() / (mission.arrivalTime - mission.departureTime).toFloat()).coerceIn(0f, 1f)
@@ -575,8 +609,9 @@ fun GalaxyMapLayer(
             }
         }
         state.systems.forEach { s ->
-            val fx = ((s.x + 30.0) / 60.0).coerceIn(0.16, 0.78)
-            val fy = ((s.y + 30.0) / 60.0).coerceIn(0.22, 0.82)
+            val pos = systemScreenPos(s, maxWPx, maxHPx)
+            val posXDp = with(density) { pos.x.toDp() }
+            val posYDp = with(density) { pos.y.toDp() }
             val isSelected = s.id == selectedSystemId
             val planetCount = state.planets.count { it.systemId == s.id }
             val anomalyCount = state.anomalies.count { it.systemId == s.id }
@@ -584,7 +619,7 @@ fun GalaxyMapLayer(
             val currentOnSystem by rememberUpdatedState(onSystem)
             Box(
                 Modifier
-                    .offset(x = maxWidth * fx.toFloat() - 56.dp, y = maxHeight * fy.toFloat() - 22.dp)
+                    .offset(x = posXDp - 56.dp, y = posYDp - 22.dp)
                     .width(112.dp)
                     .pointerInput(s.id) { detectTapGestures { currentOnSystem(currentSystem) } },
                 contentAlignment = Alignment.Center,
@@ -615,19 +650,17 @@ fun GalaxyMapLayer(
                 val isReturning = mission.status == MissionStatus.RETURNING
                 val startSys = if (isReturning) targetSys else originSys
                 val endSys = if (isReturning) originSys else targetSys
-                val fx1 = ((startSys.x + 30.0) / 60.0).coerceIn(0.16, 0.78).toFloat()
-                val fy1 = ((startSys.y + 30.0) / 60.0).coerceIn(0.22, 0.82).toFloat()
-                val fx2 = ((endSys.x + 30.0) / 60.0).coerceIn(0.16, 0.78).toFloat()
-                val fy2 = ((endSys.y + 30.0) / 60.0).coerceIn(0.22, 0.82).toFloat()
-                val a = Offset(maxWidth.value * fx1, maxHeight.value * fy1)
-                val b = Offset(maxWidth.value * fx2, maxHeight.value * fy2)
-                val ctrl = Offset((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f - 6f)
+                val a = systemScreenPos(startSys, maxWPx, maxHPx)
+                val b = systemScreenPos(endSys, maxWPx, maxHPx)
+                val ctrl = Offset((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f - with(density) { 6.dp.toPx() })
                 val progress = if (mission.arrivalTime > mission.departureTime) {
                     ((now - mission.departureTime).toFloat() / (mission.arrivalTime - mission.departureTime).toFloat()).coerceIn(0f, 1f)
                 } else 1f
                 val s = 1f - progress
-                val mx = (s * s * a.x + 2 * s * progress * ctrl.x + progress * progress * b.x).dp
-                val my = (s * s * a.y + 2 * s * progress * ctrl.y + progress * progress * b.y).dp
+                val mxPx = s * s * a.x + 2 * s * progress * ctrl.x + progress * progress * b.x
+                val myPx = s * s * a.y + 2 * s * progress * ctrl.y + progress * progress * b.y
+                val mx = with(density) { mxPx.toDp() }
+                val my = with(density) { myPx.toDp() }
                 val badgeColor = when {
                     mission.status == MissionStatus.ARRIVED -> VisorColors.AegisAccent
                     isReturning -> accent
@@ -635,7 +668,6 @@ fun GalaxyMapLayer(
                     else -> VisorColors.VesperaAccent
                 }
                 val orbitLeft = mission.orbitRemainingSeconds(now) * 1000L
-                // Тег миссии — явный, без обрезки enum-имени по символам (TRAN/TRA).
                 val prefix = if (mission.status == MissionStatus.ARRIVED) "ORBIT" else if (isReturning) "RET" else missionTag(mission.missionType)
                 val timeLabel = if (mission.status == MissionStatus.ARRIVED) formatDuration(orbitLeft)
                 else formatDuration((mission.arrivalTime - now).coerceAtLeast(0L))

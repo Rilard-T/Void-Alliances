@@ -48,6 +48,32 @@ object OrbitalMotion {
     fun staticAnomalyRadius(index: Int, orbit: Int, angleRad: Double = 0.0): Float =
         if (angleRad != 0.0) radius(orbit) else 2.6f + index * 0.45f
 
+    /** Радиус условной границы звёздной системы для входа/выхода из варпа. */
+    const val SYSTEM_EXIT_RADIUS_UNITS = 7.5
+
+    /** Детерминированные 2D-координаты `(x, y)` планеты в системе (в плоскости орбит). */
+    fun planetLocalCoords(index: Int, planetId: String, orbit: Int): Pair<Double, Double> {
+        val r = radius(orbit).toDouble()
+        val angle = staticAngleRad(index, planetId)
+        return (cos(angle) * r) to (sin(angle) * r)
+    }
+
+    /** Детерминированные 2D-координаты `(x, y)` сигнала/аномалии в системе. */
+    fun anomalyLocalCoords(index: Int, anomaly: SpaceAnomaly): Pair<Double, Double> {
+        val r = staticAnomalyRadius(index, anomaly.orbit, anomaly.angleRad).toDouble()
+        val angle = staticAnomalyAngleRad(index, anomaly.id, anomaly.angleRad)
+        return (cos(angle) * r) to (sin(angle) * r)
+    }
+
+    /**
+     * Координаты точки входа/выхода из варпа на границе системы [from] по
+     * направлению к [to] (строго на периметре [SYSTEM_EXIT_RADIUS_UNITS]).
+     */
+    fun systemBoundaryCoords(from: StarSystem, to: StarSystem): Pair<Double, Double> {
+        val angle = kotlin.math.atan2(to.y - from.y, to.x - from.x)
+        return (cos(angle) * SYSTEM_EXIT_RADIUS_UNITS) to (sin(angle) * SYSTEM_EXIT_RADIUS_UNITS)
+    }
+
     /** Статичная 3D-позиция сигнала/аномалии на карте системы `(x, y, z)`. */
     fun staticAnomalyPosition(index: Int, anomaly: SpaceAnomaly): Triple<Float, Float, Float> {
         val r = staticAnomalyRadius(index, anomaly.orbit, anomaly.angleRad)

@@ -1,5 +1,6 @@
 package com.voidalliances.core.fleet
 
+import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionRules
@@ -273,6 +274,39 @@ object FleetLoadout {
         val crystals = requested.crystals.coerceIn(0.0, available.crystals.coerceAtLeast(0.0)).coerceAtMost(remAfterGas)
         return Resources(metal = metal, gas = gas, crystals = crystals)
     }
+
+    /**
+     * Суммарное количество флагманов (авианосцев) игрока: на орбитах своих
+     * колоний, в активных миссиях и в очередях верфей.
+     */
+    fun empireFlagshipCount(state: GameState): Int {
+        val ownPlanets = state.ownedPlanets()
+        val onOrbits = ownPlanets.sumOf { planet ->
+            planet.stationedFleet.entries.sumOf { (ship, count) ->
+                if (ship.hull == ShipClass.CARRIER && count > 0) count else 0
+            }
+        }
+        val inQueues = ownPlanets.sumOf { planet ->
+            planet.shipBuildQueue.sumOf { order ->
+                if (order.shipType.hull == ShipClass.CARRIER && order.remainingCount > 0) order.remainingCount else 0
+            }
+        }
+        val inFleets = state.fleets.sumOf { mission ->
+            if (mission.ownerId != state.player.id) 0
+            else mission.ships.entries.sumOf { (ship, count) ->
+                if (ship.hull == ShipClass.CARRIER && count > 0) count else 0
+            }
+        }
+        return onOrbits + inQueues + inFleets
+    }
+
+    /** Лимит флагманов для текущего числа колоний игрока. */
+    fun flagshipLimit(state: GameState, rules: BalanceConfig.FlagshipRules = BalanceConfig.FlagshipRules()): Int =
+        rules.maxFlagshipsForEmpire(state.ownedPlanets().size)
+
+    /** Сколько ещё флагманов можно построить до достижения лимита. */
+    fun remainingFlagshipSlots(state: GameState, rules: BalanceConfig.FlagshipRules = BalanceConfig.FlagshipRules()): Int =
+        (flagshipLimit(state, rules) - empireFlagshipCount(state)).coerceAtLeast(0)
 }
 
 /**

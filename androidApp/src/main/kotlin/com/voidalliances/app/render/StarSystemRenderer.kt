@@ -201,7 +201,7 @@ class StarSystemRenderer(
                 try {
                     onSurfaceCreated(gl, null)
                 } catch (t: Throwable) {
-                    android.util.Log.e("StarSystemRenderer", "GL recreate failed", t)
+                    DevLog.error("StarSystemRenderer", "GL recreate failed: ${t.message}")
                 }
             }
             return
@@ -469,13 +469,20 @@ class StarSystemRenderer(
             var routeStart: FloatArray
             var routeEnd: FloatArray
             var localProgress = p
+            var inWarpTransit = false
             val leg = scene.crossSystemLegs[mission.missionId]
+            val arcColor = when {
+                isReturning -> Rgba(0.32f, 0.88f, 1.0f)
+                mission.targetAnomalyId != null -> Rgba(1f, 0.65f, 0.22f)
+                mission.missionType == MissionType.ATTACK -> Rgba(1f, 0.35f, 0.22f)
+                else -> Rgba(0.35f, 0.85f, 1f)
+            }
             if (leg != null && (originPos == null || targetPos == null)) {
-                // Межсистемный флот виден и на карте системы: на вылете — от планеты
-                // к границе системы, на подлёте — от границы к цели.
+                // Вход и выход из варпа — строго на границе системы (SYSTEM_EDGE_RADIUS).
                 val planetSide = (if (leg.leaving) originPos else targetPos)
                     ?: return@forEachIndexed
                 val edge = edgePoint(leg.edgeAngleRad)
+                drawWarpBeacon(edge, arcColor, eyeX, eyeY, eyeZ, now)
                 val goToEdge = if (isReturning) !leg.leaving else leg.leaving
                 routeStart = if (goToEdge) planetSide else edge
                 routeEnd = if (goToEdge) edge else planetSide
@@ -484,9 +491,13 @@ class StarSystemRenderer(
                 } else {
                     (p - (1f - CROSS_SYSTEM_LEG_FRACTION)) / CROSS_SYSTEM_LEG_FRACTION
                 }
-                // Вне активного участка в этой системе не рисуем «мёртвую точку»
-                // на краю: маркер появляется только на своём отрезке пути.
-                if (rawLocal < 0f || rawLocal > 1f) return@forEachIndexed
+                if (rawLocal < 0f || rawLocal > 1f) {
+                    // Флот в межсистемном варпе: оставляем маяк и маркер на границе,
+                    // чтобы игрок видел его маршрут и таймер выхода на границе системы.
+                    inWarpTransit = true
+                    missionMarkers[missionIdx] = edge
+                    return@forEachIndexed
+                }
                 localProgress = rawLocal.coerceIn(0f, 1f)
             } else {
                 val from = originPos ?: return@forEachIndexed
@@ -495,26 +506,19 @@ class StarSystemRenderer(
                 routeEnd = if (isReturning) from else to
             }
 
-            // Flat dashed trajectory strictly in the orbital plane (no steep vertical hump).
+            // Чистая траектория в плоскости орбит (без пунктира).
             val mid = floatArrayOf(
                 (routeStart[0] + routeEnd[0]) * 0.5f,
                 (routeStart[1] + routeEnd[1]) * 0.5f + 0.04f,
                 (routeStart[2] + routeEnd[2]) * 0.5f,
             )
-            val arcColor = when {
-                isReturning -> Rgba(0.32f, 0.88f, 1.0f)
-                mission.targetAnomalyId != null -> Rgba(1f, 0.65f, 0.22f)
-                mission.missionType == MissionType.ATTACK -> Rgba(1f, 0.35f, 0.22f)
-                else -> Rgba(0.35f, 0.85f, 1f)
-            }
-            val segments = 26
+            val segments = 16
             for (i in 0 until segments) {
-                if (i % 2 != 0) continue
                 val t0 = i.toFloat() / segments
                 val t1 = (i + 1).toFloat() / segments
                 val p0 = bezier(routeStart, mid, routeEnd, t0)
                 val p1 = bezier(routeStart, mid, routeEnd, t1)
-                drawBeam(p0, p1, 0.036f, arcColor, 0.85f, vpMatrix)
+                drawBeam(p0, p1, 0.024f, arcColor, 0.55f, vpMatrix)
             }
 
             // Scaled 3D player ship model moving along the dashed route, nose oriented toward destination.
@@ -614,6 +618,50 @@ class StarSystemRenderer(
     /** Точка на условной границе системы в направлении [angleRad]. */
     private fun edgePoint(angleRad: Float): FloatArray =
         floatArrayOf(cos(angleRad) * SYSTEM_EDGE_RADIUS, 0.0f, sin(angleRad) * SYSTEM_EDGE_RADIUS)
+
+    /** Заметная 3D-метка / маяк варп-выхода и входа строго на границе системы. */
+    private fun drawWarpBeacon(
+        edge: FloatArray,
+        color: Rgba,
+        eyeX: Float,
+        eyeY: Float,
+        eyeZ: Float,
+        nowMs: Long,
+    ) {
+        val shipProgram = programs?.ship ?: return
+        val spin = ((nowMs % 6000L) / 6000f) * 360f
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, edge[0], edge[1] + 0.05f, edge[2])
+        Matrix.rotateM(modelMatrix, 0, spin, 0f, 1f, 0f)
+        Matrix.scaleM(modelMatrix, 0, 0.20f, 0.20f, 0.20f)
+        val mvp = FloatArray(16)
+        Matrix.multiplyMM(mvp, 0, vpMatrix, 0, modelMatrix, 0)
+        shipProgram.use()
+        shipProgram.setMat4("uMvp", mvp)
+        shipProgram.setMat4("uModel", modelMatrix)
+        shipProgram.setInt("uHasTexture", 0)
+        shipProgram.setVec3("uColor", color.r, color.g, color.b)
+        shipProgram.setVec3("uAccent", 0.9f, 0.96f, 1f)
+        shipProgram.setVec3("uLightDir", 0.5f, 0.7f, 0.4f)
+        shipProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
+        shipProgram.setFloat("uGlow", 0.65f)
+        shipProgram.setFloat("uEmissive", 0.70f)
+        meshCache.get(MeshKeys.OCTAHEDRON).draw()
+
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+        drawGlowBillboard(
+            center = floatArrayOf(edge[0], edge[1] + 0.05f, edge[2]),
+            size = 0.75f,
+            color = color,
+            intensity = 1.0f,
+            falloff = 2.2f,
+            viewProj = vpMatrix,
+            eyeX = eyeX,
+            eyeY = eyeY,
+            eyeZ = eyeZ,
+        )
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+    }
 
     /** Прогресс миссии [0..1] по её собственным времени отправки и прибытия. */
     private fun relativeProgress(mission: FleetMission, now: Long): Float =

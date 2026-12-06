@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -209,7 +210,19 @@ fun VisorPanel(
 ) {
     val shape = remember(chamfer) { TacticalChamferShape(chamfer) }
     val clickBlocker = if (consumeClicks) {
-        Modifier.pointerInput(Unit) { detectTapGestures { } }
+        // Поглощаем непроконсумированные события на Final-фазе: дочерние кнопки
+        // и verticalScroll отрабатывают свободно поверх любой области панели,
+        // а оставшиеся тапы и драги не проваливаются в 3D-сцену под панелью.
+        Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Final)
+                    event.changes.forEach { change ->
+                        if (!change.isConsumed) change.consume()
+                    }
+                }
+            }
+        }
     } else {
         Modifier
     }
@@ -410,29 +423,34 @@ fun ProfileDialog(
     val accent = player.faction.visorAccent()
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
                 .background(VisorColors.Void.copy(alpha = 0.96f))
                 .safeDrawingPadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
                 .pointerInput(Unit) { detectTapGestures { onDismiss() } },
             contentAlignment = Alignment.Center,
         ) {
             val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+            val twoColumns = spec.widthClass != HudWidthClass.NARROW
             VisorPanel(
                 accent = accent,
                 containerAlpha = 0.98f,
                 consumeClicks = true,
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(12.dp),
                 modifier = Modifier
                     .fillMaxWidth(0.94f)
                     .widthIn(max = spec.modalMaxWidth)
-                    .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
+                    .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(220.dp)),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    PlayerAvatar(player.faction, player.nickname, size = 36.dp)
+                    PlayerAvatar(player.faction, player.nickname, size = 32.dp)
                     Column(
                         Modifier
                             .weight(1f)
@@ -445,18 +463,19 @@ fun ProfileDialog(
                             color = VisorColors.TextDim,
                         )
                     }
-                    VisorButton(label = "[ X ]", accent = VisorColors.TextDim, onClick = onDismiss, modifier = Modifier.width(42.dp).height(22.dp))
+                    VisorButton(label = "[ X ]", accent = VisorColors.TextDim, onClick = onDismiss, modifier = Modifier.width(48.dp).height(22.dp))
                 }
                 Spacer(Modifier.height(6.dp))
                 Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
                 Spacer(Modifier.height(6.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     VisorText("VC: ${player.voidCores}", style = VisorType.micro, color = VisorColors.VoidCores)
                     VisorText("STL: ${player.stellarCredits}", style = VisorType.micro, color = VisorColors.TextDim)
                     VisorText(
                         "КАЗНА: ${formatAmount(profile.totalResources.metal)} M · ${formatAmount(profile.totalResources.gas)} G · ${formatAmount(profile.totalResources.crystals)} C",
                         style = VisorType.micro,
                         color = VisorColors.TextDim,
+                        modifier = Modifier.weight(1f),
                     )
                 }
                 VisorText(
@@ -481,30 +500,64 @@ fun ProfileDialog(
                             label = if (rookieShieldEnabled) "[ СНЯТЬ ]" else "[ ВКЛЮЧИТЬ ]",
                             accent = if (rookieShieldEnabled) VisorColors.TextDim else accent,
                             onClick = { onToggleRookieShield(!rookieShieldEnabled) },
-                            modifier = Modifier.height(22.dp),
+                            modifier = Modifier.width(104.dp).height(22.dp),
                         )
                     }
                 }
                 Spacer(Modifier.height(8.dp))
 
-                // Двухколоночная раскладка: слева имперские бонусы и косметика,
-                // справа — колонии со своими (локальными) бонусами построек.
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
+                if (twoColumns) {
+                    // Двухколоночная раскладка: слева имперские бонусы и косметика,
+                    // справа — колонии со своими (локальными) бонусами построек.
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            VisorText("ИМПЕРСКИЕ БОНУСЫ", style = VisorType.label, color = accent)
+                            profile.bonuses.forEach { bonus -> BonusRow(bonus = bonus, accent = accent) }
+                            Spacer(Modifier.height(10.dp))
+                            VisorText("КОСМЕТИКА ПЛАНЕТ И ЗВЁЗД", style = VisorType.label, color = VisorColors.TextPrimary)
+                            CosmeticCatalog.profileItems.forEach { cosmetic ->
+                                CosmeticRow(
+                                    cosmetic = cosmetic,
+                                    owned = ownedCosmetics.contains(cosmetic.id),
+                                    accent = accent,
+                                    onToggle = { onEquip(cosmetic.id) },
+                                )
+                            }
+                        }
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            VisorText("ПЛАНЕТЫ ИМПЕРИИ", style = VisorType.label, color = accent)
+                            profile.colonies.forEach { colony ->
+                                ColonyRow(colony = colony, accent = accent, onClick = { onSelectPlanet(colony.planetId) })
+                            }
+                        }
+                    }
+                } else {
                     Column(
                         Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
                             .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         VisorText("ИМПЕРСКИЕ БОНУСЫ", style = VisorType.label, color = accent)
                         profile.bonuses.forEach { bonus -> BonusRow(bonus = bonus, accent = accent) }
-                        Spacer(Modifier.height(10.dp))
-                        // Косметика кораблей живёт на отдельном экране флота: в профиле
-                        // показываем только скины планет, звёзд и туманностей.
+                        VisorText("ПЛАНЕТЫ ИМПЕРИИ", style = VisorType.label, color = accent)
+                        profile.colonies.forEach { colony ->
+                            ColonyRow(colony = colony, accent = accent, onClick = { onSelectPlanet(colony.planetId) })
+                        }
                         VisorText("КОСМЕТИКА ПЛАНЕТ И ЗВЁЗД", style = VisorType.label, color = VisorColors.TextPrimary)
                         CosmeticCatalog.profileItems.forEach { cosmetic ->
                             CosmeticRow(
@@ -513,16 +566,6 @@ fun ProfileDialog(
                                 accent = accent,
                                 onToggle = { onEquip(cosmetic.id) },
                             )
-                        }
-                    }
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        VisorText("ПЛАНЕТЫ ИМПЕРИИ", style = VisorType.label, color = accent)
-                        profile.colonies.forEach { colony ->
-                            ColonyRow(colony = colony, accent = accent, onClick = { onSelectPlanet(colony.planetId) })
                         }
                     }
                 }

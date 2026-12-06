@@ -65,11 +65,13 @@ fun FleetTroopScreen(
     // отправки миссии, поэтому в обоих окнах это один и тот же корабль.
     flagships: Map<String, ShipType> = emptyMap(),
     onFlagshipsChange: (Map<String, ShipType>) -> Unit = {},
+    flagshipLimit: Int = 1,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val summaries = remember(state) { FleetTroopOverview.summarize(state) }
     val totals = remember(state) { FleetTroopOverview.totals(state) }
+    val flagshipCount = remember(state) { FleetLoadout.empireFlagshipCount(state) }
 
     BoxWithConstraints(
         modifier
@@ -116,9 +118,9 @@ fun FleetTroopScreen(
                     maxLines = 2,
                 )
                 VisorText(
-                    "ПЛАН ПОДСТАВИТСЯ ПРИ ОТПРАВКЕ МИССИИ С ЭТОЙ ПЛАНЕТЫ",
+                    "ФЛАГМАНЫ ИМПЕРИИ: $flagshipCount / $flagshipLimit · ПЛАН ПОДСТАВИТСЯ ПРИ ОТПРАВКЕ МИССИИ",
                     style = VisorType.micro,
-                    color = VisorColors.TextDim,
+                    color = if (flagshipCount >= flagshipLimit) VisorColors.VesperaSecondary else VisorColors.TextDim,
                     maxLines = 2,
                 )
                 Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))

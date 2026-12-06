@@ -130,7 +130,12 @@ data class FleetMission(
      */
     val orbitStartedAt: Long = 0L,
     /** Конец процедуры на орбите; после него исход считается автоматически. */
-    val orbitEndsAt: Long = 0L
+    val orbitEndsAt: Long = 0L,
+    /**
+     * ID целевой системы миссии (сохраняется на момент старта, чтобы обратный
+     * межсистемный маршрут после зачистки аномалии входил через границу системы).
+     */
+    val targetSystemId: String? = null
 ) {
     /** Оставшееся время полёта в секундах (0, если уже прибыл). */
     fun remainingSeconds(now: Long): Long =

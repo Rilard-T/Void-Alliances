@@ -2,7 +2,27 @@
 
 История прежних проходов вынесена в [docs/HISTORY.md](docs/HISTORY.md). Здесь только актуальное состояние, один блок текущего прохода и открытый бэклог.
 
-## Текущий проход: исправление 5 UI/UX-багов с реального устройства (`sensorLandscape`) (текущий)
+## Текущий проход: компактный HUD, лимит флагманов, варп на границе и 2D-координаты (текущий)
+
+- main @ `19cc320` (перед работой: `git fetch origin`, `git checkout main`, `git pull --rebase origin main`; все инварианты сохранены: 3D-модели карты, статичные орбиты и сигналы, локальные склады, `RaidResolver` + `RookieShield`, множители биомов, ремонт при захвате; 3D-бой и кокпиты не возвращались; локальная сборка APK не запускалась).
+- **Компактная шторка своей планеты и жесты скролла (`VoidAlliancesApp.kt`, `ActionDrawer.kt`, `VisorStyle.kt`, `MapLayers.kt`):**
+  - Карточка своей планеты в `SYSTEM` (`PlanetActionContent`) открывается компактно справа (`widthFraction = 0.44f`, `230..420dp`), оставляя планету видимой слева при плавном зуме.
+  - В `VisorPanel` (`consumeClicks = true`) непроконсумированные события поглощаются на `PointerEventPass.Final`: скролл работает поверх любого элемента панели без утечки жестов в 3D-сцену. В `GalaxyMapLayer` добавлены панорамирование и зум (`detectTransformGestures`) по всей рабочей области экрана, включая область вне сферы графа.
+- **Лимит флагманов (`BalanceConfig.FlagshipRules`, `FleetLoadout.kt`, `LocalAuthoritativeServer.kt`, `ActionDrawer.kt`, `FleetTroopScreen.kt`):**
+  - В `FlagshipRules` добавлены `maxFlagshipsBase = 1`, `extraFlagshipsPerColony = 1`, `maxFlagshipsAbsolute = 12` с санитизацией. `LocalAuthoritativeServer.buildShips` проверяет лимит (`empireFlagshipCount` считает орбиты, очереди верфей и активные миссии); верфь и экран «Флот и десант» отображают `current / limit` и причину блокировки.
+- **Логи (`DevLog`, `EmpireEvent.kt`, `LocalAuthoritativeServer.kt`, `VoidAlliancesApp.kt`):**
+  - `DEBUG LOG` наполняется игровыми событиями (`EmpireEvent`), ошибками команд и GL-ошибками (`PlanetRenderer`, `StarSystemRenderer`). В `EmpireEventKind` добавлены `FLEET_LAUNCHED`, `MISSION_CANCELLED`, `DEPLOY_COMPLETED`, `ORBITAL_DEFENSE_BUILT` с лимитом `.takeLast(80)`.
+- **Компактный `OPS · N` и выпадающий список колоний (`ActiveOperationsHud.kt`, `AdaptiveHudScaffold.kt`):**
+  - `ACTIVE OPS` заменён на кнопку `OPS · N` с выпадающей карточкой операций; нижняя полоса колоний заменена на компактный dropdown-переключатель.
+- **Границы `ProfileDialog` и `SettingsDialog`, отчёт боя и чат (`VisorStyle.kt`, `TopTelemetryBar.kt`, `VoidAlliancesApp.kt`):**
+  - В диалогах профиля и настроек выставлен `decorFitsSystemWindows = false`, закреплены шапки и добавлен скролл в `safeDrawingPadding()`.
+  - `BattleSummaryDialog` запоминает закрытые `battleId` в `rememberSaveable` (`dismissedReportIds`) и не всплывает повторно; в чате `АЛЬЯНС` добавлен `imePadding()`.
+- **Варп на границе системы и расчёт таймингов по 2D-координатам (`OrbitalMotion.kt`, `Economy.kt`, `Fleet.kt`, `GameState.kt`, `StarSystemRenderer.kt`, `MapLayers.kt`):**
+  - Введены детерминированные координаты (`planetLocalCoords`, `anomalyLocalCoords`, `systemBoundaryCoords` на `SYSTEM_EXIT_RADIUS_UNITS = 7.5`) и 3-сегментный расчёт межсистемных дистанций (`interSystemDistanceUnits`). В `FleetMission` добавлен `targetSystemId` с дефолтом `null`.
+  - Убран пунктир маршрутов; на границе системы рисуется 3D-маяк варп-выхода (`drawWarpBeacon`), а флот в межсистемном варпе остаётся видимым с бейджем `WARP` на границе системы.
+- Тесты: `gradle clean test --offline` — BUILD SUCCESSFUL, 194 теста PASSED (0 FAILED); добавлены `CoordinateDistanceTest` (3), тесты лимита флагманов в `FleetLoadoutTest` и `LocalAuthoritativeServerTest`, тест событий журнала.
+
+## Проход: исправление 5 UI/UX-багов с реального устройства (`sensorLandscape`) (завершён)
 
 - main @ `dddd7c7` (перед работой: `git fetch origin`, `git checkout main`, `git pull --rebase origin main`; статичные орбиты планет, непрозрачные модалки с `zIndex`, локальные склады, логистика первого `HQ`, `RaidResolver` + `RookieShield` и тумблер в профиле, множители биомов и массовый ремонт колонии, `ВЕРНУТЬ`, `FleetTroopScreen`, 3D-модели карты и фильтр косметики сохранены; 3D-бой и кокпиты не возвращались; локальная сборка APK не запускалась).
 - **Переключение «ИСТОЧНИК ВЫЛЕТА» и шапка окна сигналов (`ActionDrawer.kt`, `core/fleet/FleetLoadout.kt`, `VisorStyle.kt`):**

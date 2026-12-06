@@ -1,5 +1,6 @@
 package com.voidalliances.core.fleet
 
+import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FleetMission
@@ -425,5 +426,52 @@ class FleetLoadoutTest {
         assertEquals(300.0, clamped.metal)
         assertEquals(250.0, clamped.gas)
         assertEquals(0.0, clamped.crystals)
+    }
+
+    @Test
+    fun `empireFlagshipCount sums carriers on orbits in queues and in active missions`() {
+        val rules = BalanceConfig.FlagshipRules(maxFlagshipsBase = 1, extraFlagshipsPerColony = 1, maxFlagshipsAbsolute = 12)
+        val p1 = Planet(
+            id = "p1",
+            systemId = "s1",
+            ownerId = "player",
+            name = "Helios",
+            biome = Biome.TERRAN,
+            stationedFleet = mapOf(carrier to 1, fighter to 3),
+        )
+        val p2 = Planet(
+            id = "p2",
+            systemId = "s1",
+            ownerId = "player",
+            name = "Horizon",
+            biome = Biome.DESERT,
+            shipBuildQueue = listOf(
+                com.voidalliances.core.model.ShipBuildOrder(
+                    orderId = "ord_1",
+                    shipType = carrierMk2,
+                    remainingCount = 1,
+                    completesAt = 10_000L,
+                )
+            ),
+        )
+        val state = GameState(
+            player = PlayerProfile(id = "player", nickname = "Cmd", faction = Faction.AEGIS),
+            planets = listOf(p1, p2),
+            fleets = listOf(
+                FleetMission(
+                    missionId = "m1",
+                    ownerId = "player",
+                    originPlanetId = "p1",
+                    targetPlanetId = "p2",
+                    missionType = MissionType.DEPLOY,
+                    ships = mapOf(carrier to 1),
+                    departureTime = 0L,
+                    arrivalTime = 5000L,
+                )
+            ),
+        )
+        assertEquals(3, FleetLoadout.empireFlagshipCount(state))
+        assertEquals(2, FleetLoadout.flagshipLimit(state, rules))
+        assertEquals(0, FleetLoadout.remainingFlagshipSlots(state, rules))
     }
 }

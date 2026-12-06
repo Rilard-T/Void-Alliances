@@ -1,7 +1,10 @@
 package com.voidalliances.app.ui
 
+import com.voidalliances.app.debug.DevLog
 import com.voidalliances.app.render.ScreenProjection
+import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.balance.SimulationSpeed
+import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.economy.commanderProfile
@@ -36,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -54,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -132,8 +137,21 @@ fun VoidAlliancesApp(
     var battleSummaryReport by remember { mutableStateOf<BattleReport?>(null) }
     var battleBannerReport by remember { mutableStateOf<BattleReport?>(null) }
     var dismissedMissionIds by remember { mutableStateOf(emptySet<String>()) }
+    var dismissedReportIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val seenReportIds = remember {
         state.battleReports.map { it.battleId }.toMutableSet()
+    }
+
+    val loggedEventIds = remember { mutableSetOf<String>() }
+    LaunchedEffect(Unit) {
+        DevLog.info("App", "Void Alliances started: planets=${state.planets.size}, systems=${state.systems.size}")
+    }
+    LaunchedEffect(state.empireEvents) {
+        state.empireEvents.forEach { evt ->
+            if (loggedEventIds.add(evt.id)) {
+                DevLog.info("Empire", "${evt.kind.name}: ${evt.title}${if (evt.detail.isNotBlank()) " — ${evt.detail}" else ""}")
+            }
+        }
     }
     var error by remember { mutableStateOf<String?>(null) }
     // Все таймеры миссий и строек живут в серверных метках, поэтому HUD обязан
@@ -155,9 +173,12 @@ fun VoidAlliancesApp(
         }
     }
     LaunchedEffect(state.battleReports) {
-        val newest = state.battleReports.lastOrNull { it.battleId !in seenReportIds }
+        val newest = state.battleReports.lastOrNull {
+            it.battleId !in seenReportIds && it.battleId !in dismissedReportIds
+        }
         state.battleReports.forEach { seenReportIds += it.battleId }
         if (newest != null) {
+            DevLog.info("Battle", "Report ${newest.battleId}: winner=${newest.winnerId ?: "none"}, captured=${newest.isPlanetCaptured}")
             battleBannerReport = newest
             if (newest.isPlanetCaptured) {
                 val capturedPlanet = state.planet(newest.planetId)
@@ -220,6 +241,11 @@ fun VoidAlliancesApp(
     val highestHq = state.planets
         .filter { it.ownerId == state.player.id }
         .maxOfOrNull { it.hqLevel } ?: 0
+    val flagshipRules = (game as? com.voidalliances.core.transport.LocalServerTransport)
+        ?.let { BalanceConfig.FlagshipRules() }
+        ?: BalanceConfig.FlagshipRules()
+    val empireFlagshipCount = remember(state) { FleetLoadout.empireFlagshipCount(state) }
+    val flagshipLimit = remember(state, flagshipRules) { FleetLoadout.flagshipLimit(state, flagshipRules) }
     // Тумблер щита новичка в профиле: доступен, пока щит ещё может
     // действовать, и показывает ручное снятие из PlayerProfile.
     val rookieShield = RookieShield.toggleState(
@@ -245,7 +271,11 @@ fun VoidAlliancesApp(
     fun run(block: suspend () -> Unit) {
         scope.launch {
             runCatching { block() }
-                .onFailure { error = (it as? GameException)?.message ?: it.message }
+                .onFailure { err ->
+                    val msg = (err as? GameException)?.message ?: err.message ?: "Unknown error"
+                    DevLog.warn("Action", msg)
+                    error = msg
+                }
         }
     }
 
@@ -622,12 +652,19 @@ fun VoidAlliancesApp(
                                 .pointerInput(Unit) { detectTapGestures { clearSelection() } },
                         )
                     }
+                    val isCompactOwnPlanetDrawer = scale == MapScale.SYSTEM &&
+                        planetPanelOpen &&
+                        slot == null &&
+                        remotePlanet == null &&
+                        selectedAnomaly == null
                     ActionDrawer(
                         visible = drawerOpen,
                         accent = accent,
                         onClose = { clearSelection() },
                         scrollable = drawerOpen && remotePlanet == null && selectedAnomaly == null,
-                        widthFraction = spec.drawerMaxWidthFraction,
+                        widthFraction = if (isCompactOwnPlanetDrawer) 0.44f else spec.drawerMaxWidthFraction,
+                        minWidth = if (isCompactOwnPlanetDrawer) 230.dp else 260.dp,
+                        maxWidth = if (isCompactOwnPlanetDrawer) 420.dp else 640.dp,
                         modifier = Modifier.align(Alignment.CenterEnd).zIndex(15f),
                     ) {
                         when {
@@ -661,6 +698,8 @@ fun VoidAlliancesApp(
                                     },
                                     onClearError = { error = null },
                                     localResources = ownPlanet.resources,
+                                    empireFlagshipCount = empireFlagshipCount,
+                                    flagshipLimit = flagshipLimit,
                                 )
                             }
                             remotePlanet != null -> {
@@ -857,8 +896,16 @@ fun VoidAlliancesApp(
                     report = report,
                     localPlayerId = state.player.id,
                     accent = accent,
-                    onDismiss = { battleSummaryReport = null },
+                    onDismiss = {
+                        if (report.battleId !in dismissedReportIds) {
+                            dismissedReportIds = dismissedReportIds + report.battleId
+                        }
+                        battleSummaryReport = null
+                    },
                     onWatchReplay = {
+                        if (report.battleId !in dismissedReportIds) {
+                            dismissedReportIds = dismissedReportIds + report.battleId
+                        }
                         battleSummaryReport = null
                         activeReplay = report.toReplay()
                     },
@@ -880,6 +927,7 @@ fun VoidAlliancesApp(
                         .zIndex(30f)
                         .background(VisorColors.Void.copy(alpha = 0.96f))
                         .safeDrawingPadding()
+                        .imePadding()
                         .pointerInput(Unit) { detectTapGestures { showAlliance = false } },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1018,6 +1066,7 @@ fun VoidAlliancesApp(
                     onPlansChange = { troopPlans = it },
                     flagships = flagshipPlans,
                     onFlagshipsChange = { flagshipPlans = it },
+                    flagshipLimit = flagshipLimit,
                     onClose = { showFleetTroops = false },
                     modifier = Modifier.zIndex(30f),
                 )

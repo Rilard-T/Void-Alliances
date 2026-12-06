@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -22,11 +23,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
@@ -133,6 +140,8 @@ fun AdaptiveBottomHudBar(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (!overlayOpen && (ownedPlanets.size > 1 || showInfoButton)) {
+            var colonyDropdownOpen by remember { mutableStateOf(false) }
+            val currentColony = ownedPlanets.firstOrNull { it.id == selectedPlanetId } ?: ownedPlanets.firstOrNull()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -146,27 +155,46 @@ fun AdaptiveBottomHudBar(
                         modifier = Modifier.width(64.dp).height(22.dp),
                     )
                 }
-                if (ownedPlanets.size > 1) {
-                    Row(
-                        Modifier
-                            .weight(1f, fill = false)
-                            .background(VisorColors.Panel.copy(alpha = 0.94f), RoundedCornerShape(2.dp))
-                            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
-                            .padding(4.dp)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ownedPlanets.take(8).forEach { colony ->
-                            val active = colony.id == selectedPlanetId
-                            VisorButton(
-                                label = "${shortLabel(colony.name, 11)} · ${colony.hqLevel}",
-                                accent = if (active) accent else VisorColors.TextDim,
-                                onClick = { onSelectColony(colony) },
-                                modifier = Modifier
-                                    .widthIn(min = 72.dp, max = 112.dp)
-                                    .height(20.dp),
-                            )
+                if (ownedPlanets.size > 1 && currentColony != null) {
+                    Box {
+                        VisorButton(
+                            label = "${shortLabel(currentColony.name, 12)} · HQ${currentColony.hqLevel} ▾",
+                            accent = accent,
+                            onClick = { colonyDropdownOpen = !colonyDropdownOpen },
+                            modifier = Modifier
+                                .widthIn(min = 132.dp, max = 188.dp)
+                                .height(22.dp),
+                        )
+                        if (colonyDropdownOpen) {
+                            Popup(
+                                alignment = Alignment.BottomStart,
+                                offset = IntOffset(0, -68),
+                                onDismissRequest = { colonyDropdownOpen = false },
+                            ) {
+                                VisorPanel(
+                                    accent = accent,
+                                    containerAlpha = 0.98f,
+                                    chamfer = 6.dp,
+                                    consumeClicks = true,
+                                    contentPadding = PaddingValues(6.dp),
+                                    modifier = Modifier.width(196.dp),
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        ownedPlanets.forEach { colony ->
+                                            val active = colony.id == selectedPlanetId
+                                            VisorButton(
+                                                label = "${shortLabel(colony.name, 13)} · HQ ${colony.hqLevel}",
+                                                accent = if (active) accent else VisorColors.TextDim,
+                                                onClick = {
+                                                    colonyDropdownOpen = false
+                                                    onSelectColony(colony)
+                                                },
+                                                modifier = Modifier.fillMaxWidth().height(22.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
