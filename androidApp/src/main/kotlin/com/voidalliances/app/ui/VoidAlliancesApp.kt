@@ -16,6 +16,7 @@ import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.net.GameApiService
 import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.net.RaidAnomalyRequest
+import com.voidalliances.core.raid.RookieShield
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -218,6 +219,14 @@ fun VoidAlliancesApp(
     val highestHq = state.planets
         .filter { it.ownerId == state.player.id }
         .maxOfOrNull { it.hqLevel } ?: 0
+    // Тумблер щита новичка в профиле: доступен, пока щит ещё может
+    // действовать, и показывает ручное снятие из PlayerProfile.
+    val rookieShield = RookieShield.toggleState(
+        playerCreatedAt = state.player.createdAt,
+        now = now,
+        hqLevel = highestHq,
+        disabledManually = state.player.rookieShieldDisabledManually,
+    )
     // Сводка бонусов и колоний считается по тем же формулам, что и на сервере.
     val commander = remember(state) { state.commanderProfile() }
     val uiState = remember(state, dismissedMissionIds) {
@@ -762,6 +771,9 @@ fun VoidAlliancesApp(
                     profile = commander,
                     ownedCosmetics = state.ownedCosmetics,
                     onEquip = { itemId -> run { game.equipCosmetic(itemId) } },
+                    rookieShieldAvailable = rookieShield.available,
+                    rookieShieldEnabled = rookieShield.active,
+                    onToggleRookieShield = { enabled -> run { game.setRookieShieldEnabled(enabled) } },
                     onSelectPlanet = { planetId ->
                         val target = state.planet(planetId)
                         if (target != null && target.ownerId == state.player.id) {

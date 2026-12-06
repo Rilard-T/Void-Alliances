@@ -280,6 +280,16 @@ class RaidResolverTest {
         assertTrue(state.player.rookieShieldDisabledManually)
         val raided = game.pirateRaid("planet_outpost")
         assertTrue(raided.empireEvents.any { it.planetId == "planet_outpost" })
+        // Тумблер в профиле возвращает щит новичка.
+        val restored = game.setRookieShieldEnabled(true)
+        assertFalse(restored.player.rookieShieldDisabledManually)
+        val blockedAgain = runCatching { game.pirateRaid("planet_outpost") }
+            .exceptionOrNull() as? GameException
+        assertEquals(
+            GameErrorCode.ROOKIE_SHIELD_ACTIVE,
+            blockedAgain?.code,
+            "Щит можно вернуть тем же тумблером"
+        )
         // Родная система после снятия щита тоже неприкосновенна.
         val home = runCatching {
             LocalAuthoritativeServer(clock = { now }, seed = state)

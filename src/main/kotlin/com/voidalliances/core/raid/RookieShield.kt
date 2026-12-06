@@ -15,6 +15,40 @@ import com.voidalliances.core.balance.BalanceConfig
 object RookieShield {
 
     /**
+     * Состояние тумблера щита новичка в профиле.
+     *
+     * @property available тумблер имеет смысл: без ручного снятия щит был бы активен
+     *   (`hqLevel <= maxHqLevel` или возраст аккаунта `< durationMs`). Если щит уже
+     *   не может действовать, тумблер в профиле не показывается.
+     * @property active щит действует прямо сейчас (доступен и не снят вручную).
+     */
+    data class ToggleState(
+        val available: Boolean,
+        val active: Boolean
+    )
+
+    /**
+     * Состояние ручного тумблера для профиля.
+     *
+     * Отдельный метод, а не только [isActive]: UI нужно отличать «щит снят
+     * вручную, но его можно вернуть» от «щит больше не применяется».
+     */
+    fun toggleState(
+        playerCreatedAt: Long,
+        now: Long,
+        hqLevel: Int,
+        disabledManually: Boolean = false,
+        rules: BalanceConfig.RookieShieldRules = BalanceConfig.RookieShieldRules(),
+    ): ToggleState {
+        val eligible = hqLevel <= rules.maxHqLevel ||
+            (playerCreatedAt > 0L && now - playerCreatedAt in 0 until rules.durationMs)
+        return ToggleState(
+            available = eligible,
+            active = eligible && !disabledManually
+        )
+    }
+
+    /**
      * Действует ли щит новичка.
      *
      * @param playerCreatedAt когда создан аккаунт (UTC-мс); `0` у старых сейвов —

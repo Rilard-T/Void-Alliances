@@ -384,6 +384,11 @@ fun ProfileDialog(
     ownedCosmetics: Set<String>,
     onEquip: (String) -> Unit,
     onSelectPlanet: (String) -> Unit = {},
+    // Тумблер щита новичка: показывается, только пока щит ещё может
+    // действовать, чтобы не предлагать переключатель без эффекта.
+    rookieShieldAvailable: Boolean = false,
+    rookieShieldEnabled: Boolean = true,
+    onToggleRookieShield: (Boolean) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val accent = player.faction.visorAccent()
@@ -443,6 +448,27 @@ fun ProfileDialog(
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
                 )
+                if (rookieShieldAvailable) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        VisorText("ЩИТ НОВИЧКА", style = VisorType.micro, color = VisorColors.TextDim)
+                        VisorBadge(
+                            text = if (rookieShieldEnabled) "АКТИВЕН" else "СНЯТ",
+                            color = if (rookieShieldEnabled) accent else VisorColors.TextDim,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        VisorButton(
+                            label = if (rookieShieldEnabled) "[ СНЯТЬ ]" else "[ ВКЛЮЧИТЬ ]",
+                            accent = if (rookieShieldEnabled) VisorColors.TextDim else accent,
+                            onClick = { onToggleRookieShield(!rookieShieldEnabled) },
+                            modifier = Modifier.height(22.dp),
+                        )
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
 
                 // Двухколоночная раскладка: слева имперские бонусы и косметика,
