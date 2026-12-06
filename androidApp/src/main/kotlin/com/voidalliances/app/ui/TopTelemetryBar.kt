@@ -43,15 +43,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.util.Locale
+
+private enum class TopBarTier { LONG, SHORT, DENSE }
 
 @Composable
 fun TopTelemetryBar(
@@ -95,16 +97,8 @@ fun TopTelemetryBar(
     ) {
         val compact = compactOverride ?: (maxWidth < 680.dp)
         val density = LocalDensity.current
-        val measurer = rememberTextMeasurer()
-        val tightText = density.fontScale > 1.15f
-
-        // Ширины и выбор подписей считаются по фактическому тексту (TextMeasurer):
-        // кнопки не обрезают надпись, а длинные варианты берутся только тогда,
-        // когда весь ряд гарантированно влезает в доступную ширину.
-        fun textWidth(text: String, style: TextStyle): Dp =
-            with(density) { measurer.measure(text.uppercase(Locale.US), style).size.width.toDp() }
-
-        fun buttonWidth(label: String): Dp = textWidth(label, VisorType.micro) + 10.dp
+        val forceCompact = compact || density.fontScale > 1.15f
+        val avatarSize = if (compact) 20.dp else 22.dp
 
         val allianceLong = buildString {
             append("АЛЬЯНС")
@@ -122,99 +116,18 @@ fun TopTelemetryBar(
             append("ЖУР")
             if (unreadEmpireEvents > 0) append("$unreadEmpireEvents")
         }
-        val cosmeticsLong = "КОСМЕТИКА"
-        val cosmeticsShort = "КОСМ"
         val resourceText =
             "М${formatAmount(resources.metal)}·Г${formatAmount(resources.gas)}" +
                 "·К${formatAmount(resources.crystals)}·VC$voidCores"
         val denseResourceStyle = VisorType.micro.copy(fontSize = 6.sp, letterSpacing = 0.1.sp)
-        val avatarSize = if (compact) 20.dp else 22.dp
-        val factionTextWidth = 10.dp + 3.dp + textWidth(player.faction.shortTag(), VisorType.micro) + 8.dp
-        val settingsIconOnlyWidth = 24.dp
-        val settingsDenseWidth = 20.dp
-        val settingsWithTextWidth = 12.dp + 4.dp + textWidth("SET", VisorType.micro) + 12.dp
-
-        fun clusterWidth(
-            short: Boolean,
-            dense: Boolean,
-            nickCap: Dp,
-            factionIconOnly: Boolean,
-        ): Dp {
-            val actionGap = if (dense) 2.dp else if (short) 3.dp else 4.dp
-            val clusterGap = if (dense) 3.dp else if (short) 4.dp else 6.dp
-            val nick = minOf(textWidth(player.nickname, VisorType.label), nickCap)
-            val faction = if (factionIconOnly) 18.dp else factionTextWidth
-            val resourceStyle = if (dense) denseResourceStyle else VisorType.micro
-            val resourcesBlock = textWidth(resourceText, resourceStyle) + if (dense) 8.dp else 12.dp
-            val actionWidths = buildList {
-                if (actionsVisible) {
-                    add(buttonWidth(if (short) allianceShort else allianceLong))
-                    add(buttonWidth(if (short) journalShort else journalLong))
-                    add(buttonWidth(speedLabel))
-                    add(buttonWidth("DEV"))
-                }
-                if (onCosmeticsClick != null) {
-                    add(buttonWidth(if (short) cosmeticsShort else cosmeticsLong))
-                }
-                if (settingsVisible) {
-                    add(
-                        when {
-                            !compact -> settingsWithTextWidth
-                            dense -> settingsDenseWidth
-                            else -> settingsIconOnlyWidth
-                        },
-                    )
-                }
-            }
-            val actionsBlock = actionWidths.fold(0.dp) { acc, item -> acc + item } +
-                actionGap * (actionWidths.size - 1).coerceAtLeast(0)
-            val leftBlock = avatarSize + 5.dp + nick + 5.dp + faction
-            return leftBlock + resourcesBlock + actionsBlock + clusterGap * 2
-        }
-
-        val contentWidth = maxWidth - 20.dp
-        val fullFits = clusterWidth(
-            short = false,
-            dense = false,
-            nickCap = 124.dp,
-            factionIconOnly = false,
-        ) <= contentWidth
-        val shortFits = clusterWidth(
-            short = true,
-            dense = false,
-            nickCap = if (compact) 64.dp else 96.dp,
-            factionIconOnly = false,
-        ) <= contentWidth
-        val shortLabels = compact || tightText || !fullFits
-        // Третий уровень — только когда даже короткие подписи не влезают.
-        val dense = shortLabels && !shortFits
-        val nickCap = when {
-            dense -> 44.dp
-            shortLabels -> if (compact) 64.dp else 96.dp
-            else -> 124.dp
-        }
-        val factionIconOnly = dense
-        val rowSpacing = if (dense) 2.dp else if (shortLabels) 3.dp else 4.dp
-        val clusterSpacing = if (dense) 3.dp else if (shortLabels) 4.dp else 6.dp
-        val allianceLabel = if (shortLabels) allianceShort else allianceLong
-        val allianceWidth = buttonWidth(allianceLabel)
-        val journalLabel = if (shortLabels) journalShort else journalLong
-        val journalWidth = buttonWidth(journalLabel)
-        val speedWidth = buttonWidth(speedLabel)
-        val devWidth = buttonWidth("DEV")
-        val cosmeticsLabel = if (shortLabels) cosmeticsShort else cosmeticsLong
-        val cosmeticsWidth = buttonWidth(cosmeticsLabel)
-        val resourceStyle = if (dense) denseResourceStyle else VisorType.micro
-        val resourcePaddingH = if (dense) 4.dp else if (shortLabels) 6.dp else 9.dp
         val currentOnProfileClick by rememberUpdatedState(onProfileClick)
         val currentOnSettingsClick by rememberUpdatedState(onSettingsClick)
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(clusterSpacing),
-        ) {
-            // Left: avatar + nickname + faction emblem/tag
+        // Тир выбирается по реально измеренным кластерам: каждый тир собирается
+        // из тех же composable, что и финальный бар, поэтому внутренние отступы
+        // VisorButton, FactionTag, склада и настроек учитываются вёрсткой,
+        // а не повторяются в ручной модели ширин.
+        val leftCluster: @Composable (TopBarTier) -> Unit = { tier ->
             Row(
                 modifier = Modifier.pointerInput(Unit) { detectTapGestures { currentOnProfileClick() } },
                 verticalAlignment = Alignment.CenterVertically,
@@ -225,83 +138,103 @@ fun TopTelemetryBar(
                     player.nickname.uppercase(Locale.US),
                     style = VisorType.label,
                     color = VisorColors.TextPrimary,
-                    modifier = Modifier.widthIn(max = nickCap),
+                    modifier = Modifier.widthIn(
+                        max = when (tier) {
+                            TopBarTier.LONG -> 124.dp
+                            TopBarTier.SHORT -> if (compact) 64.dp else 96.dp
+                            TopBarTier.DENSE -> 44.dp
+                        },
+                    ),
                 )
                 Spacer(Modifier.width(5.dp))
-                FactionTag(player.faction, iconOnly = factionIconOnly)
+                FactionTag(player.faction, iconOnly = tier == TopBarTier.DENSE)
             }
-
-            Spacer(Modifier.weight(1f))
-
-            // Center: склад выбранной планеты (траты — только из него).
+        }
+        val resourcesCluster: @Composable (TopBarTier) -> Unit = { tier ->
             Row(
                 modifier = Modifier
                     .background(VisorColors.Void.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
                     .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
-                    .padding(horizontal = resourcePaddingH, vertical = 2.dp),
+                    .padding(
+                        horizontal = when (tier) {
+                            TopBarTier.LONG -> 9.dp
+                            TopBarTier.SHORT -> 6.dp
+                            TopBarTier.DENSE -> 4.dp
+                        },
+                        vertical = 2.dp,
+                    ),
                 horizontalArrangement = Arrangement.spacedBy(
-                    if (dense) 4.dp else if (shortLabels) 6.dp else 10.dp,
+                    when (tier) {
+                        TopBarTier.LONG -> 10.dp
+                        TopBarTier.SHORT -> 6.dp
+                        TopBarTier.DENSE -> 4.dp
+                    },
                 ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (shortLabels) {
-                    VisorText(
-                        resourceText,
-                        style = resourceStyle,
-                        color = VisorColors.TextPrimary,
-                    )
-                } else {
+                if (tier == TopBarTier.LONG) {
                     ResourceReadout("MTL", resources.metal, VisorColors.Metal)
                     ResourceReadout("GAS", resources.gas, VisorColors.Gas)
                     ResourceReadout("CRY", resources.crystals, VisorColors.Crystals)
                     ResourceReadout("VC", voidCores.toDouble(), VisorColors.VoidCores)
+                } else {
+                    VisorText(
+                        resourceText,
+                        style = if (tier == TopBarTier.DENSE) denseResourceStyle else VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                    )
                 }
             }
-
-            Spacer(Modifier.weight(1f))
-
-            // Right: тактические действия (АЛЬЯНС, ЖУРНАЛ, 1X..60X, DEV, Настройки)
+        }
+        val actionsCluster: @Composable (TopBarTier) -> Unit = { tier ->
+            val short = tier != TopBarTier.LONG
             Row(
-                horizontalArrangement = Arrangement.spacedBy(rowSpacing),
+                horizontalArrangement = Arrangement.spacedBy(
+                    when (tier) {
+                        TopBarTier.LONG -> 4.dp
+                        TopBarTier.SHORT -> 3.dp
+                        TopBarTier.DENSE -> 2.dp
+                    },
+                ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (actionsVisible) {
                     VisorButton(
-                        label = allianceLabel,
+                        label = if (short) allianceShort else allianceLong,
                         accent = if (pendingAllianceApps > 0) VisorColors.VoidCores else themeSecondary,
                         onClick = onAllianceClick,
-                        modifier = Modifier.width(allianceWidth).height(22.dp),
+                        modifier = Modifier.height(22.dp),
                     )
                     VisorButton(
-                        label = journalLabel,
+                        label = if (short) journalShort else journalLong,
                         accent = when {
                             hasRaidUnread -> VisorColors.PirateRaid
                             unreadEmpireEvents > 0 -> themeSecondary
                             else -> VisorColors.TextDim
                         },
                         onClick = onJournalClick,
-                        modifier = Modifier.width(journalWidth).height(22.dp),
+                        modifier = Modifier.height(22.dp),
                     )
                     VisorButton(
                         label = speedLabel,
                         accent = themeSecondary,
                         onClick = onCycleSpeed,
-                        modifier = Modifier.width(speedWidth).height(22.dp),
+                        modifier = Modifier.height(22.dp),
                     )
                     VisorButton(
                         label = "DEV",
                         accent = themeSecondary,
                         onClick = onDevClick,
-                        modifier = Modifier.width(devWidth).height(22.dp),
+                        modifier = Modifier.height(22.dp),
                     )
                 }
                 onCosmeticsClick?.let { openCosmetics ->
                     val currentOnCosmeticsClick by rememberUpdatedState(openCosmetics)
                     VisorButton(
-                        label = cosmeticsLabel,
+                        label = if (short) "КОСМ" else "КОСМЕТИКА",
                         accent = themeSecondary,
                         onClick = { currentOnCosmeticsClick() },
-                        modifier = Modifier.width(cosmeticsWidth).height(22.dp),
+                        modifier = Modifier.height(22.dp),
                     )
                 }
                 if (settingsVisible) {
@@ -311,7 +244,7 @@ fun TopTelemetryBar(
                             .background(VisorColors.Panel.copy(alpha = 0.85f), RoundedCornerShape(2.dp))
                             .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
                             .pointerInput(Unit) { detectTapGestures { currentOnSettingsClick() } }
-                            .padding(horizontal = if (dense && compact) 4.dp else 6.dp),
+                            .padding(horizontal = if (tier == TopBarTier.DENSE) 4.dp else 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -325,6 +258,52 @@ fun TopTelemetryBar(
                         }
                     }
                 }
+            }
+        }
+
+        SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
+            fun gapFor(tier: TopBarTier): Int = with(density) {
+                when (tier) {
+                    TopBarTier.LONG -> 6.dp
+                    TopBarTier.SHORT -> 4.dp
+                    TopBarTier.DENSE -> 3.dp
+                }.roundToPx()
+            }
+
+            fun measureTier(tier: TopBarTier): Array<Placeable> = arrayOf(
+                subcompose("left-$tier") { leftCluster(tier) }.first().measure(Constraints()),
+                subcompose("middle-$tier") { resourcesCluster(tier) }.first().measure(Constraints()),
+                subcompose("right-$tier") { actionsCluster(tier) }.first().measure(Constraints()),
+            )
+
+            val candidates = if (forceCompact) {
+                listOf(TopBarTier.SHORT, TopBarTier.DENSE)
+            } else {
+                listOf(TopBarTier.LONG, TopBarTier.SHORT, TopBarTier.DENSE)
+            }
+            var chosen: TopBarTier? = null
+            var measured: Array<Placeable>? = null
+            for (tier in candidates) {
+                val placeables = measureTier(tier)
+                val needed = placeables.sumOf { it.width } + gapFor(tier) * 2
+                if (needed <= constraints.maxWidth) {
+                    chosen = tier
+                    measured = placeables
+                    break
+                }
+            }
+            val tier = chosen ?: TopBarTier.DENSE
+            val clusters = measured ?: measureTier(TopBarTier.DENSE)
+            val gap = gapFor(tier)
+            val total = clusters.sumOf { it.width } + gap * 2
+            val width = if (constraints.hasBoundedWidth) constraints.maxWidth else total
+            val height = maxOf(clusters[0].height, clusters[1].height, clusters[2].height)
+            val free = (width - total).coerceAtLeast(0)
+            layout(width, height) {
+                val (left, middle, right) = clusters
+                left.placeRelative(0, (height - left.height) / 2)
+                middle.placeRelative(left.width + free / 2, (height - middle.height) / 2)
+                right.placeRelative(width - right.width, (height - right.height) / 2)
             }
         }
     }
