@@ -157,6 +157,7 @@ fun BattleReplayHud(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val currentOnSpeedChange by rememberUpdatedState(onSpeedChange)
                         listOf(1, 2, 4).forEach { value ->
                             val selected = speed == value
                             Box(
@@ -172,7 +173,7 @@ fun BattleReplayHud(
                                         if (selected) accent.copy(alpha = 0.7f) else VisorColors.Hairline,
                                         RoundedCornerShape(2.dp),
                                     )
-                                    .pointerInput(value) { detectTapGestures { onSpeedChange(value) } },
+                                    .pointerInput(value) { detectTapGestures { currentOnSpeedChange(value) } },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 VisorText(
@@ -294,14 +295,9 @@ fun BattleSummaryDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
-        BoxWithConstraints(
-            Modifier
-                .fillMaxSize()
-                .background(VisorColors.Void.copy(alpha = 0.96f))
-                .safeDrawingPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-                .pointerInput(Unit) { detectTapGestures { onDismiss() } },
-            contentAlignment = Alignment.Center,
+        VisorModalBackdrop(
+            onDismiss = onDismiss,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         ) {
             val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
             VisorPanel(

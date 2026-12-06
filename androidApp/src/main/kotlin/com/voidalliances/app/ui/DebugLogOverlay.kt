@@ -1,18 +1,13 @@
 package com.voidalliances.app.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,7 +20,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.voidalliances.app.debug.DevLog
 
@@ -36,16 +30,21 @@ fun DebugLogOverlay(
 ) {
     val entries by DevLog.entries.collectAsState()
     val listState = rememberLazyListState()
-    LaunchedEffect(entries.size) {
-        if (entries.isNotEmpty()) listState.animateScrollToItem(entries.lastIndex)
+    LaunchedEffect(Unit) {
+        if (entries.isNotEmpty()) listState.scrollToItem(entries.lastIndex)
     }
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .background(VisorColors.Void.copy(alpha = 0.96f))
-            .safeDrawingPadding()
-            .pointerInput(Unit) { detectTapGestures { onClose() } },
-        contentAlignment = Alignment.Center,
+    LaunchedEffect(entries.size) {
+        if (entries.isNotEmpty()) {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+            val nearBottom = lastVisible == null || lastVisible >= entries.lastIndex - 2
+            if (nearBottom) {
+                listState.animateScrollToItem(entries.lastIndex)
+            }
+        }
+    }
+    VisorModalBackdrop(
+        onDismiss = onClose,
+        modifier = modifier,
     ) {
         val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
         VisorPanel(

@@ -824,7 +824,7 @@ class LocalAuthoritativeServer(
         if (current.alliances.any { it.tag.equals(cleanTag, ignoreCase = true) }) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Тег альянса уже занят")
         }
-        val alliance = Alliance(
+        val rawAlliance = Alliance(
             id = "alliance_${UUID.randomUUID()}",
             name = cleanName,
             tag = cleanTag,
@@ -839,6 +839,12 @@ class LocalAuthoritativeServer(
                 )
             ),
             createdAt = now
+        )
+        val alliance = AllianceAi.bootstrapPlayerAlliance(
+            alliance = rawAlliance,
+            playerFaction = current.player.faction,
+            seed = current.worldSeed,
+            now = now
         )
         current.copy(
             alliances = current.alliances + alliance,
@@ -937,7 +943,7 @@ class LocalAuthoritativeServer(
         }
     }
 
-    override suspend fun setAllianceDiplomacy(targetPlayerId: String, status: DiplomaticStatus): GameState = mutate { current, _ ->
+    override suspend fun setAllianceDiplomacy(targetPlayerId: String, status: DiplomaticStatus): GameState = mutate { current, now ->
         val alliance = current.playerAlliance()
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Игрок не состоит в альянсе")
         if (!alliance.isOfficerOrLeader(current.player.id)) {
@@ -947,7 +953,16 @@ class LocalAuthoritativeServer(
         if (target.isBlank()) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Не указан игрок")
         }
-        val updated = alliance.copy(diplomacy = alliance.diplomacy + (target to status))
+        val targetLabel = current.alliances.firstOrNull { it.id == target }?.let { "[${it.tag}] ${it.name}" }
+            ?: current.otherPlayers.firstOrNull { it.id == target }?.nickname
+            ?: target
+        var updated = alliance.copy(diplomacy = alliance.diplomacy + (target to status))
+        AllianceAi.diplomacyAckMessage(updated, targetLabel, status, current.worldSeed, now)?.let { ack ->
+            updated = updated.copy(
+                messages = (updated.messages + ack).takeLast(balanceConfig.allianceAi.maxMessages),
+                lastMessageAt = now
+            )
+        }
         current.copy(alliances = current.alliances.map { if (it.id == alliance.id) updated else it })
     }
 
@@ -2513,11 +2528,40 @@ class LocalAuthoritativeServer(
 
     private fun loadOrSeed(seed: GameState): GameState {
         val file = storageFile
+        var loadedFromDisk = false
         val loaded = if (file != null && file.exists()) {
-            runCatching { json.decodeFromString<GameState>(file.readText()) }
-                .getOrElse { seed } // повреждённый сейв не должен блокировать запуск локальной песочницы
+            runCatching {
+                json.decodeFromString<GameState>(file.readText()).also { loadedFromDisk = true }
+            }.getOrElse { seed } // повреждённый сейв не должен блокировать запуск локальной песочницы
         } else {
             seed
+        }
+        var migratedAlliances = loaded.alliances
+        if (loadedFromDisk) {
+            migratedAlliances = migratedAlliances.map { alliance ->
+                if (alliance.leaderId == loaded.player.id &&
+                    alliance.members.size == 1 &&
+                    alliance.aiMembers.isEmpty() &&
+                    alliance.pendingApplications.isEmpty() &&
+                    alliance.messages.isEmpty()
+                ) {
+                    AllianceAi.bootstrapPlayerAlliance(
+                        alliance = alliance,
+                        playerFaction = loaded.player.faction,
+                        seed = loaded.worldSeed,
+                        now = loaded.serverTimestamp
+                    )
+                } else {
+                    alliance
+                }
+            }
+            if (migratedAlliances.none { it.aiMembers.isNotEmpty() }) {
+                val existingIds = migratedAlliances.map { it.id }.toSet()
+                val missingAiAlliances = seed.alliances.filter { it.id !in existingIds }
+                if (missingAiAlliances.isNotEmpty()) {
+                    migratedAlliances = migratedAlliances + missingAiAlliances
+                }
+            }
         }
         // Гарантируем наличие выделенного орбитального слота обороны на базах игрока даже в старых сейвах.
         val updatedPlanets = loaded.planets.map { planet ->
@@ -2542,7 +2586,11 @@ class LocalAuthoritativeServer(
                 mission
             }
         }
-        return loaded.copy(planets = updatedPlanets, fleets = updatedFleets)
+        return loaded.copy(
+            planets = updatedPlanets,
+            fleets = updatedFleets,
+            alliances = migratedAlliances
+        )
     }
 
     /**

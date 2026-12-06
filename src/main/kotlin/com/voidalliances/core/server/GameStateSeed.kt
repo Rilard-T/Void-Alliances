@@ -188,6 +188,14 @@ object GameStateSeed {
                 createdAt = now - 30 * MINUTE_MS,
                 leaderId = "ai_brann",
                 memberIds = listOf("ai_brann", "ai_iris")
+            ),
+            seedAiAlliance(
+                id = "alliance_kryos",
+                name = "Kryos Vanguard",
+                tag = "KRYO",
+                createdAt = now - 20 * MINUTE_MS,
+                leaderId = "ai_krios",
+                memberIds = listOf("ai_krios", "ai_mimir")
             )
         )
 

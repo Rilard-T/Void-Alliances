@@ -2,21 +2,16 @@ package com.voidalliances.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -34,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.voidalliances.core.alliance.AllianceApplications
@@ -43,6 +37,7 @@ import com.voidalliances.core.model.Alliance
 import com.voidalliances.core.model.AllianceMessage
 import com.voidalliances.core.model.AllianceRole
 import com.voidalliances.core.model.DiplomaticStatus
+import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameState
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -122,16 +117,11 @@ fun AllianceCompactModal(
         }
     }
 
-    BoxWithConstraints(
-        modifier
-            .fillMaxSize()
-            .zIndex(30f)
-            .background(VisorColors.Void.copy(alpha = 0.96f))
-            .safeDrawingPadding()
-            .imePadding()
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-            .pointerInput(Unit) { detectTapGestures { onClose() } },
-        contentAlignment = Alignment.Center,
+    VisorModalBackdrop(
+        onDismiss = onClose,
+        applyImePadding = true,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        modifier = modifier.zIndex(30f),
     ) {
         val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
         val maxPanelHeight = (maxHeight * 0.94f).coerceAtLeast(180.dp)
@@ -271,7 +261,7 @@ fun AllianceCompactModal(
                                         size = 13.dp,
                                     )
                                     VisorText(
-                                        member.nickname,
+                                        if (member.ai) "${member.nickname} · ИИ" else member.nickname,
                                         style = VisorType.micro,
                                         color = VisorColors.TextPrimary,
                                         modifier = Modifier.weight(1f),
@@ -292,54 +282,174 @@ fun AllianceCompactModal(
                         }
                     }
                     AllianceTab.DIPLOMACY -> {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .weight(1f, fill = false)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            if (state.otherPlayers.isEmpty()) {
-                                VisorText("НЕТ ДРУГИХ ИГРОКОВ В СЕКТОРЕ", style = VisorType.micro, color = VisorColors.TextDim)
-                            } else {
-                                state.otherPlayers.take(8).forEach { other ->
-                                    val status = alliance.diplomacy[other.id] ?: DiplomaticStatus.NEUTRAL
-                                    val statusColor = when (status) {
-                                        DiplomaticStatus.ALLY -> VisorColors.VesperaAccent
-                                        DiplomaticStatus.NEUTRAL -> VisorColors.TextDim
-                                        DiplomaticStatus.ENEMY -> VisorColors.ProgressAttack
-                                    }
-                                    Row(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .background(VisorColors.Void.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
-                                            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
-                                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        VisorIcon(
-                                            imageVector = VisorIcons.factionEmblem(other.faction),
-                                            tint = other.faction.visorAccent(),
-                                            size = 12.dp,
-                                        )
-                                        VisorText(
-                                            other.nickname,
-                                            style = VisorType.micro,
-                                            color = VisorColors.TextPrimary,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        VisorBadge(text = status.displayName.uppercase(Locale.US), color = statusColor)
-                                        VisorButton(label = "С", accent = VisorColors.VesperaAccent, onClick = { onSetDiplomacy(other.id, DiplomaticStatus.ALLY) }, modifier = Modifier.width(24.dp).height(18.dp))
-                                        VisorButton(label = "Н", accent = VisorColors.TextDim, onClick = { onSetDiplomacy(other.id, DiplomaticStatus.NEUTRAL) }, modifier = Modifier.width(24.dp).height(18.dp))
-                                        VisorButton(label = "В", accent = VisorColors.ProgressAttack, onClick = { onSetDiplomacy(other.id, DiplomaticStatus.ENEMY) }, modifier = Modifier.width(24.dp).height(18.dp))
-                                    }
-                                }
-                            }
-                        }
+                        AllianceDiplomacyTab(
+                            state = state,
+                            alliance = alliance,
+                            localPlayerId = state.player.id,
+                            onSetDiplomacy = onSetDiplomacy,
+                            onSendChatRequest = { requestText ->
+                                onSendMessage(requestText)
+                                activeTab = AllianceTab.CHAT
+                            },
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AllianceDiplomacyTab(
+    state: GameState,
+    alliance: Alliance,
+    localPlayerId: String,
+    onSetDiplomacy: (String, DiplomaticStatus) -> Unit,
+    onSendChatRequest: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val otherAlliances = remember(state.alliances, alliance.id) {
+        state.alliances.filter { it.id != alliance.id }
+    }
+    val canManage = alliance.isOfficerOrLeader(localPlayerId)
+    val targetIds = otherAlliances.map { it.id } + state.otherPlayers.map { it.id }
+    val allyCount = targetIds.count { (alliance.diplomacy[it] ?: DiplomaticStatus.NEUTRAL) == DiplomaticStatus.ALLY }
+    val enemyCount = targetIds.count { (alliance.diplomacy[it] ?: DiplomaticStatus.NEUTRAL) == DiplomaticStatus.ENEMY }
+    val neutralCount = targetIds.size - allyCount - enemyCount
+
+    Column(
+        modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorBadge(text = "СОЮЗ $allyCount", color = VisorColors.VesperaAccent)
+            VisorBadge(text = "НЕЙТР $neutralCount", color = VisorColors.TextDim)
+            VisorBadge(text = "ВРАГ $enemyCount", color = VisorColors.ProgressAttack)
+            Spacer(Modifier.weight(1f))
+            VisorBadge(
+                text = if (canManage) "ПРАВА ЛИДЕРА/ОФИЦЕРА" else "ТОЛЬКО ЗАПРОСЫ В ЧАТ",
+                color = if (canManage) VisorColors.VoidCores else VisorColors.TextDim,
+            )
+        }
+
+        if (otherAlliances.isEmpty() && state.otherPlayers.isEmpty()) {
+            VisorText(
+                "НЕТ ДРУГИХ АЛЬЯНСОВ И КОМАНДИРОВ В СЕКТОРЕ",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+            )
+        }
+
+        if (otherAlliances.isNotEmpty()) {
+            VisorText("АЛЬЯНСЫ СЕКТОРА", style = VisorType.micro, color = VisorColors.TextDim)
+            otherAlliances.take(8).forEach { other ->
+                val leadFaction = other.members.firstOrNull()?.faction ?: Faction.AEGIS
+                DiplomacyTargetRow(
+                    faction = leadFaction,
+                    title = "[${other.tag}] ${other.name}",
+                    subtitle = "${other.members.size} уч.",
+                    status = alliance.diplomacy[other.id] ?: DiplomaticStatus.NEUTRAL,
+                    canManage = canManage,
+                    onSetStatus = { nextStatus -> onSetDiplomacy(other.id, nextStatus) },
+                    onRequestAlly = { onSendChatRequest("Запрос дипломатии: предложить СОЮЗ альянсу [${other.tag}] ${other.name}.") },
+                    onRequestEnemy = { onSendChatRequest("Тревога: отметить альянс [${other.tag}] ${other.name} как ВРАГ.") },
+                )
+            }
+        }
+
+        if (state.otherPlayers.isNotEmpty()) {
+            VisorText("КОМАНДИРЫ СЕКТОРА", style = VisorType.micro, color = VisorColors.TextDim)
+            state.otherPlayers.take(8).forEach { other ->
+                val tagSuffix = other.allianceTag?.takeIf { it.isNotBlank() }?.let { " [$it]" } ?: ""
+                DiplomacyTargetRow(
+                    faction = other.faction,
+                    title = "${other.nickname}$tagSuffix",
+                    subtitle = other.faction.shortTag(),
+                    status = alliance.diplomacy[other.id] ?: DiplomaticStatus.NEUTRAL,
+                    canManage = canManage,
+                    onSetStatus = { nextStatus -> onSetDiplomacy(other.id, nextStatus) },
+                    onRequestAlly = { onSendChatRequest("Запрос дипломатии: пакт СОЮЗА с ${other.nickname}$tagSuffix.") },
+                    onRequestEnemy = { onSendChatRequest("Тревога: считать ${other.nickname}$tagSuffix ВРАГОМ.") },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiplomacyTargetRow(
+    faction: Faction,
+    title: String,
+    subtitle: String,
+    status: DiplomaticStatus,
+    canManage: Boolean,
+    onSetStatus: (DiplomaticStatus) -> Unit,
+    onRequestAlly: () -> Unit,
+    onRequestEnemy: () -> Unit,
+) {
+    val statusColor = when (status) {
+        DiplomaticStatus.ALLY -> VisorColors.VesperaAccent
+        DiplomaticStatus.NEUTRAL -> VisorColors.TextDim
+        DiplomaticStatus.ENEMY -> VisorColors.ProgressAttack
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(VisorColors.Void.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VisorIcon(
+            imageVector = VisorIcons.factionEmblem(faction),
+            tint = faction.visorAccent(),
+            size = 12.dp,
+        )
+        Column(Modifier.weight(1f)) {
+            VisorText(title, style = VisorType.micro, color = VisorColors.TextPrimary, maxLines = 1)
+            VisorText(subtitle, style = VisorType.micro, color = VisorColors.TextDim, maxLines = 1)
+        }
+        VisorBadge(text = status.displayName.uppercase(Locale.US), color = statusColor)
+        if (canManage) {
+            VisorButton(
+                label = "СОЮЗ",
+                accent = if (status == DiplomaticStatus.ALLY) VisorColors.VesperaAccent else VisorColors.TextDim,
+                onClick = { onSetStatus(DiplomaticStatus.ALLY) },
+                modifier = Modifier.width(46.dp).height(20.dp),
+            )
+            VisorButton(
+                label = "НЕЙТР",
+                accent = if (status == DiplomaticStatus.NEUTRAL) VisorColors.AegisAccent else VisorColors.TextDim,
+                onClick = { onSetStatus(DiplomaticStatus.NEUTRAL) },
+                modifier = Modifier.width(48.dp).height(20.dp),
+            )
+            VisorButton(
+                label = "ВРАГ",
+                accent = if (status == DiplomaticStatus.ENEMY) VisorColors.ProgressAttack else VisorColors.TextDim,
+                onClick = { onSetStatus(DiplomaticStatus.ENEMY) },
+                modifier = Modifier.width(42.dp).height(20.dp),
+            )
+        } else {
+            VisorButton(
+                label = "ЗАПРОС СОЮЗА",
+                accent = VisorColors.VesperaAccent,
+                onClick = onRequestAlly,
+                modifier = Modifier.width(92.dp).height(20.dp),
+            )
+            VisorButton(
+                label = "ТРЕВОГА",
+                accent = VisorColors.ProgressAttack,
+                onClick = onRequestEnemy,
+                modifier = Modifier.width(62.dp).height(20.dp),
+            )
         }
     }
 }

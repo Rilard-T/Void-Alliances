@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -210,16 +212,14 @@ fun VisorPanel(
 ) {
     val shape = remember(chamfer) { TacticalChamferShape(chamfer) }
     val clickBlocker = if (consumeClicks) {
-        // Поглощаем непроконсумированные события на Final-фазе: дочерние кнопки
-        // и verticalScroll отрабатывают свободно поверх любой области панели,
-        // а оставшиеся тапы и драги не проваливаются в 3D-сцену под панелью.
+        // Регистрируем pointerInput-барьер на панели без вызова change.consume():
+        // в Compose hit-test останавливается на этом sibling-узле и не проваливается
+        // в подложку модалки или 3D-сцену, а дочерние verticalScroll/LazyColumn/VisorButton
+        // получают события на Main/Final без принудительной отмены.
         Modifier.pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Final)
-                    event.changes.forEach { change ->
-                        if (!change.isConsumed) change.consume()
-                    }
+                    awaitPointerEvent(PointerEventPass.Final)
                 }
             }
         }
@@ -284,6 +284,51 @@ fun VisorPanel(
             .padding(contentPadding),
         content = content,
     )
+}
+
+@Composable
+fun VisorModalBackdrop(
+    onDismiss: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    backdropAlpha: Float = 0.96f,
+    applyImePadding: Boolean = false,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable BoxWithConstraintsScope.() -> Unit,
+) {
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(VisorColors.Void.copy(alpha = backdropAlpha)),
+    ) {
+        // Sibling-подложка позади VisorPanel: ловит тапы только снаружи панели
+        // и не мешает прокрутке/кликам внутри самой панели.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(onDismiss != null) {
+                    if (onDismiss != null) {
+                        detectTapGestures { currentOnDismiss?.invoke() }
+                    } else {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Final)
+                            }
+                        }
+                    }
+                },
+        )
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .then(if (applyImePadding) Modifier.imePadding() else Modifier)
+                .padding(contentPadding),
+            contentAlignment = contentAlignment,
+            content = content,
+        )
+    }
 }
 
 @Composable
@@ -428,14 +473,9 @@ fun ProfileDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
-        BoxWithConstraints(
-            Modifier
-                .fillMaxSize()
-                .background(VisorColors.Void.copy(alpha = 0.96f))
-                .safeDrawingPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-                .pointerInput(Unit) { detectTapGestures { onDismiss() } },
-            contentAlignment = Alignment.Center,
+        VisorModalBackdrop(
+            onDismiss = onDismiss,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         ) {
             val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
             val twoColumns = spec.widthClass != HudWidthClass.NARROW
@@ -604,13 +644,8 @@ fun StartProfileDialog(
         onDismissRequest = { },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false),
     ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(VisorColors.Void.copy(alpha = 0.96f))
-                .safeDrawingPadding()
-                .pointerInput(Unit) { detectTapGestures { } },
-            contentAlignment = Alignment.Center,
+        VisorModalBackdrop(
+            onDismiss = null,
         ) {
             VisorPanel(
                 accent = accent,

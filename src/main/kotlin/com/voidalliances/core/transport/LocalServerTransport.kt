@@ -113,6 +113,44 @@ class LocalServerTransport(
     override suspend fun clearSession(): GameState = server.clearSession()
     override suspend fun resetProfile(): GameState = server.resetProfile()
 
+    override suspend fun markPrologueStep(step: com.voidalliances.core.tutorial.PrologueStep): GameState =
+        server.markPrologueStep(step)
+
+    override suspend fun dismissPrologue(): GameState =
+        server.dismissPrologue()
+
+    override suspend fun scanForEvent(systemId: String): GameState =
+        server.scanForEvent(systemId)
+
+    override suspend fun applyBalance(json: String): GameState =
+        server.applyBalance(json)
+
+    override suspend fun resetBalance(): GameState =
+        server.resetBalance()
+
+    override fun exportBalance(): String =
+        server.exportBalance()
+
+    override suspend fun loadFlagship(
+        planetId: String,
+        flagship: com.voidalliances.core.model.ShipType,
+        escorts: Map<com.voidalliances.core.model.ShipType, Int>,
+    ): GameState = server.loadFlagship(planetId, flagship, escorts)
+
+    override suspend fun unloadFlagship(
+        planetId: String,
+        flagship: com.voidalliances.core.model.ShipType,
+    ): GameState = server.unloadFlagship(planetId, flagship)
+
+    override suspend fun saveFleetPreset(preset: com.voidalliances.core.model.FleetPreset): GameState =
+        server.saveFleetPreset(preset)
+
+    override suspend fun deleteFleetPreset(presetId: String): GameState =
+        server.deleteFleetPreset(presetId)
+
+    override suspend fun launchFleets(request: com.voidalliances.core.net.LaunchFleetsRequest): GameState =
+        server.launchFleets(request)
+
     override suspend fun createAlliance(name: String, tag: String): GameState =
         server.submitCommand(com.voidalliances.core.protocol.CreateAllianceCommand(requestIdFactory(), playerId, name, tag)).state
 

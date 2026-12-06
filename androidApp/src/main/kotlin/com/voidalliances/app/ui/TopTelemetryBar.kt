@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,8 +79,9 @@ fun TopTelemetryBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Left: avatar + nickname (+ faction tag на широких экранах)
+            val currentOnProfileClick by rememberUpdatedState(onProfileClick)
             Row(
-                modifier = Modifier.pointerInput(Unit) { detectTapGestures { onProfileClick() } },
+                modifier = Modifier.pointerInput(Unit) { detectTapGestures { currentOnProfileClick() } },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PlayerAvatar(player.faction, player.nickname, size = if (compact) 20.dp else 22.dp)
@@ -221,14 +223,9 @@ fun SettingsDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
-        BoxWithConstraints(
-            Modifier
-                .fillMaxSize()
-                .background(VisorColors.Void.copy(alpha = 0.96f))
-                .safeDrawingPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-                .pointerInput(Unit) { detectTapGestures { onDismiss() } },
-            contentAlignment = Alignment.Center,
+        VisorModalBackdrop(
+            onDismiss = onDismiss,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         ) {
             val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
             VisorPanel(

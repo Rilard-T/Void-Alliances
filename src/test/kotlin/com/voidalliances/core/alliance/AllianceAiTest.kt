@@ -5,6 +5,7 @@ import com.voidalliances.core.model.Alliance
 import com.voidalliances.core.model.AllianceMember
 import com.voidalliances.core.model.AllianceRole
 import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.DiplomaticStatus
 import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameState
@@ -12,6 +13,9 @@ import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.raid.ActiveRaid
+import com.voidalliances.core.server.GameStateSeed
+import com.voidalliances.core.server.LocalAuthoritativeServer
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -232,5 +236,27 @@ class AllianceAiTest {
         assertEquals(97, windows.first())
         assertEquals(100, windows.last())
         assertTrue(AllianceAi.recentWindows(0L, 0L, 60_000L, 4).isEmpty())
+    }
+
+    @Test
+    fun createAllianceBootstrapsAiAlliesChatApplicationAndDiplomacyAck() = runTest {
+        val server = LocalAuthoritativeServer(clock = { now }, seed = GameStateSeed.newGame(now))
+        val created = server.createAlliance("Starlight Vanguard", "STAR")
+        val alliance = created.playerAlliance()!!
+        assertEquals(3, alliance.members.size)
+        assertEquals(2, alliance.aiMembers.size)
+        assertEquals(2, alliance.messages.size)
+        assertEquals(1, alliance.pendingApplications.size)
+
+        val afterAllianceDiplomacy = server.setAllianceDiplomacy("alliance_aegis", DiplomaticStatus.ALLY)
+        val updatedA = afterAllianceDiplomacy.playerAlliance()!!
+        assertEquals(DiplomaticStatus.ALLY, updatedA.diplomacy["alliance_aegis"])
+        assertTrue(updatedA.messages.size > alliance.messages.size)
+        assertTrue(updatedA.messages.last().text.contains("[AEGS] Aegis Accord"))
+
+        val afterRivalDiplomacy = server.setAllianceDiplomacy("player_rival", DiplomaticStatus.ENEMY)
+        val updatedB = afterRivalDiplomacy.playerAlliance()!!
+        assertEquals(DiplomaticStatus.ENEMY, updatedB.diplomacy["player_rival"])
+        assertTrue(updatedB.messages.last().text.contains("Warden Kael"))
     }
 }

@@ -6,6 +6,7 @@ import com.voidalliances.core.model.AllianceApplication
 import com.voidalliances.core.model.AllianceMember
 import com.voidalliances.core.model.AllianceMessage
 import com.voidalliances.core.model.AllianceRole
+import com.voidalliances.core.model.DiplomaticStatus
 import com.voidalliances.core.model.EmpireEvent
 import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.Faction
@@ -250,6 +251,114 @@ object AllianceAi {
         )
     }
 
+    /**
+     * Заполняет созданный игроком альянс стартовыми ИИ-союзниками, приветствием
+     * в чате и одной входящей заявкой для лидера, полностью детерминированно по [seed].
+     */
+    fun bootstrapPlayerAlliance(
+        alliance: Alliance,
+        playerFaction: Faction,
+        seed: Long,
+        now: Long
+    ): Alliance {
+        val effectiveSeed = if (seed != 0L) seed else DEFAULT_SEED
+        var updated = alliance
+        if (updated.aiMembers.isEmpty()) {
+            val candidates = PERSONAS.filter { persona -> !updated.contains(persona.id) }
+            val ordered = candidates.filter { it.faction == playerFaction } +
+                candidates.filter { it.faction != playerFaction }
+            if (ordered.isNotEmpty()) {
+                val start = index(effectiveSeed, SALT_BOOTSTRAP, 0, updated.id, ordered.size)
+                val rotated = ordered.indices.map { offset -> ordered[(start + offset) % ordered.size] }
+                val starters = rotated.take(2)
+                updated = updated.copy(
+                    members = updated.members + starters.map { persona ->
+                        AllianceMember(
+                            playerId = persona.id,
+                            nickname = persona.nickname,
+                            faction = persona.faction,
+                            role = AllianceRole.MEMBER,
+                            joinedAt = now,
+                            ai = true
+                        )
+                    }
+                )
+            }
+        }
+        if (updated.pendingApplications.isEmpty()) {
+            val appCandidates = PERSONAS.filter { persona -> !updated.contains(persona.id) }
+            if (appCandidates.isNotEmpty()) {
+                val applicant = appCandidates[index(effectiveSeed, SALT_BOOTSTRAP, 1, updated.id, appCandidates.size)]
+                updated = updated.copy(
+                    pendingApplications = listOf(
+                        AllianceApplication(
+                            id = "ai_app_init_${updated.id}",
+                            playerId = applicant.id,
+                            nickname = applicant.nickname,
+                            faction = applicant.faction,
+                            appliedAt = now,
+                            ai = true
+                        )
+                    )
+                )
+            }
+        }
+        if (updated.messages.isEmpty() && updated.aiMembers.isNotEmpty()) {
+            val msgTimes = listOf((now - 60_000L).coerceAtLeast(0L), (now - 15_000L).coerceAtLeast(0L))
+            val welcomeMessages = updated.aiMembers.take(2).mapIndexed { idx, member ->
+                val lines = CHAT_LINES[member.faction] ?: CHAT_LINES.getValue(Faction.AEGIS)
+                val lineIdx = index(effectiveSeed, SALT_CHAT_TEXT, idx, "${updated.id}:${member.playerId}", lines.size)
+                AllianceMessage(
+                    id = "ai_welcome_${updated.id}_$idx",
+                    senderId = member.playerId,
+                    senderName = member.nickname,
+                    text = lines[lineIdx],
+                    timestamp = msgTimes[idx]
+                )
+            }
+            updated = updated.copy(
+                messages = welcomeMessages,
+                lastMessageAt = welcomeMessages.lastOrNull()?.timestamp ?: updated.lastMessageAt
+            )
+        }
+        return updated
+    }
+
+    /**
+     * Детерминированный отклик ИИ-союзника в чате при изменении дипломатии альянса.
+     */
+    fun diplomacyAckMessage(
+        alliance: Alliance,
+        targetLabel: String,
+        status: DiplomaticStatus,
+        seed: Long,
+        now: Long
+    ): AllianceMessage? {
+        val aiMembers = alliance.aiMembers
+        if (aiMembers.isEmpty()) return null
+        val effectiveSeed = if (seed != 0L) seed else DEFAULT_SEED
+        val member = aiMembers[index(
+            effectiveSeed,
+            SALT_DIPLOMACY,
+            (now / 1_000L).toInt(),
+            "${alliance.id}:$targetLabel:${status.name}",
+            aiMembers.size
+        )]
+        val text = when (status) {
+            DiplomaticStatus.ALLY -> "Принято: курс на $targetLabel — СОЮЗНИК. Координируем оборону."
+            DiplomaticStatus.NEUTRAL -> "Принято: статус с $targetLabel — НЕЙТРАЛ. Держим дистанцию."
+            DiplomaticStatus.ENEMY -> "Принято: $targetLabel отмечен как ВРАГ. Готовим флот."
+        }
+        val msgHash = positive(mix(effectiveSeed, SALT_DIPLOMACY, now, hash(targetLabel)))
+        return AllianceMessage(
+            id = "ai_dip_${alliance.id}_$msgHash",
+            senderId = member.playerId,
+            senderName = member.nickname,
+            text = text,
+            timestamp = now
+        )
+    }
+
     /** Окна решений вокруг [now]: ограниченный догон после долгого отсутствия. */
     internal fun recentWindows(
         createdAt: Long,
@@ -274,6 +383,8 @@ object AllianceAi {
     private const val SALT_CHAT = 21L
     private const val SALT_CHAT_AUTHOR = 22L
     private const val SALT_CHAT_TEXT = 23L
+    private const val SALT_BOOTSTRAP = 31L
+    private const val SALT_DIPLOMACY = 32L
 
     /** Детерминированный FNV-1a хеш: стабилен между JVM и Android. */
     internal fun hash(value: String): Long {

@@ -10,6 +10,11 @@ import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.PlayerProfile
+import com.voidalliances.core.server.GameStateSeed
+import com.voidalliances.core.server.LocalAuthoritativeServer
+import com.voidalliances.core.server.LocalGameServer
+import com.voidalliances.core.transport.LocalServerTransport
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -146,5 +151,20 @@ class PrologueTest {
         val after = state(alliances = listOf(alliance))
         assertTrue(Prologue.detect(before, after).contains(PrologueStep.ALLIANCE))
         assertFalse(Prologue.detect(after, after).contains(PrologueStep.ALLIANCE))
+    }
+
+    @Test
+    fun transportPropagatesMarkAndDismissPrologue() = runTest {
+        val underlying = LocalAuthoritativeServer(clock = { now }, seed = GameStateSeed.newGame(now))
+        val transport = LocalServerTransport(LocalGameServer(underlying, playerId = underlying.state.value.player.id))
+
+        val marked = transport.markPrologueStep(PrologueStep.SYSTEM_MAP)
+        assertTrue(PrologueStep.SYSTEM_MAP in marked.prologue.completed)
+        assertFalse(marked.prologue.dismissed)
+
+        val dismissed = transport.dismissPrologue()
+        assertTrue(dismissed.prologue.dismissed)
+        assertNull(dismissed.prologue.nextHint)
+        assertTrue(transport.state.value.prologue.dismissed)
     }
 }

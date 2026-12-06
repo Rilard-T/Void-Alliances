@@ -106,6 +106,7 @@ class StarSystemRenderer(
     private var camTargetX: Float = 0f
     private var camTargetY: Float = 0f
     private var camTargetZ: Float = 0f
+    private var focusBlend: Float = 0f
     private var lastFrameNanos: Long = 0L
 
     private var width: Int = 1
@@ -144,7 +145,7 @@ class StarSystemRenderer(
         // догоняет её плавно в onDrawFrame, поэтому после отпускания жеста
         // камера не «откатывается» и не прыгает. Ручной pinch отменяет автооткат.
         preFocusDistance = null
-        desiredDistance = (desiredDistance / scaleFactor).coerceIn(4f, 18f)
+        desiredDistance = (desiredDistance / scaleFactor).coerceIn(MIN_ZOOM_DISTANCE, MAX_ZOOM_DISTANCE)
     }
 
     /**
@@ -162,7 +163,7 @@ class StarSystemRenderer(
             desiredDistance = minOf(desiredDistance, FOCUS_ZOOM_DISTANCE)
         } else if (previous != null) {
             preFocusDistance?.let { saved ->
-                desiredDistance = saved.coerceIn(4f, 18f)
+                desiredDistance = saved.coerceIn(MIN_ZOOM_DISTANCE, MAX_ZOOM_DISTANCE)
             }
             preFocusDistance = null
         }
@@ -256,6 +257,8 @@ class StarSystemRenderer(
         camTargetX += (focusPos[0] - camTargetX) * targetK
         camTargetY += (focusPos[1] - camTargetY) * targetK
         camTargetZ += (focusPos[2] - camTargetZ) * targetK
+        val focusTarget = if (focusPlanet != null) 1f else 0f
+        focusBlend += (focusTarget - focusBlend) * targetK
         val zoomK = 1f - kotlin.math.exp(-8f * dtSec)
         distance += (desiredDistance - distance) * zoomK
 
@@ -270,10 +273,15 @@ class StarSystemRenderer(
         val sinP = sin(pitch)
         val cosY = cos(yaw)
         val sinY = sin(yaw)
-        val eyeX = camTargetX + sinY * cosP * distance
-        val eyeY = camTargetY + sinP * distance
-        val eyeZ = camTargetZ + cosY * cosP * distance
-        Matrix.setLookAtM(viewMatrix, 0, eyeX, eyeY, eyeZ, camTargetX, camTargetY, camTargetZ, 0f, 1f, 0f)
+        val aspect = width.coerceAtLeast(1).toFloat() / height.coerceAtLeast(1).toFloat()
+        val lateralOffset = FOCUS_SCREEN_SHIFT_NDC * distance * TAN_HALF_FOV * aspect * focusBlend
+        val lookX = camTargetX + cosY * lateralOffset
+        val lookY = camTargetY
+        val lookZ = camTargetZ - sinY * lateralOffset
+        val eyeX = lookX + sinY * cosP * distance
+        val eyeY = lookY + sinP * distance
+        val eyeZ = lookZ + cosY * cosP * distance
+        Matrix.setLookAtM(viewMatrix, 0, eyeX, eyeY, eyeZ, lookX, lookY, lookZ, 0f, 1f, 0f)
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
         val now = nowMs
@@ -828,8 +836,20 @@ class StarSystemRenderer(
     }
 
     private companion object {
+        /** Минимальная дистанция ручного зума (включая фокус на планете). */
+        const val MIN_ZOOM_DISTANCE = 1.15f
+
+        /** Максимальная дистанция обзорного зума. */
+        const val MAX_ZOOM_DISTANCE = 18.0f
+
         /** Дистанция плавного зума при фокусировке камеры на выбранной планете. */
-        const val FOCUS_ZOOM_DISTANCE = 5.4f
+        const val FOCUS_ZOOM_DISTANCE = 1.45f
+
+        /** Смещение камеры вправо (в NDC), чтобы планета читалась крупно в левой части экрана рядом со шторкой. */
+        const val FOCUS_SCREEN_SHIFT_NDC = 0.40f
+
+        /** tan(22.5°) для перспективной камеры с FOV = 45°. */
+        const val TAN_HALF_FOV = 0.41421356f
 
         /** Радиус условной границы системы для маркеров межсистемных флотов. */
         const val SYSTEM_EDGE_RADIUS = 7.5f

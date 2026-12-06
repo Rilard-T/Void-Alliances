@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -360,6 +361,7 @@ fun SlotActionContent(
                 val reqLevel = ShipyardRules.shipyardLevelRequired(tier)
                 val reqLab = ShipyardRules.techLabLevelRequired(tier)
                 val unlocked = maxYardLevel >= reqLevel && techLabLevel >= reqLab
+                val currentOnClearError by rememberUpdatedState(onClearError)
                 Box(
                     Modifier
                         .weight(1f)
@@ -377,7 +379,7 @@ fun SlotActionContent(
                             detectTapGestures {
                                 selectedTier = tier
                                 // Ошибка прошлой вкладки не должна висеть на новой.
-                                onClearError()
+                                currentOnClearError()
                             }
                         },
                     contentAlignment = Alignment.Center,

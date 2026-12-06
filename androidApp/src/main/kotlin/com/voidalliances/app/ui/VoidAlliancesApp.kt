@@ -64,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -484,13 +485,23 @@ fun VoidAlliancesApp(
                 leftContent = { _ ->
                     VisorText(scaleHeaderLabel, style = VisorType.micro, color = VisorColors.TextDim)
                     // Пролог-обучение: одна компактная подсказка без блокировки игры.
+                    var prologueDismissedLocally by rememberSaveable(state.prologue.startedAt) {
+                        mutableStateOf(false)
+                    }
                     val prologueHint = state.prologue.nextHint
-                    if (state.profileInitialized && prologueHint != null) {
+                    if (state.profileInitialized && prologueHint != null && !prologueDismissedLocally) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(VisorColors.Panel.copy(alpha = 0.90f), RoundedCornerShape(2.dp))
                                 .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(2.dp))
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent(PointerEventPass.Final)
+                                        }
+                                    }
+                                }
                                 .padding(horizontal = 6.dp, vertical = 3.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -505,8 +516,11 @@ fun VoidAlliancesApp(
                             VisorButton(
                                 label = "×",
                                 accent = VisorColors.TextDim,
-                                onClick = { run { game.dismissPrologue() } },
-                                modifier = Modifier.width(22.dp).height(20.dp),
+                                onClick = {
+                                    prologueDismissedLocally = true
+                                    run { game.dismissPrologue() }
+                                },
+                                modifier = Modifier.width(32.dp).height(26.dp),
                             )
                         }
                     }
@@ -1019,14 +1033,10 @@ fun VoidAlliancesApp(
             }
             if (showEmpireLog) {
                 // Плотный фон (>= 0.96f) поверх HUD (zIndex 30f) с перехватом всех кликов.
-                BoxWithConstraints(
-                    Modifier
-                        .fillMaxSize()
-                        .zIndex(30f)
-                        .background(VisorColors.Void.copy(alpha = 0.97f))
-                        .safeDrawingPadding()
-                        .pointerInput(Unit) { detectTapGestures { showEmpireLog = false } },
-                    contentAlignment = Alignment.Center,
+                VisorModalBackdrop(
+                    onDismiss = { showEmpireLog = false },
+                    backdropAlpha = 0.97f,
+                    modifier = Modifier.zIndex(30f),
                 ) {
                     val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
                     VisorPanel(
@@ -1118,14 +1128,9 @@ fun VoidAlliancesApp(
                 }
             }
             if (showOfflineSummary) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .zIndex(30f)
-                        .background(VisorColors.Void.copy(alpha = 0.96f))
-                        .safeDrawingPadding()
-                        .pointerInput(Unit) { detectTapGestures { showOfflineSummary = false } },
-                    contentAlignment = Alignment.Center,
+                VisorModalBackdrop(
+                    onDismiss = { showOfflineSummary = false },
+                    modifier = Modifier.zIndex(30f),
                 ) {
                     VisorPanel(
                         accent = accent,
