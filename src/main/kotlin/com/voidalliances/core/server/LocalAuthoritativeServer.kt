@@ -1,5 +1,6 @@
 package com.voidalliances.core.server
 
+import com.voidalliances.core.alliance.AllianceAi
 import com.voidalliances.core.combat.BattleForce
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.combat.BattleSetup
@@ -53,6 +54,8 @@ import com.voidalliances.core.model.OrbitalDefenseBuildOrder
 import com.voidalliances.core.model.TroopCatalog
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.model.equippedWith
+import com.voidalliances.core.tutorial.Prologue
+import com.voidalliances.core.tutorial.PrologueStep
 import com.voidalliances.core.net.GameApiService
 import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.net.LaunchFleetsRequest
@@ -901,11 +904,28 @@ class LocalAuthoritativeServer(
         val message = AllianceMessage(
             id = "msg_${UUID.randomUUID()}",
             senderId = current.player.id,
+            senderName = current.player.nickname,
             text = clean,
             timestamp = now
         )
-        val updated = alliance.copy(messages = (alliance.messages + message).takeLast(100))
+        val updated = alliance.copy(
+            messages = (alliance.messages + message).takeLast(balanceConfig.allianceAi.maxMessages),
+            // Антиспам-кулдаун ИИ-чата считается от живого сообщения игрока.
+            lastMessageAt = now
+        )
         current.copy(alliances = current.alliances.map { if (it.id == alliance.id) updated else it })
+    }
+
+    override suspend fun markPrologueStep(step: PrologueStep): GameState = mutate { current, now ->
+        applyPrologue(current, setOf(step), now)
+    }
+
+    override suspend fun dismissPrologue(): GameState = mutate { current, now ->
+        if (current.prologue.dismissed) {
+            current
+        } else {
+            current.copy(prologue = current.prologue.copy(dismissed = true, updatedAt = now))
+        }
     }
 
     override suspend fun setAllianceDiplomacy(targetPlayerId: String, status: DiplomaticStatus): GameState = mutate { current, _ ->
@@ -2180,7 +2200,7 @@ class LocalAuthoritativeServer(
         val (lastPirateRaidAt, pirateRaidCount, activeRaids) =
             maybePirateRaid(state, planets, now, empireEventsToAdd)
 
-        return state.copy(
+        val advanced = state.copy(
             player = player,
             planets = planets.values.toList(),
             fleets = resolvedFleets,
@@ -2197,6 +2217,16 @@ class LocalAuthoritativeServer(
             lastPirateRaidAt = lastPirateRaidAt,
             pirateRaidCount = pirateRaidCount,
             activeRaids = activeRaids
+        )
+        // Лёгкие ИИ-альянсы: заявки, общий чат и поддержка союзников —
+        // только по детерминированному расписанию, без тяжёлой симуляции.
+        val withAlliances = AllianceAi.tick(advanced, now, balanceConfig.allianceAi)
+        // Пролог-обучение: шаги закрываются по фактическим изменениям
+        // состояния (стройка, верфь, миссия, сигнал, альянс), в любом порядке.
+        return applyPrologue(
+            withAlliances,
+            Prologue.detect(state, advanced) + Prologue.detect(advanced, withAlliances),
+            now
         )
     }
 
@@ -2573,16 +2603,49 @@ class LocalAuthoritativeServer(
         // время, чтобы таймеры/прибытие считались в том же масштабе, что и тики.
         val now = current.serverTimestamp
         val applied = block(current, now)
+        // Пролог: шаги закрываются по фактическим изменениям, а не по командам,
+        // поэтому подходит и для UI-меток, и для любых действий игрока.
+        val withTutorial = applyPrologue(applied, Prologue.detect(current, applied), now)
         // Действие игрока закрывает офлайн-сессию: лимит налётов снова полный.
-        val next = if (resetRaidSession && applied.pirateRaidCount != 0) {
-            applied.copy(pirateRaidCount = 0)
+        val next = if (resetRaidSession && withTutorial.pirateRaidCount != 0) {
+            withTutorial.copy(pirateRaidCount = 0)
         } else {
-            applied
+            withTutorial
         }
         _authoritativeState.value = next
         _state.value = clientState(next)
         withContext(Dispatchers.IO) { persist(next) }
         clientState(next)
+    }
+
+    /**
+     * Отмечает шаги пролога и пишет их в журнал событий.
+     *
+     * Идемпотентно: уже отмеченные шаги и отключённый пролог ничего не
+     * меняют, поэтому повторный вызов с тем же временем безопасен.
+     */
+    private fun applyPrologue(state: GameState, steps: Set<PrologueStep>, now: Long): GameState {
+        if (steps.isEmpty() || state.prologue.isComplete) return state
+        var progress = state.prologue
+        val events = mutableListOf<EmpireEvent>()
+        steps.sortedBy { it.ordinal }.forEach { step ->
+            val next = Prologue.mark(progress, step, now)
+            if (next != progress) {
+                progress = next
+                events += EmpireEvent(
+                    id = "evt_prologue_${step.name}",
+                    timestamp = now,
+                    kind = EmpireEventKind.PROLOGUE_STEP,
+                    title = "ПРОЛОГ: ${step.displayName}",
+                    detail = step.hint
+                )
+            }
+        }
+        if (events.isEmpty()) return state
+        return state.copy(
+            prologue = progress,
+            empireEvents = (state.empireEvents + events).takeLast(80)
+        )
     }
 
     private fun GameState.requireOwnedPlanet(planetId: String): Planet {

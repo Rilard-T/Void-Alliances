@@ -2,7 +2,20 @@
 
 История прежних проходов вынесена в [docs/HISTORY.md](docs/HISTORY.md). Здесь только актуальное состояние, один блок текущего прохода и открытый бэклог.
 
-## Текущий проход: визуальная доводка UI — `VisorIcons`, компактный чат (Вариант А), 2D-секторы боя и ремонт (текущий)
+## Текущий проход: ИИ-участники альянсов и пролог-обучение
+
+- main @ `64b9306` (перед работой: `git fetch origin`, `git checkout main`, `git pull --rebase origin main`; статичные орбиты и сигналы, локальные склады `payPlanetCost`, доставка груза и первый `HQ`, `RaidResolver` + `RookieShield` с тумблером в профиле, множители биомов и массовый ремонт, `ВЕРНУТЬ`, `±1`/`MAX`/флагман в `FleetTroopScreen`, 3D-модели планет/звёзд/кораблей сохранены; 3D-бой и кокпиты не добавлялись; локальная сборка APK не запускалась).
+- **ИИ-участники альянсов (`core/alliance/AllianceAi.kt`, `model/Alliance.kt`, `balance/BalanceConfig.kt`, `server/GameStateSeed.kt`, `server/LocalAuthoritativeServer.kt`):**
+  - Детерминированная симуляция по `worldSeed` и окнам `createdAt + k * intervalMs`: ИИ-кандидат подаёт заявку, ИИ-лидер принимает созревшую заявку (или она истекает), в общем чате появляются короткие реплики с антиспам-кулдауном и лимитами длины/хранения, а ИИ-союзники один раз за налёт усиливают гарнизон игрока (`maxSupportPerRaid`, `supportTroops`, кулдаун). `Math.random()` нет: id заявок/сообщений включают окно, поэтому повторный тик и офлайн-догон не дают дублей; число окон догона ограничено `maxCatchUpWindows`.
+  - Новые модели: `AllianceApplication`, `AllianceMember.ai`, `AllianceMessage.senderName`, `Alliance.pendingApplications`/`lastMessageAt`/`supportGiven`/`lastSupportAt`, `GameState.worldSeed` — всё `@Serializable` с безопасными дефолтами (старые сейвы читаются как есть). В `BalanceConfig` добавлена секция `allianceAi` с санитизацией; сид создаёт два ИИ-альянса (`VESP`, `AEGS`).
+  - `EmpireEventKind`: `ALLIANCE_MEMBER_JOINED`, `ALLIANCE_SUPPORT`; компактный чат (`AllianceCompactModal`) берёт ник из состава, а для ИИ-сообщений бывшего участника — сохранённый `senderName`.
+- **Пролог-обучение (`core/tutorial/Prologue.kt`, `GameState.prologue`, `GameApiService`, `LocalAuthoritativeServer`, `VoidAlliancesApp.kt`):**
+  - 9 необязательных шагов (карта, склад, стройка, верфь, казарма, миссия, сигнал, оборона, альянс) в любом порядке: пролог ничего не блокирует, подсказки можно отключить (`dismissPrologue`). Шаги механик сервер отмечает по фактическим изменениям состояния (`Prologue.detect`), карту/склад отмечает UI (`markPrologueStep`). Прогресс пишется в `@Serializable PrologueProgress` и в журнал (`EmpireEventKind.PROLOGUE_STEP`).
+  - В левой колонке HUD — одна компактная строка `ПРОЛОГ · <подсказка>` с кнопкой `×`; карта и управление не блокируются.
+- Тесты: `gradle clean test --offline` — 209 тестов PASSED (0 FAILED); новые `AllianceAiTest` (8: детерминизм без дублей, лимит длины/хранения, кулдаун чата, принятие заявок, лимит участников, поддержка один раз, чужая планета, догон окон) и `PrologueTest` (7: порядок шагов, идемпотентность, отключение, завершение, стройка, орбитальная оборона, вступление в альянс).
+- UI-модуль: `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; визуальная проверка на устройстве не проводилась (строку пролога и сообщения ИИ в чате нужно открыть глазами).
+
+## Проход: визуальная доводка UI — `VisorIcons`, компактный чат (Вариант А), 2D-секторы боя и ремонт (завершён)
 
 - main @ `a39cac4` (перед работой: `git fetch origin`, `git checkout main`, `git pull --rebase origin main`; все инварианты сохранены: 3D-модели планет/звёзд/кораблей на карте, статичные орбиты и сигналы, варп-маяк на границе системы, переключение «ИСТОЧНИК ВЫЛЕТА», степперы `-`/`+`, компактная кнопка `OPS · N`, dropdown колоний, компактная шторка своей планеты, цикл `1x/5x/20x/60x`, локальные склады, `RaidResolver` + `RookieShield`, множители биомов; 3D-бой и кокпиты не добавлялись; `core` и контракты не трогались; локальная сборка APK не запускалась).
 - **Векторные иконки `VisorIcons` и элементы `VisorStyle` (`VisorIcons.kt`, `TopTelemetryBar.kt`, `ActiveOperationsHud.kt`, `FleetTroopScreen.kt`, `VisorStyle.kt`, `ActionDrawer.kt`):**
@@ -16,6 +29,7 @@
   - В `GroundAssaultPanel` (переведён на `VisorPanel`) и `BattleSummaryDialog` добавлена лёгкая 2D-голограмма секторов планеты (`GroundSectorsDiagram` в `Canvas` с секторами `A / B / C...`, бейджами статуса и `VisorSegmentedBar`) без 3D-рендера боя.
   - На карте базы (`MapLayers.kt`) повреждённые слоты выделены красным маркером и меткой `!` / `ПОВРЕЖДЕНО (50%)`. В `SlotActionContent` добавлены бейдж повреждения, расчёт стоимости `CaptureDamage.repairCostOf`, кнопка `РЕМОНТ ПОСТРОЙКИ` (`game.repairBuilding`) и блокировка апгрейда до ремонта. В `PlanetActionContent` выведены список повреждённых построек с точечным `[РЕМ]` и кнопка массового ремонта `РЕМОНТ ВСЕХ` (`game.repairAllBuildings`, `CaptureDamage.repairAllCost`) со склада планеты.
 - Тесты: `gradle clean test --offline` — BUILD SUCCESSFUL, 194 теста PASSED (0 FAILED). Локальная сборка APK не запускалась.
+
 
 ## Проход: компактный HUD, лимит флагманов, варп на границе и 2D-координаты (завершён)
 

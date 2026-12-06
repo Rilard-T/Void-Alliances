@@ -32,7 +32,13 @@ enum class EmpireEventKind(val displayName: String) {
     FLEET_LAUNCHED("ФЛОТ ОТПРАВЛЕН"),
     MISSION_CANCELLED("МИССИЯ ОТМЕНЕНА"),
     DEPLOY_COMPLETED("ПЕРЕБРОСКА ВЫПОЛНЕНА"),
-    ORBITAL_DEFENSE_BUILT("ОБОРОНА ПОСТРОЕНА")
+    ORBITAL_DEFENSE_BUILT("ОБОРОНА ПОСТРОЕНА"),
+    /** ИИ-кандидат вступил в альянс по детерминированному расписанию. */
+    ALLIANCE_MEMBER_JOINED("НОВЫЙ УЧАСТНИК АЛЬЯНСА"),
+    /** ИИ-союзники усилили гарнизон при налёте. */
+    ALLIANCE_SUPPORT("ПОДДЕРЖКА АЛЬЯНСА"),
+    /** Шаг необязательного пролога-обучения выполнен. */
+    PROLOGUE_STEP("ШАГ ПРОЛОГА")
 }
 
 @Serializable

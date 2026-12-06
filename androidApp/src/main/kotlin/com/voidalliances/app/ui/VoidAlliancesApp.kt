@@ -17,6 +17,7 @@ import com.voidalliances.core.model.GameException
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
+import com.voidalliances.core.tutorial.PrologueStep
 import com.voidalliances.core.net.GameApiService
 import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.net.RaidAnomalyRequest
@@ -231,6 +232,17 @@ fun VoidAlliancesApp(
         showEmpireLog || showAlliance || showFleetTroops || showDebugLog ||
         showAdminPanel || showOfflineSummary || showOtaOverlay || !state.profileInitialized
     val overlayOpen = modalOpen || drawerOpen
+    // Пролог-обучение: отметки по осмотру карты и склада своей планеты.
+    LaunchedEffect(scale, state.profileInitialized) {
+        if (scale != MapScale.BASE && state.profileInitialized) {
+            runCatching { game.markPrologueStep(PrologueStep.SYSTEM_MAP) }
+        }
+    }
+    LaunchedEffect(drawerOpen, state.profileInitialized) {
+        if (drawerOpen && state.profileInitialized) {
+            runCatching { game.markPrologueStep(PrologueStep.PLANET_STOCK) }
+        }
+    }
     val debugBasePlanet = debugPlanetId?.let { state.planet(it) } ?: ownPlanet
     val debugViewPlanet = debugBasePlanet?.let { planet ->
         debugBiomeOverride?.let { planet.copy(biome = it) } ?: planet
@@ -471,6 +483,33 @@ fun VoidAlliancesApp(
                 },
                 leftContent = { _ ->
                     VisorText(scaleHeaderLabel, style = VisorType.micro, color = VisorColors.TextDim)
+                    // Пролог-обучение: одна компактная подсказка без блокировки игры.
+                    val prologueHint = state.prologue.nextHint
+                    if (state.profileInitialized && prologueHint != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(VisorColors.Panel.copy(alpha = 0.90f), RoundedCornerShape(2.dp))
+                                .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(2.dp))
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorText(
+                                "ПРОЛОГ · ${prologueHint.hint}",
+                                style = VisorType.micro,
+                                color = accent,
+                                maxLines = 2,
+                                modifier = Modifier.weight(1f),
+                            )
+                            VisorButton(
+                                label = "×",
+                                accent = VisorColors.TextDim,
+                                onClick = { run { game.dismissPrologue() } },
+                                modifier = Modifier.width(22.dp).height(20.dp),
+                            )
+                        }
+                    }
                     ActiveOperationsHud(
                         state = uiState,
                         now = now,

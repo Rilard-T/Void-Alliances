@@ -31,7 +31,8 @@ data class BalanceConfig(
     val production: ProductionRules = ProductionRules(),
     val raids: RaidRules = RaidRules(),
     val rookie: RookieShieldRules = RookieShieldRules(),
-    val offline: OfflineRules = OfflineRules()
+    val offline: OfflineRules = OfflineRules(),
+    val allianceAi: AllianceAiRules = AllianceAiRules()
 ) {
     @Serializable
     data class ResourceCaps(
@@ -192,6 +193,45 @@ data class BalanceConfig(
         val durationMs: Long = 24 * 3_600_000L
     )
 
+    /**
+     * Лёгкая ИИ-симуляция альянсов: заявки, чат, поддержка.
+     *
+     * Все интервалы — окна детерминированного расписания: ИИ действует
+     * не непрерывно, а в окне `createdAt + k * intervalMs`, поэтому
+     * офлайн-догон не создаёт лавину сообщений.
+     */
+    @Serializable
+    data class AllianceAiRules(
+        /** Потолок участников альянса (ИИ и люди вместе). */
+        val maxMembers: Int = 12,
+        /** Как часто ИИ-кандидат может подать заявку (мс). */
+        val applicationIntervalMs: Long = 5 * 60_000L,
+        /** Шанс заявки в окне (0..1). */
+        val applicationChance: Double = 0.4,
+        /** Через сколько лидер решает по заявке (мс). */
+        val applicationDecisionMs: Long = 3 * 60_000L,
+        /** Через сколько заявка истекает без решения (мс). */
+        val applicationExpireMs: Long = 90 * 60_000L,
+        /** Окно коротких реплик в чате (мс). */
+        val chatIntervalMs: Long = 4 * 60_000L,
+        /** Шанс реплики в окне (0..1). */
+        val chatChance: Double = 0.55,
+        /** Антиспам-кулдаун между сообщениями (мс). */
+        val chatCooldownMs: Long = 2 * 60_000L,
+        /** Лимит длины одного сообщения ИИ. */
+        val maxChatLength: Int = 120,
+        /** Сколько сообщений хранит чат альянса. */
+        val maxMessages: Int = 120,
+        /** Сколько последних окон догоняем после долгого отсутствия. */
+        val maxCatchUpWindows: Int = 4,
+        /** Сколько десанта добавляет один ИИ-союзник в поддержке. */
+        val supportTroops: Int = 10,
+        /** Не более стольких ИИ-союзников поддерживают один налёт. */
+        val maxSupportPerRaid: Int = 2,
+        /** Кулдаун между поддержками разных налётов (мс). */
+        val supportCooldownMs: Long = 30 * 60_000L
+    )
+
     /** Офлайн-догон времени чанками. */
     @Serializable
     data class OfflineRules(
@@ -272,9 +312,37 @@ data class BalanceConfig(
             offline = offline.copy(
                 chunkMs = positive(offline.chunkMs, d.offline.chunkMs),
                 maxCatchUpMs = positive(offline.maxCatchUpMs, d.offline.maxCatchUpMs)
+            ),
+            allianceAi = allianceAi.copy(
+                maxMembers = allianceAi.maxMembers.coerceIn(2, 64),
+                applicationIntervalMs = positive(
+                    allianceAi.applicationIntervalMs,
+                    d.allianceAi.applicationIntervalMs
+                ),
+                applicationChance = allianceAi.applicationChance.coerceIn(0.0, 1.0),
+                applicationDecisionMs = positive(
+                    allianceAi.applicationDecisionMs,
+                    d.allianceAi.applicationDecisionMs
+                ),
+                applicationExpireMs = positive(
+                    allianceAi.applicationExpireMs,
+                    d.allianceAi.applicationExpireMs
+                ),
+                chatIntervalMs = positive(allianceAi.chatIntervalMs, d.allianceAi.chatIntervalMs),
+                chatChance = allianceAi.chatChance.coerceIn(0.0, 1.0),
+                chatCooldownMs = nonNegativeMs(allianceAi.chatCooldownMs),
+                maxChatLength = allianceAi.maxChatLength.coerceIn(1, 500),
+                maxMessages = allianceAi.maxMessages.coerceIn(10, 500),
+                maxCatchUpWindows = allianceAi.maxCatchUpWindows.coerceIn(1, 8),
+                supportTroops = allianceAi.supportTroops.coerceIn(0, 500),
+                maxSupportPerRaid = allianceAi.maxSupportPerRaid.coerceIn(0, 8),
+                supportCooldownMs = nonNegativeMs(allianceAi.supportCooldownMs)
             )
         )
     }
+
+    /** Кулдаун может быть нулевым: 0 — без паузы. */
+    private fun nonNegativeMs(value: Long): Long = if (value >= 0L) value else 0L
 
     fun toJson(): String = json.encodeToString(this)
 

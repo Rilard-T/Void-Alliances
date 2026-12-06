@@ -4,6 +4,7 @@ import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.offline.OfflineSummary
 import com.voidalliances.core.raid.ActiveRaid
+import com.voidalliances.core.tutorial.PrologueProgress
 import kotlinx.serialization.Serializable
 
 /**
@@ -74,7 +75,17 @@ data class GameState(
      */
     val activeRaids: List<ActiveRaid> = emptyList(),
     /** Сводка последнего офлайн-догона для журнала/HUD (`null` — догона не было). */
-    val lastOfflineSummary: OfflineSummary? = null
+    val lastOfflineSummary: OfflineSummary? = null,
+    /**
+     * Сид мира для детерминированной ИИ-симуляции [com.voidalliances.core.alliance.AllianceAi].
+     * `0` у старых сейвов — симуляция берёт [com.voidalliances.core.alliance.AllianceAi.DEFAULT_SEED].
+     */
+    val worldSeed: Long = 0L,
+    /**
+     * Необязательный пролог-обучение в начальной системе.
+     * Шаги можно выполнять в любом порядке и отключить подсказки.
+     */
+    val prologue: PrologueProgress = PrologueProgress()
 ) {
     fun planet(planetId: String): Planet? = planets.firstOrNull { it.id == planetId }
 

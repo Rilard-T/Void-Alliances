@@ -436,7 +436,8 @@ private fun ChatMessagePlaque(
     ownAccent: Color,
 ) {
     val member = alliance.member(message.senderId)
-    val senderName = member?.nickname ?: message.senderId
+    // Ник участника, а для ИИ-сообщений бывшего участника — сохранённый ник.
+    val senderName = member?.nickname ?: message.senderName.ifBlank { message.senderId }
     val plaqueAccent = when {
         isOwn -> ownAccent
         member != null -> member.faction.visorAccent()

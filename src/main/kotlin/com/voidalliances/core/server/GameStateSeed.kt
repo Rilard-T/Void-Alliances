@@ -1,5 +1,9 @@
 package com.voidalliances.core.server
 
+import com.voidalliances.core.alliance.AllianceAi
+import com.voidalliances.core.model.Alliance
+import com.voidalliances.core.model.AllianceMember
+import com.voidalliances.core.model.AllianceRole
 import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
@@ -16,6 +20,7 @@ import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.StarSystem
 import com.voidalliances.core.model.TroopType
+import com.voidalliances.core.tutorial.PrologueProgress
 import kotlin.random.Random
 
 /**
@@ -166,6 +171,26 @@ object GameStateSeed {
             slots = emptyList()
         )
 
+        // ИИ-альянсы: лидер и участники под управлением «AllianceAi».
+        val aiAlliances = listOf(
+            seedAiAlliance(
+                id = "alliance_vespera",
+                name = "Vespera Compact",
+                tag = "VESP",
+                createdAt = now - 45 * MINUTE_MS,
+                leaderId = "ai_nyx",
+                memberIds = listOf("ai_nyx", "ai_sable", "ai_quill")
+            ),
+            seedAiAlliance(
+                id = "alliance_aegis",
+                name = "Aegis Accord",
+                tag = "AEGS",
+                createdAt = now - 30 * MINUTE_MS,
+                leaderId = "ai_brann",
+                memberIds = listOf("ai_brann", "ai_iris")
+            )
+        )
+
         return GameState(
             player = player,
             planets = listOf(home, rivalColony) + solFrontier + listOf(neutralOutpost) +
@@ -180,6 +205,9 @@ object GameStateSeed {
                 StarSystem(id = "system_orion", name = "Orion Spur", x = 21.0, y = -15.0)
             ),
             otherPlayers = listOf(rival),
+            alliances = aiAlliances,
+            worldSeed = AllianceAi.DEFAULT_SEED,
+            prologue = PrologueProgress(startedAt = now),
             // Новый мир создаётся без имени/расы: клиент показывает стартовый экран.
             profileInitialized = false,
             anomalies = listOf(
@@ -230,6 +258,38 @@ object GameStateSeed {
             )
         )
     }
+
+    /** Детерминированный ИИ-альянс: лидер и участники из пула [AllianceAi.PERSONAS]. */
+    private fun seedAiAlliance(
+        id: String,
+        name: String,
+        tag: String,
+        createdAt: Long,
+        leaderId: String,
+        memberIds: List<String>
+    ): Alliance {
+        val members = memberIds.mapNotNull { memberId ->
+            val persona = AllianceAi.PERSONAS.firstOrNull { it.id == memberId } ?: return@mapNotNull null
+            AllianceMember(
+                playerId = persona.id,
+                nickname = persona.nickname,
+                faction = persona.faction,
+                role = if (memberId == leaderId) AllianceRole.LEADER else AllianceRole.MEMBER,
+                joinedAt = createdAt,
+                ai = true
+            )
+        }
+        return Alliance(
+            id = id,
+            name = name,
+            tag = tag,
+            leaderId = leaderId,
+            members = members,
+            createdAt = createdAt
+        )
+    }
+
+    private const val MINUTE_MS = 60_000L
 
     private val planetNames = listOf(
         "Astra", "Bellona", "Cinder", "Dione", "Erebus", "Fenrir", "Galen", "Hesper",

@@ -10,6 +10,7 @@ import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
+import com.voidalliances.core.tutorial.PrologueStep
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
@@ -128,6 +129,15 @@ interface GameApiService {
 
     /** Задать дипломатический статус по отношению к игроку. */
     suspend fun setAllianceDiplomacy(targetPlayerId: String, status: DiplomaticStatus): GameState = getPlayerState()
+
+    /**
+     * Отметить шаг необязательного пролога (осмотр карты/склада из UI).
+     * Шаги по механикам сервер отмечает сам; этот метод только для UI. 
+     */
+    suspend fun markPrologueStep(step: PrologueStep): GameState = getPlayerState()
+
+    /** Отключить подсказки пролога (шаги больше не показываются и не пишутся). */
+    suspend fun dismissPrologue(): GameState = getPlayerState()
 
     /**
      * Задать имя командира и расу (стартовый экран и DEV-переключение).

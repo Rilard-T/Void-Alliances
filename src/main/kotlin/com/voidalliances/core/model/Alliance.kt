@@ -25,7 +25,9 @@ data class AllianceMember(
     val nickname: String = "",
     val faction: Faction = Faction.AEGIS,
     val role: AllianceRole = AllianceRole.MEMBER,
-    val joinedAt: Long = 0L
+    val joinedAt: Long = 0L,
+    /** Участником управляет лёгкая ИИ-симуляция (`AllianceAi`). */
+    val ai: Boolean = false
 )
 
 /** Сообщение общего чата альянса. */
@@ -34,7 +36,26 @@ data class AllianceMessage(
     val id: String = "",
     val senderId: String = "",
     val text: String = "",
-    val timestamp: Long = 0L
+    val timestamp: Long = 0L,
+    /** Ник отправителя для отображения в чате (у ИИ-участников обязателен). */
+    val senderName: String = ""
+)
+
+/**
+ * Заявка ИИ-кандидата (или игрока) на вступление в альянс.
+ *
+ * Заявка живёт до истечения, а решение по ней принимает лидер по
+ * детерминированному расписанию (`AllianceAi`).
+ */
+@Serializable
+data class AllianceApplication(
+    val id: String = "",
+    val playerId: String = "",
+    val nickname: String = "",
+    val faction: Faction = Faction.AEGIS,
+    val appliedAt: Long = 0L,
+    /** Заявку подал ИИ-кандидат. */
+    val ai: Boolean = false
 )
 
 /**
@@ -51,9 +72,20 @@ data class Alliance(
     val members: List<AllianceMember> = emptyList(),
     val messages: List<AllianceMessage> = emptyList(),
     val diplomacy: Map<String, DiplomaticStatus> = emptyMap(),
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    /** Заявки, ожидающие решения лидера (ИИ или игрока). */
+    val pendingApplications: List<AllianceApplication> = emptyList(),
+    /** Момент последнего сообщения: антиспам-кулдаун ИИ-чата. */
+    val lastMessageAt: Long = 0L,
+    /** Сколько ИИ-союзников поддержали налёт: id налёта -> число помощников. */
+    val supportGiven: Map<String, Int> = emptyMap(),
+    /** Момент последней поддержки: глобальный кулдаун помощи союзников. */
+    val lastSupportAt: Long = 0L
 ) {
     fun member(playerId: String): AllianceMember? = members.firstOrNull { it.playerId == playerId }
+
+    /** Участники под управлением ИИ-симуляции. */
+    val aiMembers: List<AllianceMember> get() = members.filter { it.ai }
 
     fun role(playerId: String): AllianceRole? = member(playerId)?.role
 
@@ -63,4 +95,7 @@ data class Alliance(
         val role = role(playerId)
         return role == AllianceRole.LEADER || role == AllianceRole.OFFICER
     }
+
+    /** Есть ли место для нового участника при лимите [maxMembers]. */
+    fun hasRoom(maxMembers: Int): Boolean = members.size < maxMembers.coerceAtLeast(1)
 }
