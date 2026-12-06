@@ -59,6 +59,8 @@ fun TopTelemetryBar(
     voidCores: Long,
     onProfileClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    /** Отдельный экран косметики планет и звёзд (вне профиля). */
+    onCosmeticsClick: (() -> Unit)? = null,
     settingsVisible: Boolean = true,
     compactOverride: Boolean? = null,
     onAllianceClick: () -> Unit = {},
@@ -186,6 +188,15 @@ fun TopTelemetryBar(
                         accent = themeSecondary,
                         onClick = onDevClick,
                         modifier = Modifier.width(if (compact) 32.dp else 38.dp).height(22.dp),
+                    )
+                }
+                onCosmeticsClick?.let { openCosmetics ->
+                    val currentOnCosmeticsClick by rememberUpdatedState(openCosmetics)
+                    VisorButton(
+                        label = if (compact) "КОСМ" else "КОСМЕТИКА",
+                        accent = themeSecondary,
+                        onClick = { currentOnCosmeticsClick() },
+                        modifier = Modifier.width(if (compact) 42.dp else 68.dp).height(22.dp),
                     )
                 }
                 if (settingsVisible) {

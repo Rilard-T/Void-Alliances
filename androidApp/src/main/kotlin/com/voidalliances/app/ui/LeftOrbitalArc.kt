@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -35,14 +36,16 @@ fun BottomScaleNavBar(
     modifier: Modifier = Modifier,
 ) {
     val entries = MapScale.entries
+    // Жёстко компактная ширина: все три режима всегда на месте, ни один не
+    // растягивается на всю ширину экрана и не заезжает под соседние чипы.
     VisorTabStrip(
         tabs = entries.map { it.label to null },
         selectedIndex = entries.indexOf(selected).coerceAtLeast(0),
         accent = accent,
         onSelect = { idx -> onSelect(entries[idx]) },
         height = 24.dp,
-        fillWidth = false,
-        modifier = modifier,
+        fillWidth = true,
+        modifier = modifier.width(192.dp),
     )
 }
 

@@ -278,9 +278,13 @@ fun AdaptiveBottomHudBar(
             }
         }
 
+        // Переключатель всегда по центру свободной части нижнего бара и
+        // сохраняет свою компактную ширину — боковые кластеры его не сжимают.
         Box(
-            modifier = Modifier.weight(1f),
-            contentAlignment = if (spec.widthClass == HudWidthClass.NARROW) Alignment.CenterEnd else Alignment.Center,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.Center,
         ) {
             BottomScaleNavBar(
                 selected = scale,

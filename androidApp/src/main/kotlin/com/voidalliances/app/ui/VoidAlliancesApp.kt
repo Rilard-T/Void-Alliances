@@ -128,6 +128,7 @@ fun VoidAlliancesApp(
     var planetPanelOpen by remember { mutableStateOf(false) }
     var visorVisible by remember { mutableStateOf(true) }
     var showProfile by remember { mutableStateOf(false) }
+    var showCosmetics by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showDebugLog by remember { mutableStateOf(false) }
     var showEmpireLog by remember { mutableStateOf(false) }
@@ -248,7 +249,7 @@ fun VoidAlliancesApp(
             selectedMissionId != null ||
             selectedStationedFleetPlanetId != null
         )
-    val modalOpen = showSettings || showProfile || battleSummaryReport != null ||
+    val modalOpen = showSettings || showProfile || showCosmetics || battleSummaryReport != null ||
         activeReplay != null || showEmpireLog || showAlliance || showFleetTroops ||
         showDebugLog || showAdminPanel || showOfflineSummary || showOtaOverlay || !state.profileInitialized
     val overlayOpen = modalOpen || drawerOpen
@@ -536,6 +537,7 @@ fun VoidAlliancesApp(
                         voidCores = state.player.voidCores,
                         onProfileClick = { showProfile = true },
                         onSettingsClick = { showSettings = true },
+                        onCosmeticsClick = { showCosmetics = true },
                         settingsVisible = !overlayOpen,
                         compactOverride = spec.compactTopBar,
                         onAllianceClick = { showAlliance = true },
@@ -1076,8 +1078,6 @@ fun VoidAlliancesApp(
                 ProfileDialog(
                     player = state.player,
                     profile = commander,
-                    ownedCosmetics = state.ownedCosmetics,
-                    onEquip = { itemId -> run { game.equipCosmetic(itemId) } },
                     rookieShieldAvailable = rookieShield.available,
                     rookieShieldEnabled = rookieShield.active,
                     onToggleRookieShield = { enabled -> run { game.setRookieShieldEnabled(enabled) } },
@@ -1095,6 +1095,15 @@ fun VoidAlliancesApp(
                         showProfile = false
                     },
                     onDismiss = { showProfile = false },
+                )
+            }
+            if (showCosmetics) {
+                CosmeticsDialog(
+                    player = state.player,
+                    ownedCosmetics = state.ownedCosmetics,
+                    onEquip = { itemId -> run { game.equipCosmetic(itemId) } },
+                    themeAccent = accent,
+                    onDismiss = { showCosmetics = false },
                 )
             }
             if (showSettings) {

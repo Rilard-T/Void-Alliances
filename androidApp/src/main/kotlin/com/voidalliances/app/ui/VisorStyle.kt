@@ -68,7 +68,9 @@ import com.voidalliances.core.economy.ColonySummary
 import com.voidalliances.core.economy.CommanderBonus
 import com.voidalliances.core.economy.CommanderProfile
 import com.voidalliances.core.model.CosmeticCatalog
+import com.voidalliances.core.model.CosmeticCategory
 import com.voidalliances.core.model.CosmeticItem
+import com.voidalliances.core.model.CosmeticLoadout
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.raid.ActiveRaid
@@ -508,8 +510,6 @@ fun SettingsGlyph(onClick: () -> Unit, size: Dp = 24.dp) {
 fun ProfileDialog(
     player: PlayerProfile,
     profile: CommanderProfile,
-    ownedCosmetics: Set<String>,
-    onEquip: (String) -> Unit,
     onSelectPlanet: (String) -> Unit = {},
     // Тумблер щита новичка: показывается, только пока щит ещё может
     // действовать, чтобы не предлагать переключатель без эффекта.
@@ -613,7 +613,7 @@ fun ProfileDialog(
                 Spacer(Modifier.height(8.dp))
 
                 if (twoColumns) {
-                    // Двухколоночная раскладка: слева имперские бонусы и косметика,
+                    // Двухколоночная раскладка: слева имперские бонусы,
                     // справа — колонии со своими (локальными) бонусами построек.
                     Row(
                         Modifier
@@ -628,16 +628,6 @@ fun ProfileDialog(
                         ) {
                             VisorText("ИМПЕРСКИЕ БОНУСЫ", style = VisorType.label, color = accent)
                             profile.bonuses.forEach { bonus -> BonusRow(bonus = bonus, accent = accent) }
-                            Spacer(Modifier.height(10.dp))
-                            VisorText("КОСМЕТИКА ПЛАНЕТ И ЗВЁЗД", style = VisorType.label, color = VisorColors.TextPrimary)
-                            CosmeticCatalog.profileItems.forEach { cosmetic ->
-                                CosmeticRow(
-                                    cosmetic = cosmetic,
-                                    owned = ownedCosmetics.contains(cosmetic.id),
-                                    accent = accent,
-                                    onToggle = { onEquip(cosmetic.id) },
-                                )
-                            }
                         }
                         Column(
                             Modifier
@@ -680,21 +670,142 @@ fun ProfileDialog(
                                 onClick = { onSelectPlanet(colony.planetId) },
                             )
                         }
-                        VisorText("КОСМЕТИКА ПЛАНЕТ И ЗВЁЗД", style = VisorType.label, color = VisorColors.TextPrimary)
-                        CosmeticCatalog.profileItems.forEach { cosmetic ->
-                            CosmeticRow(
-                                cosmetic = cosmetic,
-                                owned = ownedCosmetics.contains(cosmetic.id),
-                                accent = accent,
-                                onToggle = { onEquip(cosmetic.id) },
-                            )
-                        }
                     }
                 }
             }
         }
     }
 }
+
+/**
+ * Отдельный экран косметики планет и звёзд.
+ *
+ * Профиль командира больше не перегружен витриной: покупки и надевание
+ * живут здесь и открываются из верхнего HUD. Косметика кораблей сюда не
+ * попадает — [CosmeticCatalog.profileItems] отдаёт только планеты и звёзды.
+ */
+@Composable
+fun CosmeticsDialog(
+    player: PlayerProfile,
+    ownedCosmetics: Set<String>,
+    onEquip: (String) -> Unit,
+    themeAccent: Color = player.faction.visorAccent(),
+    onDismiss: () -> Unit,
+) {
+    val accent = themeAccent
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        VisorModalBackdrop(
+            onDismiss = onDismiss,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+            VisorPanel(
+                accent = accent,
+                containerAlpha = 0.98f,
+                consumeClicks = true,
+                contentPadding = PaddingValues(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth(0.94f)
+                    .widthIn(max = spec.modalMaxWidth.coerceAtMost(560.dp))
+                    .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(220.dp)),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    VisorIcon(
+                        imageVector = VisorIcons.factionEmblem(player.faction),
+                        tint = accent,
+                        size = 14.dp,
+                    )
+                    Column(Modifier.weight(1f)) {
+                        VisorText("КОСМЕТИКА ПЛАНЕТ И ЗВЁЗД", style = VisorType.title, color = VisorColors.TextPrimary)
+                        VisorText(
+                            "STL: ${player.stellarCredits} · КУПЛЕНО ${ownedCosmetics.size}",
+                            style = VisorType.micro,
+                            color = VisorColors.TextDim,
+                        )
+                    }
+                    VisorButton(
+                        label = "[ X ]",
+                        accent = VisorColors.TextDim,
+                        onClick = onDismiss,
+                        modifier = Modifier.width(48.dp).height(22.dp),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+                Spacer(Modifier.height(6.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CosmeticCatalog.profileItems.groupBy { it.category }.forEach { (category, items) ->
+                        VisorText(category.visorTitle(), style = VisorType.label, color = accent)
+                        items.forEach { cosmetic ->
+                            CosmeticRow(
+                                cosmetic = cosmetic,
+                                owned = ownedCosmetics.contains(cosmetic.id),
+                                equipped = player.cosmetics.isEquipped(cosmetic),
+                                accent = accent,
+                                onToggle = { onEquip(cosmetic.id) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    VisorText(
+                        "ПОКУПКА СПИСЫВАЕТ ТОЛЬКО STL И НЕ ВЛИЯЕТ НА БОЙ, ДОБЫЧУ И ТАЙМЕРЫ.",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun CosmeticCategory.visorTitle(): String = when (this) {
+    CosmeticCategory.PLANET_ATMOSPHERE -> "АТМОСФЕРА ПЛАНЕТ"
+    CosmeticCategory.PLANET_NIGHT_LIGHTS -> "НОЧНЫЕ ОГНИ"
+    CosmeticCategory.PLANET_ORBITAL_RING -> "ОРБИТАЛЬНЫЕ КОЛЬЦА"
+    CosmeticCategory.STAR_SPECTRUM -> "СПЕКТР ЗВЁЗД"
+    CosmeticCategory.STAR_CORONA -> "КОРОНЫ ЗВЁЗД"
+    CosmeticCategory.BINARY_SYSTEM -> "ДВОЙНЫЕ СИСТЕМЫ"
+    CosmeticCategory.NEBULA_GLOW -> "ТУМАННОСТИ"
+    CosmeticCategory.SHIP_SKIN,
+    CosmeticCategory.TRAIL_VFX,
+    CosmeticCategory.SHIELD_VFX,
+    CosmeticCategory.WEAPON_VFX,
+    CosmeticCategory.AVATAR_FRAME,
+    CosmeticCategory.MONUMENT,
+    -> name
+}
+
+private fun CosmeticLoadout.isEquipped(item: CosmeticItem): Boolean = when (item.category) {
+    CosmeticCategory.SHIP_SKIN -> shipSkinId
+    CosmeticCategory.TRAIL_VFX -> engineTrailId
+    CosmeticCategory.SHIELD_VFX -> shieldVfxId
+    CosmeticCategory.WEAPON_VFX -> weaponVfxId
+    CosmeticCategory.AVATAR_FRAME -> avatarFrameId
+    CosmeticCategory.MONUMENT -> planetMonumentId
+    CosmeticCategory.PLANET_ATMOSPHERE -> planetAtmosphereId
+    CosmeticCategory.PLANET_NIGHT_LIGHTS -> planetNightLightsId
+    CosmeticCategory.PLANET_ORBITAL_RING -> planetOrbitalRingId
+    CosmeticCategory.STAR_SPECTRUM -> starSpectrumId
+    CosmeticCategory.STAR_CORONA -> starCoronaId
+    CosmeticCategory.BINARY_SYSTEM -> binarySystemId
+    CosmeticCategory.NEBULA_GLOW -> nebulaGlowId
+} == item.id
 
 /**
  * Стартовый экран нового профиля: имя командира и выбор расы.
@@ -864,6 +975,7 @@ fun ColonyRow(
 fun CosmeticRow(
     cosmetic: CosmeticItem,
     owned: Boolean,
+    equipped: Boolean,
     accent: Color,
     onToggle: () -> Unit,
 ) {
@@ -882,9 +994,13 @@ fun CosmeticRow(
             )
         }
         VisorButton(
-            label = if (owned) "EQUIPPED" else "${cosmetic.priceStellarCredits} STL",
+            label = when {
+                equipped -> "АКТИВНО"
+                owned -> "НАДЕТЬ"
+                else -> "${cosmetic.priceStellarCredits} STL"
+            },
             accent = accent,
-            enabled = !owned,
+            enabled = !equipped,
             onClick = onToggle,
             modifier = Modifier.width(110.dp).height(22.dp),
         )
@@ -982,50 +1098,58 @@ fun VisorTabStrip(
 ) {
     val currentOnSelect by rememberUpdatedState(onSelect)
     val shape = remember { TacticalChamferShape(6.dp) }
+    val interactions = remember(tabs.size) { List(tabs.size) { MutableInteractionSource() } }
     Row(
         modifier = modifier
             .height(height)
             .clip(shape)
-            .background(VisorColors.Panel.copy(alpha = 0.92f), shape)
-            .border(1.dp, accent.copy(alpha = 0.48f), shape),
+            .background(VisorColors.Panel.copy(alpha = 0.96f), shape)
+            .border(1.dp, accent.copy(alpha = 0.55f), shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         tabs.forEachIndexed { index, (label, badgeTint) ->
             val selected = index == selectedIndex
             val itemAccent = badgeTint ?: accent
             val itemMod = if (fillWidth) Modifier.weight(1f) else Modifier
+            val pressed by interactions[index].collectIsPressedAsState()
             if (index > 0) {
                 Box(
                     Modifier
                         .width(1.dp)
                         .fillMaxHeight()
+                        .padding(vertical = 4.dp)
                         .background(VisorColors.Hairline),
                 )
             }
             Box(
                 modifier = itemMod
                     .fillMaxHeight()
-                    .background(if (selected) itemAccent.copy(alpha = 0.20f) else Color.Transparent)
-                    .pointerInput(index) {
-                        detectTapGestures { currentOnSelect(index) }
-                    }
+                    // Активный сегмент — плотная акцентная заливка с тёмным
+                    // текстом: состояние читается и на тёмной сцене, и на светлой.
+                    .background(
+                        when {
+                            selected -> itemAccent
+                            pressed -> itemAccent.copy(alpha = 0.30f)
+                            else -> Color.Transparent
+                        },
+                    )
+                    .clickable(
+                        interactionSource = interactions[index],
+                        indication = null,
+                        onClick = { currentOnSelect(index) },
+                    )
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 VisorText(
                     label.uppercase(Locale.US),
-                    style = VisorType.micro,
-                    color = if (selected) itemAccent else badgeTint ?: VisorColors.TextDim,
+                    style = VisorType.label,
+                    color = when {
+                        selected -> VisorColors.Void
+                        pressed -> VisorColors.TextPrimary
+                        else -> VisorColors.TextDim
+                    },
                 )
-                if (selected) {
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .background(itemAccent),
-                    )
-                }
             }
         }
     }
