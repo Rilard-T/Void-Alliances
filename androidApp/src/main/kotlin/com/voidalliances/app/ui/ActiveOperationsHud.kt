@@ -239,6 +239,7 @@ fun ActiveOperationsHud(
         }
     }
 }
+}
 
 @Composable
 private fun OperationRow(
