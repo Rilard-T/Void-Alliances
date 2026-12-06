@@ -197,21 +197,26 @@ object AllianceAi {
         // 4. Совместная поддержка: ИИ-союзники усиливают гарнизон при налёте.
         alliances.firstOrNull { it.contains(state.player.id) }?.let { playerAlliance ->
             val aiCount = playerAlliance.aiMembers.size
+            // Одна величина на всё: не больше стольких союзников поддерживают
+            // налёт, и именно их число даёт десант (не сырой состав альянса).
             val allowed = minOf(aiCount, rules.maxSupportPerRaid.coerceAtLeast(0))
-            if (aiCount > 0 && allowed > 0) {
+            if (allowed > 0) {
                 var support = playerAlliance
                 state.activeRaids.forEach { raid ->
                     val planet = planets[raid.targetPlanetId] ?: return@forEach
                     if (planet.ownerId != state.player.id) return@forEach
                     val given = support.supportGiven[raid.id] ?: 0
-                    if (given >= allowed) return@forEach
+                    val supporting = allowed - given
+                    if (supporting <= 0) return@forEach
                     // Антиспам: после любой поддержки выжидаем кулдаун.
                     if (support.lastSupportAt > 0L &&
                         now - support.lastSupportAt < rules.supportCooldownMs
                     ) {
                         return@forEach
                     }
-                    val reinforcing = rules.supportTroops.coerceAtLeast(0) * aiCount
+                    // Прибавка десанта считается от тех же поддержавших союзников,
+                    // которых записываем в `supportGiven`, а не от всего состава.
+                    val reinforcing = rules.supportTroops.coerceAtLeast(0) * supporting
                     if (reinforcing <= 0) return@forEach
                     val garrison = planet.garrison[TroopType.INFANTRY] ?: 0
                     planets[planet.id] = planet.copy(

@@ -180,8 +180,10 @@ class AllianceAiTest {
         val initial = state(listOf(alliance), planets = listOf(planet), raids = listOf(raid))
 
         val supported = AllianceAi.tick(initial, now, config)
+        // Поддерживают не больше `maxSupportPerRaid` (2 из 3) союзников, и
+        // прибавка считается ровно от них: 10 * 2, а не от всего состава.
         assertEquals(
-            5 + 10 * 3,
+            5 + 10 * 2,
             supported.planet(planet.id)?.garrison?.get(TroopType.INFANTRY)
         )
         assertTrue(supported.empireEvents.any { it.kind == EmpireEventKind.ALLIANCE_SUPPORT })
