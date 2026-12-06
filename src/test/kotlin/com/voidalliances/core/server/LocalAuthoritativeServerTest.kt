@@ -1,5 +1,6 @@
 package com.voidalliances.core.server
 
+import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
@@ -125,6 +126,130 @@ class LocalAuthoritativeServerTest {
             game.repairBuilding("planet_captured_outpost", slotId = 1)
         }.exceptionOrNull() as? GameException
         assertEquals(GameErrorCode.BUILDING_NOT_DAMAGED, again?.code)
+    }
+
+    /** Захваченная колония под ремонт: HQ 5 и все здания повреждены. */
+    private fun capturedColony(
+        resources: Resources,
+        damaged: Boolean = true
+    ) = Planet(
+        id = "planet_captured_outpost",
+        systemId = "system_vega",
+        ownerId = "player_local",
+        name = "Captured Outpost",
+        biome = Biome.VOLCANIC,
+        orbit = 4,
+        slots = listOf(
+            BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 5),
+            BuildingSlot(slotId = 1, type = BuildingType.METAL_MINE, level = 4, damaged = damaged),
+            BuildingSlot(slotId = 2, type = BuildingType.STORAGE, level = 3, damaged = damaged)
+        ),
+        resources = resources
+    )
+
+    @Test
+    fun `mass repair clears every damaged building from the planet stock`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val colony = capturedColony(
+            Resources(metal = 60_000.0, gas = 20_000.0, crystals = 2_000.0, serverTimestamp = now)
+        )
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = base.planets + colony)
+        )
+        val before = game.getPlayerState().planet(colony.id)!!
+        val cost = CaptureDamage.repairAllCost(before)
+
+        val repairedState = game.repairAllBuildings(colony.id)
+        val planet = repairedState.planet(colony.id)!!
+        assertTrue(planet.slots.none { it.damaged }, "Массовый ремонт чинит все здания")
+        assertEquals(5, planet.hqLevel, "HQ сохраняется")
+        assertEquals(4, planet.slot(1)!!.level, "Уровень здания сохраняется")
+        assertEquals(before.resources.metal - cost.metal, planet.resources.metal, 1e-6)
+        assertEquals(before.resources.gas - cost.gas, planet.resources.gas, 1e-6)
+        assertTrue(
+            repairedState.empireEvents.any { it.planetId == colony.id }, "Массовый ремонт пишет событие колонии"
+        )
+
+        val again = runCatching { game.repairAllBuildings(colony.id) }.exceptionOrNull() as? GameException
+        assertEquals(GameErrorCode.BUILDING_NOT_DAMAGED, again?.code)
+    }
+
+    @Test
+    fun `mass repair refuses without enough planet stock`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val colony = capturedColony(
+            Resources(metal = 1.0, gas = 0.0, crystals = 0.0, serverTimestamp = now)
+        )
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = base.planets + colony)
+        )
+        val error = runCatching { game.repairAllBuildings(colony.id) }.exceptionOrNull() as? GameException
+        assertEquals(GameErrorCode.INSUFFICIENT_RESOURCES, error?.code)
+        assertTrue(
+            error?.message?.contains("Captured Outpost") == true,
+            "Ошибка называет планету и её остаток: ${error?.message}"
+        )
+        val damageLeft = game.getPlayerState().planet(colony.id)!!.slots.count { it.damaged }
+        assertEquals(2, damageLeft, "Без ресурсов повреждения двух зданий остаются")
+    }
+
+    @Test
+    fun `capture keeps HQ and buildings but damages them`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val home = base.planet("planet_helios")!!
+        val upgradedHome = home.copy(
+            slots = home.slots.map { if (it.type == BuildingType.HQ) it.copy(level = 4) else it }
+        )
+        val target = Planet(
+            id = "planet_rival_fort",
+            systemId = "system_sol",
+            ownerId = "player_rival",
+            name = "Rival Fort",
+            biome = Biome.BARREN,
+            orbit = 6,
+            slots = listOf(
+                BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 5),
+                BuildingSlot(slotId = 1, type = BuildingType.METAL_MINE, level = 4),
+                BuildingSlot(slotId = 2, type = BuildingType.STORAGE, level = 3)
+            ),
+            garrison = mapOf(TroopType.INFANTRY to 8),
+            stationedFleet = mapOf(ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 2),
+            resources = Resources(metal = 900.0, gas = 400.0, crystals = 60.0, serverTimestamp = now)
+        )
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(
+                planets = base.planets.map { if (it.id == home.id) upgradedHome else it } + target
+            )
+        )
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = home.id,
+                targetPlanetId = target.id,
+                missionType = MissionType.ATTACK,
+                ships = mapOf(
+                    ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 2,
+                    ShipType(ShipClass.CARGO, ShipTier.MK1) to 1,
+                    carrier to 1
+                ),
+                troops = mapOf(TroopType.INFANTRY to 20)
+            )
+        )
+        val mission = launched.fleets.single()
+        now = mission.arrivalTime
+        advanceOrbit(game, mission.missionId)
+
+        val captured = game.getPlayerState().planet(target.id)!!
+        assertEquals("player_local", captured.ownerId)
+        // Захват не обнуляет HQ и уровни построек — они остаются повреждёнными.
+        assertEquals(5, captured.hqLevel)
+        assertEquals(4, captured.slot(1)!!.level)
+        assertEquals(3, captured.slot(2)!!.level)
+        assertFalse(captured.slot(0)!!.damaged, "HQ при захвате не повреждается")
+        assertTrue(captured.slot(1)!!.damaged, "Шахта переходит повреждённой")
+        assertTrue(captured.slot(2)!!.damaged, "Склад переходит повреждённым")
     }
 
     @Test

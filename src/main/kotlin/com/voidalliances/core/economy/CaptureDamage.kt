@@ -12,7 +12,9 @@ import com.voidalliances.core.model.Resources
  * обнуляет [Planet.hqLevel] и не стирает постройки: новая власть получает их
  * повреждёнными. Повреждённое здание работает вполсилы
  * ([BuildingSlot.effectiveLevel]) и не апгрейдится, пока его не отремонтируют
- * за часть стоимости со склада планеты.
+ * за часть стоимости со склада планеты:
+ *  - точечно — [repairCostOf] / [repaired];
+ *  - всю колонию разом — [repairAllCost] / [repairedAll].
  */
 object CaptureDamage {
 
@@ -54,6 +56,25 @@ object CaptureDamage {
         planet.copy(
             slots = planet.slots.map { slot ->
                 if (slot.slotId == slotId) slot.copy(damaged = false) else slot
+            }
+        )
+
+    /**
+     * Суммарная стоимость ремонта всех повреждённых зданий планеты.
+     *
+     * Пустая сумма (ноль) означает, что чинить нечего. Расчёт чисто
+     * детерминированный: те же слоты и уровни дают ту же цену.
+     */
+    fun repairAllCost(planet: Planet): Resources =
+        planet.slots
+            .mapNotNull { repairCostOf(it) }
+            .fold(Resources()) { total, cost -> total + cost }
+
+    /** Снимает повреждения со всех зданий разом, сохраняя уровни и HQ. */
+    fun repairedAll(planet: Planet): Planet =
+        planet.copy(
+            slots = planet.slots.map { slot ->
+                if (slot.damaged) slot.copy(damaged = false) else slot
             }
         )
 }

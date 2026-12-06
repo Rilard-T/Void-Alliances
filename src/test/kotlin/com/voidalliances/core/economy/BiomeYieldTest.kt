@@ -1,0 +1,119 @@
+package com.voidalliances.core.economy
+
+import com.voidalliances.core.balance.BalanceConfig
+import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.BuildingSlot
+import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.Resources
+import com.voidalliances.core.server.GameStateSeed
+import com.voidalliances.core.server.LocalAuthoritativeServer
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class BiomeYieldTest {
+
+    private val start = 1_700_000_000_000L
+    private var now = start
+
+    private fun outpost(biome: Biome, damaged: Boolean = false) = Planet(
+        id = "planet_yield",
+        systemId = "system_vega",
+        ownerId = "player_local",
+        name = "Yield Outpost",
+        biome = biome,
+        orbit = 3,
+        resources = Resources(serverTimestamp = now),
+        slots = listOf(
+            BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 4),
+            BuildingSlot(slotId = 1, type = BuildingType.METAL_MINE, level = 4, damaged = damaged),
+            BuildingSlot(slotId = 2, type = BuildingType.GAS_EXTRACTOR, level = 3, damaged = damaged),
+            BuildingSlot(slotId = 3, type = BuildingType.CRYSTAL_SYNTHESIZER, level = 2, damaged = damaged)
+        )
+    )
+
+    @Test
+    fun `profile resource gets ten percent and others lose ten`() {
+        val volcanic = Economy.productionPerSecond(outpost(Biome.VOLCANIC), Faction.AEGIS)
+        val terran = Economy.productionPerSecond(outpost(Biome.TERRAN), Faction.AEGIS)
+        // VOLCANIC профилируется на металл, TERRAN — на газ.
+        assertEquals(1.10 / 0.90, volcanic.metal / terran.metal, 1e-9)
+        assertEquals(0.90 / 1.10, volcanic.gas / terran.gas, 1e-9)
+        // Кристаллы у обоих типов непрофильные: добыча совпадает.
+        assertEquals(terran.crystals, volcanic.crystals, 1e-9)
+    }
+
+    @Test
+    fun `custom balance changes the profile multipliers`() {
+        val defaultRate = Economy.productionPerSecond(outpost(Biome.CRYSTAL), Faction.AEGIS)
+        val custom = BalanceConfig(
+            biomes = BalanceConfig.BiomeModifiers(
+                profileMultiplier = 1.5,
+                otherMultiplier = 0.5
+            )
+        )
+        val customRate = Economy.productionPerSecond(outpost(Biome.CRYSTAL), Faction.AEGIS, custom)
+        assertEquals(1.5 / 1.10, customRate.crystals / defaultRate.crystals, 1e-9)
+        assertEquals(0.5 / 0.90, customRate.metal / defaultRate.metal, 1e-9)
+    }
+
+    @Test
+    fun `damaged buildings keep the multiplier ratio at half strength`() {
+        val healthy = Economy.productionPerSecond(outpost(Biome.ICE), Faction.AEGIS)
+        val damaged = Economy.productionPerSecond(outpost(Biome.ICE, damaged = true), Faction.AEGIS)
+        val damagedVolcanic =
+            Economy.productionPerSecond(outpost(Biome.VOLCANIC, damaged = true), Faction.AEGIS)
+        // Уровень 4 вполсилы — это ровно 2, то есть половина добычи.
+        assertEquals(healthy.metal / 2.0, damaged.metal, 1e-9)
+        // Тип планеты действует и на повреждённые здания.
+        assertEquals(1.10 / 0.90, damagedVolcanic.metal / damaged.metal, 1e-9)
+    }
+
+    /**
+     * Догоняет [chunks] шагов по [stepMs], как сервер режет офлайн-догон.
+     * Налёты выключены: они грабят склад и искажают чистую ставку добычи.
+     */
+    private suspend fun metalAfter(
+        biome: Biome,
+        chunks: Int,
+        stepMs: Long = 600_000L
+    ): Double {
+        val config = BalanceConfig(raids = BalanceConfig.RaidRules(chance = 0.0))
+        now = start
+        val base = GameStateSeed.newGame(now)
+        val home = base.planet("planet_helios")!!
+        val fixture = outpost(biome).copy(id = home.id)
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = listOf(fixture)),
+            balanceConfig = config
+        )
+        repeat(chunks) {
+            now += stepMs
+            game.getPlayerState()
+        }
+        return game.getPlayerState().planet(fixture.id)!!.resources.metal
+    }
+
+    @Test
+    fun `offline catch-up uses the planet type multipliers`() = runTest {
+        val volcanic = metalAfter(Biome.VOLCANIC, chunks = 3)
+        val ice = metalAfter(Biome.ICE, chunks = 3)
+        assertTrue(volcanic > ice, "Вулканическая планета добывает металл быстрее ледяной")
+        assertEquals(1.10 / 0.90, volcanic / ice, 1e-9)
+    }
+
+    @Test
+    fun `offline catch-up chunks agree with the steady rate`() = runTest {
+        val rate = Economy.productionPerSecond(outpost(Biome.VOLCANIC), Faction.VESPERA).metal
+        val chunked = metalAfter(Biome.VOLCANIC, chunks = 3)
+        // 30 минут догона = 3 чанка по 10 минут; добыча равна ставке × время.
+        assertEquals(rate * 1_800.0, chunked, 1e-6)
+        // Тот же догон мелкими чанками даёт тот же результат (детерминизм).
+        val fine = metalAfter(Biome.VOLCANIC, chunks = 6, stepMs = 300_000L)
+        assertEquals(rate * 1_800.0, fine, 1e-6)
+    }
+}

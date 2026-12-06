@@ -9,17 +9,30 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
+/**
+ * Профильный ресурс типа планеты.
+ *
+ * Профильный ресурс получает +10% к добыче, остальные два — −10%
+ * ([com.voidalliances.core.balance.BalanceConfig.BiomeModifiers]).
+ */
+@Serializable
+enum class BiomeYield(val displayName: String) {
+    METAL("металл"),
+    GAS("газ"),
+    CRYSTALS("кристаллы")
+}
+
 /** Биом планеты — влияет только на добычу и внешний вид, не на бой. */
 @Serializable(with = BiomeSerializer::class)
-enum class Biome(val displayName: String) {
-    TERRAN("Терра"),
-    VOLCANIC("Вулканическая"),
-    ICE("Ледяная"),
-    GAS_GIANT("Газовый гигант"),
-    DESERT("Пустынная"),
-    TOXIC("Токсичная"),
-    BARREN("Безжизненная"),
-    CRYSTAL("Кристаллическая")
+enum class Biome(val displayName: String, val yield: BiomeYield) {
+    TERRAN("Терра", BiomeYield.GAS),
+    VOLCANIC("Вулканическая", BiomeYield.METAL),
+    ICE("Ледяная", BiomeYield.GAS),
+    GAS_GIANT("Газовый гигант", BiomeYield.GAS),
+    DESERT("Пустынная", BiomeYield.CRYSTALS),
+    TOXIC("Токсичная", BiomeYield.CRYSTALS),
+    BARREN("Безжизненная", BiomeYield.METAL),
+    CRYSTAL("Кристаллическая", BiomeYield.CRYSTALS)
 }
 
 /**

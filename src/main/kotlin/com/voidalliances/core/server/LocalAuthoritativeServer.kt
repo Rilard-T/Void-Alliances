@@ -341,6 +341,48 @@ class LocalAuthoritativeServer(
         current.replacePlanet(updated)
     }
 
+    /**
+     * Массовый ремонт колонии: чинит все повреждённые захватом здания одним
+     * действием со склада этой же планеты.
+     *
+     * Точечный [repairBuilding] не меняется. Если на складе не хватает
+     * ресурсов, сервер отказывает и называет планету и её остаток; если чинить
+     * нечего — [GameErrorCode.BUILDING_NOT_DAMAGED]. Уровни и HQ сохраняются.
+     */
+    override suspend fun repairAllBuildings(planetId: String): GameState = mutate { current, now ->
+        val planet = current.requireOwnedPlanet(planetId)
+        val cost = CaptureDamage.repairAllCost(planet)
+        if (cost.totalUnits <= Resources.EPSILON) {
+            throw GameException(
+                GameErrorCode.BUILDING_NOT_DAMAGED,
+                "На планете ${planet.name} нет повреждённых зданий"
+            )
+        }
+        if (!planet.resources.covers(cost)) {
+            throw GameException(
+                GameErrorCode.INSUFFICIENT_RESOURCES,
+                "Не хватает ресурсов на ремонт всех зданий на складе планеты ${planet.name}: нужно $cost, есть ${planet.resources}"
+            )
+        }
+        val damagedCount = planet.slots.count { it.damaged }
+        val updated = planet.copy(
+            resources = planet.resources - cost,
+            slots = planet.slots.map { existing ->
+                if (existing.damaged) existing.copy(damaged = false) else existing
+            }
+        )
+        current.replacePlanet(updated).copy(
+            empireEvents = current.empireEvents + EmpireEvent(
+                id = "evt_${UUID.randomUUID()}",
+                timestamp = now,
+                kind = EmpireEventKind.COLONY_REPAIRED,
+                title = "РЕМОНТ КОЛОНИИ: ${planet.name.uppercase()}",
+                detail = "ЗДАНИЙ ВОССТАНОВЛЕНО: $damagedCount",
+                planetId = planet.id
+            )
+        )
+    }
+
     override suspend fun speedUpWithCores(planetId: String, slotId: Int): GameState = mutate { current, now ->
         val planet = current.requireOwnedPlanet(planetId)
         val slot = planet.slot(slotId)
@@ -2301,7 +2343,9 @@ class LocalAuthoritativeServer(
             val seconds = (until - cursor) / 1000.0
 
             if (seconds > 0.0) {
-                val rate = Economy.productionPerSecond(current, faction)
+                // Офлайн-догон обязан считать добычу по тому же балансу, что и тик:
+                // тип планеты и живой конфиг, иначе догон чанками расходится.
+                val rate = Economy.productionPerSecond(current, faction, balanceConfig)
                 val capacity = Economy.storageCapacity(current)
                 current = current.copy(
                     resources = current.resources

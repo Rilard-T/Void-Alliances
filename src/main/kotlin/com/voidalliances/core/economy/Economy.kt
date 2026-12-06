@@ -1,6 +1,7 @@
 package com.voidalliances.core.economy
 
 import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.BiomeYield
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FactionBonus
@@ -27,20 +28,26 @@ object Economy {
 
     const val SECONDS_PER_HOUR = 3600.0
 
-    /** Модификаторы добычи по биому (metal, gas, crystals). */
-    private val biomeProductionMultipliers: Map<Biome, Triple<Double, Double, Double>> = mapOf(
-        Biome.TERRAN to Triple(1.0, 1.0, 1.0),
-        Biome.VOLCANIC to Triple(1.2, 0.9, 1.0),
-        Biome.ICE to Triple(0.9, 1.2, 1.0),
-        Biome.GAS_GIANT to Triple(0.8, 1.3, 1.1),
-        Biome.DESERT to Triple(1.1, 0.9, 1.0),
-        Biome.TOXIC to Triple(0.9, 1.0, 1.2),
-        Biome.BARREN to Triple(0.9, 0.9, 0.9),
-        Biome.CRYSTAL to Triple(0.95, 0.95, 1.3)
-    )
-
-    fun biomeProductionMultiplier(biome: Biome): Triple<Double, Double, Double> =
-        biomeProductionMultipliers[biome] ?: Triple(1.0, 1.0, 1.0)
+    /**
+     * Множители добычи типа планеты: (metal, gas, crystals).
+     *
+     * Профильный ресурс типа получает [BalanceConfig.BiomeModifiers.profileMultiplier],
+     * остальные — [BalanceConfig.BiomeModifiers.otherMultiplier]. Значения берутся из
+     * конфига, поэтому DEV-консоль меняет их на живом сервере, а расчёт остаётся
+     * детерминированным (никаких случайных добавок).
+     */
+    fun biomeProductionMultiplier(
+        biome: Biome,
+        config: BalanceConfig = BalanceConfig.default()
+    ): Triple<Double, Double, Double> {
+        val profile = config.biomes.profileMultiplier
+        val other = config.biomes.otherMultiplier
+        return when (biome.yield) {
+            BiomeYield.METAL -> Triple(profile, other, other)
+            BiomeYield.GAS -> Triple(other, profile, other)
+            BiomeYield.CRYSTALS -> Triple(other, other, profile)
+        }
+    }
 
     /** Радиус сканирования в условных единицах (базовый + за уровень сканера). */
     fun scanRadiusUnits(scannerLevel: Int): Double = scanRadiusUnits(scannerLevel, BalanceConfig.default())
@@ -175,7 +182,7 @@ object Economy {
         val hqMultiplier = 1.0 + HQ_PRODUCTION_BONUS_PER_LEVEL * planet.hqLevel
         val factionMultiplier = FactionBonus.productionMultiplier(faction)
         val bonus = planet.resourceBonus
-        val biomeMultiplier = biomeProductionMultiplier(planet.biome)
+        val biomeMultiplier = biomeProductionMultiplier(planet.biome, config)
 
         fun rate(type: BuildingType, planetBonus: Double, resourceMultiplier: Double): Double {
             val base = baseProductionPerHour[type] ?: return 0.0

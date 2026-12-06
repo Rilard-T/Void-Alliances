@@ -79,6 +79,23 @@ class CaptureDamageTest {
     }
 
     @Test
+    fun `mass repair sums the damaged buildings and clears them`() {
+        val captured = CaptureDamage.markDamaged(planet())
+        val cost = CaptureDamage.repairAllCost(captured)
+        val mine = assertNotNull(CaptureDamage.repairCostOf(captured.slot(1)!!))
+        val storage = assertNotNull(CaptureDamage.repairCostOf(captured.slot(2)!!))
+        assertEquals(mine.metal + storage.metal, cost.metal, 1e-6)
+        assertEquals(mine.gas + storage.gas, cost.gas, 1e-6)
+
+        val repaired = CaptureDamage.repairedAll(captured)
+        assertTrue(repaired.slots.none { it.damaged }, "Массовый ремонт снимает все повреждения")
+        assertEquals(5, repaired.hqLevel, "HQ сохраняется")
+        assertEquals(4, repaired.slot(1)!!.level, "Уровни зданий сохраняются")
+        // Чинить целую колонию нечего: массовый ремонт ничего не стоит.
+        assertEquals(0.0, CaptureDamage.repairAllCost(repaired).totalUnits, 1e-6)
+    }
+
+    @Test
     fun `planet without HQ is not damaged`() {
         val neutral = Planet(
             id = "planet_neutral",

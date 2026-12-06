@@ -92,6 +92,12 @@ interface GameApiService {
      */
     suspend fun repairBuilding(planetId: String, slotId: Int): GameState = getPlayerState()
 
+    /**
+     * Массово отремонтировать все повреждённые при захвате здания планеты
+     * одним действием со склада этой планеты. Уровни и HQ сохраняются.
+     */
+    suspend fun repairAllBuildings(planetId: String): GameState = getPlayerState()
+
     /** Ручное включение/снятие щита новичка (родная система защищена всегда). */
     suspend fun setRookieShieldEnabled(enabled: Boolean): GameState = getPlayerState()
 

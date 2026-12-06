@@ -59,11 +59,18 @@ data class BalanceConfig(
         val tradeHubIncomePercentPerLevel: Double = 0.15
     )
 
+    /**
+     * Множители добычи типа планеты.
+     *
+     * Профильный ресурс типа ([com.voidalliances.core.model.Biome.yield]) получает
+     * [profileMultiplier], остальные два — [otherMultiplier]. Дефолты — осторожные
+     * +10% / −10%; старые JSON-пресеты с полями metal/gas/crystals просто
+     * игнорируются (Json настроен с `ignoreUnknownKeys`).
+     */
     @Serializable
     data class BiomeModifiers(
-        val metal: Double = 1.0,
-        val gas: Double = 1.0,
-        val crystals: Double = 1.0
+        val profileMultiplier: Double = 1.10,
+        val otherMultiplier: Double = 0.90
     )
 
     /**
@@ -192,6 +199,10 @@ data class BalanceConfig(
         val d = BalanceConfig()
         fun positive(value: Long, fallback: Long) = if (value > 0L) value else fallback
         fun nonNegative(value: Double) = if (value >= 0.0 && value.isFinite()) value else 1.0
+        // Множители добычи держим в осторожном коридоре: опечатка в пресете
+        // не должна ни обнулить добычу, ни раздуть её в разы.
+        fun cautiousMultiplier(value: Double, fallback: Double) =
+            if (value.isFinite() && value > 0.0) value.coerceIn(0.5, 2.0) else fallback
         return copy(
             missions = missions.copy(
                 attackOrbitMs = positive(missions.attackOrbitMs, d.missions.attackOrbitMs),
@@ -201,6 +212,10 @@ data class BalanceConfig(
                 colonizeOrbitMs = positive(missions.colonizeOrbitMs, d.missions.colonizeOrbitMs),
                 anomalyOrbitMs = positive(missions.anomalyOrbitMs, d.missions.anomalyOrbitMs),
                 spyMaxTravelMs = positive(missions.spyMaxTravelMs, d.missions.spyMaxTravelMs)
+            ),
+            biomes = biomes.copy(
+                profileMultiplier = cautiousMultiplier(biomes.profileMultiplier, d.biomes.profileMultiplier),
+                otherMultiplier = cautiousMultiplier(biomes.otherMultiplier, d.biomes.otherMultiplier)
             ),
             flagship = flagship.copy(
                 mk1Slots = flagship.mk1Slots.coerceAtLeast(1),

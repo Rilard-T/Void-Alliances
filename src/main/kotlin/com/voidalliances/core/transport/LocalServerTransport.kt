@@ -90,6 +90,9 @@ class LocalServerTransport(
     override suspend fun repairBuilding(planetId: String, slotId: Int): GameState =
         server.repairBuilding(planetId, slotId)
 
+    override suspend fun repairAllBuildings(planetId: String): GameState =
+        server.repairAllBuildings(planetId)
+
     override suspend fun setRookieShieldEnabled(enabled: Boolean): GameState =
         server.setRookieShieldEnabled(enabled)
 
