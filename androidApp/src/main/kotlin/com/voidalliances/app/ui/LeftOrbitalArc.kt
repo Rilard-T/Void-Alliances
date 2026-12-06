@@ -16,7 +16,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.Locale
 
 enum class MapScale(val label: String) {
     GALAXY("GALAXY"),
@@ -36,8 +40,25 @@ fun BottomScaleNavBar(
     modifier: Modifier = Modifier,
 ) {
     val entries = MapScale.entries
-    // Жёстко компактная ширина: все три режима всегда на месте, ни один не
-    // растягивается на всю ширину экрана и не заезжает под соседние чипы.
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val fontScale = density.fontScale
+    // При крупном системном шрифте сегменты переходят на micro без разрядки:
+    // подписи остаются целыми, а полоса — компактной.
+    val tabStyle = if (fontScale > 1.15f) {
+        VisorType.micro.copy(letterSpacing = 0.4.sp)
+    } else {
+        VisorType.label
+    }
+    val segmentPadding = if (fontScale > 1.15f) 7.dp else 9.dp
+    // Ширина считается по реально измеренному тексту (с учётом fontScale):
+    // все три режима всегда видны целиком, без многоточий и растягивания.
+    val stripWidth = remember(fontScale, density) {
+        val widest = entries.maxOf { entry ->
+            measurer.measure(entry.label.uppercase(Locale.US), tabStyle).size.width
+        }
+        with(density) { (widest.toDp() + segmentPadding * 2) * entries.size + 2.dp }
+    }
     VisorTabStrip(
         tabs = entries.map { it.label to null },
         selectedIndex = entries.indexOf(selected).coerceAtLeast(0),
@@ -45,7 +66,9 @@ fun BottomScaleNavBar(
         onSelect = { idx -> onSelect(entries[idx]) },
         height = 24.dp,
         fillWidth = true,
-        modifier = modifier.width(192.dp),
+        textStyle = tabStyle,
+        segmentPadding = segmentPadding,
+        modifier = modifier.width(stripWidth),
     )
 }
 

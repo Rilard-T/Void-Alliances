@@ -150,14 +150,18 @@ fun AdaptiveBottomHudBar(
     val currentColony = ownedPlanets.firstOrNull { it.id == selectedPlanetId } ?: ownedPlanets.firstOrNull()
     var colonyDropdownOpen by remember { mutableStateOf(false) }
     val popupOffsetY = remember(density) { -with(density) { 28.dp.roundToPx() } }
+    // Крупный шрифт 1.3×+ сжимает боковые чипы, чтобы компактный переключатель
+    // масштаба по центру всегда помещался целиком.
+    val tightText = density.fontScale > 1.15f
+    val rowSpacing = if (tightText) 4.dp else 6.dp
 
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(rowSpacing),
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(rowSpacing),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             VisorToggle(
@@ -177,7 +181,7 @@ fun AdaptiveBottomHudBar(
                 Box {
                     Row(
                         modifier = Modifier
-                            .widthIn(min = 112.dp, max = 220.dp)
+                            .widthIn(min = if (tightText) 96.dp else 112.dp, max = if (tightText) 168.dp else 220.dp)
                             .height(24.dp)
                             .clip(dropdownShape)
                             .background(VisorColors.Panel.copy(alpha = 0.90f), dropdownShape)
@@ -196,7 +200,7 @@ fun AdaptiveBottomHudBar(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         VisorText(
-                            "${shortLabel(currentColony.name, 10)} · HQ${currentColony.hqLevel}",
+                            "${shortLabel(currentColony.name, if (tightText) 8 else 10)} · HQ${currentColony.hqLevel}",
                             style = VisorType.micro,
                             color = VisorColors.TextPrimary,
                         )
@@ -273,7 +277,7 @@ fun AdaptiveBottomHudBar(
                     label = "ИНФО",
                     accent = accent,
                     onClick = onInfoClick,
-                    modifier = Modifier.width(52.dp).height(24.dp),
+                    modifier = Modifier.width(if (tightText) 46.dp else 52.dp).height(24.dp),
                 )
             }
         }
@@ -295,7 +299,7 @@ fun AdaptiveBottomHudBar(
 
         if (!overlayOpen && (onOpenFleetTroops != null || onOpenDebugLog != null)) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(rowSpacing),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onOpenFleetTroops != null) {

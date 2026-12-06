@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -89,6 +90,11 @@ fun TopTelemetryBar(
             .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
         val compact = compactOverride ?: (maxWidth < 680.dp)
+        // Крупный системный шрифт (1.3×+) укорачивает подписи и отступы так же,
+        // как компактный режим: фиксированные 22dp-кнопки не уходят в многоточие.
+        val tightText = LocalDensity.current.fontScale > 1.15f
+        val shortLabels = compact || tightText
+        val rowSpacing = if (shortLabels) 4.dp else 6.dp
         val hideFactionTagText = maxWidth < 540.dp
         val currentOnProfileClick by rememberUpdatedState(onProfileClick)
         val currentOnSettingsClick by rememberUpdatedState(onSettingsClick)
@@ -96,7 +102,7 @@ fun TopTelemetryBar(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(rowSpacing),
         ) {
             // Left: avatar + nickname + faction emblem/tag
             Row(
@@ -109,7 +115,7 @@ fun TopTelemetryBar(
                     player.nickname.uppercase(Locale.US),
                     style = VisorType.label,
                     color = VisorColors.TextPrimary,
-                    modifier = Modifier.widthIn(max = if (compact) 72.dp else 124.dp),
+                    modifier = Modifier.widthIn(max = if (shortLabels) 64.dp else 124.dp),
                 )
                 Spacer(Modifier.width(5.dp))
                 FactionTag(player.faction, iconOnly = hideFactionTagText)
@@ -126,7 +132,7 @@ fun TopTelemetryBar(
                 horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (compact) {
+                if (shortLabels) {
                     VisorText(
                         "М${formatAmount(resources.metal)}·Г${formatAmount(resources.gas)}" +
                             "·К${formatAmount(resources.crystals)}·VC$voidCores",
@@ -145,12 +151,12 @@ fun TopTelemetryBar(
 
             // Right: тактические действия (АЛЬЯНС, ЖУРНАЛ, 1X..60X, DEV, Настройки)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (shortLabels) 3.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (actionsVisible) {
                     val allianceLabel = buildString {
-                        append(if (compact) "АЛЬ" else "АЛЬЯНС")
+                        append(if (shortLabels) "АЛЬ" else "АЛЬЯНС")
                         if (pendingAllianceApps > 0) append(" +$pendingAllianceApps")
                     }
                     VisorButton(
@@ -158,11 +164,11 @@ fun TopTelemetryBar(
                         accent = if (pendingAllianceApps > 0) VisorColors.VoidCores else themeSecondary,
                         onClick = onAllianceClick,
                         modifier = Modifier
-                            .widthIn(min = if (compact) 38.dp else 58.dp)
+                            .widthIn(min = if (shortLabels) 38.dp else 58.dp)
                             .height(22.dp),
                     )
                     val journalLabel = buildString {
-                        append(if (compact) "ЖУР" else "ЖУРНАЛ")
+                        append(if (shortLabels) "ЖУР" else "ЖУРНАЛ")
                         if (unreadEmpireEvents > 0) append(" $unreadEmpireEvents")
                     }
                     VisorButton(
@@ -174,29 +180,29 @@ fun TopTelemetryBar(
                         },
                         onClick = onJournalClick,
                         modifier = Modifier
-                            .widthIn(min = if (compact) 38.dp else 60.dp)
+                            .widthIn(min = if (shortLabels) 38.dp else 60.dp)
                             .height(22.dp),
                     )
                     VisorButton(
                         label = speedLabel,
                         accent = themeSecondary,
                         onClick = onCycleSpeed,
-                        modifier = Modifier.width(if (compact) 34.dp else 40.dp).height(22.dp),
+                        modifier = Modifier.width(if (shortLabels) 34.dp else 40.dp).height(22.dp),
                     )
                     VisorButton(
                         label = "DEV",
                         accent = themeSecondary,
                         onClick = onDevClick,
-                        modifier = Modifier.width(if (compact) 32.dp else 38.dp).height(22.dp),
+                        modifier = Modifier.width(if (shortLabels) 32.dp else 38.dp).height(22.dp),
                     )
                 }
                 onCosmeticsClick?.let { openCosmetics ->
                     val currentOnCosmeticsClick by rememberUpdatedState(openCosmetics)
                     VisorButton(
-                        label = if (compact) "КОСМ" else "КОСМЕТИКА",
+                        label = if (shortLabels) "КОСМ" else "КОСМЕТИКА",
                         accent = themeSecondary,
                         onClick = { currentOnCosmeticsClick() },
-                        modifier = Modifier.width(if (compact) 42.dp else 68.dp).height(22.dp),
+                        modifier = Modifier.width(if (shortLabels) 46.dp else 76.dp).height(22.dp),
                     )
                 }
                 if (settingsVisible) {

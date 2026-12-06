@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -1095,10 +1096,21 @@ fun VisorTabStrip(
     modifier: Modifier = Modifier,
     height: Dp = 24.dp,
     fillWidth: Boolean = true,
+    textStyle: TextStyle? = null,
+    segmentPadding: Dp? = null,
 ) {
     val currentOnSelect by rememberUpdatedState(onSelect)
     val shape = remember { TacticalChamferShape(6.dp) }
     val interactions = remember(tabs.size) { List(tabs.size) { MutableInteractionSource() } }
+    // При системном шрифте 1.3×+ подписи вкладок уменьшаются до micro и теряют
+    // разрядку: иначе «GALAXY»/«ДИПЛОМАТИЯ» уходят в многоточие.
+    val fontScale = LocalDensity.current.fontScale
+    val resolvedStyle = textStyle ?: if (fontScale > 1.15f) {
+        VisorType.micro.copy(letterSpacing = 0.4.sp)
+    } else {
+        VisorType.label
+    }
+    val resolvedPadding = segmentPadding ?: if (fontScale > 1.15f) 7.dp else 10.dp
     Row(
         modifier = modifier
             .height(height)
@@ -1138,12 +1150,12 @@ fun VisorTabStrip(
                         indication = null,
                         onClick = { currentOnSelect(index) },
                     )
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = resolvedPadding),
                 contentAlignment = Alignment.Center,
             ) {
                 VisorText(
                     label.uppercase(Locale.US),
-                    style = VisorType.label,
+                    style = resolvedStyle,
                     color = when {
                         selected -> VisorColors.Void
                         pressed -> VisorColors.TextPrimary
