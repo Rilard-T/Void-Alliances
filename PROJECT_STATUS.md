@@ -2,7 +2,16 @@
 
 История прежних проходов вынесена в [docs/HISTORY.md](docs/HISTORY.md). Здесь только актуальное состояние, один блок текущего прохода и открытый бэклог.
 
-## Текущий проход: ИИ-участники альянсов и пролог-обучение
+## Текущий проход: входящие заявки в альянс игрока
+
+- main @ `e04cfff` (перед работой: `git fetch origin`, `git checkout main`, `git pull --rebase origin main`; инварианты сохранены: `AllianceAi` (генерация заявок, автопринятие ИИ-лидером, антиспам-чат, сведённая `supporting`), 9-шаговый `Prologue`, компактный чат с `.safeDrawingPadding().imePadding()`, статичные орбиты и сигналы, варп на границе, локальные склады, `RaidResolver` + `RookieShield`, ремонт при захвате, 3D-модели планет/звёзд/кораблей на карте; 3D-бой и кокпиты не добавлялись; локальная сборка APK не запускалась).
+- **Решения лидера по заявкам (`core/alliance/AllianceApplications.kt`):** чистые функции `accept` / `reject` (+ `isExpired`, `remainingMs`, `canDecide`, `hasRoom`) возвращают `AllianceApplicationResult.Done(state)` или `Refused(AllianceApplicationRefusal)` с понятной причиной (`NO_ALLIANCE`, `NOT_LEADER`, `NOT_FOUND`, `EXPIRED`, `ALREADY_MEMBER`, `ALLIANCE_FULL`). Принятие добавляет кандидата в `members` (роль `MEMBER`, `ai`/фракция из заявки), удаляет заявку и пишет `EmpireEventKind.ALLIANCE_MEMBER_JOINED`; отклонение только удаляет заявку. Лимит — `BalanceConfig.allianceAi.maxMembers`, срок — та же граница `applicationExpireMs`, что и в `AllianceAi.tick`.
+- **Контракты:** `GameApiService.acceptAllianceApplication` / `rejectAllianceApplication` (дефолт — `getPlayerState()`), команды протокола `AcceptAllianceApplicationCommand` / `RejectAllianceApplicationCommand`, диспетчер `LocalGameServer`, `LocalServerTransport`, `RemoteServerTransport`; в `LocalAuthoritativeServer` — два тонких метода через `mutate`.
+- **UI (`AllianceChatModal.kt`, `VoidAlliancesApp.kt`):** во вкладке `СОСТАВ` — секция `ЗАЯВКИ НА ВСТУПЛЕНИЕ` (эмблема фракции `VisorIcons`, ник, фракция, остаток времени), бейдж `СОСТАВ +N` на вкладке; лидер видит `ПРИНЯТЬ` (блокируется с подсказкой при заполненном составе/истёкшей заявке) и `ОТКЛОНИТЬ`, рядовой участник — только список со статусом `ОЖИДАЕТ`. Вёрстка осталась в скролле компактного окна.
+- Тесты: `gradle clean test --offline` — BUILD SUCCESSFUL, 215 тестов PASSED (0 FAILED); новый `AllianceApplicationsTest` (6: принятие лидером, отклонение, лимит `maxMembers`, несуществующая/просроченная заявка, не-лидер/посторонний, сквозной вызов через `LocalServerTransport` → `LocalGameServer` → `LocalAuthoritativeServer`).
+- UI-модуль: `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; визуальная проверка на устройстве не проводилась (секцию заявок во вкладке `СОСТАВ` нужно открыть глазами).
+
+## Проход: ИИ-участники альянсов и пролог-обучение (завершён)
 
 - коммит прохода — `147b9f5`; main @ `64b9306` (перед работой: `git fetch origin`, `git checkout main`, `git pull --rebase origin main`; статичные орбиты и сигналы, локальные склады `payPlanetCost`, доставка груза и первый `HQ`, `RaidResolver` + `RookieShield` с тумблером в профиле, множители биомов и массовый ремонт, `ВЕРНУТЬ`, `±1`/`MAX`/флагман в `FleetTroopScreen`, 3D-модели планет/звёзд/кораблей сохранены; 3D-бой и кокпиты не добавлялись; локальная сборка APK не запускалась).
 - **ИИ-участники альянсов (`core/alliance/AllianceAi.kt`, `model/Alliance.kt`, `balance/BalanceConfig.kt`, `server/GameStateSeed.kt`, `server/LocalAuthoritativeServer.kt`):**

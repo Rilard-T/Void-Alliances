@@ -128,6 +128,12 @@ class LocalServerTransport(
     override suspend fun setAllianceDiplomacy(targetPlayerId: String, status: com.voidalliances.core.model.DiplomaticStatus): GameState =
         server.submitCommand(com.voidalliances.core.protocol.SetAllianceDiplomacyCommand(requestIdFactory(), playerId, targetPlayerId, status)).state
 
+    override suspend fun acceptAllianceApplication(applicationId: String): GameState =
+        server.submitCommand(com.voidalliances.core.protocol.AcceptAllianceApplicationCommand(requestIdFactory(), playerId, applicationId)).state
+
+    override suspend fun rejectAllianceApplication(applicationId: String): GameState =
+        server.submitCommand(com.voidalliances.core.protocol.RejectAllianceApplicationCommand(requestIdFactory(), playerId, applicationId)).state
+
     private val _connectionState = MutableStateFlow(TransportConnectionState.CONNECTED)
     override val connectionState: StateFlow<TransportConnectionState> = _connectionState
 

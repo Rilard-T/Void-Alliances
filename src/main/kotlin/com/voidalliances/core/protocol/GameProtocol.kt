@@ -339,6 +339,22 @@ data class SetAllianceDiplomacyCommand(
     val status: DiplomaticStatus = DiplomaticStatus.NEUTRAL
 ) : PlayerCommand
 
+/** Лидер альянса принимает заявку кандидата по id. */
+@Serializable
+data class AcceptAllianceApplicationCommand(
+    override val requestId: String = newRequestId(),
+    override val playerId: String? = null,
+    val applicationId: String = ""
+) : PlayerCommand
+
+/** Лидер альянса отклоняет заявку кандидата по id. */
+@Serializable
+data class RejectAllianceApplicationCommand(
+    override val requestId: String = newRequestId(),
+    override val playerId: String? = null,
+    val applicationId: String = ""
+) : PlayerCommand
+
 /** Запрос синхронизации состояния после переподключения. */
 @Serializable
 data class SyncStateCommand(

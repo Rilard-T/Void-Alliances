@@ -990,6 +990,12 @@ fun VoidAlliancesApp(
                     },
                     onLeaveAlliance = { run { game.leaveAlliance() } },
                     onClose = { showAlliance = false },
+                    onAcceptApplication = { applicationId ->
+                        run { game.acceptAllianceApplication(applicationId) }
+                    },
+                    onRejectApplication = { applicationId ->
+                        run { game.rejectAllianceApplication(applicationId) }
+                    },
                 )
             }
             if (showFleetTroops) {

@@ -179,6 +179,10 @@ class LocalGameServer(
                     underlying.sendAllianceMessage(command.text)
                 is com.voidalliances.core.protocol.SetAllianceDiplomacyCommand ->
                     underlying.setAllianceDiplomacy(command.targetPlayerId, command.status)
+                is com.voidalliances.core.protocol.AcceptAllianceApplicationCommand ->
+                    underlying.acceptAllianceApplication(command.applicationId)
+                is com.voidalliances.core.protocol.RejectAllianceApplicationCommand ->
+                    underlying.rejectAllianceApplication(command.applicationId)
                 is SetSimulationSpeedCommand -> {
                     if (underlying is LocalAuthoritativeServer) {
                         underlying.timeScale = command.scale

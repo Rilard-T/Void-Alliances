@@ -173,4 +173,10 @@ class RemoteServerTransport(
 
     override suspend fun setAllianceDiplomacy(targetPlayerId: String, status: com.voidalliances.core.model.DiplomaticStatus): GameState =
         cmd(com.voidalliances.core.protocol.SetAllianceDiplomacyCommand(requestIdFactory(), playerId, targetPlayerId, status))
+
+    override suspend fun acceptAllianceApplication(applicationId: String): GameState =
+        cmd(com.voidalliances.core.protocol.AcceptAllianceApplicationCommand(requestIdFactory(), playerId, applicationId))
+
+    override suspend fun rejectAllianceApplication(applicationId: String): GameState =
+        cmd(com.voidalliances.core.protocol.RejectAllianceApplicationCommand(requestIdFactory(), playerId, applicationId))
 }

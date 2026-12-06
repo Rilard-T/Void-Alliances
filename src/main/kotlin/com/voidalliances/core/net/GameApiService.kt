@@ -131,6 +131,15 @@ interface GameApiService {
     suspend fun setAllianceDiplomacy(targetPlayerId: String, status: DiplomaticStatus): GameState = getPlayerState()
 
     /**
+     * Лидер альянса принимает заявку кандидата (ИИ или игрока).
+     * Сервер проверяет права лидера, срок заявки и лимит участников.
+     */
+    suspend fun acceptAllianceApplication(applicationId: String): GameState = getPlayerState()
+
+    /** Лидер альянса отклоняет заявку: она удаляется без вступления. */
+    suspend fun rejectAllianceApplication(applicationId: String): GameState = getPlayerState()
+
+    /**
      * Отметить шаг необязательного пролога (осмотр карты/склада из UI).
      * Шаги по механикам сервер отмечает сам; этот метод только для UI. 
      */

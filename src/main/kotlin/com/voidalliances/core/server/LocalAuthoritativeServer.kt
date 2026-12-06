@@ -1,6 +1,7 @@
 package com.voidalliances.core.server
 
 import com.voidalliances.core.alliance.AllianceAi
+import com.voidalliances.core.alliance.AllianceApplications
 import com.voidalliances.core.combat.BattleForce
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.combat.BattleSetup
@@ -914,6 +915,14 @@ class LocalAuthoritativeServer(
             lastMessageAt = now
         )
         current.copy(alliances = current.alliances.map { if (it.id == alliance.id) updated else it })
+    }
+
+    override suspend fun acceptAllianceApplication(applicationId: String): GameState = mutate { current, now ->
+        AllianceApplications.accept(current, current.player.id, applicationId, now, balanceConfig.allianceAi).stateOrThrow()
+    }
+
+    override suspend fun rejectAllianceApplication(applicationId: String): GameState = mutate { current, _ ->
+        AllianceApplications.reject(current, current.player.id, applicationId).stateOrThrow()
     }
 
     override suspend fun markPrologueStep(step: PrologueStep): GameState = mutate { current, now ->

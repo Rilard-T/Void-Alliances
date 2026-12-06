@@ -37,6 +37,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.voidalliances.core.alliance.AllianceApplications
+import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.model.Alliance
 import com.voidalliances.core.model.AllianceMessage
 import com.voidalliances.core.model.AllianceRole
@@ -100,6 +102,8 @@ fun AllianceCompactModal(
     onLeaveAlliance: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onAcceptApplication: (String) -> Unit = {},
+    onRejectApplication: (String) -> Unit = {},
 ) {
     val alliance = state.playerAlliance()
     var activeTab by remember(alliance?.id) { mutableStateOf(AllianceTab.CHAT) }
@@ -194,7 +198,13 @@ fun AllianceCompactModal(
                     AllianceTab.entries.forEach { tab ->
                         val selected = tab == activeTab
                         VisorButton(
-                            label = if (tab == AllianceTab.CHAT) "${tab.label} (${alliance.messages.size})" else tab.label,
+                            label = when {
+                                tab == AllianceTab.CHAT -> "${tab.label} (${alliance.messages.size})"
+                                // Компактный бейдж активных заявок на вкладке СОСТАВ.
+                                tab == AllianceTab.MEMBERS && alliance.pendingApplications.isNotEmpty() ->
+                                    "${tab.label} +${alliance.pendingApplications.size}"
+                                else -> tab.label
+                            },
                             accent = if (selected) VisorColors.VesperaAccent else VisorColors.TextDim,
                             onClick = { activeTab = tab },
                             modifier = Modifier.weight(1f).height(20.dp),
@@ -238,6 +248,13 @@ fun AllianceCompactModal(
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
+                            PendingApplicationsSection(
+                                alliance = alliance,
+                                localPlayerId = state.player.id,
+                                nowMs = state.serverTimestamp,
+                                onAccept = onAcceptApplication,
+                                onReject = onRejectApplication,
+                            )
                             alliance.members.take(16).forEach { member ->
                                 Row(
                                     Modifier
@@ -325,6 +342,108 @@ fun AllianceCompactModal(
             }
         }
     }
+}
+
+/**
+ * Ожидающие заявки в альянс игрока (вкладка СОСТАВ).
+ *
+ * Лидер видит компактные кнопки ПРИНЯТЬ/ОТКЛОНИТЬ (ПРИНЯТЬ блокируется при
+ * заполненном составе), рядовой участник — только список. Сервер всё равно
+ * перепроверяет права, срок и лимит, клиентские правила — лишь подсказка.
+ */
+@Composable
+private fun PendingApplicationsSection(
+    alliance: Alliance,
+    localPlayerId: String,
+    nowMs: Long,
+    onAccept: (String) -> Unit,
+    onReject: (String) -> Unit,
+) {
+    val applications = alliance.pendingApplications
+    if (applications.isEmpty()) return
+    val rules = remember { BalanceConfig.AllianceAiRules() }
+    val isLeader = AllianceApplications.canDecide(alliance, localPlayerId)
+    val hasRoom = AllianceApplications.hasRoom(alliance, rules)
+
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VisorText(
+            "ЗАЯВКИ НА ВСТУПЛЕНИЕ",
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+            modifier = Modifier.weight(1f),
+        )
+        VisorBadge(text = "${applications.size}", color = VisorColors.VoidCores)
+    }
+    if (isLeader && !hasRoom) {
+        VisorText(
+            "СОСТАВ ЗАПОЛНЕН ${alliance.members.size}/${rules.maxMembers} · ПРИЁМ НЕДОСТУПЕН",
+            style = VisorType.micro,
+            color = VisorColors.ProgressAttack,
+            maxLines = 2,
+        )
+    } else if (!isLeader) {
+        VisorText(
+            "РЕШЕНИЕ ПРИНИМАЕТ ЛИДЕР АЛЬЯНСА",
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+        )
+    }
+    applications.take(12).forEach { application ->
+        val expired = AllianceApplications.isExpired(application, nowMs, rules)
+        val remainingMin = ceil(AllianceApplications.remainingMs(application, nowMs, rules) / 60_000.0).toInt()
+        val statusText = if (expired) "ИСТЕКАЕТ" else "ОСТАЛОСЬ ${remainingMin} МИН"
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(VisorColors.Void.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+                .border(1.dp, application.faction.visorAccent().copy(alpha = 0.35f), RoundedCornerShape(2.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorIcon(
+                imageVector = VisorIcons.factionEmblem(application.faction),
+                tint = application.faction.visorAccent(),
+                size = 13.dp,
+            )
+            Column(Modifier.weight(1f)) {
+                VisorText(
+                    if (application.ai) "${application.nickname} · ИИ" else application.nickname,
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 1,
+                )
+                VisorText(
+                    "${application.faction.displayName.uppercase(Locale.US)} · $statusText",
+                    style = VisorType.micro,
+                    color = if (expired) VisorColors.ProgressAttack else VisorColors.TextDim,
+                    maxLines = 1,
+                )
+            }
+            if (isLeader) {
+                VisorButton(
+                    label = "ПРИНЯТЬ",
+                    accent = if (hasRoom && !expired) VisorColors.VesperaAccent else VisorColors.TextDim,
+                    enabled = hasRoom && !expired,
+                    onClick = { onAccept(application.id) },
+                    modifier = Modifier.width(68.dp).height(20.dp),
+                )
+                VisorButton(
+                    label = "ОТКЛОНИТЬ",
+                    accent = VisorColors.ProgressAttack,
+                    onClick = { onReject(application.id) },
+                    modifier = Modifier.width(80.dp).height(20.dp),
+                )
+            } else {
+                VisorBadge(text = "ОЖИДАЕТ", color = VisorColors.TextDim)
+            }
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
 }
 
 @Composable
