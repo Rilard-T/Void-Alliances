@@ -62,6 +62,10 @@ fun AdaptiveHudScaffold(
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         val spec = HudLayoutSpec.from(maxWidth, maxHeight)
+        val safeLeftMax = minOf(
+            spec.leftColumnMaxWidth,
+            (maxWidth - spec.rightColumnWidth - 24.dp).coerceAtLeast(120.dp),
+        )
         if (!visorVisible) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
                 minimizedToggle()
@@ -72,10 +76,6 @@ fun AdaptiveHudScaffold(
 
                 Spacer(Modifier.height(4.dp))
 
-                val safeLeftMax = minOf(
-                    spec.leftColumnMaxWidth,
-                    (maxWidth - spec.rightColumnWidth - 24.dp).coerceAtLeast(120.dp),
-                )
                 Row(
                     modifier = Modifier
                         .weight(1f)
