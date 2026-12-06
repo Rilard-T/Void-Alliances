@@ -61,4 +61,34 @@ class OrbitalMotionTest {
         assertEquals(true, zeroA1 >= 0.0 && zeroA1 < 2.0 * kotlin.math.PI)
         assertEquals(true, zeroB >= 0.0 && zeroB < 2.0 * kotlin.math.PI)
     }
+
+    @Test
+    fun `patrolPose is deterministic, inherits planet offset, orbits outside planet, and moves smoothly with unit tangent`() {
+        val now = 1_700_000_000_000L
+        val poseA1 = OrbitalMotion.patrolPose(2.5f, -0.1f, 1.2f, "station_p1", now)
+        val poseA2 = OrbitalMotion.patrolPose(2.5f, -0.1f, 1.2f, "station_p1", now)
+        assertEquals(poseA1, poseA2)
+
+        val distFromCenter = kotlin.math.hypot((poseA1.x - 2.5f).toDouble(), (poseA1.z - 1.2f).toDouble())
+        assertEquals(OrbitalMotion.DEFAULT_PATROL_ORBIT_RADIUS.toDouble(), distFromCenter, 1e-4)
+
+        val fwdLen = kotlin.math.sqrt(
+            (poseA1.forwardX * poseA1.forwardX +
+                poseA1.forwardY * poseA1.forwardY +
+                poseA1.forwardZ * poseA1.forwardZ).toDouble()
+        )
+        assertEquals(1.0, fwdLen, 1e-4)
+
+        // Inheriting planet offset shifts the orbit identically without altering forward direction.
+        val shifted = OrbitalMotion.patrolPose(4.5f, 0.9f, -1.8f, "station_p1", now)
+        assertEquals(poseA1.x + 2.0f, shifted.x, 1e-4f)
+        assertEquals(poseA1.y + 1.0f, shifted.y, 1e-4f)
+        assertEquals(poseA1.z - 3.0f, shifted.z, 1e-4f)
+        assertEquals(poseA1.forwardX, shifted.forwardX, 1e-4f)
+
+        // Smooth orbital progression over time.
+        val later = OrbitalMotion.patrolPose(2.5f, -0.1f, 1.2f, "station_p1", now + 2_000L)
+        assertNotEquals(poseA1.x, later.x)
+        assertNotEquals(poseA1.z, later.z)
+    }
 }

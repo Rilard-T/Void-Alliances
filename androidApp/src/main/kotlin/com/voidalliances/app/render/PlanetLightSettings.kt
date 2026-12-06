@@ -2,6 +2,9 @@ package com.voidalliances.app.render
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Live, process-wide lighting settings shared by every planet renderer.
@@ -24,6 +27,12 @@ object PlanetLightSettings {
     @Volatile var soundEnabled: Boolean = true
     @Volatile var vibrationEnabled: Boolean = true
 
+    const val KEY_UI_THEME = "ui_theme"
+    const val DEFAULT_UI_THEME = "BY_SPECIES"
+    private val _uiThemeFlow = MutableStateFlow(DEFAULT_UI_THEME)
+    val uiThemeFlow: StateFlow<String> = _uiThemeFlow.asStateFlow()
+    @Volatile var uiTheme: String = DEFAULT_UI_THEME
+
     private const val PREFS = "va_settings"
     private const val KEY_PRESET = "light_preset"
     private const val KEY_EMISSIVE = "emissive"
@@ -43,6 +52,15 @@ object PlanetLightSettings {
         effectsEnabled = p.getBoolean(KEY_EFFECTS, true)
         soundEnabled = p.getBoolean(KEY_SOUND, true)
         vibrationEnabled = p.getBoolean(KEY_VIBRO, true)
+        val savedTheme = p.getString(KEY_UI_THEME, DEFAULT_UI_THEME) ?: DEFAULT_UI_THEME
+        uiTheme = savedTheme
+        _uiThemeFlow.value = savedTheme
+    }
+
+    fun saveUiTheme(context: Context, value: String) {
+        uiTheme = value
+        _uiThemeFlow.value = value
+        prefs(context).edit().putString(KEY_UI_THEME, value).apply()
     }
 
     fun savePreset(context: Context, value: Preset) {

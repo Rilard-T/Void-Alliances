@@ -298,6 +298,19 @@ data class AdminSpawnAnomalyCommand(
     val anomalyType: AnomalyType? = null
 ) : PlayerCommand, AdminMarked
 
+/**
+ * Запланировать/вызвать пиратский налёт на выбранную планету (только dev/admin).
+ * При `arrivalDelayMs > 0` создаёт видимый [com.voidalliances.core.raid.ActiveRaid] с таймером
+ * предупреждения; при `arrivalDelayMs == 0` разрешает налёт мгновенно.
+ */
+@Serializable
+data class AdminTriggerRaidCommand(
+    override val requestId: String = newRequestId(),
+    override val playerId: String? = null,
+    val planetId: String? = null,
+    val arrivalDelayMs: Long = 30_000L
+) : PlayerCommand, AdminMarked
+
 /** Создать альянс. Имя и тег проверяются сервером. */
 @Serializable
 data class CreateAllianceCommand(

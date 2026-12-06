@@ -134,4 +134,55 @@ object OrbitalMotion {
             (sin(angle) * r).toFloat(),
         )
     }
+
+    /** Угловая скорость орбитального патруля стоящего у планеты флота/авианосца (рад/с). */
+    const val PATROL_ANGULAR_SPEED = 0.42
+
+    /** Радиус орбитального патруля вокруг текущей планеты в единицах сцены системы. */
+    const val DEFAULT_PATROL_ORBIT_RADIUS = 0.42f
+
+    /** Поза (позиция и единичный вектор направления носа) орбитального патруля вокруг планеты. */
+    data class PatrolPose(
+        val x: Float,
+        val y: Float,
+        val z: Float,
+        val forwardX: Float,
+        val forwardY: Float,
+        val forwardZ: Float,
+    )
+
+    /**
+     * Детерминированный орбитальный патруль/дрейф вокруг [centerX]/[centerY]/[centerZ]
+     * текущей планеты без `Math.random()`. Фаза зависит только от [entityId] и [nowMs].
+     */
+    fun patrolPose(
+        centerX: Float,
+        centerY: Float,
+        centerZ: Float,
+        entityId: String,
+        nowMs: Long,
+        orbitRadius: Float = DEFAULT_PATROL_ORBIT_RADIUS,
+        angularSpeed: Double = PATROL_ANGULAR_SPEED,
+    ): PatrolPose {
+        val basePhase = ((entityId.hashCode() and 0x7fffffff) % 3600) * (2.0 * kotlin.math.PI / 3600.0)
+        val angle = basePhase + seconds(nowMs) * angularSpeed
+        val r = orbitRadius.coerceAtLeast(0.32f).toDouble()
+        val bob = 0.055 * sin(angle * 2.0 + basePhase)
+        val x = centerX + (cos(angle) * r).toFloat()
+        val y = centerY + (0.09 + bob).toFloat()
+        val z = centerZ + (sin(angle) * r).toFloat()
+
+        val dx = -sin(angle) * r
+        val dy = 0.11 * cos(angle * 2.0 + basePhase)
+        val dz = cos(angle) * r
+        val len = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-6)
+        return PatrolPose(
+            x = x,
+            y = y,
+            z = z,
+            forwardX = (dx / len).toFloat(),
+            forwardY = (dy / len).toFloat(),
+            forwardZ = (dz / len).toFloat(),
+        )
+    }
 }

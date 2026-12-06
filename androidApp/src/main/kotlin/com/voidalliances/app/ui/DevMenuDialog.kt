@@ -1,7 +1,10 @@
 package com.voidalliances.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,18 +12,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.voidalliances.app.debug.DevLog
@@ -33,6 +40,7 @@ import com.voidalliances.core.protocol.AdminAddRareCurrencyCommand
 import com.voidalliances.core.protocol.AdminAddResourcesCommand
 import com.voidalliances.core.protocol.AdminAdjustTimersCommand
 import com.voidalliances.core.protocol.AdminSpawnAnomalyCommand
+import com.voidalliances.core.protocol.AdminTriggerRaidCommand
 import com.voidalliances.core.protocol.CommandResult
 import com.voidalliances.core.protocol.PlayerCommand
 import com.voidalliances.core.transport.LocalServerTransport
@@ -58,6 +66,7 @@ fun DevMenuDialog(
     selectedPlanetId: String?,
     onDismiss: () -> Unit,
     scope: CoroutineScope,
+    accent: Color = VisorColors.VesperaSecondary,
 ) {
     val transport = game as? LocalServerTransport
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -115,7 +124,7 @@ fun DevMenuDialog(
     ) {
         val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
         VisorPanel(
-            accent = VisorColors.VesperaSecondary,
+            accent = accent,
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(14.dp),
@@ -230,6 +239,7 @@ fun DevMenuDialog(
                     )
                     2 -> DevSpawnTab(
                         state = state,
+                        selectedPlanetId = selectedPlanetId,
                         onSpawn = { systemId, type, label ->
                             submitAdmin(
                                 if (type == null) "Событие создано (случайное)" else "Событие создано: $label",
@@ -239,9 +249,20 @@ fun DevMenuDialog(
                                 ),
                             )
                         },
+                        onTriggerRaid = { planetId, planetName, delayMs ->
+                            val delayLabel = if (delayMs == 0L) "мгновенно" else "через ${formatDuration(delayMs)}"
+                            submitAdmin(
+                                "Налёт на $planetName ($delayLabel)",
+                                AdminTriggerRaidCommand(
+                                    planetId = planetId,
+                                    arrivalDelayMs = delayMs,
+                                ),
+                            )
+                        },
                     )
                     3 -> DevBalanceTab(
                         game = game,
+                        state = state,
                         scope = scope,
                         onFeedback = { msg, isError ->
                             setStatus(msg, isError)
@@ -335,18 +356,105 @@ private fun DevFactionTab(
 @Composable
 private fun DevSpawnTab(
     state: GameState,
+    selectedPlanetId: String?,
     onSpawn: (String?, AnomalyType?, String) -> Unit,
+    onTriggerRaid: (String, String, Long) -> Unit,
 ) {
+    val ownedPlanets = state.ownedPlanets()
+    var raidPlanetId by remember(selectedPlanetId, ownedPlanets.map { it.id }) {
+        mutableStateOf(
+            ownedPlanets.firstOrNull { it.id == selectedPlanetId }?.id
+                ?: ownedPlanets.firstOrNull()?.id,
+        )
+    }
+    var planetSelectorExpanded by remember { mutableStateOf(false) }
+    var raidDelayMs by remember { mutableLongStateOf(30_000L) }
+    val selectedRaidPlanet = ownedPlanets.firstOrNull { it.id == raidPlanetId } ?: ownedPlanets.firstOrNull()
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        VisorText("ВЫЗОВ НАЛЁТА ПИРАТОВ", style = VisorType.micro, color = VisorColors.PirateRaid)
+        if (selectedRaidPlanet == null) {
+            VisorText("НЕТ СВОИХ ПЛАНЕТ ДЛЯ НАЛЁТА", style = VisorType.micro, color = VisorColors.TextDim)
+        } else {
+            val sysName = state.system(selectedRaidPlanet.systemId)?.name ?: selectedRaidPlanet.systemId
+            VisorButton(
+                label = "${selectedRaidPlanet.name.uppercase(Locale.US)} · ${sysName.uppercase(Locale.US)} · HQ ${selectedRaidPlanet.hqLevel} " +
+                    if (planetSelectorExpanded) "▴" else "▾",
+                accent = VisorColors.PirateRaid,
+                onClick = { planetSelectorExpanded = !planetSelectorExpanded },
+                modifier = Modifier.fillMaxWidth().height(26.dp),
+            )
+            if (planetSelectorExpanded) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(VisorColors.Void.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
+                        .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+                        .padding(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ownedPlanets.forEach { colony ->
+                        val active = colony.id == selectedRaidPlanet.id
+                        val colonySys = state.system(colony.systemId)?.name ?: colony.systemId
+                        VisorButton(
+                            label = (if (active) "✓ " else "") +
+                                "${colony.name.uppercase(Locale.US)} · ${colonySys.uppercase(Locale.US)} · HQ ${colony.hqLevel}",
+                            accent = if (active) VisorColors.PirateRaid else VisorColors.TextDim,
+                            onClick = {
+                                raidPlanetId = colony.id
+                                planetSelectorExpanded = false
+                            },
+                            modifier = Modifier.fillMaxWidth().height(22.dp),
+                        )
+                    }
+                }
+            }
+            VisorText("ТАЙМЕР ДО ПРИБЫТИЯ НАЛЁТА", style = VisorType.micro, color = VisorColors.TextDim)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(
+                    "15С" to 15_000L,
+                    "30С" to 30_000L,
+                    "60С" to 60_000L,
+                    "3М" to 180_000L,
+                    "10М" to 600_000L,
+                ).forEach { (label, delay) ->
+                    val active = raidDelayMs == delay
+                    VisorButton(
+                        label = label,
+                        accent = if (active) VisorColors.PirateRaid else VisorColors.AegisAccent,
+                        onClick = { raidDelayMs = delay },
+                        modifier = Modifier.weight(1f).height(24.dp),
+                    )
+                }
+            }
+            VisorButton(
+                label = "ЗАПУСТИТЬ НАЛЁТ (${formatDuration(raidDelayMs)})",
+                accent = VisorColors.PirateRaid,
+                onClick = { onTriggerRaid(selectedRaidPlanet.id, selectedRaidPlanet.name, raidDelayMs) },
+                modifier = Modifier.fillMaxWidth().height(28.dp),
+            )
+            if (state.activeRaids.isNotEmpty()) {
+                val pendingText = state.activeRaids.joinToString(" · ") { raid ->
+                    val name = state.planet(raid.targetPlanetId)?.name ?: raid.targetPlanetId
+                    val rem = (raid.arrivesAt - state.serverTimestamp).coerceAtLeast(0L)
+                    "${name.uppercase(Locale.US)} ${formatDuration(rem)}"
+                }
+                VisorText("АКТИВНЫЕ НАЛЁТЫ: $pendingText", style = VisorType.micro, color = VisorColors.PirateRaid, maxLines = 2)
+            }
+        }
+
+        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+
         val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
         val systemId = ownPlanet?.systemId
+        val maxEvents = state.balanceConfig.events.maxActivePerSystem
         val activeInSystem = if (systemId != null) {
             state.anomalies.count { it.systemId == systemId && it.isActiveAt(state.serverTimestamp) }
         } else {
             0
         }
         VisorText(
-            "СОБЫТИЕ → СИСТЕМА ($activeInSystem / 5)",
+            "СОБЫТИЕ → СИСТЕМА ($activeInSystem / $maxEvents)",
             style = VisorType.micro,
             color = VisorColors.TextDim,
         )
@@ -362,18 +470,32 @@ private fun DevSpawnTab(
             )
         }
         Spacer(Modifier.height(4.dp))
-        VisorText("Лимит: до 5 событий в системе", style = VisorType.micro, color = VisorColors.TextDim)
+        VisorText("Лимит: до $maxEvents событий в системе", style = VisorType.micro, color = VisorColors.TextDim)
     }
 }
 
 @Composable
 private fun DevBalanceTab(
     game: GameApiService,
+    state: GameState,
     scope: CoroutineScope,
     onFeedback: (String, Boolean) -> Unit,
 ) {
-    var currentConfig by remember(game) {
-        mutableStateOf(BalanceConfig.parseOrNull(game.exportBalance()) ?: BalanceConfig.default())
+    val currentConfig = state.balanceConfig
+    fun applyUpdatedConfig(updated: BalanceConfig, successMsg: String) {
+        scope.launch {
+            runCatching { game.applyBalance(updated.toJson()) }
+                .onSuccess {
+                    runCatching { game.getPlayerState() }
+                    onFeedback(successMsg, false)
+                    DevLog.info("DevBalance", successMsg)
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Ошибка применения баланса"
+                    onFeedback(msg, true)
+                    DevLog.warn("DevBalance", msg)
+                }
+        }
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         VisorText("БАЛАНС СЕРВЕРА", style = VisorType.micro, color = VisorColors.TextDim)
@@ -403,23 +525,56 @@ private fun DevBalanceTab(
                                 crystalsMultiplier = mult,
                             ),
                         )
-                        scope.launch {
-                            runCatching { game.applyBalance(updated.toJson()) }
-                                .onSuccess {
-                                    currentConfig = BalanceConfig.parseOrNull(game.exportBalance()) ?: updated
-                                    runCatching { game.getPlayerState() }
-                                    val msg = "Баланс применён: добыча x${mult.toInt()}"
-                                    onFeedback(msg, false)
-                                    DevLog.info("DevBalance", msg)
-                                }
-                                .onFailure { err ->
-                                    val msg = err.message ?: "Ошибка применения баланса"
-                                    onFeedback(msg, true)
-                                    DevLog.warn("DevBalance", msg)
-                                }
-                        }
+                        applyUpdatedConfig(updated, "Баланс применён: добыча x${mult.toInt()}")
                     },
-                    modifier = Modifier.weight(1f).height(30.dp),
+                    modifier = Modifier.weight(1f).height(28.dp),
+                )
+            }
+        }
+        VisorText(
+            "ЛИМИТ ФЛАГМАНОВ (БАЗА): ${currentConfig.flagship.maxFlagshipsBase} (ПОТОЛОК ${currentConfig.flagship.maxFlagshipsAbsolute})",
+            style = VisorType.micro,
+            color = VisorColors.TextPrimary,
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(1, 2, 4).forEach { baseCap ->
+                val active = currentConfig.flagship.maxFlagshipsBase == baseCap
+                VisorButton(
+                    label = "ФЛАГМ. $baseCap",
+                    accent = if (active) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+                    onClick = {
+                        val base = BalanceConfig.parseOrNull(game.exportBalance()) ?: currentConfig
+                        val updated = base.copy(
+                            flagship = base.flagship.copy(
+                                maxFlagshipsBase = baseCap,
+                                maxFlagshipsAbsolute = maxOf(base.flagship.maxFlagshipsAbsolute, baseCap),
+                            ),
+                        )
+                        applyUpdatedConfig(updated, "База лимита флагманов: $baseCap")
+                    },
+                    modifier = Modifier.weight(1f).height(26.dp),
+                )
+            }
+        }
+        VisorText(
+            "ЛИМИТ УЧАСТНИКОВ АЛЬЯНСА: ${currentConfig.allianceAi.maxMembers}",
+            style = VisorType.micro,
+            color = VisorColors.TextPrimary,
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(4, 12, 24).forEach { maxMembers ->
+                val active = currentConfig.allianceAi.maxMembers == maxMembers
+                VisorButton(
+                    label = "АЛЬЯНС $maxMembers",
+                    accent = if (active) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+                    onClick = {
+                        val base = BalanceConfig.parseOrNull(game.exportBalance()) ?: currentConfig
+                        val updated = base.copy(
+                            allianceAi = base.allianceAi.copy(maxMembers = maxMembers),
+                        )
+                        applyUpdatedConfig(updated, "Лимит участников альянса: $maxMembers")
+                    },
+                    modifier = Modifier.weight(1f).height(26.dp),
                 )
             }
         }
@@ -431,7 +586,6 @@ private fun DevBalanceTab(
                     scope.launch {
                         runCatching { game.resetBalance() }
                             .onSuccess {
-                                currentConfig = BalanceConfig.parseOrNull(game.exportBalance()) ?: BalanceConfig.default()
                                 runCatching { game.getPlayerState() }
                                 val msg = "Баланс сброшен к дефолту"
                                 onFeedback(msg, false)
@@ -444,7 +598,7 @@ private fun DevBalanceTab(
                             }
                     }
                 },
-                modifier = Modifier.weight(1f).height(30.dp),
+                modifier = Modifier.weight(1f).height(28.dp),
             )
             VisorButton(
                 label = "ЭКСПОРТ В LOG",
@@ -455,17 +609,18 @@ private fun DevBalanceTab(
                         onFeedback("Экспорт недоступен", true)
                     } else {
                         val parsed = BalanceConfig.parseOrNull(exported) ?: currentConfig
-                        currentConfig = parsed
                         DevLog.info(
                             "DevBalance",
                             "M=${parsed.production.metalMultiplier}, " +
                                 "G=${parsed.production.gasMultiplier}, " +
-                                "C=${parsed.production.crystalsMultiplier} (${exported.length} chars)",
+                                "C=${parsed.production.crystalsMultiplier}, " +
+                                "flagBase=${parsed.flagship.maxFlagshipsBase}, " +
+                                "allianceMax=${parsed.allianceAi.maxMembers} (${exported.length} chars)",
                         )
                         onFeedback("Баланс записан в DEBUG LOG", false)
                     }
                 },
-                modifier = Modifier.weight(1f).height(30.dp),
+                modifier = Modifier.weight(1f).height(28.dp),
             )
         }
     }

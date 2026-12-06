@@ -10,6 +10,7 @@ import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.OrbitalMotion
 import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.StarSystem
 import androidx.compose.foundation.Canvas
@@ -63,6 +64,15 @@ import kotlin.math.roundToInt
  * межсистемные (на вылете из этой системы и на подлёте к ней).
  */
 
+
+fun GameState.stationedFleetPlanetsInSystem(systemId: String?): List<Planet> {
+    if (systemId == null) return emptyList()
+    return planets.filter {
+        it.systemId == systemId &&
+            it.ownerId == player.id &&
+            it.stationedFleet.values.any { count -> count > 0 }
+    }
+}
 
 /**
  * Направление на границу системы для каждого межсистемного флота.
@@ -423,6 +433,8 @@ fun SystemMapLayer(
     modifier: Modifier = Modifier,
     systemId: String? = null,
     onAnomaly: (SpaceAnomaly) -> Unit = {},
+    onMission: (FleetMission) -> Unit = {},
+    onStationedFleet: (Planet) -> Unit = {},
     projection: ScreenProjection? = null,
     backdrop: Boolean = true,
     showLabels: Boolean = true,
@@ -430,6 +442,8 @@ fun SystemMapLayer(
     labelInsets: WindowInsets = WindowInsets(0),
     now: Long = System.currentTimeMillis(),
     selectedAnomalyId: String? = null,
+    selectedMissionId: String? = null,
+    selectedStationedFleetPlanetId: String? = null,
 ) {
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
     val activeSystemId = systemId ?: ownPlanet?.systemId
@@ -458,6 +472,7 @@ fun SystemMapLayer(
         val planets = state.planets.filter { it.systemId == activeSystemId }
         val anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
         val missions = state.missionsInSystem(activeSystemId)
+        val stationedFleetPlanets = state.stationedFleetPlanetsInSystem(activeSystemId)
 
         if (showLabels) {
             planets.forEachIndexed { index, p ->
@@ -473,7 +488,11 @@ fun SystemMapLayer(
                     posY = maxH * (0.35f + (index / 3) * 0.3f)
                 }
                 val isOwn = p.ownerId == state.player.id
+                val incomingRaid = state.activeRaids
+                    .filter { it.targetPlanetId == p.id && it.arrivesAt > now }
+                    .minByOrNull { it.arrivesAt }
                 val ringColor = when {
+                    incomingRaid != null -> VisorColors.PirateRaid
                     isOwn -> accent
                     p.ownerId != null -> state.playerById(p.ownerId)?.faction?.visorAccent() ?: VisorColors.VesperaAccent
                     else -> VisorColors.TextDim
@@ -481,18 +500,48 @@ fun SystemMapLayer(
                 val hasDamaged = isOwn && p.slots.any { it.damaged }
                 val currentPlanet by rememberUpdatedState(p)
                 val currentOnPlanet by rememberUpdatedState(onPlanet)
+                val topOffset = if (incomingRaid != null) 22.dp else 18.dp
                 Box(
                     Modifier
-                        .offset(x = posX - 44.dp, y = posY - 36.dp)
-                        .width(88.dp)
+                        .offset(x = posX - 54.dp, y = posY - (topOffset + 18.dp))
+                        .width(108.dp)
                         .pointerInput(p.id) { detectTapGestures { currentOnPlanet(currentPlanet) } },
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    Canvas(Modifier.padding(top = 18.dp).size(36.dp)) {
+                    if (incomingRaid != null) {
+                        Row(
+                            Modifier
+                                .background(VisorColors.Panel.copy(alpha = 0.94f), RoundedCornerShape(2.dp))
+                                .border(1.dp, VisorColors.PirateRaid.copy(alpha = 0.85f), RoundedCornerShape(2.dp))
+                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorIcon(
+                                imageVector = VisorIcons.FactionPirates,
+                                tint = VisorColors.PirateRaid,
+                                size = 9.dp,
+                            )
+                            VisorText(
+                                "НАЛЁТ · ${formatDuration(incomingRaid.arrivesAt - now)}",
+                                style = VisorType.micro,
+                                color = VisorColors.PirateRaid,
+                            )
+                        }
+                    }
+                    Canvas(Modifier.padding(top = topOffset).size(36.dp)) {
                         val r = size.width / 2f
                         val c = Offset(r, r)
                         drawCircle(color = ringColor.copy(alpha = 0.14f), radius = r, center = c)
                         drawCircle(color = ringColor.copy(alpha = 0.85f), radius = r, center = c, style = Stroke(1.1.dp.toPx()))
+                        if (incomingRaid != null) {
+                            drawCircle(
+                                color = VisorColors.PirateRaid.copy(alpha = 0.65f),
+                                radius = r + 4.dp.toPx(),
+                                center = c,
+                                style = Stroke(1.2.dp.toPx()),
+                            )
+                        }
                         if (isOwn) {
                             val tick = 4.dp.toPx()
                             drawLine(ringColor, Offset(c.x - r - tick, c.y), Offset(c.x - r + 2.dp.toPx(), c.y), 1.3.dp.toPx())
@@ -503,11 +552,15 @@ fun SystemMapLayer(
                     }
                     Column(
                         Modifier
-                            .padding(top = 56.dp)
+                            .padding(top = topOffset + 38.dp)
                             .background(VisorColors.Panel.copy(alpha = 0.84f), RoundedCornerShape(2.dp))
                             .border(
                                 1.dp,
-                                if (hasDamaged) VisorColors.ProgressAttack.copy(alpha = 0.7f) else ringColor.copy(alpha = 0.45f),
+                                when {
+                                    incomingRaid != null -> VisorColors.PirateRaid.copy(alpha = 0.85f)
+                                    hasDamaged -> VisorColors.ProgressAttack.copy(alpha = 0.7f)
+                                    else -> ringColor.copy(alpha = 0.45f)
+                                },
                                 RoundedCornerShape(2.dp),
                             )
                             .padding(horizontal = 5.dp, vertical = 2.dp),
@@ -597,34 +650,128 @@ fun SystemMapLayer(
                 if (!hasProjection || frame[projIdx * 3 + 2] <= 0.5f) return@forEachIndexed
                 val posX = with(density) { frame[projIdx * 3].toDp() }
                 val posY = with(density) { frame[projIdx * 3 + 1].toDp() }
+                val isArrived = mission.status == MissionStatus.ARRIVED
                 val isReturning = mission.status == MissionStatus.RETURNING
                 val isCross = state.isCrossSystem(mission)
                 val badgeColor = when {
+                    isArrived -> VisorColors.AegisAccent
                     isReturning -> accent
                     mission.targetAnomalyId != null -> VisorColors.VesperaAccent
                     else -> VisorColors.ProgressAttack
                 }
                 val prefix = when {
+                    isArrived -> "ORBIT"
                     isCross && isReturning -> "WARP IN"
                     isCross -> "WARP"
                     isReturning -> "HOME"
                     mission.targetAnomalyId != null -> "RAID"
                     else -> missionTag(mission.missionType)
                 }
-                val remaining = formatDuration((mission.arrivalTime - now).coerceAtLeast(0L))
+                val remaining = if (isArrived) {
+                    formatDuration(mission.orbitRemainingSeconds(now) * 1000L)
+                } else {
+                    formatDuration((mission.arrivalTime - now).coerceAtLeast(0L))
+                }
+                val isSelected = selectedMissionId == mission.missionId
+                val currentMission by rememberUpdatedState(mission)
+                val currentOnMission by rememberUpdatedState(onMission)
                 Box(
                     Modifier
-                        .offset(x = posX - 44.dp, y = posY - 26.dp)
-                        .background(VisorColors.Panel.copy(alpha = 0.88f), RoundedCornerShape(2.dp))
-                        .border(1.dp, badgeColor.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    contentAlignment = Alignment.Center,
+                        .offset(x = posX - 48.dp, y = posY - 26.dp)
+                        .width(96.dp)
+                        .pointerInput(mission.missionId) {
+                            detectTapGestures { currentOnMission(currentMission) }
+                        },
+                    contentAlignment = Alignment.TopCenter,
                 ) {
-                    VisorText(
-                        "$prefix · $remaining",
-                        style = VisorType.micro,
-                        color = badgeColor,
-                    )
+                    Box(
+                        Modifier
+                            .background(VisorColors.Panel.copy(alpha = 0.90f), RoundedCornerShape(2.dp))
+                            .border(
+                                if (isSelected) 1.4.dp else 1.dp,
+                                badgeColor.copy(alpha = if (isSelected) 0.95f else 0.72f),
+                                RoundedCornerShape(2.dp),
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        VisorText(
+                            "$prefix · $remaining",
+                            style = VisorType.micro,
+                            color = badgeColor,
+                        )
+                    }
+                    Canvas(Modifier.padding(top = 15.dp).size(22.dp)) {
+                        val r = size.width / 2f
+                        drawCircle(
+                            color = badgeColor.copy(alpha = if (isSelected) 0.30f else 0.14f),
+                            radius = r,
+                        )
+                        drawCircle(
+                            color = badgeColor.copy(alpha = if (isSelected) 0.95f else 0.65f),
+                            radius = r,
+                            style = Stroke(1.dp.toPx()),
+                        )
+                    }
+                }
+            }
+
+            stationedFleetPlanets.forEachIndexed { sIdx, planet ->
+                val projIdx = planets.size + anomalies.size + missions.size + sIdx
+                val hasProjection = projection != null && frame.size >= projIdx * 3 + 3
+                if (!hasProjection || frame[projIdx * 3 + 2] <= 0.5f) return@forEachIndexed
+                val posX = with(density) { frame[projIdx * 3].toDp() }
+                val posY = with(density) { frame[projIdx * 3 + 1].toDp() }
+                val shipCount = planet.stationedFleet.values.sum()
+                val hasCarrier = planet.stationedFleet.any { it.key.hull == ShipClass.CARRIER && it.value > 0 }
+                val fleetColor = if (hasCarrier) VisorColors.VoidCores else accent
+                val isSelected = selectedStationedFleetPlanetId == planet.id
+                val currentPlanet by rememberUpdatedState(planet)
+                val currentOnStationed by rememberUpdatedState(onStationedFleet)
+                Box(
+                    Modifier
+                        .offset(x = posX - 50.dp, y = posY - 26.dp)
+                        .width(100.dp)
+                        .pointerInput(planet.id) {
+                            detectTapGestures { currentOnStationed(currentPlanet) }
+                        },
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Row(
+                        Modifier
+                            .background(VisorColors.Panel.copy(alpha = 0.90f), RoundedCornerShape(2.dp))
+                            .border(
+                                if (isSelected) 1.4.dp else 1.dp,
+                                fleetColor.copy(alpha = if (isSelected) 0.95f else 0.70f),
+                                RoundedCornerShape(2.dp),
+                            )
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(
+                            imageVector = if (hasCarrier) VisorIcons.ShipCarrier else VisorIcons.ShipFighter,
+                            tint = fleetColor,
+                            size = 9.dp,
+                        )
+                        VisorText(
+                            if (hasCarrier) "★ АВИАН. · $shipCount" else "ПАТРУЛЬ · $shipCount",
+                            style = VisorType.micro,
+                            color = fleetColor,
+                        )
+                    }
+                    Canvas(Modifier.padding(top = 15.dp).size(22.dp)) {
+                        val r = size.width / 2f
+                        drawCircle(
+                            color = fleetColor.copy(alpha = if (isSelected) 0.28f else 0.12f),
+                            radius = r,
+                        )
+                        drawCircle(
+                            color = fleetColor.copy(alpha = if (isSelected) 0.95f else 0.60f),
+                            radius = r,
+                            style = Stroke(1.dp.toPx()),
+                        )
+                    }
                 }
             }
 
@@ -874,12 +1021,21 @@ fun GalaxyMapLayer(
                 val center = systemScreenPos(s, size.width, size.height)
                 val isSelected = s.id == selectedSystemId
                 val sysColor = systemColors[s.id] ?: VisorColors.TextDim
+                val hasIncomingRaid = state.activeRaids.any { it.targetSystemId == s.id && it.arrivesAt > now }
                 val haloR = if (isSelected) 22f else 15f
                 drawCircle(
                     color = sysColor.copy(alpha = if (isSelected) 0.28f else 0.16f),
                     radius = haloR,
                     center = center,
                 )
+                if (hasIncomingRaid) {
+                    drawCircle(
+                        color = VisorColors.PirateRaid.copy(alpha = 0.88f),
+                        radius = haloR + 8f,
+                        center = center,
+                        style = Stroke(1.5.dp.toPx()),
+                    )
+                }
                 if (isSelected) {
                     drawCircle(
                         color = sysColor.copy(alpha = 0.75f),
@@ -905,6 +1061,9 @@ fun GalaxyMapLayer(
             val planetCount = sysPlanets.size
             val anomalyCount = state.anomalies.count { it.systemId == s.id && it.isActiveAt(now) }
             val hasOwn = sysPlanets.any { it.ownerId == state.player.id }
+            val incomingSystemRaid = state.activeRaids
+                .filter { it.targetSystemId == s.id && it.arrivesAt > now }
+                .minByOrNull { it.arrivesAt }
             val currentSystem by rememberUpdatedState(s)
             val currentOnSystem by rememberUpdatedState(onSystem)
             Box(
@@ -921,7 +1080,11 @@ fun GalaxyMapLayer(
                             .background(VisorColors.Panel.copy(alpha = 0.82f), RoundedCornerShape(2.dp))
                             .border(
                                 1.dp,
-                                sysColor.copy(alpha = if (isSelected) 0.75f else 0.32f),
+                                when {
+                                    incomingSystemRaid != null -> VisorColors.PirateRaid.copy(alpha = 0.85f)
+                                    isSelected -> sysColor.copy(alpha = 0.75f)
+                                    else -> sysColor.copy(alpha = 0.32f)
+                                },
                                 RoundedCornerShape(2.dp),
                             )
                             .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -940,6 +1103,13 @@ fun GalaxyMapLayer(
                             style = VisorType.micro,
                             color = if (hasOwn) sysColor else VisorColors.TextDim,
                         )
+                        if (incomingSystemRaid != null) {
+                            VisorText(
+                                "⚠ НАЛЁТ ${formatDuration(incomingSystemRaid.arrivesAt - now)}",
+                                style = VisorType.micro,
+                                color = VisorColors.PirateRaid,
+                            )
+                        }
                     }
                 }
             }

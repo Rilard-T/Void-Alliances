@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +71,7 @@ import com.voidalliances.core.model.CosmeticCatalog
 import com.voidalliances.core.model.CosmeticItem
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.PlayerProfile
+import com.voidalliances.core.raid.ActiveRaid
 import java.util.Locale
 import kotlin.math.roundToLong
 
@@ -112,14 +114,60 @@ data class FactionPalette(
     val title: String,
     val accent: Color,
     val secondary: Color,
+    val panelBg: Color = VisorColors.Panel,
+    val hairline: Color = VisorColors.Hairline,
 )
 
 fun Faction.visorPalette(): FactionPalette = when (this) {
-    Faction.AEGIS -> FactionPalette("Aegis Union", VisorColors.AegisAccent, VisorColors.AegisSecondary)
-    Faction.KRYOS -> FactionPalette("Kryos Dominion", VisorColors.KryosAccent, VisorColors.KryosSecondary)
-    Faction.VESPERA -> FactionPalette("Vespera Pact", VisorColors.VesperaAccent, VisorColors.VesperaSecondary)
+    Faction.AEGIS -> FactionPalette(
+        title = "Aegis Union",
+        accent = VisorColors.AegisAccent,
+        secondary = VisorColors.AegisSecondary,
+        panelBg = Color(0xFF070C16),
+        hairline = Color(0x3838BDF8),
+    )
+    Faction.KRYOS -> FactionPalette(
+        title = "Kryos Dominion",
+        accent = VisorColors.KryosAccent,
+        secondary = VisorColors.KryosSecondary,
+        panelBg = Color(0xFF0B0A1A),
+        hairline = Color(0x38818CF8),
+    )
+    Faction.VESPERA -> FactionPalette(
+        title = "Vespera Pact",
+        accent = VisorColors.VesperaAccent,
+        secondary = VisorColors.VesperaSecondary,
+        panelBg = Color(0xFF061314),
+        hairline = Color(0x382DD4BF),
+    )
     Faction.PIRATES -> FactionPalette("PIRATE_RAID", VisorColors.PirateRaid, VisorColors.VesperaSecondary)
 }
+
+/**
+ * Режим цветовой темы интерфейса: по умолчанию повторяет палитру выбранного вида,
+ * либо принудительно использует палитру любого из трёх видов.
+ */
+enum class UiThemeMode(val label: String) {
+    BY_SPECIES("ПО ВИДУ"),
+    AEGIS("AEGIS"),
+    VESPERA("VESPERA"),
+    KRYOS("KRYOS"),
+    ;
+
+    fun resolveFaction(playerFaction: Faction): Faction = when (this) {
+        BY_SPECIES -> playerFaction
+        AEGIS -> Faction.AEGIS
+        VESPERA -> Faction.VESPERA
+        KRYOS -> Faction.KRYOS
+    }
+
+    companion object {
+        fun fromKey(raw: String?): UiThemeMode =
+            entries.firstOrNull { it.name == raw } ?: BY_SPECIES
+    }
+}
+
+val LocalVisorPalette = compositionLocalOf { Faction.AEGIS.visorPalette() }
 
 fun formatAmount(value: Double): String {
     val rounded = value.roundToLong()
@@ -230,10 +278,11 @@ fun VisorPanel(
     } else {
         Modifier
     }
+    val paletteBg = LocalVisorPalette.current.panelBg
     Column(
         modifier = modifier
             .clip(shape)
-            .background(VisorColors.Panel.copy(alpha = containerAlpha.coerceIn(0f, 1f)))
+            .background(paletteBg.copy(alpha = containerAlpha.coerceIn(0f, 1f)))
             .then(clickBlocker)
             .drawBehind {
                 val c = chamfer.toPx().coerceAtMost(minOf(size.width, size.height) * 0.25f)
@@ -467,9 +516,12 @@ fun ProfileDialog(
     rookieShieldAvailable: Boolean = false,
     rookieShieldEnabled: Boolean = true,
     onToggleRookieShield: (Boolean) -> Unit = {},
+    themeAccent: Color = player.faction.visorAccent(),
+    activeRaids: List<ActiveRaid> = emptyList(),
+    now: Long = System.currentTimeMillis(),
     onDismiss: () -> Unit,
 ) {
-    val accent = player.faction.visorAccent()
+    val accent = themeAccent
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -594,7 +646,15 @@ fun ProfileDialog(
                         ) {
                             VisorText("ПЛАНЕТЫ ИМПЕРИИ", style = VisorType.label, color = accent)
                             profile.colonies.forEach { colony ->
-                                ColonyRow(colony = colony, accent = accent, onClick = { onSelectPlanet(colony.planetId) })
+                                val raid = activeRaids
+                                    .filter { it.targetPlanetId == colony.planetId && it.arrivesAt > now }
+                                    .minByOrNull { it.arrivesAt }
+                                ColonyRow(
+                                    colony = colony,
+                                    accent = accent,
+                                    incomingRaidRemainingMs = raid?.let { it.arrivesAt - now },
+                                    onClick = { onSelectPlanet(colony.planetId) },
+                                )
                             }
                         }
                     }
@@ -610,7 +670,15 @@ fun ProfileDialog(
                         profile.bonuses.forEach { bonus -> BonusRow(bonus = bonus, accent = accent) }
                         VisorText("ПЛАНЕТЫ ИМПЕРИИ", style = VisorType.label, color = accent)
                         profile.colonies.forEach { colony ->
-                            ColonyRow(colony = colony, accent = accent, onClick = { onSelectPlanet(colony.planetId) })
+                            val raid = activeRaids
+                                .filter { it.targetPlanetId == colony.planetId && it.arrivesAt > now }
+                                .minByOrNull { it.arrivesAt }
+                            ColonyRow(
+                                colony = colony,
+                                accent = accent,
+                                incomingRaidRemainingMs = raid?.let { it.arrivesAt - now },
+                                onClick = { onSelectPlanet(colony.planetId) },
+                            )
                         }
                         VisorText("КОСМЕТИКА ПЛАНЕТ И ЗВЁЗД", style = VisorType.label, color = VisorColors.TextPrimary)
                         CosmeticCatalog.profileItems.forEach { cosmetic ->
@@ -742,7 +810,12 @@ fun BonusRow(bonus: CommanderBonus, accent: Color) {
 }
 
 @Composable
-fun ColonyRow(colony: ColonySummary, accent: Color, onClick: () -> Unit) {
+fun ColonyRow(
+    colony: ColonySummary,
+    accent: Color,
+    incomingRaidRemainingMs: Long? = null,
+    onClick: () -> Unit,
+) {
     val currentOnClick by rememberUpdatedState(onClick)
     Row(
         Modifier
@@ -752,7 +825,18 @@ fun ColonyRow(colony: ColonySummary, accent: Color, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            VisorText(colony.name.uppercase(Locale.US), style = VisorType.label, color = VisorColors.TextPrimary)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorText(colony.name.uppercase(Locale.US), style = VisorType.label, color = VisorColors.TextPrimary)
+                if (incomingRaidRemainingMs != null) {
+                    VisorBadge(
+                        text = "⚠ НАЛЁТ ${formatDuration(incomingRaidRemainingMs)}",
+                        color = VisorColors.PirateRaid,
+                    )
+                }
+            }
             VisorText(
                 "${colony.systemName} · ${colony.biomeName} · HQ ${colony.hqLevel}" +
                     if (colony.isUpgrading) " · В РАБОТЕ" else "",

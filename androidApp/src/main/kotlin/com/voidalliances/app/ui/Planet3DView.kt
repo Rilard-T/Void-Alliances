@@ -63,6 +63,7 @@ fun Planet3DView(
     var glView by remember { mutableStateOf<PlanetGlSurfaceView?>(null) }
     SideEffect {
         renderer.slots = planet.slots
+        renderer.accent = accent.toRgba()
     }
     DisposableEffect(renderer, glView) {
         val view = glView

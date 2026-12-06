@@ -1168,13 +1168,14 @@ class LocalAuthoritativeServer(
         val parsed = BalanceConfig.parseOrNull(json)
             ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Некорректный JSON баланса")
         balanceConfig = parsed
-        current
+        current.copy(balanceConfig = parsed)
     }
 
     /** Сбросить баланс к дефолтным значениям. */
     override suspend fun resetBalance(): GameState = mutate { current, _ ->
-        balanceConfig = BalanceConfig.default()
-        current
+        val defaults = BalanceConfig.default()
+        balanceConfig = defaults
+        current.copy(balanceConfig = defaults)
     }
 
     /** Текущий баланс как JSON (для экспорта из DEV-консоли). */
@@ -1417,7 +1418,57 @@ class LocalAuthoritativeServer(
                 expiresAt = if (reset) anomaly.expiresAt else (anomaly.expiresAt + deltaMs).coerceAtLeast(now)
             )
         }
-        current.copy(planets = planets, fleets = fleets, anomalies = anomalies)
+        val activeRaids = current.activeRaids.map { raid ->
+            raid.copy(
+                arrivesAt = if (reset) now else (raid.arrivesAt + deltaMs).coerceAtLeast(now)
+            )
+        }
+        current.copy(planets = planets, fleets = fleets, anomalies = anomalies, activeRaids = activeRaids)
+    }
+
+    /**
+     * Запланировать пиратский налёт на выбранную планету (только dev/admin).
+     * При [arrivalDelayMs] > 0 создаёт видимый [ActiveRaid] с предупреждением и обратным
+     * отсчётом до прибытия; при `0` рассчитывает прибытие мгновенно.
+     */
+    suspend fun adminTriggerRaid(
+        planetId: String? = null,
+        arrivalDelayMs: Long = 30_000L
+    ): GameState = mutate { current, now ->
+        val homeSystemId = current.homeSystemIdOf(current.player.id)
+        val colony = if (planetId != null) {
+            current.planet(planetId)?.takeIf { it.ownerId == current.player.id }
+                ?: throw GameException(GameErrorCode.NOT_FOUND, "Планета не найдена или не принадлежит игроку")
+        } else {
+            current.planets
+                .filter { it.ownerId == current.player.id && (homeSystemId == null || it.systemId != homeSystemId) }
+                .maxByOrNull { it.resources.totalUnits }
+                ?: current.planets.firstOrNull { it.ownerId == current.player.id }
+                ?: throw GameException(GameErrorCode.NOT_FOUND, "Нет колонии игрока для налёта")
+        }
+        val rules = RaidResolver.Rules.from(balanceConfig)
+        val allyBonus = rules.allyBonusPerMember * current.allyCount()
+        val delayMs = arrivalDelayMs.coerceIn(0L, 24L * 3_600_000L)
+        val seed = RaidResolver.seedFor(now, colony.id) xor (current.activeRaids.size.toLong() * 31L)
+        val power = RaidResolver.raidPowerFor(colony, seed)
+        if (delayMs == 0L) {
+            val outcome = RaidResolver.resolveArrival(colony, power, rules, allyBonus)
+            current.replacePlanet(outcome.colony).copy(
+                empireEvents = (current.empireEvents + raidEvent(now, outcome)).takeLast(80)
+            )
+        } else {
+            val raid = ActiveRaid(
+                id = "raid_dev_${colony.id}_${now}_${current.activeRaids.size}",
+                targetPlanetId = colony.id,
+                targetSystemId = colony.systemId,
+                arrivesAt = now + delayMs,
+                raidPower = power
+            )
+            current.copy(
+                activeRaids = current.activeRaids + raid,
+                empireEvents = (current.empireEvents + warningEvent(now, raid, colony.name)).takeLast(80)
+            )
+        }
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -2389,7 +2440,7 @@ class LocalAuthoritativeServer(
                             events += raidEvent(planned.arrivesAt, outcome)
                         } else {
                             pending += planned
-                            events += warningEvent(now, planned)
+                            events += warningEvent(now, planned, colony.name)
                         }
                         raids++
                     }
@@ -2402,15 +2453,20 @@ class LocalAuthoritativeServer(
     }
 
     /** Предупреждение о видимом налёте: окно на реакцию игрока. */
-    private fun warningEvent(now: Long, raid: ActiveRaid): EmpireEvent {
-        val colony = raid.targetPlanetId
-        val minutes = ((raid.arrivesAt - now).coerceAtLeast(0L) / 60_000L)
+    private fun warningEvent(now: Long, raid: ActiveRaid, planetName: String? = null): EmpireEvent {
+        val displayName = (planetName ?: raid.targetPlanetId).uppercase()
+        val remainingMs = (raid.arrivesAt - now).coerceAtLeast(0L)
+        val etaLabel = if (remainingMs < 60_000L) {
+            "${((remainingMs + 999L) / 1000L).coerceAtLeast(1L)} СЕК"
+        } else {
+            "${remainingMs / 60_000L} МИН"
+        }
         return EmpireEvent(
             id = "evt_${UUID.randomUUID()}",
             timestamp = now,
             kind = EmpireEventKind.PIRATE_RAID_WARNING,
-            title = "НАЛЁТ: ${colony.uppercase()}",
-            detail = "ПИРАТЫ ${raid.raidPower} · ЧЕРЕЗ $minutes МИН · " +
+            title = "НАЛЁТ: $displayName",
+            detail = "ПИРАТЫ ${raid.raidPower} · ЧЕРЕЗ $etaLabel · " +
                 "ПЕРЕБРОСЬ ФЛОТ / ПОДКРЕПЛЕНИЕ / ОБОРОНА",
             planetId = raid.targetPlanetId
         )
@@ -2670,7 +2726,8 @@ class LocalAuthoritativeServer(
         }.toSet()
         return state.copy(
             anomalies = state.anomalies.filter { it.id in detectableIds },
-            timeScale = timeScale
+            timeScale = timeScale,
+            balanceConfig = balanceConfig
         )
     }
 

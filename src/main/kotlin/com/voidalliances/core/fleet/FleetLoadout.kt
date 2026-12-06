@@ -428,11 +428,11 @@ object FleetLoadout {
     }
 
     /** Лимит флагманов для текущего числа колоний игрока. */
-    fun flagshipLimit(state: GameState, rules: BalanceConfig.FlagshipRules = BalanceConfig.FlagshipRules()): Int =
+    fun flagshipLimit(state: GameState, rules: BalanceConfig.FlagshipRules = state.balanceConfig.flagship): Int =
         rules.maxFlagshipsForEmpire(state.ownedPlanets().size)
 
     /** Сколько ещё флагманов можно построить до достижения лимита. */
-    fun remainingFlagshipSlots(state: GameState, rules: BalanceConfig.FlagshipRules = BalanceConfig.FlagshipRules()): Int =
+    fun remainingFlagshipSlots(state: GameState, rules: BalanceConfig.FlagshipRules = state.balanceConfig.flagship): Int =
         (flagshipLimit(state, rules) - empireFlagshipCount(state)).coerceAtLeast(0)
 }
 

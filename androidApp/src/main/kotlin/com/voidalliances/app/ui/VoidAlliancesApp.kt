@@ -1,7 +1,9 @@
 package com.voidalliances.app.ui
 
 import com.voidalliances.app.debug.DevLog
+import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.render.ScreenProjection
+import com.voidalliances.app.render.SystemCameraFocus
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.balance.SimulationSpeed
 import com.voidalliances.core.fleet.FleetLoadout
@@ -24,6 +26,7 @@ import com.voidalliances.core.net.RaidAnomalyRequest
 import com.voidalliances.core.raid.RookieShield
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +56,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -98,6 +102,7 @@ fun VoidAlliancesApp(
 
     LaunchedEffect(Unit) {
         OtaAssets.initialize(context)
+        PlanetLightSettings.load(context)
     }
     LaunchedEffect(otaState.phase, otaState.busy, otaState.cacheEmpty) {
         if (!otaState.busy && (otaState.phase == com.voidalliances.app.ota.OtaPhase.UPDATED || otaState.phase == com.voidalliances.app.ota.OtaPhase.UP_TO_DATE) && !otaState.cacheEmpty) {
@@ -115,6 +120,8 @@ fun VoidAlliancesApp(
     var selectedSlotId by remember { mutableStateOf<Int?>(null) }
     var selectedRemotePlanetId by remember { mutableStateOf<String?>(null) }
     var selectedAnomalyId by remember { mutableStateOf<String?>(null) }
+    var selectedMissionId by remember { mutableStateOf<String?>(null) }
+    var selectedStationedFleetPlanetId by remember { mutableStateOf<String?>(null) }
     var showOfflineSummary by remember { mutableStateOf(game.offlineElapsedMs >= 5 * 60 * 1000L) }
     var debugPlanetId by remember { mutableStateOf<String?>(null) }
     var debugBiomeOverride by remember { mutableStateOf<Biome?>(null) }
@@ -233,7 +240,14 @@ fun VoidAlliancesApp(
         otaState.busy || otaState.cacheEmpty || otaCacheIncomplete ||
             otaState.phase == com.voidalliances.app.ota.OtaPhase.FAILED
     )
-    val drawerOpen = visorVisible && ownPlanet != null && (selectedSlotId != null || planetPanelOpen || selectedRemotePlanetId != null || selectedAnomalyId != null)
+    val drawerOpen = visorVisible && ownPlanet != null && (
+        selectedSlotId != null ||
+            planetPanelOpen ||
+            selectedRemotePlanetId != null ||
+            selectedAnomalyId != null ||
+            selectedMissionId != null ||
+            selectedStationedFleetPlanetId != null
+        )
     val modalOpen = showSettings || showProfile || battleSummaryReport != null ||
         activeReplay != null || showEmpireLog || showAlliance || showFleetTroops ||
         showDebugLog || showAdminPanel || showOfflineSummary || showOtaOverlay || !state.profileInitialized
@@ -269,13 +283,15 @@ fun VoidAlliancesApp(
         activeSystem?.let { String.format(Locale.US, "%+.1f / %+.1f", it.x, it.y) } ?: "+0.0 / +0.0"
     }
     val safeInsets = WindowInsets.safeDrawing.union(WindowInsets.displayCutout)
-    val accent = state.player.faction.visorAccent()
+    val uiThemeKey by PlanetLightSettings.uiThemeFlow.collectAsState()
+    val uiThemeMode = UiThemeMode.fromKey(uiThemeKey)
+    val activePalette = uiThemeMode.resolveFaction(state.player.faction).visorPalette()
+    val accent = activePalette.accent
+    val balanceConfig = state.balanceConfig
     val highestHq = state.planets
         .filter { it.ownerId == state.player.id }
         .maxOfOrNull { it.hqLevel } ?: 0
-    val flagshipRules = (game as? com.voidalliances.core.transport.LocalServerTransport)
-        ?.let { BalanceConfig.FlagshipRules() }
-        ?: BalanceConfig.FlagshipRules()
+    val flagshipRules = balanceConfig.flagship
     val empireFlagshipCount = remember(state) { FleetLoadout.empireFlagshipCount(state) }
     val flagshipLimit = remember(state, flagshipRules) { FleetLoadout.flagshipLimit(state, flagshipRules) }
     // Тумблер щита новичка в профиле: доступен, пока щит ещё может
@@ -285,12 +301,26 @@ fun VoidAlliancesApp(
         now = now,
         hqLevel = highestHq,
         disabledManually = state.player.rookieShieldDisabledManually,
+        rules = balanceConfig.rookie,
     )
     // Сводка бонусов и колоний считается по тем же формулам, что и на сервере.
-    val commander = remember(state) { state.commanderProfile() }
+    val commander = remember(state, balanceConfig) { state.commanderProfile(balanceConfig) }
     val uiState = remember(state, dismissedMissionIds) {
         if (dismissedMissionIds.isEmpty()) state
         else state.copy(fleets = state.fleets.filterNot { it.missionId in dismissedMissionIds })
+    }
+    LaunchedEffect(uiState.fleets) {
+        if (selectedMissionId != null && uiState.fleets.none { it.missionId == selectedMissionId }) {
+            selectedMissionId = null
+        }
+    }
+    LaunchedEffect(uiState.planets) {
+        if (selectedStationedFleetPlanetId != null) {
+            val planet = uiState.planet(selectedStationedFleetPlanetId!!)
+            if (planet == null || planet.stationedFleet.values.none { it > 0 }) {
+                selectedStationedFleetPlanetId = null
+            }
+        }
     }
 
     fun clearSelection() {
@@ -298,6 +328,8 @@ fun VoidAlliancesApp(
         planetPanelOpen = false
         selectedRemotePlanetId = null
         selectedAnomalyId = null
+        selectedMissionId = null
+        selectedStationedFleetPlanetId = null
     }
 
     fun run(block: suspend () -> Unit) {
@@ -328,6 +360,16 @@ fun VoidAlliancesApp(
         }
     }
 
+    val systemCameraFocus = when {
+        scale != MapScale.SYSTEM -> null
+        selectedMissionId != null -> SystemCameraFocus.MissionFocus(selectedMissionId!!)
+        selectedStationedFleetPlanetId != null -> SystemCameraFocus.StationedFleetFocus(selectedStationedFleetPlanetId!!)
+        selectedRemotePlanetId != null -> SystemCameraFocus.PlanetFocus(selectedRemotePlanetId!!)
+        planetPanelOpen && ownPlanet != null -> SystemCameraFocus.PlanetFocus(ownPlanet.id)
+        else -> null
+    }
+
+    CompositionLocalProvider(LocalVisorPalette provides activePalette) {
     Box(modifier.fillMaxSize().background(VisorColors.Void)) {
         // --- 1. Слой OpenGL-сцены и карты (zIndex 0f..2f) ---
             when (scale) {
@@ -355,16 +397,15 @@ fun VoidAlliancesApp(
                 MapScale.SYSTEM -> {
                     // Fixed capacity prevents recreating ScreenProjection mid-flight when fleets launch/arrive.
                     val projection = remember(activeSystemId) {
-                        ScreenProjection(64)
+                        ScreenProjection(96)
                     }
-                    val systemFocusPlanetId = selectedRemotePlanetId ?: if (planetPanelOpen) ownPlanet?.id else null
                     Box(Modifier.fillMaxSize()) {
                         StarSystem3DView(
                             state = uiState,
                             accent = accent,
                             projection = projection,
                             systemId = activeSystemId,
-                            focusPlanetId = systemFocusPlanetId,
+                            cameraFocus = systemCameraFocus,
                             now = now,
                             onBackgroundTap = { clearSelection() },
                             modifier = Modifier.fillMaxSize().zIndex(0f),
@@ -378,28 +419,32 @@ fun VoidAlliancesApp(
                                 if (planet.ownerId == state.player.id) {
                                     // Тап по своей планете в режиме SYSTEM плавно приближает камеру
                                     // и открывает инфо-шторку планеты вместо резкого прыжка в BASE.
+                                    clearSelection()
                                     selectedPlanetId = planet.id
-                                    selectedSlotId = null
-                                    selectedRemotePlanetId = null
-                                    selectedAnomalyId = null
                                     planetPanelOpen = true
                                 } else {
-                                    selectedAnomalyId = null
-                                    selectedSlotId = null
-                                    planetPanelOpen = false
+                                    clearSelection()
                                     selectedRemotePlanetId = planet.id
                                 }
                             },
                             onAnomaly = { anomaly ->
-                                selectedRemotePlanetId = null
-                                selectedSlotId = null
-                                planetPanelOpen = false
+                                clearSelection()
                                 selectedAnomalyId = anomaly.id
+                            },
+                            onMission = { mission ->
+                                clearSelection()
+                                selectedMissionId = mission.missionId
+                            },
+                            onStationedFleet = { planet ->
+                                clearSelection()
+                                selectedStationedFleetPlanetId = planet.id
                             },
                             projection = projection,
                             backdrop = false,
                             selectedAnomalyId = selectedAnomalyId,
-                            showLabels = visorVisible && !overlayOpen && selectedSlotId == null && !planetPanelOpen && selectedRemotePlanetId == null && selectedAnomalyId == null,
+                            selectedMissionId = selectedMissionId,
+                            selectedStationedFleetPlanetId = selectedStationedFleetPlanetId,
+                            showLabels = visorVisible && !overlayOpen && systemCameraFocus == null && selectedSlotId == null && selectedAnomalyId == null,
                             labelInsets = safeInsets,
                             now = now,
                             modifier = Modifier
@@ -467,7 +512,8 @@ fun VoidAlliancesApp(
             val ownedPlanets = state.planets.filter { it.ownerId == state.player.id }
             val unreadEmpireEvents = state.empireEvents.count { it.id !in seenEmpireEventIds }
             val hasRaidUnread = state.empireEvents.any {
-                it.id !in seenEmpireEventIds && it.kind == EmpireEventKind.PIRATE_RAID
+                it.id !in seenEmpireEventIds &&
+                    (it.kind == EmpireEventKind.PIRATE_RAID || it.kind == EmpireEventKind.PIRATE_RAID_WARNING)
             }
             val activeSystemName = activeSystemId?.let { state.system(it)?.name } ?: "—"
             val scaleHeaderLabel = when (scale) {
@@ -514,6 +560,8 @@ fun VoidAlliancesApp(
                         },
                         onDevClick = { showAdminPanel = !showAdminPanel },
                         actionsVisible = !overlayOpen,
+                        themeAccent = accent,
+                        themeSecondary = activePalette.secondary,
                     )
                 },
                 leftContent = { _ ->
@@ -528,6 +576,51 @@ fun VoidAlliancesApp(
                                 coords = if (scale == MapScale.GALAXY) galaxyCoordsText else systemCoordsText,
                                 accent = accent,
                             )
+                        }
+                    }
+                    if (scale == MapScale.SYSTEM && systemCameraFocus != null) {
+                        VisorButton(
+                            label = "← ОБЗОР СИСТЕМЫ",
+                            accent = accent,
+                            onClick = { clearSelection() },
+                            modifier = Modifier.width(138.dp).height(24.dp),
+                        )
+                    }
+                    val soonestRaid = state.activeRaids
+                        .filter { it.arrivesAt > now }
+                        .minByOrNull { it.arrivesAt }
+                    if (soonestRaid != null) {
+                        val raidPlanet = state.planet(soonestRaid.targetPlanetId)
+                        val raidPlanetName = (raidPlanet?.name ?: soonestRaid.targetPlanetId).uppercase(Locale.US)
+                        val raidShape = remember { TacticalChamferShape(5.dp) }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(raidShape)
+                                .background(VisorColors.Panel.copy(alpha = 0.94f), raidShape)
+                                .border(1.dp, VisorColors.PirateRaid.copy(alpha = 0.85f), raidShape)
+                                .clickable {
+                                    if (raidPlanet != null) {
+                                        clearSelection()
+                                        selectedPlanetId = raidPlanet.id
+                                        selectedSystemId = raidPlanet.systemId
+                                        scale = MapScale.SYSTEM
+                                        planetPanelOpen = true
+                                    }
+                                }
+                                .padding(horizontal = 7.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorIcon(VisorIcons.FactionPirates, tint = VisorColors.PirateRaid, size = 12.dp)
+                            VisorBadge(text = "НАЛЁТ", color = VisorColors.PirateRaid)
+                            VisorText(
+                                "$raidPlanetName · ${formatDuration(soonestRaid.arrivesAt - now)}",
+                                style = VisorType.micro,
+                                color = VisorColors.TextPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            VisorText("СИЛА ${soonestRaid.raidPower}", style = VisorType.micro, color = VisorColors.PirateRaid)
                         }
                     }
                     // Пролог-обучение: одна компактная подсказка без блокировки игры.
@@ -633,7 +726,7 @@ fun VoidAlliancesApp(
                     }
                 },
                 rightContent = { _ ->
-                    if (!overlayOpen && highestHq < 3) {
+                    if (!overlayOpen && highestHq < balanceConfig.capture.minimumHqLevel) {
                         ProtectorateBadge()
                     }
                 },
@@ -666,6 +759,8 @@ fun VoidAlliancesApp(
                         onToggleVisor = { visorVisible = !visorVisible },
                         onOpenFleetTroops = { showFleetTroops = true },
                         onOpenDebugLog = { showDebugLog = true },
+                        activeRaids = state.activeRaids,
+                        now = now,
                     )
                 },
                 minimizedToggle = {
@@ -712,6 +807,10 @@ fun VoidAlliancesApp(
                     val slot = selectedSlotId?.let { ownPlanet.slot(it) }
                     val remotePlanet = selectedRemotePlanetId?.let { state.planet(it) }
                     val selectedAnomaly = selectedAnomalyId?.let { state.anomaly(it) }
+                    val selectedMission = selectedMissionId?.let { mid -> uiState.fleets.firstOrNull { it.missionId == mid } }
+                    val selectedStationedPlanet = selectedStationedFleetPlanetId
+                        ?.let { pid -> uiState.planet(pid) }
+                        ?.takeIf { it.stationedFleet.values.any { count -> count > 0 } }
                     if (drawerOpen) {
                         Box(
                             Modifier
@@ -719,27 +818,28 @@ fun VoidAlliancesApp(
                                 .pointerInput(Unit) { detectTapGestures { clearSelection() } },
                         )
                     }
-                    val isCompactOwnPlanetDrawer = scale == MapScale.SYSTEM &&
-                        planetPanelOpen &&
+                    val isCompactSystemFocusDrawer = scale == MapScale.SYSTEM &&
+                        (planetPanelOpen || selectedMission != null || selectedStationedPlanet != null) &&
                         slot == null &&
                         remotePlanet == null &&
                         selectedAnomaly == null
+                    val isCompactOwnPlanetDrawer = isCompactSystemFocusDrawer && planetPanelOpen
                     val ownPlanetDamagedCount = ownPlanet.slots.count { it.damaged && it.type != null }
                     ActionDrawer(
                         visible = drawerOpen,
                         accent = accent,
                         onClose = { clearSelection() },
                         scrollable = drawerOpen && remotePlanet == null && selectedAnomaly == null,
-                        widthFraction = if (isCompactOwnPlanetDrawer) spec.ownPlanetDrawerFraction else spec.drawerMaxWidthFraction,
-                        minWidth = if (isCompactOwnPlanetDrawer) 220.dp else 260.dp,
-                        maxWidth = if (isCompactOwnPlanetDrawer) 420.dp else 640.dp,
+                        widthFraction = if (isCompactSystemFocusDrawer) spec.ownPlanetDrawerFraction else spec.drawerMaxWidthFraction,
+                        minWidth = if (isCompactSystemFocusDrawer) 220.dp else 260.dp,
+                        maxWidth = if (isCompactSystemFocusDrawer) 420.dp else 640.dp,
                         headerTitle = if (isCompactOwnPlanetDrawer) ownPlanet.name.uppercase(java.util.Locale.US) else null,
                         headerBadge = if (isCompactOwnPlanetDrawer && ownPlanetDamagedCount > 0) "! 50% · $ownPlanetDamagedCount" else null,
                         headerIcon = if (isCompactOwnPlanetDrawer) VisorIcons.factionEmblem(state.player.faction) else null,
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .then(
-                                if (isCompactOwnPlanetDrawer) {
+                                if (isCompactSystemFocusDrawer) {
                                     Modifier.padding(top = 42.dp, bottom = 36.dp, end = 6.dp)
                                 } else {
                                     Modifier
@@ -783,6 +883,47 @@ fun VoidAlliancesApp(
                                     localResources = ownPlanet.resources,
                                     empireFlagshipCount = empireFlagshipCount,
                                     flagshipLimit = flagshipLimit,
+                                    balanceConfig = balanceConfig,
+                                )
+                            }
+                            selectedMission != null -> {
+                                MissionFocusContent(
+                                    state = uiState,
+                                    mission = selectedMission,
+                                    now = now,
+                                    accent = accent,
+                                    onRecall = {
+                                        run { game.cancelMission(selectedMission.missionId) }
+                                    },
+                                    onBoost = {
+                                        collectMissionSafely(selectedMission.missionId)
+                                    },
+                                    onReturnToSystem = { clearSelection() },
+                                )
+                            }
+                            selectedStationedPlanet != null -> {
+                                val stationedSystemName = state.system(selectedStationedPlanet.systemId)?.name
+                                    ?: selectedStationedPlanet.systemId
+                                val stationedFlagship = FleetLoadout.resolveFlagship(
+                                    selectedStationedPlanet.stationedFleet,
+                                    flagshipPlans[selectedStationedPlanet.id],
+                                )
+                                StationedFleetFocusContent(
+                                    planet = selectedStationedPlanet,
+                                    systemName = stationedSystemName,
+                                    flagship = stationedFlagship,
+                                    accent = accent,
+                                    onOpenFleetTroops = {
+                                        clearSelection()
+                                        showFleetTroops = true
+                                    },
+                                    onOpenPlanet = {
+                                        clearSelection()
+                                        selectedPlanetId = selectedStationedPlanet.id
+                                        selectedSystemId = selectedStationedPlanet.systemId
+                                        planetPanelOpen = true
+                                    },
+                                    onReturnToSystem = { clearSelection() },
                                 )
                             }
                             remotePlanet != null -> {
@@ -856,6 +997,9 @@ fun VoidAlliancesApp(
                             }
                             planetPanelOpen -> {
                                 val lastBattle = state.battleReports.lastOrNull()
+                                val planetRaid = state.activeRaids
+                                    .filter { it.targetPlanetId == ownPlanet.id && it.arrivesAt > now }
+                                    .minByOrNull { it.arrivesAt }
                                 PlanetActionContent(
                                     planet = ownPlanet,
                                     faction = state.player.faction,
@@ -898,6 +1042,8 @@ fun VoidAlliancesApp(
                                     onRepairSlot = { slotId ->
                                         run { game.repairBuilding(ownPlanet.id, slotId) }
                                     },
+                                    balanceConfig = balanceConfig,
+                                    incomingRaid = planetRaid,
                                 )
                             }
                         }
@@ -912,6 +1058,7 @@ fun VoidAlliancesApp(
                     selectedPlanetId = selectedPlanetId,
                     onDismiss = { showAdminPanel = false },
                     scope = scope,
+                    accent = accent,
                 )
             }
 
@@ -934,15 +1081,15 @@ fun VoidAlliancesApp(
                     rookieShieldAvailable = rookieShield.available,
                     rookieShieldEnabled = rookieShield.active,
                     onToggleRookieShield = { enabled -> run { game.setRookieShieldEnabled(enabled) } },
+                    themeAccent = accent,
+                    activeRaids = state.activeRaids,
+                    now = now,
                     onSelectPlanet = { planetId ->
                         val target = state.planet(planetId)
                         if (target != null && target.ownerId == state.player.id) {
                             selectedPlanetId = target.id
                             selectedSystemId = target.systemId
-                            selectedSlotId = null
-                            selectedRemotePlanetId = null
-                            selectedAnomalyId = null
-                            planetPanelOpen = false
+                            clearSelection()
                             scale = MapScale.BASE
                         }
                         showProfile = false
@@ -954,6 +1101,12 @@ fun VoidAlliancesApp(
                 SettingsDialog(
                     visorVisible = visorVisible,
                     onToggleVisor = { visorVisible = !visorVisible },
+                    accent = accent,
+                    playerFaction = state.player.faction,
+                    themeMode = uiThemeMode,
+                    onSelectThemeMode = { mode ->
+                        PlanetLightSettings.saveUiTheme(context, mode.name)
+                    },
                     debugPlanetName = debugBasePlanet?.name ?: "-",
                     debugBiomeName = (debugBiomeOverride ?: debugBasePlanet?.biome)?.name ?: "-",
                     onCyclePlanet = {
@@ -1126,7 +1279,8 @@ fun VoidAlliancesApp(
                                     VisorText("СОБЫТИЙ ПОКА НЕТ", style = VisorType.micro, color = VisorColors.TextDim)
                                 } else {
                                     events.forEach { event ->
-                                        val isRaid = event.kind == EmpireEventKind.PIRATE_RAID
+                                        val isRaid = event.kind == EmpireEventKind.PIRATE_RAID ||
+                                            event.kind == EmpireEventKind.PIRATE_RAID_WARNING
                                         val eventColor = when {
                                             isRaid -> VisorColors.PirateRaid
                                             event.kind == EmpireEventKind.BATTLE_LOST || event.kind == EmpireEventKind.ANOMALY_FAILED -> VisorColors.ProgressAttack
@@ -1139,7 +1293,7 @@ fun VoidAlliancesApp(
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 VisorBadge(
-                                                    text = if (isRaid) "PIRATE_RAID" else event.kind.displayName,
+                                                    text = if (event.kind == EmpireEventKind.PIRATE_RAID) "PIRATE_RAID" else event.kind.displayName,
                                                     color = eventColor,
                                                 )
                                                 VisorText(formatEventTime(event.timestamp, now), style = VisorType.micro, color = VisorColors.TextDim)
@@ -1206,6 +1360,7 @@ fun VoidAlliancesApp(
                     }
                 }
             }
+    }
     }
 }
 

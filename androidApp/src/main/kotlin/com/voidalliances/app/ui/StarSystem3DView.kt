@@ -7,6 +7,7 @@ import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.CrossSystemLeg
 import com.voidalliances.app.render.StarSystemRenderer
 import com.voidalliances.app.render.StarSystemScene
+import com.voidalliances.app.render.SystemCameraFocus
 import com.voidalliances.core.model.GameState
 import android.content.Context
 import android.graphics.PixelFormat
@@ -41,6 +42,7 @@ fun StarSystem3DView(
     modifier: Modifier = Modifier,
     systemId: String? = null,
     focusPlanetId: String? = null,
+    cameraFocus: SystemCameraFocus? = focusPlanetId?.let(SystemCameraFocus::PlanetFocus),
     now: Long = state.serverTimestamp,
     onBackgroundTap: () -> Unit = {},
 ) {
@@ -48,20 +50,6 @@ fun StarSystem3DView(
     val activeSystemId = systemId ?: ownPlanet?.systemId
 
     val scene = remember(activeSystemId) { StarSystemScene() }
-    SideEffect {
-        val sysPlanets = state.planets.filter { it.systemId == activeSystemId }
-        scene.planets = sysPlanets
-        // Фильтруем аномалии по тому же игровому времени `now`, что и SystemMapLayer,
-        // чтобы индексы проекции и хит-тест совпадали 1-в-1.
-        scene.anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
-        // Межсистемные флоты тоже входят в сцену: показываем их на вылете/подлёте.
-        scene.missions = state.missionsInSystem(activeSystemId)
-        scene.crossSystemLegs = state.crossSystemLegs(activeSystemId)
-        scene.simTimeMs = state.serverTimestamp
-        scene.timeScale = state.timeScale
-        scene.snapshotRealtimeMs = android.os.SystemClock.elapsedRealtime()
-    }
-
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val renderer = remember(activeSystemId, scene, state.player.faction) {
@@ -74,7 +62,22 @@ fun StarSystem3DView(
             playerFaction = state.player.faction,
         )
     }
-    LaunchedEffect(focusPlanetId) { renderer.setFocus(focusPlanetId) }
+    SideEffect {
+        val sysPlanets = state.planets.filter { it.systemId == activeSystemId }
+        scene.planets = sysPlanets
+        // Фильтруем аномалии по тому же игровому времени `now`, что и SystemMapLayer,
+        // чтобы индексы проекции и хит-тест совпадали 1-в-1.
+        scene.anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
+        // Межсистемные флоты тоже входят в сцену: показываем их на вылете/подлёте.
+        scene.missions = state.missionsInSystem(activeSystemId)
+        scene.stationedFleetPlanets = state.stationedFleetPlanetsInSystem(activeSystemId)
+        scene.crossSystemLegs = state.crossSystemLegs(activeSystemId)
+        scene.simTimeMs = state.serverTimestamp
+        scene.timeScale = state.timeScale
+        scene.snapshotRealtimeMs = android.os.SystemClock.elapsedRealtime()
+        renderer.accent = accent.toRgba()
+    }
+    LaunchedEffect(cameraFocus) { renderer.setCameraFocus(cameraFocus) }
     var glView by remember { mutableStateOf<StarSystemGlSurfaceView?>(null) }
     DisposableEffect(renderer, glView) {
         val view = glView

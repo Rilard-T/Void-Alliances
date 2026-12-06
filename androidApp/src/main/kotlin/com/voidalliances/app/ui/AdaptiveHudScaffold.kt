@@ -48,6 +48,7 @@ import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.StarSystem
+import com.voidalliances.core.raid.ActiveRaid
 
 /**
  * Связный адаптивный каркас HUD по периметру экрана.
@@ -142,6 +143,8 @@ fun AdaptiveBottomHudBar(
     onToggleVisor: () -> Unit,
     onOpenFleetTroops: (() -> Unit)? = null,
     onOpenDebugLog: (() -> Unit)? = null,
+    activeRaids: List<ActiveRaid> = emptyList(),
+    now: Long = System.currentTimeMillis(),
 ) {
     val density = LocalDensity.current
     val currentColony = ownedPlanets.firstOrNull { it.id == selectedPlanetId } ?: ownedPlanets.firstOrNull()
@@ -164,18 +167,27 @@ fun AdaptiveBottomHudBar(
             )
             if (!overlayOpen && currentColony != null) {
                 val currentDamaged = currentColony.slots.any { it.damaged }
+                val soonestRaid = activeRaids.filter { it.arrivesAt > now }.minByOrNull { it.arrivesAt }
+                val currentColonyRaid = activeRaids
+                    .filter { it.targetPlanetId == currentColony.id && it.arrivesAt > now }
+                    .minByOrNull { it.arrivesAt }
+                val chipRaid = currentColonyRaid ?: soonestRaid
                 val dropdownShape = remember { TacticalChamferShape(5.dp) }
                 val currentDropdownOpen by rememberUpdatedState(colonyDropdownOpen)
                 Box {
                     Row(
                         modifier = Modifier
-                            .widthIn(min = 112.dp, max = 168.dp)
+                            .widthIn(min = 112.dp, max = 220.dp)
                             .height(24.dp)
                             .clip(dropdownShape)
                             .background(VisorColors.Panel.copy(alpha = 0.90f), dropdownShape)
                             .border(
                                 1.dp,
-                                if (currentDamaged) VisorColors.ProgressAttack.copy(alpha = 0.7f) else accent.copy(alpha = 0.50f),
+                                when {
+                                    chipRaid != null -> VisorColors.PirateRaid.copy(alpha = 0.85f)
+                                    currentDamaged -> VisorColors.ProgressAttack.copy(alpha = 0.7f)
+                                    else -> accent.copy(alpha = 0.50f)
+                                },
                                 dropdownShape,
                             )
                             .pointerInput(Unit) { detectTapGestures { colonyDropdownOpen = !currentDropdownOpen } }
@@ -188,6 +200,13 @@ fun AdaptiveBottomHudBar(
                             style = VisorType.micro,
                             color = VisorColors.TextPrimary,
                         )
+                        if (chipRaid != null) {
+                            VisorText(
+                                "⚠ ${formatDuration(chipRaid.arrivesAt - now)}",
+                                style = VisorType.micro,
+                                color = VisorColors.PirateRaid,
+                            )
+                        }
                         if (currentDamaged) {
                             VisorText("!", style = VisorType.micro, color = VisorColors.ProgressAttack)
                         }
@@ -205,7 +224,7 @@ fun AdaptiveBottomHudBar(
                                 chamfer = 6.dp,
                                 consumeClicks = true,
                                 contentPadding = PaddingValues(6.dp),
-                                modifier = Modifier.width(204.dp),
+                                modifier = Modifier.width(236.dp),
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -217,14 +236,21 @@ fun AdaptiveBottomHudBar(
                                     ownedPlanets.forEach { colony ->
                                         val active = colony.id == selectedPlanetId
                                         val damaged = colony.slots.any { it.damaged }
+                                        val colonyRaid = activeRaids
+                                            .filter { it.targetPlanetId == colony.id && it.arrivesAt > now }
+                                            .minByOrNull { it.arrivesAt }
                                         val label = buildString {
                                             append(shortLabel(colony.name, 12))
                                             append(" · HQ ${colony.hqLevel}")
+                                            if (colonyRaid != null) {
+                                                append(" · ⚠ ${formatDuration(colonyRaid.arrivesAt - now)}")
+                                            }
                                             if (damaged) append(" !")
                                         }
                                         VisorButton(
                                             label = label,
                                             accent = when {
+                                                colonyRaid != null -> VisorColors.PirateRaid
                                                 damaged -> VisorColors.ProgressAttack
                                                 active -> accent
                                                 else -> VisorColors.TextDim

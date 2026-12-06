@@ -10,7 +10,9 @@ import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
@@ -21,6 +23,7 @@ import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.model.TroopCatalog
+import com.voidalliances.core.raid.ActiveRaid
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -191,6 +194,8 @@ fun SlotActionContent(
     /** Текущее число флагманов (авианосцев) игрока и лимит по империи. */
     empireFlagshipCount: Int = 0,
     flagshipLimit: Int = 1,
+    /** Живая конфигурация баланса сервера (обновляется после правок в DEV). */
+    balanceConfig: BalanceConfig = BalanceConfig.default(),
 ) {
     VisorText(
         if (slot.isOrbitalSlot) "ORBITAL SLOT" else "SLOT ${"%02d".format(slot.slotId)}",
@@ -296,6 +301,7 @@ fun SlotActionContent(
                 .filter { it.type == BuildingType.TRADE_HUB }
                 .sumOf { it.effectiveLevel }
                 .coerceAtLeast(slot.effectiveLevel),
+            config = balanceConfig,
         )
         VisorText(effect.description, style = VisorType.micro, color = VisorColors.TextDim)
         VisorText("Сейчас: ${effect.current}", style = VisorType.micro, color = accent)
@@ -703,6 +709,10 @@ fun PlanetActionContent(
     onRepairAll: (() -> Unit)? = null,
     /** Точечный ремонт выбранного слота со склада этой планеты. */
     onRepairSlot: ((Int) -> Unit)? = null,
+    /** Живая конфигурация баланса сервера. */
+    balanceConfig: BalanceConfig = BalanceConfig.default(),
+    /** Ближайший обнаруженный пиратский налёт на эту планету (если есть). */
+    incomingRaid: ActiveRaid? = null,
 ) {
     val damagedSlots = planet.slots.filter { it.damaged && it.type != null }
     val damagedCount = damagedSlots.size
@@ -737,6 +747,37 @@ fun PlanetActionContent(
         style = VisorType.micro,
         color = VisorColors.TextDim,
     )
+    if (incomingRaid != null && incomingRaid.arrivesAt > now) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(VisorColors.PirateRaid.copy(alpha = 0.12f), RoundedCornerShape(2.dp))
+                .border(1.dp, VisorColors.PirateRaid.copy(alpha = 0.80f), RoundedCornerShape(2.dp))
+                .padding(7.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorIcon(VisorIcons.FactionPirates, tint = VisorColors.PirateRaid, size = 13.dp)
+                VisorText(
+                    "НАЛЁТ ПИРАТОВ · ${formatDuration(incomingRaid.arrivesAt - now)}",
+                    style = VisorType.micro,
+                    color = VisorColors.PirateRaid,
+                    modifier = Modifier.weight(1f),
+                )
+                VisorBadge(text = "СИЛА ${incomingRaid.raidPower}", color = VisorColors.PirateRaid)
+            }
+            VisorText(
+                "Усильте гарнизон, орбитальную оборону или перебросьте флот до прибытия.",
+                style = VisorType.micro,
+                color = VisorColors.TextPrimary,
+                maxLines = 2,
+            )
+        }
+    }
     if (damagedCount > 0) {
         val allRepairCost = CaptureDamage.repairAllCost(planet)
         val canRepairAll = localResources.covers(allRepairCost) && onRepairAll != null
@@ -818,7 +859,7 @@ fun PlanetActionContent(
             ResourceReadout("GAS", localResources.gas, VisorColors.Gas)
             ResourceReadout("CRY", localResources.crystals, VisorColors.Crystals)
         }
-        val production = Economy.productionPerSecond(planet, faction)
+        val production = Economy.productionPerSecond(planet, faction, balanceConfig)
         VisorText(
             "PROD/s ${formatAmount(production.metal)} M · ${formatAmount(production.gas)} G · ${formatAmount(production.crystals)} C",
             style = VisorType.micro,
@@ -966,10 +1007,11 @@ fun RemotePlanetActionContent(
 ) {
     val owner = targetPlanet.ownerId?.let { state.playerById(it) }
     val isOwnTarget = targetPlanet.ownerId == state.player.id
+    val minCaptureHq = state.balanceConfig.capture.minimumHqLevel
     // Протекторат ограничивает игрока, а не цель: пока HQ игрока ниже порога,
     // PvP-атаки недоступны. NPC-планеты и свои планеты не блокируются.
     val ownHq = state.planets.filter { it.ownerId == state.player.id }.maxOfOrNull { it.hqLevel } ?: 0
-    val underProtectorate = owner != null && !isOwnTarget && ownHq < 3
+    val underProtectorate = owner != null && !isOwnTarget && ownHq < minCaptureHq
 
     // При переброске на свою планету исключаем саму цель из источников вылета.
     val selectableOrigins = if (isOwnTarget) {
@@ -1109,8 +1151,8 @@ fun RemotePlanetActionContent(
         if (clamped.gas != cargoGas) cargoGas = clamped.gas
         if (clamped.crystals != cargoCrystal) cargoCrystal = clamped.crystals
     }
-    val eta = if (selectedFleet.isNotEmpty()) Economy.travelSeconds(distance, selectedFleet, state.player.faction) * 1000L else 0L
-    val spyEta = if (selectedFleet.isNotEmpty()) Economy.anomalyTravelSeconds(distance, selectedFleet, state.player.faction) * 1000L else 0L
+    val eta = if (selectedFleet.isNotEmpty()) Economy.travelSeconds(distance, selectedFleet, state.player.faction, state.balanceConfig) * 1000L else 0L
+    val spyEta = if (selectedFleet.isNotEmpty()) Economy.anomalyTravelSeconds(distance, selectedFleet, state.player.faction, state.balanceConfig) * 1000L else 0L
     val cargoSelected = cargoMetal + cargoGas + cargoCrystal
     val cargoFree = (cargoCapacity - cargoSelected).coerceAtLeast(0.0)
 
@@ -1127,7 +1169,7 @@ fun RemotePlanetActionContent(
             color = if (underProtectorate) VisorColors.VesperaSecondary else VisorColors.TextDim,
         )
         if (underProtectorate) {
-            VisorText("ЗАЩИТА НОВИЧКА: PVP-АТАКИ ДО HQ 3, РАЗВЕДКА ДОСТУПНА", style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
+            VisorText("ЗАЩИТА НОВИЧКА: PVP-АТАКИ ДО HQ $minCaptureHq, РАЗВЕДКА ДОСТУПНА", style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
         }
         if (Economy.revealsFleetComposition(selectedOrigin.scannerLevel)) {
             val garrison = targetPlanet.garrison.filterValues { it > 0 }
@@ -1151,7 +1193,7 @@ fun RemotePlanetActionContent(
             VisorText("СКАН РЕСУРСОВ ЦЕЛИ: ??? (СКАНЕР УР.2)", style = VisorType.micro, color = VisorColors.TextDim)
         }
         VisorText(
-            "РАДИУС ОБНАРУЖЕНИЯ: ${formatAmount(selectedOrigin.detectionRadius)} ЕД.",
+            "РАДИУС ОБНАРУЖЕНИЯ: ${formatAmount(Economy.scanRadiusUnits(selectedOrigin.scannerLevel, state.balanceConfig))} ЕД.",
             style = VisorType.micro,
             color = VisorColors.TextDim,
         )
@@ -1402,7 +1444,7 @@ fun RemotePlanetActionContent(
             samePlanetBlocked -> "ЗАБЛОКИРОВАНО: НУЖНА ДРУГАЯ КОЛОНИЯ-ИСТОЧНИК ДЛЯ ПЕРЕБРОСКИ"
             availableShips.isEmpty() -> "ЗАБЛОКИРОВАНО: НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}"
             !canLaunch -> "ЗАБЛОКИРОВАНО: ВЫБЕРИТЕ ХОТЯ БЫ ОДИН КОРАБЛЬ ДЛЯ МИССИИ"
-            !isOwnTarget && underProtectorate -> "АТАКА ЗАБЛОКИРОВАНА: ВАШ HQ < 3"
+            !isOwnTarget && underProtectorate -> "АТАКА ЗАБЛОКИРОВАНА: ВАШ HQ < $minCaptureHq"
             !isOwnTarget && combatSelectedFleet.isEmpty() && transportSelectedFleet.isNotEmpty() ->
                 "ТРАНСПОРТ ОТДЕЛЁН В БЛОК СНАБЖЕНИЯ: ДЛЯ АТАКИ НУЖЕН БОЕВОЙ СТРОЙ С АВИАНОСЦЕМ"
             !isOwnTarget && !hasFlagship -> "АТАКА ЗАБЛОКИРОВАНА: НУЖЕН АВИАНОСЕЦ-ФЛАГМАН"
@@ -1433,7 +1475,7 @@ fun RemotePlanetActionContent(
         }
         if (!isOwnTarget) {
             VisorButton(
-                label = if (underProtectorate) "АТАКА (НУЖЕН HQ 3)" else "ОТПРАВИТЬ ФЛОТ (АТАКА)",
+                label = if (underProtectorate) "АТАКА (НУЖЕН HQ $minCaptureHq)" else "ОТПРАВИТЬ ФЛОТ (АТАКА)",
                 accent = VisorColors.ProgressAttack,
                 enabled = !samePlanetBlocked && combatSelectedFleet.isNotEmpty() && !underProtectorate && hasFlagship,
                 onClick = { onLaunchMission(selectedOrigin, MissionType.ATTACK, combatSelectedFleet, selectedTroops, Resources()) },
@@ -1592,8 +1634,8 @@ fun AnomalyActionContent(
     val assignedMission = state.fleets.firstOrNull { it.targetAnomalyId == anomaly.id }
     val activeMission = assignedMission?.takeIf { it.status == com.voidalliances.core.model.MissionStatus.IN_TRANSIT }
     val bodyScroll = rememberScrollState()
-    val orbitMs = BalanceConfig.default().missions.anomalyOrbitMs
-    val travelMs = if (selectedFleet.isEmpty()) 0L else Economy.anomalyTravelSeconds(distance, selectedFleet, state.player.faction) * 1000L
+    val orbitMs = state.balanceConfig.missions.anomalyOrbitMs
+    val travelMs = if (selectedFleet.isEmpty()) 0L else Economy.anomalyTravelSeconds(distance, selectedFleet, state.player.faction, state.balanceConfig) * 1000L
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Закреплённая шапка окна сигнала: при прокрутке заголовок не уезжает
@@ -1889,4 +1931,247 @@ fun shortName(type: BuildingType): String = when (type) {
     BuildingType.TECH_LAB -> "LAB"
     BuildingType.TRADE_HUB -> "TRADE"
     BuildingType.ORBITAL_DEFENSE -> "DEF"
+}
+
+/**
+ * Компактная тактическая карточка для 3D-фокуса на летящем или патрулирующем миссионном флоте.
+ */
+@Composable
+fun MissionFocusContent(
+    state: GameState,
+    mission: FleetMission,
+    now: Long,
+    accent: Color,
+    onRecall: () -> Unit,
+    onBoost: () -> Unit,
+    onReturnToSystem: () -> Unit,
+) {
+    val originName = state.planet(mission.originPlanetId)?.name?.uppercase(Locale.US) ?: mission.originPlanetId
+    val targetName = mission.targetName?.uppercase(Locale.US)
+        ?: mission.targetPlanetId?.let { state.planet(it)?.name?.uppercase(Locale.US) }
+        ?: mission.targetAnomalyId?.let { state.anomaly(it)?.type?.displayName?.uppercase(Locale.US) }
+        ?: "ЦЕЛЬ"
+    val isArrived = mission.status == MissionStatus.ARRIVED
+    val isReturning = mission.status == MissionStatus.RETURNING
+    val statusBadge = when {
+        isArrived -> "НА ОРБИТЕ"
+        isReturning -> "ВОЗВРАТ"
+        else -> mission.missionType.name
+    }
+    val statusColor = when {
+        isArrived -> VisorColors.AegisAccent
+        isReturning -> accent
+        mission.targetAnomalyId != null -> VisorColors.VesperaAccent
+        else -> VisorColors.ProgressAttack
+    }
+    val remainingMs = if (isArrived) {
+        mission.orbitRemainingSeconds(now) * 1000L
+    } else {
+        (mission.arrivalTime - now).coerceAtLeast(0L)
+    }
+
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VisorBadge(text = statusBadge, color = statusColor)
+        VisorText(
+            if (isReturning) "$targetName → $originName" else "$originName → $targetName",
+            style = VisorType.label,
+            color = VisorColors.TextPrimary,
+            modifier = Modifier.weight(1f),
+        )
+    }
+    VisorText(
+        if (isArrived) "Орбитальная процедура: ${formatDuration(remainingMs)}"
+        else "Время в пути: ${formatDuration(remainingMs)}",
+        style = VisorType.micro,
+        color = statusColor,
+    )
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(VisorColors.Void.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+            .padding(7.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        VisorText("СОСТАВ ФЛОТА", style = VisorType.micro, color = accent)
+        mission.ships.entries.filter { it.value > 0 }.forEach { (ship, count) ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorIcon(
+                    imageVector = VisorIcons.shipSilhouette(ship.hull),
+                    tint = if (ship.hull == ShipClass.CARRIER) VisorColors.VoidCores else accent,
+                    size = 12.dp,
+                )
+                VisorText(
+                    "${ship.hull.displayName.uppercase(Locale.US)} ${ship.tier.name}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                VisorText("×$count", style = VisorType.micro, color = accent)
+            }
+        }
+        val totalTroops = mission.troops.values.sum()
+        if (totalTroops > 0) {
+            VisorText(
+                "ДЕСАНТ: " + mission.troops.entries.filter { it.value > 0 }
+                    .joinToString(" · ") { "${it.key.displayName} ${it.value}" },
+                style = VisorType.micro,
+                color = VisorColors.Gas,
+                maxLines = 2,
+            )
+        }
+        if (mission.cargo.totalUnits > 0.0) {
+            VisorText(
+                "ГРУЗ: ${formatAmount(mission.cargo.metal)} M · ${formatAmount(mission.cargo.gas)} G · ${formatAmount(mission.cargo.crystals)} C",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+            )
+        }
+    }
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (isArrived) {
+            VisorButton(
+                label = "ФОРСАЖ",
+                accent = VisorColors.AegisAccent,
+                onClick = onBoost,
+                modifier = Modifier.weight(1f).height(26.dp),
+            )
+        } else if (!isReturning) {
+            VisorButton(
+                label = "ВЕРНУТЬ",
+                accent = VisorColors.ProgressAttack,
+                onClick = onRecall,
+                modifier = Modifier.weight(1f).height(26.dp),
+            )
+        }
+        VisorButton(
+            label = "ОБЗОР СИСТЕМЫ",
+            accent = accent,
+            onClick = onReturnToSystem,
+            modifier = Modifier.weight(1f).height(26.dp),
+        )
+    }
+}
+
+/**
+ * Компактная карточка стоящего на орбитальном патруле флота/авианосца у планеты.
+ */
+@Composable
+fun StationedFleetFocusContent(
+    planet: Planet,
+    systemName: String,
+    flagship: ShipType?,
+    accent: Color,
+    onOpenFleetTroops: () -> Unit,
+    onOpenPlanet: () -> Unit,
+    onReturnToSystem: () -> Unit,
+) {
+    val activeShips = planet.stationedFleet.filterValues { it > 0 }
+    val totalShips = activeShips.values.sum()
+    val hasCarrier = activeShips.keys.any { it.hull == ShipClass.CARRIER }
+    val troopCap = activeShips.entries.sumOf { (ship, count) -> ship.stats.troopCapacity * count }
+    val cargoCap = activeShips.entries.sumOf { (ship, count) -> ship.stats.cargoCapacity * count }
+    val garrisonCount = planet.garrison.values.sum()
+
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VisorIcon(
+            imageVector = if (hasCarrier) VisorIcons.ShipCarrier else VisorIcons.ShipFighter,
+            tint = if (hasCarrier) VisorColors.VoidCores else accent,
+            size = 14.dp,
+        )
+        VisorText(
+            planet.name.uppercase(Locale.US),
+            style = VisorType.label,
+            color = VisorColors.TextPrimary,
+            modifier = Modifier.weight(1f),
+        )
+        VisorBadge(
+            text = if (hasCarrier) "★ АВИАНОСЕЦ" else "ПАТРУЛЬ",
+            color = if (hasCarrier) VisorColors.VoidCores else accent,
+        )
+    }
+    VisorText(
+        "СИСТЕМА ${systemName.uppercase(Locale.US)} · ОРБИТАЛЬНЫЙ ПАТРУЛЬ · $totalShips КОР.",
+        style = VisorType.micro,
+        color = VisorColors.TextDim,
+    )
+    if (flagship != null) {
+        VisorText(
+            "ФЛАГМАН: ${flagship.hull.displayName.uppercase(Locale.US)} ${flagship.tier.name}",
+            style = VisorType.micro,
+            color = VisorColors.VoidCores,
+        )
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(VisorColors.Void.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+            .padding(7.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        VisorText("ЭСКАДРА НА ОРБИТЕ", style = VisorType.micro, color = accent)
+        activeShips.forEach { (ship, count) ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorIcon(
+                    imageVector = VisorIcons.shipSilhouette(ship.hull),
+                    tint = if (ship.hull == ShipClass.CARRIER) VisorColors.VoidCores else accent,
+                    size = 12.dp,
+                )
+                VisorText(
+                    "${ship.hull.displayName.uppercase(Locale.US)} ${ship.tier.name}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                VisorText("×$count", style = VisorType.micro, color = accent)
+            }
+        }
+        VisorText(
+            "ДЕСАНТНЫХ МЕСТ: ${formatAmount(troopCap)} · ТРЮМ: ${formatAmount(cargoCap)} · КАЗАРМА: $garrisonCount",
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+            maxLines = 2,
+        )
+    }
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        VisorButton(
+            label = "ФЛОТ И ДЕСАНТ",
+            accent = VisorColors.VesperaSecondary,
+            onClick = onOpenFleetTroops,
+            modifier = Modifier.weight(1f).height(26.dp),
+        )
+        VisorButton(
+            label = "ПЛАНЕТА",
+            accent = accent,
+            onClick = onOpenPlanet,
+            modifier = Modifier.weight(1f).height(26.dp),
+        )
+    }
+    VisorButton(
+        label = "ОБЗОР СИСТЕМЫ",
+        accent = accent,
+        onClick = onReturnToSystem,
+        modifier = Modifier.fillMaxWidth().height(24.dp),
+    )
 }

@@ -1,5 +1,6 @@
 package com.voidalliances.core.model
 
+import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.offline.OfflineSummary
@@ -85,7 +86,12 @@ data class GameState(
      * Необязательный пролог-обучение в начальной системе.
      * Шаги можно выполнять в любом порядке и отключить подсказки.
      */
-    val prologue: PrologueProgress = PrologueProgress()
+    val prologue: PrologueProgress = PrologueProgress(),
+    /**
+     * Актуальная конфигурация баланса сервера (для синхронизации клиентских
+     * подсказок, лимитов флагманов, альянсов, добычи и таймингов после правок в DEV).
+     */
+    val balanceConfig: BalanceConfig = BalanceConfig()
 ) {
     fun planet(planetId: String): Planet? = planets.firstOrNull { it.id == planetId }
 
@@ -184,9 +190,9 @@ data class GameState(
         ownedPlanets().fold(Resources()) { total, planet -> total + planet.resources }
 
     /** Суммарная добыча всех колоний в секунду. */
-    fun empireProductionPerSecond(): Resources =
+    fun empireProductionPerSecond(config: BalanceConfig = balanceConfig): Resources =
         ownedPlanets().fold(Resources()) { total, planet ->
-            total + com.voidalliances.core.economy.Economy.productionPerSecond(planet, player.faction)
+            total + com.voidalliances.core.economy.Economy.productionPerSecond(planet, player.faction, config)
         }
 
     /** Все корабли игрока: на планетах + в полёте. */

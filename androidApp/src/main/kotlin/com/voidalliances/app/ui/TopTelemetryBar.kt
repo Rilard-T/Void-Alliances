@@ -70,16 +70,19 @@ fun TopTelemetryBar(
     onCycleSpeed: () -> Unit = {},
     onDevClick: () -> Unit = {},
     actionsVisible: Boolean = true,
+    themeAccent: Color = player.faction.visorAccent(),
+    themeSecondary: Color = player.faction.visorSecondary(),
     modifier: Modifier = Modifier,
 ) {
-    val accent = player.faction.visorAccent()
+    val accent = themeAccent
     val barShape = remember { TacticalChamferShape(6.dp) }
+    val barBg = LocalVisorPalette.current.panelBg
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 36.dp)
             .clip(barShape)
-            .background(VisorColors.Panel.copy(alpha = 0.90f), barShape)
+            .background(barBg.copy(alpha = 0.90f), barShape)
             .border(1.dp, accent.copy(alpha = 0.40f), barShape)
             .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
@@ -150,7 +153,7 @@ fun TopTelemetryBar(
                     }
                     VisorButton(
                         label = allianceLabel,
-                        accent = if (pendingAllianceApps > 0) VisorColors.VoidCores else VisorColors.VesperaSecondary,
+                        accent = if (pendingAllianceApps > 0) VisorColors.VoidCores else themeSecondary,
                         onClick = onAllianceClick,
                         modifier = Modifier
                             .widthIn(min = if (compact) 38.dp else 58.dp)
@@ -164,7 +167,7 @@ fun TopTelemetryBar(
                         label = journalLabel,
                         accent = when {
                             hasRaidUnread -> VisorColors.PirateRaid
-                            unreadEmpireEvents > 0 -> VisorColors.VesperaSecondary
+                            unreadEmpireEvents > 0 -> themeSecondary
                             else -> VisorColors.TextDim
                         },
                         onClick = onJournalClick,
@@ -174,13 +177,13 @@ fun TopTelemetryBar(
                     )
                     VisorButton(
                         label = speedLabel,
-                        accent = VisorColors.VesperaSecondary,
+                        accent = themeSecondary,
                         onClick = onCycleSpeed,
                         modifier = Modifier.width(if (compact) 34.dp else 40.dp).height(22.dp),
                     )
                     VisorButton(
                         label = "DEV",
-                        accent = VisorColors.VesperaSecondary,
+                        accent = themeSecondary,
                         onClick = onDevClick,
                         modifier = Modifier.width(if (compact) 32.dp else 38.dp).height(22.dp),
                     )
@@ -258,6 +261,10 @@ fun ProtectorateBadge() {
 fun SettingsDialog(
     visorVisible: Boolean,
     onToggleVisor: () -> Unit,
+    accent: Color = VisorColors.AegisAccent,
+    playerFaction: Faction = Faction.AEGIS,
+    themeMode: UiThemeMode = UiThemeMode.BY_SPECIES,
+    onSelectThemeMode: (UiThemeMode) -> Unit = {},
     debugPlanetName: String = "",
     debugBiomeName: String = "",
     onCyclePlanet: () -> Unit = {},
@@ -302,7 +309,7 @@ fun SettingsDialog(
         ) {
             val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
             VisorPanel(
-                accent = VisorColors.AegisAccent,
+                accent = accent,
                 containerAlpha = 0.98f,
                 consumeClicks = true,
                 contentPadding = PaddingValues(14.dp),
@@ -337,10 +344,34 @@ fun SettingsDialog(
             Spacer(Modifier.height(4.dp))
             VisorButton(
                 label = if (visorVisible) "HIDE VISOR" else "SHOW VISOR",
-                accent = VisorColors.AegisAccent,
+                accent = accent,
                 onClick = onToggleVisor,
                 modifier = Modifier.fillMaxWidth().height(26.dp),
             )
+            Spacer(Modifier.height(10.dp))
+            VisorText("ЦВЕТОВАЯ ТЕМА ИНТЕРФЕЙСА", style = VisorType.micro, color = VisorColors.TextDim)
+            VisorText(
+                "АКТИВНА: " + if (themeMode == UiThemeMode.BY_SPECIES) {
+                    "ПО ВИДУ (${playerFaction.shortTag()})"
+                } else {
+                    themeMode.label
+                },
+                style = VisorType.micro,
+                color = accent,
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                UiThemeMode.entries.forEach { mode ->
+                    val selected = themeMode == mode
+                    val modeAccent = mode.resolveFaction(playerFaction).visorAccent()
+                    VisorButton(
+                        label = if (selected) "✓ ${mode.label}" else mode.label,
+                        accent = if (selected) modeAccent else VisorColors.TextDim,
+                        onClick = { onSelectThemeMode(mode) },
+                        modifier = Modifier.weight(1f).height(24.dp),
+                    )
+                }
+            }
             Spacer(Modifier.height(10.dp))
             VisorText("ОСВЕЩЕНИЕ ПЛАНЕТЫ", style = VisorType.micro, color = VisorColors.TextDim)
             Spacer(Modifier.height(4.dp))
@@ -349,7 +380,7 @@ fun SettingsDialog(
                     val selected = lightPreset == p
                     VisorButton(
                         label = p.name,
-                        accent = if (selected) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+                        accent = if (selected) VisorColors.VesperaAccent else accent,
                         onClick = {
                             lightPreset = p
                             PlanetLightSettings.savePreset(context, p)
@@ -365,7 +396,7 @@ fun SettingsDialog(
                     val selected = kotlin.math.abs(emissive - v) < 0.01f
                     VisorButton(
                         label = String.format(java.util.Locale.US, "%.1f", v),
-                        accent = if (selected) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+                        accent = if (selected) VisorColors.VesperaAccent else accent,
                         onClick = {
                             emissive = v
                             PlanetLightSettings.saveEmissive(context, v)
@@ -382,7 +413,7 @@ fun SettingsDialog(
                     val selected = gfx == v
                     VisorButton(
                         label = label,
-                        accent = if (selected) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+                        accent = if (selected) VisorColors.VesperaAccent else accent,
                         onClick = {
                             gfx = v
                             PlanetLightSettings.saveGraphicsQuality(context, v)
@@ -417,7 +448,7 @@ fun SettingsDialog(
             VisorText("ПЛАНЕТА: $debugPlanetName", style = VisorType.micro, color = VisorColors.TextPrimary)
             VisorButton(
                 label = "СЛЕДУЮЩАЯ ПЛАНЕТА",
-                accent = VisorColors.AegisAccent,
+                accent = accent,
                 onClick = onCyclePlanet,
                 modifier = Modifier.fillMaxWidth().height(24.dp),
             )
@@ -425,7 +456,7 @@ fun SettingsDialog(
             VisorText("БИОМ: $debugBiomeName", style = VisorType.micro, color = VisorColors.TextPrimary)
             VisorButton(
                 label = "СЛЕДУЮЩИЙ БИОМ",
-                accent = VisorColors.AegisAccent,
+                accent = accent,
                 onClick = onCycleBiome,
                 modifier = Modifier.fillMaxWidth().height(24.dp),
             )

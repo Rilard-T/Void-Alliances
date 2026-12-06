@@ -24,7 +24,7 @@ import kotlin.math.sqrt
  */
 class PlanetRenderer(
     private val biome: Biome,
-    private val accent: Rgba,
+    @Volatile var accent: Rgba,
     private val projection: ScreenProjection?,
     meshProvider: MeshProvider = ProceduralMeshProvider(),
     private val textureProvider: TextureProvider = NoTextureProvider,

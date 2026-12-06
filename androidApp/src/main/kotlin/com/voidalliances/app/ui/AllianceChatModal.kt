@@ -168,7 +168,7 @@ fun AllianceCompactModal(
                 )
                 if (alliance != null) {
                     VisorBadge(
-                        text = "${alliance.members.size} УЧ.",
+                        text = "${alliance.members.size}/${state.balanceConfig.allianceAi.maxMembers} УЧ.",
                         color = accent,
                     )
                 }
@@ -242,7 +242,7 @@ fun AllianceCompactModal(
                         )
                     }
                     AllianceTab.MEMBERS -> {
-                        val memberRules = remember { BalanceConfig.AllianceAiRules() }
+                        val memberRules = state.balanceConfig.allianceAi
                         Column(
                             Modifier
                                 .fillMaxWidth()
@@ -254,6 +254,7 @@ fun AllianceCompactModal(
                                 alliance = alliance,
                                 localPlayerId = state.player.id,
                                 nowMs = state.serverTimestamp,
+                                rules = memberRules,
                                 onAccept = onAcceptApplication,
                                 onReject = onRejectApplication,
                             )
@@ -495,12 +496,12 @@ private fun PendingApplicationsSection(
     alliance: Alliance,
     localPlayerId: String,
     nowMs: Long,
+    rules: BalanceConfig.AllianceAiRules = BalanceConfig.AllianceAiRules(),
     onAccept: (String) -> Unit,
     onReject: (String) -> Unit,
 ) {
     val applications = alliance.pendingApplications
     if (applications.isEmpty()) return
-    val rules = remember { BalanceConfig.AllianceAiRules() }
     val isLeader = AllianceApplications.canDecide(alliance, localPlayerId)
     val hasRoom = AllianceApplications.hasRoom(alliance, rules)
     var inFlightIds by remember(alliance.id) { mutableStateOf(emptySet<String>()) }

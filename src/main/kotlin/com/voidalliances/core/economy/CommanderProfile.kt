@@ -57,7 +57,7 @@ data class CommanderProfile(
     val colonies: List<ColonySummary>,
 )
 
-fun GameState.commanderProfile(config: BalanceConfig = BalanceConfig.default()): CommanderProfile {
+fun GameState.commanderProfile(config: BalanceConfig = balanceConfig): CommanderProfile {
     val owned = ownedPlanets()
     val tradeHubLevels = owned.sumOf { planet ->
         planet.slots.filter { it.type == BuildingType.TRADE_HUB }.sumOf { it.level }
@@ -138,7 +138,7 @@ fun GameState.commanderProfile(config: BalanceConfig = BalanceConfig.default()):
             systemName = systems[planet.systemId]?.name ?: planet.systemId,
             biomeName = planet.biome.displayName,
             hqLevel = planet.hqLevel,
-            production = Economy.productionPerSecond(planet, player.faction),
+            production = Economy.productionPerSecond(planet, player.faction, config),
             resources = planet.resources,
             fleetCount = planet.stationedFleet.values.sum(),
             garrisonCount = planet.garrison.values.sum(),
@@ -153,7 +153,7 @@ fun GameState.commanderProfile(config: BalanceConfig = BalanceConfig.default()):
         rank = rankOf(topHq),
         colonyCount = owned.size,
         totalResources = empireResources(),
-        productionPerSecond = empireProductionPerSecond(),
+        productionPerSecond = empireProductionPerSecond(config),
         bonuses = bonuses,
         colonies = colonies,
     )

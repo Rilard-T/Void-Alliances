@@ -80,7 +80,8 @@ fun ActiveOperationsHud(
         planet.troopBuildQueue.map { order -> planet to order }
     }
     val missions = state.fleets
-    val totalOps = activeUpgrades.size + shipOrders.size + troopOrders.size + missions.size
+    val pendingRaids = state.activeRaids.filter { it.arrivesAt > now }.sortedBy { it.arrivesAt }
+    val totalOps = activeUpgrades.size + shipOrders.size + troopOrders.size + missions.size + pendingRaids.size
 
     Column(
         modifier = modifier,
@@ -89,6 +90,7 @@ fun ActiveOperationsHud(
     ) {
         val chipShape = remember { TacticalChamferShape(5.dp) }
         val currentExpanded by rememberUpdatedState(expanded)
+        val hasThreat = pendingRaids.isNotEmpty()
         Row(
             modifier = Modifier
                 .widthIn(min = 104.dp, max = 148.dp)
@@ -97,7 +99,11 @@ fun ActiveOperationsHud(
                 .background(VisorColors.Panel.copy(alpha = 0.90f), chipShape)
                 .border(
                     1.dp,
-                    if (totalOps > 0 || expanded) accent.copy(alpha = 0.65f) else VisorColors.Hairline,
+                    when {
+                        hasThreat -> VisorColors.PirateRaid.copy(alpha = 0.85f)
+                        totalOps > 0 || expanded -> accent.copy(alpha = 0.65f)
+                        else -> VisorColors.Hairline
+                    },
                     chipShape,
                 )
                 .pointerInput(Unit) { detectTapGestures { expanded = !currentExpanded } }
@@ -109,7 +115,7 @@ fun ActiveOperationsHud(
                 Box(
                     Modifier
                         .size(5.dp)
-                        .background(accent, CircleShape),
+                        .background(if (hasThreat) VisorColors.PirateRaid else accent, CircleShape),
                 )
             }
             VisorText(
@@ -164,6 +170,22 @@ fun ActiveOperationsHud(
                         "Нет активных строек и полётов",
                         style = VisorType.micro,
                         color = VisorColors.TextDim,
+                    )
+                }
+
+                // 0. Incoming pirate raids
+                pendingRaids.forEach { raid ->
+                    val planetName = state.planet(raid.targetPlanetId)?.name?.uppercase(Locale.US) ?: raid.targetPlanetId
+                    OperationRow(
+                        tag = "НАЛЁТ",
+                        tagColor = VisorColors.PirateRaid,
+                        icon = VisorIcons.FactionPirates,
+                        title = "$planetName · СИЛА ${raid.raidPower}",
+                        status = "ПРИБЫТИЕ · ${formatDuration(raid.arrivesAt - now)}",
+                        actionLabel = null,
+                        actionEnabled = false,
+                        accent = VisorColors.PirateRaid,
+                        onAction = {},
                     )
                 }
 
