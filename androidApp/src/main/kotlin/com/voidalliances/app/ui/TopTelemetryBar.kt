@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -57,24 +59,22 @@ fun TopTelemetryBar(
     onProfileClick: () -> Unit,
     onSettingsClick: () -> Unit,
     settingsVisible: Boolean = true,
+    compactOverride: Boolean? = null,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(36.dp)
-            .background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)))
-            .padding(horizontal = 12.dp),
+            .heightIn(min = 36.dp)
+            .background(Brush.horizontalGradient(listOf(VisorColors.Void.copy(alpha = 0.84f), VisorColors.Panel.copy(alpha = 0.68f))))
+            .padding(horizontal = 12.dp, vertical = 4.dp),
     ) {
         // На узких экранах три блока не помещаются рядом: сжимаем подписи и
         // складываем казну в одну строку, чтобы элементы не наезжали друг на
         // друга и SETTINGS не оказывался под цифрами ресурсов.
-        // Полная шапка с бейджем-строкой ресурсов занимает ~505dp, поэтому
-        // порог компактного режима держим ниже: на landscape-телефонах
-        // (640–780dp по ширине) ресурсы остаются четырьмя блоками.
-        val compact = maxWidth < 560.dp
+        val compact = compactOverride ?: (maxWidth < 560.dp)
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Left: avatar + nickname (+ faction tag на широких экранах)
@@ -113,10 +113,10 @@ fun TopTelemetryBar(
                 ) {
                     // «ПЛ» = выбранная планета: траты идут с её склада.
                     VisorText("ПЛ", style = VisorType.micro, color = VisorColors.TextDim)
-                    ResourceReadout("MTL", resources.metal)
-                    ResourceReadout("GAS", resources.gas)
-                    ResourceReadout("CRY", resources.crystals)
-                    ResourceReadout("VC", voidCores.toDouble())
+                    ResourceReadout("MTL", resources.metal, VisorColors.Metal)
+                    ResourceReadout("GAS", resources.gas, VisorColors.Gas)
+                    ResourceReadout("CRY", resources.crystals, VisorColors.Crystals)
+                    ResourceReadout("VC", voidCores.toDouble(), VisorColors.VoidCores)
                 }
             }
 
@@ -152,9 +152,9 @@ fun FactionTag(faction: Faction) {
 }
 
 @Composable
-fun ResourceReadout(label: String, value: Double) {
+fun ResourceReadout(label: String, value: Double, labelColor: Color = VisorColors.TextDim) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        VisorText(label, style = VisorType.micro, color = VisorColors.TextDim)
+        VisorText(label, style = VisorType.micro, color = labelColor)
         Spacer(Modifier.width(4.dp))
         VisorText(formatAmount(value), style = VisorType.telemetry, color = VisorColors.TextPrimary)
     }
@@ -212,16 +212,30 @@ fun SettingsDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Column(
+        BoxWithConstraints(
             Modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = 360.dp)
-                .heightIn(max = 520.dp)
-                .background(VisorColors.Panel)
-                .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+                .fillMaxSize()
+                .background(VisorColors.Void.copy(alpha = 0.96f))
+                .safeDrawingPadding()
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+            contentAlignment = Alignment.Center,
         ) {
+            val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+            VisorPanel(
+                accent = VisorColors.AegisAccent,
+                containerAlpha = 0.98f,
+                consumeClicks = true,
+                contentPadding = PaddingValues(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = spec.modalMaxWidth.coerceAtMost(440.dp))
+                    .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(240.dp)),
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                ) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -407,6 +421,8 @@ fun SettingsDialog(
             sessionDetail?.let { d ->
                 Spacer(Modifier.height(2.dp))
                 VisorText(d, style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
+            }
+                }
             }
         }
     }

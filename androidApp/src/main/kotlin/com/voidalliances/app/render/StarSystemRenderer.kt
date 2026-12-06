@@ -37,8 +37,8 @@ class StarSystemScene {
     @Volatile var planets: List<Planet> = emptyList()
     @Volatile var anomalies: List<SpaceAnomaly> = emptyList()
     @Volatile var missions: List<FleetMission> = emptyList()
-    // Игровое время для орбитального движения (мс). Обновляется из Compose,
-    // чтобы планеты двигались плавно и не телепортировались при смене масштаба.
+    // Игровое время для движения флотов, аномалий и осевого вращения (мс).
+    // Планеты на орбитах системы остаются на статичных углах.
     @Volatile var simTimeMs: Long = System.currentTimeMillis()
     /** Множитель игрового времени на момент [simTimeMs]. */
     @Volatile var timeScale: Double = 1.0
@@ -50,9 +50,8 @@ class StarSystemScene {
     /**
      * Непрерывное игровое время для рендера.
      *
-     * Орбиты считаются каждый кадр от этого значения, поэтому планеты не
-     * «замирают» между тиками сервера и не прыгают при отпускании пальцев:
-     * от снимка к снимку время просто продолжает идти с тем же множителем.
+     * Флоты, аномалии и осевое вращение считаются каждый кадр от этого
+     * значения, поэтому траектории не «замирают» между тиками сервера.
      */
     fun continuousNow(): Long {
         val elapsed = (android.os.SystemClock.elapsedRealtime() - snapshotRealtimeMs).coerceAtLeast(0L)
@@ -219,9 +218,7 @@ class StarSystemRenderer(
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
-        // Непрерывное игровое время: орбиты обновляются на каждом кадре, а не
-        // только на тиках сервера. Без этого планеты «стояли» и прыгали в момент
-        // окончания зума.
+        // Непрерывное игровое время для плавного движения флотов, аномалий и осевого вращения.
         val nowMs = scene.continuousNow()
         // Кадро-независимое сглаживание: одинаково плавно на 30/60/120 Гц.
         val frameNanos = System.nanoTime()
@@ -235,13 +232,7 @@ class StarSystemRenderer(
         val focusPlanet = focusPlanetId?.let { fid -> scene.planets.firstOrNull { it.id == fid } }
         val focusPos = if (focusPlanet != null) {
             val idx = scene.planets.indexOf(focusPlanet).coerceAtLeast(0)
-            val radius = 1.4f + (focusPlanet.orbit - 1).coerceAtLeast(0) * 0.75f
-            val angle = orbitAngle(focusPlanet, idx)
-            floatArrayOf(
-                (cos(angle) * radius).toFloat(),
-                (0.15 * sin(angle * 0.7 + idx)).toFloat(),
-                (sin(angle) * radius).toFloat(),
-            )
+            planetWorldPos(focusPlanet, idx)
         } else {
             floatArrayOf(0f, 0f, 0f)
         }
@@ -309,18 +300,14 @@ class StarSystemRenderer(
 
         // Орбитальные линии рисуются ПОСЛЕ планет тонким кольцом без depth-теста:
         // линия проходит ровно через центр планеты и не перекрывается текстурой.
-        // Planets: positions on rings.
+        // Planets: static positions on orbit rings.
         val planetPositions = ArrayList<FloatArray>()
         planets.forEachIndexed { index, planet ->
-            val radius = 1.4f + (planet.orbit - 1).coerceAtLeast(0) * 0.75f
-            // Угол считается в Double от завёрнутой фазы: раньше `now` (эпоха, ~1.7e12)
-            // приводился к Float, точность мантиссы терялась, и планеты либо стояли,
-            // либо прыгали по орбите.
-            val angle = orbitAngle(planet, index)
-            val px = (cos(angle) * radius).toFloat()
-            val pz = (sin(angle) * radius).toFloat()
-            val py = (0.15 * sin(angle * 0.7 + index)).toFloat()
-            planetPositions += floatArrayOf(px, py, pz)
+            val pos = planetWorldPos(planet, index)
+            val px = pos[0]
+            val py = pos[1]
+            val pz = pos[2]
+            planetPositions += pos
 
             // Planet sphere.
             // Fixed axial tilt (15-23 deg) + own spin: orbital motion (px/py/pz
@@ -400,8 +387,7 @@ class StarSystemRenderer(
         // Толстый тор (0.72..1.0 радиуса) накрывал диск планеты. Теперь это
         // узкое кольцо, которое рисуется поверх сцены и проходит через центр.
         planets.forEach { planet ->
-            val radius = 1.4f + (planet.orbit - 1).coerceAtLeast(0) * 0.75f
-            drawOrbitRing(radius)
+            drawOrbitRing(OrbitalMotion.radius(planet.orbit))
         }
 
         // Anomalies: octahedron markers with glow.
@@ -749,6 +735,17 @@ class StarSystemRenderer(
     private fun orbitAngle(planet: Planet, index: Int): Double =
         OrbitalMotion.staticAngleRad(index, planet.id)
 
+    /** Позиция планеты в 3D-пространстве системы (статичный орбитальный угол). */
+    private fun planetWorldPos(planet: Planet, index: Int): FloatArray {
+        val radius = OrbitalMotion.radius(planet.orbit)
+        val angle = orbitAngle(planet, index)
+        return floatArrayOf(
+            (cos(angle) * radius).toFloat(),
+            (0.15 * sin(angle * 0.7 + index)).toFloat(),
+            (sin(angle) * radius).toFloat(),
+        )
+    }
+
     private fun anomalyAngle(index: Int, nowMs: Long): Double =
         index * 2.1 + simulationSeconds(nowMs) / 5.0
 
@@ -781,14 +778,8 @@ class StarSystemRenderer(
         /** Радиус условной границы системы для маркеров межсистемных флотов. */
         const val SYSTEM_EDGE_RADIUS = 7.5f
 
-        /** Угловая скорость орбит (рад/с): полный оборот ≈ 37 секунд. */
-        const val ORBIT_ANGULAR_SPEED = 1.0 / 6.0
-
         /** Период, после которого фаза заворачивается (сутки в секундах). */
         const val SIMULATION_WRAP_SECONDS = 86_400.0
-
-        /** Радиус орбитального «дежурства» флота вокруг цели. */
-        const val ORBIT_PARKING_RADIUS = 0.28
     }
 
     private fun missionCombatantFor(mission: FleetMission): CombatantType {

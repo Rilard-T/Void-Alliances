@@ -27,7 +27,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -36,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -281,19 +284,32 @@ fun BattleSummaryDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Column(
-            // sensorLandscape: окно сводки компактное по ширине и высоте, чтобы не
-            // растягиваться на весь экран, и прокручивается внутри рамки.
+        BoxWithConstraints(
             Modifier
-                .fillMaxWidth(0.86f)
-                .widthIn(max = 520.dp)
-                .heightIn(max = 300.dp)
-                .background(VisorColors.Panel.copy(alpha = 0.96f))
-                .border(1.dp, headlineColor.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .fillMaxSize()
+                .background(VisorColors.Void.copy(alpha = 0.96f))
+                .safeDrawingPadding()
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+            contentAlignment = Alignment.Center,
         ) {
+            val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+            VisorPanel(
+                // Плотная подложка (>= 0.96f) поверх HUD без прокликивания фона.
+                accent = headlineColor,
+                containerAlpha = 0.97f,
+                consumeClicks = true,
+                contentPadding = PaddingValues(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth(0.90f)
+                    .widthIn(max = spec.modalMaxWidth)
+                    .heightIn(max = (maxHeight * 0.88f).coerceAtLeast(240.dp)),
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -388,6 +404,8 @@ fun BattleSummaryDialog(
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth().height(26.dp),
                 )
+            }
+                }
             }
         }
     }

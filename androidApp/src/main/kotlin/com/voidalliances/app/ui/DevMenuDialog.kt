@@ -2,18 +2,24 @@ package com.voidalliances.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
@@ -68,49 +74,65 @@ fun DevMenuDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Column(
+        BoxWithConstraints(
             Modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = 420.dp)
-                .heightIn(max = 620.dp)
-                .background(VisorColors.Panel)
-                .border(1.dp, VisorColors.Hairline, RoundedCornerShape(4.dp))
-                .padding(12.dp)
-                .verticalScroll(rememberScrollState()),
+                .fillMaxSize()
+                .background(VisorColors.Void.copy(alpha = 0.96f))
+                .safeDrawingPadding()
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+            contentAlignment = Alignment.Center,
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+            VisorPanel(
+                accent = VisorColors.VesperaSecondary,
+                containerAlpha = 0.98f,
+                consumeClicks = true,
+                contentPadding = PaddingValues(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = spec.modalMaxWidth.coerceAtMost(480.dp))
+                    .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(240.dp)),
             ) {
-                VisorText("DEV MENU", style = VisorType.title, color = VisorColors.TextPrimary)
-                VisorButton(
-                    label = "[ X ]",
-                    accent = VisorColors.TextDim,
-                    onClick = onDismiss,
-                    modifier = Modifier.width(48.dp).height(22.dp),
-                )
-            }
-            Spacer(Modifier.height(6.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorText("DEV MENU", style = VisorType.title, color = VisorColors.TextPrimary)
+                        VisorButton(
+                            label = "[ X ]",
+                            accent = VisorColors.TextDim,
+                            onClick = onDismiss,
+                            modifier = Modifier.width(48.dp).height(22.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
 
-            // Вкладки
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                tabs.forEachIndexed { idx, title ->
-                    VisorButton(
-                        label = title,
-                        accent = if (selectedTab == idx) VisorColors.VesperaAccent else VisorColors.AegisAccent,
-                        onClick = { selectedTab = idx },
-                        modifier = Modifier.weight(1f).height(24.dp),
-                    )
+                    // Вкладки
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        tabs.forEachIndexed { idx, title ->
+                            VisorButton(
+                                label = title,
+                                accent = if (selectedTab == idx) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+                                onClick = { selectedTab = idx },
+                                modifier = Modifier.weight(1f).height(24.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+
+                    when (selectedTab) {
+                        0 -> DevResourcesTab(state, selectedPlanetId, transport, scope)
+                        1 -> DevFactionTab(game, state, scope)
+                        2 -> DevSpawnTab(state, transport, scope)
+                        3 -> DevBalanceTab()
+                    }
                 }
-            }
-            Spacer(Modifier.height(8.dp))
-
-            when (selectedTab) {
-                0 -> DevResourcesTab(state, selectedPlanetId, transport, scope)
-                1 -> DevFactionTab(game, state, scope)
-                2 -> DevSpawnTab(state, transport, scope)
-                3 -> DevBalanceTab()
             }
         }
     }

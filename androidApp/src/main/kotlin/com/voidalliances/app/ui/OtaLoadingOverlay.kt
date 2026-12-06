@@ -1,24 +1,24 @@
 package com.voidalliances.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.animateFloat
 import com.voidalliances.app.ota.OtaPhase
@@ -30,6 +30,7 @@ fun OtaLoadingOverlay(
     onRetry: () -> Unit,
     onEnterWithoutDownload: () -> Unit,
     onMinimize: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val fraction = state.progress ?: 0f
     val percent = (fraction.coerceIn(0f, 1f) * 100f).toInt()
@@ -43,20 +44,26 @@ fun OtaLoadingOverlay(
     }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
-            .background(Color(0xCC0A0F18)),
+            .background(VisorColors.Void.copy(alpha = 0.96f))
+            .safeDrawingPadding()
+            .pointerInput(Unit) { detectTapGestures { } },
         contentAlignment = Alignment.Center,
     ) {
-        Column(
+        VisorPanel(
+            accent = VisorColors.AegisAccent,
+            containerAlpha = 0.98f,
+            consumeClicks = true,
+            contentPadding = PaddingValues(18.dp),
             modifier = Modifier
                 .fillMaxWidth(0.94f)
-                .widthIn(max = 360.dp)
-                .background(VisorColors.Panel)
-                .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
-                .padding(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .widthIn(max = 380.dp),
         ) {
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
             VisorText("ЗАГРУЗКА АССЕТОВ", style = VisorType.title, color = VisorColors.TextPrimary)
             Spacer(Modifier.height(4.dp))
             VisorText(status, style = VisorType.micro, color = VisorColors.TextDim)
@@ -152,6 +159,7 @@ fun OtaLoadingOverlay(
                     onClick = onMinimize,
                     modifier = Modifier.fillMaxWidth().height(26.dp),
                 )
+            }
             }
         }
     }

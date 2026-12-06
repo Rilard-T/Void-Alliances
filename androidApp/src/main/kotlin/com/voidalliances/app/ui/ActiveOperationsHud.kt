@@ -7,14 +7,13 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -26,8 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.GameState
@@ -55,16 +54,10 @@ fun ActiveOperationsHud(
     onCancelMission: (missionId: String) -> Unit = {},
     modifier: Modifier = Modifier,
     /**
-     * Потолок высоты прокручиваемого списка операций. Экран задаёт его сам,
-     * чтобы HUD не доходил до нижней полосы колоний и навигации.
+     * Необязательный потолок высоты; при `Dp.Unspecified` высоту регулирует
+     * родительский `Column` через `weight(1f, fill = false)`.
      */
-    contentMaxHeight: Dp = 195.dp,
-    /**
-     * Минимальный отступ от низа экрана до панели колоний/навигации.
-     * Гарантирует, что прокручиваемый список не уходит под нижние UI-элементы
-     * даже при самых узких sensorLandscape-разрешениях.
-     */
-    bottomSafeMargin: Dp = 120.dp,
+    contentMaxHeight: Dp = Dp.Unspecified,
 ) {
     var expanded by remember { mutableStateOf(true) }
 
@@ -81,16 +74,13 @@ fun ActiveOperationsHud(
     val missions = state.fleets
     val totalOps = activeUpgrades.size + shipOrders.size + troopOrders.size + missions.size
 
-    Column(
-        modifier
-            // Не залезаем под служебные кнопки справа: на узких экранах
-            // ширина панели сжимается вместе с экраном.
-            .fillMaxWidth(0.62f)
-            .widthIn(max = 248.dp)
-            // Плотная подложка: под HUD проходит 3D-сцена с орбитами и звёздами.
-            .background(VisorColors.Panel.copy(alpha = 0.95f), RoundedCornerShape(2.dp))
-            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(2.dp))
-            .padding(8.dp),
+    VisorPanel(
+        modifier = modifier.fillMaxWidth(),
+        accent = accent,
+        containerAlpha = 0.92f,
+        chamfer = 6.dp,
+        consumeClicks = true,
+        contentPadding = PaddingValues(8.dp),
     ) {
         Row(
             Modifier
@@ -112,13 +102,16 @@ fun ActiveOperationsHud(
         }
 
         AnimatedVisibility(visible = expanded) {
+            val heightConstraint = if (contentMaxHeight != Dp.Unspecified) {
+                Modifier.heightIn(max = contentMaxHeight)
+            } else {
+                Modifier
+            }
             Column(
                 Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp)
-                    // Ограничиваем высоту прокрутки, чтобы HUD не пересекался
-                    // с нижними элементами (колонии, навигация) в sensorLandscape.
-                    .heightIn(max = contentMaxHeight)
+                    .then(heightConstraint)
                     .verticalScroll(rememberScrollState(), reverseScrolling = false),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {

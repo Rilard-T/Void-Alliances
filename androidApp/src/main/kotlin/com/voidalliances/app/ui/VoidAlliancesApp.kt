@@ -6,6 +6,7 @@ import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.economy.commanderProfile
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.DiplomaticStatus
+import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
@@ -22,25 +23,31 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.platform.LocalContext
-import com.voidalliances.app.ota.OtaAssets
-import com.voidalliances.app.ota.OtaUiState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,15 +55,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.voidalliances.app.ota.OtaAssets
+import com.voidalliances.app.ota.OtaUiState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -191,8 +197,17 @@ fun VoidAlliancesApp(
         ?.let { state.planet(it) }
         ?.takeIf { it.ownerId == state.player.id }
         ?: state.planets.firstOrNull { it.ownerId == state.player.id }
+    val otaCacheIncomplete = otaState.declaredAssets > 0 &&
+        otaState.storedAssets < otaState.declaredAssets
+    val showOtaOverlay = !otaOverlayDismissed && !otaOverlayMinimized && (
+        otaState.busy || otaState.cacheEmpty || otaCacheIncomplete ||
+            otaState.phase == com.voidalliances.app.ota.OtaPhase.FAILED
+    )
     val drawerOpen = visorVisible && ownPlanet != null && (selectedSlotId != null || planetPanelOpen || selectedRemotePlanetId != null || selectedAnomalyId != null)
-    val overlayOpen = showSettings || showProfile || battleSummaryReport != null || drawerOpen
+    val modalOpen = showSettings || showProfile || battleSummaryReport != null ||
+        showEmpireLog || showAlliance || showFleetTroops || showDebugLog ||
+        showAdminPanel || showOfflineSummary || showOtaOverlay || !state.profileInitialized
+    val overlayOpen = modalOpen || drawerOpen
     val debugBasePlanet = debugPlanetId?.let { state.planet(it) } ?: ownPlanet
     val debugViewPlanet = debugBasePlanet?.let { planet ->
         debugBiomeOverride?.let { planet.copy(biome = it) } ?: planet
@@ -365,7 +380,8 @@ fun VoidAlliancesApp(
                                 accent = accent,
                                 projection = projection,
                                 backdrop = false,
-                                showCallouts = visorVisible,
+                                showCallouts = visorVisible && !overlayOpen,
+                                showInfoButton = false,
                                 labelInsets = safeInsets,
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -378,20 +394,23 @@ fun VoidAlliancesApp(
                 }
             }
 
-            // --- 2. Основной HUD визора поверх OpenGL-сцены (zIndex 10f..15f) ---
-            BoxWithConstraints(
-                Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(safeInsets)
-                    .zIndex(10f),
-            ) {
-                // Игра заперта в landscape, поэтому 360dp — это высота экрана.
-                // Ограничиваем контент ACTIVE OPS так, чтобы левая колонка
-                // (HUD + баннер боя + ERR) не доходила до полосы колоний и
-                // нижней навигации даже на низком экране.
-                val hudContentMax = (maxHeight - 217.dp).coerceIn(48.dp, 195.dp)
-                val bottomSafe = 120.dp // отступ до колоний/навигации в sensorLandscape
-                if (visorVisible) {
+            // --- 2. Основной адаптивный HUD визора поверх OpenGL-сцены (zIndex 10f) ---
+            val ownedPlanets = state.planets.filter { it.ownerId == state.player.id }
+            val unreadEmpireEvents = state.empireEvents.count { it.id !in seenEmpireEventIds }
+            val hasRaidUnread = state.empireEvents.any {
+                it.id !in seenEmpireEventIds && it.kind == EmpireEventKind.PIRATE_RAID
+            }
+            val activeSystemName = activeSystemId?.let { state.system(it)?.name } ?: "—"
+            val scaleHeaderLabel = when (scale) {
+                MapScale.GALAXY -> "GALAXY // ${state.systems.size} SYSTEMS"
+                MapScale.SYSTEM -> "SYSTEM // ${activeSystemName.uppercase()}"
+                MapScale.BASE -> "BASE // ${(ownPlanet?.name ?: "—").uppercase()}"
+            }
+
+            AdaptiveHudScaffold(
+                visorVisible = visorVisible,
+                modifier = Modifier.zIndex(10f),
+                topBar = { spec ->
                     TopTelemetryBar(
                         player = state.player,
                         // Локальный склад: вверху показываем ресурсы выбранной
@@ -401,137 +420,193 @@ fun VoidAlliancesApp(
                         onProfileClick = { showProfile = true },
                         onSettingsClick = { showSettings = true },
                         settingsVisible = !overlayOpen,
-                        modifier = Modifier.align(Alignment.TopCenter),
+                        compactOverride = !spec.showFullTelemetry,
                     )
-                    // Левая колонка: ACTIVE OPS, баннер боя и ERR стоят друг
-                    // под другом, поэтому сами себя перекрыть не могут.
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(start = 16.dp, top = 44.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        ActiveOperationsHud(
-                            state = uiState,
-                            now = now,
-                            accent = accent,
-                            onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
-                            onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
-                            onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
-                            onCollectMission = { mid -> collectMissionSafely(mid) },
-                            onCancelMission = { mid -> run { game.cancelMission(mid) } },
-                            contentMaxHeight = hudContentMax,
-                            bottomSafeMargin = bottomSafe,
-                        )
-                        battleBannerReport?.let { latestReport ->
-                            if (battleSummaryReport == null) {
-                                val won = latestReport.winnerId == state.player.id
-                                val bannerAccent = if (won) accent else VisorColors.ProgressAttack
-                                Row(
-                                    Modifier
-                                        .widthIn(max = 320.dp)
-                                        .background(VisorColors.Panel.copy(alpha = 0.94f))
-                                        .border(1.dp, bannerAccent.copy(alpha = 0.7f))
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    VisorText(
-                                        when {
-                                            latestReport.isBloodlessCapture() -> "СЕКТОР ЗАНЯТ БЕЗ БОЯ"
-                                            won -> "БОЙ ЗАВЕРШЁН · НАГРАДА НА СЧЕТУ"
-                                            else -> "БОЙ ЗАВЕРШЁН"
-                                        },
-                                        style = VisorType.micro,
-                                        color = bannerAccent,
-                                        maxLines = 2,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    VisorButton(
-                                        label = "ОТЧЁТ",
-                                        accent = bannerAccent,
-                                        onClick = { battleSummaryReport = latestReport },
-                                        modifier = Modifier.width(56.dp).height(20.dp),
-                                    )
-                                    VisorButton(
-                                        label = "×",
-                                        accent = VisorColors.TextDim,
-                                        onClick = { battleBannerReport = null },
-                                        modifier = Modifier.width(22.dp).height(20.dp),
-                                    )
-                                }
+                },
+                leftContent = { _ ->
+                    VisorText(scaleHeaderLabel, style = VisorType.micro, color = VisorColors.TextDim)
+                    ActiveOperationsHud(
+                        state = uiState,
+                        now = now,
+                        accent = accent,
+                        onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
+                        onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
+                        onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
+                        onCollectMission = { mid -> collectMissionSafely(mid) },
+                        onCancelMission = { mid -> run { game.cancelMission(mid) } },
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    battleBannerReport?.let { latestReport ->
+                        if (battleSummaryReport == null) {
+                            val won = latestReport.winnerId == state.player.id
+                            val bannerAccent = if (won) accent else VisorColors.ProgressAttack
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .background(VisorColors.Panel.copy(alpha = 0.94f), RoundedCornerShape(2.dp))
+                                    .border(1.dp, bannerAccent.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VisorText(
+                                    when {
+                                        latestReport.isBloodlessCapture() -> "СЕКТОР ЗАНЯТ БЕЗ БОЯ"
+                                        won -> "БОЙ ЗАВЕРШЁН · НАГРАДА НА СЧЕТУ"
+                                        else -> "БОЙ ЗАВЕРШЁН"
+                                    },
+                                    style = VisorType.micro,
+                                    color = bannerAccent,
+                                    maxLines = 2,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                VisorButton(
+                                    label = "ОТЧЁТ",
+                                    accent = bannerAccent,
+                                    onClick = { battleSummaryReport = latestReport },
+                                    modifier = Modifier.width(56.dp).height(20.dp),
+                                )
+                                VisorButton(
+                                    label = "×",
+                                    accent = VisorColors.TextDim,
+                                    onClick = { battleBannerReport = null },
+                                    modifier = Modifier.width(22.dp).height(20.dp),
+                                )
                             }
                         }
-                        error?.let { message ->
-                            VisorText(
-                                "ERR // $message",
-                                style = VisorType.micro,
-                                color = VisorColors.ProgressAttack,
-                                maxLines = 2,
+                    }
+                    error?.let { message ->
+                        VisorText(
+                            "ERR // $message",
+                            style = VisorType.micro,
+                            color = VisorColors.ProgressAttack,
+                            maxLines = 2,
+                        )
+                    }
+                },
+                rightContent = { _ ->
+                    if (!overlayOpen) {
+                        if (highestHq < 3) {
+                            ProtectorateBadge()
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            VisorButton(
+                                label = "АЛЬЯНС",
+                                accent = VisorColors.VesperaSecondary,
+                                onClick = { showAlliance = true },
+                                modifier = Modifier.width(82.dp).height(22.dp),
+                            )
+                            VisorButton(
+                                label = if (unreadEmpireEvents > 0) "ЖУРНАЛ $unreadEmpireEvents" else "ЖУРНАЛ",
+                                accent = when {
+                                    hasRaidUnread -> VisorColors.PirateRaid
+                                    unreadEmpireEvents > 0 -> VisorColors.VesperaSecondary
+                                    else -> VisorColors.TextDim
+                                },
+                                onClick = {
+                                    showEmpireLog = true
+                                    seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
+                                },
+                                modifier = Modifier.width(82.dp).height(22.dp),
+                            )
+                        }
+                        VisorButton(
+                            label = "ФЛОТ И ДЕСАНТ",
+                            accent = accent,
+                            onClick = { showFleetTroops = true },
+                            modifier = Modifier.width(168.dp).height(22.dp),
+                        )
+                        val speedLabels = listOf("1x", "5x", "20x", "60x")
+                        val speedValues = listOf(1.0, 5.0, 20.0, 60.0)
+                        val speedIndex = speedValues.indices.minByOrNull {
+                            kotlin.math.abs(speedValues[it] - state.timeScale)
+                        } ?: 0
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            VisorButton(
+                                label = "LOG",
+                                accent = VisorColors.VesperaSecondary,
+                                onClick = { showDebugLog = true },
+                                modifier = Modifier.width(52.dp).height(22.dp),
+                            )
+                            VisorButton(
+                                label = speedLabels[speedIndex],
+                                accent = VisorColors.VesperaSecondary,
+                                onClick = {
+                                    val next = (speedIndex + 1) % speedValues.size
+                                    val transport = game as? com.voidalliances.core.transport.LocalServerTransport
+                                    scope.launch {
+                                        runCatching {
+                                            transport?.submitCommand(
+                                                com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = speedValues[next])
+                                            )
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.width(52.dp).height(22.dp),
+                            )
+                            VisorButton(
+                                label = "DEV",
+                                accent = VisorColors.VesperaSecondary,
+                                onClick = { showAdminPanel = !showAdminPanel },
+                                modifier = Modifier.width(52.dp).height(22.dp),
                             )
                         }
                     }
-                    // Быстрый список планет империи: один тап — переход к колонии.
-                    // Горизонтальная полоса над навигацией и левее кнопок тестов.
-                    if (!overlayOpen) {
-                        val ownedPlanets = state.planets.filter { it.ownerId == state.player.id }
-                        if (ownedPlanets.size > 1) {
-                            Row(
-                                Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(start = 8.dp, end = 180.dp, bottom = 40.dp)
-                                    .background(VisorColors.Panel.copy(alpha = 0.94f))
-                                    .border(1.dp, VisorColors.Hairline)
-                                    .padding(4.dp)
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ownedPlanets.take(8).forEach { colony ->
-                                    val active = colony.id == ownPlanet?.id
-                                    VisorButton(
-                                        label = "${shortLabel(colony.name, 11)} · ${colony.hqLevel}",
-                                        accent = if (active) accent else VisorColors.TextDim,
-                                        onClick = {
-                                            selectedPlanetId = colony.id
-                                            selectedSystemId = colony.systemId
-                                            clearSelection()
-                                            scale = MapScale.BASE
-                                        },
-                                        modifier = Modifier
-                                            .widthIn(min = 72.dp, max = 112.dp)
-                                            .height(20.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    BottomScaleNavBar(
-                        selected = scale,
+                },
+                bottomBar = { spec ->
+                    AdaptiveBottomHudBar(
+                        spec = spec,
+                        scale = scale,
                         accent = accent,
-                        onSelect = { nextScale ->
+                        ownedPlanets = ownedPlanets,
+                        selectedPlanetId = ownPlanet?.id,
+                        showInfoButton = scale == MapScale.BASE && ownPlanet != null,
+                        overlayOpen = overlayOpen,
+                        onInfoClick = {
+                            clearSelection()
+                            planetPanelOpen = true
+                        },
+                        onSelectColony = { colony ->
+                            selectedPlanetId = colony.id
+                            selectedSystemId = colony.systemId
+                            clearSelection()
+                            scale = MapScale.BASE
+                        },
+                        onSelectScale = { nextScale ->
                             scale = nextScale
                             if (nextScale == MapScale.BASE && ownPlanet != null) {
                                 selectedSystemId = ownPlanet.systemId
                             }
                             clearSelection()
                         },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 8.dp),
+                        onToggleVisor = { visorVisible = !visorVisible },
                     )
-                }
+                },
+                minimizedToggle = {
+                    VisorToggle(
+                        hidden = true,
+                        accent = accent,
+                        onToggle = { visorVisible = true },
+                    )
+                },
+            )
 
-                if (visorVisible && ownPlanet != null) {
+            // --- 3. Выдвижная шторка действий (zIndex 14f..15f) ---
+            if (visorVisible && ownPlanet != null) {
+                BoxWithConstraints(
+                    Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                        .zIndex(14f),
+                ) {
+                    val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
                     val slot = selectedSlotId?.let { ownPlanet.slot(it) }
                     val remotePlanet = selectedRemotePlanetId?.let { state.planet(it) }
                     val selectedAnomaly = selectedAnomalyId?.let { state.anomaly(it) }
-                    val drawerOpen = slot != null || planetPanelOpen || remotePlanet != null || selectedAnomaly != null
                     if (drawerOpen) {
                         Box(
                             Modifier
                                 .fillMaxSize()
-                                .zIndex(14f)
                                 .pointerInput(Unit) { detectTapGestures { clearSelection() } },
                         )
                     }
@@ -539,8 +614,8 @@ fun VoidAlliancesApp(
                         visible = drawerOpen,
                         accent = accent,
                         onClose = { clearSelection() },
-                        // The fleet composer pins its launch bar; other panels scroll as a whole.
                         scrollable = drawerOpen && remotePlanet == null,
+                        widthFraction = spec.drawerMaxWidthFraction,
                         modifier = Modifier.align(Alignment.CenterEnd).zIndex(15f),
                     ) {
                         when {
@@ -572,8 +647,6 @@ fun VoidAlliancesApp(
                                     onDemolish = {
                                         run { game.demolishBuilding(ownPlanet.id, slot.slotId) }
                                     },
-                                    // Переключение MK1/MK2/MK3 и выбор корабля снимают
-                                    // прошлую ошибку верфи, а не держат её на экране.
                                     onClearError = { error = null },
                                     localResources = ownPlanet.resources,
                                 )
@@ -585,6 +658,7 @@ fun VoidAlliancesApp(
                                     originOptions = state.planets.filter { it.ownerId == state.player.id },
                                     targetPlanet = remotePlanet,
                                     accent = accent,
+                                    twoColumns = spec.drawerTwoColumns,
                                     troopPlans = troopPlans,
                                     onTroopPlanChange = { planetId, plan ->
                                         if (plan.isEmpty()) {
@@ -662,119 +736,14 @@ fun VoidAlliancesApp(
                 }
             }
 
-            // --- 3. Служебные элементы визора (zIndex 12f) ---
-            // Слой специально НИЖЕ панели действий (15f) и модальных окон: раньше
-            // DEV/скорость/LOG/логотип рисовались поверх открытых окон и перекрывали
-            // кнопки. При открытых окнах эти элементы ещё и скрываются.
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(safeInsets)
-                    .zIndex(12f),
-            ) {
-                VisorToggle(
-                    hidden = !visorVisible,
-                    accent = accent,
-                    onToggle = { visorVisible = !visorVisible },
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 20.dp, bottom = 8.dp),
+            if (showAdminPanel) {
+                DevMenuDialog(
+                    game = game,
+                    state = state,
+                    selectedPlanetId = selectedPlanetId,
+                    onDismiss = { showAdminPanel = false },
+                    scope = scope,
                 )
-
-                if (!overlayOpen && !drawerOpen) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        // Служебные кнопки — строго под верхней панелью (36dp).
-                        .padding(top = 44.dp, end = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    horizontalAlignment = Alignment.End,
-                ) {
-                    // Статус новичка нужен и на телефонах: держим его в столбце
-                    // служебных кнопок, а не в узкой верхней панели.
-                    if (highestHq < 3) {
-                        ProtectorateBadge()
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        VisorButton(
-                            label = "АЛЬЯНС",
-                            accent = VisorColors.VesperaAccent,
-                            onClick = { showAlliance = true },
-                            modifier = Modifier.width(84.dp).height(22.dp),
-                        )
-                        val unreadEmpireEvents = state.empireEvents.count { it.id !in seenEmpireEventIds }
-                        VisorButton(
-                            label = if (unreadEmpireEvents > 0) "ЖУРНАЛ $unreadEmpireEvents" else "ЖУРНАЛ",
-                            accent = if (unreadEmpireEvents > 0) VisorColors.VesperaAccent else VisorColors.TextDim,
-                            onClick = {
-                                showEmpireLog = true
-                                seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
-                            },
-                            modifier = Modifier.width(84.dp).height(22.dp),
-                        )
-                    }
-                    // Отдельный раздел управления флотом и десантом: не путать с
-                    // окном отправки в бой, там свои счётчики.
-                    VisorButton(
-                        label = "ФЛОТ И ДЕСАНТ",
-                        accent = accent,
-                        onClick = { showFleetTroops = true },
-                        modifier = Modifier.width(172.dp).height(22.dp),
-                    )
-                    VisorButton(
-                        label = "LOG",
-                        accent = VisorColors.VesperaAccent,
-                        onClick = { showDebugLog = true },
-                        modifier = Modifier.width(48.dp).height(22.dp),
-                    )
-
-                    // Dev-контрол скорости игрового времени (легко скрыть в релизе).
-                    // Подпись берётся из реальной скорости сервера, а не из локального
-                    // счётчика: иначе индикатор сбрасывался на 1x при перестройке панели
-                    // или переходе к фазе миссии, хотя симуляция шла на 20x/60x.
-                    val speedLabels = listOf("1x", "5x", "20x", "60x")
-                    val speedValues = listOf(1.0, 5.0, 20.0, 60.0)
-                    val speedIndex = speedValues.indices.minByOrNull {
-                        kotlin.math.abs(speedValues[it] - state.timeScale)
-                    } ?: 0
-                    VisorButton(
-                        label = speedLabels[speedIndex],
-                        accent = VisorColors.VesperaAccent,
-                        onClick = {
-                            val next = (speedIndex + 1) % speedValues.size
-                            val transport = game as? com.voidalliances.core.transport.LocalServerTransport
-                            scope.launch {
-                                runCatching {
-                                    transport?.submitCommand(
-                                        com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = speedValues[next])
-                                    )
-                                }
-                            }
-                        },
-                        modifier = Modifier.width(48.dp).height(22.dp),
-                    )
-
-                    // Локальная песочница без бэкенда: админ-панель нужна в любом
-                    // варианте сборки, иначе ускорение времени и отладка недоступны.
-                    VisorButton(
-                        label = "DEV",
-                        accent = VisorColors.VesperaAccent,
-                        onClick = { showAdminPanel = !showAdminPanel },
-                        modifier = Modifier.width(48.dp).height(22.dp),
-                    )
-                }
-
-                if (showAdminPanel) {
-                    DevMenuDialog(
-                        game = game,
-                        state = state,
-                        selectedPlanetId = selectedPlanetId,
-                        onDismiss = { showAdminPanel = false },
-                        scope = scope,
-                    )
-                }
-
-                }
             }
 
             // Новый мир: пока профиль не инициализирован, показываем стартовый экран
@@ -851,139 +820,149 @@ fun VoidAlliancesApp(
                     },
                 )
             }
-            val otaCacheIncomplete = otaState.declaredAssets > 0 &&
-                otaState.storedAssets < otaState.declaredAssets
-            val showOtaOverlay = !otaOverlayDismissed && !otaOverlayMinimized && (
-                otaState.busy || otaState.cacheEmpty || otaCacheIncomplete ||
-                    otaState.phase == com.voidalliances.app.ota.OtaPhase.FAILED
-            )
             if (showOtaOverlay) {
                 OtaLoadingOverlay(
                     state = otaState,
                     onRetry = { OtaAssets.checkForUpdates(scope) },
                     onEnterWithoutDownload = { otaOverlayDismissed = true },
                     onMinimize = { otaOverlayMinimized = true },
+                    modifier = Modifier.zIndex(30f),
                 )
             }
             if (showAlliance) {
-                Box(
+                BoxWithConstraints(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.45f))
+                        .zIndex(30f)
+                        .background(VisorColors.Void.copy(alpha = 0.96f))
+                        .safeDrawingPadding()
                         .pointerInput(Unit) { detectTapGestures { showAlliance = false } },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(
-                        Modifier
-                            .background(VisorColors.Panel, RoundedCornerShape(4.dp))
-                            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(4.dp))
-                            .fillMaxWidth(0.94f)
-                            .widthIn(max = 420.dp)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+                    VisorPanel(
+                        accent = VisorColors.VesperaSecondary,
+                        containerAlpha = 0.98f,
+                        consumeClicks = true,
+                        contentPadding = PaddingValues(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth(0.92f)
+                            .widthIn(max = spec.modalMaxWidth.coerceAtMost(500.dp))
+                            .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(240.dp)),
                     ) {
-                        val alliance = state.playerAlliance()
-                        VisorText("АЛЬЯНС", style = VisorType.label, color = VisorColors.TextPrimary)
-                        if (alliance == null) {
-                            VisorText("ВЫ НЕ СОСТОИТЕ В АЛЬЯНСЕ", style = VisorType.micro, color = VisorColors.TextDim)
-                            state.alliances.take(8).forEach { candidate ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    VisorText("${candidate.tag} · ${candidate.name} · ${candidate.members.size}", style = VisorType.micro, color = VisorColors.TextPrimary, modifier = Modifier.weight(1f))
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val alliance = state.playerAlliance()
+                            VisorText("АЛЬЯНС", style = VisorType.title, color = VisorColors.TextPrimary)
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (alliance == null) {
+                                    VisorText("ВЫ НЕ СОСТОИТЕ В АЛЬЯНСЕ", style = VisorType.micro, color = VisorColors.TextDim)
+                                    state.alliances.take(8).forEach { candidate ->
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            VisorText("${candidate.tag} · ${candidate.name} · ${candidate.members.size}", style = VisorType.micro, color = VisorColors.TextPrimary, modifier = Modifier.weight(1f))
+                                            VisorButton(
+                                                label = "ВСТУПИТЬ",
+                                                accent = VisorColors.VesperaAccent,
+                                                onClick = { run { game.joinAlliance(candidate.id) } },
+                                                modifier = Modifier.width(84.dp).height(20.dp),
+                                            )
+                                        }
+                                    }
+                                    BasicTextField(
+                                        value = allianceNameInput,
+                                        onValueChange = { allianceNameInput = it },
+                                        textStyle = TextStyle(color = VisorColors.TextPrimary),
+                                        modifier = Modifier.fillMaxWidth().background(VisorColors.Void).border(1.dp, VisorColors.Hairline).padding(6.dp),
+                                        decorationBox = { inner ->
+                                            if (allianceNameInput.isBlank()) VisorText("НАЗВАНИЕ", style = VisorType.micro, color = VisorColors.TextDim)
+                                            inner()
+                                        },
+                                    )
+                                    BasicTextField(
+                                        value = allianceTagInput,
+                                        onValueChange = { allianceTagInput = it },
+                                        textStyle = TextStyle(color = VisorColors.TextPrimary),
+                                        modifier = Modifier.fillMaxWidth().background(VisorColors.Void).border(1.dp, VisorColors.Hairline).padding(6.dp),
+                                        decorationBox = { inner ->
+                                            if (allianceTagInput.isBlank()) VisorText("ТЕГ", style = VisorType.micro, color = VisorColors.TextDim)
+                                            inner()
+                                        },
+                                    )
                                     VisorButton(
-                                        label = "ВСТУПИТЬ",
+                                        label = "СОЗДАТЬ",
                                         accent = VisorColors.VesperaAccent,
-                                        onClick = { run { game.joinAlliance(candidate.id) } },
-                                        modifier = Modifier.width(84.dp).height(20.dp),
+                                        onClick = { run { game.createAlliance(allianceNameInput, allianceTagInput) } },
+                                        modifier = Modifier.width(100.dp).height(22.dp),
+                                    )
+                                } else {
+                                    VisorText("${alliance.tag} · ${alliance.name}", style = VisorType.label, color = VisorColors.TextPrimary)
+                                    VisorText("УЧАСТНИКИ", style = VisorType.micro, color = VisorColors.TextDim)
+                                    alliance.members.take(12).forEach { member ->
+                                        VisorText("${member.nickname} · ${member.role.displayName} · ${member.faction.displayName}", style = VisorType.micro, color = VisorColors.TextPrimary)
+                                    }
+                                    VisorText("ЧАТ", style = VisorType.micro, color = VisorColors.TextDim)
+                                    alliance.messages.takeLast(8).forEach { message ->
+                                        VisorText("${message.senderId}: ${message.text}", style = VisorType.micro, color = VisorColors.TextPrimary)
+                                    }
+                                    BasicTextField(
+                                        value = allianceMessageInput,
+                                        onValueChange = { allianceMessageInput = it },
+                                        textStyle = TextStyle(color = VisorColors.TextPrimary),
+                                        modifier = Modifier.fillMaxWidth().background(VisorColors.Void).border(1.dp, VisorColors.Hairline).padding(6.dp),
+                                        decorationBox = { inner ->
+                                            if (allianceMessageInput.isBlank()) VisorText("СООБЩЕНИЕ", style = VisorType.micro, color = VisorColors.TextDim)
+                                            inner()
+                                        },
+                                    )
+                                    val canSendAllianceMessage = allianceMessageInput.trim().isNotEmpty()
+                                    VisorButton(
+                                        label = "ОТПРАВИТЬ",
+                                        accent = VisorColors.VesperaAccent,
+                                        enabled = canSendAllianceMessage,
+                                        onClick = {
+                                            val text = allianceMessageInput.trim()
+                                            if (text.isNotEmpty()) {
+                                                scope.launch {
+                                                    runCatching { game.sendAllianceMessage(text) }
+                                                }
+                                                allianceMessageInput = ""
+                                            }
+                                        },
+                                        modifier = Modifier.width(100.dp).height(22.dp),
+                                    )
+                                    VisorText("ДИПЛОМАТИЯ", style = VisorType.micro, color = VisorColors.TextDim)
+                                    state.otherPlayers.take(6).forEach { other ->
+                                        val status = alliance.diplomacy[other.id] ?: DiplomaticStatus.NEUTRAL
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            VisorText("${other.nickname} · ${status.displayName}", style = VisorType.micro, color = VisorColors.TextPrimary, modifier = Modifier.weight(1f))
+                                            VisorButton(label = "С", accent = VisorColors.VesperaAccent, onClick = { run { game.setAllianceDiplomacy(other.id, DiplomaticStatus.ALLY) } }, modifier = Modifier.width(24.dp).height(18.dp))
+                                            VisorButton(label = "Н", accent = VisorColors.TextDim, onClick = { run { game.setAllianceDiplomacy(other.id, DiplomaticStatus.NEUTRAL) } }, modifier = Modifier.width(24.dp).height(18.dp))
+                                            VisorButton(label = "В", accent = VisorColors.ProgressAttack, onClick = { run { game.setAllianceDiplomacy(other.id, DiplomaticStatus.ENEMY) } }, modifier = Modifier.width(24.dp).height(18.dp))
+                                        }
+                                    }
+                                    VisorButton(
+                                        label = "ПОКИНУТЬ",
+                                        accent = VisorColors.ProgressAttack,
+                                        onClick = { run { game.leaveAlliance() } },
+                                        modifier = Modifier.width(100.dp).height(22.dp),
                                     )
                                 }
                             }
-                            BasicTextField(
-                                value = allianceNameInput,
-                                onValueChange = { allianceNameInput = it },
-                                textStyle = TextStyle(color = VisorColors.TextPrimary),
-                                modifier = Modifier.fillMaxWidth().background(VisorColors.Void).padding(4.dp),
-                                decorationBox = { inner ->
-                                    if (allianceNameInput.isBlank()) VisorText("НАЗВАНИЕ", style = VisorType.micro, color = VisorColors.TextDim)
-                                    inner()
-                                },
-                            )
-                            BasicTextField(
-                                value = allianceTagInput,
-                                onValueChange = { allianceTagInput = it },
-                                textStyle = TextStyle(color = VisorColors.TextPrimary),
-                                modifier = Modifier.fillMaxWidth().background(VisorColors.Void).padding(4.dp),
-                                decorationBox = { inner ->
-                                    if (allianceTagInput.isBlank()) VisorText("ТЕГ", style = VisorType.micro, color = VisorColors.TextDim)
-                                    inner()
-                                },
-                            )
                             VisorButton(
-                                label = "СОЗДАТЬ",
-                                accent = VisorColors.VesperaAccent,
-                                onClick = { run { game.createAlliance(allianceNameInput, allianceTagInput) } },
-                                modifier = Modifier.width(100.dp).height(22.dp),
-                            )
-                        } else {
-                            VisorText("${alliance.tag} · ${alliance.name}", style = VisorType.label, color = VisorColors.TextPrimary)
-                            VisorText("УЧАСТНИКИ", style = VisorType.micro, color = VisorColors.TextDim)
-                            alliance.members.take(12).forEach { member ->
-                                VisorText("${member.nickname} · ${member.role.displayName} · ${member.faction.displayName}", style = VisorType.micro, color = VisorColors.TextPrimary)
-                            }
-                            VisorText("ЧАТ", style = VisorType.micro, color = VisorColors.TextDim)
-                            alliance.messages.takeLast(8).forEach { message ->
-                                VisorText("${message.senderId}: ${message.text}", style = VisorType.micro, color = VisorColors.TextPrimary)
-                            }
-                            BasicTextField(
-                                value = allianceMessageInput,
-                                onValueChange = { allianceMessageInput = it },
-                                textStyle = TextStyle(color = VisorColors.TextPrimary),
-                                modifier = Modifier.fillMaxWidth().background(VisorColors.Void).padding(4.dp),
-                                decorationBox = { inner ->
-                                    if (allianceMessageInput.isBlank()) VisorText("СООБЩЕНИЕ", style = VisorType.micro, color = VisorColors.TextDim)
-                                    inner()
-                                },
-                            )
-                            // Пустой ввод нельзя отправить: кнопка выключена, а нажатие
-                            // проверяет trim() ещё раз, чтобы пробелы не улетали в чат.
-                            val canSendAllianceMessage = allianceMessageInput.trim().isNotEmpty()
-                            VisorButton(
-                                label = "ОТПРАВИТЬ",
-                                accent = VisorColors.VesperaAccent,
-                                enabled = canSendAllianceMessage,
-                                onClick = {
-                                    val text = allianceMessageInput.trim()
-                                    if (text.isNotEmpty()) {
-                                        scope.launch {
-                                            runCatching { game.sendAllianceMessage(text) }
-                                        }
-                                        allianceMessageInput = ""
-                                    }
-                                },
-                                modifier = Modifier.width(100.dp).height(22.dp),
-                            )
-                            VisorText("ДИПЛОМАТИЯ", style = VisorType.micro, color = VisorColors.TextDim)
-                            state.otherPlayers.take(6).forEach { other ->
-                                val status = alliance.diplomacy[other.id] ?: DiplomaticStatus.NEUTRAL
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    VisorText("${other.nickname} · ${status.displayName}", style = VisorType.micro, color = VisorColors.TextPrimary, modifier = Modifier.weight(1f))
-                                    VisorButton(label = "С", accent = VisorColors.VesperaAccent, onClick = { run { game.setAllianceDiplomacy(other.id, DiplomaticStatus.ALLY) } }, modifier = Modifier.width(24.dp).height(18.dp))
-                                    VisorButton(label = "Н", accent = VisorColors.TextDim, onClick = { run { game.setAllianceDiplomacy(other.id, DiplomaticStatus.NEUTRAL) } }, modifier = Modifier.width(24.dp).height(18.dp))
-                                    VisorButton(label = "В", accent = VisorColors.ProgressAttack, onClick = { run { game.setAllianceDiplomacy(other.id, DiplomaticStatus.ENEMY) } }, modifier = Modifier.width(24.dp).height(18.dp))
-                                }
-                            }
-                            VisorButton(
-                                label = "ПОКИНУТЬ",
-                                accent = VisorColors.ProgressAttack,
-                                onClick = { run { game.leaveAlliance() } },
-                                modifier = Modifier.width(100.dp).height(22.dp),
+                                label = "ЗАКРЫТЬ",
+                                accent = VisorColors.TextDim,
+                                onClick = { showAlliance = false },
+                                modifier = Modifier.width(80.dp).height(22.dp),
                             )
                         }
-                        VisorButton(
-                            label = "ЗАКРЫТЬ",
-                            accent = VisorColors.TextDim,
-                            onClick = { showAlliance = false },
-                            modifier = Modifier.width(80.dp).height(22.dp),
-                        )
                     }
                 }
             }
@@ -996,64 +975,112 @@ fun VoidAlliancesApp(
                     flagships = flagshipPlans,
                     onFlagshipsChange = { flagshipPlans = it },
                     onClose = { showFleetTroops = false },
+                    modifier = Modifier.zIndex(30f),
                 )
             }
             if (showDebugLog) {
-                DebugLogOverlay(onClose = { showDebugLog = false })
+                DebugLogOverlay(
+                    onClose = { showDebugLog = false },
+                    modifier = Modifier.zIndex(30f),
+                )
             }
             if (showEmpireLog) {
-                // Полупрозрачный фон 0.97f с перехватом всех тапов, чтобы
-                // кнопки и элементы под модальным окном не получали клики.
-                Box(
+                // Плотный фон (>= 0.96f) поверх HUD (zIndex 30f) с перехватом всех кликов.
+                BoxWithConstraints(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.97f))
+                        .zIndex(30f)
+                        .background(VisorColors.Void.copy(alpha = 0.97f))
+                        .safeDrawingPadding()
                         .pointerInput(Unit) { detectTapGestures { showEmpireLog = false } },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(
-                        Modifier
-                            .background(VisorColors.Panel, RoundedCornerShape(6.dp))
-                            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(6.dp))
-                            .fillMaxWidth(0.84f)
-                            .widthIn(max = 560.dp)
-                            .fillMaxHeight(0.82f)
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+                    VisorPanel(
+                        accent = accent,
+                        containerAlpha = 0.98f,
+                        consumeClicks = true,
+                        contentPadding = PaddingValues(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth(0.90f)
+                            .widthIn(max = spec.modalMaxWidth)
+                            .heightIn(max = (maxHeight * 0.88f).coerceAtLeast(240.dp)),
                     ) {
-                        VisorText("ЖУРНАЛ СОБЫТИЙ ИМПЕРИИ", style = VisorType.label, color = VisorColors.TextPrimary)
-                        val events = state.empireEvents.takeLast(24).reversed()
-                        if (events.isEmpty()) {
-                            VisorText("СОБЫТИЙ ПОКА НЕТ", style = VisorType.micro, color = VisorColors.TextDim)
-                        } else {
-                            events.forEach { event ->
-                                Column(Modifier.fillMaxWidth()) {
-                                    VisorText("${formatEventTime(event.timestamp, now)} · ${event.kind.displayName}", style = VisorType.micro, color = VisorColors.TextDim)
-                                    VisorText(event.title, style = VisorType.micro, color = VisorColors.TextPrimary)
-                                    if (event.detail.isNotBlank()) {
-                                        VisorText(event.detail, style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
-                                    }
-                                    if (event.battleId != null) {
-                                        VisorButton(
-                                            label = "ОТЧЁТ",
-                                            accent = VisorColors.VesperaAccent,
-                                            onClick = {
-                                                val rep = state.battleReports.firstOrNull { it.battleId == event.battleId }
-                                                if (rep != null) battleSummaryReport = rep
-                                            },
-                                            modifier = Modifier.width(72.dp).height(20.dp),
-                                        )
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VisorText("ЖУРНАЛ СОБЫТИЙ ИМПЕРИИ", style = VisorType.title, color = VisorColors.TextPrimary)
+                                VisorButton(
+                                    label = "[ X ]",
+                                    accent = VisorColors.TextDim,
+                                    onClick = { showEmpireLog = false },
+                                    modifier = Modifier.width(42.dp).height(22.dp),
+                                )
+                            }
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+                            val events = state.empireEvents.takeLast(24).reversed()
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (events.isEmpty()) {
+                                    VisorText("СОБЫТИЙ ПОКА НЕТ", style = VisorType.micro, color = VisorColors.TextDim)
+                                } else {
+                                    events.forEach { event ->
+                                        val isRaid = event.kind == EmpireEventKind.PIRATE_RAID
+                                        val eventColor = when {
+                                            isRaid -> VisorColors.PirateRaid
+                                            event.kind == EmpireEventKind.BATTLE_LOST || event.kind == EmpireEventKind.ANOMALY_FAILED -> VisorColors.ProgressAttack
+                                            else -> accent
+                                        }
+                                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                VisorBadge(
+                                                    text = if (isRaid) "PIRATE_RAID" else event.kind.displayName,
+                                                    color = eventColor,
+                                                )
+                                                VisorText(formatEventTime(event.timestamp, now), style = VisorType.micro, color = VisorColors.TextDim)
+                                            }
+                                            VisorText(event.title, style = VisorType.micro, color = VisorColors.TextPrimary, maxLines = 2)
+                                            if (event.detail.isNotBlank()) {
+                                                VisorText(event.detail, style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
+                                            }
+                                            if (event.battleId != null) {
+                                                VisorButton(
+                                                    label = "ОТЧЁТ",
+                                                    accent = VisorColors.VesperaSecondary,
+                                                    onClick = {
+                                                        val rep = state.battleReports.firstOrNull { it.battleId == event.battleId }
+                                                        if (rep != null) battleSummaryReport = rep
+                                                    },
+                                                    modifier = Modifier.width(72.dp).height(20.dp),
+                                                )
+                                            }
+                                        }
+                                        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
                                     }
                                 }
-                                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
                             }
+                            VisorButton(
+                                label = "ЗАКРЫТЬ",
+                                accent = VisorColors.TextDim,
+                                onClick = { showEmpireLog = false },
+                                modifier = Modifier.width(80.dp).height(22.dp),
+                            )
                         }
-                        VisorButton(
-                            label = "ЗАКРЫТЬ",
-                            accent = VisorColors.TextDim,
-                            onClick = { showEmpireLog = false },
-                            modifier = Modifier.width(80.dp).height(22.dp),
-                        )
                     }
                 }
             }
@@ -1061,27 +1088,36 @@ fun VoidAlliancesApp(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.45f))
+                        .zIndex(30f)
+                        .background(VisorColors.Void.copy(alpha = 0.96f))
+                        .safeDrawingPadding()
                         .pointerInput(Unit) { detectTapGestures { showOfflineSummary = false } },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(
-                        Modifier
-                            .background(VisorColors.Panel, RoundedCornerShape(4.dp))
-                            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(4.dp))
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    VisorPanel(
+                        accent = accent,
+                        containerAlpha = 0.98f,
+                        consumeClicks = true,
+                        contentPadding = PaddingValues(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth(0.90f)
+                            .widthIn(max = 380.dp),
                     ) {
-                        VisorText("ПОКА ВАС НЕ БЫЛО", style = VisorType.label, color = VisorColors.TextPrimary)
-                        VisorText("Прошло: ${formatDuration(game.offlineElapsedMs)}", style = VisorType.micro, color = VisorColors.TextDim)
-                        VisorText("Сервер начислил офлайн-прогресс", style = VisorType.micro, color = VisorColors.TextDim)
-                        VisorButton(
-                            label = "OK",
-                            accent = accent,
-                            onClick = { showOfflineSummary = false },
-                            modifier = Modifier.width(80.dp).height(24.dp),
-                        )
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            VisorText("ПОКА ВАС НЕ БЫЛО", style = VisorType.label, color = VisorColors.TextPrimary)
+                            VisorText("Прошло: ${formatDuration(game.offlineElapsedMs)}", style = VisorType.micro, color = VisorColors.TextDim)
+                            VisorText("Сервер начислил офлайн-прогресс", style = VisorType.micro, color = VisorColors.TextDim)
+                            VisorButton(
+                                label = "OK",
+                                accent = accent,
+                                onClick = { showOfflineSummary = false },
+                                modifier = Modifier.width(80.dp).height(24.dp),
+                            )
+                        }
                     }
                 }
             }

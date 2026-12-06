@@ -2,19 +2,24 @@
 
 История прежних проходов вынесена в [docs/HISTORY.md](docs/HISTORY.md). Здесь только актуальное состояние, один блок текущего прохода и открытый бэклог.
 
-## Текущий проход: сквозная доставка груза, `RaidResolver` и порядок в документации (текущий)
+## Текущий проход: статичные орбиты, непрозрачные модалки с z-порядком и адаптивный HUD (`VisorStyle` + `AdaptiveHudScaffold`) (текущий)
 
-- main @ `7dcaae5` (перед работой взят `git pull --rebase`: подтянуты `UI_ART_AND_ADAPTIVE_PLAN.md` и `void_alliances_starlight 0512.md`; правки в `core`, `androidApp/.../ui/ActionDrawer.kt` и документации; верфь MK1–MK3, локальная экономика `payPlanetCost`/«СКЛАД ПЛАНЕТЫ», кнопка `ВЕРНУТЬ`, статичные орбиты, чат и фильтр скинов профиля не менялись).
-- **Логистика ресурсов end-to-end:** колония больше не получает бесплатный `HQ 1` при колонизации — у неё пустой склад и готовая сетка слотов (`ensureBuildingSlots`), поэтому первый штаб строится только после доставки груза. В `ActionDrawer` пикер груза (`MTL`/`GAS`/`CRY`) режется двумя лимитами сразу — локальный склад планеты вылета и свободный трюм кораблей; `MAX` берёт минимум из остатков, а строка «В ТРЮМЕ … · СВОБОДНО …» показывает остаток, чтобы три `MAX` не превышали трюм (`CARGO_CAPACITY_EXCEEDED`).
-- **`RaidResolver` (новый чистый класс `core/raid/RaidResolver.kt`):** детерминированный расчёт PvE-налёта от `seed` (без `Math.random()`), общий для ручного налёта (`pirateRaid` из DEV-меню) и пассивного (`maybePirateRaid` в `advance`). Бьёт только по внешним колониям (родная система отсекается), в обороне учитывает гарнизон, `stationedFleet`, турели `ORBITAL_DEFENSE` и союзный бонус; налёт списывает часть локального склада с защищённой долей (35% вместимости склада), турели снижают потери, гарнизон не делится и планета не захватывается. Лимит — `maxPerOfflineSession = 2` налёта на офлайн-сессию (`GameState.pirateRaidCount`, сбрасывается действием игрока, `getPlayerState` его не сбрасывает).
-- **Документация:** старая история перенесена в `docs/HISTORY.md`; статус сокращён до текущего состояния и бэклога; из «реализовано»/«подтверждено» убраны удалённый 3D-рендер боя, кокпиты и мост; в `README.md` добавлен концепт/дорожная карта с каноническими фракциями (включая `KRYOS` — Kryos Dominion).
-- Тесты: `gradle clean test --offline` — BUILD SUCCESSFUL, все core-тесты зелёные; новые — `cargo delivery builds the first HQ on a fresh colony end to end`, `transport colonizes neutral planet without a free HQ`, `RaidResolverTest` (родная система vs внешняя колония, склад вместо гарнизона, `stationedFleet` и турели, снижение потерь турелями, детерминизм по `seed`, лимит офлайн-сессии, ручной налёт через тот же резолвер).
-- Сборка: `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL.
-- Визуальная проверка на устройстве не проводилась: пикер груза с остатком трюма, доставку на пустую колонию и журнал налётов стоит открыть глазами в landscape.
+- main @ `be56dc7` (перед работой взят `git pull --rebase`: подтверждены коммиты `be56dc7`, `b09bff9`, `7dcaae5`, `1f27647`, `8c20448`, `7c48e6b`; правки только в `androidApp/`, `core` и контракты `ServerTransport`/`GameServer`/`LocalAuthoritativeServer`/`@Serializable` не менялись; 3D-рендер боя и кокпиты не добавлялись).
+- **Статичные орбиты планет в системе (`StarSystemRenderer.kt`):** убраны мёртвые константы `ORBIT_ANGULAR_SPEED` / `ORBIT_PARKING_RADIUS` и дублирующийся расчёт позиции; позиция планеты вынесена в `planetWorldPos(planet, index)` поверх `OrbitalMotion.radius` + `OrbitalMotion.staticAngleRad(index, planet.id)` (без сдвига по времени). Камера, фокус, hit-testing (`ScreenProjection`), флоты, траектории и аномалии сохранены.
+- **Непрозрачные модалки, журнал и чистый `zIndex`:** все in-tree модальные окна (`showEmpireLog`, `showAlliance`, `showFleetTroops`, `showDebugLog`, `showOfflineSummary`, `showOtaOverlay`) подняты на `zIndex(30f)` (раньше сидели на `zIndex(0f)` под HUD `10f`/`12f`) и включены в `overlayOpen`. Для всех модалок (`Empire Log`, `BattleSummaryDialog`, `ProfileDialog`, `SettingsDialog`, `DevMenuDialog`, `StartProfileDialog`, `FleetTroopScreen`, `DebugLogOverlay`, `OtaLoadingOverlay`, альянс) заданы плотные подложки (`alpha >= 0.96f`), `safeDrawingPadding()`, прокручиваемый список без обрезки и перехват кликов (`consumeClicks = true` в `VisorPanel`), исключающий прокликивание HUD и сцены.
+- **Адаптивный HUD и дизайн-система `VisorStyle`:**
+  - `MainActivity`: edge-to-edge (`WindowCompat.setDecorFitsSystemWindows(window, false)`); корень HUD использует `safeDrawingPadding()`.
+  - `HudLayoutSpec.kt` + `AdaptiveHudScaffold.kt`: связный периметровый каркас `Column`/`Row` + `weight(1f)` с прозрачным центром для 3D-сцены; удалены жёсткие смещения `top = 44.dp`, `bottom = 40.dp`, `end = 180.dp`, `maxHeight - 217.dp` и плавающие `top = 48.dp` / `bottom = 40.dp` из `VoidAlliancesApp.kt` и `MapLayers.kt`. Кнопка `ИНФО` в режиме `BASE` перенесена в `AdaptiveBottomHudBar`.
+  - `VisorStyle.kt`: добавлены палитры фракций (`Aegis Union`, `Kryos Dominion`, `Vespera Pact`, `PIRATE_RAID`), `fontFeatureSettings = "tnum"`, `TacticalChamferShape`, `VisorPanel`, `VisorBadge`, `VisorSegmentedBar`; `TopTelemetryBar` использует `heightIn(min = 36.dp)` и семантические цвета ресурсов.
+  - `ActionDrawer.kt` и `FleetTroopScreen.kt`: адаптивная 2-колоночная раскладка при ширине `>= 600dp` и 1-колоночная при `< 600dp`, бейджи ролей кораблей, выделение `★ ФЛАГМАНА`, сегментированные шкалы десанта/груза и явные подсказки причин блокировки запуска.
+  - В `AdaptiveHudScaffold.kt` добавлены 4 `@Preview` (`640x360`, `890x390`, `800x360` с `fontScale = 1.3f`, `1280x800`) и `ui-tooling-preview` / `ui-tooling` в `androidApp/build.gradle.kts`.
+- Тесты: `gradle clean test --offline` — BUILD SUCCESSFUL (154 теста PASSED, 0 FAILED).
+- Сборка: `gradle -p androidApp clean assembleDebug --offline` — BUILD SUCCESSFUL (`androidApp/build/outputs/apk/debug/void-alliances-android-debug.apk`).
+- Визуальная проверка на устройстве/эмуляторе не проводилась: стоит открыть глазами landscape `sensorLandscape` (вырезы слева/справа, `Empire Log`, `BattleSummaryDialog`, `ActionDrawer` в 2 колонки, `FleetTroopScreen`, `DEV`).
 
 ## База
 
-- main @ `7dcaae5` + этот проход (`b09bff9`); до этого `1983061` (план UI), `1f27647` (локальная экономика и статичные орбиты).
+- main @ `be56dc7` + этот проход; до этого `b09bff9` (доставка груза и `RaidResolver`), `7dcaae5` (roadmap), `1983061` (план UI), `1f27647` (локальная экономика и статичные орбиты), `8c20448` (степпер ±1 / MAX / флагман), `7c48e6b` (защита родной системы по `capitalFaction`).
 - Модули: `core` (чистая логика) и `androidApp/` (Jetpack Compose + OpenGL-карта).
 
 ## Архитектура и модули
@@ -31,16 +36,16 @@
 - Миссии: `ARRIVED` на орбите с таймером, автовозврат `RETURNING`, видимый обратный маршрут, ручной отзыв флота (`ВЕРНУТЬ`), `cancelMission` возвращает корабли/десант/груз на ближайшую свою планету.
 - PvE-налёты: `RaidResolver` (детерминизм по `seed`, только внешние колонии, склад вместо гарнизона, оборона из `stationedFleet`/турелей/союзного бонуса, лимит за офлайн-сессию); аномалии со сканером, наградой и таймером жизни.
 - Карта: статичные планеты на орбитах в режиме системы, плавный зум камеры на выбранную планету, маркеры флотов и аномалий.
-- UI: `TopTelemetryBar` показывает склад выбранной планеты («ПЛ»), окна слотов и планеты — «СКЛАД ПЛАНЕТЫ»; компактные сводки, непрозрачный журнал событий с перехватом кликов, подпись скорости из реального `state.timeScale`.
+- UI: адаптивный каркас `AdaptiveHudScaffold` + `HudLayoutSpec` + `VisorStyle` (`VisorPanel`, `VisorBadge`, `VisorSegmentedBar`, фракционные акценты `Aegis Union`/`Kryos Dominion`/`Vespera Pact`/`PIRATE_RAID`, `tnum`), 2-колоночные `ActionDrawer`/`FleetTroopScreen` при ширине `>= 600dp`, `TopTelemetryBar` («ПЛ»), непрозрачные модальные окна (`alpha >= 0.96f`, `zIndex(30f)`) с перехватом кликов, подпись скорости из реального `state.timeScale`.
 - Профиль: в косметике только скины планет, звёзд и туманностей (`CosmeticCatalog.profileItems`); чат альянса блокирует пустое сообщение (`trim()` + `runCatching`).
 - OTA и сохранения: загрузочный экран, проверка `ota-manifest.json` / `ota-pack.zip` по версии и `SHA-256`, безопасная миграция `@Serializable`.
 
 ## Требует проверки на устройстве
 
-- Пикер груза с остатком трюма и доставка ресурсов на пустую колонию с постройкой первого `HQ`.
-- Кнопка `ВЕРНУТЬ` в ACTIVE OPS и журнал налётов (`НАЛЁТ ОТРАЖЁН` / `НАЛЁТ ПИРАТОВ`).
-- Статичные планеты и плавный зум на `SYSTEM`/`BASE`, тонкое кольцо орбиты.
-- Степпер высадки (`±1`/`MAX`), двухколоночный профиль, стартовый диалог имени/расы.
+- Поворот `sensorLandscape` (вырезы камеры слева/справа) с `safeDrawingPadding()`, `TopTelemetryBar` + `ACTIVE OPS` + правый столбец кнопок + `BottomScaleNavBar`/`VisorToggle` без перекрытий.
+- `Empire Log`, `BattleSummaryDialog`, альянс, профиль и `DEV` на отсутствие просвечивания и прокликивания фона.
+- `ActionDrawer` и `FleetTroopScreen` в 2-колоночном режиме (`>= 600dp`), `±1` / `MAX` / `★ ФЛАГМАН`, доставка груза на пустую колонию и постройка первого `HQ`.
+- Статичные планеты и плавный зум на `SYSTEM`/`BASE`, кнопка `ВЕРНУТЬ` в ACTIVE OPS и журнал налётов (`PIRATE_RAID`).
 
 ## Подтверждено проверенным состоянием (код + тесты + сборка)
 
@@ -52,10 +57,11 @@
 
 ## Открытые задачи (бэклог)
 
-1. UI-обратная связь: явные причины блокировок (нехватка ресурсов на складе планеты, нет флагмана, лимит событий, нехватка трюма/десанта).
-2. Полировка логистики: несколько рейсов с очередью груза и напоминание «перевези ресурсы» при пустом складе колонии.
-3. Визуальная проверка на устройстве: пикер груза, доставка на новую колонию, журнал налётов, статичные планеты и зум.
-4. Полировка UI OTA-экрана и DEV-вкладки баланса.
+1. Визуальный апгрейд карты и `ota-assets`: прицел с засечками вокруг выбранной планеты, градиентные шлейфы маршрутов миссий, слоевой формат скинов планет и векторные силуэты кораблей (`UI_ART_AND_ADAPTIVE_PLAN.md`, этап 3).
+2. `Canvas`-голограмма секторов (`A/B/C`) в `GroundAssaultPanel` (`BattleReplayHud.kt`).
+3. Полировка логистики: несколько рейсов с очередью груза и напоминание «перевези ресурсы» при пустом складе колонии.
+4. Визуальная проверка на устройстве/эмуляторе по чек-листу `sensorLandscape`, модалок, `ActionDrawer` и налётов.
+5. Полировка UI OTA-экрана и DEV-вкладки баланса.
 
 ## Правила ведения статуса
 

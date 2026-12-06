@@ -89,6 +89,7 @@ fun PlanetBaseScreen(
     projection: ScreenProjection? = null,
     backdrop: Boolean = true,
     showCallouts: Boolean = true,
+    showInfoButton: Boolean = true,
     labelInsets: WindowInsets = WindowInsets(0),
 ) {
     val density = LocalDensity.current
@@ -227,21 +228,20 @@ fun PlanetBaseScreen(
             }
         }
 
-        // Окно планеты открывается только кнопкой ИНФО.
-        // Раньше невидимая зона в нижней половине экрана перехватывала тапы —
-        // нажать на здание или функцию ниже середины планеты было невозможно.
-        VisorButton(
-            label = "ИНФО",
-            accent = accent,
-            onClick = onPlanetSelected,
-            // Кнопка не должна попадать под ACTIVE OPS HUD на TopStart.
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .windowInsetsPadding(labelInsets)
-                .padding(start = 20.dp, bottom = 40.dp)
-                .width(64.dp)
-                .height(22.dp),
-        )
+        // Окно планеты открывается кнопкой ИНФО (в адаптивном HUD переносится в нижнюю панель).
+        if (showInfoButton) {
+            VisorButton(
+                label = "ИНФО",
+                accent = accent,
+                onClick = onPlanetSelected,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .windowInsetsPadding(labelInsets)
+                    .padding(start = 20.dp, bottom = 40.dp)
+                    .width(64.dp)
+                    .height(22.dp),
+            )
+        }
 
         if (backdrop) {
             Box(Modifier.align(Alignment.TopStart).windowInsetsPadding(labelInsets).padding(start = 16.dp, top = 48.dp)) {
@@ -305,6 +305,7 @@ fun SystemMapLayer(
     projection: ScreenProjection? = null,
     backdrop: Boolean = true,
     showLabels: Boolean = true,
+    showHeaderLabel: Boolean = false,
     labelInsets: WindowInsets = WindowInsets(0),
     now: Long = System.currentTimeMillis(),
     selectedAnomalyId: String? = null,
@@ -460,12 +461,14 @@ fun SystemMapLayer(
                 }
             }
 
-            Box(Modifier.align(Alignment.TopStart).windowInsetsPadding(labelInsets).padding(start = 16.dp, top = 48.dp)) {
-                VisorText(
-                    "SYSTEM // ${system?.name?.uppercase(Locale.US) ?: "—"}",
-                    style = VisorType.micro,
-                    color = VisorColors.TextDim,
-                )
+            if (showHeaderLabel) {
+                Box(Modifier.align(Alignment.TopStart).windowInsetsPadding(labelInsets).padding(start = 16.dp, top = 48.dp)) {
+                    VisorText(
+                        "SYSTEM // ${system?.name?.uppercase(Locale.US) ?: "—"}",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                    )
+                }
             }
         }
     }
@@ -479,6 +482,7 @@ fun GalaxyMapLayer(
     selectedSystemId: String? = null,
     onSystem: (StarSystem) -> Unit = {},
     showLabels: Boolean = true,
+    showHeaderLabel: Boolean = false,
     now: Long = System.currentTimeMillis(),
 ) {
     fun systemScreenPos(s: StarSystem, w: Float, h: Float): Offset {
@@ -638,8 +642,10 @@ fun GalaxyMapLayer(
                 }
             }
 
-            Box(Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 48.dp)) {
-                VisorText("GALAXY // ${state.systems.size} SYSTEMS", style = VisorType.micro, color = VisorColors.TextDim)
+            if (showHeaderLabel) {
+                Box(Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 48.dp)) {
+                    VisorText("GALAXY // ${state.systems.size} SYSTEMS", style = VisorType.micro, color = VisorColors.TextDim)
+                }
             }
         }
     }
