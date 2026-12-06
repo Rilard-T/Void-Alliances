@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.voidalliances.core.economy.Economy
@@ -145,6 +146,7 @@ fun ActiveOperationsHud(
                     OperationRow(
                         tag = "BUILD",
                         tagColor = VisorColors.VesperaAccent,
+                        icon = slot.type?.let { VisorIcons.buildingIcon(it) },
                         title = "${slot.type?.let(::shortName) ?: "SITE"} L${slot.level + 1} · ${planet.name.uppercase(Locale.US)}",
                         status = formatDuration(rem),
                         actionLabel = "${cost}VC",
@@ -161,6 +163,7 @@ fun ActiveOperationsHud(
                     OperationRow(
                         tag = "YARD",
                         tagColor = accent,
+                        icon = VisorIcons.shipSilhouette(order.shipType.hull),
                         title = "${order.shipType.hull.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
                         status = formatDuration(rem),
                         actionLabel = "${cost}VC",
@@ -177,6 +180,7 @@ fun ActiveOperationsHud(
                     OperationRow(
                         tag = "TROOP",
                         tagColor = accent,
+                        icon = VisorIcons.troopIcon(order.troopType),
                         title = "${order.troopType.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
                         status = formatDuration(rem),
                         actionLabel = "${cost}VC",
@@ -218,9 +222,15 @@ fun ActiveOperationsHud(
                         mission.targetAnomalyId != null -> VisorColors.VesperaAccent
                         else -> VisorColors.ProgressAttack
                     }
+                    val leadShipClass = mission.ships.keys.firstOrNull()?.hull
                     OperationRow(
                         tag = tag,
                         tagColor = tagColor,
+                        icon = if (mission.targetAnomalyId != null) {
+                            VisorIcons.FactionPirates
+                        } else {
+                            leadShipClass?.let { VisorIcons.shipSilhouette(it) }
+                        },
                         title = if (noGroundForce) "$route (БЕЗ ДЕСАНТА)" else route,
                         status = if (isArrived) "НА ОРБИТЕ · ${formatDuration(orbitRemaining)}"
                         else formatDuration(mission.arrivalTime - now),
@@ -251,6 +261,8 @@ private fun OperationRow(
     actionEnabled: Boolean,
     accent: Color,
     onAction: () -> Unit,
+    /** Необязательная тактическая иконка операции (`VisorIcons`). */
+    icon: ImageVector? = null,
     /** Вторая кнопка (ручной отзыв флота); null — не показывать. */
     recallLabel: String? = null,
     onRecall: () -> Unit = {},
@@ -264,14 +276,10 @@ private fun OperationRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .background(tagColor.copy(alpha = 0.16f), RoundedCornerShape(2.dp))
-                .border(1.dp, tagColor.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
-                .padding(horizontal = 4.dp, vertical = 1.dp),
-        ) {
-            VisorText(tag, style = VisorType.micro, color = tagColor)
+        if (icon != null) {
+            VisorIcon(imageVector = icon, tint = tagColor, size = 12.dp)
         }
+        VisorBadge(text = tag, color = tagColor)
         Column(Modifier.weight(1f)) {
             VisorText(title, style = VisorType.micro, color = VisorColors.TextPrimary, maxLines = 2)
             VisorText(

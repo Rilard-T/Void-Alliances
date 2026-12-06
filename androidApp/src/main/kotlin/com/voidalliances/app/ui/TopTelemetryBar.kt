@@ -140,13 +140,19 @@ fun TopTelemetryBar(
 
 @Composable
 fun FactionTag(faction: Faction) {
-    Box(
+    Row(
         Modifier
             .border(1.dp, faction.visorAccent().copy(alpha = 0.45f), RoundedCornerShape(2.dp))
             .background(faction.visorAccent().copy(alpha = 0.08f), RoundedCornerShape(2.dp))
             .padding(horizontal = 4.dp, vertical = 1.dp),
-        contentAlignment = Alignment.Center,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        VisorIcon(
+            imageVector = VisorIcons.factionEmblem(faction),
+            tint = faction.visorAccent(),
+            size = 10.dp,
+        )
         VisorText(faction.shortTag(), style = VisorType.micro, color = faction.visorAccent())
     }
 }

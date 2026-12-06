@@ -696,6 +696,9 @@ fun VoidAlliancesApp(
                                     onDemolish = {
                                         run { game.demolishBuilding(ownPlanet.id, slot.slotId) }
                                     },
+                                    onRepair = {
+                                        run { game.repairBuilding(ownPlanet.id, slot.slotId) }
+                                    },
                                     onClearError = { error = null },
                                     localResources = ownPlanet.resources,
                                     empireFlagshipCount = empireFlagshipCount,
@@ -809,6 +812,12 @@ fun VoidAlliancesApp(
                                     } else {
                                         null
                                     },
+                                    onRepairAll = {
+                                        run { game.repairAllBuildings(ownPlanet.id) }
+                                    },
+                                    onRepairSlot = { slotId ->
+                                        run { game.repairBuilding(ownPlanet.id, slotId) }
+                                    },
                                 )
                             }
                         }
@@ -921,142 +930,28 @@ fun VoidAlliancesApp(
                 )
             }
             if (showAlliance) {
-                BoxWithConstraints(
-                    Modifier
-                        .fillMaxSize()
-                        .zIndex(30f)
-                        .background(VisorColors.Void.copy(alpha = 0.96f))
-                        .safeDrawingPadding()
-                        .imePadding()
-                        .pointerInput(Unit) { detectTapGestures { showAlliance = false } },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
-                    VisorPanel(
-                        accent = VisorColors.VesperaSecondary,
-                        containerAlpha = 0.98f,
-                        consumeClicks = true,
-                        contentPadding = PaddingValues(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth(0.92f)
-                            .widthIn(max = spec.modalMaxWidth.coerceAtMost(500.dp))
-                            .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(240.dp)),
-                    ) {
-                        Column(
-                            Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            val alliance = state.playerAlliance()
-                            VisorText("АЛЬЯНС", style = VisorType.title, color = VisorColors.TextPrimary)
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f, fill = false)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                if (alliance == null) {
-                                    VisorText("ВЫ НЕ СОСТОИТЕ В АЛЬЯНСЕ", style = VisorType.micro, color = VisorColors.TextDim)
-                                    state.alliances.take(8).forEach { candidate ->
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            VisorText("${candidate.tag} · ${candidate.name} · ${candidate.members.size}", style = VisorType.micro, color = VisorColors.TextPrimary, modifier = Modifier.weight(1f))
-                                            VisorButton(
-                                                label = "ВСТУПИТЬ",
-                                                accent = VisorColors.VesperaAccent,
-                                                onClick = { run { game.joinAlliance(candidate.id) } },
-                                                modifier = Modifier.width(84.dp).height(20.dp),
-                                            )
-                                        }
-                                    }
-                                    BasicTextField(
-                                        value = allianceNameInput,
-                                        onValueChange = { allianceNameInput = it },
-                                        textStyle = TextStyle(color = VisorColors.TextPrimary),
-                                        modifier = Modifier.fillMaxWidth().background(VisorColors.Void).border(1.dp, VisorColors.Hairline).padding(6.dp),
-                                        decorationBox = { inner ->
-                                            if (allianceNameInput.isBlank()) VisorText("НАЗВАНИЕ", style = VisorType.micro, color = VisorColors.TextDim)
-                                            inner()
-                                        },
-                                    )
-                                    BasicTextField(
-                                        value = allianceTagInput,
-                                        onValueChange = { allianceTagInput = it },
-                                        textStyle = TextStyle(color = VisorColors.TextPrimary),
-                                        modifier = Modifier.fillMaxWidth().background(VisorColors.Void).border(1.dp, VisorColors.Hairline).padding(6.dp),
-                                        decorationBox = { inner ->
-                                            if (allianceTagInput.isBlank()) VisorText("ТЕГ", style = VisorType.micro, color = VisorColors.TextDim)
-                                            inner()
-                                        },
-                                    )
-                                    VisorButton(
-                                        label = "СОЗДАТЬ",
-                                        accent = VisorColors.VesperaAccent,
-                                        onClick = { run { game.createAlliance(allianceNameInput, allianceTagInput) } },
-                                        modifier = Modifier.width(100.dp).height(22.dp),
-                                    )
-                                } else {
-                                    VisorText("${alliance.tag} · ${alliance.name}", style = VisorType.label, color = VisorColors.TextPrimary)
-                                    VisorText("УЧАСТНИКИ", style = VisorType.micro, color = VisorColors.TextDim)
-                                    alliance.members.take(12).forEach { member ->
-                                        VisorText("${member.nickname} · ${member.role.displayName} · ${member.faction.displayName}", style = VisorType.micro, color = VisorColors.TextPrimary)
-                                    }
-                                    VisorText("ЧАТ", style = VisorType.micro, color = VisorColors.TextDim)
-                                    alliance.messages.takeLast(8).forEach { message ->
-                                        VisorText("${message.senderId}: ${message.text}", style = VisorType.micro, color = VisorColors.TextPrimary)
-                                    }
-                                    BasicTextField(
-                                        value = allianceMessageInput,
-                                        onValueChange = { allianceMessageInput = it },
-                                        textStyle = TextStyle(color = VisorColors.TextPrimary),
-                                        modifier = Modifier.fillMaxWidth().background(VisorColors.Void).border(1.dp, VisorColors.Hairline).padding(6.dp),
-                                        decorationBox = { inner ->
-                                            if (allianceMessageInput.isBlank()) VisorText("СООБЩЕНИЕ", style = VisorType.micro, color = VisorColors.TextDim)
-                                            inner()
-                                        },
-                                    )
-                                    val canSendAllianceMessage = allianceMessageInput.trim().isNotEmpty()
-                                    VisorButton(
-                                        label = "ОТПРАВИТЬ",
-                                        accent = VisorColors.VesperaAccent,
-                                        enabled = canSendAllianceMessage,
-                                        onClick = {
-                                            val text = allianceMessageInput.trim()
-                                            if (text.isNotEmpty()) {
-                                                scope.launch {
-                                                    runCatching { game.sendAllianceMessage(text) }
-                                                }
-                                                allianceMessageInput = ""
-                                            }
-                                        },
-                                        modifier = Modifier.width(100.dp).height(22.dp),
-                                    )
-                                    VisorText("ДИПЛОМАТИЯ", style = VisorType.micro, color = VisorColors.TextDim)
-                                    state.otherPlayers.take(6).forEach { other ->
-                                        val status = alliance.diplomacy[other.id] ?: DiplomaticStatus.NEUTRAL
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            VisorText("${other.nickname} · ${status.displayName}", style = VisorType.micro, color = VisorColors.TextPrimary, modifier = Modifier.weight(1f))
-                                            VisorButton(label = "С", accent = VisorColors.VesperaAccent, onClick = { run { game.setAllianceDiplomacy(other.id, DiplomaticStatus.ALLY) } }, modifier = Modifier.width(24.dp).height(18.dp))
-                                            VisorButton(label = "Н", accent = VisorColors.TextDim, onClick = { run { game.setAllianceDiplomacy(other.id, DiplomaticStatus.NEUTRAL) } }, modifier = Modifier.width(24.dp).height(18.dp))
-                                            VisorButton(label = "В", accent = VisorColors.ProgressAttack, onClick = { run { game.setAllianceDiplomacy(other.id, DiplomaticStatus.ENEMY) } }, modifier = Modifier.width(24.dp).height(18.dp))
-                                        }
-                                    }
-                                    VisorButton(
-                                        label = "ПОКИНУТЬ",
-                                        accent = VisorColors.ProgressAttack,
-                                        onClick = { run { game.leaveAlliance() } },
-                                        modifier = Modifier.width(100.dp).height(22.dp),
-                                    )
-                                }
-                            }
-                            VisorButton(
-                                label = "ЗАКРЫТЬ",
-                                accent = VisorColors.TextDim,
-                                onClick = { showAlliance = false },
-                                modifier = Modifier.width(80.dp).height(22.dp),
-                            )
+                AllianceCompactModal(
+                    state = state,
+                    accent = accent,
+                    allianceNameInput = allianceNameInput,
+                    onAllianceNameChange = { allianceNameInput = it },
+                    allianceTagInput = allianceTagInput,
+                    onAllianceTagChange = { allianceTagInput = it },
+                    messageInput = allianceMessageInput,
+                    onMessageInputChange = { allianceMessageInput = it },
+                    onJoinAlliance = { id -> run { game.joinAlliance(id) } },
+                    onCreateAlliance = { name, tag -> run { game.createAlliance(name, tag) } },
+                    onSendMessage = { text ->
+                        scope.launch {
+                            runCatching { game.sendAllianceMessage(text) }
                         }
-                    }
-                }
+                    },
+                    onSetDiplomacy = { playerId, status ->
+                        run { game.setAllianceDiplomacy(playerId, status) }
+                    },
+                    onLeaveAlliance = { run { game.leaveAlliance() } },
+                    onClose = { showAlliance = false },
+                )
             }
             if (showFleetTroops) {
                 FleetTroopScreen(

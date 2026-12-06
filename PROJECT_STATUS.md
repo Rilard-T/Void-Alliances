@@ -2,7 +2,22 @@
 
 История прежних проходов вынесена в [docs/HISTORY.md](docs/HISTORY.md). Здесь только актуальное состояние, один блок текущего прохода и открытый бэклог.
 
-## Текущий проход: компактный HUD, лимит флагманов, варп на границе и 2D-координаты (текущий)
+## Текущий проход: визуальная доводка UI — `VisorIcons`, компактный чат (Вариант А), 2D-секторы боя и ремонт (текущий)
+
+- main @ `a39cac4` (перед работой: `git fetch origin`, `git checkout main`, `git pull --rebase origin main`; все инварианты сохранены: 3D-модели планет/звёзд/кораблей на карте, статичные орбиты и сигналы, варп-маяк на границе системы, переключение «ИСТОЧНИК ВЫЛЕТА», степперы `-`/`+`, компактная кнопка `OPS · N`, dropdown колоний, компактная шторка своей планеты, цикл `1x/5x/20x/60x`, локальные склады, `RaidResolver` + `RookieShield`, множители биомов; 3D-бой и кокпиты не добавлялись; `core` и контракты не трогались; локальная сборка APK не запускалась).
+- **Векторные иконки `VisorIcons` и элементы `VisorStyle` (`VisorIcons.kt`, `TopTelemetryBar.kt`, `ActiveOperationsHud.kt`, `FleetTroopScreen.kt`, `VisorStyle.kt`, `ActionDrawer.kt`):**
+  - Создана библиотека чистых векторных `ImageVector`-иконок `VisorIcons` (24×24, без зависимости от Material и без 3D-вьюшек в списках): эмблемы фракций (`Aegis`, `Kryos`, `Vespera`, `Pirates`), силуэты 5 классов кораблей, 3 типа десанта, 11 построек и служебные иконки (`Wrench`, `AlertDamage`).
+  - Иконки и элементы `VisorStyle` (`VisorBadge`, `VisorSegmentedBar`, `VisorPanel`, `tnum`) подключены в `TopTelemetryBar` (`FactionTag`), `ProfileDialog`, `ActiveOperationsHud` (`OperationRow`), `FleetTroopScreen`, `ActionDrawer` (верфь, казармы, слоты, карточка планеты, окно сигналов) и `BattleReplayHud`.
+- **Компактный чат альянса (Вариант А) и вёрстка в `sensorLandscape` (`AllianceChatModal.kt`, `VoidAlliancesApp.kt`, `BattleReplayHud.kt`):**
+  - Вынесен `AllianceCompactModal` в тактическом стиле: закреплённая шапка, вкладки `ЧАТ` / `СОСТАВ` / `ДИПЛОМАТИЯ` (чат по умолчанию занимает максимум высоты при открытой клавиатуре), компактные плашки сообщений с акцентной полосой, эмблемой фракции, именем участника и временем `HH:mm`.
+  - Добавлены контроль длины сообщения (`MAX_MESSAGE_LENGTH = 160` со счётчиком), клиентский антиспам-кулдаун (`SEND_COOLDOWN_MS = 2000` с индикацией таймера), автоскролл и `.safeDrawingPadding().imePadding()`.
+  - В `BattleSummaryDialog` выставлен `decorFitsSystemWindows = false`, закреплены шапка и нижние кнопки вне `verticalScroll`.
+- **2D-схема секторов боя и индикация повреждений/ремонта (`BattleReplayHud.kt`, `ActionDrawer.kt`, `MapLayers.kt`, `VoidAlliancesApp.kt`):**
+  - В `GroundAssaultPanel` (переведён на `VisorPanel`) и `BattleSummaryDialog` добавлена лёгкая 2D-голограмма секторов планеты (`GroundSectorsDiagram` в `Canvas` с секторами `A / B / C...`, бейджами статуса и `VisorSegmentedBar`) без 3D-рендера боя.
+  - На карте базы (`MapLayers.kt`) повреждённые слоты выделены красным маркером и меткой `!` / `ПОВРЕЖДЕНО (50%)`. В `SlotActionContent` добавлены бейдж повреждения, расчёт стоимости `CaptureDamage.repairCostOf`, кнопка `РЕМОНТ ПОСТРОЙКИ` (`game.repairBuilding`) и блокировка апгрейда до ремонта. В `PlanetActionContent` выведены список повреждённых построек с точечным `[РЕМ]` и кнопка массового ремонта `РЕМОНТ ВСЕХ` (`game.repairAllBuildings`, `CaptureDamage.repairAllCost`) со склада планеты.
+- Тесты: `gradle clean test --offline` — BUILD SUCCESSFUL, 194 теста PASSED (0 FAILED). Локальная сборка APK не запускалась.
+
+## Проход: компактный HUD, лимит флагманов, варп на границе и 2D-координаты (завершён)
 
 - main @ `19cc320` (перед работой: `git fetch origin`, `git checkout main`, `git pull --rebase origin main`; все инварианты сохранены: 3D-модели карты, статичные орбиты и сигналы, локальные склады, `RaidResolver` + `RookieShield`, множители биомов, ремонт при захвате; 3D-бой и кокпиты не возвращались; локальная сборка APK не запускалась).
 - **Компактная шторка своей планеты и жесты скролла (`VoidAlliancesApp.kt`, `ActionDrawer.kt`, `VisorStyle.kt`, `MapLayers.kt`):**

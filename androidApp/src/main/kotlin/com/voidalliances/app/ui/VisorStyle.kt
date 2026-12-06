@@ -456,7 +456,17 @@ fun ProfileDialog(
                             .weight(1f)
                             .padding(start = 10.dp),
                     ) {
-                        VisorText(player.nickname.uppercase(Locale.US), style = VisorType.title, color = VisorColors.TextPrimary)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorIcon(
+                                imageVector = VisorIcons.factionEmblem(player.faction),
+                                tint = accent,
+                                size = 14.dp,
+                            )
+                            VisorText(player.nickname.uppercase(Locale.US), style = VisorType.title, color = VisorColors.TextPrimary)
+                        }
                         VisorText(
                             "${profile.rank} // ${player.faction.visorPalette().title} // ${profile.colonyCount} КОЛОНИЙ",
                             style = VisorType.micro,

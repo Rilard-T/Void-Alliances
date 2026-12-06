@@ -163,6 +163,7 @@ fun PlanetBaseScreen(
                 val (posX, posY) = position(index)
                 val isBuilt = slot.type != null && (slot.level >= 1 || slot.isUpgrading)
                 val markerColor = when {
+                    slot.damaged -> VisorColors.ProgressAttack
                     slot.isUpgrading -> VisorColors.VesperaAccent
                     slot.isOrbitalSlot -> VisorColors.AegisAccent
                     else -> accent
@@ -214,7 +215,11 @@ fun PlanetBaseScreen(
                         }
                     }
                     if (slot.isOrbitalSlot) {
-                        val orbLabel = if (isBuilt) "ORB-DEF L${slot.level}" else "+ ORB-DEF"
+                        val orbLabel = when {
+                            isBuilt && slot.damaged -> "ORB-DEF L${slot.level} !"
+                            isBuilt -> "ORB-DEF L${slot.level}"
+                            else -> "+ ORB-DEF"
+                        }
                         VisorText(
                             orbLabel,
                             style = VisorType.micro,
@@ -224,7 +229,7 @@ fun PlanetBaseScreen(
                     } else if (isBuilt) {
                         val slotType = slot.type!!
                         VisorText(
-                            "${shortName(slotType)} L${slot.level}",
+                            if (slot.damaged) "${shortName(slotType)} L${slot.level} !" else "${shortName(slotType)} L${slot.level}",
                             style = VisorType.micro,
                             color = markerColor,
                             modifier = Modifier.offset(y = 14.dp),
@@ -285,7 +290,11 @@ fun PlanetBaseScreen(
                             style = VisorType.label,
                             color = VisorColors.TextPrimary,
                         )
-                        VisorText("LVL ${slot.level}", style = VisorType.micro, color = VisorColors.TextDim)
+                        VisorText(
+                            if (slot.damaged) "LVL ${slot.level} · ПОВРЕЖДЕНО (50%)" else "LVL ${slot.level}",
+                            style = VisorType.micro,
+                            color = if (slot.damaged) VisorColors.ProgressAttack else VisorColors.TextDim,
+                        )
                         slot.upgradeCompletesAt?.let { complete ->
                             VisorText(
                                 "↻ ${formatDuration(complete - now)}",

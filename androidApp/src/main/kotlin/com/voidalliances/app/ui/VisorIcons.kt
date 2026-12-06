@@ -1,0 +1,712 @@
+package com.voidalliances.app.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.TroopType
+
+/**
+ * Единая библиотека векторных тактических иконок (`ImageVector`, 24x24)
+ * для HUD, шторки действий, верфи, казарм, чата и отчётов боя.
+ *
+ * Все иконки — лёгкий чистый вектор без зависимостей от Material и без
+ * создания тяжёлых 3D-вьюшек в списках.
+ */
+object VisorIcons {
+
+    // --- Эмблемы фракций и пиратов ---
+
+    val FactionAegis: ImageVector by lazy {
+        icon("FactionAegis") {
+            // Тактический щит с внутренним шевроном.
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(12f, 2f)
+                lineTo(20f, 5.5f)
+                lineTo(19f, 14f)
+                lineTo(12f, 22f)
+                lineTo(5f, 14f)
+                lineTo(4f, 5.5f)
+                close()
+                moveTo(12f, 5.2f)
+                lineTo(7.4f, 7.3f)
+                lineTo(8.1f, 13.1f)
+                lineTo(12f, 17.6f)
+                lineTo(15.9f, 13.1f)
+                lineTo(16.6f, 7.3f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 8.2f)
+                lineTo(14.8f, 12.2f)
+                lineTo(12f, 11.1f)
+                lineTo(9.2f, 12.2f)
+                close()
+            }
+        }
+    }
+
+    val FactionKryos: ImageVector by lazy {
+        icon("FactionKryos") {
+            // Острый крио-ромб со сдвоенными клинками.
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 1.8f)
+                lineTo(15.4f, 9.2f)
+                lineTo(12f, 22.2f)
+                lineTo(8.6f, 9.2f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(7.6f, 8.5f)
+                lineTo(3.2f, 12f)
+                lineTo(7.2f, 15.6f)
+                lineTo(6.4f, 12f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(16.4f, 8.5f)
+                lineTo(20.8f, 12f)
+                lineTo(16.8f, 15.6f)
+                lineTo(17.6f, 12f)
+                close()
+            }
+        }
+    }
+
+    val FactionVespera: ImageVector by lazy {
+        icon("FactionVespera") {
+            // Орбитальное крыло и энергетическое ядро.
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 3f)
+                lineTo(21f, 9.5f)
+                lineTo(17.5f, 19.5f)
+                lineTo(12f, 15.2f)
+                lineTo(6.5f, 19.5f)
+                lineTo(3f, 9.5f)
+                close()
+                moveTo(12f, 6.2f)
+                lineTo(6.4f, 10.3f)
+                lineTo(8.4f, 15.4f)
+                lineTo(12f, 12.5f)
+                lineTo(15.6f, 15.4f)
+                lineTo(17.6f, 10.3f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 8.6f)
+                lineTo(14.1f, 11.4f)
+                lineTo(12f, 13.6f)
+                lineTo(9.9f, 11.4f)
+                close()
+            }
+        }
+    }
+
+    val FactionPirates: ImageVector by lazy {
+        icon("FactionPirates") {
+            // Стилизованный знак рейдеров: острый череп/прицел.
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(12f, 2.5f)
+                lineTo(18.5f, 6.5f)
+                lineTo(19f, 13.2f)
+                lineTo(15.5f, 16.5f)
+                lineTo(15f, 20.5f)
+                lineTo(9f, 20.5f)
+                lineTo(8.5f, 16.5f)
+                lineTo(5f, 13.2f)
+                lineTo(5.5f, 6.5f)
+                close()
+                // Левая глазница
+                moveTo(8.2f, 9.4f)
+                lineTo(10.8f, 10.4f)
+                lineTo(10.2f, 12.4f)
+                lineTo(7.8f, 11.6f)
+                close()
+                // Правая глазница
+                moveTo(15.8f, 9.4f)
+                lineTo(16.2f, 11.6f)
+                lineTo(13.8f, 12.4f)
+                lineTo(13.2f, 10.4f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(2.2f, 19.5f)
+                lineTo(7.2f, 16.5f)
+                lineTo(8.2f, 17.8f)
+                lineTo(3.2f, 20.8f)
+                close()
+                moveTo(21.8f, 19.5f)
+                lineTo(20.8f, 20.8f)
+                lineTo(15.8f, 17.8f)
+                lineTo(16.8f, 16.5f)
+                close()
+            }
+        }
+    }
+
+    // --- Силуэты классов кораблей (вид сверху) ---
+
+    val ShipInterceptor: ImageVector by lazy {
+        icon("ShipInterceptor") {
+            // Узкая стреловидная игла-перехватчик.
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 2f)
+                lineTo(14.3f, 9.5f)
+                lineTo(20.5f, 17.5f)
+                lineTo(14f, 16.2f)
+                lineTo(12f, 21.5f)
+                lineTo(10f, 16.2f)
+                lineTo(3.5f, 17.5f)
+                lineTo(9.7f, 9.5f)
+                close()
+            }
+        }
+    }
+
+    val ShipFighter: ImageVector by lazy {
+        icon("ShipFighter") {
+            // Истребитель со стреловидными крыльями и двумя двигателями.
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 2.5f)
+                lineTo(14.8f, 8.5f)
+                lineTo(21.5f, 13.5f)
+                lineTo(20.5f, 16.2f)
+                lineTo(15.2f, 14.8f)
+                lineTo(15.8f, 20.5f)
+                lineTo(13.2f, 19f)
+                lineTo(12f, 21.2f)
+                lineTo(10.8f, 19f)
+                lineTo(8.2f, 20.5f)
+                lineTo(8.8f, 14.8f)
+                lineTo(3.5f, 16.2f)
+                lineTo(2.5f, 13.5f)
+                lineTo(9.2f, 8.5f)
+                close()
+            }
+        }
+    }
+
+    val ShipBomber: ImageVector by lazy {
+        icon("ShipBomber") {
+            // Тяжёлый широкий корпус с боковыми ракетными гондолами.
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 3f)
+                lineTo(16f, 6.5f)
+                lineTo(16.5f, 10f)
+                lineTo(21.5f, 11.5f)
+                lineTo(21.5f, 17f)
+                lineTo(17.5f, 17f)
+                lineTo(16.5f, 20.5f)
+                lineTo(7.5f, 20.5f)
+                lineTo(6.5f, 17f)
+                lineTo(2.5f, 17f)
+                lineTo(2.5f, 11.5f)
+                lineTo(7.5f, 10f)
+                lineTo(8f, 6.5f)
+                close()
+            }
+        }
+    }
+
+    val ShipCarrier: ImageVector by lazy {
+        icon("ShipCarrier") {
+            // Массивный флагман-авианосец с двойной палубой.
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(9f, 2f)
+                lineTo(15f, 2f)
+                lineTo(17.5f, 6f)
+                lineTo(19f, 12f)
+                lineTo(18f, 21.5f)
+                lineTo(14.5f, 21.5f)
+                lineTo(13.8f, 18.5f)
+                lineTo(10.2f, 18.5f)
+                lineTo(9.5f, 21.5f)
+                lineTo(6f, 21.5f)
+                lineTo(5f, 12f)
+                lineTo(6.5f, 6f)
+                close()
+                // Полётная палуба по центру
+                moveTo(10.5f, 6.5f)
+                lineTo(13.5f, 6.5f)
+                lineTo(13.5f, 15.2f)
+                lineTo(10.5f, 15.2f)
+                close()
+            }
+        }
+    }
+
+    val ShipCargo: ImageVector by lazy {
+        icon("ShipCargo") {
+            // Транспортник с модульными грузовыми контейнерами.
+            path(fill = SolidColor(Color.White)) {
+                moveTo(9.5f, 2.5f)
+                lineTo(14.5f, 2.5f)
+                lineTo(15.5f, 6f)
+                lineTo(8.5f, 6f)
+                close()
+                moveTo(5.5f, 7.2f)
+                lineTo(11.2f, 7.2f)
+                lineTo(11.2f, 12.2f)
+                lineTo(5.5f, 12.2f)
+                close()
+                moveTo(12.8f, 7.2f)
+                lineTo(18.5f, 7.2f)
+                lineTo(18.5f, 12.2f)
+                lineTo(12.8f, 12.2f)
+                close()
+                moveTo(5.5f, 13.4f)
+                lineTo(11.2f, 13.4f)
+                lineTo(11.2f, 18.4f)
+                lineTo(5.5f, 18.4f)
+                close()
+                moveTo(12.8f, 13.4f)
+                lineTo(18.5f, 13.4f)
+                lineTo(18.5f, 18.4f)
+                lineTo(12.8f, 18.4f)
+                close()
+                moveTo(8f, 19.4f)
+                lineTo(16f, 19.4f)
+                lineTo(15f, 21.8f)
+                lineTo(9f, 21.8f)
+                close()
+            }
+        }
+    }
+
+    // --- Силуэты наземных войск ---
+
+    val TroopInfantry: ImageVector by lazy {
+        icon("TroopInfantry") {
+            // Штурмовой десантник: шлем + бронежилет.
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 3f)
+                lineTo(15.2f, 4.8f)
+                lineTo(15.2f, 8.2f)
+                lineTo(12f, 9.6f)
+                lineTo(8.8f, 8.2f)
+                lineTo(8.8f, 4.8f)
+                close()
+                moveTo(7.2f, 10.6f)
+                lineTo(16.8f, 10.6f)
+                lineTo(18.5f, 16f)
+                lineTo(15.6f, 16.5f)
+                lineTo(15f, 21.5f)
+                lineTo(12.6f, 21.5f)
+                lineTo(12f, 17f)
+                lineTo(11.4f, 21.5f)
+                lineTo(9f, 21.5f)
+                lineTo(8.4f, 16.5f)
+                lineTo(5.5f, 16f)
+                close()
+            }
+        }
+    }
+
+    val TroopMech: ImageVector by lazy {
+        icon("TroopMech") {
+            // Двуногий шагоход-мех.
+            path(fill = SolidColor(Color.White)) {
+                moveTo(8f, 3.5f)
+                lineTo(16f, 3.5f)
+                lineTo(18f, 7.5f)
+                lineTo(17f, 12.5f)
+                lineTo(7f, 12.5f)
+                lineTo(6f, 7.5f)
+                close()
+                moveTo(3f, 6.5f)
+                lineTo(5.2f, 6.5f)
+                lineTo(5.2f, 13.5f)
+                lineTo(3f, 13.5f)
+                close()
+                moveTo(18.8f, 6.5f)
+                lineTo(21f, 6.5f)
+                lineTo(21f, 13.5f)
+                lineTo(18.8f, 13.5f)
+                close()
+                moveTo(7.5f, 13.5f)
+                lineTo(10.5f, 13.5f)
+                lineTo(9.5f, 21.5f)
+                lineTo(6.2f, 21.5f)
+                close()
+                moveTo(13.5f, 13.5f)
+                lineTo(16.5f, 13.5f)
+                lineTo(17.8f, 21.5f)
+                lineTo(14.5f, 21.5f)
+                close()
+            }
+        }
+    }
+
+    val TroopSiegeTank: ImageVector by lazy {
+        icon("TroopSiegeTank") {
+            // Осадный танк с башней и орудием.
+            path(fill = SolidColor(Color.White)) {
+                moveTo(10.8f, 2f)
+                lineTo(13.2f, 2f)
+                lineTo(13.2f, 9f)
+                lineTo(10.8f, 9f)
+                close()
+                moveTo(7.5f, 8.5f)
+                lineTo(16.5f, 8.5f)
+                lineTo(17.5f, 13.5f)
+                lineTo(6.5f, 13.5f)
+                close()
+                moveTo(3.5f, 14.5f)
+                lineTo(20.5f, 14.5f)
+                lineTo(21.5f, 19.5f)
+                lineTo(19.5f, 21.5f)
+                lineTo(4.5f, 21.5f)
+                lineTo(2.5f, 19.5f)
+                close()
+            }
+        }
+    }
+
+    // --- Постройки колонии ---
+
+    val BuildingHq: ImageVector by lazy {
+        icon("BuildingHq") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 2f)
+                lineTo(15f, 7f)
+                lineTo(19.5f, 10f)
+                lineTo(19.5f, 21f)
+                lineTo(4.5f, 21f)
+                lineTo(4.5f, 10f)
+                lineTo(9f, 7f)
+                close()
+            }
+        }
+    }
+
+    val BuildingMetalMine: ImageVector by lazy {
+        icon("BuildingMetalMine") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(4f, 20f)
+                lineTo(9f, 6f)
+                lineTo(15f, 6f)
+                lineTo(20f, 20f)
+                lineTo(16.5f, 20f)
+                lineTo(13.5f, 11f)
+                lineTo(10.5f, 11f)
+                lineTo(7.5f, 20f)
+                close()
+                moveTo(10.5f, 13f)
+                lineTo(13.5f, 13f)
+                lineTo(12f, 21f)
+                close()
+            }
+        }
+    }
+
+    val BuildingGasExtractor: ImageVector by lazy {
+        icon("BuildingGasExtractor") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 2.5f)
+                lineTo(18f, 11.5f)
+                lineTo(16.5f, 17.5f)
+                lineTo(12f, 20.5f)
+                lineTo(7.5f, 17.5f)
+                lineTo(6f, 11.5f)
+                close()
+            }
+        }
+    }
+
+    val BuildingCrystalSynth: ImageVector by lazy {
+        icon("BuildingCrystalSynth") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 2f)
+                lineTo(18.5f, 10f)
+                lineTo(14.5f, 21.5f)
+                lineTo(9.5f, 21.5f)
+                lineTo(5.5f, 10f)
+                close()
+            }
+        }
+    }
+
+    val BuildingStorage: ImageVector by lazy {
+        icon("BuildingStorage") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(3.5f, 5f)
+                lineTo(20.5f, 5f)
+                lineTo(20.5f, 9.5f)
+                lineTo(3.5f, 9.5f)
+                close()
+                moveTo(3.5f, 11f)
+                lineTo(11.2f, 11f)
+                lineTo(11.2f, 20f)
+                lineTo(3.5f, 20f)
+                close()
+                moveTo(12.8f, 11f)
+                lineTo(20.5f, 11f)
+                lineTo(20.5f, 20f)
+                lineTo(12.8f, 20f)
+                close()
+            }
+        }
+    }
+
+    val BuildingShipyard: ImageVector by lazy {
+        icon("BuildingShipyard") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(3f, 4f)
+                lineTo(21f, 4f)
+                lineTo(21f, 7f)
+                lineTo(18.5f, 7f)
+                lineTo(18.5f, 20f)
+                lineTo(15.5f, 20f)
+                lineTo(15.5f, 7f)
+                lineTo(8.5f, 7f)
+                lineTo(8.5f, 20f)
+                lineTo(5.5f, 20f)
+                lineTo(5.5f, 7f)
+                lineTo(3f, 7f)
+                close()
+                moveTo(12f, 9f)
+                lineTo(14.2f, 16.5f)
+                lineTo(12f, 15.2f)
+                lineTo(9.8f, 16.5f)
+                close()
+            }
+        }
+    }
+
+    val BuildingBarracks: ImageVector by lazy {
+        icon("BuildingBarracks") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(4f, 6f)
+                lineTo(20f, 6f)
+                lineTo(20f, 20f)
+                lineTo(4f, 20f)
+                close()
+                moveTo(6f, 3f)
+                lineTo(9f, 3f)
+                lineTo(9f, 5.5f)
+                lineTo(6f, 5.5f)
+                close()
+                moveTo(15f, 3f)
+                lineTo(18f, 3f)
+                lineTo(18f, 5.5f)
+                lineTo(15f, 5.5f)
+                close()
+            }
+        }
+    }
+
+    val BuildingScanner: ImageVector by lazy {
+        icon("BuildingScanner") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 3f)
+                lineTo(20f, 11f)
+                lineTo(17.8f, 13.2f)
+                lineTo(12f, 7.4f)
+                lineTo(6.2f, 13.2f)
+                lineTo(4f, 11f)
+                close()
+                moveTo(12f, 10.5f)
+                lineTo(16f, 14.5f)
+                lineTo(12f, 18.5f)
+                lineTo(8f, 14.5f)
+                close()
+                moveTo(9f, 19.5f)
+                lineTo(15f, 19.5f)
+                lineTo(16f, 21.5f)
+                lineTo(8f, 21.5f)
+                close()
+            }
+        }
+    }
+
+    val BuildingTechLab: ImageVector by lazy {
+        icon("BuildingTechLab") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(12f, 2.5f)
+                lineTo(20f, 7.2f)
+                lineTo(20f, 16.8f)
+                lineTo(12f, 21.5f)
+                lineTo(4f, 16.8f)
+                lineTo(4f, 7.2f)
+                close()
+                moveTo(12f, 6.2f)
+                lineTo(16.6f, 9f)
+                lineTo(16.6f, 15f)
+                lineTo(12f, 17.8f)
+                lineTo(7.4f, 15f)
+                lineTo(7.4f, 9f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 9.5f)
+                lineTo(14.5f, 12f)
+                lineTo(12f, 14.5f)
+                lineTo(9.5f, 12f)
+                close()
+            }
+        }
+    }
+
+    val BuildingTradeHub: ImageVector by lazy {
+        icon("BuildingTradeHub") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(4f, 8.5f)
+                lineTo(15f, 8.5f)
+                lineTo(15f, 5.5f)
+                lineTo(20.5f, 10f)
+                lineTo(15f, 14.5f)
+                lineTo(15f, 11.5f)
+                lineTo(4f, 11.5f)
+                close()
+                moveTo(20f, 15.5f)
+                lineTo(9f, 15.5f)
+                lineTo(9f, 18.5f)
+                lineTo(3.5f, 14f)
+                lineTo(9f, 9.5f)
+                lineTo(9f, 12.5f)
+                lineTo(20f, 12.5f)
+                close()
+            }
+        }
+    }
+
+    val BuildingOrbitalDefense: ImageVector by lazy {
+        icon("BuildingOrbitalDefense") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(8.2f, 2.5f)
+                lineTo(10.4f, 2.5f)
+                lineTo(10.4f, 11f)
+                lineTo(8.2f, 11f)
+                close()
+                moveTo(13.6f, 2.5f)
+                lineTo(15.8f, 2.5f)
+                lineTo(15.8f, 11f)
+                lineTo(13.6f, 11f)
+                close()
+                moveTo(5.5f, 11.5f)
+                lineTo(18.5f, 11.5f)
+                lineTo(20f, 18.5f)
+                lineTo(16.5f, 21f)
+                lineTo(7.5f, 21f)
+                lineTo(4f, 18.5f)
+                close()
+            }
+        }
+    }
+
+    // --- Служебные тактические иконки ---
+
+    val Wrench: ImageVector by lazy {
+        icon("Wrench") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(19.5f, 7.2f)
+                lineTo(16.8f, 9.9f)
+                lineTo(14.1f, 7.2f)
+                lineTo(16.8f, 4.5f)
+                lineTo(14.8f, 3.5f)
+                lineTo(11.6f, 6.7f)
+                lineTo(11.6f, 10.4f)
+                lineTo(4.2f, 17.8f)
+                lineTo(6.2f, 19.8f)
+                lineTo(13.6f, 12.4f)
+                lineTo(17.3f, 12.4f)
+                lineTo(20.5f, 9.2f)
+                close()
+            }
+        }
+    }
+
+    val AlertDamage: ImageVector by lazy {
+        icon("AlertDamage") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(12f, 3f)
+                lineTo(21.5f, 20f)
+                lineTo(2.5f, 20f)
+                close()
+                moveTo(11f, 9.5f)
+                lineTo(13f, 9.5f)
+                lineTo(12.7f, 14.5f)
+                lineTo(11.3f, 14.5f)
+                close()
+                moveTo(11f, 16f)
+                lineTo(13f, 16f)
+                lineTo(13f, 18f)
+                lineTo(11f, 18f)
+                close()
+            }
+        }
+    }
+
+    fun factionEmblem(faction: Faction): ImageVector = when (faction) {
+        Faction.AEGIS -> FactionAegis
+        Faction.KRYOS -> FactionKryos
+        Faction.VESPERA -> FactionVespera
+        Faction.PIRATES -> FactionPirates
+    }
+
+    fun shipSilhouette(shipClass: ShipClass): ImageVector = when (shipClass) {
+        ShipClass.INTERCEPTOR -> ShipInterceptor
+        ShipClass.FIGHTER -> ShipFighter
+        ShipClass.BOMBER -> ShipBomber
+        ShipClass.CARRIER -> ShipCarrier
+        ShipClass.CARGO -> ShipCargo
+    }
+
+    fun troopIcon(troopType: TroopType): ImageVector = when (troopType) {
+        TroopType.INFANTRY -> TroopInfantry
+        TroopType.MECH -> TroopMech
+        TroopType.SIEGE_TANK -> TroopSiegeTank
+    }
+
+    fun buildingIcon(type: BuildingType): ImageVector = when (type) {
+        BuildingType.HQ -> BuildingHq
+        BuildingType.METAL_MINE -> BuildingMetalMine
+        BuildingType.GAS_EXTRACTOR -> BuildingGasExtractor
+        BuildingType.CRYSTAL_SYNTHESIZER -> BuildingCrystalSynth
+        BuildingType.STORAGE -> BuildingStorage
+        BuildingType.SHIPYARD -> BuildingShipyard
+        BuildingType.BARRACKS -> BuildingBarracks
+        BuildingType.SCANNER -> BuildingScanner
+        BuildingType.TECH_LAB -> BuildingTechLab
+        BuildingType.TRADE_HUB -> BuildingTradeHub
+        BuildingType.ORBITAL_DEFENSE -> BuildingOrbitalDefense
+    }
+
+    private inline fun icon(
+        name: String,
+        block: ImageVector.Builder.() -> Unit,
+    ): ImageVector = ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply(block).build()
+}
+
+@Composable
+fun VisorIcon(
+    imageVector: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 14.dp,
+    contentDescription: String? = null,
+) {
+    Image(
+        imageVector = imageVector,
+        contentDescription = contentDescription,
+        colorFilter = ColorFilter.tint(tint),
+        modifier = modifier.size(size),
+    )
+}

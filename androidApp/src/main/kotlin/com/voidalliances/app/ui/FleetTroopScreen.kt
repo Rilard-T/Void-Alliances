@@ -247,6 +247,11 @@ private fun FleetOrbitalSection(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                VisorIcon(
+                    imageVector = VisorIcons.shipSilhouette(ship.hull),
+                    tint = if (isFlagship) VisorColors.VoidCores else accent,
+                    size = 13.dp,
+                )
                 VisorBadge(text = shipRoleBadge(ship.hull), color = if (isFlagship) VisorColors.VoidCores else accent)
                 VisorText(
                     "${ship.hull.displayName.uppercase(Locale.US)} ${ship.tier.name} × $count",
@@ -355,11 +360,21 @@ private fun TroopLoadSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                VisorText(
-                    "${troop.displayName.uppercase(Locale.US)}: $current / $available",
-                    style = VisorType.micro,
-                    color = VisorColors.TextPrimary,
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorIcon(
+                        imageVector = VisorIcons.troopIcon(troop),
+                        tint = if (current > 0) VisorColors.Gas else VisorColors.TextDim,
+                        size = 12.dp,
+                    )
+                    VisorText(
+                        "${troop.displayName.uppercase(Locale.US)}: $current / $available",
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     VisorButton(
                         label = "−",
