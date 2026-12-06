@@ -95,9 +95,9 @@ data class Planet(
     val hqLevel: Int
         get() = slots.filter { it.type == BuildingType.HQ }.maxOfOrNull { it.level } ?: 0
 
-    /** Уровень сканера на планете; 0, если сканер не построен. */
+    /** Уровень сканера на планете; 0, если сканер не построен или повреждён. */
     val scannerLevel: Int
-        get() = slots.filter { it.type == BuildingType.SCANNER }.maxOfOrNull { it.level } ?: 0
+        get() = slots.filter { it.type == BuildingType.SCANNER }.maxOfOrNull { it.effectiveLevel } ?: 0
 
     /**
      * Уровень лаборатории именно на этой планете.
@@ -106,7 +106,7 @@ data class Planet(
      * по лаборатории той планеты, где идёт работа, а не по всей империи.
      */
     val techLabLevel: Int
-        get() = slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.level } ?: 0
+        get() = slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.effectiveLevel } ?: 0
 
     /** Радиус обнаружения, обеспечиваемый сканером планеты. */
     val detectionRadius: Double

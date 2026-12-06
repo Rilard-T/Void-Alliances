@@ -1,6 +1,6 @@
 package com.voidalliances.core.raid
 
-import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
@@ -8,44 +8,56 @@ import com.voidalliances.core.model.TroopType
 import kotlin.random.Random
 
 /**
- * Чистый детерминированный расчёт PvE-налётов (класс `RaidResolver`).
+ * Чистый детерминированный расчёт PvE-налётов пиратов.
  *
  * Здесь нет ни Android, ни сети, ни `Math.random()`: исход зависит только от
- * состояния колонии и `seed`, поэтому ручной налёт из DEV-меню и автоматический
- * налёт в `advance` считаются одной логикой, а тесты воспроизводимы.
+ * состояния колонии и `seed`, поэтому ручной налёт из DEV-меню, автоматический
+ * пассивный налёт и видимый налёт ([ActiveRaid]) считаются одной логикой, а тесты
+ * воспроизводимы. Параметры приходят из [BalanceConfig.RaidRules].
  *
- * Правила налёта:
- *  - бьют только по внешним колониям: родная система неприкосновенна;
- *  - гарнизон не делится пополам и планета не захватывается — налёт списывает
- *    часть локальных ресурсов колонии;
- *  - защищённая доля склада ([Rules.protectedStorageShare] от вместимости
- *    склада) не трогается никогда;
- *  - орбитальная оборона (`ORBITAL_DEFENSE`) снижает потери: турели сбивают
- *    часть мародёров, поэтому доля налёта падает;
- *  - в обороне участвуют гарнизон, корабли на орбите планеты
- *    (`stationedFleet`), турели и союзный бонус (по числу союзников).
+ * Правила:
+ *  - бьют только по внешним колониям: родная система неприкосновенна бессрочно;
+ *  - щит новичка (`RookieShield`) полностью блокирует налёты;
+ *  - внешние колонии не захватываются, гарнизон не сбрасывается;
+ *  - налёт списывает ресурсы с локального склада: 15% излишков при непрорванной
+ *    обороне и 25% при прорыве; 20% текущего запаса каждого ресурса — несгораемый
+ *    остаток склада;
+ *  - `ORBITAL_DEFENSE` участвует в обороне (сила турелей) и даёт процентную
+ *    скидку на долю вывоза за каждый уровень, но не ниже [Rules.minLootShare].
  */
 object RaidResolver {
 
-    /** Правила налёта: константы баланса, не зависящие от времени. */
+    /** Правила налёта; значения по умолчанию берутся из [BalanceConfig.RaidRules]. */
     data class Rules(
-        /** Минимальный интервал между налётами (5 минут). */
-        val intervalMs: Long = 300_000L,
-        /** Шанс налёта на каждом интервале. */
+        val intervalMs: Long = 12 * 3_600_000L,
         val chance: Double = 0.35,
-        /** Потолок налётов за одну офлайн-сессию (догон времени). */
+        val lootShare: Double = 0.15,
+        val lootShareBroken: Double = 0.25,
+        val protectedStockShare: Double = 0.20,
+        val turretDiscountPerLevel: Double = 0.05,
+        val minLootShare: Double = 0.03,
+        val warningLeadMs: Long = 30 * 60_000L,
         val maxPerOfflineSession: Int = 2,
-        /** Насколько сервер догоняет налёты после отсутствия игрока. */
-        val catchUpWindowMs: Long = 6 * 3_600_000L,
-        /** Доля склада, которую налёт не трогает (от вместимости склада). */
-        val protectedStorageShare: Double = 0.35,
-        /** Доля доступных ресурсов, которую забирают пираты без обороны. */
-        val lootShare: Double = 0.25,
-        /** Насколько каждая турель сбивает налёт (доля потерь). */
-        val turretMitigationPerLevel: Double = 0.12,
-        /** Сила союзной поддержки на одного союзника. */
+        val catchUpWindowMs: Long = 48 * 3_600_000L,
         val allyBonusPerMember: Int = 4,
-    )
+    ) {
+        companion object {
+            fun from(config: BalanceConfig.RaidRules): Rules = Rules(
+                intervalMs = config.intervalMs,
+                chance = config.chance,
+                lootShare = config.lootShare,
+                lootShareBroken = config.lootShareBroken,
+                protectedStockShare = config.protectedStockShare,
+                turretDiscountPerLevel = config.turretDiscountPerLevel,
+                minLootShare = config.minLootShare,
+                warningLeadMs = config.warningLeadMs,
+                maxPerOfflineSession = config.maxPerOfflineSession,
+                catchUpWindowMs = config.catchUpWindowMs,
+            )
+
+            fun from(config: BalanceConfig): Rules = from(config.raids)
+        }
+    }
 
     /** Силы обороны колонии на момент налёта. */
     data class Defense(
@@ -64,6 +76,7 @@ object RaidResolver {
         val colony: Planet,
         val defense: Defense,
         val raidPower: Int,
+        /** Оборона не прорвана полностью (доля вывоза меньше). */
         val repelled: Boolean,
         val looted: Resources,
     )
@@ -94,66 +107,124 @@ object RaidResolver {
         )
     }
 
-    /** Сила пиратской эскадры: база от HQ плюс разброс от `seed` (10..39). */
-    fun raidPower(seed: Long, hqLevel: Int): Int =
-        (hqLevel * 15 + Random(seed).nextInt(10, 40)).coerceAtLeast(20)
+    /** Вклад развития колонии (уровни построек) в силу налётов. */
+    fun developmentPower(colony: Planet): Int =
+        colony.slots.filter { it.type != null }.sumOf { it.effectiveLevel }
+
+    /**
+     * Сила пиратской эскадры: база от HQ + развитие колонии + разброс от
+     * `seed` (10..39), минимум 20. Всё детерминированно по `seed`.
+     */
+    fun raidPower(seed: Long, hqLevel: Int, development: Int = 0): Int =
+        (hqLevel * 15 + development * 2 + Random(seed).nextInt(10, 40)).coerceAtLeast(20)
+
+    /** Сила налёта именно этой колонии (HQ + развитие) по `seed`. */
+    fun raidPowerFor(colony: Planet, seed: Long): Int =
+        raidPower(seed, colony.hqLevel, developmentPower(colony))
 
     /** Уровень орбитальной обороны колонии (0 — турелей нет). */
     fun turretLevel(colony: Planet): Int =
         colony.slots
             .filter { it.type == BuildingType.ORBITAL_DEFENSE }
-            .maxOfOrNull { it.level } ?: 0
+            .maxOfOrNull { it.effectiveLevel } ?: 0
+
+    /** Итоговая доля вывоза с учётом прорыва и скидки от турелей. */
+    fun lootShare(broken: Boolean, turretLevel: Int, rules: Rules = Rules()): Double {
+        val base = if (broken) rules.lootShareBroken else rules.lootShare
+        val discounted = base * (1.0 - turretLevel * rules.turretDiscountPerLevel)
+        return discounted.coerceIn(rules.minLootShare, base)
+    }
 
     /**
-     * Сколько ресурсов забирает налёт: только из незащищённой части склада,
-     * доля [Rules.lootShare] уменьшается турелями (они сбивают мародёров).
+     * Сколько ресурсов забирает налёт.
+     *
+     * Несгораемый остаток — [Rules.protectedStockShare] от текущего запаса
+     * каждого ресурса; грабёж считается только от доступных излишков, поэтому
+     * доля вывоза никогда не трогает защищённую часть склада.
      */
-    fun lootOf(colony: Planet, turretLevel: Int, rules: Rules = Rules()): Resources {
-        val storage = Economy.storageCapacity(colony)
-        val protectedShare = storage * rules.protectedStorageShare
-        val mitigation = (1.0 - turretLevel * rules.turretMitigationPerLevel)
-            .coerceIn(MIN_LOOT_MITIGATION, 1.0)
+    fun lootOf(
+        colony: Planet,
+        turretLevel: Int,
+        broken: Boolean,
+        rules: Rules = Rules(),
+    ): Resources {
+        val share = lootShare(broken, turretLevel, rules)
         fun take(amount: Double): Double =
-            ((amount - protectedShare).coerceAtLeast(0.0) * rules.lootShare * mitigation)
-                .coerceAtMost(amount)
-        return Resources(
+            (amount * (1.0 - rules.protectedStockShare) * share)
+                .coerceIn(0.0, amount)
+        val loot = Resources(
             metal = take(colony.resources.metal),
             gas = take(colony.resources.gas),
             crystals = take(colony.resources.crystals),
             serverTimestamp = colony.resources.serverTimestamp
         )
+        // Округляем вниз до целых единиц: игрок не платит дробные ресурсы.
+        return loot.copy(
+            metal = Math.floor(loot.metal),
+            gas = Math.floor(loot.gas),
+            crystals = Math.floor(loot.crystals)
+        )
     }
 
     /**
-     * Рассчитывает налёт на колонию.
+     * Рассчитывает налёт по текущему состоянию колонии.
      *
-     * @param homeSystemId система-столица игрока; `null` — столицы нет,
-     *   поэтому правило защиты родной системы не применяется.
-     * @return `null`, если бить нельзя (это родная система), иначе итог налёта.
+     * @param homeSystemId система-столица игрока; налёт на неё невозможен.
+     * @param rookieShieldActive щит новичка ([RookieShield]) — налётов нет.
+     * @return `null`, если бить нельзя, иначе итог налёта.
      */
     fun resolve(
         colony: Planet,
         homeSystemId: String?,
         seed: Long,
+        now: Long = 0L,
         rules: Rules = Rules(),
-        allyBonus: Int = 0
+        allyBonus: Int = 0,
+        rookieShieldActive: Boolean = false
     ): Outcome? {
-        // Внешние колонии только: родная система неприкосновенна.
         if (homeSystemId != null && colony.systemId == homeSystemId) return null
+        if (rookieShieldActive) return null
+        val power = raidPowerFor(colony, seed)
+        return resolveArrival(colony, power, rules, allyBonus)
+    }
+
+    /**
+     * Итог прибывшего налёта: защита берётся по текущему состоянию колонии,
+     * поэтому игрок успевает перебросить флот или подкрепить гарнизон в окне
+     * реакции между предупреждением и `arrivesAt`.
+     */
+    fun resolveArrival(
+        colony: Planet,
+        raidPower: Int,
+        rules: Rules = Rules(),
+        allyBonus: Int = 0,
+    ): Outcome {
         val defense = defenseOf(colony, allyBonus)
-        val power = raidPower(seed, colony.hqLevel)
-        val repelled = defense.total >= power
-        val looted = if (repelled) Resources() else lootOf(colony, turretLevel(colony), rules)
+        val broken = raidPower > defense.total
+        val looted = lootOf(colony, turretLevel(colony), broken, rules)
         // Гарнизон и владелец не меняются: налёт — потери склада, не захват.
         return Outcome(
             planetId = colony.id,
             colony = colony.copy(resources = colony.resources - looted),
             defense = defense,
-            raidPower = power,
-            repelled = repelled,
+            raidPower = raidPower,
+            repelled = !broken,
             looted = looted
         )
     }
+
+    /**
+     * Планирует видимый налёт на колонию: он прибудет через
+     * [Rules.warningLeadMs], чтобы игрок успел среагировать.
+     */
+    fun plan(colony: Planet, now: Long, seed: Long, rules: Rules = Rules()): ActiveRaid =
+        ActiveRaid(
+            id = "raid_${colony.id}_$now",
+            targetPlanetId = colony.id,
+            targetSystemId = colony.systemId,
+            arrivesAt = now + rules.warningLeadMs,
+            raidPower = raidPowerFor(colony, seed),
+        )
 
     /** Выбирает цель налёта детерминированно по `seed` из внешних колоний. */
     fun pickTarget(colonies: List<Planet>, seed: Long): Planet? =
@@ -161,14 +232,17 @@ object RaidResolver {
 
     /**
      * Следующий интервал налёта строго после [lastRaidAt], но не позже [now].
+     *
      * Окно догона ограничено [Rules.catchUpWindowMs], чтобы после долгого
-     * отсутствия не прокручивать тысячи интервалов.
+     * отсутствия не прокручивать тысячи интервалов; интервал — раз в 12 часов,
+     * поэтому налёты в принципе не чаще одного раза в 12 часов офлайна.
      */
     fun nextInterval(lastRaidAt: Long, now: Long, rules: Rules = Rules()): Long? {
-        val start = maxOf(lastRaidAt, now - rules.catchUpWindowMs)
-        var aligned = (start / rules.intervalMs) * rules.intervalMs
-        if (aligned <= lastRaidAt) aligned += rules.intervalMs
-        return if (aligned <= now) aligned else null
+        // Интервал отсчитывается от последнего налёта, а не от «круглых часов»:
+        // иначе после 11 часов ожидания налёт мог проскочить раньше 12 часов.
+        val from = if (lastRaidAt > 0L) lastRaidAt else maxOf(0L, now - rules.catchUpWindowMs)
+        val next = from + rules.intervalMs
+        return if (next <= now) next else null
     }
 
     private fun troopWeight(troop: TroopType): Int = when (troop) {
@@ -179,7 +253,4 @@ object RaidResolver {
 
     /** Сила одной турели в обороне колонии. */
     const val TURRET_POWER = 12
-
-    /** Минимальная доля налёта: даже полный залп турелей не отменяет потери. */
-    const val MIN_LOOT_MITIGATION = 0.1
 }

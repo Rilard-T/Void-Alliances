@@ -1,5 +1,6 @@
 package com.voidalliances.core.raid
 
+import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
@@ -17,6 +18,7 @@ import com.voidalliances.core.server.LocalAuthoritativeServer
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -52,7 +54,13 @@ class RaidResolverTest {
         slots = buildList {
             if (hqLevel > 0) add(BuildingSlot(slotId = 0, type = BuildingType.HQ, level = hqLevel))
             if (turretLevel > 0) {
-                add(BuildingSlot(slotId = BuildingSlot.ORBITAL_SLOT_ID, type = BuildingType.ORBITAL_DEFENSE, level = turretLevel))
+                add(
+                    BuildingSlot(
+                        slotId = BuildingSlot.ORBITAL_SLOT_ID,
+                        type = BuildingType.ORBITAL_DEFENSE,
+                        level = turretLevel
+                    )
+                )
             }
         },
         garrison = garrison,
@@ -77,35 +85,63 @@ class RaidResolverTest {
     }
 
     @Test
-    fun `manual raid rejects the home system planet`() = runTest {
-        val game = LocalAuthoritativeServer(clock = { now }, seed = seedWithOutpost())
-        val error = runCatching { game.pirateRaid("planet_helios") }.exceptionOrNull() as? GameException
-        assertEquals(GameErrorCode.INVALID_REQUEST, error?.code)
-    }
-
-    // ---------------------------------------------------------------------------------------------
-    // Склад вместо гарнизона
-    // ---------------------------------------------------------------------------------------------
-
-    @Test
-    fun `raid takes resources and never halves the garrison`() {
-        val colony = outpost()
+    fun `raid takes local stock and never captures the colony`() {
+        val colony = outpost(hqLevel = 4)
         val outcome = assertNotNull(
             RaidResolver.resolve(colony, homeSystemId = "system_sol", seed = 7L)
         )
         assertTrue(outcome.looted.totalUnits > 0.0, "Слабую колонию налёт обирает")
-        // Гарнизон и владелец не меняются: налёт не захватывает планету.
         assertEquals(colony.garrison, outcome.colony.garrison)
         assertEquals(colony.ownerId, outcome.colony.ownerId)
-        // Защищённая доля склада остаётся нетронутой.
-        val protectedShare = Economy.storageCapacity(colony) *
-            RaidResolver.Rules().protectedStorageShare
-        assertTrue(outcome.colony.resources.metal >= protectedShare)
+        assertEquals(colony.hqLevel, outcome.colony.hqLevel)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Параметры: 15% / 25%, 20% защиты, скидка ORBITAL_DEFENSE
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `raid parameters match the final rules`() {
+        val rules = RaidResolver.Rules()
+        assertEquals(12 * 3_600_000L, rules.intervalMs, "Налёты не чаще раза в 12 часов")
+        assertEquals(0.35, rules.chance)
+        assertEquals(0.15, rules.lootShare)
+        assertEquals(0.25, rules.lootShareBroken)
+        assertEquals(0.20, rules.protectedStockShare, "20% текущего запаса неприкосновенны")
         assertEquals(
-            colony.resources.metal - outcome.looted.metal,
-            outcome.colony.resources.metal,
-            1e-6
+            0.15,
+            RaidResolver.lootShare(broken = false, turretLevel = 0),
+            1e-9
         )
+        assertEquals(
+            0.25,
+            RaidResolver.lootShare(broken = true, turretLevel = 0),
+            1e-9
+        )
+    }
+
+    @Test
+    fun `twenty percent of the stock is never looted`() {
+        val colony = outpost(hqLevel = 1, resources = Resources(metal = 10_000.0, serverTimestamp = now))
+        val rules = RaidResolver.Rules()
+        val looted = RaidResolver.lootOf(colony, turretLevel = 0, broken = true, rules = rules)
+        val protectedStock = 10_000.0 * rules.protectedStockShare
+        assertTrue(
+            looted.metal <= (colony.resources.metal - protectedStock) + 1e-6,
+            "Грабёж не трогает несгораемый остаток склада"
+        )
+        assertEquals(10_000.0 * 0.8 * 0.25, looted.metal, 1e-6)
+    }
+
+    @Test
+    fun `orbital defense reduces the loot share with a safe floor`() {
+        val rules = RaidResolver.Rules()
+        val without = RaidResolver.lootShare(broken = true, turretLevel = 0, rules = rules)
+        val withTurrets = RaidResolver.lootShare(broken = true, turretLevel = 3, rules = rules)
+        assertTrue(withTurrets < without, "Турели снижают долю вывоза")
+        // Даже при огромной обороне грабёж не уходит в 0%.
+        assertEquals(rules.minLootShare, RaidResolver.lootShare(broken = true, turretLevel = 100))
+        assertEquals(0.25 * (1 - 3 * 0.05), withTurrets, 1e-9)
     }
 
     @Test
@@ -116,81 +152,167 @@ class RaidResolverTest {
             RaidResolver.defenseOf(armed).total > RaidResolver.defenseOf(bare).total,
             "Корабли на планете и турели усиливают оборону"
         )
-        val outcome = assertNotNull(
-            RaidResolver.resolve(armed, homeSystemId = "system_sol", seed = 7L)
-        )
-        assertTrue(outcome.repelled, "Флагман и перехватчики отбивают налёт")
-        assertEquals(0.0, outcome.looted.totalUnits, 1e-9)
-        assertEquals(armed.resources, outcome.colony.resources)
+        val outcome = RaidResolver.resolveArrival(armed, raidPower = 1)
+        assertTrue(outcome.repelled, "Слабая эскадра отбивается обороной")
+        assertEquals(0.25 * (1 - 2 * 0.05), RaidResolver.lootShare(broken = true, turretLevel = 2), 1e-9)
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // Лимит офлайн-сессии и детерминизм
+    // ---------------------------------------------------------------------------------------------
 
     @Test
-    fun `turrets reduce the looted amount`() {
+    fun `raids never happen more often than once in twelve hours`() {
         val rules = RaidResolver.Rules()
-        val bare = outpost()
-        val guarded = outpost(turretLevel = 2)
-        val bareLoot = RaidResolver.lootOf(bare, 0, rules)
-        val guardedLoot = RaidResolver.lootOf(guarded, 2, rules)
-        assertTrue(
-            guardedLoot.totalUnits < bareLoot.totalUnits,
-            "Орбитальная оборона снижает потери склада"
+        val last = now
+        assertNull(
+            RaidResolver.nextInterval(last, last + 11 * 3_600_000L, rules),
+            "Меньше 12 часов — налёта нет"
+        )
+        assertEquals(
+            last + 12 * 3_600_000L,
+            RaidResolver.nextInterval(last, last + 12 * 3_600_000L, rules),
+            "Ровно через 12 часов — налёт возможен"
+        )
+        assertEquals(
+            2,
+            RaidResolver.Rules().maxPerOfflineSession,
+            "Не больше двух налётов за офлайн-сессию"
         )
     }
-
-    // ---------------------------------------------------------------------------------------------
-    // Детерминизм и лимит офлайн-сессии
-    // ---------------------------------------------------------------------------------------------
 
     @Test
     fun `same seed gives the same raid`() {
         val colony = outpost()
         val first = assertNotNull(RaidResolver.resolve(colony, "system_sol", seed = 1234L))
         val second = assertNotNull(RaidResolver.resolve(colony, "system_sol", seed = 1234L))
-        assertEquals(first, second)
+        assertEquals(first.raidPower, second.raidPower)
+        assertEquals(first.looted, second.looted)
         assertEquals(RaidResolver.seedFor(now, colony.id), RaidResolver.seedFor(now, colony.id))
     }
 
     @Test
-    fun `offline session caps the number of raids`() = runTest {
-        val game = LocalAuthoritativeServer(clock = { now }, seed = seedWithOutpost())
+    fun `raid waves scale with colony development`() {
+        val seed = 99L
+        val embryo = outpost(hqLevel = 1)
+        val developed = outpost(
+            hqLevel = 5,
+            resources = Resources(serverTimestamp = now)
+        ).copy(
+            slots = (0..5).map { BuildingSlot(slotId = it, type = BuildingType.METAL_MINE, level = 4) } +
+                BuildingSlot(slotId = 6, type = BuildingType.HQ, level = 5)
+        )
+        assertTrue(
+            RaidResolver.raidPowerFor(developed, seed) > RaidResolver.raidPowerFor(embryo, seed),
+            "Развитая колония притягивает более сильные волны налётов"
+        )
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Видимые налёты: предупреждение и окно реакции
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `visible raid warns before arrival and lets the player react`() {
         val rules = RaidResolver.Rules()
-        // Догоняем четыре часа офлайна кусками: сервер ограничивает dt за вызов.
-        repeat(24) {
-            now += 10 * 60_000L
-            game.getPlayerState()
-        }
-        val state = game.getPlayerState()
-        val raids = state.pirateRaidCount
-        assertTrue(raids in 1..rules.maxPerOfflineSession, "Налётов за сессию: $raids")
-        assertEquals(now, state.lastPirateRaidAt)
-        assertEquals(
-            4,
-            state.planet("planet_outpost")!!.garrison.getOrDefault(TroopType.INFANTRY, 0),
-            "Гарнизон не режется налётами"
+        val colony = outpost(hqLevel = 2)
+        val raid = RaidResolver.plan(colony, now = now, seed = 5L, rules = rules)
+        assertEquals(now + rules.warningLeadMs, raid.arrivesAt, "Окно реакции 30 минут")
+        assertEquals(colony.id, raid.targetPlanetId)
+
+        val defenseBefore = RaidResolver.defenseOf(colony)
+        // Игрок успевает подкрепить гарнизон до прибытия налёта.
+        val reinforced = colony.copy(
+            garrison = colony.garrison + (TroopType.INFANTRY to 200)
+        )
+        val outcome = RaidResolver.resolveArrival(reinforced, raid.raidPower, rules)
+        assertTrue(
+            outcome.defense.total > defenseBefore.total,
+            "Подкрепление в окне реакции усиливает оборону"
+        )
+        assertEquals(colony.id, outcome.planetId)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Щит новичка «Б + В»
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `rookie shield follows HQ level and account age`() {
+        val rules = BalanceConfig.RookieShieldRules()
+        // HQ <= 3 — щит активен в любом возрасте.
+        assertTrue(RookieShield.isActive(0L, now, hqLevel = 2, rules = rules))
+        assertTrue(RookieShield.isActive(0L, now, hqLevel = 3, rules = rules))
+        // Молодой аккаунт защищён, даже с HQ выше 3.
+        assertTrue(
+            RookieShield.isActive(now - 3_600_000L, now, hqLevel = 7, rules = rules),
+            "Возраст аккаунта меньше 24 часов — щит активен"
+        )
+        // Старый аккаунт с HQ выше 3 — щита нет.
+        assertFalse(
+            RookieShield.isActive(now - 30 * 3_600_000L, now, hqLevel = 7, rules = rules)
+        )
+        // Ручное снятие отключает щит, но родная система всё равно в безопасности.
+        assertFalse(RookieShield.isActive(0L, now, hqLevel = 1, disabledManually = true))
+        assertNull(
+            RaidResolver.resolve(
+                outpost(id = "planet_home", systemId = "system_sol", hqLevel = 1),
+                homeSystemId = "system_sol",
+                seed = 1L,
+                now = now,
+                rookieShieldActive = false
+            ),
+            "Родная система неприкосновенна бессрочно"
         )
     }
 
     @Test
-    fun `manual raid uses the same resolver as the passive one`() = runTest {
+    fun `rookie shield blocks manual raids until disabled`() = runTest {
+        val base = GameStateSeed.newGame(now)
         val game = LocalAuthoritativeServer(clock = { now }, seed = seedWithOutpost())
-        val before = game.getPlayerState().planet("planet_outpost")!!
-        val expected = assertNotNull(
-            RaidResolver.resolve(
-                colony = before,
-                homeSystemId = game.getPlayerState().homeSystemIdOf("player_local"),
-                seed = RaidResolver.seedFor(now, before.id)
-            )
+        val shielded = runCatching { game.pirateRaid("planet_outpost") }.exceptionOrNull() as? GameException
+        assertEquals(
+            GameErrorCode.ROOKIE_SHIELD_ACTIVE,
+            shielded?.code,
+            "Щит новичка блокирует налёты"
         )
-        val after = game.pirateRaid("planet_outpost")
-        val colony = after.planet("planet_outpost")!!
-        assertEquals(expected.colony.resources, colony.resources)
-        assertEquals(before.garrison, colony.garrison)
-        assertEquals(before.ownerId, colony.ownerId)
-        assertTrue(after.empireEvents.any { it.planetId == "planet_outpost" })
+        val state = game.setRookieShieldEnabled(false)
+        assertTrue(state.player.rookieShieldDisabledManually)
+        val raided = game.pirateRaid("planet_outpost")
+        assertTrue(raided.empireEvents.any { it.planetId == "planet_outpost" })
+        // Родная система после снятия щита тоже неприкосновенна.
+        val home = runCatching {
+            LocalAuthoritativeServer(clock = { now }, seed = state)
+                .pirateRaid(state.planet("planet_helios")!!.id)
+        }.exceptionOrNull() as? GameException
+        assertEquals(GameErrorCode.INVALID_REQUEST, home?.code)
+        assertEquals("player_local", base.player.id)
     }
 
     /** Сид с внешней колонией в соседней системе (родная — `system_sol`). */
     private fun seedWithOutpost() = GameStateSeed.newGame(now).let { base ->
-        base.copy(planets = base.planets + outpost())
+        base.copy(
+            planets = base.planets + outpost(),
+            player = base.player.copy(createdAt = now - 30 * 3_600_000L)
+        )
+    }
+
+    /** Склад игрока (для проверок в тестах). */
+    private fun stock(state: com.voidalliances.core.model.GameState): Double =
+        state.planets.filter { it.ownerId == state.player.id }.sumOf { it.resources.totalUnits }
+
+    @Test
+    fun `raid loot lands on the colony stock and is limited by the held share`() {
+        val colony = outpost(hqLevel = 1)
+        val expectedStock = stock(GameStateSeed.newGame(now).copy(planets = listOf(colony)))
+        val outcome = assertNotNull(
+            RaidResolver.resolve(colony, "system_sol", seed = 11L)
+        )
+        val storage = Economy.storageCapacity(colony)
+        assertTrue(
+            outcome.colony.resources.metal >= storage * RaidResolver.Rules().protectedStockShare,
+            "Защищённая доля склада остаётся"
+        )
+        assertEquals(expectedStock - outcome.looted.totalUnits, outcome.colony.resources.totalUnits, 1e-6)
     }
 }

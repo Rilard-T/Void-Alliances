@@ -28,7 +28,10 @@ data class BalanceConfig(
     val missions: MissionRulesConfig = MissionRulesConfig(),
     val flagship: FlagshipRules = FlagshipRules(),
     val events: EventRules = EventRules(),
-    val production: ProductionRules = ProductionRules()
+    val production: ProductionRules = ProductionRules(),
+    val raids: RaidRules = RaidRules(),
+    val rookie: RookieShieldRules = RookieShieldRules(),
+    val offline: OfflineRules = OfflineRules()
 ) {
     @Serializable
     data class ResourceCaps(
@@ -130,6 +133,52 @@ data class BalanceConfig(
         val minDistance: Double = 1.1
     )
 
+    /**
+     * Параметры пиратских налётов и защиты новичка.
+     *
+     * Все значения — константы баланса, которые сервер передаёт в
+     * [com.voidalliances.core.raid.RaidResolver] и [com.voidalliances.core.raid.RookieShield].
+     */
+    @Serializable
+    data class RaidRules(
+        /** Налёты не чаще одного раза в 12 часов офлайна. */
+        val intervalMs: Long = 12 * 3_600_000L,
+        /** Шанс налёта на каждом интервале (0..1), детерминированно по seed. */
+        val chance: Double = 0.35,
+        /** Доля доступных излишков склада при непрорванной обороне. */
+        val lootShare: Double = 0.15,
+        /** Доля доступных излишков склада, если оборона прорвана. */
+        val lootShareBroken: Double = 0.25,
+        /** Несгораемый остаток каждого ресурса от текущего запаса склада. */
+        val protectedStockShare: Double = 0.20,
+        /** Процентная скидка на долю вывоза за каждый уровень ORBITAL_DEFENSE. */
+        val turretDiscountPerLevel: Double = 0.05,
+        /** Минимальная доля вывоза: успешный грабёж не уходит в 0%. */
+        val minLootShare: Double = 0.03,
+        /** Предупреждение до прибытия налёта (окно реакции игрока). */
+        val warningLeadMs: Long = 30 * 60_000L,
+        /** Потолок налётов за одну офлайн-сессию. */
+        val maxPerOfflineSession: Int = 2,
+        /** Окно догона налётов после отсутствия игрока. */
+        val catchUpWindowMs: Long = 48 * 3_600_000L
+    )
+
+    /** Защита новичка «Б + В»: HQ <= 3 или возраст аккаунта < 24 часов. */
+    @Serializable
+    data class RookieShieldRules(
+        val maxHqLevel: Int = 3,
+        val durationMs: Long = 24 * 3_600_000L
+    )
+
+    /** Офлайн-догон времени чанками. */
+    @Serializable
+    data class OfflineRules(
+        /** Размер одного расчётного чанка (он же потолок dt за один advance). */
+        val chunkMs: Long = 10 * 60_000L,
+        /** Сколько времени сервер догоняет после долгого отсутствия (сейв старее — старее). */
+        val maxCatchUpMs: Long = 24 * 3_600_000L
+    )
+
     /** Множители добычи ресурсов (биомные модификаторы применяются поверх). */
     @Serializable
     data class ProductionRules(
@@ -170,6 +219,26 @@ data class BalanceConfig(
                 metalMultiplier = nonNegative(production.metalMultiplier),
                 gasMultiplier = nonNegative(production.gasMultiplier),
                 crystalsMultiplier = nonNegative(production.crystalsMultiplier)
+            ),
+            raids = raids.copy(
+                intervalMs = positive(raids.intervalMs, d.raids.intervalMs),
+                chance = raids.chance.coerceIn(0.0, 1.0),
+                lootShare = raids.lootShare.coerceIn(0.0, 1.0),
+                lootShareBroken = raids.lootShareBroken.coerceIn(0.0, 1.0),
+                protectedStockShare = raids.protectedStockShare.coerceIn(0.0, 1.0),
+                turretDiscountPerLevel = raids.turretDiscountPerLevel.coerceIn(0.0, 1.0),
+                minLootShare = raids.minLootShare.coerceIn(0.0, 1.0),
+                warningLeadMs = positive(raids.warningLeadMs, d.raids.warningLeadMs),
+                maxPerOfflineSession = raids.maxPerOfflineSession.coerceIn(1, 20),
+                catchUpWindowMs = positive(raids.catchUpWindowMs, d.raids.catchUpWindowMs)
+            ),
+            rookie = rookie.copy(
+                maxHqLevel = rookie.maxHqLevel.coerceAtLeast(0),
+                durationMs = positive(rookie.durationMs, d.rookie.durationMs)
+            ),
+            offline = offline.copy(
+                chunkMs = positive(offline.chunkMs, d.offline.chunkMs),
+                maxCatchUpMs = positive(offline.maxCatchUpMs, d.offline.maxCatchUpMs)
             )
         )
     }

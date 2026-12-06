@@ -179,7 +179,8 @@ object Economy {
 
         fun rate(type: BuildingType, planetBonus: Double, resourceMultiplier: Double): Double {
             val base = baseProductionPerHour[type] ?: return 0.0
-            val levels = planet.slots.filter { it.type == type }.sumOf { it.level }
+            // Повреждённые при захвате здания работают вполсилы.
+            val levels = planet.slots.filter { it.type == type }.sumOf { it.effectiveLevel }
             if (levels <= 0) return 0.0
             return base * levels * (1.0 + planetBonus) * hqMultiplier * factionMultiplier * resourceMultiplier / SECONDS_PER_HOUR
         }
@@ -213,7 +214,7 @@ object Economy {
     fun storageCapacity(planet: Planet): Double {
         val storageLevel = planet.slots
             .filter { it.type == BuildingType.STORAGE }
-            .sumOf { it.level }
+            .sumOf { it.effectiveLevel }
         return storageCapacityFor(storageLevel, planet.hqLevel)
     }
 

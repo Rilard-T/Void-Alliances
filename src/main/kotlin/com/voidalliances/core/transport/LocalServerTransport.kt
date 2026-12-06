@@ -86,6 +86,13 @@ class LocalServerTransport(
     override suspend fun demolishBuilding(planetId: String, slotId: Int): GameState =
         server.submitCommand(DemolishBuildingCommand(requestIdFactory(), playerId, planetId, slotId)).state
 
+    // Прямые вызовы сервера (как `pirateRaid`): без новых команд протокола.
+    override suspend fun repairBuilding(planetId: String, slotId: Int): GameState =
+        server.repairBuilding(planetId, slotId)
+
+    override suspend fun setRookieShieldEnabled(enabled: Boolean): GameState =
+        server.setRookieShieldEnabled(enabled)
+
     override suspend fun raidAnomaly(request: RaidAnomalyRequest): GameState =
         server.submitCommand(RaidAnomalyCommand(requestIdFactory(), playerId, request)).state
 

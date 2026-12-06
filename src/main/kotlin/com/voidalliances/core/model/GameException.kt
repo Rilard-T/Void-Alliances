@@ -26,7 +26,16 @@ enum class GameErrorCode {
     PROTECTORATE_ACTIVE,
 
     /** PvE-аномалия истекла до прибытия флота. */
-    ANOMALY_EXPIRED
+    ANOMALY_EXPIRED,
+
+    /** Щит новичка активен: налёты недоступны (можно снять вручную). */
+    ROOKIE_SHIELD_ACTIVE,
+
+    /** Здание повреждено захватом: апгрейд запрещён до ремонта. */
+    BUILDING_DAMAGED,
+
+    /** Здание не повреждено: чинить нечего. */
+    BUILDING_NOT_DAMAGED
 }
 
 /** Ошибка бизнес-логики авторитарного сервера. */

@@ -88,6 +88,46 @@ class LocalAuthoritativeServerTest {
     }
 
     @Test
+    fun `captured buildings stay damaged until repaired from the planet stock`() = runTest {
+        val hq = BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 5)
+        val mine = BuildingSlot(slotId = 1, type = BuildingType.METAL_MINE, level = 4, damaged = true)
+        val captured = Planet(
+            id = "planet_captured_outpost",
+            systemId = "system_vega",
+            ownerId = "player_local",
+            name = "Captured Outpost",
+            biome = Biome.VOLCANIC,
+            orbit = 4,
+            slots = listOf(hq, mine),
+            resources = Resources(metal = 60_000.0, gas = 20_000.0, crystals = 2_000.0, serverTimestamp = now)
+        )
+        val base = GameStateSeed.newGame(now)
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = base.planets + captured)
+        )
+
+        // Повреждённое здание не апгрейдится до ремонта.
+        val blocked = runCatching {
+            game.startUpgrade("planet_captured_outpost", slotId = 1, buildingType = BuildingType.METAL_MINE)
+        }.exceptionOrNull() as? GameException
+        assertEquals(GameErrorCode.BUILDING_DAMAGED, blocked?.code)
+
+        val before = game.getPlayerState().planet("planet_captured_outpost")!!
+        val repairedState = game.repairBuilding("planet_captured_outpost", slotId = 1)
+        val planet = repairedState.planet("planet_captured_outpost")!!
+        assertFalse(planet.slot(1)!!.damaged, "Ремонт снимает повреждение")
+        assertEquals(4, planet.slot(1)!!.level, "Уровень здания сохранён")
+        assertEquals(5, planet.hqLevel, "HQ захваченной планеты сохранён")
+        assertTrue(planet.resources.metal < before.resources.metal, "Ремонт оплачен со склада планеты")
+
+        val again = runCatching {
+            game.repairBuilding("planet_captured_outpost", slotId = 1)
+        }.exceptionOrNull() as? GameException
+        assertEquals(GameErrorCode.BUILDING_NOT_DAMAGED, again?.code)
+    }
+
+    @Test
     fun `upgrade completes by UTC timer and starts producing`() = runTest {
         val game = server()
         val before = game.getPlayerState().planet("planet_helios")!!

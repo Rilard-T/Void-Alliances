@@ -25,7 +25,9 @@ enum class EmpireEventKind(val displayName: String) {
     PLANET_CAPTURED("ПЛАНЕТА ЗАХВАЧЕНА"),
     BATTLE_LOST("ПОРАЖЕНИЕ"),
     FLEET_RETURNED("ФЛОТ ВЕРНУЛСЯ"),
-    PIRATE_RAID("НАЛЁТ ПИРАТОВ")
+    PIRATE_RAID("НАЛЁТ ПИРАТОВ"),
+    PIRATE_RAID_WARNING("НАЛЁТ ОБНАРУЖЕН"),
+    OFFLINE_SUMMARY("ОФЛАЙН-СВОДКА")
 }
 
 @Serializable

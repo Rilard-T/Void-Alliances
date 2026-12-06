@@ -2,6 +2,8 @@ package com.voidalliances.core.model
 
 import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
+import com.voidalliances.core.offline.OfflineSummary
+import com.voidalliances.core.raid.ActiveRaid
 import kotlinx.serialization.Serializable
 
 /**
@@ -64,7 +66,15 @@ data class GameState(
      * Счётчик ограничивает волны налётов ([com.voidalliances.core.raid.RaidResolver.Rules.maxPerOfflineSession])
      * и сбрасывается, когда игрок снова действует в мире.
      */
-    val pirateRaidCount: Int = 0
+    val pirateRaidCount: Int = 0,
+    /**
+     * Видимые налёты: пираты уже обнаружены, но прибудут в [ActiveRaid.arrivesAt].
+     * Пока налёт в списке, у игрока есть окно на реакцию (переброска флота,
+     * подкрепление гарнизона, оборона); защита считается по прибытии.
+     */
+    val activeRaids: List<ActiveRaid> = emptyList(),
+    /** Сводка последнего офлайн-догона для журнала/HUD (`null` — догона не было). */
+    val lastOfflineSummary: OfflineSummary? = null
 ) {
     fun planet(planetId: String): Planet? = planets.firstOrNull { it.id == planetId }
 

@@ -34,6 +34,10 @@ data class CosmeticLoadout(
 /**
  * Профиль игрока.
  *
+ * @property createdAt — когда создан аккаунт (UTC-мс); 0 для старых сейвов,
+ *   поэтому защита новичка по возрасту тогда не включается.
+ * @property rookieShieldDisabledManually — игрок сам снял щит новичка
+ *   (ручной тумблер); родная система защищена бессрочно и без щита.
  * @property voidCores — «пустотные ядра», зарабатываются квестами/событиями,
  *   тратятся на ускорение строек и другие игровые действия. Не покупаются
  *   за реальные деньги (это важно для отсутствия pay-to-win).
@@ -47,6 +51,8 @@ data class PlayerProfile(
     val nickname: String,
     val allianceTag: String? = null,
     val faction: Faction,
+    val createdAt: Long = 0L,
+    val rookieShieldDisabledManually: Boolean = false,
     val voidCores: Long = 0L,
     val stellarCredits: Long = 0L,
     val cosmetics: CosmeticLoadout = CosmeticLoadout()

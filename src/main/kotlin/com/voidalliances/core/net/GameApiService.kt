@@ -87,6 +87,15 @@ interface GameApiService {
     suspend fun demolishBuilding(planetId: String, slotId: Int): GameState
 
     /**
+     * Отремонтировать повреждённое при захвате здание за склад планеты.
+     * Удалённый транспорт по умолчанию ничего не меняет.
+     */
+    suspend fun repairBuilding(planetId: String, slotId: Int): GameState = getPlayerState()
+
+    /** Ручное включение/снятие щита новичка (родная система защищена всегда). */
+    suspend fun setRookieShieldEnabled(enabled: Boolean): GameState = getPlayerState()
+
+    /**
      * Рейд на PvE-аномалию.
      * Использует тот же FleetMission/CombatEngine, что и атака планеты, поэтому
      * награда, потери и реплей считаются одинаково.

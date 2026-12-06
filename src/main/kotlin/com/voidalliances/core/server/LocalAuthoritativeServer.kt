@@ -4,6 +4,7 @@ import com.voidalliances.core.combat.BattleForce
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.combat.BattleSetup
 import com.voidalliances.core.balance.BalanceConfig
+import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.combat.CombatEngine
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.economy.EventSpawnRules
@@ -30,7 +31,10 @@ import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.Resources
+import com.voidalliances.core.offline.OfflineProgress
+import com.voidalliances.core.raid.ActiveRaid
 import com.voidalliances.core.raid.RaidResolver
+import com.voidalliances.core.raid.RookieShield
 import com.voidalliances.core.model.ShipBuildOrder
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
@@ -157,10 +161,35 @@ class LocalAuthoritativeServer(
         // Точкой отсчёта служит метка сейва, поэтому офлайн-прогресс считается
         // как раньше, а сейв «из будущего» (после ускорения времени) не
         // замораживает симуляцию на часы.
+        // Догоняем время чанками из BalanceConfig: `advance` ограничивает dt,
+        // поэтому 8 часов офлайна нельзя провернуть одним вызовом.
+        val chunkMs = balanceConfig.offline.chunkMs
+        val catchUpEnd = start.coerceAtMost(initial.serverTimestamp + balanceConfig.offline.maxCatchUpMs)
         lastRealNow = initial.serverTimestamp
-        val fresh = advance(initial, start)
+        val chunks = OfflineProgress.chunks(initial.serverTimestamp, catchUpEnd, chunkMs)
+        var fresh = initial
+        chunks.forEach { chunk -> fresh = advance(fresh, chunk.toMs) }
+        if (chunks.isEmpty()) fresh = advance(initial, start)
         lastRealNow = start
         offlineElapsedMs = offlineElapsed
+        val summary = OfflineProgress.summarize(initial, fresh, offlineElapsed, chunks.size)
+        fresh = if (summary.hasChanges) {
+            fresh.copy(
+                lastOfflineSummary = summary,
+                // Минимальная индикация в существующем журнале: одна строка
+                // со структурированной сводкой офлайн-догона.
+                empireEvents = (fresh.empireEvents + EmpireEvent(
+                    id = "evt_${UUID.randomUUID()}",
+                    timestamp = start,
+                    kind = EmpireEventKind.OFFLINE_SUMMARY,
+                    title = "ОФЛАЙН: ПРОПУЩЕНО ${summary.elapsedMs / 60_000L} МИН",
+                    detail = "ПОСТРОЙКИ ${summary.buildingsCompleted} · КОРАБЛИ ${summary.shipsBuilt} · " +
+                        "ДЕСАНТ ${summary.troopsBuilt} · НАЛЁТЫ ${summary.raids}",
+                )).takeLast(80)
+            )
+        } else {
+            fresh.copy(lastOfflineSummary = null)
+        }
         _authoritativeState = MutableStateFlow(fresh)
         _state = MutableStateFlow(clientState(fresh))
         state = _state.asStateFlow()
@@ -180,6 +209,12 @@ class LocalAuthoritativeServer(
         val slot = planet.slot(slotId)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует на планете $planetId")
 
+        if (slot.damaged) {
+            throw GameException(
+                GameErrorCode.BUILDING_DAMAGED,
+                "Здание в слоте $slotId повреждено: сначала ремонт за склад планеты"
+            )
+        }
         if (slot.isUpgrading) {
             throw GameException(
                 GameErrorCode.BUILD_IN_PROGRESS,
@@ -267,6 +302,40 @@ class LocalAuthoritativeServer(
                 } else {
                     existing
                 }
+            }
+        )
+        current.replacePlanet(updated)
+    }
+
+    /**
+     * Ремонт повреждённого здания при захвате планеты.
+     *
+     * Стоимость — половина стоимости текущего уровня здания со склада
+     * планеты; после ремонта здание снова работает в полную силу и апгрейдится.
+     */
+    override suspend fun repairBuilding(planetId: String, slotId: Int): GameState = mutate { current, _ ->
+        val planet = current.requireOwnedPlanet(planetId)
+        val slot = planet.slot(slotId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует на планете $planetId")
+        val type = slot.type
+            ?: throw GameException(GameErrorCode.INVALID_REQUEST, "В слоте $slotId нет здания")
+        if (!slot.damaged) {
+            throw GameException(GameErrorCode.BUILDING_NOT_DAMAGED, "Здание в слоте $slotId не повреждено")
+        }
+        if (slot.isUpgrading) {
+            throw GameException(GameErrorCode.BUILD_IN_PROGRESS, "Нельзя чинить здание во время стройки")
+        }
+        val cost = CaptureDamage.repairCost(type, slot.level)
+        if (!planet.resources.covers(cost)) {
+            throw GameException(
+                GameErrorCode.INSUFFICIENT_RESOURCES,
+                "Не хватает ресурсов на ремонт на складе планеты ${planet.name}: нужно $cost, есть ${planet.resources}"
+            )
+        }
+        val updated = planet.copy(
+            resources = planet.resources - cost,
+            slots = planet.slots.map { existing ->
+                if (existing.slotId == slotId) existing.copy(damaged = false) else existing
             }
         )
         current.replacePlanet(updated)
@@ -597,7 +666,13 @@ class LocalAuthoritativeServer(
      * списывает часть локального склада и никогда не делит гарнизон.
      */
     override suspend fun pirateRaid(planetId: String?): GameState = mutate { current, now ->
-        val rules = RaidResolver.Rules()
+        val rules = RaidResolver.Rules.from(balanceConfig)
+        if (rookieShieldActive(current, now)) {
+            throw GameException(
+                GameErrorCode.ROOKIE_SHIELD_ACTIVE,
+                "Щит новичка активен: налёты недоступны (снимите щит в профиле)"
+            )
+        }
         val homeSystemId = current.homeSystemIdOf(current.player.id)
         val requested = planetId?.let { current.planet(it) }
         if (requested != null && requested.ownerId == current.player.id &&
@@ -618,11 +693,37 @@ class LocalAuthoritativeServer(
             colony = colony,
             homeSystemId = homeSystemId,
             seed = RaidResolver.seedFor(now, colony.id),
+            now = now,
             rules = rules,
             allyBonus = allyBonus
         ) ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Родная система неприкосновенна")
         current.replacePlanet(outcome.colony).copy(
             empireEvents = current.empireEvents + raidEvent(now, outcome)
+        )
+    }
+
+    /**
+     * Ручное включение/снятие щита новичка (тумблер в профиле).
+     *
+     * Родная система защищена бессрочно и без щита — это правило не трогает.
+     */
+    override suspend fun setRookieShieldEnabled(enabled: Boolean): GameState = mutate { current, _ ->
+        current.copy(
+            player = current.player.copy(rookieShieldDisabledManually = !enabled)
+        )
+    }
+
+    /** Активен ли щит новичка «Б + В» для текущего игрока. */
+    private fun rookieShieldActive(state: GameState, now: Long): Boolean {
+        val maxHq = state.planets
+            .filter { it.ownerId == state.player.id }
+            .maxOfOrNull { it.hqLevel } ?: 0
+        return RookieShield.isActive(
+            playerCreatedAt = state.player.createdAt,
+            now = now,
+            hqLevel = maxHq,
+            disabledManually = state.player.rookieShieldDisabledManually,
+            rules = balanceConfig.rookie
         )
     }
 
@@ -1432,7 +1533,9 @@ class LocalAuthoritativeServer(
         // или резкой смены множителя не проматывать симуляцию на часы.
         // Дельта берётся от предыдущего вызова, а не от serverTimestamp: игровое
         // время может законно опережать реальные часы (ускорение симуляции).
-        val realDelta = (realNow - previousRealNow).coerceIn(0L, MAX_REAL_DT_MS)
+        // Потолок dt — тот же размер чанка из BalanceConfig (10 минут
+        // дублировали константой в сервере — убрано).
+        val realDelta = (realNow - previousRealNow).coerceIn(0L, balanceConfig.offline.chunkMs)
         if (realDelta <= 0L && extraElapsedMs <= 0L) return state
         val now = state.serverTimestamp + (realDelta.toDouble() * scale).toLong() +
             (extraElapsedMs * scale).toLong()
@@ -1904,7 +2007,9 @@ class LocalAuthoritativeServer(
                         )
                         // После захвата планета гарантированно становится колонией игрока:
                         // создаём HQ 1 уровня в свободном слоте, не затирая чужие здания.
-                        planets[targetPlanet.id] = capturedPlanet.withPlayerHq()
+                        // Захват сохраняет уровень HQ и постройки: они переходят
+                        // новому владельцу повреждёнными (работают вполсилы).
+                        planets[targetPlanet.id] = capturedPlanet.withNewOwner()
                         // Трофеи доставляются на планету-источник в момент захвата.
                         planets[orbitMission.originPlanetId]?.let { origin ->
                             planets[origin.id] = origin.copy(
@@ -1988,7 +2093,8 @@ class LocalAuthoritativeServer(
         // вероятностью и лимитом активных событий на систему.
         val lastPassiveEventAt = maybeSpawnPassiveEvent(state, anomalies, planets, now)
 
-        val (lastPirateRaidAt, pirateRaidCount) = maybePirateRaid(state, planets, now, empireEventsToAdd)
+        val (lastPirateRaidAt, pirateRaidCount, activeRaids) =
+            maybePirateRaid(state, planets, now, empireEventsToAdd)
 
         return state.copy(
             player = player,
@@ -2001,9 +2107,12 @@ class LocalAuthoritativeServer(
             empireEvents = (state.empireEvents + empireEventsToAdd).takeLast(80),
             serverTimestamp = now,
             timeScale = scale,
+            // Сводка живёт до нового офлайн-догона (её читает журнал/HUD).
+            lastOfflineSummary = state.lastOfflineSummary,
             lastPassiveEventAt = lastPassiveEventAt,
             lastPirateRaidAt = lastPirateRaidAt,
-            pirateRaidCount = pirateRaidCount
+            pirateRaidCount = pirateRaidCount,
+            activeRaids = activeRaids
         )
     }
 
@@ -2064,42 +2173,80 @@ class LocalAuthoritativeServer(
         planets: MutableMap<String, Planet>,
         now: Long,
         events: MutableList<EmpireEvent>
-    ): Pair<Long, Int> {
-        val rules = RaidResolver.Rules()
+    ): Triple<Long, Int, List<ActiveRaid>> {
+        val rules = RaidResolver.Rules.from(balanceConfig)
+        val allyBonus = rules.allyBonusPerMember * state.allyCount()
+        val pending = mutableListOf<ActiveRaid>()
+
+        // 1. Видимые налёты, чей срок прибытия наступил: защита считается
+        //    по текущему состоянию колонии, поэтому игрок успевает среагировать.
+        state.activeRaids.forEach { raid ->
+            val colony = planets[raid.targetPlanetId]
+            if (raid.arrivesAt > now) {
+                pending += raid
+            } else if (colony != null && colony.ownerId == state.player.id) {
+                val outcome = RaidResolver.resolveArrival(colony, raid.raidPower, rules, allyBonus)
+                planets[colony.id] = outcome.colony
+                events += raidEvent(raid.arrivesAt, outcome)
+            }
+        }
+
+        // 2. Новые налёты — не чаще раза в 12 часов и не больше лимита.
         var raids = state.pirateRaidCount.coerceAtLeast(0)
         var last = state.lastPirateRaidAt
-        if (raids >= rules.maxPerOfflineSession) return now to raids
-        val homeSystemId = state.homeSystemIdOf(state.player.id)
-        val colonies = planets.values
-            .filter { it.ownerId == state.player.id && (homeSystemId == null || it.systemId != homeSystemId) }
-            .sortedBy { it.id }
-        if (colonies.isEmpty()) return now to raids
-        val allyBonus = rules.allyBonusPerMember * state.allyCount()
-        var interval = RaidResolver.nextInterval(last, now, rules)
-        while (interval != null && raids < rules.maxPerOfflineSession) {
-            val roll = Random(interval / rules.intervalMs * 97L + colonies.size)
-            if (roll.nextDouble() <= rules.chance) {
-                val picked = RaidResolver.pickTarget(colonies, roll.nextLong())
-                val colony = picked?.let { planets[it.id] }
-                if (colony != null) {
-                    val outcome = RaidResolver.resolve(
-                        colony = colony,
-                        homeSystemId = homeSystemId,
-                        seed = RaidResolver.seedFor(interval, colony.id),
-                        rules = rules,
-                        allyBonus = allyBonus
-                    )
-                    if (outcome != null) {
-                        planets[colony.id] = outcome.colony
-                        events += raidEvent(interval, outcome)
+        if (raids < rules.maxPerOfflineSession) {
+            val homeSystemId = state.homeSystemIdOf(state.player.id)
+            val colonies = planets.values
+                .filter { it.ownerId == state.player.id && (homeSystemId == null || it.systemId != homeSystemId) }
+                .sortedBy { it.id }
+            var interval = RaidResolver.nextInterval(last, now, rules)
+            while (interval != null && raids < rules.maxPerOfflineSession) {
+                val roll = Random(interval / rules.intervalMs * 97L + colonies.size)
+                if (colonies.isNotEmpty() && roll.nextDouble() <= rules.chance) {
+                    val colony = RaidResolver.pickTarget(colonies, roll.nextLong())
+                    if (colony != null) {
+                        val planned = RaidResolver.plan(
+                            colony = colony,
+                            now = interval,
+                            seed = RaidResolver.seedFor(interval, colony.id),
+                            rules = rules
+                        )
+                        if (planned.arrivesAt <= now) {
+                            val outcome = RaidResolver.resolveArrival(
+                                colony = planets[colony.id] ?: colony,
+                                raidPower = planned.raidPower,
+                                rules = rules,
+                                allyBonus = allyBonus
+                            )
+                            planets[colony.id] = outcome.colony
+                            events += raidEvent(planned.arrivesAt, outcome)
+                        } else {
+                            pending += planned
+                            events += warningEvent(now, planned)
+                        }
                         raids++
                     }
                 }
+                last = interval
+                interval = RaidResolver.nextInterval(last, now, rules)
             }
-            last = interval
-            interval = RaidResolver.nextInterval(last, now, rules)
         }
-        return now to raids
+        return Triple(now, raids, pending)
+    }
+
+    /** Предупреждение о видимом налёте: окно на реакцию игрока. */
+    private fun warningEvent(now: Long, raid: ActiveRaid): EmpireEvent {
+        val colony = raid.targetPlanetId
+        val minutes = ((raid.arrivesAt - now).coerceAtLeast(0L) / 60_000L)
+        return EmpireEvent(
+            id = "evt_${UUID.randomUUID()}",
+            timestamp = now,
+            kind = EmpireEventKind.PIRATE_RAID_WARNING,
+            title = "НАЛЁТ: ${colony.uppercase()}",
+            detail = "ПИРАТЫ ${raid.raidPower} · ЧЕРЕЗ $minutes МИН · " +
+                "ПЕРЕБРОСЬ ФЛОТ / ПОДКРЕПЛЕНИЕ / ОБОРОНА",
+            planetId = raid.targetPlanetId
+        )
     }
 
     /** Событие журнала для налёта (ручного и автоматического). */
@@ -2388,6 +2535,18 @@ class LocalAuthoritativeServer(
     }
 
     /**
+     * Передаёт планету новому владельцу: HQ и постройки сохраняются, но
+     * не-штабные здания переходят в повреждённое состояние.
+     *
+     * Бесплатного HQ нет: если у планеты почему-то нет штаба, он создаётся
+     * как при захвате (старая совместимость сейвов).
+     */
+    private fun Planet.withNewOwner(): Planet {
+        val base = CaptureDamage.markDamaged(this)
+        return if (base.hqLevel > 0) base else base.withPlayerHq()
+    }
+
+    /**
      * Протекторат новичков: пока штаб игрока ниже [balanceConfig.capture.minimumHqLevel],
      * PvP-атаки недоступны (сам игрок тоже под защитой). Как только главный штаб
      * дорастает до порога, захват чужих планет открывается — именно этого ждёт
@@ -2542,7 +2701,7 @@ class LocalAuthoritativeServer(
         const val SPY_MAX_TRAVEL_MS = 300_000L
 
         /** Максимальный реальный dt за кадр (10 мин), чтобы после паузы не было скачка. */
-        const val MAX_REAL_DT_MS = 600_000L
+
 
         /** Сколько последних боёв хранится в GameState (иначе JSON растёт бесконечно). */
         const val MAX_BATTLE_REPORTS = 50
