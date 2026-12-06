@@ -3,6 +3,7 @@ package com.voidalliances.app.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,20 +13,25 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.voidalliances.core.economy.Economy
@@ -57,7 +63,7 @@ fun ActiveOperationsHud(
      * Необязательный потолок высоты; при `Dp.Unspecified` высоту регулирует
      * родительский `Column` через `weight(1f, fill = false)`.
      */
-    contentMaxHeight: Dp = 240.dp,
+    contentMaxHeight: Dp = Dp.Unspecified,
 ) {
     // По умолчанию список операций свёрнут в компактную кнопку `OPS · N`,
     // чтобы не загромождать карту системы и галактики.
@@ -81,14 +87,37 @@ fun ActiveOperationsHud(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.Start,
     ) {
-        VisorButton(
-            label = if (expanded) "OPS · $totalOps ▴" else "OPS · $totalOps ▾",
-            accent = if (totalOps > 0) accent else VisorColors.TextDim,
-            onClick = { expanded = !expanded },
+        val chipShape = remember { TacticalChamferShape(5.dp) }
+        val currentExpanded by rememberUpdatedState(expanded)
+        Row(
             modifier = Modifier
                 .widthIn(min = 104.dp, max = 148.dp)
-                .height(24.dp),
-        )
+                .height(24.dp)
+                .clip(chipShape)
+                .background(VisorColors.Panel.copy(alpha = 0.90f), chipShape)
+                .border(
+                    1.dp,
+                    if (totalOps > 0 || expanded) accent.copy(alpha = 0.65f) else VisorColors.Hairline,
+                    chipShape,
+                )
+                .pointerInput(Unit) { detectTapGestures { expanded = !currentExpanded } }
+                .padding(horizontal = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (totalOps > 0) {
+                Box(
+                    Modifier
+                        .size(5.dp)
+                        .background(accent, CircleShape),
+                )
+            }
+            VisorText(
+                if (expanded) "OPS · $totalOps ▴" else "OPS · $totalOps ▾",
+                style = VisorType.micro,
+                color = if (totalOps > 0 || expanded) VisorColors.TextPrimary else VisorColors.TextDim,
+            )
+        }
 
         AnimatedVisibility(visible = expanded) {
             VisorPanel(

@@ -2,7 +2,7 @@ package com.voidalliances.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
@@ -26,10 +27,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -134,41 +139,80 @@ fun AdaptiveBottomHudBar(
     onSelectColony: (Planet) -> Unit,
     onSelectScale: (MapScale) -> Unit,
     onToggleVisor: () -> Unit,
+    coordsPrefix: String? = null,
+    coordsText: String? = null,
+    onOpenFleetTroops: (() -> Unit)? = null,
+    onOpenDebugLog: (() -> Unit)? = null,
 ) {
+    val density = LocalDensity.current
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (!overlayOpen && (ownedPlanets.size > 1 || showInfoButton)) {
+        val currentColony = ownedPlanets.firstOrNull { it.id == selectedPlanetId } ?: ownedPlanets.firstOrNull()
+        val hasCoords = coordsPrefix != null && coordsText != null
+        val hasUtilityRow = !overlayOpen && (
+            hasCoords || showInfoButton || currentColony != null ||
+                onOpenFleetTroops != null || onOpenDebugLog != null
+            )
+        if (hasUtilityRow) {
             var colonyDropdownOpen by remember { mutableStateOf(false) }
-            val currentColony = ownedPlanets.firstOrNull { it.id == selectedPlanetId } ?: ownedPlanets.firstOrNull()
+            val popupOffsetY = remember(density) { -with(density) { 28.dp.roundToPx() } }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (hasCoords) {
+                    VisorCoordsPill(
+                        prefix = coordsPrefix!!,
+                        coords = coordsText!!,
+                        accent = accent,
+                    )
+                }
                 if (showInfoButton) {
                     VisorButton(
                         label = "ИНФО",
                         accent = accent,
                         onClick = onInfoClick,
-                        modifier = Modifier.width(64.dp).height(22.dp),
+                        modifier = Modifier.width(56.dp).height(22.dp),
                     )
                 }
-                if (ownedPlanets.size > 1 && currentColony != null) {
+                if (currentColony != null) {
+                    val currentDamaged = currentColony.slots.any { it.damaged }
+                    val dropdownShape = remember { TacticalChamferShape(5.dp) }
+                    val currentDropdownOpen by rememberUpdatedState(colonyDropdownOpen)
                     Box {
-                        VisorButton(
-                            label = "${shortLabel(currentColony.name, 12)} · HQ${currentColony.hqLevel} ▾",
-                            accent = accent,
-                            onClick = { colonyDropdownOpen = !colonyDropdownOpen },
+                        Row(
                             modifier = Modifier
-                                .widthIn(min = 132.dp, max = 188.dp)
-                                .height(22.dp),
-                        )
+                                .widthIn(min = 124.dp, max = 188.dp)
+                                .height(22.dp)
+                                .clip(dropdownShape)
+                                .background(VisorColors.Panel.copy(alpha = 0.90f), dropdownShape)
+                                .border(
+                                    1.dp,
+                                    if (currentDamaged) VisorColors.ProgressAttack.copy(alpha = 0.7f) else accent.copy(alpha = 0.50f),
+                                    dropdownShape,
+                                )
+                                .pointerInput(Unit) { detectTapGestures { colonyDropdownOpen = !currentDropdownOpen } }
+                                .padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorText(
+                                "${shortLabel(currentColony.name, 11)} · HQ${currentColony.hqLevel}",
+                                style = VisorType.micro,
+                                color = VisorColors.TextPrimary,
+                            )
+                            if (currentDamaged) {
+                                VisorText("!", style = VisorType.micro, color = VisorColors.ProgressAttack)
+                            }
+                            VisorText(if (colonyDropdownOpen) "▴" else "▾", style = VisorType.micro, color = accent)
+                        }
                         if (colonyDropdownOpen) {
                             Popup(
                                 alignment = Alignment.BottomStart,
-                                offset = IntOffset(0, -68),
+                                offset = IntOffset(0, popupOffsetY),
                                 onDismissRequest = { colonyDropdownOpen = false },
                             ) {
                                 VisorPanel(
@@ -177,14 +221,30 @@ fun AdaptiveBottomHudBar(
                                     chamfer = 6.dp,
                                     consumeClicks = true,
                                     contentPadding = PaddingValues(6.dp),
-                                    modifier = Modifier.width(196.dp),
+                                    modifier = Modifier.width(204.dp),
                                 ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 180.dp)
+                                            .verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
                                         ownedPlanets.forEach { colony ->
                                             val active = colony.id == selectedPlanetId
+                                            val damaged = colony.slots.any { it.damaged }
+                                            val label = buildString {
+                                                append(shortLabel(colony.name, 12))
+                                                append(" · HQ ${colony.hqLevel}")
+                                                if (damaged) append(" !")
+                                            }
                                             VisorButton(
-                                                label = "${shortLabel(colony.name, 13)} · HQ ${colony.hqLevel}",
-                                                accent = if (active) accent else VisorColors.TextDim,
+                                                label = label,
+                                                accent = when {
+                                                    damaged -> VisorColors.ProgressAttack
+                                                    active -> accent
+                                                    else -> VisorColors.TextDim
+                                                },
                                                 onClick = {
                                                     colonyDropdownOpen = false
                                                     onSelectColony(colony)
@@ -197,6 +257,37 @@ fun AdaptiveBottomHudBar(
                             }
                         }
                     }
+                }
+                Spacer(Modifier.weight(1f))
+                if (onOpenFleetTroops != null) {
+                    val currentOnFleet by rememberUpdatedState(onOpenFleetTroops)
+                    val fleetShape = remember { TacticalChamferShape(5.dp) }
+                    Row(
+                        modifier = Modifier
+                            .height(22.dp)
+                            .clip(fleetShape)
+                            .background(VisorColors.Panel.copy(alpha = 0.90f), fleetShape)
+                            .border(1.dp, accent.copy(alpha = 0.55f), fleetShape)
+                            .pointerInput(Unit) { detectTapGestures { currentOnFleet() } }
+                            .padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(VisorIcons.ShipCarrier, tint = accent, size = 11.dp)
+                        VisorText(
+                            if (spec.widthClass == HudWidthClass.NARROW) "ФЛОТ" else "ФЛОТ И ДЕСАНТ",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                        )
+                    }
+                }
+                if (onOpenDebugLog != null) {
+                    VisorButton(
+                        label = "LOG",
+                        accent = VisorColors.VesperaSecondary,
+                        onClick = onOpenDebugLog,
+                        modifier = Modifier.width(42.dp).height(22.dp),
+                    )
                 }
             }
         }
@@ -278,7 +369,8 @@ private fun AdaptiveHudPreviewSample() {
                     voidCores = player.voidCores,
                     onProfileClick = {},
                     onSettingsClick = {},
-                    compactOverride = !spec.showFullTelemetry,
+                    compactOverride = spec.compactTopBar,
+                    unreadEmpireEvents = 1,
                 )
             },
             leftContent = { spec ->
@@ -301,16 +393,6 @@ private fun AdaptiveHudPreviewSample() {
             },
             rightContent = {
                 ProtectorateBadge()
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    VisorButton(label = "АЛЬЯНС", accent = VisorColors.VesperaSecondary, onClick = {}, modifier = Modifier.weight(1f).height(22.dp))
-                    VisorButton(label = "ЖУРНАЛ 1", accent = VisorColors.PirateRaid, onClick = {}, modifier = Modifier.weight(1f).height(22.dp))
-                }
-                VisorButton(label = "ФЛОТ И ДЕСАНТ", accent = accent, onClick = {}, modifier = Modifier.fillMaxWidth().height(22.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    VisorButton(label = "LOG", accent = VisorColors.VesperaSecondary, onClick = {}, modifier = Modifier.weight(1f).height(22.dp))
-                    VisorButton(label = "1x", accent = VisorColors.VesperaSecondary, onClick = {}, modifier = Modifier.weight(1f).height(22.dp))
-                    VisorButton(label = "DEV", accent = VisorColors.VesperaSecondary, onClick = {}, modifier = Modifier.weight(1f).height(22.dp))
-                }
             },
             bottomBar = { spec ->
                 AdaptiveBottomHudBar(
@@ -325,6 +407,10 @@ private fun AdaptiveHudPreviewSample() {
                     onSelectColony = {},
                     onSelectScale = {},
                     onToggleVisor = {},
+                    coordsPrefix = "XY",
+                    coordsText = "+1.4 / -0.8",
+                    onOpenFleetTroops = {},
+                    onOpenDebugLog = {},
                 )
             },
             minimizedToggle = {

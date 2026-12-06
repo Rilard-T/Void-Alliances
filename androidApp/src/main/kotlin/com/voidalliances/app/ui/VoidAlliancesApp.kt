@@ -63,6 +63,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -74,6 +75,7 @@ import com.voidalliances.app.ota.OtaAssets
 import com.voidalliances.app.ota.OtaUiState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
  * Корневой экран Void Alliances.
@@ -249,6 +251,20 @@ fun VoidAlliancesApp(
         debugBiomeOverride?.let { planet.copy(biome = it) } ?: planet
     }
     val activeSystemId = selectedSystemId ?: ownPlanet?.systemId ?: state.systems.firstOrNull()?.id
+    val activeSystem = activeSystemId?.let { state.system(it) }
+    var galaxyCoordsText by remember(activeSystemId) {
+        mutableStateOf(
+            activeSystem?.let { String.format(Locale.US, "%+.1f / %+.1f", it.x, it.y) } ?: "+0.0 / +0.0",
+        )
+    }
+    val focusedSystemPlanet = (selectedRemotePlanetId ?: if (planetPanelOpen) ownPlanet?.id else null)
+        ?.let { state.planet(it) }
+    val systemCoordsText = if (focusedSystemPlanet != null) {
+        val (px, py) = state.planetLocalCoords(focusedSystemPlanet)
+        String.format(Locale.US, "%+.1f / %+.1f", px, py)
+    } else {
+        activeSystem?.let { String.format(Locale.US, "%+.1f / %+.1f", it.x, it.y) } ?: "+0.0 / +0.0"
+    }
     val safeInsets = WindowInsets.safeDrawing.union(WindowInsets.displayCutout)
     val accent = state.player.faction.visorAccent()
     val highestHq = state.planets
@@ -335,6 +351,9 @@ fun VoidAlliancesApp(
                             clearSelection()
                             scale = MapScale.SYSTEM
                         },
+                        onViewportCoordsChange = { gx, gy, zoom ->
+                            galaxyCoordsText = String.format(Locale.US, "%+.1f / %+.1f · %.1fX", gx, gy, zoom)
+                        },
                         showLabels = visorVisible && !overlayOpen,
                         now = now,
                         modifier = Modifier
@@ -386,6 +405,10 @@ fun VoidAlliancesApp(
                                 selectedSlotId = null
                                 planetPanelOpen = false
                                 selectedAnomalyId = anomaly.id
+                            },
+                            onWarpExit = {
+                                clearSelection()
+                                scale = MapScale.GALAXY
                             },
                             projection = projection,
                             backdrop = false,
@@ -466,6 +489,8 @@ fun VoidAlliancesApp(
                 MapScale.BASE -> "BASE // ${(ownPlanet?.name ?: "—").uppercase()}"
             }
 
+            val pendingAllianceApps = state.playerAlliance()?.pendingApplications?.size ?: 0
+            val speedLabel = SimulationSpeed.labelFor(state.timeScale)
             AdaptiveHudScaffold(
                 visorVisible = visorVisible,
                 modifier = Modifier.zIndex(10f),
@@ -479,7 +504,29 @@ fun VoidAlliancesApp(
                         onProfileClick = { showProfile = true },
                         onSettingsClick = { showSettings = true },
                         settingsVisible = !overlayOpen,
-                        compactOverride = !spec.showFullTelemetry,
+                        compactOverride = spec.compactTopBar,
+                        onAllianceClick = { showAlliance = true },
+                        pendingAllianceApps = pendingAllianceApps,
+                        onJournalClick = {
+                            showEmpireLog = true
+                            seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
+                        },
+                        unreadEmpireEvents = unreadEmpireEvents,
+                        hasRaidUnread = hasRaidUnread,
+                        speedLabel = speedLabel,
+                        onCycleSpeed = {
+                            val nextScale = SimulationSpeed.nextScale(game.state.value.timeScale)
+                            val transport = game as? com.voidalliances.core.transport.LocalServerTransport
+                            scope.launch {
+                                runCatching {
+                                    transport?.submitCommand(
+                                        com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = nextScale),
+                                    )
+                                }
+                            }
+                        },
+                        onDevClick = { showAdminPanel = !showAdminPanel },
+                        actionsVisible = !overlayOpen,
                     )
                 },
                 leftContent = { _ ->
@@ -490,11 +537,13 @@ fun VoidAlliancesApp(
                     }
                     val prologueHint = state.prologue.nextHint
                     if (state.profileInitialized && prologueHint != null && !prologueDismissedLocally) {
+                        val prologueShape = remember { TacticalChamferShape(5.dp) }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(VisorColors.Panel.copy(alpha = 0.90f), RoundedCornerShape(2.dp))
-                                .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(2.dp))
+                                .clip(prologueShape)
+                                .background(VisorColors.Panel.copy(alpha = 0.92f), prologueShape)
+                                .border(1.dp, accent.copy(alpha = 0.55f), prologueShape)
                                 .pointerInput(Unit) {
                                     awaitPointerEventScope {
                                         while (true) {
@@ -502,14 +551,15 @@ fun VoidAlliancesApp(
                                         }
                                     }
                                 }
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                                .padding(horizontal = 7.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            VisorBadge(text = "ПРОЛОГ", color = accent)
                             VisorText(
-                                "ПРОЛОГ · ${prologueHint.hint}",
+                                prologueHint.hint,
                                 style = VisorType.micro,
-                                color = accent,
+                                color = VisorColors.TextPrimary,
                                 maxLines = 2,
                                 modifier = Modifier.weight(1f),
                             )
@@ -520,7 +570,7 @@ fun VoidAlliancesApp(
                                     prologueDismissedLocally = true
                                     run { game.dismissPrologue() }
                                 },
-                                modifier = Modifier.width(32.dp).height(26.dp),
+                                modifier = Modifier.width(34.dp).height(26.dp),
                             )
                         }
                     }
@@ -584,68 +634,8 @@ fun VoidAlliancesApp(
                     }
                 },
                 rightContent = { _ ->
-                    if (!overlayOpen) {
-                        if (highestHq < 3) {
-                            ProtectorateBadge()
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            VisorButton(
-                                label = "АЛЬЯНС",
-                                accent = VisorColors.VesperaSecondary,
-                                onClick = { showAlliance = true },
-                                modifier = Modifier.weight(1f).height(22.dp),
-                            )
-                            VisorButton(
-                                label = if (unreadEmpireEvents > 0) "ЖУРНАЛ $unreadEmpireEvents" else "ЖУРНАЛ",
-                                accent = when {
-                                    hasRaidUnread -> VisorColors.PirateRaid
-                                    unreadEmpireEvents > 0 -> VisorColors.VesperaSecondary
-                                    else -> VisorColors.TextDim
-                                },
-                                onClick = {
-                                    showEmpireLog = true
-                                    seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
-                                },
-                                modifier = Modifier.weight(1f).height(22.dp),
-                            )
-                        }
-                        VisorButton(
-                            label = "ФЛОТ И ДЕСАНТ",
-                            accent = accent,
-                            onClick = { showFleetTroops = true },
-                            modifier = Modifier.fillMaxWidth().height(22.dp),
-                        )
-                        val speedLabel = SimulationSpeed.labelFor(state.timeScale)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            VisorButton(
-                                label = "LOG",
-                                accent = VisorColors.VesperaSecondary,
-                                onClick = { showDebugLog = true },
-                                modifier = Modifier.weight(1f).height(22.dp),
-                            )
-                            VisorButton(
-                                label = speedLabel,
-                                accent = VisorColors.VesperaSecondary,
-                                onClick = {
-                                    val nextScale = SimulationSpeed.nextScale(game.state.value.timeScale)
-                                    val transport = game as? com.voidalliances.core.transport.LocalServerTransport
-                                    scope.launch {
-                                        runCatching {
-                                            transport?.submitCommand(
-                                                com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = nextScale)
-                                            )
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.weight(1f).height(22.dp),
-                            )
-                            VisorButton(
-                                label = "DEV",
-                                accent = VisorColors.VesperaSecondary,
-                                onClick = { showAdminPanel = !showAdminPanel },
-                                modifier = Modifier.weight(1f).height(22.dp),
-                            )
-                        }
+                    if (!overlayOpen && highestHq < 3) {
+                        ProtectorateBadge()
                     }
                 },
                 bottomBar = { spec ->
@@ -675,6 +665,18 @@ fun VoidAlliancesApp(
                             clearSelection()
                         },
                         onToggleVisor = { visorVisible = !visorVisible },
+                        coordsPrefix = when (scale) {
+                            MapScale.GALAXY -> "GX/GY"
+                            MapScale.SYSTEM -> "XY"
+                            MapScale.BASE -> null
+                        },
+                        coordsText = when (scale) {
+                            MapScale.GALAXY -> galaxyCoordsText
+                            MapScale.SYSTEM -> systemCoordsText
+                            MapScale.BASE -> null
+                        },
+                        onOpenFleetTroops = { showFleetTroops = true },
+                        onOpenDebugLog = { showDebugLog = true },
                     )
                 },
                 minimizedToggle = {
@@ -710,15 +712,28 @@ fun VoidAlliancesApp(
                         slot == null &&
                         remotePlanet == null &&
                         selectedAnomaly == null
+                    val ownPlanetDamagedCount = ownPlanet.slots.count { it.damaged && it.type != null }
                     ActionDrawer(
                         visible = drawerOpen,
                         accent = accent,
                         onClose = { clearSelection() },
                         scrollable = drawerOpen && remotePlanet == null && selectedAnomaly == null,
-                        widthFraction = if (isCompactOwnPlanetDrawer) 0.44f else spec.drawerMaxWidthFraction,
-                        minWidth = if (isCompactOwnPlanetDrawer) 230.dp else 260.dp,
+                        widthFraction = if (isCompactOwnPlanetDrawer) spec.ownPlanetDrawerFraction else spec.drawerMaxWidthFraction,
+                        minWidth = if (isCompactOwnPlanetDrawer) 220.dp else 260.dp,
                         maxWidth = if (isCompactOwnPlanetDrawer) 420.dp else 640.dp,
-                        modifier = Modifier.align(Alignment.CenterEnd).zIndex(15f),
+                        headerTitle = if (isCompactOwnPlanetDrawer) ownPlanet.name.uppercase(java.util.Locale.US) else null,
+                        headerBadge = if (isCompactOwnPlanetDrawer && ownPlanetDamagedCount > 0) "! 50% · $ownPlanetDamagedCount" else null,
+                        headerIcon = if (isCompactOwnPlanetDrawer) VisorIcons.factionEmblem(state.player.faction) else null,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .then(
+                                if (isCompactOwnPlanetDrawer) {
+                                    Modifier.padding(top = 42.dp, bottom = 36.dp, end = 6.dp)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .zIndex(15f),
                     ) {
                         when {
                             slot != null -> {

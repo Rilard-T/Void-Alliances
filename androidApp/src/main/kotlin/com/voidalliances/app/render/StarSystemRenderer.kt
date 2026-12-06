@@ -46,6 +46,8 @@ class StarSystemScene {
     @Volatile var snapshotRealtimeMs: Long = android.os.SystemClock.elapsedRealtime()
     /** Межсистемные флоты: missionId -> участок пути в этой системе. */
     @Volatile var crossSystemLegs: Map<String, CrossSystemLeg> = emptyMap()
+    /** Угол основного маяка варп-выхода на границе системы (к ближайшей системе). */
+    @Volatile var primaryWarpExitAngleRad: Float? = null
 
     /**
      * Непрерывное игровое время для рендера.
@@ -97,8 +99,8 @@ class StarSystemRenderer(
     // Camera (spherical orbit around the star).
     @Volatile var yaw: Float = 0.35f
     @Volatile var pitch: Float = 0.55f
-    @Volatile var distance: Float = 10.5f
-    @Volatile var desiredDistance: Float = 10.5f
+    @Volatile var distance: Float = 12.0f
+    @Volatile var desiredDistance: Float = 12.0f
     @Volatile private var preFocusDistance: Float? = null
     @Volatile var yawVel: Float = 0f
     @Volatile var pitchVel: Float = 0f
@@ -410,6 +412,8 @@ class StarSystemRenderer(
         planets.forEach { planet ->
             drawOrbitRing(OrbitalMotion.radius(planet.orbit))
         }
+        // Тонкий пунктирный периметр границы системы для варп-переходов.
+        drawOrbitRing(SYSTEM_EDGE_RADIUS, alpha = 0.16f, dash = 36f)
 
         // Anomalies: static octahedron markers with glow (no orbital rotation).
         anomalies.forEachIndexed { index, anomaly ->
@@ -452,6 +456,7 @@ class StarSystemRenderer(
 
         // Fleet arcs (dashed trajectory + moving fleet marker + screen projection for timer badge).
         val missionMarkers = arrayOfNulls<FloatArray>(missions.size)
+        val drawnBeaconAngles = ArrayList<Float>()
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         missions.forEachIndexed { missionIdx, mission ->
             val isReturning = mission.status.name == "RETURNING"
@@ -491,6 +496,7 @@ class StarSystemRenderer(
                     ?: return@forEachIndexed
                 val edge = edgePoint(leg.edgeAngleRad)
                 drawWarpBeacon(edge, arcColor, eyeX, eyeY, eyeZ, now)
+                drawnBeaconAngles += leg.edgeAngleRad
                 val goToEdge = if (isReturning) !leg.leaving else leg.leaving
                 routeStart = if (goToEdge) planetSide else edge
                 routeEnd = if (goToEdge) edge else planetSide
@@ -597,9 +603,20 @@ class StarSystemRenderer(
             GLES30.glDepthMask(true)
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         }
+        val primaryWarpEdge = scene.primaryWarpExitAngleRad?.let { primaryAngle ->
+            val edge = edgePoint(primaryAngle)
+            val alreadyDrawn = drawnBeaconAngles.any { a ->
+                val d = kotlin.math.abs(a - primaryAngle) % (2f * kotlin.math.PI.toFloat())
+                minOf(d, 2f * kotlin.math.PI.toFloat() - d) < 0.15f
+            }
+            if (!alreadyDrawn) {
+                drawWarpBeacon(edge, accent, eyeX, eyeY, eyeZ, now)
+            }
+            edge
+        }
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
 
-        // Publish planet + anomaly + mission screen positions for the Compose overlay.
+        // Publish planet + anomaly + mission + warp-exit screen positions for the Compose overlay.
         projection?.begin()
         planets.forEachIndexed { i, _ ->
             if (i in planetPositions.indices) {
@@ -616,6 +633,18 @@ class StarSystemRenderer(
             if (mPos != null) {
                 projectPoint(mPos[0], mPos[1], mPos[2], vpMatrix, width, height, projection, planets.size + anomalies.size + i)
             }
+        }
+        if (primaryWarpEdge != null) {
+            projectPoint(
+                primaryWarpEdge[0],
+                primaryWarpEdge[1],
+                primaryWarpEdge[2],
+                vpMatrix,
+                width,
+                height,
+                projection,
+                planets.size + anomalies.size + missions.size,
+            )
         }
         projection?.commit()
     }
@@ -814,7 +843,7 @@ class StarSystemRenderer(
      * Тонкая орбитальная линия ровно по центру планеты.
      * Глубина отключена, чтобы линия не «пропадала» под текстурой диска.
      */
-    private fun drawOrbitRing(radius: Float) {
+    private fun drawOrbitRing(radius: Float, alpha: Float = 0.32f, dash: Float = 0f) {
         val ringProgram = programs?.ring ?: return
         val m = FloatArray(16)
         Matrix.setIdentityM(m, 0)
@@ -828,8 +857,8 @@ class StarSystemRenderer(
         ringProgram.setMat4("uMvp", mvp)
         ringProgram.setMat4("uModel", m)
         ringProgram.setVec3("uColor", accent.r, accent.g, accent.b)
-        ringProgram.setFloat("uAlpha", 0.32f)
-        ringProgram.setFloat("uDash", 0f)
+        ringProgram.setFloat("uAlpha", alpha)
+        ringProgram.setFloat("uDash", dash)
         meshCache.get(MeshKeys.RING).draw()
         GLES30.glDepthMask(true)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)

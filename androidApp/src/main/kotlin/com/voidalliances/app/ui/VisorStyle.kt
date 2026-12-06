@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -838,5 +839,94 @@ fun VisorButton(
             style = VisorType.micro,
             color = if (enabled) VisorColors.TextPrimary else VisorColors.TextDim,
         )
+    }
+}
+
+/**
+ * Компактная скошенная плашка координат (`GX / GY` или `XY`) для нижнего левого угла HUD.
+ */
+@Composable
+fun VisorCoordsPill(
+    prefix: String,
+    coords: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val shape = remember { TacticalChamferShape(5.dp) }
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(VisorColors.Panel.copy(alpha = 0.88f), shape)
+            .border(1.dp, accent.copy(alpha = 0.42f), shape)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VisorText(prefix, style = VisorType.micro, color = accent)
+        VisorText(coords, style = VisorType.micro, color = VisorColors.TextPrimary)
+    }
+}
+
+/**
+ * Единая скошенная сегментированная полоса вкладок/переключателя режимов.
+ */
+@Composable
+fun VisorTabStrip(
+    tabs: List<Pair<String, Color?>>,
+    selectedIndex: Int,
+    accent: Color,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = 24.dp,
+    fillWidth: Boolean = true,
+) {
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val shape = remember { TacticalChamferShape(6.dp) }
+    Row(
+        modifier = modifier
+            .height(height)
+            .clip(shape)
+            .background(VisorColors.Panel.copy(alpha = 0.92f), shape)
+            .border(1.dp, accent.copy(alpha = 0.48f), shape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabs.forEachIndexed { index, (label, badgeTint) ->
+            val selected = index == selectedIndex
+            val itemAccent = badgeTint ?: accent
+            val itemMod = if (fillWidth) Modifier.weight(1f) else Modifier
+            if (index > 0) {
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(VisorColors.Hairline),
+                )
+            }
+            Box(
+                modifier = itemMod
+                    .fillMaxHeight()
+                    .background(if (selected) itemAccent.copy(alpha = 0.20f) else Color.Transparent)
+                    .pointerInput(index) {
+                        detectTapGestures { currentOnSelect(index) }
+                    }
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                VisorText(
+                    label.uppercase(Locale.US),
+                    style = VisorType.micro,
+                    color = if (selected) itemAccent else badgeTint ?: VisorColors.TextDim,
+                )
+                if (selected) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .background(itemAccent),
+                    )
+                }
+            }
+        }
     }
 }

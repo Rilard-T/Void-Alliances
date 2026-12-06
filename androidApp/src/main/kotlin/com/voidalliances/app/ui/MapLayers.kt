@@ -16,14 +16,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,11 +41,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -81,6 +84,26 @@ fun GameState.crossSystemLegs(systemId: String?): Map<String, CrossSystemLeg> {
         }
     }
     return result
+}
+
+/**
+ * Ближайшая звёздная система и направление к ней от [systemId]
+ * для постоянного маяка варп-выхода `WARP EXIT` на границе системы.
+ */
+fun GameState.primaryWarpExitTarget(systemId: String?): Pair<StarSystem, Float>? {
+    if (systemId == null) return null
+    val current = system(systemId) ?: return null
+    val others = systems.filter { it.id != systemId }
+    if (others.isEmpty()) return null
+    val nearest = others.minWithOrNull(
+        compareBy<StarSystem> {
+            val dx = it.x - current.x
+            val dy = it.y - current.y
+            dx * dx + dy * dy
+        }.thenBy { it.id },
+    ) ?: return null
+    val angle = atan2((nearest.y - current.y).toFloat(), (nearest.x - current.x).toFloat())
+    return nearest to angle
 }
 
 @Composable
@@ -215,25 +238,54 @@ fun PlanetBaseScreen(
                         }
                     }
                     if (slot.isOrbitalSlot) {
-                        val orbLabel = when {
-                            isBuilt && slot.damaged -> "ORB-DEF L${slot.level} !"
-                            isBuilt -> "ORB-DEF L${slot.level}"
-                            else -> "+ ORB-DEF"
+                        Row(
+                            modifier = Modifier
+                                .offset(y = 18.dp)
+                                .background(VisorColors.Panel.copy(alpha = 0.86f), RoundedCornerShape(2.dp))
+                                .border(1.dp, markerColor.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorIcon(
+                                imageVector = VisorIcons.BuildingOrbitalDefense,
+                                tint = markerColor,
+                                size = 9.dp,
+                            )
+                            VisorText(
+                                if (isBuilt) "ORB L${slot.level}" else "+ ORB-DEF",
+                                style = VisorType.micro,
+                                color = VisorColors.TextPrimary,
+                            )
+                            if (isBuilt && slot.damaged) {
+                                VisorText("! 50%", style = VisorType.micro, color = VisorColors.ProgressAttack)
+                            }
                         }
-                        VisorText(
-                            orbLabel,
-                            style = VisorType.micro,
-                            color = markerColor,
-                            modifier = Modifier.offset(y = 14.dp),
-                        )
                     } else if (isBuilt) {
                         val slotType = slot.type!!
-                        VisorText(
-                            if (slot.damaged) "${shortName(slotType)} L${slot.level} !" else "${shortName(slotType)} L${slot.level}",
-                            style = VisorType.micro,
-                            color = markerColor,
-                            modifier = Modifier.offset(y = 14.dp),
-                        )
+                        Row(
+                            modifier = Modifier
+                                .offset(y = 18.dp)
+                                .background(VisorColors.Panel.copy(alpha = 0.86f), RoundedCornerShape(2.dp))
+                                .border(1.dp, markerColor.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorIcon(
+                                imageVector = VisorIcons.buildingIcon(slotType),
+                                tint = markerColor,
+                                size = 9.dp,
+                            )
+                            VisorText(
+                                "${shortName(slotType)} L${slot.level}",
+                                style = VisorType.micro,
+                                color = VisorColors.TextPrimary,
+                            )
+                            if (slot.damaged) {
+                                VisorText("! 50%", style = VisorType.micro, color = VisorColors.ProgressAttack)
+                            }
+                        }
                     }
                 }
             }
@@ -271,37 +323,65 @@ fun PlanetBaseScreen(
                 val slot = planet.slots[index]
                 if (!isVisible(index)) return@let
                 val (posX, posY) = position(index)
-                val anchorX = minOf(posX + 72.dp, maxW - 168.dp)
-                val anchorY = maxOf(posY - 56.dp, 8.dp)
+                val anchorX = (posX + 48.dp).coerceIn(16.dp, (maxW - 180.dp).coerceAtLeast(16.dp))
+                val anchorY = (posY - 54.dp).coerceIn(46.dp, (maxH - 88.dp).coerceAtLeast(46.dp))
+                val calloutAccent = if (slot.damaged) VisorColors.ProgressAttack else accent
 
                 Canvas(Modifier.fillMaxSize()) {
-                    drawLine(
-                        color = accent.copy(alpha = 0.7f),
-                        start = with(density) { Offset(posX.toPx(), posY.toPx()) },
-                        end = with(density) { Offset(anchorX.toPx(), (anchorY + 6.dp).toPx()) },
-                        strokeWidth = 1.dp.toPx(),
-                    )
+                    val startPt = with(density) { Offset(posX.toPx(), posY.toPx()) }
+                    val kneePt = with(density) { Offset((anchorX - 10.dp).toPx(), (anchorY + 14.dp).toPx()) }
+                    val endPt = with(density) { Offset(anchorX.toPx(), (anchorY + 14.dp).toPx()) }
+                    drawLine(calloutAccent.copy(alpha = 0.78f), startPt, kneePt, strokeWidth = 1.dp.toPx())
+                    drawLine(calloutAccent.copy(alpha = 0.78f), kneePt, endPt, strokeWidth = 1.dp.toPx())
                 }
 
-                Box(Modifier.offset(x = anchorX, y = anchorY).width(160.dp)) {
-                    Column(Modifier.padding(start = 8.dp)) {
-                        VisorText(
-                            slot.type?.displayName?.uppercase(Locale.US) ?: "EMPTY SITE",
-                            style = VisorType.label,
-                            color = VisorColors.TextPrimary,
-                        )
-                        VisorText(
-                            if (slot.damaged) "LVL ${slot.level} · ПОВРЕЖДЕНО (50%)" else "LVL ${slot.level}",
-                            style = VisorType.micro,
-                            color = if (slot.damaged) VisorColors.ProgressAttack else VisorColors.TextDim,
-                        )
-                        slot.upgradeCompletesAt?.let { complete ->
-                            VisorText(
-                                "↻ ${formatDuration(complete - now)}",
-                                style = VisorType.micro,
-                                color = VisorColors.VesperaAccent,
+                VisorPanel(
+                    accent = calloutAccent,
+                    containerAlpha = 0.94f,
+                    chamfer = 5.dp,
+                    showGrid = false,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+                    modifier = Modifier.offset(x = anchorX, y = anchorY).width(168.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        slot.type?.let { type ->
+                            VisorIcon(
+                                imageVector = VisorIcons.buildingIcon(type),
+                                tint = calloutAccent,
+                                size = 12.dp,
                             )
                         }
+                        VisorText(
+                            slot.type?.displayName?.uppercase(Locale.US) ?: "EMPTY SITE",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorText(
+                            "LVL ${slot.level}",
+                            style = VisorType.micro,
+                            color = VisorColors.TextDim,
+                        )
+                        if (slot.damaged) {
+                            VisorBadge(text = "! 50%", color = VisorColors.ProgressAttack)
+                        }
+                    }
+                    slot.upgradeCompletesAt?.let { complete ->
+                        VisorText(
+                            "↻ ${formatDuration(complete - now)}",
+                            style = VisorType.micro,
+                            color = VisorColors.VesperaAccent,
+                        )
                     }
                 }
             }
@@ -317,6 +397,7 @@ fun SystemMapLayer(
     modifier: Modifier = Modifier,
     systemId: String? = null,
     onAnomaly: (SpaceAnomaly) -> Unit = {},
+    onWarpExit: () -> Unit = {},
     projection: ScreenProjection? = null,
     backdrop: Boolean = true,
     showLabels: Boolean = true,
@@ -350,9 +431,9 @@ fun SystemMapLayer(
         }
 
         val planets = state.planets.filter { it.systemId == activeSystemId }
-        val planetIds = planets.map { it.id }.toSet()
         val anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
         val missions = state.missionsInSystem(activeSystemId)
+        val warpTarget = state.primaryWarpExitTarget(activeSystemId)
 
         if (showLabels) {
             planets.forEachIndexed { index, p ->
@@ -368,34 +449,64 @@ fun SystemMapLayer(
                     posY = maxH * (0.35f + (index / 3) * 0.3f)
                 }
                 val isOwn = p.ownerId == state.player.id
-                val ringColor = if (isOwn) accent else VisorColors.VesperaAccent
+                val ringColor = when {
+                    isOwn -> accent
+                    p.ownerId != null -> state.playerById(p.ownerId)?.faction?.visorAccent() ?: VisorColors.VesperaAccent
+                    else -> VisorColors.TextDim
+                }
+                val hasDamaged = isOwn && p.slots.any { it.damaged }
                 val currentPlanet by rememberUpdatedState(p)
                 val currentOnPlanet by rememberUpdatedState(onPlanet)
                 Box(
                     Modifier
-                        .offset(x = posX - 36.dp, y = posY - 36.dp)
-                        .size(72.dp)
+                        .offset(x = posX - 44.dp, y = posY - 36.dp)
+                        .width(88.dp)
                         .pointerInput(p.id) { detectTapGestures { currentOnPlanet(currentPlanet) } },
-                    contentAlignment = Alignment.Center,
+                    contentAlignment = Alignment.TopCenter,
                 ) {
-                    Canvas(Modifier.size(34.dp)) {
-                        drawCircle(color = ringColor.copy(alpha = 0.15f), radius = size.width / 2f)
-                        drawCircle(color = ringColor, radius = size.width / 2f, style = Stroke(1.dp.toPx()))
+                    Canvas(Modifier.padding(top = 18.dp).size(36.dp)) {
+                        val r = size.width / 2f
+                        val c = Offset(r, r)
+                        drawCircle(color = ringColor.copy(alpha = 0.14f), radius = r, center = c)
+                        drawCircle(color = ringColor.copy(alpha = 0.85f), radius = r, center = c, style = Stroke(1.1.dp.toPx()))
+                        if (isOwn) {
+                            val tick = 4.dp.toPx()
+                            drawLine(ringColor, Offset(c.x - r - tick, c.y), Offset(c.x - r + 2.dp.toPx(), c.y), 1.3.dp.toPx())
+                            drawLine(ringColor, Offset(c.x + r - 2.dp.toPx(), c.y), Offset(c.x + r + tick, c.y), 1.3.dp.toPx())
+                            drawLine(ringColor, Offset(c.x, c.y - r - tick), Offset(c.x, c.y - r + 2.dp.toPx()), 1.3.dp.toPx())
+                            drawLine(ringColor, Offset(c.x, c.y + r - 2.dp.toPx()), Offset(c.x, c.y + r + tick), 1.3.dp.toPx())
+                        }
                     }
                     Column(
-                        Modifier.align(Alignment.BottomCenter).offset(y = 18.dp),
+                        Modifier
+                            .padding(top = 56.dp)
+                            .background(VisorColors.Panel.copy(alpha = 0.84f), RoundedCornerShape(2.dp))
+                            .border(
+                                1.dp,
+                                if (hasDamaged) VisorColors.ProgressAttack.copy(alpha = 0.7f) else ringColor.copy(alpha = 0.45f),
+                                RoundedCornerShape(2.dp),
+                            )
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         VisorText(
-                            p.name.uppercase(Locale.US),
+                            shortLabel(p.name, 13).uppercase(Locale.US),
                             style = VisorType.micro,
                             color = VisorColors.TextPrimary,
                         )
-                        VisorText(
-                            if (isOwn) "HQ ${p.hqLevel} · OWN" else "HQ ${p.hqLevel}",
-                            style = VisorType.micro,
-                            color = if (isOwn) accent else VisorColors.TextDim,
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorText(
+                                if (isOwn) "HQ ${p.hqLevel} · OWN" else "HQ ${p.hqLevel}",
+                                style = VisorType.micro,
+                                color = if (isOwn) accent else VisorColors.TextDim,
+                            )
+                            if (hasDamaged) {
+                                VisorText("! 50%", style = VisorType.micro, color = VisorColors.ProgressAttack)
+                            }
+                        }
                     }
                 }
             }
@@ -419,13 +530,12 @@ fun SystemMapLayer(
                 val currentOnAnomaly by rememberUpdatedState(onAnomaly)
                 Box(
                     Modifier
-                        .offset(x = posX - 32.dp, y = posY - 32.dp)
-                        .size(64.dp)
+                        .offset(x = posX - 36.dp, y = posY - 32.dp)
+                        .width(72.dp)
                         .pointerInput(a.id) { detectTapGestures { currentOnAnomaly(currentAnomaly) } },
-                    contentAlignment = Alignment.Center,
+                    contentAlignment = Alignment.TopCenter,
                 ) {
-                    // Компактная иконка по типу события вместо длинной подписи.
-                    Canvas(Modifier.size(24.dp)) {
+                    Canvas(Modifier.padding(top = 20.dp).size(24.dp)) {
                         val path = Path().apply {
                             moveTo(size.width / 2f, 0f)
                             lineTo(size.width, size.height / 2f)
@@ -433,19 +543,26 @@ fun SystemMapLayer(
                             lineTo(0f, size.height / 2f)
                             close()
                         }
+                        drawPath(path, color = anomalyColor.copy(alpha = 0.16f))
                         drawPath(path, color = anomalyColor, style = Stroke(1.4.dp.toPx()))
                         if (!a.isPeaceful) {
                             drawCircle(color = VisorColors.ProgressAttack, radius = 2.5.dp.toPx(), center = Offset(size.width * 0.75f, size.height * 0.25f))
                         }
                     }
-                    // Полное название показываем только для выбранного события.
                     if (selected) {
-                        VisorText(
-                            a.type.displayName,
-                            style = VisorType.micro,
-                            color = anomalyColor,
-                            modifier = Modifier.offset(y = 18.dp),
-                        )
+                        Box(
+                            Modifier
+                                .padding(top = 48.dp)
+                                .background(VisorColors.Panel.copy(alpha = 0.88f), RoundedCornerShape(2.dp))
+                                .border(1.dp, anomalyColor.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                        ) {
+                            VisorText(
+                                a.type.displayName,
+                                style = VisorType.micro,
+                                color = anomalyColor,
+                            )
+                        }
                     }
                 }
             }
@@ -474,7 +591,7 @@ fun SystemMapLayer(
                 Box(
                     Modifier
                         .offset(x = posX - 44.dp, y = posY - 26.dp)
-                        .background(VisorColors.Panel.copy(alpha = 0.85f), RoundedCornerShape(2.dp))
+                        .background(VisorColors.Panel.copy(alpha = 0.88f), RoundedCornerShape(2.dp))
                         .border(1.dp, badgeColor.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     contentAlignment = Alignment.Center,
@@ -484,6 +601,45 @@ fun SystemMapLayer(
                         style = VisorType.micro,
                         color = badgeColor,
                     )
+                }
+            }
+
+            // Постоянный интерактивный маркер маяка выхода из системы на границе (WARP EXIT).
+            if (warpTarget != null) {
+                val warpIdx = planets.size + anomalies.size + missions.size
+                val hasWarpProj = projection != null && frame.size >= warpIdx * 3 + 3 && frame[warpIdx * 3 + 2] > 0.5f
+                if (hasWarpProj) {
+                    val posX = with(density) { frame[warpIdx * 3].toDp() }.coerceIn(24.dp, (maxW - 110.dp).coerceAtLeast(24.dp))
+                    val posY = with(density) { frame[warpIdx * 3 + 1].toDp() }.coerceIn(48.dp, (maxH - 86.dp).coerceAtLeast(48.dp))
+                    val currentOnWarpExit by rememberUpdatedState(onWarpExit)
+                    val warpShape = remember { TacticalChamferShape(5.dp) }
+                    Row(
+                        modifier = Modifier
+                            .offset(x = posX - 46.dp, y = posY - 14.dp)
+                            .clip(warpShape)
+                            .background(VisorColors.Panel.copy(alpha = 0.90f), warpShape)
+                            .border(1.dp, accent.copy(alpha = 0.70f), warpShape)
+                            .pointerInput(warpTarget.first.id) {
+                                detectTapGestures { currentOnWarpExit() }
+                            }
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(
+                            imageVector = VisorIcons.WarpGate,
+                            tint = accent,
+                            size = 11.dp,
+                        )
+                        Column {
+                            VisorText("WARP EXIT", style = VisorType.micro, color = accent)
+                            VisorText(
+                                shortLabel(warpTarget.first.name, 10).uppercase(Locale.US),
+                                style = VisorType.micro,
+                                color = VisorColors.TextDim,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -507,18 +663,106 @@ fun GalaxyMapLayer(
     modifier: Modifier = Modifier,
     selectedSystemId: String? = null,
     onSystem: (StarSystem) -> Unit = {},
+    onViewportCoordsChange: ((gx: Double, gy: Double, zoom: Float) -> Unit)? = null,
     showLabels: Boolean = true,
     showHeaderLabel: Boolean = false,
     now: Long = System.currentTimeMillis(),
 ) {
     // Панорамирование и зум галактики работают по всей рабочей области экрана,
-    // включая пространство за пределами сферы графа систем.
+    // включая пространство за пределами графа систем.
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var zoomScale by remember { mutableStateOf(1f) }
+    val currentOnCoordsChange by rememberUpdatedState(onViewportCoordsChange)
+
+    val bounds = remember(state.systems) {
+        if (state.systems.isEmpty()) {
+            doubleArrayOf(-30.0, 30.0, -30.0, 30.0)
+        } else {
+            val rawMinX = state.systems.minOf { it.x }
+            val rawMaxX = state.systems.maxOf { it.x }
+            val rawMinY = state.systems.minOf { it.y }
+            val rawMaxY = state.systems.maxOf { it.y }
+            val cx = (rawMinX + rawMaxX) * 0.5
+            val cy = (rawMinY + rawMaxY) * 0.5
+            val halfSpanX = ((rawMaxX - rawMinX) * 0.5).coerceAtLeast(10.0)
+            val halfSpanY = ((rawMaxY - rawMinY) * 0.5).coerceAtLeast(10.0)
+            doubleArrayOf(cx - halfSpanX, cx + halfSpanX, cy - halfSpanY, cy + halfSpanY)
+        }
+    }
+
+    // Детерминированный пространственный граф гиперлиний (Prim MST + 2 ближайших соседа).
+    val hyperlanes = remember(state.systems) {
+        val sys = state.systems
+        if (sys.size < 2) {
+            emptyList<Pair<StarSystem, StarSystem>>()
+        } else {
+            val edges = LinkedHashSet<Pair<Int, Int>>()
+            val visited = BooleanArray(sys.size)
+            visited[0] = true
+            repeat(sys.size - 1) {
+                var bestU = -1
+                var bestV = -1
+                var bestD = Double.MAX_VALUE
+                for (u in sys.indices) {
+                    if (!visited[u]) continue
+                    for (v in sys.indices) {
+                        if (visited[v]) continue
+                        val dx = sys[u].x - sys[v].x
+                        val dy = sys[u].y - sys[v].y
+                        val d = dx * dx + dy * dy
+                        if (d < bestD || (d == bestD && (bestV < 0 || sys[v].id < sys[bestV].id))) {
+                            bestD = d
+                            bestU = u
+                            bestV = v
+                        }
+                    }
+                }
+                if (bestU >= 0 && bestV >= 0) {
+                    visited[bestV] = true
+                    edges += if (bestU < bestV) bestU to bestV else bestV to bestU
+                }
+            }
+            for (u in sys.indices) {
+                val nearest = sys.indices
+                    .filter { it != u }
+                    .sortedWith(
+                        compareBy<Int> {
+                            val dx = sys[u].x - sys[it].x
+                            val dy = sys[u].y - sys[it].y
+                            dx * dx + dy * dy
+                        }.thenBy { sys[it].id },
+                    )
+                    .take(2)
+                nearest.forEach { v ->
+                    edges += if (u < v) u to v else v to u
+                }
+            }
+            edges.map { (u, v) -> sys[u] to sys[v] }
+        }
+    }
+
+    val systemColors = remember(state.systems, state.planets, state.player, state.otherPlayers, accent) {
+        state.systems.associate { s ->
+            val sysPlanets = state.planets.filter { it.systemId == s.id }
+            val color = when {
+                sysPlanets.any { it.ownerId == state.player.id } -> accent
+                else -> {
+                    val otherOwner = sysPlanets.firstNotNullOfOrNull { it.ownerId }
+                    val capitalFaction = sysPlanets.firstNotNullOfOrNull { it.capitalFaction }
+                    state.playerById(otherOwner)?.faction?.visorAccent()
+                        ?: capitalFaction?.visorAccent()
+                        ?: VisorColors.TextDim
+                }
+            }
+            s.id to color
+        }
+    }
 
     fun systemScreenPos(s: StarSystem, w: Float, h: Float): Offset {
-        val baseX = ((s.x + 30.0) / 60.0).coerceIn(0.16, 0.78) * w
-        val baseY = ((s.y + 30.0) / 60.0).coerceIn(0.22, 0.82) * h
+        val nx = ((s.x - bounds[0]) / (bounds[1] - bounds[0]).coerceAtLeast(1e-3)).coerceIn(0.0, 1.0)
+        val ny = ((s.y - bounds[2]) / (bounds[3] - bounds[2]).coerceAtLeast(1e-3)).coerceIn(0.0, 1.0)
+        val baseX = (0.14 + nx * 0.72) * w
+        val baseY = (0.20 + ny * 0.58) * h
         val cx = w * 0.5f
         val cy = h * 0.5f
         return Offset(
@@ -540,9 +784,10 @@ fun GalaxyMapLayer(
             .fillMaxSize()
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ ->
-                    zoomScale = (zoomScale * zoom).coerceIn(0.65f, 2.4f)
-                    val maxPanX = size.width * 0.45f
-                    val maxPanY = size.height * 0.45f
+                    val nextZoom = (zoomScale * zoom).coerceIn(0.65f, 2.5f)
+                    zoomScale = nextZoom
+                    val maxPanX = size.width * 0.45f * nextZoom
+                    val maxPanY = size.height * 0.45f * nextZoom
                     panOffset = Offset(
                         x = (panOffset.x + pan.x).coerceIn(-maxPanX, maxPanX),
                         y = (panOffset.y + pan.y).coerceIn(-maxPanY, maxPanY),
@@ -553,6 +798,21 @@ fun GalaxyMapLayer(
         val density = LocalDensity.current
         val maxWPx = with(density) { maxWidth.toPx() }
         val maxHPx = with(density) { maxHeight.toPx() }
+
+        LaunchedEffect(panOffset, zoomScale, bounds, maxWPx, maxHPx) {
+            if (maxWPx > 1f && maxHPx > 1f) {
+                val cx = maxWPx * 0.5f
+                val cy = maxHPx * 0.5f
+                val baseX = cx - panOffset.x / zoomScale
+                val baseY = cy - panOffset.y / zoomScale
+                val nx = ((baseX / maxWPx) - 0.14) / 0.72
+                val ny = ((baseY / maxHPx) - 0.20) / 0.58
+                val gx = bounds[0] + nx * (bounds[1] - bounds[0])
+                val gy = bounds[2] + ny * (bounds[3] - bounds[2])
+                currentOnCoordsChange?.invoke(gx, gy, zoomScale)
+            }
+        }
+
         Canvas(Modifier.fillMaxSize()) {
             val rng = java.util.Random(21)
             repeat(150) {
@@ -562,14 +822,37 @@ fun GalaxyMapLayer(
                     center = Offset(rng.nextFloat() * size.width, rng.nextFloat() * size.height),
                 )
             }
-            for (i in 1 until state.systems.size) {
-                val p1 = systemScreenPos(state.systems[i - 1], size.width, size.height)
-                val p2 = systemScreenPos(state.systems[i], size.width, size.height)
+
+            // Лёгкая тактическая координатная сетка галактики.
+            val gridStep = (56.dp.toPx() * zoomScale).coerceIn(28.dp.toPx(), 110.dp.toPx())
+            val offsetX = ((panOffset.x % gridStep) + gridStep) % gridStep
+            val offsetY = ((panOffset.y % gridStep) + gridStep) % gridStep
+            var gx = offsetX
+            while (gx < size.width) {
+                drawLine(VisorColors.Hairline.copy(alpha = 0.14f), Offset(gx, 0f), Offset(gx, size.height), 0.5.dp.toPx())
+                gx += gridStep
+            }
+            var gy = offsetY
+            while (gy < size.height) {
+                drawLine(VisorColors.Hairline.copy(alpha = 0.14f), Offset(0f, gy), Offset(size.width, gy), 0.5.dp.toPx())
+                gy += gridStep
+            }
+
+            // Пространственные гиперлинии между соседними системами с цветами фракций.
+            hyperlanes.forEach { (fromSys, toSys) ->
+                val p1 = systemScreenPos(fromSys, size.width, size.height)
+                val p2 = systemScreenPos(toSys, size.width, size.height)
+                val c1 = systemColors[fromSys.id] ?: VisorColors.TextDim
+                val c2 = systemColors[toSys.id] ?: VisorColors.TextDim
                 drawLine(
-                    color = accent.copy(alpha = 0.22f),
+                    brush = Brush.linearGradient(
+                        colors = listOf(c1.copy(alpha = 0.34f), c2.copy(alpha = 0.34f)),
+                        start = p1,
+                        end = p2,
+                    ),
                     start = p1,
                     end = p2,
-                    strokeWidth = 1.dp.toPx(),
+                    strokeWidth = 1.1.dp.toPx(),
                 )
             }
 
@@ -605,14 +888,24 @@ fun GalaxyMapLayer(
             state.systems.forEach { s ->
                 val center = systemScreenPos(s, size.width, size.height)
                 val isSelected = s.id == selectedSystemId
+                val sysColor = systemColors[s.id] ?: VisorColors.TextDim
+                val haloR = if (isSelected) 22f else 15f
                 drawCircle(
-                    color = if (isSelected) accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.15f),
-                    radius = if (isSelected) 20f else 15f,
+                    color = sysColor.copy(alpha = if (isSelected) 0.28f else 0.16f),
+                    radius = haloR,
                     center = center,
                 )
+                if (isSelected) {
+                    drawCircle(
+                        color = sysColor.copy(alpha = 0.75f),
+                        radius = haloR + 5f,
+                        center = center,
+                        style = Stroke(1.1.dp.toPx()),
+                    )
+                }
                 drawCircle(
-                    color = if (isSelected) accent else accent.copy(alpha = 0.7f),
-                    radius = 4f,
+                    color = if (isSelected) sysColor else sysColor.copy(alpha = 0.88f),
+                    radius = if (isSelected) 5f else 4f,
                     center = center,
                 )
             }
@@ -622,31 +915,45 @@ fun GalaxyMapLayer(
             val posXDp = with(density) { pos.x.toDp() }
             val posYDp = with(density) { pos.y.toDp() }
             val isSelected = s.id == selectedSystemId
-            val planetCount = state.planets.count { it.systemId == s.id }
-            val anomalyCount = state.anomalies.count { it.systemId == s.id }
+            val sysColor = systemColors[s.id] ?: VisorColors.TextDim
+            val sysPlanets = state.planets.filter { it.systemId == s.id }
+            val planetCount = sysPlanets.size
+            val anomalyCount = state.anomalies.count { it.systemId == s.id && it.isActiveAt(now) }
+            val hasOwn = sysPlanets.any { it.ownerId == state.player.id }
             val currentSystem by rememberUpdatedState(s)
             val currentOnSystem by rememberUpdatedState(onSystem)
             Box(
                 Modifier
-                    .offset(x = posXDp - 56.dp, y = posYDp - 22.dp)
-                    .width(112.dp)
+                    .offset(x = posXDp - 58.dp, y = posYDp - 22.dp)
+                    .width(116.dp)
                     .pointerInput(s.id) { detectTapGestures { currentOnSystem(currentSystem) } },
                 contentAlignment = Alignment.Center,
             ) {
                 if (showLabels) {
                     Column(
-                        Modifier.padding(top = 26.dp),
+                        Modifier
+                            .padding(top = 28.dp)
+                            .background(VisorColors.Panel.copy(alpha = 0.82f), RoundedCornerShape(2.dp))
+                            .border(
+                                1.dp,
+                                sysColor.copy(alpha = if (isSelected) 0.75f else 0.32f),
+                                RoundedCornerShape(2.dp),
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         VisorText(
                             s.name.uppercase(Locale.US),
                             style = VisorType.micro,
-                            color = if (isSelected) accent else VisorColors.TextPrimary,
+                            color = if (isSelected) sysColor else VisorColors.TextPrimary,
                         )
                         VisorText(
-                            "$planetCount PL · $anomalyCount ANM",
+                            buildString {
+                                append("$planetCount PL · $anomalyCount ANM")
+                                if (hasOwn) append(" · OWN")
+                            },
                             style = VisorType.micro,
-                            color = VisorColors.TextDim,
+                            color = if (hasOwn) sysColor else VisorColors.TextDim,
                         )
                     }
                 }

@@ -648,6 +648,79 @@ object VisorIcons {
         }
     }
 
+    val Settings: ImageVector by lazy {
+        icon("Settings") {
+            // Тактическая шестерня настроек с гексагональным вырезом.
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(10.3f, 2.5f)
+                lineTo(13.7f, 2.5f)
+                lineTo(14.3f, 5.1f)
+                lineTo(16.2f, 5.9f)
+                lineTo(18.5f, 4.5f)
+                lineTo(20.9f, 6.9f)
+                lineTo(19.5f, 9.2f)
+                lineTo(20.3f, 11.1f)
+                lineTo(22.5f, 11.7f)
+                lineTo(22.5f, 14.3f)
+                lineTo(20.3f, 14.9f)
+                lineTo(19.5f, 16.8f)
+                lineTo(20.9f, 19.1f)
+                lineTo(18.5f, 21.5f)
+                lineTo(16.2f, 20.1f)
+                lineTo(14.3f, 20.9f)
+                lineTo(13.7f, 23.1f)
+                lineTo(10.3f, 23.1f)
+                lineTo(9.7f, 20.9f)
+                lineTo(7.8f, 20.1f)
+                lineTo(5.5f, 21.5f)
+                lineTo(3.1f, 19.1f)
+                lineTo(4.5f, 16.8f)
+                lineTo(3.7f, 14.9f)
+                lineTo(1.5f, 14.3f)
+                lineTo(1.5f, 11.7f)
+                lineTo(3.7f, 11.1f)
+                lineTo(4.5f, 9.2f)
+                lineTo(3.1f, 6.9f)
+                lineTo(5.5f, 4.5f)
+                lineTo(7.8f, 5.9f)
+                lineTo(9.7f, 5.1f)
+                close()
+                moveTo(12f, 9.2f)
+                lineTo(15.2f, 11.1f)
+                lineTo(15.2f, 14.9f)
+                lineTo(12f, 16.8f)
+                lineTo(8.8f, 14.9f)
+                lineTo(8.8f, 11.1f)
+                close()
+            }
+        }
+    }
+
+    val WarpGate: ImageVector by lazy {
+        icon("WarpGate") {
+            // Маяк гиперпрыжка на границе системы: внешнее кольцо и направленный шеврон.
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(12f, 2f)
+                lineTo(20.5f, 12f)
+                lineTo(12f, 22f)
+                lineTo(3.5f, 12f)
+                close()
+                moveTo(12f, 5.6f)
+                lineTo(7.1f, 12f)
+                lineTo(12f, 18.4f)
+                lineTo(16.9f, 12f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 8.4f)
+                lineTo(15.2f, 12f)
+                lineTo(12f, 15.6f)
+                lineTo(8.8f, 12f)
+                close()
+            }
+        }
+    }
+
     fun factionEmblem(faction: Faction): ImageVector = when (faction) {
         Faction.AEGIS -> FactionAegis
         Faction.KRYOS -> FactionKryos

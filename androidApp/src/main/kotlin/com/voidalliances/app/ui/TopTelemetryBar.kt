@@ -39,7 +39,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -61,60 +61,74 @@ fun TopTelemetryBar(
     onSettingsClick: () -> Unit,
     settingsVisible: Boolean = true,
     compactOverride: Boolean? = null,
+    onAllianceClick: () -> Unit = {},
+    pendingAllianceApps: Int = 0,
+    onJournalClick: () -> Unit = {},
+    unreadEmpireEvents: Int = 0,
+    hasRaidUnread: Boolean = false,
+    speedLabel: String = "1X",
+    onCycleSpeed: () -> Unit = {},
+    onDevClick: () -> Unit = {},
+    actionsVisible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    val accent = player.faction.visorAccent()
+    val barShape = remember { TacticalChamferShape(6.dp) }
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 36.dp)
-            .background(Brush.horizontalGradient(listOf(VisorColors.Void.copy(alpha = 0.84f), VisorColors.Panel.copy(alpha = 0.68f))))
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .clip(barShape)
+            .background(VisorColors.Panel.copy(alpha = 0.90f), barShape)
+            .border(1.dp, accent.copy(alpha = 0.40f), barShape)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
-        // На узких экранах три блока не помещаются рядом: сжимаем подписи и
-        // складываем казну в одну строку, чтобы элементы не наезжали друг на
-        // друга и SETTINGS не оказывался под цифрами ресурсов.
-        val compact = compactOverride ?: (maxWidth < 560.dp)
+        val compact = compactOverride ?: (maxWidth < 680.dp)
+        val hideFactionTagText = maxWidth < 540.dp
+        val currentOnProfileClick by rememberUpdatedState(onProfileClick)
+        val currentOnSettingsClick by rememberUpdatedState(onSettingsClick)
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // Left: avatar + nickname (+ faction tag на широких экранах)
-            val currentOnProfileClick by rememberUpdatedState(onProfileClick)
+            // Left: avatar + nickname + faction emblem/tag
             Row(
                 modifier = Modifier.pointerInput(Unit) { detectTapGestures { currentOnProfileClick() } },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PlayerAvatar(player.faction, player.nickname, size = if (compact) 20.dp else 22.dp)
-                Spacer(Modifier.width(if (compact) 5.dp else 7.dp))
+                Spacer(Modifier.width(if (compact) 5.dp else 6.dp))
                 VisorText(
                     player.nickname.uppercase(Locale.US),
                     style = VisorType.label,
                     color = VisorColors.TextPrimary,
-                    modifier = Modifier.widthIn(max = if (compact) 76.dp else 150.dp),
+                    modifier = Modifier.widthIn(max = if (compact) 72.dp else 124.dp),
                 )
-                if (!compact) {
-                    Spacer(Modifier.width(6.dp))
-                    FactionTag(player.faction)
-                }
+                Spacer(Modifier.width(5.dp))
+                FactionTag(player.faction, iconOnly = hideFactionTagText)
             }
 
             Spacer(Modifier.weight(1f))
 
             // Center: склад выбранной планеты (траты — только из него).
-            if (compact) {
-                VisorText(
-                    "М${formatAmount(resources.metal)}·Г${formatAmount(resources.gas)}" +
-                        "·К${formatAmount(resources.crystals)}·VC$voidCores",
-                    style = VisorType.micro,
-                    color = VisorColors.TextPrimary,
-                )
-            } else {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // «ПЛ» = выбранная планета: траты идут с её склада.
-                    VisorText("ПЛ", style = VisorType.micro, color = VisorColors.TextDim)
+            Row(
+                modifier = Modifier
+                    .background(VisorColors.Void.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
+                    .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+                    .padding(horizontal = if (compact) 6.dp else 9.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (compact) {
+                    VisorText(
+                        "М${formatAmount(resources.metal)}·Г${formatAmount(resources.gas)}" +
+                            "·К${formatAmount(resources.crystals)}·VC$voidCores",
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                    )
+                } else {
                     ResourceReadout("MTL", resources.metal, VisorColors.Metal)
                     ResourceReadout("GAS", resources.gas, VisorColors.Gas)
                     ResourceReadout("CRY", resources.crystals, VisorColors.Crystals)
@@ -124,16 +138,73 @@ fun TopTelemetryBar(
 
             Spacer(Modifier.weight(1f))
 
-            // Right: настройки. Бейдж PROTECTORATE живёт в правом столбце
-            // служебных кнопок, чтобы на телефонах он не пропадал.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (settingsVisible) {
+            // Right: тактические действия (АЛЬЯНС, ЖУРНАЛ, 1X..60X, DEV, Настройки)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (actionsVisible) {
+                    val allianceLabel = buildString {
+                        append(if (compact) "АЛЬ" else "АЛЬЯНС")
+                        if (pendingAllianceApps > 0) append(" +$pendingAllianceApps")
+                    }
                     VisorButton(
-                        label = if (compact) "SET" else "SETTINGS",
-                        accent = VisorColors.AegisAccent,
-                        onClick = onSettingsClick,
-                        modifier = Modifier.width(if (compact) 48.dp else 72.dp).height(22.dp),
+                        label = allianceLabel,
+                        accent = if (pendingAllianceApps > 0) VisorColors.VoidCores else VisorColors.VesperaSecondary,
+                        onClick = onAllianceClick,
+                        modifier = Modifier
+                            .widthIn(min = if (compact) 38.dp else 58.dp)
+                            .height(22.dp),
                     )
+                    val journalLabel = buildString {
+                        append(if (compact) "ЖУР" else "ЖУРНАЛ")
+                        if (unreadEmpireEvents > 0) append(" $unreadEmpireEvents")
+                    }
+                    VisorButton(
+                        label = journalLabel,
+                        accent = when {
+                            hasRaidUnread -> VisorColors.PirateRaid
+                            unreadEmpireEvents > 0 -> VisorColors.VesperaSecondary
+                            else -> VisorColors.TextDim
+                        },
+                        onClick = onJournalClick,
+                        modifier = Modifier
+                            .widthIn(min = if (compact) 38.dp else 60.dp)
+                            .height(22.dp),
+                    )
+                    VisorButton(
+                        label = speedLabel,
+                        accent = VisorColors.VesperaSecondary,
+                        onClick = onCycleSpeed,
+                        modifier = Modifier.width(if (compact) 34.dp else 40.dp).height(22.dp),
+                    )
+                    VisorButton(
+                        label = "DEV",
+                        accent = VisorColors.VesperaSecondary,
+                        onClick = onDevClick,
+                        modifier = Modifier.width(if (compact) 32.dp else 38.dp).height(22.dp),
+                    )
+                }
+                if (settingsVisible) {
+                    Row(
+                        modifier = Modifier
+                            .height(22.dp)
+                            .background(VisorColors.Panel.copy(alpha = 0.85f), RoundedCornerShape(2.dp))
+                            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
+                            .pointerInput(Unit) { detectTapGestures { currentOnSettingsClick() } }
+                            .padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(
+                            imageVector = VisorIcons.Settings,
+                            tint = accent,
+                            size = 12.dp,
+                        )
+                        if (!compact) {
+                            VisorText("SET", style = VisorType.micro, color = VisorColors.TextPrimary)
+                        }
+                    }
                 }
             }
         }
@@ -141,7 +212,7 @@ fun TopTelemetryBar(
 }
 
 @Composable
-fun FactionTag(faction: Faction) {
+fun FactionTag(faction: Faction, iconOnly: Boolean = false) {
     Row(
         Modifier
             .border(1.dp, faction.visorAccent().copy(alpha = 0.45f), RoundedCornerShape(2.dp))
@@ -155,7 +226,9 @@ fun FactionTag(faction: Faction) {
             tint = faction.visorAccent(),
             size = 10.dp,
         )
-        VisorText(faction.shortTag(), style = VisorType.micro, color = faction.visorAccent())
+        if (!iconOnly) {
+            VisorText(faction.shortTag(), style = VisorType.micro, color = faction.visorAccent())
+        }
     }
 }
 

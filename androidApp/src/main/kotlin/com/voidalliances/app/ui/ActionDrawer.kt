@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.voidalliances.app.render.PlanetLightSettings
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -74,6 +75,10 @@ fun ActionDrawer(
     widthFraction: Float = 0.66f,
     minWidth: Dp = 260.dp,
     maxWidth: Dp = 640.dp,
+    headerTitle: String? = null,
+    headerBadge: String? = null,
+    headerBadgeColor: Color = VisorColors.ProgressAttack,
+    headerIcon: ImageVector? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     AnimatedVisibility(
@@ -87,7 +92,7 @@ fun ActionDrawer(
             containerAlpha = 0.97f,
             chamfer = 10.dp,
             consumeClicks = true,
-            contentPadding = PaddingValues(14.dp),
+            contentPadding = PaddingValues(12.dp),
             modifier = Modifier
                 .fillMaxWidth(widthFraction)
                 .widthIn(min = minWidth, max = maxWidth)
@@ -99,15 +104,36 @@ fun ActionDrawer(
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = if (headerTitle != null) Arrangement.spacedBy(6.dp) else Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (headerTitle != null) {
+                        if (headerIcon != null) {
+                            VisorIcon(
+                                imageVector = headerIcon,
+                                tint = accent,
+                                size = 14.dp,
+                            )
+                        }
+                        VisorText(
+                            headerTitle,
+                            style = VisorType.label,
+                            color = VisorColors.TextPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (headerBadge != null) {
+                            VisorBadge(text = headerBadge, color = headerBadgeColor)
+                        }
+                    }
                     VisorButton(
                         label = "[ X ]",
                         accent = VisorColors.TextDim,
                         onClick = onClose,
-                        modifier = Modifier.width(56.dp).height(22.dp),
+                        modifier = Modifier.width(48.dp).height(22.dp),
                     )
+                }
+                if (headerTitle != null) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
                 }
                 // Bounded region: a scrollable body, or content that pins its own action bar.
                 val contentModifier = Modifier.fillMaxWidth().weight(1f)
@@ -693,7 +719,9 @@ fun PlanetActionContent(
             modifier = Modifier.weight(1f),
         )
         if (damagedCount > 0) {
-            VisorBadge(text = "ПОВР · $damagedCount", color = VisorColors.ProgressAttack)
+            VisorBadge(text = "! 50% · $damagedCount", color = VisorColors.ProgressAttack)
+        } else {
+            VisorBadge(text = "ИНФРА 100%", color = VisorColors.Gas)
         }
     }
     VisorText(
@@ -710,7 +738,7 @@ fun PlanetActionContent(
                 .fillMaxWidth()
                 .background(VisorColors.ProgressAttack.copy(alpha = 0.08f), RoundedCornerShape(2.dp))
                 .border(1.dp, VisorColors.ProgressAttack.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
-                .padding(6.dp),
+                .padding(7.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(
@@ -720,7 +748,7 @@ fun PlanetActionContent(
             ) {
                 VisorIcon(VisorIcons.AlertDamage, tint = VisorColors.ProgressAttack, size = 12.dp)
                 VisorText(
-                    "ПОВРЕЖДЕНО ПОСТРОЕК: $damagedCount (50% МОЩН.)",
+                    "ПОВРЕЖДЕНО ПОСТРОЕК: $damagedCount (! 50% МОЩН.)",
                     style = VisorType.micro,
                     color = VisorColors.ProgressAttack,
                     modifier = Modifier.weight(1f),
@@ -769,14 +797,27 @@ fun PlanetActionContent(
             }
         }
     }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-    PlanetStock(localResources, accent)
-    val production = Economy.productionPerSecond(planet, faction)
-    VisorText(
-        "PROD/s ${formatAmount(production.metal)} / ${formatAmount(production.gas)} / ${formatAmount(production.crystals)}",
-        style = VisorType.micro,
-        color = VisorColors.TextDim,
-    )
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(VisorColors.Void.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+            .padding(7.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        VisorText("СКЛАД ПЛАНЕТЫ И ДОБЫЧА", style = VisorType.micro, color = accent)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ResourceReadout("MTL", localResources.metal, VisorColors.Metal)
+            ResourceReadout("GAS", localResources.gas, VisorColors.Gas)
+            ResourceReadout("CRY", localResources.crystals, VisorColors.Crystals)
+        }
+        val production = Economy.productionPerSecond(planet, faction)
+        VisorText(
+            "PROD/s ${formatAmount(production.metal)} M · ${formatAmount(production.gas)} G · ${formatAmount(production.crystals)} C",
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+        )
+    }
     if (onOpenBase != null) {
         VisorButton(
             label = "УПРАВЛЯТЬ / БАЗА",
@@ -805,63 +846,71 @@ fun PlanetActionContent(
             }
         }
     }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
     val fleetCount = planet.stationedFleet.values.sum()
     val garrisonCount = planet.garrison.values.sum()
-    VisorText("ФЛОТ НА ОРБИТЕ: $fleetCount · ГАРНИЗОН: $garrisonCount", style = VisorType.micro, color = accent)
-    if (planet.stationedFleet.isNotEmpty()) {
-        planet.stationedFleet.entries.filter { it.value > 0 }.forEach { (ship, count) ->
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                VisorIcon(
-                    imageVector = VisorIcons.shipSilhouette(ship.hull),
-                    tint = if (ship.hull == ShipClass.CARRIER) VisorColors.VoidCores else accent,
-                    size = 12.dp,
-                )
-                VisorText("${ship.hull.displayName} (${ship.tier.name}): $count", style = VisorType.micro, color = VisorColors.TextPrimary)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(VisorColors.Void.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+            .padding(7.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        VisorText("ФЛОТ НА ОРБИТЕ: $fleetCount · ГАРНИЗОН: $garrisonCount", style = VisorType.micro, color = accent)
+        if (planet.stationedFleet.isNotEmpty()) {
+            planet.stationedFleet.entries.filter { it.value > 0 }.forEach { (ship, count) ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorIcon(
+                        imageVector = VisorIcons.shipSilhouette(ship.hull),
+                        tint = if (ship.hull == ShipClass.CARRIER) VisorColors.VoidCores else accent,
+                        size = 12.dp,
+                    )
+                    VisorText("${ship.hull.displayName} (${ship.tier.name}): $count", style = VisorType.micro, color = VisorColors.TextPrimary)
+                }
             }
+        } else {
+            VisorText("На орбите нет кораблей — стройте в Верфи (SHIPYARD)", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
         }
-    } else {
-        VisorText("На орбите нет кораблей — стройте в Верфи (SHIPYARD)", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
-    }
-    val activeGarrison = planet.garrison.filterValues { it > 0 }
-    if (activeGarrison.isNotEmpty()) {
-        Spacer(Modifier.height(2.dp))
-        VisorText("ДЕСАНТ В ГАРНИЗОНЕ", style = VisorType.micro, color = VisorColors.TextDim)
-        activeGarrison.forEach { (troop, count) ->
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                VisorIcon(
-                    imageVector = VisorIcons.troopIcon(troop),
-                    tint = VisorColors.Gas,
-                    size = 11.dp,
-                )
-                VisorText("${troop.displayName}: $count", style = VisorType.micro, color = VisorColors.TextPrimary)
+        val activeGarrison = planet.garrison.filterValues { it > 0 }
+        if (activeGarrison.isNotEmpty()) {
+            Spacer(Modifier.height(2.dp))
+            VisorText("ДЕСАНТ В ГАРНИЗОНЕ", style = VisorType.micro, color = VisorColors.TextDim)
+            activeGarrison.forEach { (troop, count) ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorIcon(
+                        imageVector = VisorIcons.troopIcon(troop),
+                        tint = VisorColors.Gas,
+                        size = 11.dp,
+                    )
+                    VisorText("${troop.displayName}: $count", style = VisorType.micro, color = VisorColors.TextPrimary)
+                }
             }
+        } else {
+            VisorText("Гарнизон пуст — наймите десант в Казармах (BARRACKS)", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
         }
-    } else {
-        VisorText("Гарнизон пуст — наймите десант в Казармах (BARRACKS)", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
-    }
-    if (planet.shipBuildQueue.isNotEmpty() || planet.troopBuildQueue.isNotEmpty()) {
-        Spacer(Modifier.height(4.dp))
-        VisorText("ПРОИЗВОДСТВО", style = VisorType.micro, color = VisorColors.TextPrimary)
-        planet.shipBuildQueue.forEach { order ->
-            VisorText(
-                "${order.shipType.id} × ${order.remainingCount} · ${formatDuration(order.completesAt - now)}",
-                style = VisorType.micro,
-                color = VisorColors.VesperaAccent,
-            )
-        }
-        planet.troopBuildQueue.forEach { order ->
-            VisorText(
-                "${order.troopType.displayName} × ${order.remainingCount} · ${formatDuration(order.completesAt - now)}",
-                style = VisorType.micro,
-                color = VisorColors.VesperaAccent,
-            )
+        if (planet.shipBuildQueue.isNotEmpty() || planet.troopBuildQueue.isNotEmpty()) {
+            Spacer(Modifier.height(2.dp))
+            VisorText("ПРОИЗВОДСТВО", style = VisorType.micro, color = VisorColors.TextPrimary)
+            planet.shipBuildQueue.forEach { order ->
+                VisorText(
+                    "${order.shipType.id} × ${order.remainingCount} · ${formatDuration(order.completesAt - now)}",
+                    style = VisorType.micro,
+                    color = VisorColors.VesperaAccent,
+                )
+            }
+            planet.troopBuildQueue.forEach { order ->
+                VisorText(
+                    "${order.troopType.displayName} × ${order.remainingCount} · ${formatDuration(order.completesAt - now)}",
+                    style = VisorType.micro,
+                    color = VisorColors.VesperaAccent,
+                )
+            }
         }
     }
     if (lastBattleId != null) {
