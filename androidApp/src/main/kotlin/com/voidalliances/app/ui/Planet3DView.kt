@@ -16,6 +16,7 @@ import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -42,7 +43,8 @@ fun Planet3DView(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val renderer = remember(planet.id, planet.biome, planet.ownerId, planet.capitalFaction, faction) {
+    val renderer = remember(planet.id, planet.biome, planet.ownerId, planet.capitalFaction, faction, projection) {
+        projection?.reset()
         PlanetRenderer(
             biome = planet.biome,
             accent = accent.toRgba(),
@@ -52,7 +54,11 @@ fun Planet3DView(
             faction = faction,
             ownerId = planet.ownerId,
             capitalFaction = planet.capitalFaction,
+            initialSlots = planet.slots,
         )
+    }
+    LaunchedEffect(planet.id, projection) {
+        projection?.reset()
     }
     var glView by remember { mutableStateOf<PlanetGlSurfaceView?>(null) }
     SideEffect {

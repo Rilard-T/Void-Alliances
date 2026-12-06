@@ -1,5 +1,6 @@
 package com.voidalliances.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,9 +15,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -64,9 +65,20 @@ fun FleetTroopScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val summaries = remember(state) { FleetTroopOverview.summarize(state) }
-    val totals = remember(state) { FleetTroopOverview.totals(state) }
-    val flagshipCount = remember(state) { FleetLoadout.empireFlagshipCount(state) }
+    val fleetKey = remember(state.player.id, state.planets, state.fleets) {
+        val owned = state.planets
+            .filter { it.ownerId == state.player.id }
+            .map { listOf(it.id, it.hqLevel, it.stationedFleet, it.garrison, it.shipBuildQueue, it.troopBuildQueue) }
+        val fleetKeys = state.fleets
+            .filter { it.ownerId == state.player.id }
+            .map { listOf(it.missionId, it.status, it.originPlanetId, it.targetPlanetId, it.ships, it.troops) }
+        owned to fleetKeys
+    }
+    val summaries = remember(fleetKey) { FleetTroopOverview.summarize(state) }
+    val totals = remember(fleetKey) { FleetTroopOverview.totals(state) }
+    val flagshipCount = remember(fleetKey) { FleetLoadout.empireFlagshipCount(state) }
+
+    BackHandler(onBack = onClose)
 
     VisorModalBackdrop(
         onDismiss = onClose,
@@ -116,30 +128,35 @@ fun FleetTroopScreen(
                 )
                 Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
 
-                Column(
+                LazyColumn(
                     Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState()),
+                        .weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (summaries.isEmpty()) {
-                        VisorText("НЕТ КОЛОНИЙ ПОД КОНТРОЛЕМ", style = VisorType.micro, color = VisorColors.TextDim)
+                        item(key = "empty") {
+                            VisorText("НЕТ КОЛОНИЙ ПОД КОНТРОЛЕМ", style = VisorType.micro, color = VisorColors.TextDim)
+                        }
                     } else {
-                        summaries.forEach { summary ->
+                        items(summaries, key = { it.planetId }) { summary ->
+                            val rawPlan = plans[summary.planetId].orEmpty()
+                            val normalizedPlan = remember(summary.ships, summary.garrison, rawPlan) {
+                                FleetLoadout.normalize(summary.ships, summary.garrison, rawPlan)
+                            }
+                            val rawFlagship = flagships[summary.planetId]
+                            val resolvedFlagship = remember(summary.ships, rawFlagship) {
+                                FleetLoadout.resolveFlagship(summary.ships, rawFlagship)
+                            }
                             FleetTroopPlanetCard(
                                 summary = summary,
                                 accent = accent,
                                 twoColumns = spec.drawerTwoColumns,
-                                plan = FleetLoadout.normalize(
-                                    summary.ships,
-                                    summary.garrison,
-                                    plans[summary.planetId].orEmpty(),
-                                ),
+                                plan = normalizedPlan,
                                 // Флагман нормализуется по живому флоту планеты: если
                                 // выбранный авианосец ушёл/погиб, карточка показывает
                                 // старший доступный, а не выдуманный корабль.
-                                flagship = FleetLoadout.resolveFlagship(summary.ships, flagships[summary.planetId]),
+                                flagship = resolvedFlagship,
                                 onFlagshipChange = { ship ->
                                     onFlagshipsChange(flagships + (summary.planetId to ship))
                                 },

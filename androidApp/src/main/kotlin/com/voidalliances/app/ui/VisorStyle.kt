@@ -3,7 +3,10 @@ package com.voidalliances.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -816,21 +819,34 @@ fun VisorButton(
     // неизменном `enabled = true` вызывает устаревшее замыкание (ломало `-`/`+`
     // в ActionDrawer и заставляло кнопку скорости залипать на `5x`).
     val currentOnClick by rememberUpdatedState(onClick)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(2.dp))
             .background(
-                if (enabled) VisorColors.Panel.copy(alpha = 0.82f) else VisorColors.ButtonDisabled,
+                when {
+                    !enabled -> VisorColors.ButtonDisabled
+                    pressed -> accent.copy(alpha = 0.24f)
+                    else -> VisorColors.Panel.copy(alpha = 0.82f)
+                },
                 RoundedCornerShape(2.dp),
             )
             .border(
                 1.dp,
-                if (enabled) accent.copy(alpha = 0.55f) else VisorColors.Hairline,
+                when {
+                    !enabled -> VisorColors.Hairline
+                    pressed -> accent.copy(alpha = 0.92f)
+                    else -> accent.copy(alpha = 0.55f)
+                },
                 RoundedCornerShape(2.dp),
             )
-            .pointerInput(enabled) {
-                if (enabled) detectTapGestures { currentOnClick() }
-            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                onClick = { currentOnClick() },
+            )
             .padding(horizontal = 2.dp),
         contentAlignment = Alignment.Center,
     ) {

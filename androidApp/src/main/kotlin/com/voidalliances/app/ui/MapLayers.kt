@@ -8,6 +8,7 @@ import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.OrbitalMotion
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.StarSystem
@@ -35,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -50,10 +52,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlin.math.PI
-import kotlin.math.atan2
+import kotlin.math.roundToInt
 
 /**
  * Все миссии, которые должны быть видны на карте системы: локальные и
@@ -74,7 +77,15 @@ fun GameState.crossSystemLegs(systemId: String?): Map<String, CrossSystemLeg> {
         if (originSysId == targetSysId) return@forEach
         val from = system(originSysId) ?: return@forEach
         val to = system(targetSysId) ?: return@forEach
-        val outgoing = atan2((to.y - from.y).toFloat(), (to.x - from.x).toFloat())
+        val baseSeed = if (worldSeed != 0L) worldSeed else 20251206L
+        val legSeed = baseSeed xor from.id.hashCode().toLong() xor (to.id.hashCode().toLong() shl 16)
+        val outgoing = OrbitalMotion.warpExitAngleRad(
+            currentGx = from.x,
+            currentGy = from.y,
+            targetGx = to.x,
+            targetGy = to.y,
+            seed = legSeed,
+        ).toFloat()
         when (systemId) {
             originSysId -> result[mission.missionId] = CrossSystemLeg(leaving = true, edgeAngleRad = outgoing)
             targetSysId -> result[mission.missionId] = CrossSystemLeg(
@@ -84,26 +95,6 @@ fun GameState.crossSystemLegs(systemId: String?): Map<String, CrossSystemLeg> {
         }
     }
     return result
-}
-
-/**
- * Ближайшая звёздная система и направление к ней от [systemId]
- * для постоянного маяка варп-выхода `WARP EXIT` на границе системы.
- */
-fun GameState.primaryWarpExitTarget(systemId: String?): Pair<StarSystem, Float>? {
-    if (systemId == null) return null
-    val current = system(systemId) ?: return null
-    val others = systems.filter { it.id != systemId }
-    if (others.isEmpty()) return null
-    val nearest = others.minWithOrNull(
-        compareBy<StarSystem> {
-            val dx = it.x - current.x
-            val dy = it.y - current.y
-            dx * dx + dy * dy
-        }.thenBy { it.id },
-    ) ?: return null
-    val angle = atan2((nearest.y - current.y).toFloat(), (nearest.x - current.x).toFloat())
-    return nearest to angle
 }
 
 @Composable
@@ -119,10 +110,12 @@ fun PlanetBaseScreen(
     backdrop: Boolean = true,
     showCallouts: Boolean = true,
     showInfoButton: Boolean = true,
+    drawerOpen: Boolean = false,
     labelInsets: WindowInsets = WindowInsets(0),
 ) {
     val density = LocalDensity.current
     val frame = rememberProjectionFrame(projection)
+    val currentOnSlotSelected by rememberUpdatedState(onSlotSelected)
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val maxW = maxWidth
@@ -166,124 +159,146 @@ fun PlanetBaseScreen(
             return (maxW * fx) to (maxH * fy)
         }
 
-        fun position(index: Int): Pair<Dp, Dp> {
+        fun positionPx(index: Int): Pair<Float, Float> {
             if (projection != null && frame.size >= index * 3 + 3) {
-                return with(density) { frame[index * 3].toDp() } to
-                    with(density) { frame[index * 3 + 1].toDp() }
+                return frame[index * 3] to frame[index * 3 + 1]
             }
-            return fallback(index)
+            val (dx, dy) = fallback(index)
+            return with(density) { dx.toPx() to dy.toPx() }
+        }
+
+        fun position(index: Int): Pair<Dp, Dp> {
+            val (px, py) = positionPx(index)
+            return with(density) { px.toDp() } to with(density) { py.toDp() }
         }
 
         fun isVisible(index: Int): Boolean {
-            if (projection == null || frame.size < index * 3 + 3) return true
+            if (projection == null) return true
+            if (frame.size < index * 3 + 3) return false
             return frame[index * 3 + 2] > 0.5f
         }
 
         if (showCallouts) {
+            val halfSlotBoxPx = remember(density) { with(density) { 48.dp.roundToPx() } }
+            val reticleCenterYPx = remember(density) { with(density) { 16.dp.roundToPx() } }
             // slot nodes
             planet.slots.forEachIndexed { index, slot ->
                 if (!isVisible(index)) return@forEachIndexed
-                val (posX, posY) = position(index)
-                val isBuilt = slot.type != null && (slot.level >= 1 || slot.isUpgrading)
-                val markerColor = when {
-                    slot.damaged -> VisorColors.ProgressAttack
-                    slot.isUpgrading -> VisorColors.VesperaAccent
-                    slot.isOrbitalSlot -> VisorColors.AegisAccent
-                    else -> accent
-                }
-                Box(
-                    Modifier
-                        .offset(x = posX - 24.dp, y = posY - 24.dp)
-                        .size(48.dp)
-                        .pointerInput(slot.slotId) { detectTapGestures { onSlotSelected(slot.slotId) } },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Canvas(Modifier.size(20.dp)) {
-                        val c = Offset(size.width / 2f, size.height / 2f)
-                        val r = size.width / 2f
-                        if (selectedSlotId == slot.slotId) {
-                            drawCircle(color = markerColor.copy(alpha = 0.22f), radius = r * 1.55f)
-                            drawCircle(color = markerColor, radius = r, style = Stroke(1.3.dp.toPx()))
+                key(planet.id, slot.slotId) {
+                    val (posXPx, posYPx) = positionPx(index)
+                    val isBuilt = slot.type != null && (slot.level >= 1 || slot.isUpgrading)
+                    val markerColor = when {
+                        slot.damaged -> VisorColors.ProgressAttack
+                        slot.isUpgrading -> VisorColors.VesperaAccent
+                        slot.isOrbitalSlot -> VisorColors.AegisAccent
+                        else -> accent
+                    }
+                    Column(
+                        Modifier
+                            .offset {
+                                IntOffset(
+                                    x = posXPx.roundToInt() - halfSlotBoxPx,
+                                    y = posYPx.roundToInt() - reticleCenterYPx,
+                                )
+                            }
+                            .width(96.dp)
+                            .pointerInput(planet.id, slot.slotId) {
+                                detectTapGestures { currentOnSlotSelected(slot.slotId) }
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            Modifier.padding(top = 6.dp).size(20.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Canvas(Modifier.fillMaxSize()) {
+                                val c = Offset(size.width / 2f, size.height / 2f)
+                                val r = size.width / 2f
+                                if (selectedSlotId == slot.slotId) {
+                                    drawCircle(color = markerColor.copy(alpha = 0.22f), radius = r * 1.55f)
+                                    drawCircle(color = markerColor, radius = r, style = Stroke(1.3.dp.toPx()))
+                                }
+                                if (slot.isOrbitalSlot) {
+                                    drawCircle(color = markerColor.copy(alpha = 0.20f), radius = r * 0.9f)
+                                    drawCircle(color = markerColor, radius = r * 0.9f, style = Stroke(1.2.dp.toPx()))
+                                    drawCircle(color = Color.White, radius = 2.dp.toPx(), center = c)
+                                } else if (isBuilt) {
+                                    val d = r * 0.68f
+                                    val diamond = Path().apply {
+                                        moveTo(c.x, c.y - d)
+                                        lineTo(c.x + d, c.y)
+                                        lineTo(c.x, c.y + d)
+                                        lineTo(c.x - d, c.y)
+                                        close()
+                                    }
+                                    drawPath(diamond, color = markerColor.copy(alpha = 0.24f))
+                                    drawPath(diamond, color = markerColor, style = Stroke(1.3.dp.toPx()))
+                                    drawCircle(color = Color.White, radius = 2.dp.toPx(), center = c)
+                                } else {
+                                    drawLine(
+                                        color = accent.copy(alpha = 0.85f),
+                                        start = Offset(c.x - r * 0.55f, c.y),
+                                        end = Offset(c.x + r * 0.55f, c.y),
+                                        strokeWidth = 1.dp.toPx(),
+                                    )
+                                    drawLine(
+                                        color = accent.copy(alpha = 0.85f),
+                                        start = Offset(c.x, c.y - r * 0.55f),
+                                        end = Offset(c.x, c.y + r * 0.55f),
+                                        strokeWidth = 1.dp.toPx(),
+                                    )
+                                    drawCircle(color = accent, radius = 1.5f, center = c)
+                                }
+                            }
                         }
                         if (slot.isOrbitalSlot) {
-                            drawCircle(color = markerColor.copy(alpha = 0.20f), radius = r * 0.9f)
-                            drawCircle(color = markerColor, radius = r * 0.9f, style = Stroke(1.2.dp.toPx()))
-                            drawCircle(color = Color.White, radius = 2.dp.toPx(), center = c)
+                            Row(
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .background(VisorColors.Panel.copy(alpha = 0.86f), RoundedCornerShape(2.dp))
+                                    .border(1.dp, markerColor.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VisorIcon(
+                                    imageVector = VisorIcons.BuildingOrbitalDefense,
+                                    tint = markerColor,
+                                    size = 9.dp,
+                                )
+                                VisorText(
+                                    if (isBuilt) "ORB L${slot.level}" else "+ ORB-DEF",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextPrimary,
+                                )
+                                if (isBuilt && slot.damaged) {
+                                    VisorText("! 50%", style = VisorType.micro, color = VisorColors.ProgressAttack)
+                                }
+                            }
                         } else if (isBuilt) {
-                            val d = r * 0.68f
-                            val diamond = Path().apply {
-                                moveTo(c.x, c.y - d)
-                                lineTo(c.x + d, c.y)
-                                lineTo(c.x, c.y + d)
-                                lineTo(c.x - d, c.y)
-                                close()
-                            }
-                            drawPath(diamond, color = markerColor.copy(alpha = 0.24f))
-                            drawPath(diamond, color = markerColor, style = Stroke(1.3.dp.toPx()))
-                            drawCircle(color = Color.White, radius = 2.dp.toPx(), center = c)
-                        } else {
-                            drawLine(
-                                color = accent.copy(alpha = 0.85f),
-                                start = Offset(c.x - r * 0.55f, c.y),
-                                end = Offset(c.x + r * 0.55f, c.y),
-                                strokeWidth = 1.dp.toPx(),
-                            )
-                            drawLine(
-                                color = accent.copy(alpha = 0.85f),
-                                start = Offset(c.x, c.y - r * 0.55f),
-                                end = Offset(c.x, c.y + r * 0.55f),
-                                strokeWidth = 1.dp.toPx(),
-                            )
-                            drawCircle(color = accent, radius = 1.5f, center = c)
-                        }
-                    }
-                    if (slot.isOrbitalSlot) {
-                        Row(
-                            modifier = Modifier
-                                .offset(y = 18.dp)
-                                .background(VisorColors.Panel.copy(alpha = 0.86f), RoundedCornerShape(2.dp))
-                                .border(1.dp, markerColor.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
-                                .padding(horizontal = 4.dp, vertical = 1.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            VisorIcon(
-                                imageVector = VisorIcons.BuildingOrbitalDefense,
-                                tint = markerColor,
-                                size = 9.dp,
-                            )
-                            VisorText(
-                                if (isBuilt) "ORB L${slot.level}" else "+ ORB-DEF",
-                                style = VisorType.micro,
-                                color = VisorColors.TextPrimary,
-                            )
-                            if (isBuilt && slot.damaged) {
-                                VisorText("! 50%", style = VisorType.micro, color = VisorColors.ProgressAttack)
-                            }
-                        }
-                    } else if (isBuilt) {
-                        val slotType = slot.type!!
-                        Row(
-                            modifier = Modifier
-                                .offset(y = 18.dp)
-                                .background(VisorColors.Panel.copy(alpha = 0.86f), RoundedCornerShape(2.dp))
-                                .border(1.dp, markerColor.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
-                                .padding(horizontal = 4.dp, vertical = 1.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            VisorIcon(
-                                imageVector = VisorIcons.buildingIcon(slotType),
-                                tint = markerColor,
-                                size = 9.dp,
-                            )
-                            VisorText(
-                                "${shortName(slotType)} L${slot.level}",
-                                style = VisorType.micro,
-                                color = VisorColors.TextPrimary,
-                            )
-                            if (slot.damaged) {
-                                VisorText("! 50%", style = VisorType.micro, color = VisorColors.ProgressAttack)
+                            val slotType = slot.type!!
+                            Row(
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .background(VisorColors.Panel.copy(alpha = 0.86f), RoundedCornerShape(2.dp))
+                                    .border(1.dp, markerColor.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VisorIcon(
+                                    imageVector = VisorIcons.buildingIcon(slotType),
+                                    tint = markerColor,
+                                    size = 9.dp,
+                                )
+                                VisorText(
+                                    "${shortName(slotType)} L${slot.level}",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextPrimary,
+                                )
+                                if (slot.damaged) {
+                                    VisorText("! 50%", style = VisorType.micro, color = VisorColors.ProgressAttack)
+                                }
                             }
                         }
                     }
@@ -323,14 +338,19 @@ fun PlanetBaseScreen(
                 val slot = planet.slots[index]
                 if (!isVisible(index)) return@let
                 val (posX, posY) = position(index)
-                val anchorX = (posX + 48.dp).coerceIn(16.dp, (maxW - 180.dp).coerceAtLeast(16.dp))
-                val anchorY = (posY - 54.dp).coerceIn(46.dp, (maxH - 88.dp).coerceAtLeast(46.dp))
+                val calloutWidth = 168.dp
+                val placeLeft = drawerOpen || posX > maxW * 0.48f
+                val rawAnchorX = if (placeLeft) posX - 38.dp - calloutWidth else posX + 38.dp
+                val anchorX = rawAnchorX.coerceIn(12.dp, (maxW - calloutWidth - 12.dp).coerceAtLeast(12.dp))
+                val anchorY = (posY - 54.dp).coerceIn(48.dp, (maxH - 96.dp).coerceAtLeast(48.dp))
                 val calloutAccent = if (slot.damaged) VisorColors.ProgressAttack else accent
 
                 Canvas(Modifier.fillMaxSize()) {
                     val startPt = with(density) { Offset(posX.toPx(), posY.toPx()) }
-                    val kneePt = with(density) { Offset((anchorX - 10.dp).toPx(), (anchorY + 14.dp).toPx()) }
-                    val endPt = with(density) { Offset(anchorX.toPx(), (anchorY + 14.dp).toPx()) }
+                    val targetEdgeX = if (placeLeft) anchorX + calloutWidth else anchorX
+                    val kneeX = if (placeLeft) targetEdgeX + 10.dp else targetEdgeX - 10.dp
+                    val kneePt = with(density) { Offset(kneeX.toPx(), (anchorY + 14.dp).toPx()) }
+                    val endPt = with(density) { Offset(targetEdgeX.toPx(), (anchorY + 14.dp).toPx()) }
                     drawLine(calloutAccent.copy(alpha = 0.78f), startPt, kneePt, strokeWidth = 1.dp.toPx())
                     drawLine(calloutAccent.copy(alpha = 0.78f), kneePt, endPt, strokeWidth = 1.dp.toPx())
                 }
@@ -341,7 +361,13 @@ fun PlanetBaseScreen(
                     chamfer = 5.dp,
                     showGrid = false,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
-                    modifier = Modifier.offset(x = anchorX, y = anchorY).width(168.dp),
+                    modifier = Modifier
+                        .offset {
+                            with(density) {
+                                IntOffset(anchorX.roundToPx(), anchorY.roundToPx())
+                            }
+                        }
+                        .width(calloutWidth),
                 ) {
                     Row(
                         Modifier.fillMaxWidth(),
@@ -397,7 +423,6 @@ fun SystemMapLayer(
     modifier: Modifier = Modifier,
     systemId: String? = null,
     onAnomaly: (SpaceAnomaly) -> Unit = {},
-    onWarpExit: () -> Unit = {},
     projection: ScreenProjection? = null,
     backdrop: Boolean = true,
     showLabels: Boolean = true,
@@ -433,7 +458,6 @@ fun SystemMapLayer(
         val planets = state.planets.filter { it.systemId == activeSystemId }
         val anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
         val missions = state.missionsInSystem(activeSystemId)
-        val warpTarget = state.primaryWarpExitTarget(activeSystemId)
 
         if (showLabels) {
             planets.forEachIndexed { index, p ->
@@ -601,45 +625,6 @@ fun SystemMapLayer(
                         style = VisorType.micro,
                         color = badgeColor,
                     )
-                }
-            }
-
-            // Постоянный интерактивный маркер маяка выхода из системы на границе (WARP EXIT).
-            if (warpTarget != null) {
-                val warpIdx = planets.size + anomalies.size + missions.size
-                val hasWarpProj = projection != null && frame.size >= warpIdx * 3 + 3 && frame[warpIdx * 3 + 2] > 0.5f
-                if (hasWarpProj) {
-                    val posX = with(density) { frame[warpIdx * 3].toDp() }.coerceIn(24.dp, (maxW - 110.dp).coerceAtLeast(24.dp))
-                    val posY = with(density) { frame[warpIdx * 3 + 1].toDp() }.coerceIn(48.dp, (maxH - 86.dp).coerceAtLeast(48.dp))
-                    val currentOnWarpExit by rememberUpdatedState(onWarpExit)
-                    val warpShape = remember { TacticalChamferShape(5.dp) }
-                    Row(
-                        modifier = Modifier
-                            .offset(x = posX - 46.dp, y = posY - 14.dp)
-                            .clip(warpShape)
-                            .background(VisorColors.Panel.copy(alpha = 0.90f), warpShape)
-                            .border(1.dp, accent.copy(alpha = 0.70f), warpShape)
-                            .pointerInput(warpTarget.first.id) {
-                                detectTapGestures { currentOnWarpExit() }
-                            }
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        VisorIcon(
-                            imageVector = VisorIcons.WarpGate,
-                            tint = accent,
-                            size = 11.dp,
-                        )
-                        Column {
-                            VisorText("WARP EXIT", style = VisorType.micro, color = accent)
-                            VisorText(
-                                shortLabel(warpTarget.first.name, 10).uppercase(Locale.US),
-                                style = VisorType.micro,
-                                color = VisorColors.TextDim,
-                            )
-                        }
-                    }
                 }
             }
 

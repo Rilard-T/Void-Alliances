@@ -188,4 +188,36 @@ class AllianceApplicationsTest {
         val error = assertFailsWith<GameException> { transport.acceptAllianceApplication("manual_app_2") }
         assertEquals(GameErrorCode.NOT_FOUND, error.code)
     }
+
+    @Test
+    fun `rejected AI application is not regenerated on subsequent AllianceAi ticks`() = runTest {
+        val t0 = 1_700_000_000_000L
+        val tickRules = BalanceConfig.AllianceAiRules(
+            applicationIntervalMs = 60_000L,
+            applicationChance = 1.0,
+            applicationExpireMs = 600_000L
+        )
+        val seed = GameStateSeed.newGame(t0)
+        val mine = Alliance(
+            id = "alliance_mine_ai",
+            name = "Mine",
+            tag = "MINE",
+            leaderId = seed.player.id,
+            members = listOf(
+                AllianceMember(seed.player.id, seed.player.nickname, seed.player.faction, AllianceRole.LEADER, t0)
+            ),
+            createdAt = t0
+        )
+        val initial = seed.copy(alliances = listOf(mine), serverTimestamp = t0 + 60_000L)
+        val generated = AllianceAi.tick(initial, t0 + 60_000L, tickRules)
+        val app = generated.alliances.single().pendingApplications.singleOrNull()
+        assertTrue(app != null)
+
+        val rejected = AllianceApplications.reject(generated, seed.player.id, app.id).stateOrThrow()
+        assertTrue(rejected.alliances.single().pendingApplications.isEmpty())
+        assertTrue(app.id in rejected.alliances.single().resolvedApplicationIds)
+
+        val afterNextTick = AllianceAi.tick(rejected, t0 + 65_000L, tickRules)
+        assertTrue(afterNextTick.alliances.single().pendingApplications.none { it.id == app.id })
+    }
 }

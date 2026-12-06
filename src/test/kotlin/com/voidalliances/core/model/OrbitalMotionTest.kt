@@ -44,4 +44,21 @@ class OrbitalMotionTest {
         assertEquals(first, second)
         assertEquals(0.35f, first.second)
     }
+
+    @Test
+    fun `warpExitAngleRad uses galaxy vector and deterministic seed fallback on zero vector`() {
+        val angleEast = OrbitalMotion.warpExitAngleRad(10.0, 5.0, 20.0, 5.0, seed = 1L)
+        assertEquals(0.0, angleEast, 1e-9)
+
+        val angleNorth = OrbitalMotion.warpExitAngleRad(10.0, 5.0, 10.0, 15.0, seed = 1L)
+        assertEquals(kotlin.math.PI / 2.0, angleNorth, 1e-9)
+
+        val zeroA1 = OrbitalMotion.warpExitAngleRad(5.0, 5.0, 5.0, 5.0, seed = 12345L)
+        val zeroA2 = OrbitalMotion.warpExitAngleRad(5.0, 5.0, 5.0, 5.0, seed = 12345L)
+        val zeroB = OrbitalMotion.warpExitAngleRad(5.0, 5.0, 5.0, 5.0, seed = 99999L)
+        assertEquals(zeroA1, zeroA2, 1e-12)
+        assertNotEquals(zeroA1, zeroB)
+        assertEquals(true, zeroA1 >= 0.0 && zeroA1 < 2.0 * kotlin.math.PI)
+        assertEquals(true, zeroB >= 0.0 && zeroB < 2.0 * kotlin.math.PI)
+    }
 }

@@ -1,7 +1,10 @@
 package com.voidalliances.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,21 +17,30 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.voidalliances.core.alliance.AllianceApplications
@@ -105,6 +117,8 @@ fun AllianceCompactModal(
     var lastSentAtMs by remember { mutableLongStateOf(0L) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
+    BackHandler(onBack = onClose)
+
     val cooldownRemainingMs = AllianceChatRules.remainingCooldownMs(lastSentAtMs, nowMs)
     LaunchedEffect(lastSentAtMs) {
         if (lastSentAtMs > 0L) {
@@ -124,7 +138,7 @@ fun AllianceCompactModal(
         modifier = modifier.zIndex(30f),
     ) {
         val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
-        val maxPanelHeight = (maxHeight * 0.94f).coerceAtLeast(180.dp)
+        val maxPanelHeight = minOf(maxHeight, (maxHeight * 0.96f).coerceAtLeast(120.dp))
         VisorPanel(
             accent = accent,
             containerAlpha = 0.98f,
@@ -489,6 +503,13 @@ private fun PendingApplicationsSection(
     val rules = remember { BalanceConfig.AllianceAiRules() }
     val isLeader = AllianceApplications.canDecide(alliance, localPlayerId)
     val hasRoom = AllianceApplications.hasRoom(alliance, rules)
+    var inFlightIds by remember(alliance.id) { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(applications) {
+        val activeIds = applications.map { it.id }.toSet()
+        if (inFlightIds.any { it !in activeIds }) {
+            inFlightIds = inFlightIds.intersect(activeIds)
+        }
+    }
 
     Row(
         Modifier.fillMaxWidth(),
@@ -518,53 +539,63 @@ private fun PendingApplicationsSection(
         )
     }
     applications.take(12).forEach { application ->
-        val expired = AllianceApplications.isExpired(application, nowMs, rules)
-        val remainingMin = ceil(AllianceApplications.remainingMs(application, nowMs, rules) / 60_000.0).toInt()
-        val statusText = if (expired) "ИСТЕКАЕТ" else "ОСТАЛОСЬ ${remainingMin} МИН"
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(VisorColors.Void.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
-                .border(1.dp, application.faction.visorAccent().copy(alpha = 0.35f), RoundedCornerShape(2.dp))
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VisorIcon(
-                imageVector = VisorIcons.factionEmblem(application.faction),
-                tint = application.faction.visorAccent(),
-                size = 13.dp,
-            )
-            Column(Modifier.weight(1f)) {
-                VisorText(
-                    if (application.ai) "${application.nickname} · ИИ" else application.nickname,
-                    style = VisorType.micro,
-                    color = VisorColors.TextPrimary,
-                    maxLines = 1,
+        key(application.id) {
+            val expired = AllianceApplications.isExpired(application, nowMs, rules)
+            val remainingMin = ceil(AllianceApplications.remainingMs(application, nowMs, rules) / 60_000.0).toInt()
+            val statusText = if (expired) "ИСТЕКАЕТ" else "ОСТАЛОСЬ ${remainingMin} МИН"
+            val pendingDecision = application.id in inFlightIds
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(VisorColors.Void.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+                    .border(1.dp, application.faction.visorAccent().copy(alpha = 0.35f), RoundedCornerShape(2.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorIcon(
+                    imageVector = VisorIcons.factionEmblem(application.faction),
+                    tint = application.faction.visorAccent(),
+                    size = 13.dp,
                 )
-                VisorText(
-                    "${application.faction.displayName.uppercase(Locale.US)} · $statusText",
-                    style = VisorType.micro,
-                    color = if (expired) VisorColors.ProgressAttack else VisorColors.TextDim,
-                    maxLines = 1,
-                )
-            }
-            if (isLeader) {
-                VisorButton(
-                    label = "ПРИНЯТЬ",
-                    accent = if (hasRoom && !expired) VisorColors.VesperaAccent else VisorColors.TextDim,
-                    enabled = hasRoom && !expired,
-                    onClick = { onAccept(application.id) },
-                    modifier = Modifier.width(68.dp).height(20.dp),
-                )
-                VisorButton(
-                    label = "ОТКЛОНИТЬ",
-                    accent = VisorColors.ProgressAttack,
-                    onClick = { onReject(application.id) },
-                    modifier = Modifier.width(80.dp).height(20.dp),
-                )
-            } else {
-                VisorBadge(text = "ОЖИДАЕТ", color = VisorColors.TextDim)
+                Column(Modifier.weight(1f)) {
+                    VisorText(
+                        if (application.ai) "${application.nickname} · ИИ" else application.nickname,
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                        maxLines = 1,
+                    )
+                    VisorText(
+                        "${application.faction.displayName.uppercase(Locale.US)} · $statusText",
+                        style = VisorType.micro,
+                        color = if (expired) VisorColors.ProgressAttack else VisorColors.TextDim,
+                        maxLines = 1,
+                    )
+                }
+                if (isLeader) {
+                    VisorButton(
+                        label = "ПРИНЯТЬ",
+                        accent = if (hasRoom && !expired && !pendingDecision) VisorColors.VesperaAccent else VisorColors.TextDim,
+                        enabled = hasRoom && !expired && !pendingDecision,
+                        onClick = {
+                            inFlightIds = inFlightIds + application.id
+                            onAccept(application.id)
+                        },
+                        modifier = Modifier.width(68.dp).height(22.dp),
+                    )
+                    VisorButton(
+                        label = "ОТКЛОНИТЬ",
+                        accent = if (!pendingDecision) VisorColors.ProgressAttack else VisorColors.TextDim,
+                        enabled = !pendingDecision,
+                        onClick = {
+                            inFlightIds = inFlightIds + application.id
+                            onReject(application.id)
+                        },
+                        modifier = Modifier.width(80.dp).height(22.dp),
+                    )
+                } else {
+                    VisorBadge(text = "ОЖИДАЕТ", color = VisorColors.TextDim)
+                }
             }
         }
     }
@@ -584,9 +615,27 @@ private fun CompactAllianceChatTab(
     modifier: Modifier = Modifier,
 ) {
     val messages = remember(alliance.messages) { alliance.messages.takeLast(30) }
-    val scrollState = rememberScrollState()
-    LaunchedEffect(messages.size) {
-        scrollState.animateScrollTo(scrollState.maxValue)
+    val listState = rememberLazyListState()
+    var forceScrollOnSend by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    val inputInteraction = remember { MutableInteractionSource() }
+    val lastMessageId = messages.lastOrNull()?.id
+
+    LaunchedEffect(Unit) {
+        if (messages.isNotEmpty()) {
+            listState.scrollToItem(messages.lastIndex)
+        }
+    }
+    LaunchedEffect(lastMessageId) {
+        if (messages.isNotEmpty()) {
+            val layoutInfo = listState.layoutInfo
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val nearBottom = !listState.canScrollForward || lastVisible >= (messages.lastIndex - 1).coerceAtLeast(0)
+            if (forceScrollOnSend || nearBottom) {
+                forceScrollOnSend = false
+                listState.animateScrollToItem(messages.lastIndex)
+            }
+        }
     }
 
     Column(
@@ -594,23 +643,29 @@ private fun CompactAllianceChatTab(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         // Прокручиваемая лента компактных плашек сообщений
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false)
-                .heightIn(min = 64.dp)
-                .verticalScroll(scrollState),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (messages.isEmpty()) {
+        if (messages.isEmpty()) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .padding(vertical = 8.dp),
+            ) {
                 VisorText(
                     "КАНАЛ ЧИСТ · НАПИШИТЕ СОЮЗНИКАМ ПЕРВОЕ СООБЩЕНИЕ",
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
                     maxLines = 2,
                 )
-            } else {
-                messages.forEach { message ->
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                items(messages, key = { it.id }) { message ->
                     ChatMessagePlaque(
                         message = message,
                         alliance = alliance,
@@ -633,13 +688,18 @@ private fun CompactAllianceChatTab(
             Box(
                 Modifier
                     .weight(1f)
+                    .heightIn(min = 28.dp)
                     .background(VisorColors.Void.copy(alpha = 0.92f), RoundedCornerShape(2.dp))
                     .border(
                         1.dp,
                         if (nearLimit) VisorColors.VesperaSecondary else VisorColors.Hairline,
                         RoundedCornerShape(2.dp),
                     )
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                    .clickable(
+                        interactionSource = inputInteraction,
+                        indication = null,
+                    ) { focusRequester.requestFocus() },
+                contentAlignment = Alignment.CenterStart,
             ) {
                 BasicTextField(
                     value = messageInput,
@@ -647,12 +707,30 @@ private fun CompactAllianceChatTab(
                     singleLine = true,
                     cursorBrush = SolidColor(VisorColors.VesperaAccent),
                     textStyle = VisorType.body.copy(color = VisorColors.TextPrimary),
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(
+                        onSend = {
+                            if (canSend) {
+                                forceScrollOnSend = true
+                                onSend()
+                            }
+                        },
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
                     decorationBox = { inner ->
-                        if (messageInput.isEmpty()) {
-                            VisorText("СООБЩЕНИЕ В КАНАЛ АЛЬЯНСА...", style = VisorType.micro, color = VisorColors.TextDim)
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (messageInput.isEmpty()) {
+                                VisorText("СООБЩЕНИЕ В КАНАЛ АЛЬЯНСА...", style = VisorType.micro, color = VisorColors.TextDim)
+                            }
+                            inner()
                         }
-                        inner()
                     },
                 )
             }
@@ -665,8 +743,11 @@ private fun CompactAllianceChatTab(
                 label = if (cooldownRemainingMs > 0L) "${cooldownSec}с" else "ОТПР",
                 accent = if (cooldownRemainingMs > 0L) VisorColors.TextDim else VisorColors.VesperaAccent,
                 enabled = canSend,
-                onClick = onSend,
-                modifier = Modifier.width(64.dp).height(24.dp),
+                onClick = {
+                    forceScrollOnSend = true
+                    onSend()
+                },
+                modifier = Modifier.width(64.dp).height(26.dp),
             )
         }
     }

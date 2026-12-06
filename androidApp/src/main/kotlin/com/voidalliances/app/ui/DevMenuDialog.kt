@@ -1,5 +1,6 @@
 package com.voidalliances.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,8 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import com.voidalliances.app.debug.DevLog
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.model.AnomalyType
@@ -63,7 +63,10 @@ fun DevMenuDialog(
     var selectedTab by remember { mutableIntStateOf(0) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
+    var actionSeq by remember { mutableIntStateOf(0) }
     val tabs = listOf("РЕСУРСЫ", "РАСА", "СОБЫТИЯ", "БАЛАНС")
+
+    BackHandler(onBack = onDismiss)
 
     val targetPlanet = selectedPlanetId
         ?.let { id -> state.planet(id) }
@@ -71,10 +74,15 @@ fun DevMenuDialog(
         ?: state.planets.firstOrNull { it.ownerId == state.player.id }
     val targetPlanetId = targetPlanet?.id
 
+    fun setStatus(message: String, isError: Boolean) {
+        actionSeq++
+        statusIsError = isError
+        statusMessage = "#$actionSeq · $message"
+    }
+
     fun submitAdmin(actionLabel: String, command: PlayerCommand) {
         if (transport == null) {
-            statusIsError = true
-            statusMessage = "Локальный DEV-транспорт недоступен"
+            setStatus("Локальный DEV-транспорт недоступен", true)
             DevLog.warn("DevMenu", "$actionLabel: локальный транспорт недоступен")
             return
         }
@@ -83,172 +91,162 @@ fun DevMenuDialog(
                 .onSuccess { result ->
                     when (result) {
                         is CommandResult.Accepted -> {
-                            statusIsError = false
-                            statusMessage = actionLabel
+                            runCatching { game.getPlayerState() }
+                            setStatus(actionLabel, false)
                             DevLog.info("DevMenu", actionLabel)
                         }
                         is CommandResult.Rejected -> {
-                            statusIsError = true
-                            statusMessage = result.message
+                            setStatus(result.message, true)
                             DevLog.warn("DevMenu", "$actionLabel отклонён: ${result.message}")
                         }
                     }
                 }
                 .onFailure { err ->
                     val msg = err.message ?: "Ошибка команды"
-                    statusIsError = true
-                    statusMessage = msg
+                    setStatus(msg, true)
                     DevLog.warn("DevMenu", "$actionLabel ошибка: $msg")
                 }
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
+    VisorModalBackdrop(
+        onDismiss = onDismiss,
+        modifier = Modifier.zIndex(35f),
     ) {
-        VisorModalBackdrop(onDismiss = onDismiss) {
-            val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
-            VisorPanel(
-                accent = VisorColors.VesperaSecondary,
-                containerAlpha = 0.98f,
-                consumeClicks = true,
-                contentPadding = PaddingValues(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .widthIn(max = spec.modalMaxWidth.coerceAtMost(480.dp))
-                    .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(240.dp)),
+        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+        VisorPanel(
+            accent = VisorColors.VesperaSecondary,
+            containerAlpha = 0.98f,
+            consumeClicks = true,
+            contentPadding = PaddingValues(14.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = spec.modalMaxWidth.coerceAtMost(480.dp))
+                .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(220.dp)),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorText("DEV MENU", style = VisorType.title, color = VisorColors.TextPrimary)
+                VisorText("DEV MENU", style = VisorType.title, color = VisorColors.TextPrimary)
+                VisorButton(
+                    label = "[ X ]",
+                    accent = VisorColors.TextDim,
+                    onClick = onDismiss,
+                    modifier = Modifier.width(48.dp).height(24.dp),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+
+            // Вкладки закреплены в шапке
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                tabs.forEachIndexed { idx, title ->
                     VisorButton(
-                        label = "[ X ]",
-                        accent = VisorColors.TextDim,
-                        onClick = onDismiss,
-                        modifier = Modifier.width(48.dp).height(22.dp),
+                        label = title,
+                        accent = if (selectedTab == idx) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+                        onClick = { selectedTab = idx },
+                        modifier = Modifier.weight(1f).height(26.dp),
                     )
                 }
+            }
+            statusMessage?.let { msg ->
                 Spacer(Modifier.height(6.dp))
+                VisorText(
+                    msg,
+                    style = VisorType.micro,
+                    color = if (statusIsError) VisorColors.ProgressAttack else VisorColors.VesperaAccent,
+                    maxLines = 2,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
 
-                // Вкладки закреплены в шапке
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    tabs.forEachIndexed { idx, title ->
-                        VisorButton(
-                            label = title,
-                            accent = if (selectedTab == idx) VisorColors.VesperaAccent else VisorColors.AegisAccent,
-                            onClick = { selectedTab = idx },
-                            modifier = Modifier.weight(1f).height(24.dp),
-                        )
-                    }
-                }
-                statusMessage?.let { msg ->
-                    Spacer(Modifier.height(6.dp))
-                    VisorText(
-                        msg,
-                        style = VisorType.micro,
-                        color = if (statusIsError) VisorColors.ProgressAttack else VisorColors.VesperaAccent,
-                        maxLines = 2,
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                when (selectedTab) {
+                    0 -> DevResourcesTab(
+                        state = state,
+                        targetPlanet = targetPlanet,
+                        onAddResources = {
+                            submitAdmin(
+                                "+1000 ресурсов (${targetPlanet?.name ?: "все планеты"})",
+                                AdminAddResourcesCommand(
+                                    planetId = targetPlanetId,
+                                    metal = 1000.0,
+                                    gas = 1000.0,
+                                    crystals = 1000.0,
+                                ),
+                            )
+                        },
+                        onAddCurrency = {
+                            submitAdmin(
+                                "+100 STL / +10 VC",
+                                AdminAddRareCurrencyCommand(
+                                    stellarCredits = 100L,
+                                    voidCores = 10L,
+                                ),
+                            )
+                        },
+                        onFastForward = {
+                            submitAdmin(
+                                "Таймеры ускорены на 60с",
+                                AdminAdjustTimersCommand(
+                                    planetId = targetPlanetId,
+                                    deltaMs = -60_000L,
+                                ),
+                            )
+                        },
+                        onResetTimers = {
+                            submitAdmin(
+                                "Активные таймеры завершены",
+                                AdminAdjustTimersCommand(
+                                    planetId = targetPlanetId,
+                                    reset = true,
+                                ),
+                            )
+                        },
                     )
-                }
-                Spacer(Modifier.height(8.dp))
-
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    when (selectedTab) {
-                        0 -> DevResourcesTab(
-                            state = state,
-                            targetPlanet = targetPlanet,
-                            onAddResources = {
-                                submitAdmin(
-                                    "+1000 ресурсов (${targetPlanet?.name ?: "все планеты"})",
-                                    AdminAddResourcesCommand(
-                                        planetId = targetPlanetId,
-                                        metal = 1000.0,
-                                        gas = 1000.0,
-                                        crystals = 1000.0,
-                                    ),
-                                )
-                            },
-                            onAddCurrency = {
-                                submitAdmin(
-                                    "+100 STL / +10 VC",
-                                    AdminAddRareCurrencyCommand(
-                                        stellarCredits = 100L,
-                                        voidCores = 10L,
-                                    ),
-                                )
-                            },
-                            onFastForward = {
-                                submitAdmin(
-                                    "Таймеры ускорены на 60с",
-                                    AdminAdjustTimersCommand(
-                                        planetId = targetPlanetId,
-                                        deltaMs = -60_000L,
-                                    ),
-                                )
-                            },
-                            onResetTimers = {
-                                submitAdmin(
-                                    "Активные таймеры завершены",
-                                    AdminAdjustTimersCommand(
-                                        planetId = targetPlanetId,
-                                        reset = true,
-                                    ),
-                                )
-                            },
-                        )
-                        1 -> DevFactionTab(
-                            state = state,
-                            onSelectFaction = { factionOption ->
-                                val nick = if (state.player.nickname.isBlank()) "Commander" else state.player.nickname
-                                scope.launch {
-                                    runCatching {
-                                        game.initializeProfile(nickname = nick, faction = factionOption)
-                                    }.onSuccess {
-                                        statusIsError = false
-                                        statusMessage = "Раса переключена: ${factionOption.shortTag()}"
-                                        DevLog.info("DevMenu", "Раса переключена: ${factionOption.shortTag()}")
-                                    }.onFailure { err ->
-                                        val msg = err.message ?: "Не удалось сменить расу"
-                                        statusIsError = true
-                                        statusMessage = msg
-                                        DevLog.warn("DevMenu", "Смена расы ошибка: $msg")
-                                    }
+                    1 -> DevFactionTab(
+                        state = state,
+                        onSelectFaction = { factionOption ->
+                            val nick = if (state.player.nickname.isBlank()) "Commander" else state.player.nickname
+                            scope.launch {
+                                runCatching {
+                                    game.initializeProfile(nickname = nick, faction = factionOption)
+                                }.onSuccess {
+                                    setStatus("Раса переключена: ${factionOption.shortTag()}", false)
+                                    DevLog.info("DevMenu", "Раса переключена: ${factionOption.shortTag()}")
+                                }.onFailure { err ->
+                                    val msg = err.message ?: "Не удалось сменить расу"
+                                    setStatus(msg, true)
+                                    DevLog.warn("DevMenu", "Смена расы ошибка: $msg")
                                 }
-                            },
-                        )
-                        2 -> DevSpawnTab(
-                            state = state,
-                            onSpawn = { systemId, type, label ->
-                                submitAdmin(
-                                    if (type == null) "Событие создано (случайное)" else "Событие создано: $label",
-                                    AdminSpawnAnomalyCommand(
-                                        systemId = systemId,
-                                        anomalyType = type,
-                                    ),
-                                )
-                            },
-                        )
-                        3 -> DevBalanceTab(
-                            game = game,
-                            scope = scope,
-                            onFeedback = { msg, isError ->
-                                statusIsError = isError
-                                statusMessage = msg
-                            },
-                        )
-                    }
+                            }
+                        },
+                    )
+                    2 -> DevSpawnTab(
+                        state = state,
+                        onSpawn = { systemId, type, label ->
+                            submitAdmin(
+                                if (type == null) "Событие создано (случайное)" else "Событие создано: $label",
+                                AdminSpawnAnomalyCommand(
+                                    systemId = systemId,
+                                    anomalyType = type,
+                                ),
+                            )
+                        },
+                    )
+                    3 -> DevBalanceTab(
+                        game = game,
+                        scope = scope,
+                        onFeedback = { msg, isError ->
+                            setStatus(msg, isError)
+                        },
+                    )
                 }
             }
         }
@@ -287,25 +285,25 @@ private fun DevResourcesTab(
                 label = "+RES",
                 accent = VisorColors.VesperaAccent,
                 onClick = onAddResources,
-                modifier = Modifier.weight(1f).height(24.dp),
+                modifier = Modifier.weight(1f).height(30.dp),
             )
             VisorButton(
                 label = "+CUR",
                 accent = VisorColors.VesperaAccent,
                 onClick = onAddCurrency,
-                modifier = Modifier.weight(1f).height(24.dp),
+                modifier = Modifier.weight(1f).height(30.dp),
             )
             VisorButton(
                 label = "-60S",
                 accent = VisorColors.VesperaAccent,
                 onClick = onFastForward,
-                modifier = Modifier.weight(1f).height(24.dp),
+                modifier = Modifier.weight(1f).height(30.dp),
             )
             VisorButton(
                 label = "RESET",
                 accent = VisorColors.VesperaAccent,
                 onClick = onResetTimers,
-                modifier = Modifier.weight(1f).height(24.dp),
+                modifier = Modifier.weight(1f).height(30.dp),
             )
         }
     }
@@ -374,9 +372,8 @@ private fun DevBalanceTab(
     scope: CoroutineScope,
     onFeedback: (String, Boolean) -> Unit,
 ) {
-    var refreshTick by remember { mutableIntStateOf(0) }
-    val currentConfig = remember(refreshTick) {
-        BalanceConfig.parseOrNull(game.exportBalance()) ?: BalanceConfig.default()
+    var currentConfig by remember(game) {
+        mutableStateOf(BalanceConfig.parseOrNull(game.exportBalance()) ?: BalanceConfig.default())
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         VisorText("БАЛАНС СЕРВЕРА", style = VisorType.micro, color = VisorColors.TextDim)
@@ -398,8 +395,9 @@ private fun DevBalanceTab(
                     label = "ДОБЫЧА x${mult.toInt()}",
                     accent = if (active) VisorColors.VesperaAccent else VisorColors.AegisAccent,
                     onClick = {
-                        val updated = currentConfig.copy(
-                            production = currentConfig.production.copy(
+                        val base = BalanceConfig.parseOrNull(game.exportBalance()) ?: currentConfig
+                        val updated = base.copy(
+                            production = base.production.copy(
                                 metalMultiplier = mult,
                                 gasMultiplier = mult,
                                 crystalsMultiplier = mult,
@@ -408,7 +406,8 @@ private fun DevBalanceTab(
                         scope.launch {
                             runCatching { game.applyBalance(updated.toJson()) }
                                 .onSuccess {
-                                    refreshTick++
+                                    currentConfig = BalanceConfig.parseOrNull(game.exportBalance()) ?: updated
+                                    runCatching { game.getPlayerState() }
                                     val msg = "Баланс применён: добыча x${mult.toInt()}"
                                     onFeedback(msg, false)
                                     DevLog.info("DevBalance", msg)
@@ -420,7 +419,7 @@ private fun DevBalanceTab(
                                 }
                         }
                     },
-                    modifier = Modifier.weight(1f).height(24.dp),
+                    modifier = Modifier.weight(1f).height(30.dp),
                 )
             }
         }
@@ -432,7 +431,8 @@ private fun DevBalanceTab(
                     scope.launch {
                         runCatching { game.resetBalance() }
                             .onSuccess {
-                                refreshTick++
+                                currentConfig = BalanceConfig.parseOrNull(game.exportBalance()) ?: BalanceConfig.default()
+                                runCatching { game.getPlayerState() }
                                 val msg = "Баланс сброшен к дефолту"
                                 onFeedback(msg, false)
                                 DevLog.info("DevBalance", msg)
@@ -444,7 +444,7 @@ private fun DevBalanceTab(
                             }
                     }
                 },
-                modifier = Modifier.weight(1f).height(24.dp),
+                modifier = Modifier.weight(1f).height(30.dp),
             )
             VisorButton(
                 label = "ЭКСПОРТ В LOG",
@@ -454,16 +454,18 @@ private fun DevBalanceTab(
                     if (exported.isBlank()) {
                         onFeedback("Экспорт недоступен", true)
                     } else {
+                        val parsed = BalanceConfig.parseOrNull(exported) ?: currentConfig
+                        currentConfig = parsed
                         DevLog.info(
                             "DevBalance",
-                            "M=${currentConfig.production.metalMultiplier}, " +
-                                "G=${currentConfig.production.gasMultiplier}, " +
-                                "C=${currentConfig.production.crystalsMultiplier} (${exported.length} chars)",
+                            "M=${parsed.production.metalMultiplier}, " +
+                                "G=${parsed.production.gasMultiplier}, " +
+                                "C=${parsed.production.crystalsMultiplier} (${exported.length} chars)",
                         )
                         onFeedback("Баланс записан в DEBUG LOG", false)
                     }
                 },
-                modifier = Modifier.weight(1f).height(24.dp),
+                modifier = Modifier.weight(1f).height(30.dp),
             )
         }
     }

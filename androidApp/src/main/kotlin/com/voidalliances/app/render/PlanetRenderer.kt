@@ -31,6 +31,7 @@ class PlanetRenderer(
     private val faction: Faction = Faction.AEGIS,
     private val ownerId: String? = null,
     private val capitalFaction: Faction? = null,
+    initialSlots: List<BuildingSlot> = emptyList(),
 ) : android.opengl.GLSurfaceView.Renderer {
 
     private val meshCache = MeshCache(meshProvider)
@@ -52,7 +53,7 @@ class PlanetRenderer(
     @Volatile var yawVel: Float = 0f
     /** Дистанция камеры до планеты: zум меняет её, а не масштаб модели. */
     @Volatile var cameraDistance: Float = 4.2f
-    @Volatile var slots: List<BuildingSlot> = emptyList()
+    @Volatile var slots: List<BuildingSlot> = initialSlots
     @Volatile var isReleased: Boolean = false
 
     private var width: Int = 1
@@ -293,38 +294,41 @@ class PlanetRenderer(
                 val ndcX = if (wClip != 0f) tmp[0] / wClip else 0f
                 val ndcY = if (wClip != 0f) tmp[1] / wClip else 0f
                 val ndcZ = if (wClip != 0f) tmp[2] / wClip else 0f
-                val sx = clampToViewport((ndcX * 0.5f + 0.5f) * width, width)
-                val sy = clampToViewport((1f - (ndcY * 0.5f + 0.5f)) * height, height)
+                val sx = (ndcX * 0.5f + 0.5f) * width
+                val sy = (1f - (ndcY * 0.5f + 0.5f)) * height
                 val occluded = geoWorldZ < -0.15f && hypot(geoWorldX, geoWorldY - center[1]) < radius * 0.96f
-                val visible = wClip > 0f && ndcZ in -1f..1f && !occluded
+                val inBounds = sx in 12f..(width - 12f).coerceAtLeast(12f) && sy in 12f..(height - 12f).coerceAtLeast(12f)
+                val visible = wClip > 0f && ndcZ in -1f..1f && !occluded && inBounds
                 projection?.publish(i, sx, sy, visible)
                 continue
             }
 
             val dir = SceneLayout.slotDirection(i)
-            // rotate pitch
-            val y1 = dir[1] * cosPitch - dir[2] * sinPitch
-            val z1 = dir[1] * sinPitch + dir[2] * cosPitch
-            // rotate yaw
-            val x2 = dir[0] * cosYaw + z1 * sinYaw
-            val z2 = -dir[0] * sinYaw + z1 * cosYaw
-            val wx = center[0] + x2 * radius
-            val wy = center[1] + y1 * radius
-            val wz = center[2] + z2 * radius
+            // Compute world surface point directly from modelMatrix so callouts match 3D buildings 1:1.
+            tmp[0] = dir[0]; tmp[1] = dir[1]; tmp[2] = dir[2]; tmp[3] = 1f
+            Matrix.multiplyMV(tmp, 0, modelMatrix, 0, tmp, 0)
+            val wx = tmp[0]
+            val wy = tmp[1]
+            val wz = tmp[2]
+            val nx = wx - center[0]
+            val ny = wy - center[1]
+            val nz = wz - center[2]
+            val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-4f)
             tmp[0] = wx; tmp[1] = wy; tmp[2] = wz; tmp[3] = 1f
             Matrix.multiplyMV(tmp, 0, vpMatrix, 0, tmp, 0)
             val wClip = tmp[3]
             val ndcX = if (wClip != 0f) tmp[0] / wClip else 0f
             val ndcY = if (wClip != 0f) tmp[1] / wClip else 0f
             val ndcZ = if (wClip != 0f) tmp[2] / wClip else 0f
-            val sx = clampToViewport((ndcX * 0.5f + 0.5f) * width, width)
-            val sy = clampToViewport((1f - (ndcY * 0.5f + 0.5f)) * height, height)
+            val sx = (ndcX * 0.5f + 0.5f) * width
+            val sy = (1f - (ndcY * 0.5f + 0.5f)) * height
             val viewDirX = 0f - wx
             val viewDirY = 0f - wy
             val viewDirZ = cameraDistance - wz
-            val viewLen = kotlin.math.sqrt(viewDirX * viewDirX + viewDirY * viewDirY + viewDirZ * viewDirZ).coerceAtLeast(1e-4f)
-            val normalDotView = (x2 * viewDirX + y1 * viewDirY + z2 * viewDirZ) / viewLen
-            val visible = wClip > 0f && ndcZ in -1f..1f && normalDotView > 0.22f
+            val viewLen = sqrt(viewDirX * viewDirX + viewDirY * viewDirY + viewDirZ * viewDirZ).coerceAtLeast(1e-4f)
+            val normalDotView = ((nx / nLen) * viewDirX + (ny / nLen) * viewDirY + (nz / nLen) * viewDirZ) / viewLen
+            val inBounds = sx in 12f..(width - 12f).coerceAtLeast(12f) && sy in 12f..(height - 12f).coerceAtLeast(12f)
+            val visible = wClip > 0f && ndcZ in -1f..1f && inBounds && normalDotView > 0.28f
             projection?.publish(i, sx, sy, visible)
         }
         projection?.commit()
@@ -346,10 +350,6 @@ class PlanetRenderer(
             emissiveMap.bind(1)
         }
     }
-
-    /** Keeps marker anchors out of the clipped gutter on every aspect ratio. */
-    private fun clampToViewport(value: Float, extent: Int): Float =
-        value.coerceIn(MARKER_MARGIN_PX, (extent - MARKER_MARGIN_PX).coerceAtLeast(MARKER_MARGIN_PX))
 
     private fun drawGeostationaryDefense(
         orbitalRadius: Float,
@@ -490,7 +490,6 @@ class PlanetRenderer(
     }
 
     companion object {
-        private const val MARKER_MARGIN_PX = 24f
         private const val GEOSTATIONARY_ORBIT_RADIUS = 1.78f
         private val GEOSTATIONARY_LOCAL_DIR = run {
             val x = 0.84f; val y = 0.34f; val z = 0.42f

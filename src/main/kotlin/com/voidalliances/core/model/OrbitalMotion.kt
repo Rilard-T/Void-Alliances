@@ -66,11 +66,36 @@ object OrbitalMotion {
     }
 
     /**
+     * Угол точки входа в варп на границе системы по вектору от центральной
+     * звезды текущей системы `(0, 0)` к целевой системе `(targetGx - currentGx, targetGy - currentGy)`.
+     * При нулевом векторе берётся детерминированный угол от [seed] в `[0, 2*PI)`.
+     */
+    fun warpExitAngleRad(
+        currentGx: Double,
+        currentGy: Double,
+        targetGx: Double,
+        targetGy: Double,
+        seed: Long = 0L,
+    ): Double {
+        val dx = targetGx - currentGx
+        val dy = targetGy - currentGy
+        if (dx * dx + dy * dy > 1e-12) {
+            return kotlin.math.atan2(dy, dx)
+        }
+        var z = seed + -0x61c8864680b583ebL // 0x9e3779b97f4a7c15
+        z = (z xor (z ushr 30)) * -0x40a7b892e31b1a47L
+        z = (z xor (z ushr 27)) * -0x6b2fb644ecceee15L
+        z = z xor (z ushr 31)
+        val unit = (z ushr 1).toDouble() / Long.MAX_VALUE.toDouble()
+        return unit * (2.0 * kotlin.math.PI)
+    }
+
+    /**
      * Координаты точки входа/выхода из варпа на границе системы [from] по
      * направлению к [to] (строго на периметре [SYSTEM_EXIT_RADIUS_UNITS]).
      */
-    fun systemBoundaryCoords(from: StarSystem, to: StarSystem): Pair<Double, Double> {
-        val angle = kotlin.math.atan2(to.y - from.y, to.x - from.x)
+    fun systemBoundaryCoords(from: StarSystem, to: StarSystem, seed: Long = 0L): Pair<Double, Double> {
+        val angle = warpExitAngleRad(from.x, from.y, to.x, to.y, seed)
         return (cos(angle) * SYSTEM_EXIT_RADIUS_UNITS) to (sin(angle) * SYSTEM_EXIT_RADIUS_UNITS)
     }
 

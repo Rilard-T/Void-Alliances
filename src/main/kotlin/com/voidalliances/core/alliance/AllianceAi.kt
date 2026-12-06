@@ -99,11 +99,13 @@ object AllianceAi {
                 .forEach { window ->
                     val windowEnd = updated.createdAt + (window + 1) * rules.applicationIntervalMs
                     if (windowEnd > now) return@forEach
+                    if (now - windowEnd >= rules.applicationExpireMs) return@forEach
                     if (updated.members.size + updated.pendingApplications.size >= rules.maxMembers) return@forEach
                     val persona = PERSONAS[index(seed, SALT_APPLY, window, updated.id, PERSONAS.size)]
                     val applicationId = "ai_app_${updated.id}_$window"
                     if (updated.contains(persona.id)) return@forEach
-                    if (updated.pendingApplications.any { it.id == applicationId }) return@forEach
+                    if (applicationId in updated.resolvedApplicationIds) return@forEach
+                    if (updated.pendingApplications.any { it.id == applicationId || it.playerId == persona.id }) return@forEach
                     if (roll(seed, SALT_APPLY_ROLL, window, updated.id) > rules.applicationChance) return@forEach
                     updated = updated.copy(
                         pendingApplications = updated.pendingApplications + AllianceApplication(
@@ -120,10 +122,12 @@ object AllianceAi {
 
             // 2. ИИ-лидер принимает созревшие заявки; остальные ждут/истекают.
             val awaiting = mutableListOf<AllianceApplication>()
+            val resolvedNow = mutableListOf<String>()
             updated.pendingApplications.forEach { application ->
                 val age = now - application.appliedAt
                 val leaderIsAi = updated.member(updated.leaderId)?.ai == true
                 if (age >= rules.applicationExpireMs) {
+                    resolvedNow += application.id
                     changed = true // истекла, просто не переносим дальше
                     return@forEach
                 }
@@ -140,6 +144,7 @@ object AllianceAi {
                     awaiting += application
                     return@forEach
                 }
+                resolvedNow += application.id
                 updated = updated.copy(
                     members = updated.members + AllianceMember(
                         playerId = application.playerId,
@@ -159,8 +164,11 @@ object AllianceAi {
                     detail = "${application.faction.displayName} · ${updated.members.size}/${rules.maxMembers}"
                 )
             }
-            if (awaiting.size != updated.pendingApplications.size) {
-                updated = updated.copy(pendingApplications = awaiting)
+            if (awaiting.size != updated.pendingApplications.size || resolvedNow.isNotEmpty()) {
+                updated = updated.copy(
+                    pendingApplications = awaiting,
+                    resolvedApplicationIds = (updated.resolvedApplicationIds + resolvedNow).toList().takeLast(64).toSet()
+                )
             }
 
             // 3. Общий чат: короткие детерминированные реплики с кулдауном.

@@ -260,7 +260,8 @@ uniform float uIntensity;
 out vec4 fragColor;
 
 void main() {
-    vec3 n = normalize(vNormal);
+    float nLen = length(vNormal);
+    vec3 n = nLen > 1e-5 ? vNormal / nLen : vec3(0.0, 1.0, 0.0);
     vec3 viewDir = normalize(uCameraPos - vWorldPos);
     float fresnel = pow(1.0 - abs(dot(n, viewDir)), 3.0);
     float alpha = fresnel * uIntensity;
@@ -318,7 +319,8 @@ float noise3(vec3 x) {
 }
 
 void main() {
-    vec3 n = normalize(vNormal);
+    float nLen = length(vNormal);
+    vec3 n = nLen > 1e-5 ? vNormal / nLen : vec3(0.0, 1.0, 0.0);
     vec3 viewDir = normalize(uCameraPos - vWorldPos);
     float turbulence = noise3(n * 7.0 + uTime * 0.35) * 0.5
         + noise3(n * 15.0 - uTime * 0.22) * 0.3;
@@ -418,7 +420,8 @@ uniform sampler2D uEmissiveMap;
 out vec4 fragColor;
 
 void main() {
-    vec3 n = normalize(vNormal);
+    float nLen = length(vNormal);
+    vec3 n = nLen > 1e-5 ? vNormal / nLen : vec3(0.0, 1.0, 0.0);
     vec3 viewDir = normalize(uCameraPos - vWorldPos);
     float ndl = max(dot(n, normalize(uLightDir)), 0.0);
     float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.6);
@@ -539,7 +542,8 @@ float hexGrid(vec2 uv) {
 }
 
 void main() {
-    vec3 n = normalize(vNormal);
+    float nLen = length(vNormal);
+    vec3 n = nLen > 1e-5 ? vNormal / nLen : vec3(0.0, 1.0, 0.0);
     vec3 viewDir = normalize(uCameraPos - vWorldPos);
     float fresnel = pow(1.0 - abs(dot(n, viewDir)), 2.0);
 

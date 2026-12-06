@@ -75,6 +75,8 @@ data class Alliance(
     val createdAt: Long = 0L,
     /** Заявки, ожидающие решения лидера (ИИ или игрока). */
     val pendingApplications: List<AllianceApplication> = emptyList(),
+    /** Идентификаторы уже рассмотренных/истёкших заявок, чтобы ИИ-тик не пересоздавал их. */
+    val resolvedApplicationIds: Set<String> = emptySet(),
     /** Момент последнего сообщения: антиспам-кулдаун ИИ-чата. */
     val lastMessageAt: Long = 0L,
     /** Сколько ИИ-союзников поддержали налёт: id налёта -> число помощников. */

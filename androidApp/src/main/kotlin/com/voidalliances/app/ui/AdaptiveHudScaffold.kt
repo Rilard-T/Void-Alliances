@@ -79,7 +79,8 @@ fun AdaptiveHudScaffold(
             (maxWidth - spec.rightColumnWidth - 24.dp).coerceAtLeast(120.dp),
         )
         if (!visorVisible) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
+            Column(Modifier.fillMaxSize()) {
+                Spacer(Modifier.weight(1f))
                 minimizedToggle()
             }
         } else {
@@ -139,132 +140,140 @@ fun AdaptiveBottomHudBar(
     onSelectColony: (Planet) -> Unit,
     onSelectScale: (MapScale) -> Unit,
     onToggleVisor: () -> Unit,
-    coordsPrefix: String? = null,
-    coordsText: String? = null,
     onOpenFleetTroops: (() -> Unit)? = null,
     onOpenDebugLog: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
-    Column(
+    val currentColony = ownedPlanets.firstOrNull { it.id == selectedPlanetId } ?: ownedPlanets.firstOrNull()
+    var colonyDropdownOpen by remember { mutableStateOf(false) }
+    val popupOffsetY = remember(density) { -with(density) { 28.dp.roundToPx() } }
+
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        val currentColony = ownedPlanets.firstOrNull { it.id == selectedPlanetId } ?: ownedPlanets.firstOrNull()
-        val hasCoords = coordsPrefix != null && coordsText != null
-        val hasUtilityRow = !overlayOpen && (
-            hasCoords || showInfoButton || currentColony != null ||
-                onOpenFleetTroops != null || onOpenDebugLog != null
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorToggle(
+                hidden = false,
+                accent = accent,
+                onToggle = onToggleVisor,
             )
-        if (hasUtilityRow) {
-            var colonyDropdownOpen by remember { mutableStateOf(false) }
-            val popupOffsetY = remember(density) { -with(density) { 28.dp.roundToPx() } }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (hasCoords) {
-                    VisorCoordsPill(
-                        prefix = coordsPrefix!!,
-                        coords = coordsText!!,
-                        accent = accent,
-                    )
-                }
-                if (showInfoButton) {
-                    VisorButton(
-                        label = "ИНФО",
-                        accent = accent,
-                        onClick = onInfoClick,
-                        modifier = Modifier.width(56.dp).height(22.dp),
-                    )
-                }
-                if (currentColony != null) {
-                    val currentDamaged = currentColony.slots.any { it.damaged }
-                    val dropdownShape = remember { TacticalChamferShape(5.dp) }
-                    val currentDropdownOpen by rememberUpdatedState(colonyDropdownOpen)
-                    Box {
-                        Row(
-                            modifier = Modifier
-                                .widthIn(min = 124.dp, max = 188.dp)
-                                .height(22.dp)
-                                .clip(dropdownShape)
-                                .background(VisorColors.Panel.copy(alpha = 0.90f), dropdownShape)
-                                .border(
-                                    1.dp,
-                                    if (currentDamaged) VisorColors.ProgressAttack.copy(alpha = 0.7f) else accent.copy(alpha = 0.50f),
-                                    dropdownShape,
-                                )
-                                .pointerInput(Unit) { detectTapGestures { colonyDropdownOpen = !currentDropdownOpen } }
-                                .padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            VisorText(
-                                "${shortLabel(currentColony.name, 11)} · HQ${currentColony.hqLevel}",
-                                style = VisorType.micro,
-                                color = VisorColors.TextPrimary,
+            if (!overlayOpen && currentColony != null) {
+                val currentDamaged = currentColony.slots.any { it.damaged }
+                val dropdownShape = remember { TacticalChamferShape(5.dp) }
+                val currentDropdownOpen by rememberUpdatedState(colonyDropdownOpen)
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .widthIn(min = 112.dp, max = 168.dp)
+                            .height(24.dp)
+                            .clip(dropdownShape)
+                            .background(VisorColors.Panel.copy(alpha = 0.90f), dropdownShape)
+                            .border(
+                                1.dp,
+                                if (currentDamaged) VisorColors.ProgressAttack.copy(alpha = 0.7f) else accent.copy(alpha = 0.50f),
+                                dropdownShape,
                             )
-                            if (currentDamaged) {
-                                VisorText("!", style = VisorType.micro, color = VisorColors.ProgressAttack)
-                            }
-                            VisorText(if (colonyDropdownOpen) "▴" else "▾", style = VisorType.micro, color = accent)
+                            .pointerInput(Unit) { detectTapGestures { colonyDropdownOpen = !currentDropdownOpen } }
+                            .padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorText(
+                            "${shortLabel(currentColony.name, 10)} · HQ${currentColony.hqLevel}",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                        )
+                        if (currentDamaged) {
+                            VisorText("!", style = VisorType.micro, color = VisorColors.ProgressAttack)
                         }
-                        if (colonyDropdownOpen) {
-                            Popup(
-                                alignment = Alignment.BottomStart,
-                                offset = IntOffset(0, popupOffsetY),
-                                onDismissRequest = { colonyDropdownOpen = false },
+                        VisorText(if (colonyDropdownOpen) "▴" else "▾", style = VisorType.micro, color = accent)
+                    }
+                    if (colonyDropdownOpen) {
+                        Popup(
+                            alignment = Alignment.BottomStart,
+                            offset = IntOffset(0, popupOffsetY),
+                            onDismissRequest = { colonyDropdownOpen = false },
+                        ) {
+                            VisorPanel(
+                                accent = accent,
+                                containerAlpha = 0.98f,
+                                chamfer = 6.dp,
+                                consumeClicks = true,
+                                contentPadding = PaddingValues(6.dp),
+                                modifier = Modifier.width(204.dp),
                             ) {
-                                VisorPanel(
-                                    accent = accent,
-                                    containerAlpha = 0.98f,
-                                    chamfer = 6.dp,
-                                    consumeClicks = true,
-                                    contentPadding = PaddingValues(6.dp),
-                                    modifier = Modifier.width(204.dp),
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 180.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(max = 180.dp)
-                                            .verticalScroll(rememberScrollState()),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        ownedPlanets.forEach { colony ->
-                                            val active = colony.id == selectedPlanetId
-                                            val damaged = colony.slots.any { it.damaged }
-                                            val label = buildString {
-                                                append(shortLabel(colony.name, 12))
-                                                append(" · HQ ${colony.hqLevel}")
-                                                if (damaged) append(" !")
-                                            }
-                                            VisorButton(
-                                                label = label,
-                                                accent = when {
-                                                    damaged -> VisorColors.ProgressAttack
-                                                    active -> accent
-                                                    else -> VisorColors.TextDim
-                                                },
-                                                onClick = {
-                                                    colonyDropdownOpen = false
-                                                    onSelectColony(colony)
-                                                },
-                                                modifier = Modifier.fillMaxWidth().height(22.dp),
-                                            )
+                                    ownedPlanets.forEach { colony ->
+                                        val active = colony.id == selectedPlanetId
+                                        val damaged = colony.slots.any { it.damaged }
+                                        val label = buildString {
+                                            append(shortLabel(colony.name, 12))
+                                            append(" · HQ ${colony.hqLevel}")
+                                            if (damaged) append(" !")
                                         }
+                                        VisorButton(
+                                            label = label,
+                                            accent = when {
+                                                damaged -> VisorColors.ProgressAttack
+                                                active -> accent
+                                                else -> VisorColors.TextDim
+                                            },
+                                            onClick = {
+                                                colonyDropdownOpen = false
+                                                onSelectColony(colony)
+                                            },
+                                            modifier = Modifier.fillMaxWidth().height(22.dp),
+                                        )
                                     }
                                 }
                             }
                         }
                     }
                 }
-                Spacer(Modifier.weight(1f))
+            }
+            if (!overlayOpen && showInfoButton) {
+                VisorButton(
+                    label = "ИНФО",
+                    accent = accent,
+                    onClick = onInfoClick,
+                    modifier = Modifier.width(52.dp).height(24.dp),
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = if (spec.widthClass == HudWidthClass.NARROW) Alignment.CenterEnd else Alignment.Center,
+        ) {
+            BottomScaleNavBar(
+                selected = scale,
+                accent = accent,
+                onSelect = onSelectScale,
+            )
+        }
+
+        if (!overlayOpen && (onOpenFleetTroops != null || onOpenDebugLog != null)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 if (onOpenFleetTroops != null) {
                     val currentOnFleet by rememberUpdatedState(onOpenFleetTroops)
                     val fleetShape = remember { TacticalChamferShape(5.dp) }
                     Row(
                         modifier = Modifier
-                            .height(22.dp)
+                            .height(24.dp)
                             .clip(fleetShape)
                             .background(VisorColors.Panel.copy(alpha = 0.90f), fleetShape)
                             .border(1.dp, accent.copy(alpha = 0.55f), fleetShape)
@@ -286,34 +295,9 @@ fun AdaptiveBottomHudBar(
                         label = "LOG",
                         accent = VisorColors.VesperaSecondary,
                         onClick = onOpenDebugLog,
-                        modifier = Modifier.width(42.dp).height(22.dp),
+                        modifier = Modifier.width(42.dp).height(24.dp),
                     )
                 }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            VisorToggle(
-                hidden = false,
-                accent = accent,
-                onToggle = onToggleVisor,
-            )
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = if (spec.widthClass == HudWidthClass.NARROW) Alignment.CenterEnd else Alignment.Center,
-            ) {
-                BottomScaleNavBar(
-                    selected = scale,
-                    accent = accent,
-                    onSelect = onSelectScale,
-                )
-            }
-            if (spec.widthClass != HudWidthClass.NARROW) {
-                Spacer(Modifier.width(72.dp))
             }
         }
     }
@@ -407,8 +391,6 @@ private fun AdaptiveHudPreviewSample() {
                     onSelectColony = {},
                     onSelectScale = {},
                     onToggleVisor = {},
-                    coordsPrefix = "XY",
-                    coordsText = "+1.4 / -0.8",
                     onOpenFleetTroops = {},
                     onOpenDebugLog = {},
                 )

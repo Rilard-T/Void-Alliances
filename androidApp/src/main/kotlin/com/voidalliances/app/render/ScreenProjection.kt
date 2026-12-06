@@ -37,6 +37,13 @@ class ScreenProjection(val count: Int) {
         published = working.copyOf()
     }
 
+    fun reset() {
+        for (i in working.indices) {
+            working[i] = 0f
+        }
+        published = FloatArray(count * 3)
+    }
+
     fun snapshot(): FloatArray = published
 }
 

@@ -13,6 +13,7 @@ import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -56,8 +57,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -370,6 +370,8 @@ fun BattleReplayScreen(
         }
     }
 
+    BackHandler { finishOnce() }
+
     Box(modifier.fillMaxSize().background(VisorColors.Void)) {
         BattleReplayHud(
             replay = replay,
@@ -418,185 +420,180 @@ fun BattleSummaryDialog(
     val noLandingTroops = report.survivingAttackerTroops.isEmpty() &&
         report.attackerLosses.troops.isEmpty()
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        VisorModalBackdrop(
-            onDismiss = onDismiss,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
-            VisorPanel(
-                // Плотная подложка (>= 0.96f) поверх HUD без прокликивания фона.
-                accent = headlineColor,
-                containerAlpha = 0.97f,
-                consumeClicks = true,
-                contentPadding = PaddingValues(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .widthIn(max = spec.modalMaxWidth)
-                    .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(220.dp)),
-            ) {
-                // Закреплённая шапка
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorText(headline, style = VisorType.title, color = headlineColor, modifier = Modifier.weight(1f))
-                    VisorButton(
-                        label = "[ X ]",
-                        accent = VisorColors.TextDim,
-                        onClick = onDismiss,
-                        modifier = Modifier.width(42.dp).height(22.dp),
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-                Spacer(Modifier.height(6.dp))
+    BackHandler(onBack = onDismiss)
 
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-            VisorText(
-                if (bloodless) {
-                    "СЕКТОР ${report.battleId.take(16).uppercase(Locale.US)} · СОПРОТИВЛЕНИЯ НЕ ОБНАРУЖЕНО"
-                } else {
-                    "БОЙ ${report.battleId.take(16).uppercase(Locale.US)} · РАУНДЫ: ${report.spaceRounds} КОСМ. / ${report.groundRounds} НАЗ."
-                },
-                style = VisorType.micro,
-                color = VisorColors.TextDim,
-            )
-            if (report.isPlanetCaptured && playerWon) {
-                VisorBadge(
-                    text = "! 50% ИНФРАСТРУКТУРА ПОВРЕЖДЕНА ПРИ ЗАХВАТЕ",
-                    color = VisorColors.ProgressAttack,
+    VisorModalBackdrop(
+        onDismiss = onDismiss,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier.zIndex(38f),
+    ) {
+        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+        VisorPanel(
+            // Плотная подложка (>= 0.96f) поверх HUD без прокликивания фона.
+            accent = headlineColor,
+            containerAlpha = 0.97f,
+            consumeClicks = true,
+            contentPadding = PaddingValues(14.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = spec.modalMaxWidth)
+                .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(220.dp)),
+        ) {
+            // Закреплённая шапка
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorText(headline, style = VisorType.title, color = headlineColor, modifier = Modifier.weight(1f))
+                VisorButton(
+                    label = "[ X ]",
+                    accent = VisorColors.TextDim,
+                    onClick = onDismiss,
+                    modifier = Modifier.width(42.dp).height(22.dp),
                 )
             }
-            if (!report.isPlanetCaptured) {
-                // Планета не была захвачена — сводка говорит об этом прямо.
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+            Spacer(Modifier.height(6.dp))
+
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 VisorText(
-                    when {
-                        report.homeSystemProtected ->
-                            "ПЛАНЕТА НЕ ЗАХВАЧЕНА · РОДНАЯ СИСТЕМА ЗАЩИЩЕНА"
-                        noLandingTroops -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · ДЕСАНТ НЕ ВЫСАЖЕН"
-                        playerWon -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · ОРБИТУ УДЕРЖАЛ ГАРНИЗОН"
-                        else -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · АТАКА ОТБИТА"
+                    if (bloodless) {
+                        "СЕКТОР ${report.battleId.take(16).uppercase(Locale.US)} · СОПРОТИВЛЕНИЯ НЕ ОБНАРУЖЕНО"
+                    } else {
+                        "БОЙ ${report.battleId.take(16).uppercase(Locale.US)} · РАУНДЫ: ${report.spaceRounds} КОСМ. / ${report.groundRounds} НАЗ."
                     },
                     style = VisorType.micro,
-                    color = VisorColors.ProgressDefender,
-                    maxLines = 2,
+                    color = VisorColors.TextDim,
                 )
-            }
-            if (!noLandingTroops || report.groundRounds > 0) {
-                val latestGround = report.events.filterIsInstance<GroundProgress>().maxByOrNull { it.timestampMs }
-                val totalSectors = (latestGround?.sectorsTotal ?: 3).coerceIn(3, 5)
-                val capturedSectors = when {
-                    latestGround != null -> latestGround.sectorsCaptured.coerceIn(0, totalSectors)
-                    report.isPlanetCaptured -> totalSectors
-                    else -> 0
+                if (report.isPlanetCaptured && playerWon) {
+                    VisorBadge(
+                        text = "! 50% ИНФРАСТРУКТУРА ПОВРЕЖДЕНА ПРИ ЗАХВАТЕ",
+                        color = VisorColors.ProgressAttack,
+                    )
                 }
-                val atkSurviving = report.survivingAttackerTroops.values.sum()
-                val defSurviving = report.survivingDefenderTroops.values.sum()
-                GroundSectorsDiagram(
-                    sectorsTotal = totalSectors,
-                    sectorsCaptured = capturedSectors,
-                    attackerTroopsLabel = "ДЕСАНТ: $atkSurviving",
-                    defenderTroopsLabel = "ГАРНИЗОН: $defSurviving",
-                    accent = headlineColor,
-                    canvasHeightDp = 76,
-                )
-            }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+                if (!report.isPlanetCaptured) {
+                    // Планета не была захвачена — сводка говорит об этом прямо.
+                    VisorText(
+                        when {
+                            report.homeSystemProtected ->
+                                "ПЛАНЕТА НЕ ЗАХВАЧЕНА · РОДНАЯ СИСТЕМА ЗАЩИЩЕНА"
+                            noLandingTroops -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · ДЕСАНТ НЕ ВЫСАЖЕН"
+                            playerWon -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · ОРБИТУ УДЕРЖАЛ ГАРНИЗОН"
+                            else -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · АТАКА ОТБИТА"
+                        },
+                        style = VisorType.micro,
+                        color = VisorColors.ProgressDefender,
+                        maxLines = 2,
+                    )
+                }
+                if (!noLandingTroops || report.groundRounds > 0) {
+                    val latestGround = report.events.filterIsInstance<GroundProgress>().maxByOrNull { it.timestampMs }
+                    val totalSectors = (latestGround?.sectorsTotal ?: 3).coerceIn(3, 5)
+                    val capturedSectors = when {
+                        latestGround != null -> latestGround.sectorsCaptured.coerceIn(0, totalSectors)
+                        report.isPlanetCaptured -> totalSectors
+                        else -> 0
+                    }
+                    val atkSurviving = report.survivingAttackerTroops.values.sum()
+                    val defSurviving = report.survivingDefenderTroops.values.sum()
+                    GroundSectorsDiagram(
+                        sectorsTotal = totalSectors,
+                        sectorsCaptured = capturedSectors,
+                        attackerTroopsLabel = "ДЕСАНТ: $atkSurviving",
+                        defenderTroopsLabel = "ГАРНИЗОН: $defSurviving",
+                        accent = headlineColor,
+                        canvasHeightDp = 76,
+                    )
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    VisorText("ПОТЕРИ АТАКУЮЩЕГО", style = VisorType.micro, color = VisorColors.ProgressAttack)
-                    if (report.attackerLosses.totalUnits == 0) {
-                        VisorText("Без потерь", style = VisorType.micro, color = VisorColors.TextDim)
-                    } else {
-                        report.attackerLosses.ships.forEach { (ship, count) ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                VisorIcon(VisorIcons.shipSilhouette(ship.hull), tint = VisorColors.ProgressAttack, size = 11.dp)
-                                VisorText("${ship.hull.displayName}: -$count", style = VisorType.micro, color = VisorColors.TextPrimary)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        VisorText("ПОТЕРИ АТАКУЮЩЕГО", style = VisorType.micro, color = VisorColors.ProgressAttack)
+                        if (report.attackerLosses.totalUnits == 0) {
+                            VisorText("Без потерь", style = VisorType.micro, color = VisorColors.TextDim)
+                        } else {
+                            report.attackerLosses.ships.forEach { (ship, count) ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    VisorIcon(VisorIcons.shipSilhouette(ship.hull), tint = VisorColors.ProgressAttack, size = 11.dp)
+                                    VisorText("${ship.hull.displayName}: -$count", style = VisorType.micro, color = VisorColors.TextPrimary)
+                                }
+                            }
+                            report.attackerLosses.troops.forEach { (troop, count) ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    VisorIcon(VisorIcons.troopIcon(troop), tint = VisorColors.ProgressAttack, size = 11.dp)
+                                    VisorText("${troop.displayName}: -$count", style = VisorType.micro, color = VisorColors.TextPrimary)
+                                }
                             }
                         }
-                        report.attackerLosses.troops.forEach { (troop, count) ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                VisorIcon(VisorIcons.troopIcon(troop), tint = VisorColors.ProgressAttack, size = 11.dp)
-                                VisorText("${troop.displayName}: -$count", style = VisorType.micro, color = VisorColors.TextPrimary)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        VisorText("ПОТЕРИ ЗАЩИТНИКА", style = VisorType.micro, color = VisorColors.ProgressDefender)
+                        if (report.defenderLosses.totalUnits == 0) {
+                            VisorText("Без потерь", style = VisorType.micro, color = VisorColors.TextDim)
+                        } else {
+                            report.defenderLosses.ships.forEach { (ship, count) ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    VisorIcon(VisorIcons.shipSilhouette(ship.hull), tint = VisorColors.ProgressDefender, size = 11.dp)
+                                    VisorText("${ship.hull.displayName}: -$count", style = VisorType.micro, color = VisorColors.TextPrimary)
+                                }
+                            }
+                            report.defenderLosses.troops.forEach { (troop, count) ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    VisorIcon(VisorIcons.troopIcon(troop), tint = VisorColors.ProgressDefender, size = 11.dp)
+                                    VisorText("${troop.displayName}: -$count", style = VisorType.micro, color = VisorColors.TextPrimary)
+                                }
+                            }
+                            if (report.defenderLosses.orbitalDefenseUnits > 0) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    VisorIcon(VisorIcons.BuildingOrbitalDefense, tint = VisorColors.ProgressDefender, size = 11.dp)
+                                    VisorText("Турели: -${report.defenderLosses.orbitalDefenseUnits}", style = VisorType.micro, color = VisorColors.TextPrimary)
+                                }
                             }
                         }
                     }
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    VisorText("ПОТЕРИ ЗАЩИТНИКА", style = VisorType.micro, color = VisorColors.ProgressDefender)
-                    if (report.defenderLosses.totalUnits == 0) {
-                        VisorText("Без потерь", style = VisorType.micro, color = VisorColors.TextDim)
-                    } else {
-                        report.defenderLosses.ships.forEach { (ship, count) ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                VisorIcon(VisorIcons.shipSilhouette(ship.hull), tint = VisorColors.ProgressDefender, size = 11.dp)
-                                VisorText("${ship.hull.displayName}: -$count", style = VisorType.micro, color = VisorColors.TextPrimary)
-                            }
-                        }
-                        report.defenderLosses.troops.forEach { (troop, count) ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                VisorIcon(VisorIcons.troopIcon(troop), tint = VisorColors.ProgressDefender, size = 11.dp)
-                                VisorText("${troop.displayName}: -$count", style = VisorType.micro, color = VisorColors.TextPrimary)
-                            }
-                        }
-                        if (report.defenderLosses.orbitalDefenseUnits > 0) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                VisorIcon(VisorIcons.BuildingOrbitalDefense, tint = VisorColors.ProgressDefender, size = 11.dp)
-                                VisorText("Турели: -${report.defenderLosses.orbitalDefenseUnits}", style = VisorType.micro, color = VisorColors.TextPrimary)
-                            }
-                        }
+
+                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+                VisorText("ТРОФЕИ И НАГРАДЫ (НАЧИСЛЕНО)", style = VisorType.micro, color = VisorColors.VesperaAccent)
+                val loot = report.lootedResources
+                val hasRewards = loot.metal > 0.5 || loot.gas > 0.5 || loot.crystals > 0.5 || report.rewardVoidCores > 0
+                if (hasRewards) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (loot.metal > 0.5) VisorText("+${formatAmount(loot.metal)} MTL", style = VisorType.label, color = VisorColors.Metal)
+                        if (loot.gas > 0.5) VisorText("+${formatAmount(loot.gas)} GAS", style = VisorType.label, color = VisorColors.Gas)
+                        if (loot.crystals > 0.5) VisorText("+${formatAmount(loot.crystals)} CRY", style = VisorType.label, color = VisorColors.Crystals)
+                        if (report.rewardVoidCores > 0) VisorText("+${report.rewardVoidCores} VC", style = VisorType.label, color = VisorColors.VoidCores)
                     }
+                } else {
+                    VisorText("Ресурсы не захвачены", style = VisorType.micro, color = VisorColors.TextDim)
                 }
             }
 
-            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-            VisorText("ТРОФЕИ И НАГРАДЫ (НАЧИСЛЕНО)", style = VisorType.micro, color = VisorColors.VesperaAccent)
-            val loot = report.lootedResources
-            val hasRewards = loot.metal > 0.5 || loot.gas > 0.5 || loot.crystals > 0.5 || report.rewardVoidCores > 0
-            if (hasRewards) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (loot.metal > 0.5) VisorText("+${formatAmount(loot.metal)} MTL", style = VisorType.label, color = VisorColors.Metal)
-                    if (loot.gas > 0.5) VisorText("+${formatAmount(loot.gas)} GAS", style = VisorType.label, color = VisorColors.Gas)
-                    if (loot.crystals > 0.5) VisorText("+${formatAmount(loot.crystals)} CRY", style = VisorType.label, color = VisorColors.Crystals)
-                    if (report.rewardVoidCores > 0) VisorText("+${report.rewardVoidCores} VC", style = VisorType.label, color = VisorColors.VoidCores)
-                }
-            } else {
-                VisorText("Ресурсы не захвачены", style = VisorType.micro, color = VisorColors.TextDim)
-            }
-                }
-
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (onWatchReplay != null) {
-                        VisorButton(
-                            label = "СХЕМА БОЯ",
-                            accent = accent,
-                            onClick = onWatchReplay,
-                            modifier = Modifier.weight(1f).height(26.dp),
-                        )
-                    }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onWatchReplay != null) {
                     VisorButton(
-                        label = "ЗАКРЫТЬ",
-                        accent = VisorColors.TextDim,
-                        onClick = onDismiss,
+                        label = "СХЕМА БОЯ",
+                        accent = accent,
+                        onClick = onWatchReplay,
                         modifier = Modifier.weight(1f).height(26.dp),
                     )
                 }
+                VisorButton(
+                    label = "ЗАКРЫТЬ",
+                    accent = VisorColors.TextDim,
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f).height(26.dp),
+                )
             }
         }
     }

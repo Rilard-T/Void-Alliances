@@ -57,7 +57,6 @@ fun StarSystem3DView(
         // Межсистемные флоты тоже входят в сцену: показываем их на вылете/подлёте.
         scene.missions = state.missionsInSystem(activeSystemId)
         scene.crossSystemLegs = state.crossSystemLegs(activeSystemId)
-        scene.primaryWarpExitAngleRad = state.primaryWarpExitTarget(activeSystemId)?.second
         scene.simTimeMs = state.serverTimestamp
         scene.timeScale = state.timeScale
         scene.snapshotRealtimeMs = android.os.SystemClock.elapsedRealtime()

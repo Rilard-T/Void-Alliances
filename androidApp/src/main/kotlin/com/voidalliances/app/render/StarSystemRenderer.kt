@@ -46,8 +46,6 @@ class StarSystemScene {
     @Volatile var snapshotRealtimeMs: Long = android.os.SystemClock.elapsedRealtime()
     /** Межсистемные флоты: missionId -> участок пути в этой системе. */
     @Volatile var crossSystemLegs: Map<String, CrossSystemLeg> = emptyMap()
-    /** Угол основного маяка варп-выхода на границе системы (к ближайшей системе). */
-    @Volatile var primaryWarpExitAngleRad: Float? = null
 
     /**
      * Непрерывное игровое время для рендера.
@@ -189,7 +187,7 @@ class StarSystemRenderer(
         width = w
         height = h
         GLES30.glViewport(0, 0, w, h)
-        Matrix.perspectiveM(projMatrix, 0, 45f, w.toFloat() / h.toFloat(), 0.1f, 100f)
+        Matrix.perspectiveM(projMatrix, 0, 45f, w.toFloat() / h.toFloat(), 0.4f, 60f)
     }
 
     override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
@@ -412,8 +410,6 @@ class StarSystemRenderer(
         planets.forEach { planet ->
             drawOrbitRing(OrbitalMotion.radius(planet.orbit))
         }
-        // Тонкий пунктирный периметр границы системы для варп-переходов.
-        drawOrbitRing(SYSTEM_EDGE_RADIUS, alpha = 0.16f, dash = 36f)
 
         // Anomalies: static octahedron markers with glow (no orbital rotation).
         anomalies.forEachIndexed { index, anomaly ->
@@ -454,10 +450,8 @@ class StarSystemRenderer(
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         }
 
-        // Fleet arcs (dashed trajectory + moving fleet marker + screen projection for timer badge).
+        // Moving 3D fleet ships along calculated vectors + screen projection for timer badge.
         val missionMarkers = arrayOfNulls<FloatArray>(missions.size)
-        val drawnBeaconAngles = ArrayList<Float>()
-        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         missions.forEachIndexed { missionIdx, mission ->
             val isReturning = mission.status.name == "RETURNING"
             val origin = planets.firstOrNull { it.id == mission.originPlanetId }
@@ -482,7 +476,6 @@ class StarSystemRenderer(
             var routeStart: FloatArray
             var routeEnd: FloatArray
             var localProgress = p
-            var inWarpTransit = false
             val leg = scene.crossSystemLegs[mission.missionId]
             val arcColor = when {
                 isReturning -> Rgba(0.32f, 0.88f, 1.0f)
@@ -495,8 +488,6 @@ class StarSystemRenderer(
                 val planetSide = (if (leg.leaving) originPos else targetPos)
                     ?: return@forEachIndexed
                 val edge = edgePoint(leg.edgeAngleRad)
-                drawWarpBeacon(edge, arcColor, eyeX, eyeY, eyeZ, now)
-                drawnBeaconAngles += leg.edgeAngleRad
                 val goToEdge = if (isReturning) !leg.leaving else leg.leaving
                 routeStart = if (goToEdge) planetSide else edge
                 routeEnd = if (goToEdge) edge else planetSide
@@ -506,10 +497,8 @@ class StarSystemRenderer(
                     (p - (1f - CROSS_SYSTEM_LEG_FRACTION)) / CROSS_SYSTEM_LEG_FRACTION
                 }
                 if (rawLocal < 0f || rawLocal > 1f) {
-                    // Флот в межсистемном варпе: оставляем маяк и маркер на границе,
-                    // чтобы игрок видел его маршрут и таймер выхода на границе системы.
-                    inWarpTransit = true
-                    missionMarkers[missionIdx] = edge
+                    // Флот находится в межсистемном варпе за пределами карты текущей системы.
+                    missionMarkers[missionIdx] = null
                     return@forEachIndexed
                 }
                 localProgress = rawLocal.coerceIn(0f, 1f)
@@ -520,56 +509,64 @@ class StarSystemRenderer(
                 routeEnd = if (isReturning) from else to
             }
 
-            // Чистая траектория в плоскости орбит (без пунктира).
             val mid = floatArrayOf(
                 (routeStart[0] + routeEnd[0]) * 0.5f,
                 (routeStart[1] + routeEnd[1]) * 0.5f + 0.04f,
                 (routeStart[2] + routeEnd[2]) * 0.5f,
             )
-            val segments = 16
-            for (i in 0 until segments) {
-                val t0 = i.toFloat() / segments
-                val t1 = (i + 1).toFloat() / segments
-                val p0 = bezier(routeStart, mid, routeEnd, t0)
-                val p1 = bezier(routeStart, mid, routeEnd, t1)
-                drawBeam(p0, p1, 0.024f, arcColor, 0.55f, vpMatrix)
-            }
 
-            // Scaled 3D player ship model moving along the dashed route, nose oriented toward destination.
+            // Scaled 3D player ship model moving along the route vector, nose oriented toward tangent.
             val progress = localProgress
-            // Флот на процедуре не «схлопывается» в точку: он кружит по орбите
-            // вокруг цели, пока идёт таймер, и только потом уходит домой.
-            // При ARRIVED флот припаркован на орбите цели: кружной маркер убран,
-            // чтобы не было визуального «вращения» вокруг планеты.
-            val marker = if (mission.status == MissionStatus.ARRIVED) {
-                targetPos ?: bezier(routeStart, mid, routeEnd, progress)
+            val tangent = bezierTangent(routeStart, mid, routeEnd, progress)
+            val tanLen = sqrt(tangent[0] * tangent[0] + tangent[1] * tangent[1] + tangent[2] * tangent[2])
+            val dir = if (tanLen > 1e-4f) {
+                tangent
             } else {
-                bezier(routeStart, mid, routeEnd, progress)
+                floatArrayOf(
+                    routeEnd[0] - routeStart[0],
+                    routeEnd[1] - routeStart[1],
+                    routeEnd[2] - routeStart[2],
+                )
             }
-            missionMarkers[missionIdx] = marker
-            val dir = floatArrayOf(
-                routeEnd[0] - routeStart[0],
-                routeEnd[1] - routeStart[1],
-                routeEnd[2] - routeStart[2],
-            )
-            val dirLen = sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).coerceAtLeast(1e-4f)
-            val fwd = floatArrayOf(dir[0] / dirLen, dir[1] / dirLen, dir[2] / dirLen)
-            val worldUp = floatArrayOf(0f, 1f, 0f)
+            val dirLen = sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2])
+            val fwd = if (dirLen > 1e-4f) {
+                floatArrayOf(dir[0] / dirLen, dir[1] / dirLen, dir[2] / dirLen)
+            } else {
+                floatArrayOf(1f, 0f, 0f)
+            }
+            val worldUp = if (kotlin.math.abs(fwd[1]) > 0.98f) {
+                floatArrayOf(0f, 0f, 1f)
+            } else {
+                floatArrayOf(0f, 1f, 0f)
+            }
             var rx = fwd[1] * worldUp[2] - fwd[2] * worldUp[1]
             var ry = fwd[2] * worldUp[0] - fwd[0] * worldUp[2]
             var rz = fwd[0] * worldUp[1] - fwd[1] * worldUp[0]
             val rLen = sqrt(rx * rx + ry * ry + rz * rz).coerceAtLeast(1e-4f)
             rx /= rLen; ry /= rLen; rz /= rLen
-            val ux = ry * fwd[2] - rz * fwd[1]
-            val uy = rz * fwd[0] - rx * fwd[2]
-            val uz = rx * fwd[1] - ry * fwd[0]
+            var ux = ry * fwd[2] - rz * fwd[1]
+            var uy = rz * fwd[0] - rx * fwd[2]
+            var uz = rx * fwd[1] - ry * fwd[0]
+            val uLen = sqrt(ux * ux + uy * uy + uz * uz).coerceAtLeast(1e-4f)
+            ux /= uLen; uy /= uLen; uz /= uLen
+
+            val marker = if (mission.status == MissionStatus.ARRIVED && targetPos != null) {
+                floatArrayOf(
+                    targetPos[0] - fwd[0] * 0.36f,
+                    targetPos[1] + 0.08f,
+                    targetPos[2] - fwd[2] * 0.36f,
+                )
+            } else {
+                bezier(routeStart, mid, routeEnd, progress)
+            }
+            missionMarkers[missionIdx] = marker
 
             val missionCombatant = missionCombatantFor(mission)
             val shipAsset = ShipAssetCatalog.forCombatant(playerFaction, missionCombatant)
             val shipKey = shipAsset?.key ?: ShipAssetCatalog.proceduralKey(missionCombatant)
             val shipDiffuse = shipAsset?.diffusePath?.let(textureProvider::texture)
             val shipEmissive = shipAsset?.emissivePath?.let(textureProvider::texture)
-            val shipScale = (shipAsset?.classScale ?: 1.1f) * 0.34f
+            val shipScale = systemShipScale(missionCombatant)
 
             val sm = FloatArray(16)
             sm[0] = fwd[0] * shipScale; sm[1] = fwd[1] * shipScale; sm[2] = fwd[2] * shipScale; sm[3] = 0f
@@ -579,6 +576,15 @@ class StarSystemRenderer(
 
             val mmvp = FloatArray(16)
             Matrix.multiplyMM(mmvp, 0, vpMatrix, 0, sm, 0)
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+            GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+            GLES30.glDepthMask(true)
+            if (shipDiffuse != null) {
+                GLES30.glDisable(GLES30.GL_BLEND)
+            } else {
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            }
             shipProgram.use()
             shipProgram.setMat4("uMvp", mmvp)
             shipProgram.setMat4("uModel", sm)
@@ -598,25 +604,13 @@ class StarSystemRenderer(
             }
             meshCache.get(shipKey).draw()
 
-            // Glow billboard over the moving fleet marker removed to avoid the bright
-            // white additive spot above the 3D ship model on the system map.
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glDepthMask(true)
+            GLES30.glEnable(GLES30.GL_BLEND)
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         }
-        val primaryWarpEdge = scene.primaryWarpExitAngleRad?.let { primaryAngle ->
-            val edge = edgePoint(primaryAngle)
-            val alreadyDrawn = drawnBeaconAngles.any { a ->
-                val d = kotlin.math.abs(a - primaryAngle) % (2f * kotlin.math.PI.toFloat())
-                minOf(d, 2f * kotlin.math.PI.toFloat() - d) < 0.15f
-            }
-            if (!alreadyDrawn) {
-                drawWarpBeacon(edge, accent, eyeX, eyeY, eyeZ, now)
-            }
-            edge
-        }
-        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
 
-        // Publish planet + anomaly + mission + warp-exit screen positions for the Compose overlay.
+        // Publish planet + anomaly + mission screen positions for the Compose overlay.
         projection?.begin()
         planets.forEachIndexed { i, _ ->
             if (i in planetPositions.indices) {
@@ -634,18 +628,6 @@ class StarSystemRenderer(
                 projectPoint(mPos[0], mPos[1], mPos[2], vpMatrix, width, height, projection, planets.size + anomalies.size + i)
             }
         }
-        if (primaryWarpEdge != null) {
-            projectPoint(
-                primaryWarpEdge[0],
-                primaryWarpEdge[1],
-                primaryWarpEdge[2],
-                vpMatrix,
-                width,
-                height,
-                projection,
-                planets.size + anomalies.size + missions.size,
-            )
-        }
         projection?.commit()
     }
 
@@ -656,48 +638,23 @@ class StarSystemRenderer(
     private fun edgePoint(angleRad: Float): FloatArray =
         floatArrayOf(cos(angleRad) * SYSTEM_EDGE_RADIUS, 0.0f, sin(angleRad) * SYSTEM_EDGE_RADIUS)
 
-    /** Заметная 3D-метка / маяк варп-выхода и входа строго на границе системы. */
-    private fun drawWarpBeacon(
-        edge: FloatArray,
-        color: Rgba,
-        eyeX: Float,
-        eyeY: Float,
-        eyeZ: Float,
-        nowMs: Long,
-    ) {
-        val shipProgram = programs?.ship ?: return
-        val spin = ((nowMs % 6000L) / 6000f) * 360f
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(modelMatrix, 0, edge[0], edge[1] + 0.05f, edge[2])
-        Matrix.rotateM(modelMatrix, 0, spin, 0f, 1f, 0f)
-        Matrix.scaleM(modelMatrix, 0, 0.20f, 0.20f, 0.20f)
-        val mvp = FloatArray(16)
-        Matrix.multiplyMM(mvp, 0, vpMatrix, 0, modelMatrix, 0)
-        shipProgram.use()
-        shipProgram.setMat4("uMvp", mvp)
-        shipProgram.setMat4("uModel", modelMatrix)
-        shipProgram.setInt("uHasTexture", 0)
-        shipProgram.setVec3("uColor", color.r, color.g, color.b)
-        shipProgram.setVec3("uAccent", 0.9f, 0.96f, 1f)
-        shipProgram.setVec3("uLightDir", 0.5f, 0.7f, 0.4f)
-        shipProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
-        shipProgram.setFloat("uGlow", 0.65f)
-        shipProgram.setFloat("uEmissive", 0.70f)
-        meshCache.get(MeshKeys.OCTAHEDRON).draw()
+    private fun systemShipScale(type: CombatantType): Float = when (type) {
+        CombatantType.INTERCEPTOR -> 0.13f
+        CombatantType.FIGHTER -> 0.15f
+        CombatantType.BOMBER -> 0.17f
+        CombatantType.CARGO -> 0.19f
+        CombatantType.CARRIER -> 0.23f
+        CombatantType.ORBITAL_DEFENSE -> 0.16f
+        CombatantType.INFANTRY, CombatantType.MECH, CombatantType.SIEGE_TANK -> 0.15f
+    }
 
-        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
-        drawGlowBillboard(
-            center = floatArrayOf(edge[0], edge[1] + 0.05f, edge[2]),
-            size = 0.75f,
-            color = color,
-            intensity = 1.0f,
-            falloff = 2.2f,
-            viewProj = vpMatrix,
-            eyeX = eyeX,
-            eyeY = eyeY,
-            eyeZ = eyeZ,
+    private fun bezierTangent(a: FloatArray, b: FloatArray, c: FloatArray, t: Float): FloatArray {
+        val s = 1f - t
+        return floatArrayOf(
+            2f * s * (b[0] - a[0]) + 2f * t * (c[0] - b[0]),
+            2f * s * (b[1] - a[1]) + 2f * t * (c[1] - b[1]),
+            2f * s * (b[2] - a[2]) + 2f * t * (c[2] - b[2]),
         )
-        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
     }
 
     /** Прогресс миссии [0..1] по её собственным времени отправки и прибытия. */

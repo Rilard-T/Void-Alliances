@@ -104,14 +104,11 @@ object ObjParser {
         orientToNosePlusX(meshPositions)
 
         val meshNormals = outNormals.toFloatArray()
+        orientToNosePlusX(meshNormals)
         if (anyCornerWithoutNormal) {
             deriveFlatNormals(meshPositions, indices, meshNormals)
-            // Re-orient the derived normals with the geometry.
-            orientToNosePlusX(meshNormals)
-        } else {
-            orientToNosePlusX(meshNormals)
-            normalise(meshNormals)
         }
+        normalise(meshNormals)
 
         return MeshData(
             positions = meshPositions,

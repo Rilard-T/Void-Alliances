@@ -224,6 +224,9 @@ fun VoidAlliancesApp(
         ?.let { state.planet(it) }
         ?.takeIf { it.ownerId == state.player.id }
         ?: state.planets.firstOrNull { it.ownerId == state.player.id }
+    LaunchedEffect(ownPlanet?.id) {
+        selectedSlotId = null
+    }
     val otaCacheIncomplete = otaState.declaredAssets > 0 &&
         otaState.storedAssets < otaState.declaredAssets
     val showOtaOverlay = !otaOverlayDismissed && !otaOverlayMinimized && (
@@ -232,8 +235,8 @@ fun VoidAlliancesApp(
     )
     val drawerOpen = visorVisible && ownPlanet != null && (selectedSlotId != null || planetPanelOpen || selectedRemotePlanetId != null || selectedAnomalyId != null)
     val modalOpen = showSettings || showProfile || battleSummaryReport != null ||
-        showEmpireLog || showAlliance || showFleetTroops || showDebugLog ||
-        showAdminPanel || showOfflineSummary || showOtaOverlay || !state.profileInitialized
+        activeReplay != null || showEmpireLog || showAlliance || showFleetTroops ||
+        showDebugLog || showAdminPanel || showOfflineSummary || showOtaOverlay || !state.profileInitialized
     val overlayOpen = modalOpen || drawerOpen
     // Пролог-обучение: отметки по осмотру карты и склада своей планеты.
     LaunchedEffect(scale, state.profileInitialized) {
@@ -326,20 +329,7 @@ fun VoidAlliancesApp(
     }
 
     Box(modifier.fillMaxSize().background(VisorColors.Void)) {
-        val replay = activeReplay
-        if (replay != null) {
-            BattleReplayScreen(
-                replay = replay,
-                accent = accent,
-                attackerFaction = state.player.faction,
-                onExit = {
-                    activeReplay = null
-                    battleSummaryReport = replay.report
-                },
-                modifier = Modifier.fillMaxSize().windowInsetsPadding(safeInsets),
-            )
-        } else {
-            // --- 1. Слой OpenGL-сцены и карты (zIndex 0f..2f) ---
+        // --- 1. Слой OpenGL-сцены и карты (zIndex 0f..2f) ---
             when (scale) {
                 MapScale.GALAXY -> {
                     GalaxyMapLayer(
@@ -406,10 +396,6 @@ fun VoidAlliancesApp(
                                 planetPanelOpen = false
                                 selectedAnomalyId = anomaly.id
                             },
-                            onWarpExit = {
-                                clearSelection()
-                                scale = MapScale.GALAXY
-                            },
                             projection = projection,
                             backdrop = false,
                             selectedAnomalyId = selectedAnomalyId,
@@ -462,8 +448,9 @@ fun VoidAlliancesApp(
                                 accent = accent,
                                 projection = projection,
                                 backdrop = false,
-                                showCallouts = visorVisible && !overlayOpen,
+                                showCallouts = visorVisible && !modalOpen,
                                 showInfoButton = false,
+                                drawerOpen = drawerOpen,
                                 labelInsets = safeInsets,
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -530,7 +517,19 @@ fun VoidAlliancesApp(
                     )
                 },
                 leftContent = { _ ->
-                    VisorText(scaleHeaderLabel, style = VisorType.micro, color = VisorColors.TextDim)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorText(scaleHeaderLabel, style = VisorType.micro, color = VisorColors.TextDim)
+                        if (scale == MapScale.GALAXY || scale == MapScale.SYSTEM) {
+                            VisorCoordsPill(
+                                prefix = if (scale == MapScale.GALAXY) "GX/GY" else "XY",
+                                coords = if (scale == MapScale.GALAXY) galaxyCoordsText else systemCoordsText,
+                                accent = accent,
+                            )
+                        }
+                    }
                     // Пролог-обучение: одна компактная подсказка без блокировки игры.
                     var prologueDismissedLocally by rememberSaveable(state.prologue.startedAt) {
                         mutableStateOf(false)
@@ -665,26 +664,39 @@ fun VoidAlliancesApp(
                             clearSelection()
                         },
                         onToggleVisor = { visorVisible = !visorVisible },
-                        coordsPrefix = when (scale) {
-                            MapScale.GALAXY -> "GX/GY"
-                            MapScale.SYSTEM -> "XY"
-                            MapScale.BASE -> null
-                        },
-                        coordsText = when (scale) {
-                            MapScale.GALAXY -> galaxyCoordsText
-                            MapScale.SYSTEM -> systemCoordsText
-                            MapScale.BASE -> null
-                        },
                         onOpenFleetTroops = { showFleetTroops = true },
                         onOpenDebugLog = { showDebugLog = true },
                     )
                 },
                 minimizedToggle = {
-                    VisorToggle(
-                        hidden = true,
-                        accent = accent,
-                        onToggle = { visorVisible = true },
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        VisorToggle(
+                            hidden = true,
+                            accent = accent,
+                            onToggle = { visorVisible = true },
+                        )
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BottomScaleNavBar(
+                                selected = scale,
+                                accent = accent,
+                                onSelect = { nextScale ->
+                                    scale = nextScale
+                                    if (nextScale == MapScale.BASE && ownPlanet != null) {
+                                        selectedSystemId = ownPlanet.systemId
+                                    }
+                                    clearSelection()
+                                    visorVisible = true
+                                },
+                            )
+                        }
+                    }
                 },
             )
 
@@ -974,18 +986,38 @@ fun VoidAlliancesApp(
                     localPlayerId = state.player.id,
                     accent = accent,
                     onDismiss = {
+                        seenReportIds += report.battleId
                         if (report.battleId !in dismissedReportIds) {
                             dismissedReportIds = dismissedReportIds + report.battleId
+                        }
+                        if (battleBannerReport?.battleId == report.battleId) {
+                            battleBannerReport = null
                         }
                         battleSummaryReport = null
                     },
                     onWatchReplay = {
+                        seenReportIds += report.battleId
                         if (report.battleId !in dismissedReportIds) {
                             dismissedReportIds = dismissedReportIds + report.battleId
                         }
                         battleSummaryReport = null
                         activeReplay = report.toReplay()
                     },
+                )
+            }
+            activeReplay?.let { replay ->
+                BattleReplayScreen(
+                    replay = replay,
+                    accent = accent,
+                    attackerFaction = state.player.faction,
+                    onExit = {
+                        activeReplay = null
+                        battleSummaryReport = replay.report
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(safeInsets)
+                        .zIndex(38f),
                 )
             }
             if (showOtaOverlay) {
@@ -1174,7 +1206,6 @@ fun VoidAlliancesApp(
                     }
                 }
             }
-        }
     }
 }
 

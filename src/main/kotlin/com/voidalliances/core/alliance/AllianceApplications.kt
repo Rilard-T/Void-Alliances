@@ -101,7 +101,8 @@ object AllianceApplications {
                 joinedAt = now,
                 ai = application.ai
             ),
-            pendingApplications = alliance.pendingApplications.filterNot { it.id == applicationId }
+            pendingApplications = alliance.pendingApplications.filterNot { it.id == applicationId },
+            resolvedApplicationIds = (alliance.resolvedApplicationIds + applicationId).toList().takeLast(64).toSet()
         )
         val event = EmpireEvent(
             id = "evt_leader_join_${application.id}",
@@ -133,7 +134,8 @@ object AllianceApplications {
             return AllianceApplicationResult.Refused(AllianceApplicationRefusal.NOT_FOUND)
         }
         val updated = alliance.copy(
-            pendingApplications = alliance.pendingApplications.filterNot { it.id == applicationId }
+            pendingApplications = alliance.pendingApplications.filterNot { it.id == applicationId },
+            resolvedApplicationIds = (alliance.resolvedApplicationIds + applicationId).toList().takeLast(64).toSet()
         )
         return AllianceApplicationResult.Done(
             state.copy(alliances = state.alliances.map { if (it.id == alliance.id) updated else it })
