@@ -100,7 +100,7 @@ object ShipCatalog {
         ShipClass.FIGHTER to ShipStats(hp = 220.0, shield = 120.0, damage = 90.0, speed = 620.0, cargoCapacity = 50.0, troopCapacity = 0.0),
         ShipClass.BOMBER to ShipStats(hp = 360.0, shield = 140.0, damage = 180.0, speed = 520.0, cargoCapacity = 40.0, troopCapacity = 0.0),
         ShipClass.CARRIER to ShipStats(hp = 900.0, shield = 400.0, damage = 60.0, speed = 380.0, cargoCapacity = 300.0, troopCapacity = 100.0),
-        ShipClass.CARGO to ShipStats(hp = 300.0, shield = 90.0, damage = 5.0, speed = 420.0, cargoCapacity = 800.0, troopCapacity = 50.0)
+        ShipClass.CARGO to ShipStats(hp = 300.0, shield = 90.0, damage = 5.0, speed = 420.0, cargoCapacity = 800.0, troopCapacity = 0.0)
     )
 
     /** Стоимость одного корабля MK1; для MK2/MK3 умножается на tier.costMultiplier. */

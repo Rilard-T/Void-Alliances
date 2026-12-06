@@ -1,6 +1,7 @@
 package com.voidalliances.core.fleet
 
 import com.voidalliances.core.balance.BalanceConfig
+import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FleetMission
@@ -12,6 +13,7 @@ import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.StarSystem
 import com.voidalliances.core.model.TroopType
 import kotlin.test.Test
@@ -29,10 +31,12 @@ class FleetLoadoutTest {
     private val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
 
     @Test
-    fun `troop capacity sums ship slots`() {
-        // CARRIER MK1 = 100 мест, CARGO MK1 = 50, FIGHTER = 0.
+    fun `troop capacity sums carrier slots only while cargo carries resources`() {
+        // По правилам GoFA десант перевозит только авианосец (CARRIER MK1 = 100 мест),
+        // транспорт (CARGO) отвечает только за грузы (troopCapacity = 0, cargoCapacity = 800).
         val ships = mapOf(carrier to 1, cargo to 1, fighter to 3)
-        assertEquals(150.0, FleetLoadout.troopCapacity(ships))
+        assertEquals(100.0, FleetLoadout.troopCapacity(ships))
+        assertEquals(0.0, FleetLoadout.troopCapacity(mapOf(cargo to 2)))
         assertEquals(800.0, FleetLoadout.cargoCapacity(mapOf(cargo to 1)))
         assertEquals(0.0, FleetLoadout.cargoCapacity(mapOf(cargo to 0, carrier to 0)))
     }
@@ -73,13 +77,17 @@ class FleetLoadoutTest {
     }
 
     @Test
-    fun `normalize drops overflow beyond capacity`() {
+    fun `normalize drops overflow beyond capacity and keeps troops off cargo ships`() {
         val garrison = mapOf(TroopType.SIEGE_TANK to 20, TroopType.INFANTRY to 50)
         val requested = mapOf(TroopType.SIEGE_TANK to 20, TroopType.INFANTRY to 50)
-        val normalized = FleetLoadout.normalize(mapOf(cargo to 1), garrison, requested)
-        // У CARGO 50 мест: 5 осадных танков по 10 = ровно 50, пехота не влезает.
-        assertEquals(mapOf(TroopType.SIEGE_TANK to 5), normalized)
-        assertTrue(FleetLoadout.fits(mapOf(cargo to 1), normalized))
+        val normalizedCarrier = FleetLoadout.normalize(mapOf(carrier to 1), garrison, requested)
+        // У CARRIER MK1 100 мест: 10 осадных танков по 10 = ровно 100, пехота не влезает.
+        assertEquals(mapOf(TroopType.SIEGE_TANK to 10), normalizedCarrier)
+        assertTrue(FleetLoadout.fits(mapOf(carrier to 1), normalizedCarrier))
+
+        // На транспорт (CARGO) десант не грузится.
+        val normalizedCargo = FleetLoadout.normalize(mapOf(cargo to 1), garrison, requested)
+        assertTrue(normalizedCargo.isEmpty())
     }
 
     @Test
@@ -253,24 +261,32 @@ class FleetLoadoutTest {
 
     @Test
     fun `mission plan is clipped by the ships left on orbit`() {
-        // План набирался под авианосец и транспорт (150 мест).
+        // План набирался под два авианосца (200 мест: 10 танков = 100 + 10 мехов = 40 → 140).
         val saved = mapOf(TroopType.SIEGE_TANK to 10, TroopType.MECH to 10)
         val garrison = mapOf(TroopType.SIEGE_TANK to 10, TroopType.MECH to 10)
         val before = FleetLoadout.planForMission(
-            ships = mapOf(carrier to 1, cargo to 1),
+            ships = mapOf(carrier to 2, cargo to 1),
             garrison = garrison,
             planned = saved,
         )
         assertEquals(saved, before)
 
-        // Авианосец погиб — на транспорте (50 мест) влезает 5 танков.
-        val after = FleetLoadout.planForMission(
+        // Остался один авианосец (100 мест): влезает 10 танков, мехи отсекаются.
+        val oneCarrier = FleetLoadout.planForMission(
+            ships = mapOf(carrier to 1, cargo to 1),
+            garrison = garrison,
+            planned = saved,
+        )
+        assertEquals(mapOf(TroopType.SIEGE_TANK to 10), oneCarrier)
+        assertTrue(FleetLoadout.fits(mapOf(carrier to 1, cargo to 1), oneCarrier))
+
+        // Авианосец погиб — на одном транспорте десантных мест нет.
+        val cargoOnly = FleetLoadout.planForMission(
             ships = mapOf(cargo to 1),
             garrison = garrison,
             planned = saved,
         )
-        assertEquals(mapOf(TroopType.SIEGE_TANK to 5), after)
-        assertTrue(FleetLoadout.fits(mapOf(cargo to 1), after))
+        assertTrue(cargoOnly.isEmpty())
     }
 
     @Test
@@ -473,5 +489,90 @@ class FleetLoadoutTest {
         assertEquals(3, FleetLoadout.empireFlagshipCount(state))
         assertEquals(2, FleetLoadout.flagshipLimit(state, rules))
         assertEquals(0, FleetLoadout.remainingFlagshipSlots(state, rules))
+    }
+
+    @Test
+    fun `peaceful anomaly auto-selects nearest light ship planet including neighboring system without carrier`() {
+        val interceptor = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
+        val sol = StarSystem(id = "system_sol", name = "Sol", x = 0.0, y = 0.0)
+        val kepler = StarSystem(id = "system_kepler", name = "Kepler", x = 14.0, y = 9.0)
+        val vega = StarSystem(id = "system_vega", name = "Vega", x = -17.0, y = 13.0)
+
+        // В целевой системе Kepler у игрока нет свободных кораблей (только колония без флота),
+        // в дальней Vega — только перехватчик, а в ближайшей Sol — транспорт, в соседней альфа-планете — перехватчик.
+        val emptyInKepler = Planet(
+            id = "planet_kepler_empty",
+            systemId = "system_kepler",
+            ownerId = "p1",
+            name = "Kepler Empty",
+            orbit = 1,
+            biome = Biome.ICE,
+            stationedFleet = mapOf(carrier to 1), // Только авианосец — не должен подставляться на мирный сигнал!
+        )
+        val nearestSolWithInterceptor = Planet(
+            id = "planet_helios",
+            systemId = "system_sol",
+            ownerId = "p1",
+            name = "Helios Prime",
+            orbit = 2,
+            biome = Biome.TERRAN,
+            stationedFleet = mapOf(carrier to 1, interceptor to 3, cargo to 1),
+        )
+        val farVegaWithCargo = Planet(
+            id = "planet_vega_outpost",
+            systemId = "system_vega",
+            ownerId = "p1",
+            name = "Vega Outpost",
+            orbit = 2,
+            biome = Biome.DESERT,
+            stationedFleet = mapOf(cargo to 2),
+        )
+        val anomaly = SpaceAnomaly(
+            id = "anom_kepler_peaceful",
+            systemId = "system_kepler",
+            type = AnomalyType.ASTEROID_CACHE,
+            guardFleet = emptyMap(),
+            orbit = 2,
+            expiresAt = 100_000L,
+        )
+        val state = GameState(
+            player = PlayerProfile(id = "p1", nickname = "Cmdr", faction = Faction.AEGIS),
+            systems = listOf(sol, kepler, vega),
+            planets = listOf(emptyInKepler, nearestSolWithInterceptor, farVegaWithCargo),
+            anomalies = listOf(anomaly),
+        )
+
+        val pickedOrigin = FleetLoadout.resolvePeacefulAnomalyOrigin(
+            state = state,
+            originOptions = listOf(emptyInKepler, farVegaWithCargo, nearestSolWithInterceptor),
+            fallbackOrigin = emptyInKepler,
+            anomaly = anomaly,
+        )
+        assertEquals("planet_helios", pickedOrigin.id)
+
+        val draft = FleetLoadout.draftForPeacefulAnomaly(pickedOrigin, anomaly.requiredShipClasses)
+        assertNull(draft.flagship)
+        assertEquals(mapOf(interceptor to 1), draft.selectedShips)
+
+        // Если в ближайшей системе вообще нет перехватчика, берётся транспорт из ближайшей доступной планеты.
+        val pickedCargoOrigin = FleetLoadout.resolvePeacefulAnomalyOrigin(
+            state = state,
+            originOptions = listOf(emptyInKepler, farVegaWithCargo),
+            fallbackOrigin = emptyInKepler,
+            anomaly = anomaly,
+        )
+        assertEquals("planet_vega_outpost", pickedCargoOrigin.id)
+        val cargoDraft = FleetLoadout.draftForPeacefulAnomaly(pickedCargoOrigin)
+        assertEquals(mapOf(cargo to 1), cargoDraft.selectedShips)
+    }
+
+    @Test
+    fun `combatShips excludes cargo transports from assault formation`() {
+        val mixed = mapOf(carrier to 1, fighter to 4, cargo to 2)
+        val combat = FleetLoadout.combatShips(mixed)
+        val transport = FleetLoadout.transportShips(mixed)
+
+        assertEquals(mapOf(carrier to 1, fighter to 4), combat)
+        assertEquals(mapOf(cargo to 2), transport)
     }
 }

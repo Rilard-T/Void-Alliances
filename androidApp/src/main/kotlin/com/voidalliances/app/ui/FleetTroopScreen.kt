@@ -350,11 +350,12 @@ private fun TroopLoadSection(
             style = VisorType.micro,
             color = VisorColors.TextDim,
         )
-    } else if (!summary.hasFleet) {
+    } else if (capacity <= 0.0) {
         VisorText(
-            "НЕТ КОРАБЛЕЙ С ДЕСАНТНЫМИ МЕСТАМИ",
+            "НУЖЕН АВИАНОСЕЦ НА ОРБИТЕ — ДЕСАНТ ПЕРЕВОЗИТ ТОЛЬКО АВИАНОСЕЦ",
             style = VisorType.micro,
             color = VisorColors.TextDim,
+            maxLines = 2,
         )
     } else {
         FleetLoadout.LOAD_ORDER.forEach { troop ->

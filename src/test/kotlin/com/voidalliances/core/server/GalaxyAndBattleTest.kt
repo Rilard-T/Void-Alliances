@@ -58,7 +58,7 @@ class GalaxyAndBattleTest {
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_kepler",
                 missionType = MissionType.ATTACK,
-                ships = mapOf(fighter to 2, cargoShip to 1, carrier to 1),
+                ships = mapOf(fighter to 2, carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to 10),
                 cargo = Resources(metal = 100.0)
             )
@@ -115,7 +115,7 @@ class GalaxyAndBattleTest {
             name = "Guard Post",
             biome = Biome.DESERT,
             orbit = 4,
-            stationedFleet = mapOf(ShipType(ShipClass.CARGO, ShipTier.MK1) to 1)
+            stationedFleet = mapOf(fighter to 1)
         )
         val game = LocalAuthoritativeServer(
             clock = { now },
@@ -224,8 +224,7 @@ class GalaxyAndBattleTest {
             RaidAnomalyRequest(
                 originPlanetId = "planet_helios",
                 anomalyId = "anomaly_cache",
-                ships = mapOf(interceptor to 2, cargoShip to 1, carrier to 1),
-                troops = mapOf(TroopType.INFANTRY to 5)
+                ships = mapOf(interceptor to 2)
             )
         )
         val mission = launched.fleets.single()
@@ -268,19 +267,17 @@ class GalaxyAndBattleTest {
         assertEquals(6.0, Economy.distanceUnits(sol, 1, sol, 4), 1e-9)
 
         // Время полёта ограничено самым медленным кораблём флота.
-        // Дистанция Kepler→Vega (~31 unit): перехватчик упирается в минимум,
-        // транспорт всё ещё летит дольше него.
+        // На коротком участке перехватчик упирается в минимум 25 с, а транспорт на длинном маршруте летит дольше.
         val mixed = Economy.travelSeconds(31.0, mapOf(interceptor to 1, cargoShip to 1), Faction.AEGIS)
-        val fastOnly = Economy.travelSeconds(31.0, mapOf(interceptor to 1), Faction.AEGIS)
-        assertTrue(mixed > fastOnly, "Транспорт медленнее перехватчика и задаёт время полёта")
+        val fastOnly = Economy.travelSeconds(10.0, mapOf(interceptor to 1), Faction.AEGIS)
+        assertTrue(mixed > Economy.travelSeconds(31.0, mapOf(interceptor to 1), Faction.AEGIS), "Транспорт медленнее перехватчика и задаёт время полёта")
 
-        // Стратегический темп: даже короткий прыжок занимает не меньше 120 с.
         assertEquals(Economy.MIN_TRAVEL_SECONDS, fastOnly)
         assertTrue(mixed >= Economy.MIN_TRAVEL_SECONDS)
         val anomaly = Economy.anomalyTravelSeconds(5.0, mapOf(interceptor to 1), Faction.AEGIS)
         assertTrue(
             anomaly in Economy.MIN_TRAVEL_SECONDS..Economy.MAX_ANOMALY_TRAVEL_SECONDS,
-            "Полёт на аномалию должен длиться 120–300 с, а не $anomaly"
+            "Полёт на аномалию должен длиться ${Economy.MIN_TRAVEL_SECONDS}–${Economy.MAX_ANOMALY_TRAVEL_SECONDS} с, а не $anomaly"
         )
     }
 
@@ -396,7 +393,7 @@ class GalaxyAndBattleTest {
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_neutral",
                 missionType = MissionType.COLONIZE,
-                ships = mapOf(cargoShip to 1),
+                ships = mapOf(carrier to 1, cargoShip to 1),
                 cargo = Resources(metal = 50.0)
             )
         )
@@ -425,8 +422,7 @@ class GalaxyAndBattleTest {
             RaidAnomalyRequest(
                 originPlanetId = "planet_helios",
                 anomalyId = "anomaly_cache",
-                ships = mapOf(interceptor to 2, cargoShip to 1, carrier to 1),
-                troops = mapOf(TroopType.INFANTRY to 5)
+                ships = mapOf(interceptor to 2)
             )
         )
         val mission = launched.fleets.single()

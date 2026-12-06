@@ -232,7 +232,6 @@ class LocalAuthoritativeServerTest {
                 missionType = MissionType.ATTACK,
                 ships = mapOf(
                     ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 2,
-                    ShipType(ShipClass.CARGO, ShipTier.MK1) to 1,
                     carrier to 1
                 ),
                 troops = mapOf(TroopType.INFANTRY to 20)
@@ -318,7 +317,7 @@ class LocalAuthoritativeServerTest {
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_kepler",
                 missionType = MissionType.SPY,
-                ships = mapOf(interceptor to 1, cargoShip to 1),
+                ships = mapOf(interceptor to 1, carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to 2),
                 cargo = Resources(metal = 100.0, gas = 50.0)
             )
@@ -372,7 +371,7 @@ class LocalAuthoritativeServerTest {
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_second",
                 missionType = MissionType.DEPLOY,
-                ships = mapOf(cargoShip to 1),
+                ships = mapOf(carrier to 1, cargoShip to 1),
                 troops = mapOf(TroopType.INFANTRY to 2)
             )
         )
@@ -446,13 +445,12 @@ class LocalAuthoritativeServerTest {
         )
         val game = LocalAuthoritativeServer(clock = { now }, seed = base.copy(planets = base.planets.map { if (it.id == "planet_vesta") target else it }))
         val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
-        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
         val launched = game.launchFleet(
             LaunchFleetRequest(
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_vesta",
                 missionType = MissionType.ATTACK,
-                ships = mapOf(fighter to 2, cargoShip to 1, carrier to 1),
+                ships = mapOf(fighter to 2, carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to 20),
             )
         )
@@ -475,13 +473,12 @@ class LocalAuthoritativeServerTest {
         )
         val game = LocalAuthoritativeServer(clock = { now }, seed = base.copy(planets = base.planets.map { if (it.id == "planet_kepler") target else it }))
         val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
-        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
         val launched = game.launchFleet(
             LaunchFleetRequest(
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_kepler",
                 missionType = MissionType.ATTACK,
-                ships = mapOf(fighter to 2, cargoShip to 1, carrier to 1),
+                ships = mapOf(fighter to 2, carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to 20),
             )
         )
@@ -507,13 +504,12 @@ class LocalAuthoritativeServerTest {
             seed = base.copy(planets = base.planets.map { if (it.id == target.id) target else it })
         )
         val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
-        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
         val launched = game.launchFleet(
             LaunchFleetRequest(
                 originPlanetId = origin.id,
                 targetPlanetId = target.id,
                 missionType = MissionType.ATTACK,
-                ships = mapOf(fighter to 2, cargoShip to 1, carrier to 1),
+                ships = mapOf(fighter to 2, carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to 20),
             )
         )
@@ -605,13 +601,12 @@ class LocalAuthoritativeServerTest {
         )
         // Сосед под протекторатом (HQ 1), но у игрока уже HQ 4 — захват должен открыться.
         val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
-        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
         val launched = game.launchFleet(
             LaunchFleetRequest(
                 originPlanetId = home.id,
                 targetPlanetId = "planet_vesta",
                 missionType = MissionType.ATTACK,
-                ships = mapOf(fighter to 2, cargoShip to 1, carrier to 1),
+                ships = mapOf(fighter to 2, carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to 20)
             )
         )
@@ -660,7 +655,7 @@ class LocalAuthoritativeServerTest {
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_second",
                 missionType = MissionType.DEPLOY,
-                ships = mapOf(cargoShip to 1),
+                ships = mapOf(carrier to 1, cargoShip to 1),
                 troops = mapOf(TroopType.INFANTRY to 2)
             )
         )
@@ -706,7 +701,7 @@ class LocalAuthoritativeServerTest {
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_sol_horizon",
                 missionType = MissionType.COLONIZE,
-                ships = mapOf(cargoShip to 1, interceptor to 1),
+                ships = mapOf(carrier to 1, cargoShip to 1, interceptor to 1),
                 troops = mapOf(TroopType.INFANTRY to 3),
                 cargo = Resources(metal = 100.0, gas = 50.0, crystals = 10.0)
             )
@@ -770,12 +765,13 @@ class LocalAuthoritativeServerTest {
         )
 
         // 1. Колонизация с пустым трюмом: у колонии пустой склад и нет HQ.
+        // Межсистемная колонизация с десантом летит на авианосце.
         val colonization = game.launchFleet(
             LaunchFleetRequest(
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_frontier",
                 missionType = MissionType.COLONIZE,
-                ships = mapOf(cargoShip to 1),
+                ships = mapOf(carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to 2),
                 cargo = Resources()
             )
@@ -853,14 +849,13 @@ class LocalAuthoritativeServerTest {
         )
         val game = LocalAuthoritativeServer(clock = { now }, seed = seed)
         val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
-        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
 
         val launched = game.launchFleet(
             LaunchFleetRequest(
                 originPlanetId = home.id,
                 targetPlanetId = target.id,
                 missionType = MissionType.ATTACK,
-                ships = mapOf(fighter to 2, cargoShip to 1, carrier to 1),
+                ships = mapOf(fighter to 2, carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to 20)
             )
         )
@@ -890,9 +885,9 @@ class LocalAuthoritativeServerTest {
         val finalState = game.getPlayerState()
         assertTrue(finalState.fleets.isEmpty())
         val homeAfter = finalState.planet(home.id)!!.stationedFleet
-        // На базе ровно вернувшиеся корабли: истребители и транспорт не пропали.
+        // На базе ровно вернувшиеся боевые корабли: истребители и авианосец не пропали.
         assertEquals(returning.ships.getOrDefault(fighter, 0), homeAfter.getOrDefault(fighter, 0))
-        assertEquals(returning.ships.getOrDefault(cargoShip, 0), homeAfter.getOrDefault(cargoShip, 0))
+        assertEquals(returning.ships.getOrDefault(carrier, 0), homeAfter.getOrDefault(carrier, 0))
     }
 
     @Test
@@ -907,7 +902,7 @@ class LocalAuthoritativeServerTest {
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_sol_horizon",
                 missionType = MissionType.COLONIZE,
-                ships = mapOf(cargoShip to 1),
+                ships = mapOf(carrier to 1, cargoShip to 1),
                 troops = mapOf(TroopType.INFANTRY to 2),
                 cargo = Resources(metal = 100.0, gas = 50.0, crystals = 10.0)
             )
@@ -950,7 +945,7 @@ class LocalAuthoritativeServerTest {
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_second",
                 missionType = MissionType.TRANSPORT,
-                ships = mapOf(cargoShip to 1),
+                ships = mapOf(carrier to 1, cargoShip to 1),
                 troops = mapOf(TroopType.INFANTRY to 2),
                 cargo = Resources(metal = 50.0)
             )

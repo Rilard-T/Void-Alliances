@@ -93,7 +93,7 @@ class MechanicsTest {
                 originPlanetId = "planet_helios",
                 targetPlanetId = target.id,
                 missionType = MissionType.ATTACK,
-                ships = mapOf(fighter to 2, cargo to 1, carrier to 1),
+                ships = mapOf(fighter to 2, carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to 20)
             )
         )
@@ -412,13 +412,13 @@ class MechanicsTest {
         assertEquals(GameErrorCode.INVALID_REQUEST, error.code)
         assertTrue(game.getPlayerState().fleets.isEmpty())
 
-        // С авианосцем миссия запускается.
+        // С авианосцем миссия запускается (транспорт остаётся в блоке снабжения).
         val launched = game.launchFleet(
             LaunchFleetRequest(
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_kepler",
                 missionType = MissionType.ATTACK,
-                ships = mapOf(fighter to 2, cargo to 1, carrier to 1)
+                ships = mapOf(fighter to 2, carrier to 1)
             )
         )
         assertEquals(1, launched.fleets.size)

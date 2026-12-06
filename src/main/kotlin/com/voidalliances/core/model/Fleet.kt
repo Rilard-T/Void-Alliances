@@ -32,23 +32,16 @@ object MissionRules {
 
     /**
      * Длительность процедуры на орбите по типу миссии. Значения совпадают с
-     * дефолтами [BalanceConfig]: боевые/дальние — 300 с, разведка и переброска — 120 с.
+     * дефолтами [BalanceConfig]: атака/колонизация — 30 с, транспорт/аномалии — 20 с,
+     * разведка и переброска — 15 с.
      */
-    fun orbitProcedureMs(type: MissionType): Long = when (type) {
-        MissionType.ATTACK -> 300_000L
-        MissionType.SPY -> 120_000L
-        MissionType.TRANSPORT -> 300_000L
-        MissionType.DEPLOY -> 120_000L
-        MissionType.COLONIZE -> 300_000L
-    }
+    fun orbitProcedureMs(type: MissionType): Long = BalanceConfig.default().missions.orbitMs(type)
 
     /**
-     * Длительность процедуры для конкретной миссии. Флот, прилетевший на
-     * аномалию, работает столько же, сколько бой на планете: это одна и та же
-     * боевая процедура.
+     * Длительность процедуры для конкретной миссии (на аномалиях — [BalanceConfig.MissionRulesConfig.anomalyOrbitMs]).
      */
     fun orbitProcedureMs(mission: FleetMission): Long =
-        if (mission.targetAnomalyId != null) 300_000L else orbitProcedureMs(mission.missionType)
+        orbitProcedureMs(mission, BalanceConfig.default())
 
     /**
      * Версия с настраиваемым балансом: DEV-консоль может менять тайминги

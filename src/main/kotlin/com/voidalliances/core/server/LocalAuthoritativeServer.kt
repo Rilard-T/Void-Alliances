@@ -1515,16 +1515,40 @@ class LocalAuthoritativeServer(
                 "На планете недостаточно груза для погрузки"
             )
         }
-        // Бой начинается только с флагманом: авианосец — обязательный юнит,
-        // с мостика которого ведётся бой и который держит тыл строя.
-        if (request.missionType == MissionType.ATTACK && !MissionRules.hasFlagship(ships)) {
+        val targetSystemId = targetPlanet?.systemId ?: requireNotNull(targetAnomaly).systemId
+        val isInterSystem = origin.systemId != targetSystemId
+        val isPeacefulAnomaly = targetAnomaly != null && targetAnomaly.isPeaceful
+        val hasTroops = request.troops.values.any { it > 0 }
+        val isCombatAssault = request.missionType == MissionType.ATTACK && !isPeacefulAnomaly
+
+        // Бой на планете или охраняемой аномалии начинается только с флагманом-авианосцем;
+        // мирные/исследовательские сигналы доступны лёгким кораблям (перехватчик/транспорт)
+        // без авианосца. Транспорт не входит в боевой штурм.
+        if (isCombatAssault && !MissionRules.hasFlagship(ships)) {
             throw GameException(
                 GameErrorCode.INVALID_REQUEST,
                 "Для боя нужен флагман: включите в состав авианосец"
             )
         }
-        if (request.missionType == MissionType.COLONIZE && ships.none { it.key.hull == ShipClass.CARGO }) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Для колонизации нужен хотя бы один транспортный корабль")
+        if (isCombatAssault && ships.any { it.key.hull == ShipClass.CARGO }) {
+            throw GameException(
+                GameErrorCode.INVALID_REQUEST,
+                "Транспорт не участвует в боевом штурме — оставьте его для грузов и снабжения"
+            )
+        }
+        if (request.missionType == MissionType.COLONIZE) {
+            if ((isInterSystem || hasTroops) && !MissionRules.hasFlagship(ships)) {
+                throw GameException(
+                    GameErrorCode.INVALID_REQUEST,
+                    "Для межсистемной колонизации и перевозки десанта нужен авианосец"
+                )
+            }
+            if (ships.none { it.key.hull == ShipClass.CARRIER || it.key.hull == ShipClass.CARGO }) {
+                throw GameException(
+                    GameErrorCode.INVALID_REQUEST,
+                    "Для колонизации нужен авианосец или транспортный корабль"
+                )
+            }
         }
 
         val cargoCapacity = ships.entries.sumOf { (ship, count) ->
@@ -1555,7 +1579,6 @@ class LocalAuthoritativeServer(
 
         // Дистанция считается по реальным 2D-координатам (x, y) внутри системы
         // и 3-сегментному маршруту с варпом по координатам систем (gx, gy).
-        val targetSystemId = targetPlanet?.systemId ?: requireNotNull(targetAnomaly).systemId
         val originCoords = current.planetLocalCoords(origin)
         val targetCoords = when {
             targetPlanet != null -> current.planetLocalCoords(targetPlanet)
@@ -1567,10 +1590,10 @@ class LocalAuthoritativeServer(
             }
         } ?: Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
         val travelSeconds = if (targetAnomaly != null || request.missionType == MissionType.SPY) {
-            // Разведка и PvE-сигналы используют ускоренный маршрут (120–300 с).
-            Economy.anomalyTravelSeconds(dist, ships, current.player.faction)
+            // Разведка и PvE-сигналы используют ускоренный маршрут из BalanceConfig.
+            Economy.anomalyTravelSeconds(dist, ships, current.player.faction, balanceConfig)
         } else {
-            Economy.travelSeconds(dist, ships, current.player.faction)
+            Economy.travelSeconds(dist, ships, current.player.faction, balanceConfig)
         }
         val arrivalTime = now + travelSeconds * 1000L
 
@@ -1712,9 +1735,9 @@ class LocalAuthoritativeServer(
                     Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
                 }
                 if (mission.targetAnomalyId != null || mission.missionType == MissionType.SPY) {
-                    Economy.anomalyTravelSeconds(dist, ships, state.player.faction)
+                    Economy.anomalyTravelSeconds(dist, ships, state.player.faction, balanceConfig)
                 } else {
-                    Economy.travelSeconds(dist, ships, state.player.faction)
+                    Economy.travelSeconds(dist, ships, state.player.faction, balanceConfig)
                 }
             }
             resolvedFleets += mission.copy(
@@ -1744,7 +1767,13 @@ class LocalAuthoritativeServer(
                     // База потеряна, пока флот был в рейде: корабли, десант и груз
                     // не отдаются врагу и не телепортируются — флот идёт на
                     // ближайшую свою планету своим обычным ходом.
-                    val seconds = state.travelSecondsBetween(berth.id, home.systemId, home.orbit, mission.ships)
+                    val seconds = state.travelSecondsBetween(
+                        originPlanetId = berth.id,
+                        targetSystemId = home.systemId,
+                        targetOrbit = home.orbit,
+                        ships = mission.ships,
+                        accelerated = mission.targetAnomalyId != null || mission.missionType == MissionType.SPY
+                    )
                     resolvedFleets += mission.copy(
                         originPlanetId = berth.id,
                         status = MissionStatus.RETURNING,
@@ -2784,7 +2813,8 @@ class LocalAuthoritativeServer(
         originPlanetId: String,
         targetSystemId: String?,
         targetOrbit: Int,
-        ships: Map<ShipType, Int>
+        ships: Map<ShipType, Int>,
+        accelerated: Boolean = false
     ): Long {
         val origin = planet(originPlanetId) ?: return 0L
         val fromSystem: StarSystem? = system(origin.systemId)
@@ -2796,7 +2826,11 @@ class LocalAuthoritativeServer(
         } else {
             Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
         }
-        return Economy.travelSeconds(distance, ships, player.faction)
+        return if (accelerated) {
+            Economy.anomalyTravelSeconds(distance, ships, player.faction, balanceConfig)
+        } else {
+            Economy.travelSeconds(distance, ships, player.faction, balanceConfig)
+        }
     }
 
     /**
@@ -2905,8 +2939,8 @@ class LocalAuthoritativeServer(
         /** Протекторат снимается, когда HQ игрока достигает этого уровня. */
         const val PROTECTORATE_HQ_LEVEL = 3
 
-        /** Максимальная длительность полёта разведки (ускоренный маршрут), 300 с. */
-        const val SPY_MAX_TRAVEL_MS = 300_000L
+        /** Максимальная длительность полёта разведки (ускоренный маршрут), 180 с. */
+        const val SPY_MAX_TRAVEL_MS = 180_000L
 
         /** Максимальный реальный dt за кадр (10 мин), чтобы после паузы не было скачка. */
 

@@ -75,21 +75,28 @@ data class BalanceConfig(
     )
 
     /**
-     * Тайминги процедур на орбите по типу миссии (мс).
+     * Тайминги процедур на орбите и параметры перелётов по типу миссии.
      *
-     * Спокойный стратегический темп: боевые и дальние процедуры длятся
-     * 300 с, разведка и переброска — 120 с, вместо прежних 4–12 с.
+     * Динамичный темп в духе GoFA: короткая орбитальная процедура (15–30 с)
+     * без зависания флота на орбите по 4–5 минут и ускоренные межсистемные
+     * перелёты, настраиваемые из живого [BalanceConfig].
      */
     @Serializable
     data class MissionRulesConfig(
-        val attackOrbitMs: Long = 300_000L,
-        val spyOrbitMs: Long = 120_000L,
-        val transportOrbitMs: Long = 300_000L,
-        val deployOrbitMs: Long = 120_000L,
-        val colonizeOrbitMs: Long = 300_000L,
-        val anomalyOrbitMs: Long = 300_000L,
+        val attackOrbitMs: Long = 30_000L,
+        val spyOrbitMs: Long = 15_000L,
+        val transportOrbitMs: Long = 20_000L,
+        val deployOrbitMs: Long = 15_000L,
+        val colonizeOrbitMs: Long = 30_000L,
+        val anomalyOrbitMs: Long = 20_000L,
         /** Максимальное время полёта разведки: старые сейвы сжимаются до него. */
-        val spyMaxTravelMs: Long = 1_200_000L
+        val spyMaxTravelMs: Long = 180_000L,
+        /** Глобальный множитель скорости перелёта между планетами и системами. */
+        val travelSpeedMultiplier: Double = 2.5,
+        /** Минимальная длительность перелёта в секундах. */
+        val minTravelSeconds: Long = 25L,
+        /** Потолок длительности полёта на разведку и PvE-аномалии в секундах. */
+        val maxAnomalyTravelSeconds: Long = 90L
     ) {
         fun orbitMs(type: MissionType): Long = when (type) {
             MissionType.ATTACK -> attackOrbitMs
@@ -258,6 +265,21 @@ data class BalanceConfig(
         // не должна ни обнулить добычу, ни раздуть её в разы.
         fun cautiousMultiplier(value: Double, fallback: Double) =
             if (value.isFinite() && value > 0.0) value.coerceIn(0.5, 2.0) else fallback
+        val safeMinTravel = if (missions.minTravelSeconds > 0L) {
+            missions.minTravelSeconds.coerceIn(5L, 600L)
+        } else {
+            d.missions.minTravelSeconds
+        }
+        val safeMaxAnomalyTravel = if (missions.maxAnomalyTravelSeconds >= safeMinTravel) {
+            missions.maxAnomalyTravelSeconds.coerceIn(safeMinTravel, 1800L)
+        } else {
+            maxOf(safeMinTravel, d.missions.maxAnomalyTravelSeconds)
+        }
+        val safeTravelSpeedMult = if (missions.travelSpeedMultiplier.isFinite() && missions.travelSpeedMultiplier > 0.0) {
+            missions.travelSpeedMultiplier.coerceIn(0.25, 10.0)
+        } else {
+            d.missions.travelSpeedMultiplier
+        }
         return copy(
             missions = missions.copy(
                 attackOrbitMs = positive(missions.attackOrbitMs, d.missions.attackOrbitMs),
@@ -266,7 +288,10 @@ data class BalanceConfig(
                 deployOrbitMs = positive(missions.deployOrbitMs, d.missions.deployOrbitMs),
                 colonizeOrbitMs = positive(missions.colonizeOrbitMs, d.missions.colonizeOrbitMs),
                 anomalyOrbitMs = positive(missions.anomalyOrbitMs, d.missions.anomalyOrbitMs),
-                spyMaxTravelMs = positive(missions.spyMaxTravelMs, d.missions.spyMaxTravelMs)
+                spyMaxTravelMs = positive(missions.spyMaxTravelMs, d.missions.spyMaxTravelMs),
+                travelSpeedMultiplier = safeTravelSpeedMult,
+                minTravelSeconds = safeMinTravel,
+                maxAnomalyTravelSeconds = safeMaxAnomalyTravel
             ),
             biomes = biomes.copy(
                 profileMultiplier = cautiousMultiplier(biomes.profileMultiplier, d.biomes.profileMultiplier),

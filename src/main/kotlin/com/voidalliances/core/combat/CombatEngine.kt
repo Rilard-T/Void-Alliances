@@ -4,6 +4,7 @@ import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
 import kotlin.math.ceil
@@ -38,12 +39,17 @@ class CombatEngine {
 
         val attackerShips = normalizeShips(setup.attacker.ships)
         val defenderShips = normalizeShips(setup.defender.ships)
+        val attackerCombatShips = attackerShips.filterKeys { it.hull != ShipClass.CARGO }
+        val attackerCargoShips = attackerShips.filterKeys { it.hull == ShipClass.CARGO }
+        val defenderCombatShips = defenderShips.filterKeys { it.hull != ShipClass.CARGO }
+        val defenderCargoShips = defenderShips.filterKeys { it.hull == ShipClass.CARGO }
         val attackerTroops = normalizeTroops(setup.attacker.troops)
         val defenderTroops = normalizeTroops(setup.defender.troops)
         val turretLevel = turretLevel(setup.planet)
 
-        val attackerSpace = buildShipSquads(BattleSide.ATTACKER, setup.attacker, attackerShips)
-        val defenderSpace = buildShipSquads(BattleSide.DEFENDER, setup.defender, defenderShips).toMutableList()
+        // Транспорты (CARGO) не участвуют в боевом строю: в бою сражаются только боевые корабли и авианосец.
+        val attackerSpace = buildShipSquads(BattleSide.ATTACKER, setup.attacker, attackerCombatShips)
+        val defenderSpace = buildShipSquads(BattleSide.DEFENDER, setup.defender, defenderCombatShips).toMutableList()
         if (turretLevel > 0) {
             val stats = CombatCatalog.orbitalDefenseStats(setup.defender.faction)
             defenderSpace += MutableSquad(
@@ -103,8 +109,11 @@ class CombatEngine {
 
         val spaceWonByAttacker = attackerSpace.any { it.alive } && defenderSpace.none { it.alive }
 
-        val attackerShipSurvivors = shipSurvivors(attackerSpace)
-        val defenderShipSurvivors = shipSurvivors(defenderSpace)
+        val attackerShipSurvivors = mergeShipMaps(
+            shipSurvivors(attackerSpace),
+            if (spaceWonByAttacker) attackerCargoShips else emptyMap()
+        )
+        val defenderCombatSurvivors = shipSurvivors(defenderSpace)
         val turretSurvivors = defenderSpace
             .filter { it.type == CombatantType.ORBITAL_DEFENSE }
             .sumOf { it.unitCount }
@@ -184,6 +193,11 @@ class CombatEngine {
         }
 
         val isPlanetCaptured = landed && groundWonByAttacker
+        val defenderShipSurvivors = if (isPlanetCaptured) {
+            defenderCombatSurvivors
+        } else {
+            mergeShipMaps(defenderCombatSurvivors, defenderCargoShips)
+        }
         val winnerId = when {
             !spaceWonByAttacker -> setup.defender.playerId
             landed && !groundWonByAttacker -> setup.defender.playerId
@@ -531,6 +545,15 @@ class CombatEngine {
         val result = mutableMapOf<ShipType, Int>()
         squads.filter { it.alive && it.shipType != null }.forEach { squad ->
             result.merge(requireNotNull(squad.shipType).blueprint, squad.unitCount, Int::plus)
+        }
+        return result.toSortedMap(compareBy { it.id })
+    }
+
+    private fun mergeShipMaps(base: Map<ShipType, Int>, extra: Map<ShipType, Int>): Map<ShipType, Int> {
+        if (extra.isEmpty()) return base
+        val result = base.toMutableMap()
+        extra.forEach { (ship, count) ->
+            if (count > 0) result.merge(ship.blueprint, count, Int::plus)
         }
         return result.toSortedMap(compareBy { it.id })
     }

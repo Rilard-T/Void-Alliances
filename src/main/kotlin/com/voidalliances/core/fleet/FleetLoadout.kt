@@ -1,6 +1,7 @@
 package com.voidalliances.core.fleet
 
 import com.voidalliances.core.balance.BalanceConfig
+import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionRules
@@ -8,6 +9,7 @@ import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopType
 
 /**
@@ -43,6 +45,21 @@ object FleetLoadout {
     /** Вместимость грузового трюма для набора кораблей. */
     fun cargoCapacity(ships: Map<ShipType, Int>): Double =
         ships.entries.sumOf { (ship, count) -> ship.stats.cargoCapacity * count.coerceAtLeast(0) }
+
+    /** Входит ли класс корабля в боевой строй (транспорт остаётся в блоке снабжения). */
+    fun isCombatShip(hull: ShipClass): Boolean = hull != ShipClass.CARGO
+
+    /** Лёгкий корабль для мирных/исследовательских сигналов (разведчик или транспорт). */
+    fun isLightAnomalyShip(hull: ShipClass): Boolean =
+        hull == ShipClass.INTERCEPTOR || hull == ShipClass.CARGO
+
+    /** Боевая формация эскадры: боевые корабли + авианосец, без транспортов снабжения. */
+    fun combatShips(ships: Map<ShipType, Int>): Map<ShipType, Int> =
+        ships.filter { (ship, count) -> count > 0 && isCombatShip(ship.hull) }
+
+    /** Корабли снабжения и грузоперевозок (транспорты [ShipClass.CARGO]). */
+    fun transportShips(ships: Map<ShipType, Int>): Map<ShipType, Int> =
+        ships.filter { (ship, count) -> count > 0 && ship.hull == ShipClass.CARGO }
 
     /** Сколько десантных мест занято выбранным составом. */
     fun loadWeight(troops: Map<TroopType, Int>): Int =
@@ -189,7 +206,7 @@ object FleetLoadout {
             issues += "Десант ${loadWeight(troops)} больше вместимости ${formatCapacity(troopCapacity(activeShips))}"
         }
         if (loadWeight(troops) > 0 && activeShips.isNotEmpty() && !MissionRules.hasFlagship(activeShips)) {
-            issues += "Для штурма нужен флагман-авианосец в составе флота"
+            issues += "Для перевозки десанта нужен флагман-авианосец в составе флота"
         }
         return issues
     }
@@ -242,8 +259,9 @@ object FleetLoadout {
             garrison = origin.garrison,
             planned = savedTroopPlan,
         )
+        val combatAvailable = combatShips(availableShips)
         val initialShips = when {
-            plan.isNotEmpty() -> availableShips
+            plan.isNotEmpty() -> combatAvailable
             includeFlagship && flagship != null -> mapOf(flagship to 1)
             else -> emptyMap()
         }
@@ -253,6 +271,115 @@ object FleetLoadout {
             flagship = flagship,
             selectedShips = initialShips,
             selectedTroops = plan,
+            cargo = Resources.ZERO,
+        )
+    }
+
+    /**
+     * Подбирает один лёгкий корабль для мирного/исследовательского сигнала без
+     * привязки к авианосцу: сначала `INTERCEPTOR`, затем `CARGO`, затем прочие
+     * лёгкие/ударные корпуса. `CARRIER` возвращается только если сигнал явно
+     * требует именно его через [requiredClasses].
+     */
+    fun preferredPeacefulAnomalyShip(
+        availableShips: Map<ShipType, Int>,
+        requiredClasses: Collection<ShipClass> = emptyList(),
+    ): ShipType? {
+        val candidates = availableShips.entries
+            .filter { it.value > 0 }
+            .map { it.key }
+        if (candidates.isEmpty()) return null
+
+        val rank: (ShipClass) -> Int = { hull ->
+            when (hull) {
+                ShipClass.INTERCEPTOR -> 0
+                ShipClass.CARGO -> 1
+                ShipClass.FIGHTER -> 2
+                ShipClass.BOMBER -> 3
+                ShipClass.CARRIER -> 4
+            }
+        }
+        val order = compareBy<ShipType>({ rank(it.hull) }, { -it.tier.ordinal }, { it.id })
+
+        if (requiredClasses.isNotEmpty()) {
+            val matchingNonCarrier = candidates
+                .filter { it.hull in requiredClasses && it.hull != ShipClass.CARRIER }
+                .sortedWith(order)
+            if (matchingNonCarrier.isNotEmpty()) return matchingNonCarrier.first()
+            if (ShipClass.CARRIER in requiredClasses) {
+                return candidates.filter { it.hull == ShipClass.CARRIER }.minWithOrNull(order)
+            }
+            return null
+        }
+
+        return candidates
+            .filter { it.hull != ShipClass.CARRIER }
+            .minWithOrNull(order)
+    }
+
+    /**
+     * Автоматически выбирает ближайшую собственную планету (включая другие системы)
+     * со свободным разведчиком (`INTERCEPTOR`) или транспортом (`CARGO`) для
+     * мирного/исследовательского сигнала — без требования авианосца.
+     */
+    fun resolvePeacefulAnomalyOrigin(
+        state: GameState,
+        originOptions: List<Planet>,
+        fallbackOrigin: Planet,
+        anomaly: SpaceAnomaly,
+    ): Planet {
+        if (originOptions.isEmpty()) return fallbackOrigin
+        val toSys = state.system(anomaly.systemId)
+        val anomalyCoords = state.anomalyLocalCoords(anomaly)
+
+        fun distanceToAnomaly(planet: Planet): Double {
+            val fromSys = state.system(planet.systemId)
+            return if (fromSys != null && toSys != null) {
+                Economy.distanceUnits(
+                    from = fromSys,
+                    originCoords = state.planetLocalCoords(planet),
+                    to = toSys,
+                    targetCoords = anomalyCoords,
+                )
+            } else {
+                Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
+            }
+        }
+
+        val order = compareBy<Planet>(
+            { distanceToAnomaly(it) },
+            { it.systemId != anomaly.systemId },
+            { it.id },
+        )
+
+        val lightOrigin = originOptions.filter { planet ->
+            val preferred = preferredPeacefulAnomalyShip(planet.stationedFleet, anomaly.requiredShipClasses)
+            preferred != null && isLightAnomalyShip(preferred.hull)
+        }.minWithOrNull(order)
+        if (lightOrigin != null) return lightOrigin
+
+        val anyValidOrigin = originOptions.filter { planet ->
+            preferredPeacefulAnomalyShip(planet.stationedFleet, anomaly.requiredShipClasses) != null
+        }.minWithOrNull(order)
+        return anyValidOrigin ?: resolveOrigin(originOptions, fallbackOrigin.id, fallbackOrigin)
+    }
+
+    /**
+     * Черновик вылета на мирный/исследовательский сигнал: подставляет один лёгкий
+     * корабль (`INTERCEPTOR` или `CARGO`) без требования авианосца-флагмана.
+     */
+    fun draftForPeacefulAnomaly(
+        origin: Planet,
+        requiredClasses: Collection<ShipClass> = emptyList(),
+    ): MissionOriginDraft {
+        val availableShips = origin.stationedFleet.filterValues { it > 0 }
+        val preferred = preferredPeacefulAnomalyShip(availableShips, requiredClasses)
+        return MissionOriginDraft(
+            originId = origin.id,
+            availableShips = availableShips,
+            flagship = null,
+            selectedShips = if (preferred != null) mapOf(preferred to 1) else emptyMap(),
+            selectedTroops = emptyMap(),
             cargo = Resources.ZERO,
         )
     }

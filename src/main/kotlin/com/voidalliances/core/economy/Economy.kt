@@ -293,13 +293,16 @@ object Economy {
     const val MIN_DISTANCE_UNITS = 4.0
 
     /**
-     * Минимальное время полёта: 120 секунд. Даже короткий прыжок внутри системы
-     * — стратегическое решение, а не мгновенный переход.
+     * Минимальное время полёта: 25 секунд. Внутри одной системы и при коротких
+     * прыжках флот не делает мгновенных переходов и не застревает на 2+ минуты.
      */
-    const val MIN_TRAVEL_SECONDS = 120L
+    const val MIN_TRAVEL_SECONDS = 25L
 
-    /** Потолок ускоренного маршрута (разведка, PvE-аномалии): 300 секунд. */
-    const val MAX_ANOMALY_TRAVEL_SECONDS = 300L
+    /** Потолок ускоренного маршрута (разведка, PvE-аномалии): 90 секунд. */
+    const val MAX_ANOMALY_TRAVEL_SECONDS = 90L
+
+    /** Базовый множитель скорости перелёта, синхронный с `BalanceConfig.default().missions.travelSpeedMultiplier`. */
+    const val DEFAULT_TRAVEL_SPEED_MULTIPLIER = 2.5
 
     /** Дистанция-заглушка, если системы нет в GameState (старый сейв без координат). */
     const val UNKNOWN_SYSTEM_DISTANCE_UNITS = 25.0
@@ -364,36 +367,42 @@ object Economy {
      * Время полёта флота в секундах.
      *
      * Скорость флота = скорость самого медленного корабля (бутылочное горлышко),
-     * увеличенная фракционным бонусом VESPERA. Tier-множитель скорости уже
-     * учтён в `ShipType.stats`.
+     * увеличенная фракционным бонусом VESPERA и живым коэффициентом [BalanceConfig.MissionRulesConfig.travelSpeedMultiplier].
+     * Tier-множитель скорости уже учтён в `ShipType.stats`.
      *
-     *   seconds = distance / (slowestSpeed * speedMultiplier) * 3600
-     *
-     * Минимум [MIN_TRAVEL_SECONDS] (120 с) нужен и для темпа стратегии, и для
-     * того, чтобы UI успевал показать полёт и не было мгновенных миссий.
+     *   seconds = distance / (slowestSpeed * factionMult * travelSpeedMultiplier) * 3600
      */
     fun travelSeconds(
         distanceUnits: Double,
         ships: Map<ShipType, Int>,
-        faction: Faction
+        faction: Faction,
+        config: BalanceConfig = BalanceConfig.default(),
     ): Long {
         if (ships.isEmpty()) return 0L
         val slowest = ships.keys.minOf { it.stats.speed }
-        val effectiveSpeed = slowest * FactionBonus.speedMultiplier(faction)
+        val speedMult = config.missions.travelSpeedMultiplier
+            .takeIf { it.isFinite() && it > 0.0 }
+            ?: DEFAULT_TRAVEL_SPEED_MULTIPLIER
+        val minSeconds = config.missions.minTravelSeconds.coerceAtLeast(1L)
+        val effectiveSpeed = slowest * FactionBonus.speedMultiplier(faction) * speedMult
         return (distanceUnits / effectiveSpeed * SECONDS_PER_HOUR).toLong()
-            .coerceAtLeast(MIN_TRAVEL_SECONDS)
+            .coerceAtLeast(minSeconds)
     }
 
     /**
-     * Время полёта на PvE-аномалию и в разведку: 120–300 с, чтобы маршрут и бой
-     * шли в спокойном стратегическом темпе, как и обычные перелёты.
+     * Время полёта на PvE-аномалию и в разведку (ускоренный коридор 25–90 с по дефолту).
      */
     fun anomalyTravelSeconds(
         distanceUnits: Double,
         ships: Map<ShipType, Int>,
-        faction: Faction
-    ): Long = travelSeconds(distanceUnits, ships, faction)
-        .coerceIn(MIN_TRAVEL_SECONDS, MAX_ANOMALY_TRAVEL_SECONDS)
+        faction: Faction,
+        config: BalanceConfig = BalanceConfig.default(),
+    ): Long {
+        val minSeconds = config.missions.minTravelSeconds.coerceAtLeast(1L)
+        val maxSeconds = config.missions.maxAnomalyTravelSeconds.coerceAtLeast(minSeconds)
+        return travelSeconds(distanceUnits, ships, faction, config)
+            .coerceIn(minSeconds, maxSeconds)
+    }
 
     /** Бонус к скорости полёта от tier корабля (для UI-предпросмотра). */
     fun tierSpeedMultiplier(tier: ShipTier): Double = tier.speedMultiplier

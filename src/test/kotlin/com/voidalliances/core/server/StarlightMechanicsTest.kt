@@ -292,7 +292,7 @@ class StarlightMechanicsTest {
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_second",
                 missionType = MissionType.TRANSPORT,
-                ships = mapOf(cargo to 1),
+                ships = mapOf(carrier to 1, cargo to 1),
                 troops = mapOf(TroopType.INFANTRY to 5),
                 cargo = Resources(metal = 100.0)
             )
@@ -301,6 +301,7 @@ class StarlightMechanicsTest {
         val cancelled = game.cancelMission(mission.missionId)
         assertTrue(cancelled.fleets.isEmpty())
         val restored = cancelled.planet("planet_helios")!!
+        assertEquals(1, restored.stationedFleet[carrier])
         assertEquals(1, restored.stationedFleet[cargo])
         assertEquals(originBefore.garrison[TroopType.INFANTRY], restored.garrison[TroopType.INFANTRY])
         assertEquals(originBefore.resources.metal, restored.resources.metal)
@@ -329,7 +330,6 @@ class StarlightMechanicsTest {
                 targetPlanetId = "planet_second",
                 missionType = MissionType.TRANSPORT,
                 ships = mapOf(cargo to 1),
-                troops = mapOf(TroopType.INFANTRY to 5),
                 cargo = Resources(metal = 100.0)
             )
         )
@@ -525,7 +525,7 @@ class StarlightMechanicsTest {
         assertEquals(2.5, game.balance().production.metalMultiplier, 1e-9)
 
         game.resetBalance()
-        assertEquals(300_000L, game.balance().missions.attackOrbitMs)
+        assertEquals(30_000L, game.balance().missions.attackOrbitMs)
         assertEquals(5, game.balance().events.maxActivePerSystem)
     }
 
@@ -534,7 +534,7 @@ class StarlightMechanicsTest {
         val parsed = BalanceConfig.parseOrNull("""{"production":{"metalMultiplier":2.0}}""")
         assertNotNull(parsed)
         assertEquals(2.0, parsed.production.metalMultiplier, 1e-9)
-        assertEquals(300_000L, parsed.missions.attackOrbitMs)
+        assertEquals(30_000L, parsed.missions.attackOrbitMs)
         assertEquals(8, parsed.flagship.mk1Slots)
         assertNull(BalanceConfig.parseOrNull("не json"))
 
@@ -546,17 +546,20 @@ class StarlightMechanicsTest {
     }
 
     @Test
-    fun `mission procedures keep strategic duration`() {
+    fun `mission procedures keep dynamic GoFA duration`() {
         val config = BalanceConfig.default()
-        // Боевые и дальние процедуры — 300 с, разведка и переброска — 120 с.
-        assertEquals(300_000L, config.missions.attackOrbitMs)
-        assertEquals(120_000L, config.missions.spyOrbitMs)
-        assertEquals(300_000L, MissionRules.orbitProcedureMs(MissionType.ATTACK, config))
-        assertEquals(120_000L, MissionRules.orbitProcedureMs(MissionType.SPY, config))
+        // Бой/колонизация — 30 с, транспорт/аномалии — 20 с, разведка/переброска — 15 с.
+        assertEquals(30_000L, config.missions.attackOrbitMs)
+        assertEquals(15_000L, config.missions.spyOrbitMs)
+        assertEquals(20_000L, config.missions.transportOrbitMs)
+        assertEquals(15_000L, config.missions.deployOrbitMs)
+        assertEquals(30_000L, config.missions.colonizeOrbitMs)
+        assertEquals(20_000L, config.missions.anomalyOrbitMs)
+        assertEquals(30_000L, MissionRules.orbitProcedureMs(MissionType.ATTACK, config))
+        assertEquals(15_000L, MissionRules.orbitProcedureMs(MissionType.SPY, config))
         // Статичные дефолты без конфига совпадают с конфигом.
-        assertEquals(300_000L, MissionRules.orbitProcedureMs(MissionType.ATTACK))
-        assertEquals(120_000L, MissionRules.orbitProcedureMs(MissionType.SPY))
-        // Флот на аномалии работает столько же, сколько бой на планете.
+        assertEquals(30_000L, MissionRules.orbitProcedureMs(MissionType.ATTACK))
+        assertEquals(15_000L, MissionRules.orbitProcedureMs(MissionType.SPY))
         val anomaly = FleetMission(
             missionId = "mission_anomaly_timing",
             ownerId = "player_local",
@@ -566,7 +569,7 @@ class StarlightMechanicsTest {
             departureTime = 0L,
             arrivalTime = 60_000L
         )
-        assertEquals(300_000L, MissionRules.orbitProcedureMs(anomaly, config))
+        assertEquals(20_000L, MissionRules.orbitProcedureMs(anomaly, config))
     }
 
     @Test
