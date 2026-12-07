@@ -179,11 +179,17 @@ data class GameState(
     fun diplomaticStatus(playerId: String): DiplomaticStatus =
         playerAlliance()?.diplomacy[playerId] ?: DiplomaticStatus.NEUTRAL
 
-    /** Свой или союзный флот: индикация штатная, без тревоги. */
+    /**
+     * Свой или союзный флот: индикация штатная, без тревоги.
+     *
+     * Союзник узнаётся и по списку участников альянса: у члена альянса может
+     * не быть профиля в [otherPlayers] и записи в `diplomacy`.
+     */
     fun isFriendlyOwner(playerId: String?): Boolean {
         if (playerId == null) return false
         if (playerId == player.id) return true
-        return diplomaticStatus(playerId) == DiplomaticStatus.ALLY
+        val alliance = playerAlliance() ?: return false
+        return alliance.contains(playerId) || alliance.diplomacy[playerId] == DiplomaticStatus.ALLY
     }
 
     /**
@@ -191,9 +197,10 @@ data class GameState(
      * варп-индикации. Свой, союзный и нейтральный флоты тревогу не поднимают.
      */
     fun isHostileOwner(playerId: String?): Boolean {
-        if (playerId == null || playerId == player.id) return false
-        if (diplomaticStatus(playerId) == DiplomaticStatus.ENEMY) return true
-        return playerById(playerId)?.faction == Faction.PIRATES
+        if (playerId == null || isFriendlyOwner(playerId)) return false
+        return diplomaticStatus(playerId) == DiplomaticStatus.ENEMY ||
+            playerId == SpaceAnomaly.PIRATE_OWNER_ID ||
+            playerById(playerId)?.faction == Faction.PIRATES
     }
 
     /**

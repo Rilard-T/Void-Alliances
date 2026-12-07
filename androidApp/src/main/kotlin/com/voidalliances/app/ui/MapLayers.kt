@@ -656,11 +656,10 @@ fun SystemMapLayer(
                 val isCross = state.isCrossSystem(mission)
                 val warpIndication = if (isCross) {
                     state.crossSystemLegs(activeSystemId)[mission.missionId]?.let { leg ->
-                        val departing = if (isReturning) !leg.leaving else leg.leaving
                         WarpJumpWindow.indication(
                             mission = mission,
                             now = now,
-                            departing = departing,
+                            departing = WarpJumpWindow.departing(isReturning, leg.leaving),
                             hostile = state.isHostileOwner(mission.ownerId),
                         )
                     }

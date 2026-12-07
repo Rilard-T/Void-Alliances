@@ -117,9 +117,36 @@ class WarpJumpWindowTest {
     }
 
     @Test
+    fun `returning missions flip the warp direction of the same travel points`() {
+        // Вылет: исходная система — уход, целевая — вход.
+        assertTrue(WarpJumpWindow.departing(returning = false, leaving = true))
+        assertFalse(WarpJumpWindow.departing(returning = false, leaving = false))
+        // Обратный рейс идёт по тем же origin/target, поэтому направления инвертируются.
+        assertFalse(WarpJumpWindow.departing(returning = true, leaving = true))
+        assertTrue(WarpJumpWindow.departing(returning = true, leaving = false))
+
+        // Возвращение домой: вход из варпа — на 75 % таймера обратного рейса,
+        // даже если origin/target миссии остались прежними.
+        val home = 2_000_000L
+        val returning = mission(departureMs = home, arrivalMs = home + 40_000L)
+            .copy(status = MissionStatus.RETURNING)
+        val entry = WarpJumpWindow.indication(
+            mission = returning,
+            now = home + 25_000L,
+            departing = WarpJumpWindow.departing(returning = true, leaving = true),
+            hostile = false,
+        )
+        assertEquals(5_000L, entry?.remainingMs)
+        assertTrue(entry?.entering == true)
+        assertEquals(
+            "ВАРП ВХОД 5с",
+            WarpJumpWindow.countdownLabel(entry!!.remainingMs, entry.entering),
+        )
+    }
+
+    @Test
     fun `own allied neutral and pirate owners are classified for warp indication`() {
         val commander = PlayerProfile(id = "p1", nickname = "Commander", faction = Faction.AEGIS)
-        val ally = PlayerProfile(id = "p_ally", nickname = "Ally", faction = Faction.KRYOS)
         val enemy = PlayerProfile(id = "p_enemy", nickname = "Enemy", faction = Faction.VESPERA)
         val pirate = PlayerProfile(id = "p_pirate", nickname = "Pirate", faction = Faction.PIRATES)
         val alliance = Alliance(
@@ -135,16 +162,16 @@ class WarpJumpWindowTest {
                 ),
                 AllianceMember(playerId = "p_ally", nickname = "Ally", faction = Faction.KRYOS),
             ),
-            diplomacy = mapOf(
-                "p_ally" to DiplomaticStatus.ALLY,
-                "p_enemy" to DiplomaticStatus.ENEMY,
-            ),
+            // У союзника нет ни профиля, ни записи в diplomacy: только членство.
+            diplomacy = mapOf("p_enemy" to DiplomaticStatus.ENEMY),
         )
+        // Союзник — только в списке участников альянса, без профиля в otherPlayers.
         val state = GameState(
             player = commander,
-            otherPlayers = listOf(ally, enemy, pirate),
+            otherPlayers = listOf(enemy, pirate),
             alliances = listOf(alliance),
         )
+        assertNull(state.playerById("p_ally"))
 
         // Тревога — только враждебный и пиратский флот.
         assertFalse(state.isHostileOwner("p1"))
@@ -152,12 +179,15 @@ class WarpJumpWindowTest {
         assertFalse(state.isHostileOwner("p_unknown"))
         assertTrue(state.isHostileOwner("p_enemy"))
         assertTrue(state.isHostileOwner("p_pirate"))
+        // Владелец-заглушка пиратской охраны профиля не имеет, но всё равно враг.
+        assertTrue(state.isHostileOwner(SpaceAnomaly.PIRATE_OWNER_ID))
 
         // Штатная индикация — свой и союзный флот.
         assertTrue(state.isFriendlyOwner("p1"))
         assertTrue(state.isFriendlyOwner("p_ally"))
         assertFalse(state.isFriendlyOwner("p_enemy"))
         assertFalse(state.isFriendlyOwner(null))
+        assertFalse(state.isHostileOwner(null))
     }
 
     @Test

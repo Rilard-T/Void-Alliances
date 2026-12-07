@@ -100,6 +100,15 @@ object WarpJumpWindow {
         )
     }
 
+    /**
+     * Уходит ли флот в варп из этой системы.
+     *
+     * У обратной миссии путевые точки `originPlanetId`/`targetPlanetId` не
+     * меняются, поэтому направление участка инвертируется вместе с рейсом.
+     */
+    fun departing(returning: Boolean, leaving: Boolean): Boolean =
+        if (returning) !leaving else leaving
+
     /** Подпись обратного отсчёта: вход и выход из варпа помечены по-разному. */
     fun countdownLabel(remainingMs: Long, entering: Boolean): String {
         val seconds = ((remainingMs + 999L) / 1_000L).toInt()

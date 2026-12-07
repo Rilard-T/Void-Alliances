@@ -532,7 +532,7 @@ class StarSystemRenderer(
         // и ведём к ней вектор от корабля, чтобы прыжок не выглядел уходом за экран.
         missions.forEachIndexed { i, mission ->
             val leg = scene.crossSystemLegs[mission.missionId] ?: return@forEachIndexed
-            val departing = if (mission.status == MissionStatus.RETURNING) !leg.leaving else leg.leaving
+            val departing = WarpJumpWindow.departing(mission.status == MissionStatus.RETURNING, leg.leaving)
             val indication = WarpJumpWindow.indication(
                 mission = mission,
                 now = now,
@@ -614,7 +614,7 @@ class StarSystemRenderer(
         anomalies: List<SpaceAnomaly>,
         now: Long,
     ): ShipPose? {
-        val isReturning = mission.status.name == "RETURNING"
+        val isReturning = mission.status == MissionStatus.RETURNING
         val origin = planets.firstOrNull { it.id == mission.originPlanetId }
         val targetPlanet = mission.targetPlanetId?.let { tid -> planets.firstOrNull { it.id == tid } }
         val targetAnomaly = mission.targetAnomalyId?.let { aid -> anomalies.firstOrNull { it.id == aid } }
@@ -648,7 +648,7 @@ class StarSystemRenderer(
             // Вход и выход из варпа — строго на границе системы (SYSTEM_EDGE_RADIUS).
             val planetSide = (if (leg.leaving) originPos else targetPos) ?: return null
             val edge = edgePoint(leg.edgeAngleRad)
-            val goToEdge = if (isReturning) !leg.leaving else leg.leaving
+            val goToEdge = WarpJumpWindow.departing(isReturning, leg.leaving)
             routeStart = if (goToEdge) planetSide else edge
             routeEnd = if (goToEdge) edge else planetSide
             val rawLocal = if (goToEdge) {
