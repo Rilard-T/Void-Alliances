@@ -1396,9 +1396,10 @@ fun VoidAlliancesApp(
                     val elapsed = game.offlineElapsedMs
                     // Захватываем до входа в ColumnScope: внутри вложенных Column
                     // неявный получатель maxHeight уже другой.
-                    // Панель ограничена по высоте, а прокручивается только
-                    // середина: шапка и OK остаются на месте при 1.3× и низком
-                    // sensorLandscape. 28dp — вертикальные contentPadding панели.
+                    // Панель сжимается по контенту и упирается в 0.92 × maxHeight
+                    // только при переполнении. Прокрутка — у контента, OK
+                    // закреплён снизу при 1.3× и низком sensorLandscape.
+                    // 28dp — вертикальные contentPadding панели.
                     val panelMaxHeight = maxHeight * 0.92f
                     val contentMaxHeight = (panelMaxHeight - 28.dp).coerceAtLeast(80.dp)
                     VisorPanel(
@@ -1411,13 +1412,19 @@ fun VoidAlliancesApp(
                             .widthIn(max = 420.dp)
                             .heightIn(max = panelMaxHeight),
                     ) {
-                        Column(
+                        Box(
                             Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = contentMaxHeight),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(bottom = 44.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
                             VisorText("ПОКА ВАС НЕ БЫЛО", style = VisorType.label, color = VisorColors.TextPrimary)
                             VisorText(
                                 "Прошло: ${formatDuration(elapsed)}",
@@ -1433,10 +1440,7 @@ fun VoidAlliancesApp(
                                 )
                             }
                             Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f, fill = false)
-                                    .verticalScroll(rememberScrollState()),
+                                Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 if (summary == null || !summary.hasChanges) {
@@ -1523,11 +1527,15 @@ fun VoidAlliancesApp(
                                     }
                                 }
                             }
+                            }
                             VisorButton(
                                 label = "OK",
                                 accent = accent,
                                 onClick = { showOfflineSummary = false },
-                                modifier = Modifier.width(96.dp).height(30.dp),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .width(96.dp)
+                                    .height(30.dp),
                             )
                         }
                     }
