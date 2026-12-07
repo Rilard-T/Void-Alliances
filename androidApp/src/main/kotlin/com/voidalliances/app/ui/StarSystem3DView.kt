@@ -72,6 +72,10 @@ fun StarSystem3DView(
         scene.missions = state.missionsInSystem(activeSystemId)
         scene.stationedFleetPlanets = state.stationedFleetPlanetsInSystem(activeSystemId)
         scene.crossSystemLegs = state.crossSystemLegs(activeSystemId)
+        scene.hostileMissionIds = state.fleets
+            .filter { state.isHostileOwner(it.ownerId) }
+            .map { it.missionId }
+            .toSet()
         scene.simTimeMs = state.serverTimestamp
         scene.timeScale = state.timeScale
         scene.snapshotRealtimeMs = android.os.SystemClock.elapsedRealtime()

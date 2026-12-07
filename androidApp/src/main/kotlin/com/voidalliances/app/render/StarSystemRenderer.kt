@@ -59,6 +59,8 @@ class StarSystemScene {
     @Volatile var snapshotRealtimeMs: Long = android.os.SystemClock.elapsedRealtime()
     /** Межсистемные флоты: missionId -> участок пути в этой системе. */
     @Volatile var crossSystemLegs: Map<String, CrossSystemLeg> = emptyMap()
+    /** Враждебные/пиратские миссии: только им нужна тревожная варп-индикация. */
+    @Volatile var hostileMissionIds: Set<String> = emptySet()
 
     /**
      * Непрерывное игровое время для рендера.
@@ -531,12 +533,17 @@ class StarSystemRenderer(
         missions.forEachIndexed { i, mission ->
             val leg = scene.crossSystemLegs[mission.missionId] ?: return@forEachIndexed
             val departing = if (mission.status == MissionStatus.RETURNING) !leg.leaving else leg.leaving
-            val remaining = WarpJumpWindow.warningRemainingMs(
+            val indication = WarpJumpWindow.indication(
                 mission = mission,
                 now = now,
                 departing = departing,
-                legFraction = CROSS_SYSTEM_LEG_FRACTION,
+                hostile = scene.hostileMissionIds.contains(mission.missionId),
             ) ?: return@forEachIndexed
+            val remaining = indication.remainingMs
+            val alarm = indication.tone == WarpJumpWindow.Tone.ALERT
+            // Свой и союзный флот идут в штатной циановой палитре HUD,
+            // тревожный тёплый цвет остаётся только враждебным/пиратским флотам.
+            val warpTint = if (alarm) Rgba(1f, 0.42f, 0.34f) else Rgba(0.35f, 0.85f, 1f)
             val edge = edgePoint(leg.edgeAngleRad)
             val pulse = 0.55f + 0.45f * ((remaining % 1_000L) / 1_000f)
             GLES30.glDepthMask(false)
@@ -544,15 +551,15 @@ class StarSystemRenderer(
             drawGlowBillboard(
                 center = edge,
                 size = 0.6f,
-                color = Rgba(0.35f, 0.85f, 1f),
-                intensity = 0.9f * pulse,
+                color = warpTint,
+                intensity = (if (alarm) 1.0f else 0.6f) * pulse,
                 falloff = 2.2f,
                 viewProj = vpMatrix,
                 eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
             )
             val pose = missionPoses.getOrNull(i)
             if (pose != null) {
-                drawBeam(pose.pos, edge, 0.012f, Rgba(0.35f, 0.85f, 1f), 0.7f, vpMatrix)
+                drawBeam(pose.pos, edge, 0.012f, warpTint, if (alarm) 0.7f else 0.45f, vpMatrix)
             }
             GLES30.glDepthMask(true)
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
@@ -645,9 +652,9 @@ class StarSystemRenderer(
             routeStart = if (goToEdge) planetSide else edge
             routeEnd = if (goToEdge) edge else planetSide
             val rawLocal = if (goToEdge) {
-                p / CROSS_SYSTEM_LEG_FRACTION
+                p / WarpJumpWindow.LEG_FRACTION
             } else {
-                (p - (1f - CROSS_SYSTEM_LEG_FRACTION)) / CROSS_SYSTEM_LEG_FRACTION
+                (p - (1f - WarpJumpWindow.LEG_FRACTION)) / WarpJumpWindow.LEG_FRACTION
             }
             if (rawLocal < 0f || rawLocal > 1f) {
                 // Флот находится в межсистемном варпе за пределами карты текущей системы.
@@ -811,9 +818,6 @@ class StarSystemRenderer(
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
     }
-
-    /** Доля пути флота, которую занимает участок внутри одной системы. */
-    private val CROSS_SYSTEM_LEG_FRACTION = 0.25f
 
     /** Точка на условной границе системы в направлении [angleRad]. */
     private fun edgePoint(angleRad: Float): FloatArray =

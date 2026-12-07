@@ -179,6 +179,23 @@ data class GameState(
     fun diplomaticStatus(playerId: String): DiplomaticStatus =
         playerAlliance()?.diplomacy[playerId] ?: DiplomaticStatus.NEUTRAL
 
+    /** Свой или союзный флот: индикация штатная, без тревоги. */
+    fun isFriendlyOwner(playerId: String?): Boolean {
+        if (playerId == null) return false
+        if (playerId == player.id) return true
+        return diplomaticStatus(playerId) == DiplomaticStatus.ALLY
+    }
+
+    /**
+     * Враждебный или пиратский флот — единственный повод для тревожной
+     * варп-индикации. Свой, союзный и нейтральный флоты тревогу не поднимают.
+     */
+    fun isHostileOwner(playerId: String?): Boolean {
+        if (playerId == null || playerId == player.id) return false
+        if (diplomaticStatus(playerId) == DiplomaticStatus.ENEMY) return true
+        return playerById(playerId)?.faction == Faction.PIRATES
+    }
+
     /**
      * Суммарные ресурсы всех колоний — только для сводки и профиля.
      *

@@ -60,4 +60,49 @@ object WarpJumpWindow {
         departing: Boolean,
         legFraction: Float = LEG_FRACTION,
     ): Boolean = warningRemainingMs(mission, now, departing, legFraction) != null
+
+    /**
+     * Тональность варп-индикации.
+     *
+     * [ROUTINE] — свой, союзный и нейтральный флот: спокойный цвет HUD без
+     * тревоги. [ALERT] — только враждебный/пиратский флот.
+     */
+    enum class Tone { ROUTINE, ALERT }
+
+    /**
+     * Готовая индикация варпа для HUD и карты: сколько осталось до прыжка,
+     * входим флот в систему или уходит, и нужна ли тревога.
+     */
+    data class Indication(
+        val remainingMs: Long,
+        val entering: Boolean,
+        val tone: Tone,
+    )
+
+    /**
+     * Индикация варпа для флота или `null` вне предпрыжкового окна.
+     *
+     * [entering] считается из направления: вход из варпа — это обратный
+     * отсчёт до границы системы, уход — до точки прыжка.
+     */
+    fun indication(
+        mission: FleetMission,
+        now: Long,
+        departing: Boolean,
+        hostile: Boolean,
+        legFraction: Float = LEG_FRACTION,
+    ): Indication? {
+        val remaining = warningRemainingMs(mission, now, departing, legFraction) ?: return null
+        return Indication(
+            remainingMs = remaining,
+            entering = !departing,
+            tone = if (hostile) Tone.ALERT else Tone.ROUTINE,
+        )
+    }
+
+    /** Подпись обратного отсчёта: вход и выход из варпа помечены по-разному. */
+    fun countdownLabel(remainingMs: Long, entering: Boolean): String {
+        val seconds = ((remainingMs + 999L) / 1_000L).toInt()
+        return if (entering) "ВАРП ВХОД ${seconds}с" else "ВАРП ${seconds}с"
+    }
 }

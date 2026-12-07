@@ -654,24 +654,41 @@ fun SystemMapLayer(
                 val isArrived = mission.status == MissionStatus.ARRIVED
                 val isReturning = mission.status == MissionStatus.RETURNING
                 val isCross = state.isCrossSystem(mission)
-                val warpWarningMs = if (isCross) {
+                val warpIndication = if (isCross) {
                     state.crossSystemLegs(activeSystemId)[mission.missionId]?.let { leg ->
                         val departing = if (isReturning) !leg.leaving else leg.leaving
-                        WarpJumpWindow.warningRemainingMs(mission, now, departing)
+                        WarpJumpWindow.indication(
+                            mission = mission,
+                            now = now,
+                            departing = departing,
+                            hostile = state.isHostileOwner(mission.ownerId),
+                        )
                     }
                 } else {
                     null
                 }
-                val warpWarningSeconds = warpWarningMs?.let { ((it + 999L) / 1_000L).toInt() }
+                // Тревога — только для враждебного/пиратского флота; свой и
+                // союзный идут в штатной палитре без тревожного сигнала.
+                val warpColor = warpIndication?.let { indication ->
+                    when {
+                        indication.tone == WarpJumpWindow.Tone.ALERT -> VisorColors.PirateRaid
+                        mission.ownerId == state.player.id -> accent
+                        state.isFriendlyOwner(mission.ownerId) -> VisorColors.KryosAccent
+                        else -> VisorColors.TextPrimary
+                    }
+                }
                 val badgeColor = when {
-                    warpWarningSeconds != null -> VisorColors.PirateRaid
+                    warpColor != null -> warpColor
                     isArrived -> VisorColors.AegisAccent
                     isReturning -> accent
                     mission.targetAnomalyId != null -> VisorColors.VesperaAccent
                     else -> VisorColors.ProgressAttack
                 }
                 val prefix = when {
-                    warpWarningSeconds != null -> "ВАРП ${warpWarningSeconds}с"
+                    warpIndication != null -> WarpJumpWindow.countdownLabel(
+                        warpIndication.remainingMs,
+                        warpIndication.entering,
+                    )
                     isArrived -> "ORBIT"
                     isCross && isReturning -> "WARP IN"
                     isCross -> "WARP"
