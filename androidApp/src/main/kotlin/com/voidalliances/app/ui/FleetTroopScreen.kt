@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.fleet.FleetTroopOverview
 import com.voidalliances.core.fleet.FleetTroopSummary
+import com.voidalliances.core.fleet.TransportRunTimings
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionStatus
@@ -928,21 +929,13 @@ private fun CargoPlanetCard(
             }
             if (timings != null) {
                 VisorText(
-                    "В ПУТИ: ${formatDuration(timings.outboundMs)} · " +
-                        "РАЗГРУЗКА: ${formatDuration(timings.orbitMs)} · " +
-                        "ВОЗВРАТ: ${formatDuration(timings.returnMs)}",
+                    transportTimingLine(timings),
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
                     maxLines = 2,
                 )
-                val speed = state.timeScale
                 VisorText(
-                    "ПОЛНЫЙ ЦИКЛ: ${formatDuration(timings.fullCycleMs)}" +
-                        if (speed > 1.05) {
-                            " · ПРИ ×${speed.toInt()}: ${formatDuration((timings.fullCycleMs / speed).toLong())}"
-                        } else {
-                            ""
-                        },
+                    transportCycleLine(timings, state.timeScale),
                     style = VisorType.micro,
                     color = VisorColors.TextPrimary,
                     maxLines = 2,
@@ -1010,6 +1003,21 @@ private fun CargoPlanetCard(
         }
     }
 }
+
+/** Строка прогноза плеч рейса — общая для «ФЛОТ → ТРАНСПОРТ» и `ActionDrawer`. */
+internal fun transportTimingLine(timings: TransportRunTimings): String =
+    "В ПУТИ: ${formatDuration(timings.outboundMs)} · " +
+        "РАЗГРУЗКА: ${formatDuration(timings.orbitMs)} · " +
+        "ВОЗВРАТ: ${formatDuration(timings.returnMs)}"
+
+/** Строка полного цикла с реальной длительностью при ускорении симуляции. */
+internal fun transportCycleLine(timings: TransportRunTimings, timeScale: Double): String =
+    "ПОЛНЫЙ ЦИКЛ: ${formatDuration(timings.fullCycleMs)}" +
+        if (timeScale > 1.05) {
+            " · ПРИ ×${timeScale.toInt()}: ${formatDuration((timings.fullCycleMs / timeScale).toLong())}"
+        } else {
+            ""
+        }
 
 /**
  * Выбирает [count] транспортов для рейса: сначала самые вместительные тиры,

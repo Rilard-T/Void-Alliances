@@ -1446,6 +1446,29 @@ fun RemotePlanetActionContent(
                 }, modifier = Modifier.width(38.dp).height(22.dp))
             }
         }
+
+        // Тот же прогноз, что и в «ФЛОТ → ТРАНСПОРТ»: перелёт, разгрузка и возврат.
+        val transportTimings = FleetLoadout.transportRunTimings(
+            state = state,
+            originPlanetId = selectedOrigin.id,
+            targetPlanetId = targetPlanet.id,
+            ships = selectedFleet,
+        )
+        if (transportTimings != null) {
+            VisorText("ТРАНСПОРТ", style = VisorType.label, color = VisorColors.Gas)
+            VisorText(
+                transportTimingLine(transportTimings),
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+                maxLines = 2,
+            )
+            VisorText(
+                transportCycleLine(transportTimings, state.timeScale),
+                style = VisorType.micro,
+                color = VisorColors.TextPrimary,
+                maxLines = 2,
+            )
+        }
     }
 
     val launchBarSection: @Composable ColumnScope.() -> Unit = {
