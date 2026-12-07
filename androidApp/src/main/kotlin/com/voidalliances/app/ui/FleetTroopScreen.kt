@@ -674,7 +674,13 @@ private fun CargoPlanetCard(
 ) {
     val cargoShips = summary.ships.filterKeys { it.hull == ShipClass.CARGO && (summary.ships[it] ?: 0) > 0 }
     val resources = state.planet(summary.planetId)?.resources ?: Resources.ZERO
-    val capacity = FleetLoadout.cargoCapacity(cargoShips)
+    val totalTransports = cargoShips.values.sum()
+    // null — «все доступные»: после возврата транспортов выбор сам расширится.
+    var transportCount by remember(summary.planetId) { mutableStateOf<Int?>(null) }
+    val sendCount = (transportCount ?: totalTransports).coerceIn(0, totalTransports)
+    val sendShips = takeTransportShips(cargoShips, sendCount)
+    val stayingTransports = totalTransports - sendCount
+    val capacity = FleetLoadout.cargoCapacity(sendShips)
     val routes = transportMissions.filter {
         it.originPlanetId == summary.planetId || it.targetPlanetId == summary.planetId
     }
@@ -699,6 +705,7 @@ private fun CargoPlanetCard(
 
     fun resetDraft() {
         targetId = null
+        transportCount = null
         metal = 0.0
         gas = 0.0
         crystals = 0.0
@@ -743,6 +750,49 @@ private fun CargoPlanetCard(
                     maxLines = 2,
                 )
             }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorText(
+                    "ТРАНСПОРТОВ В РЕЙС: $sendCount / $totalTransports",
+                    style = VisorType.micro,
+                    color = if (sendCount > 0) VisorColors.Gas else VisorColors.TextDim,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    VisorButton(
+                        label = "-",
+                        accent = accent,
+                        enabled = sendCount > 0,
+                        onClick = { transportCount = (sendCount - 1).coerceAtLeast(0) },
+                        modifier = Modifier.width(26.dp).height(22.dp),
+                    )
+                    VisorButton(
+                        label = "+",
+                        accent = accent,
+                        enabled = sendCount < totalTransports,
+                        onClick = { transportCount = (sendCount + 1).coerceAtMost(totalTransports) },
+                        modifier = Modifier.width(26.dp).height(22.dp),
+                    )
+                    VisorButton(
+                        label = "ВСЕ",
+                        accent = accent,
+                        enabled = sendCount < totalTransports,
+                        onClick = { transportCount = null },
+                        modifier = Modifier.width(40.dp).height(22.dp),
+                    )
+                }
+            }
+            VisorText(
+                "ОСТАНЕТСЯ НА ПЛАНЕТЕ: $stayingTransports ТРАНСПОРТ(ОВ) · " +
+                    "ТРЮМ РЕЙСА: ${FleetLoadout.formatCapacity(capacity)}",
+                style = VisorType.micro,
+                color = if (sendCount > 0) VisorColors.TextDim else VisorColors.VesperaSecondary,
+                maxLines = 2,
+            )
         }
 
         VisorText(
@@ -833,6 +883,7 @@ private fun CargoPlanetCard(
             val selected = targetId
             val blockedHint = when {
                 cargoShips.isEmpty() -> "НЕТ ТРАНСПОРТА НА ОРБИТЕ"
+                sendCount <= 0 -> "ВЫБЕРИТЕ ХОТЯ БЫ ОДИН ТРАНСПОРТ"
                 selected == null -> "ВЫБЕРИТЕ ПЛАНЕТУ-ЦЕЛЬ"
                 capacity <= 0.0 -> "НУЛЕВОЙ ТРЮМ — НУЖЕН ТРАНСПОРТ"
                 cargo.totalUnits <= Resources.EPSILON -> "ЗАГРУЗИТЕ РЕСУРСЫ СО СКЛАДА"
@@ -847,8 +898,9 @@ private fun CargoPlanetCard(
                 )
             } else {
                 VisorText(
-                    "К ОТПРАВКЕ: ${cargoShips.values.sum()} ТРАНСПОРТ(ОВ) · " +
-                        "${FleetLoadout.formatCapacity(cargo.totalUnits)} ГРУЗА",
+                    "К ОТПРАВКЕ: $sendCount ТРАНСПОРТ(ОВ) · " +
+                        "${FleetLoadout.formatCapacity(cargo.totalUnits)} ГРУЗА · " +
+                        "НА ПЛАНЕТЕ ОСТАНЕТСЯ $stayingTransports",
                     style = VisorType.micro,
                     color = VisorColors.Gas,
                     maxLines = 2,
@@ -860,7 +912,7 @@ private fun CargoPlanetCard(
                 enabled = blockedHint == null,
                 onClick = {
                     if (selected != null && blockedHint == null) {
-                        onLaunchTransport(summary.planetId, selected, cargoShips, cargo)
+                        onLaunchTransport(summary.planetId, selected, sendShips, cargo)
                         resetDraft()
                     }
                 },
@@ -890,6 +942,32 @@ private fun CargoPlanetCard(
             )
         }
     }
+}
+
+/**
+ * Выбирает [count] транспортов для рейса: сначала самые вместительные тиры,
+ * чтобы тот же выбор давал максимальный трюм. Не взятые транспорты остаются
+ * на орбите планеты.
+ */
+private fun takeTransportShips(ships: Map<ShipType, Int>, count: Int): Map<ShipType, Int> {
+    if (count <= 0) return emptyMap()
+    var left = count
+    val picked = linkedMapOf<ShipType, Int>()
+    ships.entries
+        .filter { it.value > 0 }
+        .sortedWith(
+            compareByDescending<Map.Entry<ShipType, Int>> { it.key.stats.cargoCapacity }
+                .thenBy { it.key.id }
+        )
+        .forEach { (ship, available) ->
+            if (left <= 0) return@forEach
+            val take = minOf(left, available)
+            if (take > 0) {
+                picked[ship] = take
+                left -= take
+            }
+        }
+    return picked
 }
 
 /**
