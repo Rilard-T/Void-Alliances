@@ -137,6 +137,7 @@ fun VoidAlliancesApp(
     var showAlliance by remember { mutableStateOf(false) }
     var showFleetTroops by remember { mutableStateOf(false) }
     var showContracts by remember { mutableStateOf(false) }
+    var showTech by remember { mutableStateOf(false) }
     // Быстрый вход в «ФЛОТ → ТРАНСПОРТ»: планета-цель из карточки колонии.
     var cargoRunTargetId by remember { mutableStateOf<String?>(null) }
     // План загрузки «Флот и десант» по планетам: общий для раздела
@@ -255,7 +256,7 @@ fun VoidAlliancesApp(
             selectedStationedFleetPlanetId != null
         )
     val modalOpen = showSettings || showProfile || showCosmetics || battleSummaryReport != null ||
-        activeReplay != null || showEmpireLog || showAlliance || showFleetTroops || showContracts ||
+        activeReplay != null || showEmpireLog || showAlliance || showFleetTroops || showContracts || showTech ||
         showDebugLog || showAdminPanel || showOfflineSummary || showOtaOverlay || !state.profileInitialized
     val overlayOpen = modalOpen || drawerOpen
     // Пролог-обучение: отметки по осмотру карты и склада своей планеты.
@@ -774,6 +775,7 @@ fun VoidAlliancesApp(
                         onToggleVisor = { visorVisible = !visorVisible },
                         onOpenFleetTroops = { showFleetTroops = true },
                         onOpenContracts = { showContracts = true },
+                        onOpenTech = { showTech = true },
                         onOpenDebugLog = { showDebugLog = true },
                         activeRaids = state.activeRaids,
                         now = now,
@@ -1260,6 +1262,17 @@ fun VoidAlliancesApp(
                     onReplace = { contractId -> run { game.replaceContract(contractId) } },
                     onSpeedUpRefresh = { run { game.speedUpContractRefresh() } },
                     onClose = { showContracts = false },
+                )
+            }
+
+            if (showTech) {
+                TechScreen(
+                    state = state,
+                    accent = accent,
+                    now = now,
+                    onStartResearch = { techId -> run { game.startResearch(techId) } },
+                    onCancelResearch = { run { game.cancelResearch() } },
+                    onClose = { showTech = false },
                 )
             }
             if (showFleetTroops) {

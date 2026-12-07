@@ -189,6 +189,12 @@ interface GameApiService {
     /** Ускорить окно обновления контрактов за voidCores (VC). */
     suspend fun speedUpContractRefresh(): GameState = getPlayerState()
 
+    /** Начать исследование технологии из дерева технологий. */
+    suspend fun startResearch(techId: String): GameState = getPlayerState()
+
+    /** Отменить текущее исследование технологии. */
+    suspend fun cancelResearch(): GameState = getPlayerState()
+
     /** Базовый расчёт обороны колонии от пиратского налёта. */
     suspend fun pirateRaid(planetId: String? = null): GameState = getPlayerState()
     suspend fun triggerPirateRaid(planetId: String? = null): GameState = pirateRaid(planetId)

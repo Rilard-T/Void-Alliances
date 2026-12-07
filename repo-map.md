@@ -24,6 +24,9 @@
 - `GameException.kt` — доменные исключения.
 - `BalanceConfig.kt`, `ServerRuntimeConfig.kt`, `GameStateSeed.kt` — баланс (включая стратегические тайминги перелётов и процедур 120–300 с), настройки и детерминированный `seed`.
 
+## core — технологии (tech)
+- `tech/TechTree.kt` — дерево технологий: `Technology`, `TechTreeState`, `TechEffect`, требования/стоимость/пререквизиты, исследование, завершение, эффекты, совместимость старых сейвов.
+
 ## core — сервер (server)
 - `GameServer.kt` — контракт сервера.
 - `LocalGameServer.kt`, `LocalAuthoritativeServer.kt` — локальный авторитативный сервер, immutable-мутации через `mutate`.
@@ -45,6 +48,7 @@
 - `VoidAlliancesApp.kt` — главный экран: навигация по системам и планетам, альянс/чат, журнал событий, HUD, `TopTelemetryBar`.
 - `ActionDrawer.kt` — шторка/окно вылета и действий: выбор планеты-источника, состав флота, десант, груз, связка с планом загрузки (`RemotePlanetActionContent`, `AnomalyActionContent`).
 - `FleetTroopScreen.kt` — экран «Флот и десант» (план загрузки кораблей и десанта для планеты).
+- `TechScreen.kt` — панель «ТЕХНОЛОГИИ» (исследования, требования, стоимость, прогресс).
 - `ActiveOperationsHud.kt` — список активных операций (`ACTIVE OPS` с `targetName`).
 - `Planet3DView.kt`, `StarSystem3DView.kt`, `MapLayers.kt`, `LeftOrbitalArc.kt`, `VisorStyle.kt`, `BattleReplayHud.kt`, `DebugLogOverlay.kt`, `DevMenuDialog.kt`, `OtaLoadingOverlay.kt` — слои карты, экраны реплея, отладки и OTA.
 

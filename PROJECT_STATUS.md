@@ -415,3 +415,11 @@
 
 - После каждой крупной задачи / пакета правок перед финальным ответом обязательно обновлять этот файл: актуальный хэш коммита, перечень выполненных пунктов, что проверено тестами/сборкой, что требует визуальной проверки на устройстве и обновлённый список открытых задач.
 - Старые проходы дописываются в `docs/HISTORY.md`, а не раздувают этот файл.
+
+## Проход: дерево технологий (завершён)
+
+- **Модель/сервер/офлайн:** добавлен `core/tech/TechTree.kt` (`Technology`, `TechTreeState`, `TechEffect`), поле `GameState.techTree` с дефолтом для старых сейвов, догон в `LocalAuthoritativeServer`, применение эффектов в `empireProductionPerSecond`. Добавлены `startResearch`/`cancelResearch` в `GameApiService`, `LocalAuthoritativeServer`, `LocalServerTransport`.
+- **UI:** `TechScreen.kt`, кнопка «ТЕХНОЛОГИИ» в `AdaptiveHudScaffold`, состояние `showTech` и рендер в `VoidAlliancesApp.kt`.
+- **Тесты:** `TechTreeTest` (7 тестов: требования/стоимость, пререквизиты, завершение и эффекты, фракционная блокировка, отмена, совместимость старых сейвов, детерминизм). Итого unit-тестов core: 283.
+- **Проверки:** `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL.
+- **repo-map.md:** обновлён (секция core — технологии, TechScreen.kt).

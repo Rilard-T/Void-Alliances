@@ -40,6 +40,7 @@ import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.offline.OfflineProgress
 import com.voidalliances.core.raid.ActiveRaid
+import com.voidalliances.core.tech.TechTree
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RaidResolver
 import com.voidalliances.core.raid.RookieShield
@@ -1502,6 +1503,33 @@ class LocalAuthoritativeServer(
         )
     }
 
+    override suspend fun startResearch(techId: String): GameState = mutate { current, now ->
+        val tech = TechTree.byId(techId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Технология $techId не найдена")
+        val techLabLevel = current.planets.filter { it.ownerId == current.player.id }
+            .maxOfOrNull { it.techLabLevel } ?: 0
+        if (!TechTree.canResearch(current.techTree, techId, techLabLevel, current.player.faction)) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Технология $techId недоступна")
+        }
+        val empire = current.empireResources()
+        if (empire.metal < tech.cost.metal || empire.gas < tech.cost.gas || empire.crystals < tech.cost.crystals) {
+            throw GameException(GameErrorCode.INSUFFICIENT_RESOURCES, "Недостаточно ресурсов для $techId")
+        }
+        // Списываем стоимость со склада первой колонии (упрощённо).
+        val ownerPlanets = current.planets.filter { it.ownerId == current.player.id }
+        val target = ownerPlanets.firstOrNull()
+        var next = current
+        if (target != null) {
+            val updated = target.copy(resources = target.resources - tech.cost)
+            next = current.replacePlanet(updated)
+        }
+        next.copy(techTree = TechTree.start(next.techTree, techId, now, techLabLevel, current.player.faction))
+    }
+
+    override suspend fun cancelResearch(): GameState = mutate { current, now ->
+        current.copy(techTree = TechTree.cancelResearch(current.techTree))
+    }
+
     /** Сколько единиц указанного ресурса лежит на складе. */
     private fun Resources.amountOf(resource: ContractResource): Double = when (resource) {
         ContractResource.METAL -> metal
@@ -2594,7 +2622,9 @@ class LocalAuthoritativeServer(
             activeRaids = activeRaids,
             // Контракты NPC-связных: истечение сроков, кулдауны и окно
             // обновления догоняются здесь же — без задних начислений.
-            contracts = Contracts.advance(state.contracts, now, state.worldSeed)
+            contracts = Contracts.advance(state.contracts, now, state.worldSeed),
+            // Дерево технологий: завершение текущего исследования при догоне.
+            techTree = com.voidalliances.core.tech.TechTree.advance(state.techTree, now, state.worldSeed)
         )
         // Лёгкие ИИ-альянсы: заявки, общий чат и поддержка союзников —
         // только по детерминированному расписанию, без тяжёлой симуляции.

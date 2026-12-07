@@ -144,6 +144,7 @@ fun AdaptiveBottomHudBar(
     onToggleVisor: () -> Unit,
     onOpenFleetTroops: (() -> Unit)? = null,
     onOpenContracts: (() -> Unit)? = null,
+    onOpenTech: (() -> Unit)? = null,
     onOpenDebugLog: (() -> Unit)? = null,
     activeRaids: List<ActiveRaid> = emptyList(),
     now: Long = System.currentTimeMillis(),
@@ -303,7 +304,7 @@ fun AdaptiveBottomHudBar(
             )
         }
 
-        if (!overlayOpen && (onOpenFleetTroops != null || onOpenContracts != null || onOpenDebugLog != null)) {
+        if (!overlayOpen && (onOpenFleetTroops != null || onOpenContracts != null || onOpenTech != null || onOpenDebugLog != null)) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(rowSpacing),
                 verticalAlignment = Alignment.CenterVertically,
@@ -347,6 +348,29 @@ fun AdaptiveBottomHudBar(
                         VisorIcon(VisorIcons.BuildingTradeHub, tint = VisorColors.VoidCores, size = 11.dp)
                         VisorText(
                             if (spec.widthClass == HudWidthClass.NARROW) "КОНТР." else "КОНТРАКТЫ",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                        )
+                    }
+                }
+
+                if (onOpenTech != null) {
+                    val currentOnTech by rememberUpdatedState(onOpenTech)
+                    val techShape = remember { TacticalChamferShape(5.dp) }
+                    Row(
+                        modifier = Modifier
+                            .height(24.dp)
+                            .clip(techShape)
+                            .background(VisorColors.Panel.copy(alpha = 0.90f), techShape)
+                            .border(1.dp, VisorColors.AegisAccent.copy(alpha = 0.55f), techShape)
+                            .pointerInput(Unit) { detectTapGestures { currentOnTech() } }
+                            .padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(VisorIcons.BuildingTechLab, tint = VisorColors.AegisAccent, size = 11.dp)
+                        VisorText(
+                            if (spec.widthClass == HudWidthClass.NARROW) "ТЕХ" else "ТЕХНОЛОГИИ",
                             style = VisorType.micro,
                             color = VisorColors.TextPrimary,
                         )
@@ -455,6 +479,7 @@ private fun AdaptiveHudPreviewSample() {
                     onToggleVisor = {},
                     onOpenFleetTroops = {},
                     onOpenContracts = {},
+                    onOpenTech = {},
                     onOpenDebugLog = {},
                 )
             },

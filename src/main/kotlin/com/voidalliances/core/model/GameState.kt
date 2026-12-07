@@ -4,6 +4,7 @@ import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.contracts.NpcContractBoard
+import com.voidalliances.core.tech.TechTreeState
 import com.voidalliances.core.offline.OfflineSummary
 import com.voidalliances.core.raid.ActiveRaid
 import com.voidalliances.core.tutorial.PrologueProgress
@@ -98,8 +99,20 @@ data class GameState(
      * Kryos Dominion): предложения, репутация, окно обновления и кулдауны.
      * Пустая доска у старых сейвов — сервер достраивает её первым тиком.
      */
-    val contracts: NpcContractBoard = NpcContractBoard()
+    val contracts: NpcContractBoard = NpcContractBoard(),
+    /**
+     * Дерево технологий: завершённые исследования, текущее исследование и seed.
+     * Пустое состояние у старых сейвов — сервер достраивает его первым тиком.
+     */
+    val techTree: TechTreeState = TechTreeState()
 ) {
+    /** Алиас дерева технологий для совместимости. */
+    val technologies: TechTreeState get() = techTree
+    /** Алиас дерева технологий для совместимости. */
+    val technologyTree: TechTreeState get() = techTree
+    /** Алиас дерева технологий для совместимости. */
+    val research: TechTreeState get() = techTree
+
     fun planet(planetId: String): Planet? = planets.firstOrNull { it.id == planetId }
 
     fun mission(missionId: String): FleetMission? = fleets.firstOrNull { it.missionId == missionId }
@@ -221,10 +234,13 @@ data class GameState(
         ownedPlanets().fold(Resources()) { total, planet -> total + planet.resources }
 
     /** Суммарная добыча всех колоний в секунду. */
-    fun empireProductionPerSecond(config: BalanceConfig = balanceConfig): Resources =
-        ownedPlanets().fold(Resources()) { total, planet ->
+    fun empireProductionPerSecond(config: BalanceConfig = balanceConfig): Resources {
+        val base = ownedPlanets().fold(Resources()) { total, planet ->
             total + com.voidalliances.core.economy.Economy.productionPerSecond(planet, player.faction, config)
         }
+        val multiplier = com.voidalliances.core.tech.TechTree.productionMultiplier(techTree)
+        return if (multiplier == 1.0) base else base * multiplier
+    }
 
     /** Все корабли игрока: на планетах + в полёте. */
     fun totalShips(): Map<ShipType, Int> {
