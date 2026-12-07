@@ -155,6 +155,12 @@ interface GameApiService {
      */
     suspend fun initializeProfile(nickname: String, faction: Faction): GameState = getPlayerState()
 
+    /**
+     * Переименовать флагман-авианосец. Имя хранится в профиле и переживает
+     * перелёты; сервер обрезает пробелы и ограничивает длину.
+     */
+    suspend fun renameFlagship(name: String): GameState = getPlayerState()
+
     /** Базовый расчёт обороны колонии от пиратского налёта. */
     suspend fun pirateRaid(planetId: String? = null): GameState = getPlayerState()
     suspend fun triggerPirateRaid(planetId: String? = null): GameState = pirateRaid(planetId)

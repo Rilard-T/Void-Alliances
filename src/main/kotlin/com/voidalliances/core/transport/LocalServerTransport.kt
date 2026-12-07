@@ -105,6 +105,8 @@ class LocalServerTransport(
     override suspend fun initializeProfile(nickname: String, faction: com.voidalliances.core.model.Faction): GameState =
         server.initializeProfile(nickname, faction)
 
+    override suspend fun renameFlagship(name: String): GameState = server.renameFlagship(name)
+
     override suspend fun resetSession(): GameState = server.resetSession()
     override suspend fun pirateRaid(planetId: String?): GameState = server.pirateRaid(planetId)
     override suspend fun triggerPirateRaid(planetId: String?): GameState = server.triggerPirateRaid(planetId)

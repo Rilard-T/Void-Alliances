@@ -17,6 +17,7 @@ import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
 import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.tutorial.PrologueStep
@@ -1230,6 +1231,27 @@ fun VoidAlliancesApp(
                     flagships = flagshipPlans,
                     onFlagshipsChange = { flagshipPlans = it },
                     flagshipLimit = flagshipLimit,
+                    now = now,
+                    onRenameFlagship = { name -> run { game.renameFlagship(name) } },
+                    onRelocateFlagship = { originId, targetId, flagship, ships, troops ->
+                        run {
+                            // Ангар физически лежит в flagshipLoads, а launchFleet
+                            // списывает корабли с орбиты: перед переброской
+                            // возвращаем эскорт на планету, иначе сервер его не найдёт.
+                            if (ships.keys.any { it.hull != ShipClass.CARRIER }) {
+                                game.unloadFlagship(originId, flagship)
+                            }
+                            game.launchFleet(
+                                LaunchFleetRequest(
+                                    originPlanetId = originId,
+                                    targetPlanetId = targetId,
+                                    missionType = com.voidalliances.core.model.MissionType.DEPLOY,
+                                    ships = ships,
+                                    troops = troops,
+                                )
+                            )
+                        }
+                    },
                     onClose = { showFleetTroops = false },
                     modifier = Modifier.zIndex(30f),
                 )

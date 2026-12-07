@@ -49,6 +49,12 @@ data class CosmeticLoadout(
 data class PlayerProfile(
     val id: String,
     val nickname: String,
+    /**
+     * Пользовательское имя флагмана-авианосца. Пустая строка — дефолт для
+     * старых сейвов и UI подставляет «ФЛАГМАН»; имя переживает перелёты,
+     * потому что хранится в профиле, а не в привязке к планете.
+     */
+    val flagshipName: String = "",
     val allianceTag: String? = null,
     val faction: Faction,
     val createdAt: Long = 0L,

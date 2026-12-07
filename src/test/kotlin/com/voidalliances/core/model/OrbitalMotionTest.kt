@@ -91,4 +91,24 @@ class OrbitalMotionTest {
         assertNotEquals(poseA1.x, later.x)
         assertNotEquals(poseA1.z, later.z)
     }
+
+    @Test
+    fun `patrolPose advances at the configured slow angular speed`() {
+        // 1.7e12 мс — это 80 000 с внутри суточного цикла, далеко от wrap.
+        val now = 1_700_000_000_000L
+        val dtMs = 5_000L
+        val centerX = 2.5f
+        val centerZ = 1.2f
+        val first = OrbitalMotion.patrolPose(centerX, -0.1f, centerZ, "station_p1", now)
+        val next = OrbitalMotion.patrolPose(centerX, -0.1f, centerZ, "station_p1", now + dtMs)
+        val a0 = kotlin.math.atan2((first.z - centerZ).toDouble(), (first.x - centerX).toDouble())
+        val a1 = kotlin.math.atan2((next.z - centerZ).toDouble(), (next.x - centerX).toDouble())
+        var delta = a1 - a0
+        if (delta > Math.PI) delta -= 2.0 * Math.PI
+        if (delta < -Math.PI) delta += 2.0 * Math.PI
+        val expected = OrbitalMotion.PATROL_ANGULAR_SPEED * (dtMs / 1000.0)
+        assertEquals(expected, delta, 1e-4)
+        // Припаркованный флот не должен обгонять планету на её орбите.
+        assertEquals(true, OrbitalMotion.PATROL_ANGULAR_SPEED <= OrbitalMotion.ANGULAR_SPEED)
+    }
 }

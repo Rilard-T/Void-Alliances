@@ -22,6 +22,7 @@ import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipModelTiers
@@ -34,6 +35,7 @@ import com.voidalliances.core.ota.OtaCacheSnapshot
 import com.voidalliances.core.ota.OtaStartup
 import com.voidalliances.core.ota.OtaStartupPlan
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -69,6 +71,24 @@ class StarlightMechanicsTest {
     // ---------------------------------------------------------------------------------------------
     // 1. Вместимость ангара по тирам и заглушки моделей
     // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `flagship name is persisted, validated and defaults safely for old saves`() = runTest {
+        val game = server()
+        assertEquals("", game.state.value.player.flagshipName)
+
+        val renamed = game.renameFlagship("  Аврора  ")
+        assertEquals("Аврора", renamed.player.flagshipName)
+
+        val blank = assertFailsWithGameException { game.renameFlagship("  ") }
+        assertEquals(GameErrorCode.INVALID_REQUEST, blank.code)
+
+        // Старый JSON без нового поля должен читаться с безопасным дефолтом.
+        val restored = Json.decodeFromString<PlayerProfile>(
+            """{"id":"p1","nickname":"Pilot","faction":"AEGIS"}""",
+        )
+        assertEquals("", restored.flagshipName)
+    }
 
     @Test
     fun `flagship hangar capacity grows with tier`() {

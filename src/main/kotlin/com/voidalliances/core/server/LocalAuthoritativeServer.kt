@@ -726,6 +726,19 @@ class LocalAuthoritativeServer(
     }
 
     /**
+     * Переименование флагмана: имя живёт в профиле, поэтому не теряется при
+     * перелётах и выгрузке ангара. Пустое имя отклоняется — для сброса к
+     * дефолту UI присылает «ФЛАГМАН».
+     */
+    override suspend fun renameFlagship(name: String): GameState = mutate { current, _ ->
+        val clean = name.trim().replace("\n", " ").take(24)
+        if (clean.length < 2) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Имя флагмана должно быть не короче 2 символов")
+        }
+        current.copy(player = current.player.copy(flagshipName = clean))
+    }
+
+    /**
      * Ручной налёт из DEV-меню: тот же [RaidResolver], что и автоматический.
      *
      * Бьёт только по внешним колониям (родная система неприкосновенна),
