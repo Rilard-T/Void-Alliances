@@ -1396,8 +1396,11 @@ fun VoidAlliancesApp(
                     val elapsed = game.offlineElapsedMs
                     // Захватываем до входа в ColumnScope: внутри вложенных Column
                     // неявный получатель maxHeight уже другой.
-                    val panelMaxHeight = (maxHeight * 0.9f).coerceAtLeast(200.dp)
-                    val detailsMaxHeight = (maxHeight * 0.55f).coerceAtLeast(110.dp)
+                    // Панель ограничена по высоте, а прокручивается только
+                    // середина: шапка и OK остаются на месте при 1.3× и низком
+                    // sensorLandscape. 28dp — вертикальные contentPadding панели.
+                    val panelMaxHeight = maxHeight * 0.92f
+                    val contentMaxHeight = (panelMaxHeight - 28.dp).coerceAtLeast(80.dp)
                     VisorPanel(
                         accent = accent,
                         containerAlpha = 0.98f,
@@ -1409,7 +1412,9 @@ fun VoidAlliancesApp(
                             .heightIn(max = panelMaxHeight),
                     ) {
                         Column(
-                            Modifier.fillMaxWidth(),
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = contentMaxHeight),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -1430,7 +1435,7 @@ fun VoidAlliancesApp(
                             Column(
                                 Modifier
                                     .fillMaxWidth()
-                                    .heightIn(max = detailsMaxHeight)
+                                    .weight(1f, fill = false)
                                     .verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
@@ -1522,7 +1527,7 @@ fun VoidAlliancesApp(
                                 label = "OK",
                                 accent = accent,
                                 onClick = { showOfflineSummary = false },
-                                modifier = Modifier.width(80.dp).height(24.dp),
+                                modifier = Modifier.width(96.dp).height(30.dp),
                             )
                         }
                     }

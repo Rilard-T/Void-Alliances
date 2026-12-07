@@ -6,6 +6,7 @@ import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.server.GameStateSeed
 import com.voidalliances.core.server.LocalAuthoritativeServer
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -117,5 +118,44 @@ class OfflineProgressTest {
         // Без новых событий сводка остаётся «пустой» и не рисует ложный прогресс.
         val quiet = OfflineProgress.summarize(base, base.copy(), elapsedMs = 0L, chunks = 0)
         assertTrue(!quiet.hasChanges)
+    }
+
+    @Test
+    fun `old offline summary json keeps safe defaults`() {
+        // Сводка из сохранения до этого прохода: новых полей в JSON нет.
+        val legacy = """
+            {
+              "elapsedMs": 5400000,
+              "chunks": 3,
+              "metalGained": 120.5,
+              "gasGained": 0.0,
+              "crystalsGained": 4.0,
+              "buildingsCompleted": 1,
+              "shipsBuilt": 2,
+              "troopsBuilt": 0,
+              "events": 2,
+              "raids": 1,
+              "metalLost": 0.0,
+              "gasLost": 10.0,
+              "crystalsLost": 0.0
+            }
+        """.trimIndent()
+
+        val summary = Json.decodeFromString<OfflineSummary>(legacy)
+
+        assertEquals(5_400_000L, summary.elapsedMs)
+        assertEquals(3, summary.chunks)
+        assertEquals(120.5, summary.metalGained, 1e-9)
+        assertEquals(1, summary.buildingsCompleted)
+        assertEquals(1, summary.raids)
+        // Новые поля читаются безопасными дефолтами и не ломают старый сейв.
+        assertEquals(0L, summary.caughtUpMs)
+        assertEquals(0L, summary.voidCoresGained)
+        assertTrue(summary.buildingHighlights.isEmpty())
+        assertEquals(0, summary.missionsCompleted)
+        assertTrue(summary.missionHighlights.isEmpty())
+        assertEquals(0, summary.raidsRepelled)
+        assertEquals(0, summary.raidsBreached)
+        assertTrue(summary.hasChanges)
     }
 }
