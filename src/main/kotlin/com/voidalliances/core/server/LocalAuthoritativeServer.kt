@@ -2461,34 +2461,37 @@ class LocalAuthoritativeServer(
                     )
                 }
 
-                // --- Транспорт: груз выгружается (или возвращается с премией) ---
+                // --- Транспорт: на своей колонии выгружается и остаётся на орбите назначения ---
                 orbitMission.missionType == MissionType.TRANSPORT -> {
                     val ownTarget = targetPlanet.ownerId == state.player.id
                     if (ownTarget) {
                         planets[targetPlanet.id] = targetPlanet.copy(
+                            stationedFleet = mergeShips(targetPlanet.stationedFleet, orbitMission.ships),
+                            garrison = mergeTroops(targetPlanet.garrison, orbitMission.troops),
                             resources = targetPlanet.resources + orbitMission.cargo
                         )
+                        val tradeHubLevel = targetPlanet.slots
+                            .filter { it.type == BuildingType.TRADE_HUB }
+                            .maxOfOrNull { it.level } ?: 0
+                        player = player.copy(stellarCredits = player.stellarCredits + 80L + 40L * tradeHubLevel)
+                        empireEventsToAdd += EmpireEvent(
+                            id = "evt_${UUID.randomUUID()}",
+                            timestamp = now,
+                            kind = EmpireEventKind.TRANSPORT_COMPLETED,
+                            title = "ТРАНСПОРТ: ${targetPlanet.name.uppercase()}",
+                            detail = "+${80L + 40L * tradeHubLevel} SC",
+                            planetId = targetPlanet.id
+                        )
+                    } else {
+                        scheduleReturn(
+                            orbitMission,
+                            orbitMission.ships,
+                            orbitMission.troops,
+                            targetPlanet.systemId,
+                            targetPlanet.orbit,
+                            cargoReturn = orbitMission.cargo
+                        )
                     }
-                    val tradeHubLevel = targetPlanet.slots
-                        .filter { it.type == BuildingType.TRADE_HUB }
-                        .maxOfOrNull { it.level } ?: 0
-                    player = player.copy(stellarCredits = player.stellarCredits + 80L + 40L * tradeHubLevel)
-                    empireEventsToAdd += EmpireEvent(
-                        id = "evt_${UUID.randomUUID()}",
-                        timestamp = now,
-                        kind = EmpireEventKind.TRANSPORT_COMPLETED,
-                        title = "ТРАНСПОРТ: ${targetPlanet.name.uppercase()}",
-                        detail = "+${80L + 40L * tradeHubLevel} SC",
-                        planetId = orbitMission.originPlanetId
-                    )
-                    scheduleReturn(
-                        orbitMission,
-                        orbitMission.ships,
-                        orbitMission.troops,
-                        targetPlanet.systemId,
-                        targetPlanet.orbit,
-                        cargoReturn = if (ownTarget) Resources() else orbitMission.cargo
-                    )
                 }
 
                 // --- PvP: штурм планеты ---

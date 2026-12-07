@@ -1058,5 +1058,60 @@ class LocalAuthoritativeServerTest {
         val cancelled = server.cancelMission(missionId)
         assertTrue(cancelled.empireEvents.any { it.kind == EmpireEventKind.MISSION_CANCELLED })
     }
+
+    @Test
+    fun `empty cargo transfer from non-home colony stays at destination and is not combat fleet`() = runTest {
+        var clockNow = now
+        val base = GameStateSeed.newGame(clockNow)
+        val home = base.planets.first { it.ownerId == base.player.id }
+        val colony = base.planets.first { it.ownerId == null && it.systemId == home.systemId }
+        val cargoShip = ShipType(ShipClass.CARGO, ShipTier.MK1)
+
+        val seeded = base.copy(
+            planets = base.planets.map { planet ->
+                when (planet.id) {
+                    home.id -> planet.copy(stationedFleet = emptyMap())
+                    colony.id -> planet.copy(
+                        ownerId = base.player.id,
+                        stationedFleet = mapOf(cargoShip to 1),
+                        resources = Resources(),
+                    )
+                    else -> planet
+                }
+            }
+        )
+        val server = LocalAuthoritativeServer(clock = { clockNow }, seed = seeded)
+
+        // Перегон порожняком (0 ресурсов) с не-домашней колонии на домашнюю планету.
+        val launched = server.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = colony.id,
+                targetPlanetId = home.id,
+                missionType = MissionType.TRANSPORT,
+                ships = mapOf(cargoShip to 1),
+                cargo = Resources(),
+            )
+        )
+        val mission = launched.fleets.single { it.missionType == MissionType.TRANSPORT }
+        assertEquals(colony.id, mission.originPlanetId)
+        assertEquals(home.id, mission.targetPlanetId)
+        assertEquals(0.0, mission.cargo.totalUnits, 1e-6)
+        assertNull(launched.planet(colony.id)!!.stationedFleet[cargoShip])
+
+        // Дожидаемся прибытия и завершаем орбитальную разгрузку.
+        clockNow = mission.arrivalTime
+        val arrived = server.getPlayerState()
+        assertEquals(MissionStatus.ARRIVED, arrived.mission(mission.missionId)!!.status)
+        val afterArrival = server.collectMission(mission.missionId)
+
+        // Миссия завершена без автовозврата; транспорт остался на планете назначения.
+        assertTrue(afterArrival.fleets.none { it.missionId == mission.missionId })
+        val destination = afterArrival.planet(home.id)!!
+        assertEquals(1, destination.stationedFleet[cargoShip])
+        assertNull(afterArrival.planet(colony.id)!!.stationedFleet[cargoShip])
+
+        // Транспорт не считается боевым флотом/патрулём.
+        assertTrue(com.voidalliances.core.fleet.FleetLoadout.combatShips(destination.stationedFleet).isEmpty())
+    }
 }
 

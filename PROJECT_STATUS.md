@@ -2,7 +2,17 @@
 
 История прежних проходов вынесена в [docs/HISTORY.md](docs/HISTORY.md). Здесь только актуальное состояние, один блок текущего прохода и открытый бэклог.
 
-## Текущий проход: Пакет A — единая тема Figma Starlight HUD, z-order и framing модальных окон, центровка нижней навигации и фиксы локализации/потолка уровней
+## Текущий проход: Задача B1 — исправление отображения и логики грузовых транспортов (`ShipClass.CARGO`)
+
+- **Исключение `ShipClass.CARGO` из патруля и боевых счётчиков (`MapLayers.kt`, `StarSystemRenderer.kt`, `ActionDrawer.kt`):**
+  - В `GameState.stationedFleetPlanetsInSystem`, орбитальном маркере `ПАТРУЛЬ · N`, 3D-патруле `StarSystemRenderer` и карточке `StationedFleetFocusContent` грузовые транспорты `ShipClass.CARGO` исключены из патруля.
+  - В источниках вылета на врагов и боевые аномалии (`ActionDrawer.kt`) счётчик кораблей теперь считает только боевой состав (`FleetLoadout.combatShips`), не учитывая `ShipClass.CARGO`.
+- **Отправка с любой колонии и перегон порожняком (`LocalAuthoritativeServer.kt`, `FleetTroopScreen.kt`):**
+  - После доставки на свою колонию (`MissionType.TRANSPORT`) транспорт остаётся на планете назначения без автовозврата (возврат сохраняется только если цель перестала быть нашей).
+  - Во вкладке `ФЛОТ → ТРАНСПОРТ` отображаются все подконтрольные колонии с ≥ 1 транспортом на орбите; разрешена ручная отправка транспорта с пустым трюмом (`0` ресурсов).
+- **Тесты (`LocalAuthoritativeServerTest.kt`):** добавлен unit-тест перегона `ShipClass.CARGO` порожняком с не-домашней колонии с проверкой стоянки на планете назначения и отсутствия в боевом составе.
+
+## Предыдущий проход: Пакет A — единая тема Figma Starlight HUD, z-order и framing модальных окон, центровка нижней навигации и фиксы локализации/потолка уровней
 
 - **Единая цветовая палитра (`VisorStyle.kt`, `VoidAlliancesApp.kt`, `TopTelemetryBar.kt`, `ContractsScreen.kt`, `MapLayers.kt`):**
   - Введены точные токены Figma Starlight HUD (`BgDeep = #060B14`, `Scrim = #040810`, `Surface = #0B1422`, `SurfaceElevated = #0F1C2E`, `BorderSubtle = #1C324A`, `BorderActive = #38BDF8`, `AccentPrimary = #38BDF8`, `AccentHighlight = #22D3EE`, `AccentSoftFill = #102A42`, `TextPrimary = #E6F1FC`, `TextSecondary = #7C95B0`, `Warning = #F59E0B`, `Danger = #EF4444`, `RivalAccent = #818CF8`), а `Faction.visorPalette()` унифицирован на `StarlightVisorPalette`.

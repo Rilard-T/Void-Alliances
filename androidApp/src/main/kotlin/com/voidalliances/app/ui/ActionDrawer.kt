@@ -1292,7 +1292,7 @@ fun RemotePlanetActionContent(
                 selectableOrigins.forEach { origin ->
                     val selected = origin.id == selectedOrigin.id
                     VisorButton(
-                        label = "${shortLabel(origin.name, 12)} · ${origin.stationedFleet.values.sum()}",
+                        label = "${shortLabel(origin.name, 12)} · ${FleetLoadout.combatShips(origin.stationedFleet).values.sum()}",
                         accent = if (selected) accent else VisorColors.TextDim,
                         onClick = {
                             if (origin.id != selectedOriginId) {
@@ -1769,8 +1769,13 @@ fun AnomalyActionContent(
                 VisorText("ИСТОЧНИК ВЫЛЕТА", style = VisorType.label, color = accent)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     originOptions.forEach { origin ->
+                        val originShipCount = if (peaceful) {
+                            origin.stationedFleet.values.sum()
+                        } else {
+                            FleetLoadout.combatShips(origin.stationedFleet).values.sum()
+                        }
                         VisorButton(
-                            label = "${shortLabel(origin.name, 12)} · ${origin.stationedFleet.values.sum()}",
+                            label = "${shortLabel(origin.name, 12)} · $originShipCount",
                             accent = if (origin.id == selectedOrigin.id) accent else VisorColors.TextDim,
                             onClick = {
                                 if (origin.id != selectedOriginId) {
@@ -2174,7 +2179,7 @@ fun StationedFleetFocusContent(
     onOpenPlanet: () -> Unit,
     onReturnToSystem: () -> Unit,
 ) {
-    val activeShips = planet.stationedFleet.filterValues { it > 0 }
+    val activeShips = FleetLoadout.combatShips(planet.stationedFleet)
     val totalShips = activeShips.values.sum()
     val hasCarrier = activeShips.keys.any { it.hull == ShipClass.CARRIER }
     val troopCap = activeShips.entries.sumOf { (ship, count) -> ship.stats.troopCapacity * count }

@@ -722,7 +722,9 @@ class StarSystemRenderer(
         now: Long,
         currentAccent: Rgba,
     ): ShipPose? {
-        val activeShips = planet.stationedFleet.filterValues { it > 0 }
+        val activeShips = planet.stationedFleet.filter { (ship, count) ->
+            count > 0 && ship.hull != ShipClass.CARGO
+        }
         if (activeShips.isEmpty()) return null
         val combatant = stationedCombatantFor(activeShips)
         val patrol = OrbitalMotion.patrolPose(

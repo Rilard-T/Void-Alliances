@@ -352,19 +352,13 @@ class GalaxyAndBattleTest {
         assertNotNull(missionArrived)
         assertEquals(MissionStatus.ARRIVED, missionArrived.status)
 
-        // Плашка лишь ускоряет процедуру: груз выгружен, а транспорт летит домой.
+        // Плашка ускоряет процедуру: груз выгружен, транспорт остаётся на планете назначения.
         val collected = game.collectMission(mission.missionId)
         val target = collected.planet("planet_second")!!
         assertTrue(target.resources.metal >= cargo.metal)
-        val returning = collected.mission(mission.missionId)
-        assertNotNull(returning)
-        assertEquals(MissionStatus.RETURNING, returning.status)
-
-        now = returning.arrivalTime
-        val home = game.getPlayerState()
-        val origin = home.planet("planet_helios")!!
-        assertEquals(1, origin.stationedFleet[cargoShip])
-        assertNull(home.mission(mission.missionId))
+        assertEquals(1, target.stationedFleet[cargoShip])
+        assertEquals(0, collected.planet("planet_helios")!!.stationedFleet[cargoShip] ?: 0)
+        assertNull(collected.mission(mission.missionId))
     }
 
     // ---------------------------------------------------------------------------------------------

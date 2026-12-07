@@ -72,7 +72,7 @@ fun GameState.stationedFleetPlanetsInSystem(systemId: String?): List<Planet> {
     return planets.filter {
         it.systemId == systemId &&
             it.ownerId == player.id &&
-            it.stationedFleet.values.any { count -> count > 0 }
+            it.stationedFleet.any { (ship, count) -> count > 0 && ship.hull != ShipClass.CARGO }
     }
 }
 
@@ -758,7 +758,9 @@ fun SystemMapLayer(
                 if (!hasProjection || frame[projIdx * 3 + 2] <= 0.5f) return@forEachIndexed
                 val posX = with(density) { frame[projIdx * 3].toDp() }
                 val posY = with(density) { frame[projIdx * 3 + 1].toDp() }
-                val shipCount = planet.stationedFleet.values.sum()
+                val shipCount = planet.stationedFleet.entries
+                    .filter { it.key.hull != ShipClass.CARGO && it.value > 0 }
+                    .sumOf { it.value }
                 val hasCarrier = planet.stationedFleet.any { it.key.hull == ShipClass.CARRIER && it.value > 0 }
                 val fleetColor = if (hasCarrier) VisorColors.VoidCores else accent
                 val isSelected = selectedStationedFleetPlanetId == planet.id

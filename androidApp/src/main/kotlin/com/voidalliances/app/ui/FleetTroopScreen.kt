@@ -312,11 +312,14 @@ fun FleetTroopScreen(
                         }
                     }
                     FleetTab.TRANSPORT -> {
+                        val transportSummaries = remember(summaries) {
+                            summaries.filter { FleetLoadout.transportShips(it.ships).isNotEmpty() }
+                        }
                         val transportListState = rememberLazyListState()
-                        LaunchedEffect(transportOriginId, summaries) {
+                        LaunchedEffect(transportOriginId, transportSummaries) {
                             if (transportOriginId != null) {
-                                val index = summaries.indexOfFirst { it.planetId == transportOriginId }
-                                // Строка 0 — подсказка вкладки, дальше карточки колоний.
+                                val index = transportSummaries.indexOfFirst { it.planetId == transportOriginId }
+                                // Строка 0 — подсказка вкладки, дальше карточки колоний с транспортом.
                                 if (index >= 0) transportListState.scrollToItem(index + 1)
                             }
                         }
@@ -330,22 +333,23 @@ fun FleetTroopScreen(
                         ) {
                             item(key = "cargo-note") {
                                 VisorText(
-                                    "КОРАБЛИ: ${totals.shipCount} · ГРУЗОВЫЕ КОРАБЛИ ЛЕТЯТ ВНЕ БОЕВОГО СТРОЯ: ТОЛЬКО ТРЮМ, СНАБЖЕНИЕ И РЕЙСЫ.",
+                                    "КОРАБЛИ: ${totals.shipCount} · ГРУЗОВЫЕ КОРАБЛИ ЛЕТЯТ ВНЕ БОЕВОГО СТРОЯ: ПОСЛЕ ДОСТАВКИ ОСТАЮТСЯ НА ПЛАНЕТЕ НАЗНАЧЕНИЯ.",
                                     style = VisorType.micro,
                                     color = VisorColors.TextDim,
                                     maxLines = 3,
                                 )
                             }
-                            if (summaries.isEmpty()) {
+                            if (transportSummaries.isEmpty()) {
                                 item(key = "empty-cargo") {
                                     VisorText(
-                                        "НЕТ КОЛОНИЙ ПОД КОНТРОЛЕМ",
+                                        if (summaries.isEmpty()) "НЕТ КОЛОНИЙ ПОД КОНТРОЛЕМ"
+                                        else "НЕТ ТРАНСПОРТОВ НА КОЛОНИЯХ — ПОСТРОЙТЕ ТРАНСПОРТ В ВЕРФИ",
                                         style = VisorType.micro,
                                         color = VisorColors.TextDim,
                                     )
                                 }
                             } else {
-                                items(summaries, key = { "cargo-${it.planetId}" }) { summary ->
+                                items(transportSummaries, key = { "cargo-${it.planetId}" }) { summary ->
                                     CargoPlanetCard(
                                         summary = summary,
                                         state = state,
@@ -1000,7 +1004,6 @@ private fun CargoPlanetCard(
                 sendCount <= 0 -> "ВЫБЕРИТЕ ХОТЯ БЫ ОДИН ТРАНСПОРТ"
                 selected == null -> "ВЫБЕРИТЕ ПЛАНЕТУ-ЦЕЛЬ"
                 capacity <= 0.0 -> "НУЛЕВОЙ ТРЮМ — НУЖЕН ТРАНСПОРТ"
-                cargo.totalUnits <= Resources.EPSILON -> "ЗАГРУЗИТЕ РЕСУРСЫ СО СКЛАДА"
                 else -> null
             }
             if (blockedHint != null) {
@@ -1011,9 +1014,13 @@ private fun CargoPlanetCard(
                     maxLines = 2,
                 )
             } else {
+                val cargoSummary = if (cargo.totalUnits > Resources.EPSILON) {
+                    "${FleetLoadout.formatCapacity(cargo.totalUnits)} ГРУЗА"
+                } else {
+                    "ПОРОЖНЯКОМ (0 ГРУЗА)"
+                }
                 VisorText(
-                    "К ОТПРАВКЕ: $sendCount ТРАНСПОРТ(ОВ) · " +
-                        "${FleetLoadout.formatCapacity(cargo.totalUnits)} ГРУЗА · " +
+                    "К ОТПРАВКЕ: $sendCount ТРАНСПОРТ(ОВ) · $cargoSummary · " +
                         "НА ПЛАНЕТЕ ОСТАНЕТСЯ $stayingTransports",
                     style = VisorType.micro,
                     color = VisorColors.Gas,
