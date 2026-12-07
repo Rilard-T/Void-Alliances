@@ -3,6 +3,7 @@ package com.voidalliances.core.model
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
+import com.voidalliances.core.contracts.NpcContractBoard
 import com.voidalliances.core.offline.OfflineSummary
 import com.voidalliances.core.raid.ActiveRaid
 import com.voidalliances.core.tutorial.PrologueProgress
@@ -91,7 +92,13 @@ data class GameState(
      * Актуальная конфигурация баланса сервера (для синхронизации клиентских
      * подсказок, лимитов флагманов, альянсов, добычи и таймингов после правок в DEV).
      */
-    val balanceConfig: BalanceConfig = BalanceConfig()
+    val balanceConfig: BalanceConfig = BalanceConfig(),
+    /**
+     * Контракты NPC-связных трёх генетических видов (Aegis Union, Vespera Pact,
+     * Kryos Dominion): предложения, репутация, окно обновления и кулдауны.
+     * Пустая доска у старых сейвов — сервер достраивает её первым тиком.
+     */
+    val contracts: NpcContractBoard = NpcContractBoard()
 ) {
     fun planet(planetId: String): Planet? = planets.firstOrNull { it.id == planetId }
 

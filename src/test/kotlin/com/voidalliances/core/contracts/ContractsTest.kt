@@ -1,0 +1,224 @@
+package com.voidalliances.core.contracts
+
+import com.voidalliances.core.model.GameErrorCode
+import com.voidalliances.core.model.GameException
+import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.Resources
+import com.voidalliances.core.server.GameStateSeed
+import com.voidalliances.core.server.LocalAuthoritativeServer
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Контракты NPC-связных: детерминизм, прогресс и награды, отказ с кулдауном,
+ * ускорение окна за VC, истечение срока и обратная совместимость сейвов.
+ */
+class ContractsTest {
+
+    private var now: Long = 1_700_000_000_000L
+
+    private fun server(state: GameState = GameStateSeed.newGame(now)) =
+        LocalAuthoritativeServer(clock = { now }, seed = state)
+
+    private fun seedWithCores(cores: Long): GameState =
+        GameStateSeed.newGame(now).let { it.copy(player = it.player.copy(voidCores = cores)) }
+
+    @Test
+    fun `generation replacement and refresh are deterministic by seed`() {
+        val first = Contracts.initial(42L, now)
+        val second = Contracts.initial(42L, now)
+        assertEquals(first, second)
+        assertEquals(NpcBroker.ordered(), first.offers.map { it.broker })
+        assertTrue(first.offers.all { it.requiredAmount in 40..200 })
+
+        val offer = first.offers.first()
+        val replacedA = Contracts.replace(first, offer.id, now)!!
+        val replacedB = Contracts.replace(first, offer.id, now)!!
+        assertEquals(replacedA, replacedB)
+        assertEquals(first.issuedCounter + 1, replacedA.issuedCounter)
+        assertEquals(1, replacedA.replaceCount)
+
+        val spedA = Contracts.speedUp(first, now)
+        val spedB = Contracts.speedUp(first, now)
+        assertEquals(spedA, spedB)
+        assertEquals(first.speedUpCount + 1, spedA.speedUpCount)
+        assertEquals(now + Contracts.REFRESH_WINDOW_MS, spedA.refreshAt)
+        // Другой seed даёт другой набор предложений.
+        assertTrue(Contracts.initial(43L, now).offers != first.offers)
+    }
+
+    @Test
+    fun `different seeds produce different offers and ids`() {
+        val a = Contracts.initial(1L, now).offers.map { it.id to it.title }
+        val b = Contracts.initial(2L, now).offers.map { it.id to it.title }
+        assertTrue(a != b)
+    }
+
+    @Test
+    fun `partial delivery tracks progress without paying reward early`() = runTest {
+        val board = Contracts.initial(7L, now)
+        val offered = board.offers.first()
+        val accepted = Contracts.accept(board, offered.id, now)
+        assertEquals(ContractStatus.ACTIVE, accepted.offer(offered.id)?.status)
+
+        val half = offered.requiredAmount / 2.0
+        val partial = Contracts.deliver(accepted, offered.id, half, now)
+        assertNotNull(partial)
+        assertTrue(!partial.completed)
+        assertEquals(half.toInt(), partial.board.offer(offered.id)?.deliveredAmount)
+        assertEquals(Resources.ZERO, partial.reward)
+        assertEquals(0L, partial.rewardVoidCores)
+        // Завершающая поставка выдаёт награду ровно один раз.
+        val rest = Contracts.deliver(partial.board, offered.id, 1_000.0, now)!!
+        assertTrue(rest.completed)
+        assertNull(rest.board.offer(offered.id))
+        assertEquals(offered.reward, rest.reward)
+        assertEquals(offered.rewardVoidCores, rest.rewardVoidCores)
+        assertNull(Contracts.deliver(rest.board, offered.id, 1_000.0, now))
+    }
+
+    @Test
+    fun `accept deliver pays planet store grants rewards and raises reputation`() = runTest {
+        val game = server()
+        val before = game.getPlayerState()
+        val planetBefore = before.planets.first { it.ownerId == before.player.id }
+        val board = before.contracts
+        val offer = board.offers.first { it.broker == NpcBroker.AEGIS_UNION }
+        val coresBefore = game.getPlayerState().player.voidCores
+
+        game.acceptContract(offer.id, planetBefore.id)
+        val state = game.deliverContract(offer.id, planetBefore.id)
+        val planetAfter = state.planet(planetBefore.id)!!
+        val standing = state.contracts.standingFor(NpcBroker.AEGIS_UNION)
+
+        assertNull(state.contracts.offer(offer.id), "сданный контракт уходит из слота")
+        assertEquals(1, standing.completed)
+        assertTrue(standing.reputation >= offer.reputationGain)
+        assertEquals(coresBefore + offer.rewardVoidCores, state.player.voidCores)
+        // Ресурс контракта списан со склада планеты, награда — туда же.
+        assertTrue(
+            planetAfter.resources.metal < planetBefore.resources.metal,
+            "металл контракта списан со склада колонии",
+        )
+        assertTrue(planetAfter.resources.gas > planetBefore.resources.gas)
+        assertTrue(state.empireEvents.any { it.kind == com.voidalliances.core.model.EmpireEventKind.CONTRACT_COMPLETED })
+    }
+
+    @Test
+    fun `delivery needs an accepted contract and a stocked planet`() = runTest {
+        val game = server()
+        val state = game.getPlayerState()
+        val offer = state.contracts.offers.first()
+        val planetId = state.planets.first { it.ownerId == state.player.id }.id
+
+        assertFailsWith<GameException> { game.deliverContract(offer.id, planetId) }
+        game.acceptContract(offer.id, planetId)
+
+        val empty = GameStateSeed.newGame(now).let { seeded ->
+            seeded.copy(
+                planets = seeded.planets.map { planet ->
+                    if (planet.ownerId == seeded.player.id) {
+                        planet.copy(resources = Resources(serverTimestamp = now))
+                    } else {
+                        planet
+                    }
+                },
+            )
+        }
+        val poor = server(empty)
+        val poorState = poor.getPlayerState()
+        val poorOffer = poorState.contracts.offers.first { it.broker == offer.broker }
+        val poorPlanet = poorState.planets.first { it.ownerId == poorState.player.id }
+        poor.acceptContract(poorOffer.id, poorPlanet.id)
+        val error = assertFailsWith<GameException> { poor.deliverContract(poorOffer.id, poorPlanet.id) }
+        assertEquals(GameErrorCode.INSUFFICIENT_RESOURCES, error.code)
+    }
+
+    @Test
+    fun `decline frees the slot starts the cooldown and blocks a new accept`() = runTest {
+        val game = server()
+        val before = game.getPlayerState()
+        val offer = before.contracts.offers.first()
+        val planetId = before.planets.first { it.ownerId == before.player.id }.id
+        val state = game.declineContract(offer.id)
+
+        assertNull(state.contracts.offer(offer.id))
+        val standing = state.contracts.standingFor(offer.broker)
+        assertEquals(1, standing.declined)
+        assertTrue(standing.cooldownUntil > state.serverTimestamp)
+        assertTrue(state.contracts.offers.none { it.broker == offer.broker })
+
+        // До истечения кулдауна новый контракт этого связного не принимается.
+        assertFailsWith<GameException> { game.acceptContract(offer.id, planetId) }
+
+        // Кулдаун не сдвигает чужие слоты.
+        assertTrue(state.contracts.offers.size >= 2)
+
+        // После кулдауна связной снова выдаёт предложение — без ожидания окна.
+        now = standing.cooldownUntil + 1
+        val recovered = Contracts.advance(state.contracts, now, state.worldSeed)
+        assertNotNull(recovered.offerFor(offer.broker))
+        assertEquals(0L, recovered.standingFor(offer.broker).cooldownUntil)
+    }
+
+    @Test
+    fun `speed up refresh charges VC and moves the refresh window`() = runTest {
+        val game = server()
+        val before = game.getPlayerState()
+        val cost = Contracts.refreshCost(before.contracts)
+        val idsBefore = before.contracts.offers.map { it.id }.toSet()
+
+        val after = game.speedUpContractRefresh()
+        assertEquals(before.player.voidCores - cost, after.player.voidCores)
+        assertEquals(before.contracts.speedUpCount + 1, after.contracts.speedUpCount)
+        assertEquals(after.serverTimestamp + Contracts.REFRESH_WINDOW_MS, after.contracts.refreshAt)
+        // Окно сдвинулось: предложения пересобраны детерминированно.
+        assertTrue(after.contracts.offers.map { it.id }.toSet() != idsBefore)
+        assertTrue(after.contracts.offers.isNotEmpty())
+    }
+
+    @Test
+    fun `speed up refresh fails without enough VC`() = runTest {
+        val game = server(seedWithCores(0L))
+        val error = assertFailsWith<GameException> { game.speedUpContractRefresh() }
+        assertEquals(GameErrorCode.INSUFFICIENT_CORES, error.code)
+    }
+
+    @Test
+    fun `expired contracts disappear without late rewards`() = runTest {
+        val board = Contracts.initial(11L, now)
+        val acceptedId = board.offers.first().id
+        val accepted = Contracts.accept(board, acceptedId, now)
+        assertTrue(accepted.offer(acceptedId)?.status == ContractStatus.ACTIVE)
+
+        now += Contracts.CONTRACT_TTL_MS + 1
+        val advanced = Contracts.advance(accepted, now, accepted.seed)
+        assertTrue(advanced.offers.none { it.id == acceptedId })
+        // Сдача после срока не начисляет награду.
+        assertNull(Contracts.deliver(advanced, acceptedId, 10_000.0, now))
+
+        // Повторный догон безопасен: просроченный контракт не возвращается.
+        val again = Contracts.advance(advanced, now + Contracts.REFRESH_WINDOW_MS, accepted.seed)
+        assertTrue(again.offers.none { it.id == acceptedId })
+        assertEquals(ContractStatus.OFFERED, again.offers.first().status)
+    }
+
+    @Test
+    fun `old save without contracts decodes with an empty board`() {
+        val json = LocalAuthoritativeServer.DEFAULT_JSON
+        val legacy = """{"player":{"id":"p_old","nickname":"Old","faction":"AEGIS"}}"""
+        val state = json.decodeFromString(GameState.serializer(), legacy)
+        assertEquals(NpcContractBoard(), state.contracts)
+
+        val normalized = Contracts.normalize(state.contracts, 99L, now)
+        assertEquals(99L, normalized.seed)
+        assertEquals(NpcBroker.ordered(), normalized.offers.map { it.broker })
+        assertEquals(NpcBroker.ordered(), normalized.standings.map { it.broker })
+        assertTrue(normalized.refreshAt > now)
+    }
+}

@@ -171,6 +171,24 @@ interface GameApiService {
      */
     suspend fun upgradeFlagship(planetId: String, flagship: ShipType): GameState = getPlayerState()
 
+    /** Принять предложенный контракт NPC-связного; доска проверяет срок и кулдаун. */
+    suspend fun acceptContract(contractId: String, planetId: String): GameState = getPlayerState()
+
+    /** Сдать ресурс со склада планеты в счёт контракта (частичная поставка разрешена). */
+    suspend fun deliverContract(contractId: String, planetId: String): GameState = getPlayerState()
+
+    /**
+     * Отказаться от контракта: слот освобождается, у связного запускается
+     * кулдаун. Уже доставленные ресурсы не возвращаются.
+     */
+    suspend fun declineContract(contractId: String): GameState = getPlayerState()
+
+    /** Заменить предложение того же связного новым (детерминированно от seed). */
+    suspend fun replaceContract(contractId: String): GameState = getPlayerState()
+
+    /** Ускорить окно обновления контрактов за voidCores (VC). */
+    suspend fun speedUpContractRefresh(): GameState = getPlayerState()
+
     /** Базовый расчёт обороны колонии от пиратского налёта. */
     suspend fun pirateRaid(planetId: String? = null): GameState = getPlayerState()
     suspend fun triggerPirateRaid(planetId: String? = null): GameState = pirateRaid(planetId)

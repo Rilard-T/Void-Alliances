@@ -8,6 +8,9 @@ import com.voidalliances.core.combat.BattleSetup
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.combat.CombatEngine
+import com.voidalliances.core.contracts.ContractResource
+import com.voidalliances.core.contracts.Contracts
+import com.voidalliances.core.contracts.NpcContract
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.economy.EventSpawnRules
 import com.voidalliances.core.fleet.FleetLoadout
@@ -1387,6 +1390,150 @@ class LocalAuthoritativeServer(
         )
     }
 
+    // ---------------------------------------------------------------------
+    // Контракты NPC-связных (Aegis Union, Vespera Pact, Kryos Dominion)
+    // ---------------------------------------------------------------------
+
+    override suspend fun acceptContract(contractId: String, planetId: String): GameState = mutate { current, now ->
+        current.requireOwnedPlanet(planetId)
+        val board = Contracts.normalize(current.contracts, current.worldSeed, now)
+        val offer = board.offer(contractId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
+        if (offer.status != com.voidalliances.core.contracts.ContractStatus.OFFERED) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Контракт уже принят")
+        }
+        if (offer.expiresAt in 1..now) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Срок контракта истёк")
+        }
+        val standing = board.standingFor(offer.broker)
+        if (standing.cooldownUntil > now) {
+            throw GameException(
+                GameErrorCode.INVALID_REQUEST,
+                "Связной ${offer.broker.displayName} на кулдауне: новые контракты после ${
+                    standing.cooldownUntil
+                }"
+            )
+        }
+        current.copy(contracts = Contracts.accept(board, contractId, now))
+    }
+
+    override suspend fun deliverContract(contractId: String, planetId: String): GameState = mutate { current, now ->
+        val planet = current.requireOwnedPlanet(planetId)
+        val board = Contracts.advance(current.contracts, now, current.worldSeed)
+        val contract = board.offer(contractId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
+        if (contract.status != com.voidalliances.core.contracts.ContractStatus.ACTIVE) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Сначала примите контракт")
+        }
+        val available = planet.resources.amountOf(contract.resource)
+        val delivery = Contracts.deliver(board, contractId, available, now)
+            ?: throw GameException(
+                GameErrorCode.INSUFFICIENT_RESOURCES,
+                "На складе ${planet.name} нет ${contract.resource.shortLabel} для поставки"
+            )
+        val spent = Resources.ZERO.withAmountOf(contract.resource, delivery.spent)
+        val updatedPlanet = planet.copy(resources = planet.resources - spent + delivery.reward)
+        var next = current.replacePlanet(updatedPlanet).copy(contracts = delivery.board)
+        if (delivery.completed) {
+            next = next.copy(player = next.player.copy(voidCores = next.player.voidCores + delivery.rewardVoidCores))
+            next = next.withContractEvent(
+                kind = EmpireEventKind.CONTRACT_COMPLETED,
+                now = now,
+                title = "КОНТРАКТ: ${delivery.contract.title}",
+                detail = "${delivery.contract.broker.displayName} · +${delivery.reputationGain} РЕПУТАЦИИ · " +
+                    "+${delivery.rewardVoidCores} VC",
+                planetId = planet.id,
+            )
+        }
+        next
+    }
+
+    override suspend fun declineContract(contractId: String): GameState = mutate { current, now ->
+        val board = Contracts.normalize(current.contracts, current.worldSeed, now)
+        val offer = board.offer(contractId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
+        val updated = Contracts.decline(board, contractId, now)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
+        current.copy(contracts = updated).withContractEvent(
+            kind = EmpireEventKind.CONTRACT_DECLINED,
+            now = now,
+            title = "ОТКАЗ: ${offer.broker.displayName}",
+            detail = "СЛОТ СВОБОДЕН · КУЛДАУН ${
+                (Contracts.declineCooldownMs(board.standingFor(offer.broker).reputation) / 60_000L)
+            } МИН · ДОСТАВЛЕННОЕ НЕ ВОЗВРАЩАЕТСЯ",
+            planetId = null,
+        )
+    }
+
+    override suspend fun replaceContract(contractId: String): GameState = mutate { current, now ->
+        val board = Contracts.normalize(current.contracts, current.worldSeed, now)
+        val offer = board.offer(contractId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
+        if (offer.status != com.voidalliances.core.contracts.ContractStatus.OFFERED) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Заменить можно только предложенный контракт")
+        }
+        val updated = Contracts.replace(board, contractId, now)
+            ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Замена недоступна")
+        current.copy(contracts = updated)
+    }
+
+    override suspend fun speedUpContractRefresh(): GameState = mutate { current, now ->
+        val board = Contracts.advance(current.contracts, now, current.worldSeed)
+        // Если окно уже наступило, обновление бесплатное: не берём VC зря.
+        if (Contracts.refreshRemainingMs(board, now) <= 0L) {
+            return@mutate current.copy(contracts = board)
+        }
+        if (!Contracts.canSpeedUp(board, now)) {
+            throw GameException(
+                GameErrorCode.INVALID_REQUEST,
+                "Все связные на кулдауне: ускорять обновление некому"
+            )
+        }
+        val cost = Contracts.refreshCost(board)
+        if (current.player.voidCores < cost) {
+            throw GameException(
+                GameErrorCode.INSUFFICIENT_CORES,
+                "Нужно $cost VC, доступно ${current.player.voidCores}"
+            )
+        }
+        current.copy(
+            player = current.player.copy(voidCores = current.player.voidCores - cost),
+            contracts = Contracts.speedUp(board, now),
+        )
+    }
+
+    /** Сколько единиц указанного ресурса лежит на складе. */
+    private fun Resources.amountOf(resource: ContractResource): Double = when (resource) {
+        ContractResource.METAL -> metal
+        ContractResource.GAS -> gas
+        ContractResource.CRYSTALS -> crystals
+    }
+
+    /** Версия [Resources] с заменённым объёмом одного ресурса. */
+    private fun Resources.withAmountOf(resource: ContractResource, value: Double): Resources = when (resource) {
+        ContractResource.METAL -> copy(metal = value)
+        ContractResource.GAS -> copy(gas = value)
+        ContractResource.CRYSTALS -> copy(crystals = value)
+    }
+
+    /** Компактная запись в журнал империи о событии контракта. */
+    private fun GameState.withContractEvent(
+        kind: EmpireEventKind,
+        now: Long,
+        title: String,
+        detail: String,
+        planetId: String?,
+    ): GameState = copy(
+        empireEvents = (empireEvents + EmpireEvent(
+            id = "evt_${UUID.randomUUID()}",
+            timestamp = now,
+            kind = kind,
+            title = title,
+            detail = detail,
+            planetId = planetId,
+        )).takeLast(80)
+    )
+
     /** Сохранить/обновить готовый флот (флагман + ангар). */
     override suspend fun saveFleetPreset(preset: FleetPreset): GameState = mutate { current, now ->
         preset.validate()?.let { reason ->
@@ -2444,7 +2591,10 @@ class LocalAuthoritativeServer(
             lastPassiveEventAt = lastPassiveEventAt,
             lastPirateRaidAt = lastPirateRaidAt,
             pirateRaidCount = pirateRaidCount,
-            activeRaids = activeRaids
+            activeRaids = activeRaids,
+            // Контракты NPC-связных: истечение сроков, кулдауны и окно
+            // обновления догоняются здесь же — без задних начислений.
+            contracts = Contracts.advance(state.contracts, now, state.worldSeed)
         )
         // Лёгкие ИИ-альянсы: заявки, общий чат и поддержка союзников —
         // только по детерминированному расписанию, без тяжёлой симуляции.

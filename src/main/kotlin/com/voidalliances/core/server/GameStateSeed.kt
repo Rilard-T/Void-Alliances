@@ -1,6 +1,7 @@
 package com.voidalliances.core.server
 
 import com.voidalliances.core.alliance.AllianceAi
+import com.voidalliances.core.contracts.Contracts
 import com.voidalliances.core.model.Alliance
 import com.voidalliances.core.model.AllianceMember
 import com.voidalliances.core.model.AllianceRole
@@ -215,6 +216,9 @@ object GameStateSeed {
             otherPlayers = listOf(rival),
             alliances = aiAlliances,
             worldSeed = AllianceAi.DEFAULT_SEED,
+            // Первая тройка контрактов от трёх NPC-связных; дальше окно
+            // обновления и кулдауны ведёт сервер детерминированно от seed.
+            contracts = Contracts.initial(AllianceAi.DEFAULT_SEED, now),
             prologue = PrologueProgress(startedAt = now),
             // Новый мир создаётся без имени/расы: клиент показывает стартовый экран.
             profileInitialized = false,

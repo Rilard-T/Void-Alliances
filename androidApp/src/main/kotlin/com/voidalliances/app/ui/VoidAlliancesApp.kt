@@ -136,6 +136,7 @@ fun VoidAlliancesApp(
     var showEmpireLog by remember { mutableStateOf(false) }
     var showAlliance by remember { mutableStateOf(false) }
     var showFleetTroops by remember { mutableStateOf(false) }
+    var showContracts by remember { mutableStateOf(false) }
     // Быстрый вход в «ФЛОТ → ТРАНСПОРТ»: планета-цель из карточки колонии.
     var cargoRunTargetId by remember { mutableStateOf<String?>(null) }
     // План загрузки «Флот и десант» по планетам: общий для раздела
@@ -254,7 +255,7 @@ fun VoidAlliancesApp(
             selectedStationedFleetPlanetId != null
         )
     val modalOpen = showSettings || showProfile || showCosmetics || battleSummaryReport != null ||
-        activeReplay != null || showEmpireLog || showAlliance || showFleetTroops ||
+        activeReplay != null || showEmpireLog || showAlliance || showFleetTroops || showContracts ||
         showDebugLog || showAdminPanel || showOfflineSummary || showOtaOverlay || !state.profileInitialized
     val overlayOpen = modalOpen || drawerOpen
     // Пролог-обучение: отметки по осмотру карты и склада своей планеты.
@@ -772,6 +773,7 @@ fun VoidAlliancesApp(
                         },
                         onToggleVisor = { visorVisible = !visorVisible },
                         onOpenFleetTroops = { showFleetTroops = true },
+                        onOpenContracts = { showContracts = true },
                         onOpenDebugLog = { showDebugLog = true },
                         activeRaids = state.activeRaids,
                         now = now,
@@ -1241,6 +1243,23 @@ fun VoidAlliancesApp(
                     onRejectApplication = { applicationId ->
                         run { game.rejectAllianceApplication(applicationId) }
                     },
+                )
+            }
+            if (showContracts) {
+                ContractsScreen(
+                    state = state,
+                    accent = accent,
+                    now = now,
+                    onAccept = { contractId, planetId ->
+                        run { game.acceptContract(contractId, planetId) }
+                    },
+                    onDeliver = { contractId, planetId ->
+                        run { game.deliverContract(contractId, planetId) }
+                    },
+                    onDecline = { contractId -> run { game.declineContract(contractId) } },
+                    onReplace = { contractId -> run { game.replaceContract(contractId) } },
+                    onSpeedUpRefresh = { run { game.speedUpContractRefresh() } },
+                    onClose = { showContracts = false },
                 )
             }
             if (showFleetTroops) {

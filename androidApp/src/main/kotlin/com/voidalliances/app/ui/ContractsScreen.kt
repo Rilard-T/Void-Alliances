@@ -1,0 +1,518 @@
+package com.voidalliances.app.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.voidalliances.core.contracts.BrokerStanding
+import com.voidalliances.core.contracts.ContractResource
+import com.voidalliances.core.contracts.Contracts
+import com.voidalliances.core.contracts.NpcBroker
+import com.voidalliances.core.contracts.NpcContract
+import com.voidalliances.core.contracts.NpcContractBoard
+import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.Resources
+import java.util.Locale
+
+/**
+ * Панель «КОНТРАКТЫ»: три NPC-связных (Aegis Union, Vespera Pact,
+ * Kryos Dominion), их репутация, слоты предложений и поставки со склада
+ * выбранной колонии.
+ *
+ * Экран компактный: вкладки видов, одна строка окна обновления, узкие
+ * раскрывающиеся карточки. Все действия уходят на сервер, который сам
+ * проверяет сроки, кулдауны, цену ускорения и наличие ресурса.
+ */
+@Composable
+fun ContractsScreen(
+    state: GameState,
+    accent: Color,
+    now: Long = state.serverTimestamp,
+    onAccept: (contractId: String, planetId: String) -> Unit = { _, _ -> },
+    onDeliver: (contractId: String, planetId: String) -> Unit = { _, _ -> },
+    onDecline: (contractId: String) -> Unit = {},
+    onReplace: (contractId: String) -> Unit = {},
+    onSpeedUpRefresh: () -> Unit = {},
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val board = state.contracts
+    val ownedPlanets = remember(state.player.id, state.planets) {
+        state.planets.filter { it.ownerId == state.player.id }
+    }
+    var brokerIndex by remember { mutableStateOf(0) }
+    var planetId by remember(ownedPlanets.map { it.id }) {
+        mutableStateOf(ownedPlanets.firstOrNull()?.id)
+    }
+    var expandedId by remember { mutableStateOf<String?>(null) }
+    var declineTarget by remember { mutableStateOf<NpcContract?>(null) }
+    val selectedPlanet: Planet? = ownedPlanets.firstOrNull { it.id == planetId } ?: ownedPlanets.firstOrNull()
+    val broker = NpcBroker.ordered()[brokerIndex.coerceIn(0, NpcBroker.ordered().lastIndex)]
+    val standing = board.standingFor(broker)
+    val brokerColor = brokerColor(broker)
+    val offers = board.offers.filter { it.broker == broker }
+
+    BackHandler(onBack = onClose)
+
+    VisorModalBackdrop(onDismiss = onClose, modifier = modifier) {
+        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+        val cardMaxWidth = if (spec.drawerTwoColumns) maxOf(spec.modalMaxWidth, 640.dp) else spec.modalMaxWidth
+        VisorPanel(
+            accent = accent,
+            containerAlpha = 0.98f,
+            consumeClicks = true,
+            contentPadding = PaddingValues(14.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = cardMaxWidth)
+                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
+        ) {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText("КОНТРАКТЫ", style = VisorType.title, color = VisorColors.TextPrimary)
+                    VisorButton(
+                        label = "[ X ]",
+                        accent = VisorColors.TextDim,
+                        onClick = onClose,
+                        modifier = Modifier.width(56.dp).height(22.dp),
+                    )
+                }
+
+                // Три связных: переключение вида и его профиль/репутация.
+                VisorTabStrip(
+                    tabs = NpcBroker.ordered().map { it.displayName to brokerColor(it) },
+                    selectedIndex = brokerIndex,
+                    accent = accent,
+                    onSelect = { brokerIndex = it },
+                    height = 22.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                VisorText(
+                    "${broker.geneLine} · ${broker.focus}",
+                    style = VisorType.micro,
+                    color = brokerColor,
+                    maxLines = 2,
+                )
+                VisorText(
+                    "РЕПУТАЦИЯ ${standing.reputation} · ДОВЕРИЕ ${standing.trustTier}/5 · " +
+                        "СДАНО ${standing.completed} · ОТКАЗОВ ${standing.declined}" +
+                        standingCooldownSuffix(standing, now),
+                    style = VisorType.micro,
+                    color = if (standing.cooldownUntil > now) VisorColors.VesperaSecondary else VisorColors.TextDim,
+                    maxLines = 2,
+                )
+
+                RefreshRow(
+                    board = board,
+                    now = now,
+                    voidCores = state.player.voidCores,
+                    accent = accent,
+                    onSpeedUpRefresh = onSpeedUpRefresh,
+                )
+
+                // Склад: награда и списание идут по конкретной колонии.
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText("СКЛАД", style = VisorType.micro, color = VisorColors.TextDim)
+                    ownedPlanets.forEach { planet ->
+                        val selected = planet.id == selectedPlanet?.id
+                        VisorButton(
+                            label = planet.name.uppercase(Locale.US),
+                            accent = if (selected) accent else VisorColors.TextDim,
+                            onClick = { planetId = planet.id },
+                            modifier = Modifier.widthIn(max = 132.dp).height(22.dp),
+                        )
+                    }
+                }
+                if (selectedPlanet != null) {
+                    VisorText(
+                        "НА СКЛАДЕ: ${formatResources(selectedPlanet.resources)}",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                        maxLines = 2,
+                    )
+                }
+
+                BoxDivider()
+
+                if (offers.isEmpty()) {
+                    VisorText(
+                        if (standing.cooldownUntil > now) {
+                            "СЛОТ СВОБОДЕН: СВЯЗНОЙ НА КУЛДАУНЕ ДО ${timeLabel(standing.cooldownUntil, now)}"
+                        } else {
+                            "НЕТ ПРЕДЛОЖЕНИЙ: ОБНОВИТЕ ОКНО ЗА VC"
+                        },
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                        maxLines = 2,
+                    )
+                }
+
+                LazyColumn(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(offers, key = { it.id }) { contract ->
+                        ContractCard(
+                            contract = contract,
+                            accent = brokerColor(contract.broker),
+                            now = now,
+                            planet = selectedPlanet,
+                            expanded = expandedId == contract.id,
+                            declineConfirm = declineTarget?.id == contract.id,
+                            cooldownLabel = standingCooldownLabel(board.standingFor(contract.broker), now),
+                            onToggle = {
+                                expandedId = if (expandedId == contract.id) null else contract.id
+                                declineTarget = null
+                            },
+                            onAccept = {
+                                val planet = selectedPlanet
+                                if (planet != null) onAccept(contract.id, planet.id)
+                            },
+                            onDeliver = {
+                                val planet = selectedPlanet
+                                if (planet != null) onDeliver(contract.id, planet.id)
+                            },
+                            onReplace = { onReplace(contract.id) },
+                            onDeclineRequest = { declineTarget = contract },
+                            onDeclineConfirm = {
+                                declineTarget = null
+                                onDecline(contract.id)
+                            },
+                            onDeclineCancel = { declineTarget = null },
+                        )
+                    }
+                }
+
+                VisorButton(
+                    label = "ЗАКРЫТЬ",
+                    accent = VisorColors.TextDim,
+                    onClick = onClose,
+                    modifier = Modifier.width(96.dp).height(22.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Компактная строка окна обновления и цены ускорения. */
+@Composable
+private fun RefreshRow(
+    board: NpcContractBoard,
+    now: Long,
+    voidCores: Long,
+    accent: Color,
+    onSpeedUpRefresh: () -> Unit,
+) {
+    val remaining = Contracts.refreshRemainingMs(board, now)
+    val cost = Contracts.refreshCost(board)
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VisorText(
+            if (remaining <= 0L) "ОКНО ОБНОВЛЕНИЯ ОТКРЫТО" else "ОБНОВЛЕНИЕ ЧЕРЕЗ ${durationLabel(remaining)}",
+            style = VisorType.micro,
+            color = if (remaining <= 0L) accent else VisorColors.TextDim,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        VisorButton(
+            label = "УСКОРИТЬ · $cost VC",
+            accent = VisorColors.VoidCores,
+            enabled = voidCores >= cost,
+            onClick = onSpeedUpRefresh,
+            modifier = Modifier.widthIn(max = 148.dp).height(24.dp),
+        )
+    }
+}
+
+/**
+ * Узкая карточка контракта: в свёрнутом виде — брокер, тип, прогресс и срок,
+ * в раскрытом — условия, награда и действия. Отказ требует подтверждения:
+ * доставленные ресурсы не возвращаются, у связного запускается кулдаун.
+ */
+@Composable
+private fun ContractCard(
+    contract: NpcContract,
+    accent: Color,
+    now: Long,
+    planet: Planet?,
+    expanded: Boolean,
+    declineConfirm: Boolean,
+    cooldownLabel: String?,
+    onToggle: () -> Unit,
+    onAccept: () -> Unit,
+    onDeliver: () -> Unit,
+    onReplace: () -> Unit,
+    onDeclineRequest: () -> Unit,
+    onDeclineConfirm: () -> Unit,
+    onDeclineCancel: () -> Unit,
+) {
+    val shape = remember { RoundedCornerShape(2.dp) }
+    val expired = contract.expiresAt in 1..now
+    val available = planet?.resources?.amountOf(contract.resource) ?: 0.0
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(VisorColors.Panel.copy(alpha = 0.92f), shape)
+            .border(1.dp, accent.copy(alpha = if (expanded) 0.85f else 0.4f), shape)
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorBadge(text = contract.kind.displayName, color = accent)
+            VisorText(
+                contract.title,
+                style = VisorType.label,
+                color = VisorColors.TextPrimary,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            VisorBadge(
+                text = if (contract.status == com.voidalliances.core.contracts.ContractStatus.ACTIVE) {
+                    "ПРИНЯТ"
+                } else {
+                    "ПРЕДЛОЖЕН"
+                },
+                color = if (contract.status == com.voidalliances.core.contracts.ContractStatus.ACTIVE) {
+                    VisorColors.ProgressDefender
+                } else {
+                    accent
+                },
+            )
+        }
+        // Тонкая полоса прогресса: поставлено / требуется.
+        Column(Modifier.fillMaxWidth()) {
+            androidx.compose.foundation.layout.Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(VisorColors.Hairline),
+            ) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier
+                        .fillMaxWidth(contract.progressFraction.toFloat())
+                        .height(3.dp)
+                        .background(accent),
+                )
+            }
+        }
+        VisorText(
+            "ПОСТАВЛЕНО ${contract.deliveredAmount} / ${contract.requiredAmount} " +
+                "${contract.resource.shortLabel} · ${if (expired) "СРОК ИСТЁК" else "ДО ${timeLabel(contract.expiresAt, now)}"}",
+            style = VisorType.micro,
+            color = if (expired) VisorColors.ProgressAttack else VisorColors.TextDim,
+            maxLines = 2,
+        )
+
+        if (expanded) {
+            VisorText(
+                contract.detail,
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+                maxLines = 3,
+            )
+            VisorText(
+                "НАГРАДА: ${formatResources(contract.reward)} · ${contract.rewardVoidCores} VC · " +
+                    "+${contract.reputationGain} РЕП.",
+                style = VisorType.micro,
+                color = VisorColors.VoidCores,
+                maxLines = 2,
+            )
+            VisorText(
+                "У СКЛАДА ${available.toInt()} ${contract.resource.shortLabel}",
+                style = VisorType.micro,
+                color = if (available >= 1.0) VisorColors.TextDim else VisorColors.ProgressAttack,
+                maxLines = 1,
+            )
+
+            if (declineConfirm) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(VisorColors.ProgressAttack.copy(alpha = 0.10f), shape)
+                        .border(1.dp, VisorColors.ProgressAttack.copy(alpha = 0.7f), shape)
+                        .padding(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        "ОТКАЗ: $cooldownLabel. ДОСТАВЛЕННЫЕ РЕСУРСЫ НЕ ВЕРНУТСЯ.",
+                        style = VisorType.micro,
+                        color = VisorColors.ProgressAttack,
+                        maxLines = 3,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    VisorButton(
+                        label = "ПОДТВЕРДИТЬ ОТКАЗ",
+                        accent = VisorColors.ProgressAttack,
+                        onClick = onDeclineConfirm,
+                        modifier = Modifier.weight(1f).height(26.dp),
+                    )
+                    VisorButton(
+                        label = "ОТМЕНА",
+                        accent = VisorColors.TextDim,
+                        onClick = onDeclineCancel,
+                        modifier = Modifier.weight(1f).height(26.dp),
+                    )
+                }
+            } else if (contract.status == com.voidalliances.core.contracts.ContractStatus.OFFERED) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    VisorButton(
+                        label = "ПРИНЯТЬ",
+                        accent = accent,
+                        enabled = !expired,
+                        onClick = onAccept,
+                        modifier = Modifier.weight(1f).height(26.dp),
+                    )
+                    VisorButton(
+                        label = "ЗАМЕНИТЬ",
+                        accent = VisorColors.TextDim,
+                        enabled = !expired,
+                        onClick = onReplace,
+                        modifier = Modifier.weight(1f).height(26.dp),
+                    )
+                }
+                VisorButton(
+                    label = "ОТКАЗАТЬСЯ",
+                    accent = VisorColors.ProgressAttack,
+                    onClick = onDeclineRequest,
+                    modifier = Modifier.fillMaxWidth().height(24.dp),
+                )
+            } else {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    VisorButton(
+                        label = "СДАТЬ",
+                        accent = accent,
+                        enabled = available >= 1.0 && !expired,
+                        onClick = onDeliver,
+                        modifier = Modifier.weight(1f).height(26.dp),
+                    )
+                    VisorButton(
+                        label = "ОТКАЗАТЬСЯ",
+                        accent = VisorColors.ProgressAttack,
+                        onClick = onDeclineRequest,
+                        modifier = Modifier.weight(1f).height(26.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxDivider() {
+    androidx.compose.foundation.layout.Box(
+        Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(VisorColors.Hairline),
+    )
+}
+
+/** Цвет связного в общей палитре HUD. */
+private fun brokerColor(broker: NpcBroker): Color = when (broker) {
+    NpcBroker.AEGIS_UNION -> VisorColors.AegisAccent
+    NpcBroker.VESPERA_PACT -> VisorColors.VesperaAccent
+    NpcBroker.KRYOS_DOMINION -> VisorColors.KryosAccent
+}
+
+private fun BrokerStanding.cooldownActive(now: Long): Boolean = cooldownUntil > now
+
+private fun standingCooldownSuffix(standing: BrokerStanding, now: Long): String =
+    if (standing.cooldownActive(now)) " · КУЛДАУН ${durationLabel(standing.cooldownUntil - now)}" else ""
+
+private fun standingCooldownLabel(standing: BrokerStanding, now: Long): String =
+    if (standing.cooldownActive(now)) {
+        "КУЛДАУН ${durationLabel(standing.cooldownUntil - now)}"
+    } else {
+        "КУЛДАУН ${Contracts.declineCooldownMs(standing.reputation) / 60_000L} МИН"
+    }
+
+private fun Resources.amountOf(resource: ContractResource): Double = when (resource) {
+    ContractResource.METAL -> metal
+    ContractResource.GAS -> gas
+    ContractResource.CRYSTALS -> crystals
+}
+
+/** Награда компактно: только ненулевые ресурсы. */
+private fun formatResources(resources: Resources): String {
+    val parts = buildList {
+        if (resources.metal > 0.5) add("${resources.metal.toInt()} M")
+        if (resources.gas > 0.5) add("${resources.gas.toInt()} G")
+        if (resources.crystals > 0.5) add("${resources.crystals.toInt()} C")
+    }
+    return if (parts.isEmpty()) "—" else parts.joinToString(" · ")
+}
+
+private fun timeLabel(target: Long, now: Long): String =
+    if (target <= now) "СЕЙЧАС" else durationLabel(target - now)
+
+/** Компактный таймер: mm:ss до часа, иначе ч:мм. */
+private fun durationLabel(ms: Long): String {
+    val totalSeconds = (ms.coerceAtLeast(0L) + 999L) / 1000L
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0L) {
+        String.format(Locale.US, "%d:%02d", hours, minutes)
+    } else {
+        String.format(Locale.US, "%02d:%02d", minutes, seconds)
+    }
+}

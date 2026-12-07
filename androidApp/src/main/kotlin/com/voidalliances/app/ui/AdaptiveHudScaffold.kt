@@ -143,6 +143,7 @@ fun AdaptiveBottomHudBar(
     onSelectScale: (MapScale) -> Unit,
     onToggleVisor: () -> Unit,
     onOpenFleetTroops: (() -> Unit)? = null,
+    onOpenContracts: (() -> Unit)? = null,
     onOpenDebugLog: (() -> Unit)? = null,
     activeRaids: List<ActiveRaid> = emptyList(),
     now: Long = System.currentTimeMillis(),
@@ -302,7 +303,7 @@ fun AdaptiveBottomHudBar(
             )
         }
 
-        if (!overlayOpen && (onOpenFleetTroops != null || onOpenDebugLog != null)) {
+        if (!overlayOpen && (onOpenFleetTroops != null || onOpenContracts != null || onOpenDebugLog != null)) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(rowSpacing),
                 verticalAlignment = Alignment.CenterVertically,
@@ -324,6 +325,28 @@ fun AdaptiveBottomHudBar(
                         VisorIcon(VisorIcons.ShipCarrier, tint = accent, size = 11.dp)
                         VisorText(
                             if (spec.widthClass == HudWidthClass.NARROW) "ФЛОТ" else "ФЛОТ И ДЕСАНТ",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                        )
+                    }
+                }
+                if (onOpenContracts != null) {
+                    val currentOnContracts by rememberUpdatedState(onOpenContracts)
+                    val contractsShape = remember { TacticalChamferShape(5.dp) }
+                    Row(
+                        modifier = Modifier
+                            .height(24.dp)
+                            .clip(contractsShape)
+                            .background(VisorColors.Panel.copy(alpha = 0.90f), contractsShape)
+                            .border(1.dp, VisorColors.VoidCores.copy(alpha = 0.55f), contractsShape)
+                            .pointerInput(Unit) { detectTapGestures { currentOnContracts() } }
+                            .padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(VisorIcons.BuildingTradeHub, tint = VisorColors.VoidCores, size = 11.dp)
+                        VisorText(
+                            if (spec.widthClass == HudWidthClass.NARROW) "КОНТР." else "КОНТРАКТЫ",
                             style = VisorType.micro,
                             color = VisorColors.TextPrimary,
                         )
@@ -431,6 +454,7 @@ private fun AdaptiveHudPreviewSample() {
                     onSelectScale = {},
                     onToggleVisor = {},
                     onOpenFleetTroops = {},
+                    onOpenContracts = {},
                     onOpenDebugLog = {},
                 )
             },

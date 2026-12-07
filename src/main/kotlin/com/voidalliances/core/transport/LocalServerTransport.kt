@@ -112,6 +112,21 @@ class LocalServerTransport(
         flagship: com.voidalliances.core.model.ShipType,
     ): GameState = server.upgradeFlagship(planetId, flagship)
 
+    override suspend fun acceptContract(contractId: String, planetId: String): GameState =
+        server.acceptContract(contractId, planetId)
+
+    override suspend fun deliverContract(contractId: String, planetId: String): GameState =
+        server.deliverContract(contractId, planetId)
+
+    override suspend fun declineContract(contractId: String): GameState =
+        server.declineContract(contractId)
+
+    override suspend fun replaceContract(contractId: String): GameState =
+        server.replaceContract(contractId)
+
+    override suspend fun speedUpContractRefresh(): GameState =
+        server.speedUpContractRefresh()
+
     override suspend fun resetSession(): GameState = server.resetSession()
     override suspend fun pirateRaid(planetId: String?): GameState = server.pirateRaid(planetId)
     override suspend fun triggerPirateRaid(planetId: String?): GameState = server.triggerPirateRaid(planetId)
