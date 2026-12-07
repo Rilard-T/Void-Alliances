@@ -596,6 +596,27 @@ class MechanicsTest {
     }
 
     @Test
+    fun `scanner description shows raid intel tier now and after upgrade`() {
+        // Сканер 1: только факт угрозы; следующий уровень открывает таймер,
+        // а сила и состав ждут сканера 4.
+        val low = BuildingEffects.describe(BuildingType.SCANNER, level = 1, hqLevel = 2)
+        assertTrue(low.current.contains("налёты: только факт угрозы"), low.current)
+        assertTrue(low.next.contains("налёты: точный таймер прибытия"), low.next)
+        assertTrue(low.next.contains("далее: сила и состав — Сканер 4"), low.next)
+
+        // Сканер 3: таймер уже есть, следующий уровень раскрывает силу и состав.
+        val mid = BuildingEffects.describe(BuildingType.SCANNER, level = 3, hqLevel = 4)
+        assertTrue(mid.current.contains("налёты: точный таймер прибытия"), mid.current)
+        assertTrue(mid.next.contains("налёты: таймер, сила и состав"), mid.next)
+        assertTrue(!mid.next.contains("далее:"), "Полный профиль — новых ступеней нет: ${mid.next}")
+
+        // Сканер 4+: полные разведданные, повышать больше нечего.
+        val full = BuildingEffects.describe(BuildingType.SCANNER, level = 4, hqLevel = 4)
+        assertTrue(full.current.contains("налёты: таймер, сила и состав"), full.current)
+        assertTrue(!full.next.contains("далее:"), full.next)
+    }
+
+    @Test
     fun `shipyard and lab requirements share a single table`() {
         // Верфь: MK1/MK2/MK3 = 1/2/3 уровня.
         assertEquals(1, ShipyardRules.shipyardLevelRequired(ShipTier.MK1))

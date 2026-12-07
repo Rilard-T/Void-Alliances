@@ -2,6 +2,7 @@ package com.voidalliances.core.economy
 
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.raid.RaidIntel
 import java.util.Locale
 import kotlin.math.roundToLong
 
@@ -100,10 +101,19 @@ object BuildingEffects {
                 Economy.revealsFleetComposition(level + 1) -> "виден состав гарнизона и флота"
                 else -> "виден только факт наличия цели"
             }
+            // Ступень разведки налётов берётся из [RaidIntel], поэтому описание
+            // показывает те же пороги: таймер со сканера 2, сила и состав — с 4.
+            val raidNow = RaidIntel.intelSummary(RaidIntel.tierFor(level))
+            val raidNext = RaidIntel.intelSummary(RaidIntel.tierFor(level + 1))
+            val raidMilestone = RaidIntel.nextUnlock(level)
             BuildingEffect(
                 description = "Радиус обзора и раскрытие разведданных ($reveal)",
-                current = "радиус ${radius(now)} (+${radius(config.buildings.scannerRadiusPerLevel)}/ур.)",
-                next = "радиус ${radius(next)}; $revealNext",
+                current = "радиус ${radius(now)} (+${radius(config.buildings.scannerRadiusPerLevel)}/ур.) · " +
+                    "налёты: $raidNow",
+                next = buildString {
+                    append("радиус ${radius(next)}; $revealNext · налёты: $raidNext")
+                    raidMilestone?.let { append(" · далее: $it") }
+                },
             )
         }
 

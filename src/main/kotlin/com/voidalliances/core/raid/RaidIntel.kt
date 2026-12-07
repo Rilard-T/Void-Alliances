@@ -132,6 +132,35 @@ object RaidIntel {
     }
 
     /**
+     * Короткая строка «что даёт разведка налётов на этой ступени».
+     *
+     * Нужна описаниям зданий ([com.voidalliances.core.economy.BuildingEffects]),
+     * чтобы текст у Сканера не расходился с порогами модели.
+     */
+    fun intelSummary(tier: RaidIntelTier): String = when (tier) {
+        RaidIntelTier.BASIC -> "только факт угрозы"
+        RaidIntelTier.TIMED -> "точный таймер прибытия"
+        RaidIntelTier.DETAILED -> "таймер, сила и состав"
+    }
+
+    /**
+     * Что откроется в разведке налётов после следующего уровня сканера, или
+     * `null`, если следующий уровень новых данных не даёт.
+     *
+     * Пороги берутся из [TIMED_FROM_SCANNER] и [DETAILED_FROM_SCANNER], поэтому
+     * подсказка в описании здания всегда совпадает с фактической ступенью.
+     */
+    fun nextUnlock(scannerLevel: Int): String? {
+        val level = scannerLevel.coerceAtLeast(0)
+        return when {
+            level + 1 >= DETAILED_FROM_SCANNER -> null
+            level + 1 >= TIMED_FROM_SCANNER ->
+                "сила и состав — Сканер $DETAILED_FROM_SCANNER"
+            else -> "таймер прибытия — Сканер $TIMED_FROM_SCANNER"
+        }
+    }
+
+    /**
      * Лучший сканер империи: данные о налётах приходят со всей империи,
      * поэтому одна развитая обсерватория усиливает разведку всех колоний.
      */
