@@ -26,9 +26,9 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 
 enum class MapScale(val label: String) {
-    GALAXY("GALAXY"),
-    SYSTEM("SYSTEM"),
-    BASE("BASE"),
+    GALAXY("ГАЛАКТИКА"),
+    SYSTEM("СИСТЕМА"),
+    BASE("БАЗА"),
 }
 
 /** Один уровень сжатия полосы `GALAXY | SYSTEM | BASE`. */
@@ -63,22 +63,22 @@ fun BottomScaleNavBar(
         val available = maxWidth
         val (tier, stripWidth) = remember(available, fontScale, density) {
             val base = if (fontScale > 1.15f) {
-                ScaleNavTier(VisorType.micro.copy(letterSpacing = 0.4.sp), 7.dp, 24.dp)
+                ScaleNavTier(VisorType.micro.copy(letterSpacing = 0.4.sp), 5.dp, 24.dp)
             } else {
-                ScaleNavTier(VisorType.label, 9.dp, 24.dp)
+                ScaleNavTier(VisorType.label, 8.dp, 24.dp)
             }
             // Три читаемых уровня: обычный, плотный и минимальный.
             val tiers = listOf(
                 base,
-                ScaleNavTier(VisorType.micro.copy(letterSpacing = 0.2.sp), 6.dp, 23.dp),
+                ScaleNavTier(VisorType.micro.copy(letterSpacing = 0.2.sp), 5.dp, 23.dp),
                 ScaleNavTier(VisorType.micro.copy(fontSize = 7.sp, letterSpacing = 0.sp), 4.dp, 20.dp),
             )
             fun widthOf(candidate: ScaleNavTier): Dp {
-                val widest = entries.maxOf { entry ->
+                val textSum = entries.sumOf { entry ->
                     measurer.measure(entry.label.uppercase(Locale.US), candidate.style).size.width
                 }
                 return with(density) {
-                    (widest.toDp() + candidate.padding * 2) * entries.size + 2.dp
+                    textSum.toDp() + candidate.padding * 2 * entries.size + 4.dp
                 }
             }
             val fitting = tiers.firstOrNull { widthOf(it) <= available } ?: tiers.last()
@@ -90,7 +90,7 @@ fun BottomScaleNavBar(
             accent = accent,
             onSelect = { idx -> onSelect(entries[idx]) },
             height = tier.height,
-            fillWidth = true,
+            fillWidth = false,
             textStyle = tier.style,
             segmentPadding = tier.padding,
             modifier = Modifier.width(minOf(stripWidth, available)),

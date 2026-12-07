@@ -103,19 +103,11 @@ fun ContractsScreen(
                 Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorText("КОНТРАКТЫ", style = VisorType.title, color = VisorColors.TextPrimary)
-                    VisorButton(
-                        label = "[ X ]",
-                        accent = VisorColors.TextDim,
-                        onClick = onClose,
-                        modifier = Modifier.width(56.dp).height(22.dp),
-                    )
-                }
+                VisorModalHeader(
+                    title = "КОНТРАКТЫ",
+                    onClose = onClose,
+                    accent = accent,
+                )
 
                 // Три связных: переключение вида и его профиль/репутация.
                 VisorTabStrip(
@@ -123,7 +115,7 @@ fun ContractsScreen(
                     selectedIndex = brokerIndex,
                     accent = accent,
                     onSelect = { brokerIndex = it },
-                    height = 22.dp,
+                    height = 24.dp,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 // Вся информационная часть прокручивается вместе с карточками:
@@ -136,12 +128,24 @@ fun ContractsScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     item(key = "broker") {
-                        VisorText(
-                            "${broker.geneLine} · ${broker.focus}",
-                            style = VisorType.micro,
-                            color = brokerColor,
-                            maxLines = 3,
-                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorIcon(
+                                imageVector = VisorIcons.factionEmblem(brokerFaction(broker)),
+                                tint = brokerColor,
+                                size = 13.dp,
+                            )
+                            VisorText(
+                                "${broker.geneLine} · ${broker.focus}",
+                                style = VisorType.micro,
+                                color = brokerColor,
+                                maxLines = 3,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
 
                     item(key = "standing") {
@@ -244,13 +248,6 @@ fun ContractsScreen(
                         )
                     }
                 }
-
-                VisorButton(
-                    label = "ЗАКРЫТЬ",
-                    accent = VisorColors.TextDim,
-                    onClick = onClose,
-                    modifier = Modifier.width(96.dp).height(22.dp),
-                )
             }
         }
 
@@ -532,8 +529,8 @@ private fun ContractCard(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(VisorColors.Panel.copy(alpha = 0.92f), shape)
-            .border(1.dp, accent.copy(alpha = if (expanded) 0.85f else 0.4f), shape)
+            .background(VisorColors.SurfaceElevated.copy(alpha = 0.94f), shape)
+            .border(1.dp, if (expanded) VisorColors.BorderActive.copy(alpha = 0.85f) else VisorColors.BorderSubtle, shape)
             .clickable(onClick = onToggle)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -670,11 +667,13 @@ private fun BoxDivider() {
     )
 }
 
-/** Цвет связного в общей палитре HUD. */
-private fun brokerColor(broker: NpcBroker): Color = when (broker) {
-    NpcBroker.AEGIS_UNION -> VisorColors.AegisAccent
-    NpcBroker.VESPERA_PACT -> VisorColors.VesperaAccent
-    NpcBroker.KRYOS_DOMINION -> VisorColors.KryosAccent
+/** Единая тактическая палитра Starlight HUD и сохранение иконки вида NPC-связного. */
+private fun brokerColor(broker: NpcBroker): Color = VisorColors.AccentPrimary
+
+private fun brokerFaction(broker: NpcBroker): Faction = when (broker) {
+    NpcBroker.AEGIS_UNION -> Faction.AEGIS
+    NpcBroker.VESPERA_PACT -> Faction.VESPERA
+    NpcBroker.KRYOS_DOMINION -> Faction.KRYOS
 }
 
 private fun BrokerStanding.cooldownActive(now: Long): Boolean = cooldownUntil > now

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,10 +66,14 @@ fun ActiveOperationsHud(
      * родительский `Column` через `weight(1f, fill = false)`.
      */
     contentMaxHeight: Dp = Dp.Unspecified,
+    forceCollapse: Boolean = false,
 ) {
     // По умолчанию список операций свёрнут в компактную кнопку `OPS · N`,
     // чтобы не загромождать карту системы и галактики.
     var expanded by remember { mutableStateOf(false) }
+    LaunchedEffect(forceCollapse) {
+        if (forceCollapse) expanded = false
+    }
 
     val ownPlanets = state.planets.filter { it.ownerId == state.player.id }
     val activeUpgrades = ownPlanets.flatMap { planet ->
@@ -129,7 +134,7 @@ fun ActiveOperationsHud(
             )
         }
 
-        AnimatedVisibility(visible = expanded) {
+        AnimatedVisibility(visible = expanded && !forceCollapse) {
             VisorPanel(
                 modifier = Modifier.fillMaxWidth(),
                 accent = accent,
@@ -334,8 +339,8 @@ private fun OperationRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(Color.White.copy(alpha = 0.04f), RoundedCornerShape(2.dp))
-            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+            .background(VisorColors.SurfaceElevated.copy(alpha = 0.88f), RoundedCornerShape(2.dp))
+            .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
             .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,

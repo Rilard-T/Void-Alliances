@@ -246,8 +246,16 @@ fun SlotActionContent(
             )
         }
     } else if (slot.type != null) {
+        val levelCap = balanceConfig.levels.maxLevelFor(slot.type)
+        val atOrAboveCap = slot.level >= levelCap
+        val aboveCap = slot.level > levelCap
         VisorText(
-            if (slot.damaged) "Уровень: ${slot.level} (эфф. ${slot.effectiveLevel} · 50%)" else "Уровень: ${slot.level}",
+            when {
+                aboveCap && slot.damaged -> "Уровень: ${slot.level} (наслед., макс. $levelCap · эфф. ${slot.effectiveLevel} · 50%)"
+                aboveCap -> "Уровень: ${slot.level} (наслед. макс. $levelCap)"
+                slot.damaged -> "Уровень: ${slot.level} (эфф. ${slot.effectiveLevel} · 50%)"
+                else -> "Уровень: ${slot.level}"
+            },
             style = VisorType.body,
             color = if (slot.damaged) VisorColors.ProgressAttack else VisorColors.TextPrimary,
         )
@@ -291,11 +299,10 @@ fun SlotActionContent(
             }
         }
         val targetLevel = slot.level + 1
-        val blockedByHq = slot.type != BuildingType.HQ && targetLevel > planet.hqLevel
+        val blockedByHq = !atOrAboveCap && slot.type != BuildingType.HQ && targetLevel > planet.hqLevel
         // Потолок уровней настраивается в балансе: у штаба и обычных зданий
         // он свой. Уже более высокий уровень из старого сейва не блокирует игру.
-        val levelCap = balanceConfig.levels.maxLevelFor(slot.type)
-        val blockedByCap = targetLevel > levelCap
+        val blockedByCap = atOrAboveCap || targetLevel > levelCap
         val cost = Economy.upgradeCost(slot.type, slot.level)
         val techLabLevel = planet.slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.effectiveLevel } ?: 0
         val seconds = Economy.upgradeDurationSeconds(slot.type, slot.level, planet.hqLevel, techLabLevel, techTree)
@@ -313,43 +320,54 @@ fun SlotActionContent(
         )
         VisorText(effect.description, style = VisorType.micro, color = VisorColors.TextDim)
         VisorText("Сейчас: ${effect.current}", style = VisorType.micro, color = accent)
-        VisorText("След. ур.: ${effect.next}", style = VisorType.micro, color = VisorColors.VesperaAccent)
-        // Стоимость платится со склада этой планеты, а не из общего котла.
-        val hasRes = localResources.covers(cost)
-        VisorText(
-            "Стоимость: ${formatAmount(cost.metal)} M · ${formatAmount(cost.gas)} G · ${formatAmount(cost.crystals)} C",
-            style = VisorType.micro,
-            color = if (hasRes) VisorColors.TextDim else VisorColors.ProgressAttack,
-        )
-        if (!hasRes) {
+        if (!blockedByCap) {
+            VisorText("След. ур.: ${effect.next}", style = VisorType.micro, color = VisorColors.VesperaAccent)
+            // Стоимость платится со склада этой планеты, а не из общего котла.
+            val hasRes = localResources.covers(cost)
             VisorText(
-                "НЕ ХВАТАЕТ НА СКЛАДЕ ПЛАНЕТЫ · ПЕРЕВЕЗИ РЕСУРСЫ ФЛОТОМ",
+                "Стоимость: ${formatAmount(cost.metal)} M · ${formatAmount(cost.gas)} G · ${formatAmount(cost.crystals)} C",
                 style = VisorType.micro,
-                color = VisorColors.ProgressAttack,
+                color = if (hasRes) VisorColors.TextDim else VisorColors.ProgressAttack,
+            )
+            if (!hasRes) {
+                VisorText(
+                    "НЕ ХВАТАЕТ НА СКЛАДЕ ПЛАНЕТЫ · ПЕРЕВЕЗИ РЕСУРСЫ ФЛОТОМ",
+                    style = VisorType.micro,
+                    color = VisorColors.ProgressAttack,
+                )
+            }
+            VisorText("Время: ${formatDuration(seconds * 1000L)}", style = VisorType.micro, color = VisorColors.TextDim)
+            if (blockedByHq) {
+                VisorText("ТРЕБУЕТСЯ ШТАБ (HQ) УР. $targetLevel", style = VisorType.micro, color = VisorColors.VesperaAccent)
+            }
+            VisorButton(
+                label = when {
+                    slot.damaged -> "СНАЧАЛА РЕМОНТ"
+                    else -> "UPGRADE · LVL $targetLevel"
+                },
+                accent = accent,
+                enabled = !slot.damaged && !blockedByHq && hasRes,
+                onClick = { onStartUpgrade(slot.type) },
+                modifier = Modifier.fillMaxWidth().height(24.dp),
+            )
+        } else {
+            VisorText(
+                if (aboveCap) {
+                    "НАСЛЕДОВАННЫЙ УРОВЕНЬ ${slot.level} (МАКС. $levelCap) · ДАЛЬШЕ НЕ ПРОКАЧИВАЕТСЯ"
+                } else {
+                    "МАКСИМАЛЬНЫЙ УРОВЕНЬ: $levelCap · ДАЛЬШЕ НЕ ПРОКАЧИВАЕТСЯ"
+                },
+                style = VisorType.micro,
+                color = VisorColors.Warning,
+            )
+            VisorButton(
+                label = if (slot.damaged) "СНАЧАЛА РЕМОНТ" else "MAX LEVEL · $levelCap",
+                accent = accent,
+                enabled = false,
+                onClick = {},
+                modifier = Modifier.fillMaxWidth().height(24.dp),
             )
         }
-        VisorText("Время: ${formatDuration(seconds * 1000L)}", style = VisorType.micro, color = VisorColors.TextDim)
-        if (blockedByHq) {
-            VisorText("ТРЕБУЕТСЯ ШТАБ (HQ) УР. $targetLevel", style = VisorType.micro, color = VisorColors.VesperaAccent)
-        }
-        if (blockedByCap) {
-            VisorText(
-                "ПОТОЛОК УРОВНЯ: $levelCap · ДАЛЬШЕ НЕ ПРОКАЧИВАЕТСЯ",
-                style = VisorType.micro,
-                color = VisorColors.VesperaSecondary,
-            )
-        }
-        VisorButton(
-            label = when {
-                slot.damaged -> "СНАЧАЛА РЕМОНТ"
-                blockedByCap -> "MAX LEVEL · $levelCap"
-                else -> "UPGRADE · LVL $targetLevel"
-            },
-            accent = accent,
-            enabled = !slot.damaged && !blockedByHq && !blockedByCap && hasRes,
-            onClick = { onStartUpgrade(slot.type) },
-            modifier = Modifier.fillMaxWidth().height(24.dp),
-        )
         if (slot.type != BuildingType.HQ) {
             val refund = Economy.upgradeCost(slot.type, (slot.level - 1).coerceAtLeast(0)) * 0.5
             VisorText(
@@ -669,28 +687,40 @@ fun SlotActionContent(
 
     // Орбитальная оборона: строительство турелей с выбором партии 1/5/10.
     if (slot.type == BuildingType.ORBITAL_DEFENSE && slot.level >= 1) {
+        val orbitalCap = balanceConfig.levels.maxLevelFor(BuildingType.ORBITAL_DEFENSE)
+        val queuedTurrets = planet.orbitalDefenseBuildQueue.sumOf { it.remainingCount }
+        val remainingOrbitalCapacity = (orbitalCap - slot.level - queuedTurrets).coerceAtLeast(0)
         Spacer(Modifier.height(4.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
         VisorText("ОРБИТАЛЬНАЯ ОБОРОНА // ТУРЕЛИ", style = VisorType.label, color = accent)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(1, 5, 10).forEach { count ->
-                val cost = Economy.orbitalDefenseCost(slot.level, count)
-                val buildSec = Economy.orbitalDefenseBuildSeconds(slot.level, count, techTree)
-                val canAfford = localResources.covers(cost)
-                VisorButton(
-                    label = "+$count",
-                    accent = accent,
-                    enabled = canAfford,
-                    onClick = { onBuildOrbitalDefense(count) },
-                    modifier = Modifier.weight(1f).height(22.dp),
-                )
+        if (remainingOrbitalCapacity <= 0) {
+            VisorText(
+                "ЛИМИТ ТУРЕЛЕЙ ДОСТИГНУТ (${slot.level}/$orbitalCap)",
+                style = VisorType.micro,
+                color = VisorColors.Warning,
+            )
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(1, 5, 10).forEach { count ->
+                    val cost = Economy.orbitalDefenseCost(slot.level, count)
+                    val buildSec = Economy.orbitalDefenseBuildSeconds(slot.level, count, techTree)
+                    val canAfford = localResources.covers(cost)
+                    val fitsCap = count <= remainingOrbitalCapacity
+                    VisorButton(
+                        label = "+$count",
+                        accent = accent,
+                        enabled = canAfford && fitsCap,
+                        onClick = { onBuildOrbitalDefense(count) },
+                        modifier = Modifier.weight(1f).height(22.dp),
+                    )
+                }
             }
+            VisorText(
+                "Стоимость за 1: ${formatAmount(Economy.orbitalDefenseCost(slot.level, 1).metal)} M · ${formatAmount(Economy.orbitalDefenseCost(slot.level, 1).gas)} G · ${formatAmount(Economy.orbitalDefenseCost(slot.level, 1).crystals)} C",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+            )
         }
-        VisorText(
-            "Стоимость за 1: ${formatAmount(Economy.orbitalDefenseCost(slot.level, 1).metal)} M · ${formatAmount(Economy.orbitalDefenseCost(slot.level, 1).gas)} G · ${formatAmount(Economy.orbitalDefenseCost(slot.level, 1).crystals)} C",
-            style = VisorType.micro,
-            color = VisorColors.TextDim,
-        )
         if (planet.orbitalDefenseBuildQueue.isNotEmpty()) {
             VisorText("ОЧЕРЕДЬ ОБОРОНЫ", style = VisorType.micro, color = VisorColors.TextPrimary)
             planet.orbitalDefenseBuildQueue.forEach { order ->
@@ -985,14 +1015,14 @@ fun PlanetActionContent(
                 }
             }
         } else {
-            VisorText("Гарнизон пуст — наймите десант в Казармах (BARRACKS)", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
+            VisorText("Гарнизон пуст — наймите десант в казармах", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
         }
         if (planet.shipBuildQueue.isNotEmpty() || planet.troopBuildQueue.isNotEmpty()) {
             Spacer(Modifier.height(2.dp))
             VisorText("ПРОИЗВОДСТВО", style = VisorType.micro, color = VisorColors.TextPrimary)
             planet.shipBuildQueue.forEach { order ->
                 VisorText(
-                    "${order.shipType.id} × ${order.remainingCount} · ${formatDuration(order.completesAt - now)}",
+                    "${order.shipType.hull.displayName} ${order.shipType.tier.name} × ${order.remainingCount} · ${formatDuration(order.completesAt - now)}",
                     style = VisorType.micro,
                     color = VisorColors.VesperaAccent,
                 )

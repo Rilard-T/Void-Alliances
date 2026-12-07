@@ -3,6 +3,7 @@ package com.voidalliances.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -157,13 +158,24 @@ fun AdaptiveBottomHudBar(
     // масштаба по центру всегда помещался целиком.
     val tightText = density.fontScale > 1.15f
     val rowSpacing = if (tightText) 4.dp else 6.dp
+    val compactSideLabels = spec.widthClass != HudWidthClass.WIDE || tightText
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(rowSpacing),
+    // Три независимых слота (CenterStart / Center / CenterEnd):
+    // центральный переключатель ГАЛАКТИКА / СИСТЕМА / БАЗА абсолютно неподвижен
+    // независимо от появления/скрытия кнопки ИНФО или правых кнопок.
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 26.dp),
     ) {
+        val centerReserve = if (tightText) 212.dp else 204.dp
+        val sideMaxWidth = ((maxWidth - centerReserve) / 2f - 6.dp).coerceAtLeast(88.dp)
+
         Row(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .widthIn(max = sideMaxWidth)
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(rowSpacing),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -187,7 +199,7 @@ fun AdaptiveBottomHudBar(
                 Box {
                     Row(
                         modifier = Modifier
-                            .widthIn(min = if (tightText) 96.dp else 112.dp, max = if (tightText) 168.dp else 220.dp)
+                            .widthIn(min = if (tightText) 88.dp else 104.dp, max = if (tightText) 152.dp else 192.dp)
                             .height(24.dp)
                             .clip(dropdownShape)
                             .background(VisorColors.Panel.copy(alpha = 0.90f), dropdownShape)
@@ -206,7 +218,7 @@ fun AdaptiveBottomHudBar(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         VisorText(
-                            "${shortLabel(currentColony.name, if (tightText) 8 else 10)} · HQ${currentColony.hqLevel}",
+                            "${shortLabel(currentColony.name, if (tightText) 7 else 9)} · HQ${currentColony.hqLevel}",
                             style = VisorType.micro,
                             color = VisorColors.TextPrimary,
                         )
@@ -284,17 +296,15 @@ fun AdaptiveBottomHudBar(
                     label = "ИНФО",
                     accent = accent,
                     onClick = onInfoClick,
-                    modifier = Modifier.width(if (tightText) 46.dp else 52.dp).height(24.dp),
+                    modifier = Modifier.width(if (tightText) 44.dp else 50.dp).height(24.dp),
                 )
             }
         }
 
-        // Переключатель всегда по центру свободной части нижнего бара и
-        // сохраняет свою компактную ширину — боковые кластеры его не сжимают.
         Box(
             modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 4.dp),
+                .align(Alignment.Center)
+                .widthIn(max = centerReserve),
             contentAlignment = Alignment.Center,
         ) {
             BottomScaleNavBar(
@@ -306,6 +316,10 @@ fun AdaptiveBottomHudBar(
 
         if (!overlayOpen && (onOpenFleetTroops != null || onOpenContracts != null || onOpenTech != null || onOpenDebugLog != null)) {
             Row(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .widthIn(max = sideMaxWidth)
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(rowSpacing),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -319,13 +333,13 @@ fun AdaptiveBottomHudBar(
                             .background(VisorColors.Panel.copy(alpha = 0.90f), fleetShape)
                             .border(1.dp, accent.copy(alpha = 0.55f), fleetShape)
                             .pointerInput(Unit) { detectTapGestures { currentOnFleet() } }
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = 7.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         VisorIcon(VisorIcons.ShipCarrier, tint = accent, size = 11.dp)
                         VisorText(
-                            if (spec.widthClass == HudWidthClass.NARROW) "ФЛОТ" else "ФЛОТ И ДЕСАНТ",
+                            if (compactSideLabels) "ФЛОТ" else "ФЛОТ И ДЕСАНТ",
                             style = VisorType.micro,
                             color = VisorColors.TextPrimary,
                         )
@@ -339,15 +353,15 @@ fun AdaptiveBottomHudBar(
                             .height(24.dp)
                             .clip(contractsShape)
                             .background(VisorColors.Panel.copy(alpha = 0.90f), contractsShape)
-                            .border(1.dp, VisorColors.VoidCores.copy(alpha = 0.55f), contractsShape)
+                            .border(1.dp, accent.copy(alpha = 0.45f), contractsShape)
                             .pointerInput(Unit) { detectTapGestures { currentOnContracts() } }
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = 7.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         VisorIcon(VisorIcons.BuildingTradeHub, tint = VisorColors.VoidCores, size = 11.dp)
                         VisorText(
-                            if (spec.widthClass == HudWidthClass.NARROW) "КОНТР." else "КОНТРАКТЫ",
+                            if (compactSideLabels) "КОНТР." else "КОНТРАКТЫ",
                             style = VisorType.micro,
                             color = VisorColors.TextPrimary,
                         )
@@ -362,15 +376,15 @@ fun AdaptiveBottomHudBar(
                             .height(24.dp)
                             .clip(techShape)
                             .background(VisorColors.Panel.copy(alpha = 0.90f), techShape)
-                            .border(1.dp, VisorColors.AegisAccent.copy(alpha = 0.55f), techShape)
+                            .border(1.dp, accent.copy(alpha = 0.45f), techShape)
                             .pointerInput(Unit) { detectTapGestures { currentOnTech() } }
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = 7.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        VisorIcon(VisorIcons.BuildingTechLab, tint = VisorColors.AegisAccent, size = 11.dp)
+                        VisorIcon(VisorIcons.BuildingTechLab, tint = accent, size = 11.dp)
                         VisorText(
-                            if (spec.widthClass == HudWidthClass.NARROW) "ТЕХ" else "ТЕХНОЛОГИИ",
+                            if (compactSideLabels) "ТЕХ" else "ТЕХНОЛОГИИ",
                             style = VisorType.micro,
                             color = VisorColors.TextPrimary,
                         )
@@ -379,9 +393,9 @@ fun AdaptiveBottomHudBar(
                 if (onOpenDebugLog != null) {
                     VisorButton(
                         label = "LOG",
-                        accent = VisorColors.VesperaSecondary,
+                        accent = VisorColors.TextSecondary,
                         onClick = onOpenDebugLog,
-                        modifier = Modifier.width(42.dp).height(24.dp),
+                        modifier = Modifier.width(38.dp).height(24.dp),
                     )
                 }
             }

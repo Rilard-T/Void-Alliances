@@ -576,6 +576,14 @@ class LocalAuthoritativeServer(
 
         val orbitalSlot = planet.slots.firstOrNull { it.type == BuildingType.ORBITAL_DEFENSE }
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Орбитальный слот не найден")
+        val levelCap = balanceConfig.levels.maxLevelFor(BuildingType.ORBITAL_DEFENSE)
+        val queued = planet.orbitalDefenseBuildQueue.sumOf { it.remainingCount }
+        if (orbitalSlot.level + queued + count > levelCap) {
+            throw GameException(
+                GameErrorCode.MAX_LEVEL_REACHED,
+                "Достигнут максимальный уровень здания: $levelCap"
+            )
+        }
         val level = orbitalSlot.level.coerceAtLeast(1)
 
         val cost = Economy.orbitalDefenseCost(level, count)

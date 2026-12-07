@@ -201,32 +201,10 @@ fun FleetTroopScreen(
                 Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorText("ФЛОТ", style = VisorType.title, color = VisorColors.TextPrimary)
-                    VisorButton(
-                        label = "[ X ]",
-                        accent = VisorColors.TextDim,
-                        onClick = onClose,
-                        modifier = Modifier.width(56.dp).height(22.dp),
-                    )
-                }
-                VisorText(
-                    "КОРАБЛИ: ${totals.shipCount} · ДЕСАНТ НА ПЛАНЕТАХ: ${totals.garrisonCount} · " +
-                        "В ПОЛЁТЕ: ${totals.inTransitShipCount} КОР. / ${totals.inTransitTroopCount} ДЕС.",
-                    style = VisorType.micro,
-                    color = VisorColors.TextDim,
-                    maxLines = 2,
-                )
-                VisorText(
-                    "ФЛАГМАНЫ ИМПЕРИИ: $flagshipCount / $flagshipLimit · " +
-                        "ИМЯ: ${flagshipName.uppercase(Locale.US)}",
-                    style = VisorType.micro,
-                    color = if (flagshipCount >= flagshipLimit) VisorColors.VesperaSecondary else VisorColors.TextDim,
-                    maxLines = 2,
+                VisorModalHeader(
+                    title = "ФЛОТ",
+                    onClose = onClose,
+                    accent = accent,
                 )
 
                 VisorTabStrip(
@@ -234,7 +212,7 @@ fun FleetTroopScreen(
                     selectedIndex = FleetTab.entries.indexOf(tab).coerceAtLeast(0),
                     accent = accent,
                     onSelect = { idx -> tab = FleetTab.entries[idx] },
-                    height = 22.dp,
+                    height = 24.dp,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
@@ -244,9 +222,28 @@ fun FleetTroopScreen(
                         LazyColumn(
                             Modifier
                                 .fillMaxWidth()
-                                .weight(1f, fill = false),
+                                .weight(1f),
+                            contentPadding = PaddingValues(bottom = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            item(key = "fleet-summary") {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    VisorText(
+                                        "КОРАБЛИ: ${totals.shipCount} · ДЕСАНТ НА ПЛАНЕТАХ: ${totals.garrisonCount} · " +
+                                            "В ПОЛЁТЕ: ${totals.inTransitShipCount} КОР. / ${totals.inTransitTroopCount} ДЕС.",
+                                        style = VisorType.micro,
+                                        color = VisorColors.TextDim,
+                                        maxLines = 2,
+                                    )
+                                    VisorText(
+                                        "ФЛАГМАНЫ ИМПЕРИИ: $flagshipCount / $flagshipLimit · " +
+                                            "ИМЯ: ${flagshipName.uppercase(Locale.US)}",
+                                        style = VisorType.micro,
+                                        color = if (flagshipCount >= flagshipLimit) VisorColors.Warning else VisorColors.TextDim,
+                                        maxLines = 2,
+                                    )
+                                }
+                            }
                             item(key = "core") {
                                 FlagshipCoreCard(
                                     name = flagshipName,
@@ -326,16 +323,17 @@ fun FleetTroopScreen(
                         LazyColumn(
                             Modifier
                                 .fillMaxWidth()
-                                .weight(1f, fill = false),
+                                .weight(1f),
                             state = transportListState,
+                            contentPadding = PaddingValues(bottom = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             item(key = "cargo-note") {
                                 VisorText(
-                                    "ГРУЗОВЫЕ КОРАБЛИ ЛЕТЯТ ВНЕ БОЕВОГО СТРОЯ: ТОЛЬКО ТРЮМ, СНАБЖЕНИЕ И РЕЙСЫ.",
+                                    "КОРАБЛИ: ${totals.shipCount} · ГРУЗОВЫЕ КОРАБЛИ ЛЕТЯТ ВНЕ БОЕВОГО СТРОЯ: ТОЛЬКО ТРЮМ, СНАБЖЕНИЕ И РЕЙСЫ.",
                                     style = VisorType.micro,
                                     color = VisorColors.TextDim,
-                                    maxLines = 2,
+                                    maxLines = 3,
                                 )
                             }
                             if (summaries.isEmpty()) {
@@ -368,13 +366,6 @@ fun FleetTroopScreen(
                         }
                     }
                 }
-
-                VisorButton(
-                    label = "ЗАКРЫТЬ",
-                    accent = VisorColors.TextDim,
-                    onClick = onClose,
-                    modifier = Modifier.width(96.dp).height(22.dp),
-                )
             }
         }
     }
@@ -840,7 +831,7 @@ private fun CargoPlanetCard(
 
         if (cargoShips.isEmpty()) {
             VisorText(
-                "НЕТ ТРАНСПОРТА — ПОСТРОЙТЕ CARGO В ВЕРФИ",
+                "НЕТ ТРАНСПОРТА — ПОСТРОЙТЕ ТРАНСПОРТ В ВЕРФИ",
                 style = VisorType.micro,
                 color = VisorColors.TextDim,
                 maxLines = 2,

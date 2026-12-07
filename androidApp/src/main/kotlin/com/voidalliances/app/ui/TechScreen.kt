@@ -95,19 +95,11 @@ fun TechScreen(
                 .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorText("ТЕХНОЛОГИИ", style = VisorType.title, color = VisorColors.TextPrimary)
-                    VisorButton(
-                        label = "[ X ]",
-                        accent = VisorColors.TextDim,
-                        onClick = onClose,
-                        modifier = Modifier.width(56.dp).heightIn(min = 24.dp),
-                    )
-                }
+                VisorModalHeader(
+                    title = "ТЕХНОЛОГИИ",
+                    onClose = onClose,
+                    accent = accent,
+                )
 
                 LazyColumn(
                     Modifier.fillMaxWidth().weight(1f),
@@ -210,13 +202,6 @@ fun TechScreen(
                         )
                     }
                 }
-
-                VisorButton(
-                    label = "ЗАКРЫТЬ",
-                    accent = VisorColors.TextDim,
-                    onClick = onClose,
-                    modifier = Modifier.widthIn(min = 96.dp).heightIn(min = 24.dp),
-                )
             }
         }
     }
@@ -238,7 +223,7 @@ private fun ActiveResearchCard(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(VisorColors.Panel.copy(alpha = 0.94f), shape)
+            .background(VisorColors.SurfaceElevated.copy(alpha = 0.94f), shape)
             .border(1.dp, accent.copy(alpha = 0.85f), shape)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -336,7 +321,7 @@ private fun TechCard(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(VisorColors.Panel.copy(alpha = 0.92f), shape)
+            .background(VisorColors.SurfaceElevated.copy(alpha = 0.92f), shape)
             .border(1.dp, borderColor, shape)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),

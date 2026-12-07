@@ -134,19 +134,11 @@ fun DevMenuDialog(
                 .widthIn(max = spec.modalMaxWidth.coerceAtMost(480.dp))
                 .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(220.dp)),
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                VisorText("DEV MENU", style = VisorType.title, color = VisorColors.TextPrimary)
-                VisorButton(
-                    label = "[ X ]",
-                    accent = VisorColors.TextDim,
-                    onClick = onDismiss,
-                    modifier = Modifier.width(48.dp).height(24.dp),
-                )
-            }
+            VisorModalHeader(
+                title = "DEV MENU",
+                onClose = onDismiss,
+                accent = accent,
+            )
             Spacer(Modifier.height(6.dp))
 
             // Вкладки закреплены в шапке

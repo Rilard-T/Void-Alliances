@@ -150,35 +150,28 @@ fun AllianceCompactModal(
                 .heightIn(max = maxPanelHeight),
         ) {
             // Закреплённая шапка
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                VisorIcon(
-                    imageVector = VisorIcons.factionEmblem(state.player.faction),
-                    tint = accent,
-                    size = 15.dp,
-                )
-                VisorText(
-                    if (alliance != null) "[${alliance.tag}] ${alliance.name.uppercase(Locale.US)}" else "АЛЬЯНС",
-                    style = VisorType.title,
-                    color = VisorColors.TextPrimary,
-                    modifier = Modifier.weight(1f),
-                )
-                if (alliance != null) {
-                    VisorBadge(
-                        text = "${alliance.members.size}/${state.balanceConfig.allianceAi.maxMembers} УЧ.",
-                        color = accent,
+            VisorModalHeader(
+                title = if (alliance != null) "[${alliance.tag}] ${alliance.name.uppercase(Locale.US)}" else "АЛЬЯНС",
+                onClose = onClose,
+                accent = accent,
+                leading = {
+                    VisorIcon(
+                        imageVector = VisorIcons.factionEmblem(state.player.faction),
+                        tint = accent,
+                        size = 15.dp,
                     )
-                }
-                VisorButton(
-                    label = "[ X ]",
-                    accent = VisorColors.TextDim,
-                    onClick = onClose,
-                    modifier = Modifier.width(44.dp).height(20.dp),
-                )
-            }
+                },
+                trailingExtra = if (alliance != null) {
+                    {
+                        VisorBadge(
+                            text = "${alliance.members.size}/${state.balanceConfig.allianceAi.maxMembers} УЧ.",
+                            color = accent,
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
 
             Spacer(Modifier.height(6.dp))
 

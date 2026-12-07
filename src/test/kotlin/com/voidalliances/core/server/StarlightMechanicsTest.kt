@@ -894,6 +894,56 @@ class StarlightMechanicsTest {
         assertTrue(capError.message!!.contains("3"), "Потолок в сообщении: ${capError.message}")
     }
 
+    @Test
+    fun `orbital defense build rejects exceeding cap while keeping legacy saves intact`() = runTest {
+        val base = seed()
+        val home = base.planet("planet_helios")!!
+        val orbitalSlot = home.slots.firstOrNull { it.type == BuildingType.ORBITAL_DEFENSE }
+            ?: home.slots.first { it.type == null }
+        val richHome = home.copy(
+            resources = Resources(metal = 100_000.0, gas = 100_000.0, crystals = 50_000.0),
+            slots = home.slots.map {
+                if (it.slotId == orbitalSlot.slotId) {
+                    it.copy(type = BuildingType.ORBITAL_DEFENSE, level = 17)
+                } else {
+                    it
+                }
+            }
+        )
+        val legacyGame = server(
+            base.copy(planets = base.planets.map { if (it.id == home.id) richHome else it })
+        )
+        val loaded = legacyGame.getPlayerState().planet(home.id)!!
+            .slots.first { it.type == BuildingType.ORBITAL_DEFENSE }
+        assertEquals(17, loaded.level, "Наследованный уровень орбитальной обороны выше 12 сохраняется")
+
+        val legacyBlocked = assertFailsWithGameException {
+            legacyGame.buildOrbitalDefense(home.id, 1)
+        }
+        assertEquals(GameErrorCode.MAX_LEVEL_REACHED, legacyBlocked.code)
+
+        // При уровне 10 и потолке 12 допускается +1 и ещё +1 (или очередь до 12), но +5 сверх лимита запрещён.
+        val nearCapHome = richHome.copy(
+            slots = home.slots.map {
+                if (it.slotId == orbitalSlot.slotId) {
+                    it.copy(type = BuildingType.ORBITAL_DEFENSE, level = 10)
+                } else {
+                    it
+                }
+            }
+        )
+        val nearCapGame = server(
+            base.copy(planets = base.planets.map { if (it.id == home.id) nearCapHome else it })
+        )
+        val ok = nearCapGame.buildOrbitalDefense(home.id, 1)
+        assertEquals(1, ok.planet(home.id)!!.orbitalDefenseBuildQueue.sumOf { it.remainingCount })
+
+        val overflow = assertFailsWithGameException {
+            nearCapGame.buildOrbitalDefense(home.id, 5)
+        }
+        assertEquals(GameErrorCode.MAX_LEVEL_REACHED, overflow.code)
+    }
+
     private suspend fun assertFailsWithGameException(block: suspend () -> Unit): GameException {
         try {
             block()

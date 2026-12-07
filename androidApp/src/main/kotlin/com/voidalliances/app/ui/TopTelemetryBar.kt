@@ -46,11 +46,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import java.util.Locale
 
 private enum class TopBarTier { LONG, SHORT, DENSE }
@@ -227,15 +226,15 @@ fun TopTelemetryBar(
                         onClick = onDevClick,
                         modifier = Modifier.height(22.dp),
                     )
-                }
-                onCosmeticsClick?.let { openCosmetics ->
-                    val currentOnCosmeticsClick by rememberUpdatedState(openCosmetics)
-                    VisorButton(
-                        label = if (short) "КОСМ" else "КОСМЕТИКА",
-                        accent = themeSecondary,
-                        onClick = { currentOnCosmeticsClick() },
-                        modifier = Modifier.height(22.dp),
-                    )
+                    onCosmeticsClick?.let { openCosmetics ->
+                        val currentOnCosmeticsClick by rememberUpdatedState(openCosmetics)
+                        VisorButton(
+                            label = if (short) "КОСМ" else "КОСМЕТИКА",
+                            accent = themeSecondary,
+                            onClick = { currentOnCosmeticsClick() },
+                            modifier = Modifier.height(22.dp),
+                        )
+                    }
                 }
                 if (settingsVisible) {
                     Row(
@@ -343,12 +342,12 @@ fun ResourceReadout(label: String, value: Double, labelColor: Color = VisorColor
 fun ProtectorateBadge() {
     Box(
         Modifier
-            .border(1.dp, VisorColors.VesperaAccent.copy(alpha = 0.5f), RoundedCornerShape(2.dp))
-            .background(VisorColors.VesperaAccent.copy(alpha = 0.08f), RoundedCornerShape(2.dp))
+            .border(1.dp, VisorColors.AccentPrimary.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
+            .background(VisorColors.AccentSoftFill, RoundedCornerShape(2.dp))
             .padding(horizontal = 5.dp, vertical = 1.dp),
         contentAlignment = Alignment.Center,
     ) {
-        VisorText("PROTECTORATE", style = VisorType.micro, color = VisorColors.VesperaAccent)
+        VisorText("PROTECTORATE", style = VisorType.micro, color = VisorColors.AccentPrimary)
     }
 }
 
@@ -391,50 +390,33 @@ fun SettingsDialog(
         vibro = PlanetLightSettings.vibrationEnabled
         gfx = PlanetLightSettings.graphicsQuality
     }
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
+    BackHandler(onBack = onDismiss)
+    VisorModalBackdrop(
+        onDismiss = onDismiss,
     ) {
-        VisorModalBackdrop(
-            onDismiss = onDismiss,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+        VisorPanel(
+            accent = accent,
+            containerAlpha = 0.98f,
+            consumeClicks = true,
+            contentPadding = PaddingValues(12.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = spec.modalMaxWidth.coerceAtMost(460.dp))
+                .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(220.dp)),
         ) {
-            val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
-            VisorPanel(
+            VisorModalHeader(
+                title = "НАСТРОЙКИ",
+                onClose = onDismiss,
                 accent = accent,
-                containerAlpha = 0.98f,
-                consumeClicks = true,
-                contentPadding = PaddingValues(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .widthIn(max = spec.modalMaxWidth.coerceAtMost(460.dp))
-                    .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(220.dp)),
+            )
+            Spacer(Modifier.height(6.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorText("НАСТРОЙКИ", style = VisorType.title, color = VisorColors.TextPrimary)
-                    VisorButton(
-                        label = "[ X ]",
-                        accent = VisorColors.TextDim,
-                        onClick = onDismiss,
-                        modifier = Modifier.width(48.dp).height(22.dp),
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-                Spacer(Modifier.height(6.dp))
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState()),
-                ) {
             VisorText("VISOR DISPLAY", style = VisorType.micro, color = VisorColors.TextDim)
             Spacer(Modifier.height(4.dp))
             VisorButton(
@@ -444,30 +426,6 @@ fun SettingsDialog(
                 modifier = Modifier.fillMaxWidth().height(26.dp),
             )
             Spacer(Modifier.height(10.dp))
-            VisorText("ЦВЕТОВАЯ ТЕМА ИНТЕРФЕЙСА", style = VisorType.micro, color = VisorColors.TextDim)
-            VisorText(
-                "АКТИВНА: " + if (themeMode == UiThemeMode.BY_SPECIES) {
-                    "ПО ВИДУ (${playerFaction.shortTag()})"
-                } else {
-                    themeMode.label
-                },
-                style = VisorType.micro,
-                color = accent,
-            )
-            Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                UiThemeMode.entries.forEach { mode ->
-                    val selected = themeMode == mode
-                    val modeAccent = mode.resolveFaction(playerFaction).visorAccent()
-                    VisorButton(
-                        label = if (selected) "✓ ${mode.label}" else mode.label,
-                        accent = if (selected) modeAccent else VisorColors.TextDim,
-                        onClick = { onSelectThemeMode(mode) },
-                        modifier = Modifier.weight(1f).height(24.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
             VisorText("ОСВЕЩЕНИЕ ПЛАНЕТЫ", style = VisorType.micro, color = VisorColors.TextDim)
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -475,7 +433,7 @@ fun SettingsDialog(
                     val selected = lightPreset == p
                     VisorButton(
                         label = p.name,
-                        accent = if (selected) VisorColors.VesperaAccent else accent,
+                        accent = if (selected) VisorColors.AccentHighlight else VisorColors.TextSecondary,
                         onClick = {
                             lightPreset = p
                             PlanetLightSettings.savePreset(context, p)
@@ -491,7 +449,7 @@ fun SettingsDialog(
                     val selected = kotlin.math.abs(emissive - v) < 0.01f
                     VisorButton(
                         label = String.format(java.util.Locale.US, "%.1f", v),
-                        accent = if (selected) VisorColors.VesperaAccent else accent,
+                        accent = if (selected) VisorColors.AccentHighlight else VisorColors.TextSecondary,
                         onClick = {
                             emissive = v
                             PlanetLightSettings.saveEmissive(context, v)
@@ -508,7 +466,7 @@ fun SettingsDialog(
                     val selected = gfx == v
                     VisorButton(
                         label = label,
-                        accent = if (selected) VisorColors.VesperaAccent else accent,
+                        accent = if (selected) VisorColors.AccentHighlight else VisorColors.TextSecondary,
                         onClick = {
                             gfx = v
                             PlanetLightSettings.saveGraphicsQuality(context, v)
@@ -523,7 +481,7 @@ fun SettingsDialog(
                     VisorText(label, style = VisorType.micro, color = VisorColors.TextPrimary)
                     VisorButton(
                         label = if (value) "ON" else "OFF",
-                        accent = if (value) VisorColors.KryosAccent else VisorColors.ProgressAttack,
+                        accent = if (value) VisorColors.AccentPrimary else VisorColors.Danger,
                         onClick = {
                             val nv = !value
                             onChange(nv)
@@ -631,7 +589,6 @@ fun SettingsDialog(
                 Spacer(Modifier.height(2.dp))
                 VisorText(d, style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
             }
-                }
             }
         }
     }

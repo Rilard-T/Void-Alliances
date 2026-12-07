@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,6 +55,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -63,8 +65,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.voidalliances.core.economy.ColonySummary
 import com.voidalliances.core.economy.CommanderBonus
 import com.voidalliances.core.economy.CommanderProfile
@@ -80,71 +80,121 @@ import java.util.Locale
 import kotlin.math.roundToLong
 
 object VisorColors {
-    val Void = Color(0xFF05070C)
-    val Panel = Color(0xFF070B14)
-    val Hairline = Color(0x3394A3B8)
-    val TextPrimary = Color(0xFFE2E8F0)
-    val TextDim = Color(0xFF94A3B8)
+    // Figma Starlight HUD core tokens
+    val BgDeep = Color(0xFF060B14)
+    val Scrim = Color(0xFF040810)
+    val Surface = Color(0xFF0B1422)
+    val SurfaceElevated = Color(0xFF0F1C2E)
+    val BorderSubtle = Color(0xFF1C324A)
+    val BorderActive = Color(0xFF38BDF8)
+    val AccentPrimary = Color(0xFF38BDF8)
+    val AccentHighlight = Color(0xFF22D3EE)
+    val AccentSoftFill = Color(0xFF102A42)
+    val TextPrimary = Color(0xFFE6F1FC)
+    val TextSecondary = Color(0xFF7C95B0)
+    val Warning = Color(0xFFF59E0B)
+    val Danger = Color(0xFFEF4444)
+    val RivalAccent = Color(0xFF818CF8)
 
-    // Фракционные акценты: Aegis Union, Kryos Dominion, Vespera Pact.
-    val AegisAccent = Color(0xFF38BDF8)
-    val AegisSecondary = Color(0xFF94A3B8)
-    val KryosAccent = Color(0xFF818CF8)
-    val KryosSecondary = Color(0xFFE0F2FE)
-    val VesperaAccent = Color(0xFF2DD4BF)
-    val VesperaSecondary = Color(0xFFF59E0B)
+    // Legacy aliases mapped to the unified Starlight palette
+    val Void = BgDeep
+    val Panel = Surface
+    val Hairline = BorderSubtle
+    val TextDim = TextSecondary
+
+    val AegisAccent = AccentPrimary
+    val AegisSecondary = TextSecondary
+    val KryosAccent = RivalAccent
+    val KryosSecondary = TextPrimary
+    val VesperaAccent = AccentHighlight
+    val VesperaSecondary = Warning
 
     // Семантические цвета ресурсов и угроз.
     val Metal = Color(0xFFCBD5E1)
     val Gas = Color(0xFF34D399)
     val Crystals = Color(0xFFA78BFA)
     val VoidCores = Color(0xFFFBBF24)
-    val PirateRaid = Color(0xFFFB7185)
+    val PirateRaid = Danger
 
-    val ProgressAttack = Color(0xFFFB7185)
-    val ProgressDefender = Color(0xFFF59E0B)
-    val ButtonDisabled = Color(0x3FFFFFFF)
+    val ProgressAttack = Danger
+    val ProgressDefender = Warning
+    val ButtonDisabled = Color(0x800F1C2E)
 }
 
+@Suppress("DEPRECATION")
+private val starlightPlatformStyle = PlatformTextStyle(includeFontPadding = true)
+
 object VisorType {
-    val telemetry = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 0.4.sp, fontFeatureSettings = "tnum")
-    val micro = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 8.sp, letterSpacing = 1.1.sp, fontFeatureSettings = "tnum")
-    val label = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.0.sp, fontFeatureSettings = "tnum")
-    val title = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
-    val body = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 0.3.sp, fontFeatureSettings = "tnum")
+    val telemetry = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontSize = 10.sp,
+        lineHeight = 13.sp,
+        letterSpacing = 0.4.sp,
+        fontFeatureSettings = "tnum",
+        platformStyle = starlightPlatformStyle,
+    )
+    val micro = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontSize = 8.sp,
+        lineHeight = 11.sp,
+        letterSpacing = 1.1.sp,
+        fontFeatureSettings = "tnum",
+        platformStyle = starlightPlatformStyle,
+    )
+    val label = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontSize = 9.sp,
+        lineHeight = 13.sp,
+        letterSpacing = 1.0.sp,
+        fontFeatureSettings = "tnum",
+        platformStyle = starlightPlatformStyle,
+    )
+    val title = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontSize = 13.sp,
+        lineHeight = 17.sp,
+        letterSpacing = 1.5.sp,
+        fontWeight = FontWeight.Medium,
+        fontFeatureSettings = "tnum",
+        platformStyle = starlightPlatformStyle,
+    )
+    val body = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontSize = 10.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.3.sp,
+        fontFeatureSettings = "tnum",
+        platformStyle = starlightPlatformStyle,
+    )
 }
 
 data class FactionPalette(
     val title: String,
     val accent: Color,
     val secondary: Color,
-    val panelBg: Color = VisorColors.Panel,
-    val hairline: Color = VisorColors.Hairline,
+    val panelBg: Color = VisorColors.Surface,
+    val hairline: Color = VisorColors.BorderSubtle,
+)
+
+val StarlightVisorPalette = FactionPalette(
+    title = "Starlight HUD",
+    accent = VisorColors.AccentPrimary,
+    secondary = VisorColors.TextSecondary,
+    panelBg = VisorColors.Surface,
+    hairline = VisorColors.BorderSubtle,
 )
 
 fun Faction.visorPalette(): FactionPalette = when (this) {
-    Faction.AEGIS -> FactionPalette(
-        title = "Aegis Union",
-        accent = VisorColors.AegisAccent,
-        secondary = VisorColors.AegisSecondary,
-        panelBg = Color(0xFF070C16),
-        hairline = Color(0x3838BDF8),
+    Faction.AEGIS -> StarlightVisorPalette.copy(title = "Aegis Union")
+    Faction.KRYOS -> StarlightVisorPalette.copy(title = "Kryos Dominion")
+    Faction.VESPERA -> StarlightVisorPalette.copy(title = "Vespera Pact")
+    Faction.PIRATES -> FactionPalette(
+        title = "PIRATE_RAID",
+        accent = VisorColors.Danger,
+        secondary = VisorColors.Warning,
+        panelBg = VisorColors.Surface,
+        hairline = VisorColors.BorderSubtle,
     )
-    Faction.KRYOS -> FactionPalette(
-        title = "Kryos Dominion",
-        accent = VisorColors.KryosAccent,
-        secondary = VisorColors.KryosSecondary,
-        panelBg = Color(0xFF0B0A1A),
-        hairline = Color(0x38818CF8),
-    )
-    Faction.VESPERA -> FactionPalette(
-        title = "Vespera Pact",
-        accent = VisorColors.VesperaAccent,
-        secondary = VisorColors.VesperaSecondary,
-        panelBg = Color(0xFF061314),
-        hairline = Color(0x382DD4BF),
-    )
-    Faction.PIRATES -> FactionPalette("PIRATE_RAID", VisorColors.PirateRaid, VisorColors.VesperaSecondary)
 }
 
 /**
@@ -171,7 +221,7 @@ enum class UiThemeMode(val label: String) {
     }
 }
 
-val LocalVisorPalette = compositionLocalOf { Faction.AEGIS.visorPalette() }
+val LocalVisorPalette = compositionLocalOf { StarlightVisorPalette }
 
 fun formatAmount(value: Double): String {
     val rounded = value.roundToLong()
@@ -312,7 +362,7 @@ fun VisorPanel(
                     lineTo(0f, c)
                     close()
                 }
-                drawPath(outline, color = accent.copy(alpha = 0.45f), style = Stroke(1.dp.toPx()))
+                drawPath(outline, color = VisorColors.BorderSubtle, style = Stroke(1.dp.toPx()))
                 // Яркие диагональные угловые скобки (HUD brackets).
                 val bracket = 12.dp.toPx().coerceAtMost(minOf(size.width, size.height) * 0.35f)
                 val stroke = 1.6.dp.toPx()
@@ -347,9 +397,9 @@ fun VisorPanel(
 fun VisorModalBackdrop(
     onDismiss: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    backdropAlpha: Float = 0.96f,
+    backdropAlpha: Float = 0.78f,
     applyImePadding: Boolean = false,
-    contentPadding: PaddingValues = PaddingValues(0.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
@@ -357,7 +407,7 @@ fun VisorModalBackdrop(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(VisorColors.Void.copy(alpha = backdropAlpha)),
+            .background(VisorColors.Scrim.copy(alpha = backdropAlpha)),
     ) {
         // Sibling-подложка позади VisorPanel: ловит тапы только снаружи панели
         // и не мешает прокрутке/кликам внутри самой панели.
@@ -384,6 +434,56 @@ fun VisorModalBackdrop(
                 .padding(contentPadding),
             contentAlignment = contentAlignment,
             content = content,
+        )
+    }
+}
+
+@Composable
+fun VisorModalHeader(
+    title: String,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Color = VisorColors.AccentPrimary,
+    subtitle: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    trailingExtra: (@Composable RowScope.() -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(VisorColors.SurfaceElevated, RoundedCornerShape(2.dp))
+            .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            leading()
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            VisorText(
+                title,
+                style = VisorType.title,
+                color = VisorColors.TextPrimary,
+                maxLines = 1,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                VisorText(
+                    subtitle,
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 2,
+                )
+            }
+        }
+        if (trailingExtra != null) {
+            trailingExtra()
+        }
+        VisorButton(
+            label = "[ X ]",
+            accent = accent,
+            onClick = onClose,
+            modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 24.dp),
         )
     }
 }
@@ -527,58 +627,37 @@ fun ProfileDialog(
     // Ступень разведки налётов по лучшему сканеру империи: точный отсчёт
     // до прибытия открывается со среднего сканера ([RaidIntel]).
     val raidScannerLevel = profile.colonies.maxOfOrNull { it.scannerLevel } ?: 0
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    VisorModalBackdrop(
+        onDismiss = onDismiss,
     ) {
-        VisorModalBackdrop(
-            onDismiss = onDismiss,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+        val twoColumns = spec.widthClass != HudWidthClass.NARROW
+        VisorPanel(
+            accent = accent,
+            containerAlpha = 0.98f,
+            consumeClicks = true,
+            contentPadding = PaddingValues(12.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = spec.modalMaxWidth)
+                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(220.dp)),
         ) {
-            val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
-            val twoColumns = spec.widthClass != HudWidthClass.NARROW
-            VisorPanel(
+            VisorModalHeader(
+                title = player.nickname.uppercase(Locale.US),
+                subtitle = "${profile.rank} // ${player.faction.visorPalette().title} // ${profile.colonyCount} КОЛОНИЙ",
                 accent = accent,
-                containerAlpha = 0.98f,
-                consumeClicks = true,
-                contentPadding = PaddingValues(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth(0.94f)
-                    .widthIn(max = spec.modalMaxWidth)
-                    .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(220.dp)),
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    PlayerAvatar(player.faction, player.nickname, size = 32.dp)
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .padding(start = 10.dp),
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            VisorIcon(
-                                imageVector = VisorIcons.factionEmblem(player.faction),
-                                tint = accent,
-                                size = 14.dp,
-                            )
-                            VisorText(player.nickname.uppercase(Locale.US), style = VisorType.title, color = VisorColors.TextPrimary)
-                        }
-                        VisorText(
-                            "${profile.rank} // ${player.faction.visorPalette().title} // ${profile.colonyCount} КОЛОНИЙ",
-                            style = VisorType.micro,
-                            color = VisorColors.TextDim,
-                        )
-                    }
-                    VisorButton(label = "[ X ]", accent = VisorColors.TextDim, onClick = onDismiss, modifier = Modifier.width(48.dp).height(22.dp))
-                }
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-                Spacer(Modifier.height(6.dp))
+                onClose = onDismiss,
+                leading = { PlayerAvatar(player.faction, player.nickname, size = 28.dp) },
+                trailingExtra = {
+                    VisorIcon(
+                        imageVector = VisorIcons.factionEmblem(player.faction),
+                        tint = accent,
+                        size = 14.dp,
+                    )
+                },
+            )
+            Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     VisorText("VC: ${player.voidCores}", style = VisorType.micro, color = VisorColors.VoidCores)
                     VisorText("STL: ${player.stellarCredits}", style = VisorType.micro, color = VisorColors.TextDim)
@@ -683,7 +762,6 @@ fun ProfileDialog(
                 }
             }
         }
-    }
 }
 
 /**
@@ -702,56 +780,35 @@ fun CosmeticsDialog(
     onDismiss: () -> Unit,
 ) {
     val accent = themeAccent
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    VisorModalBackdrop(
+        onDismiss = onDismiss,
     ) {
-        VisorModalBackdrop(
-            onDismiss = onDismiss,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+        VisorPanel(
+            accent = accent,
+            containerAlpha = 0.98f,
+            consumeClicks = true,
+            contentPadding = PaddingValues(12.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = spec.modalMaxWidth.coerceAtMost(560.dp))
+                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(220.dp)),
         ) {
-            val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
-            VisorPanel(
+            VisorModalHeader(
+                title = "КОСМЕТИКА ПЛАНЕТ И ЗВЁЗД",
+                subtitle = "STL: ${player.stellarCredits} · КУПЛЕНО ${ownedCosmetics.size}",
                 accent = accent,
-                containerAlpha = 0.98f,
-                consumeClicks = true,
-                contentPadding = PaddingValues(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth(0.94f)
-                    .widthIn(max = spec.modalMaxWidth.coerceAtMost(560.dp))
-                    .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(220.dp)),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                onClose = onDismiss,
+                leading = {
                     VisorIcon(
                         imageVector = VisorIcons.factionEmblem(player.faction),
                         tint = accent,
                         size = 14.dp,
                     )
-                    Column(Modifier.weight(1f)) {
-                        VisorText("КОСМЕТИКА ПЛАНЕТ И ЗВЁЗД", style = VisorType.title, color = VisorColors.TextPrimary)
-                        VisorText(
-                            "STL: ${player.stellarCredits} · КУПЛЕНО ${ownedCosmetics.size}",
-                            style = VisorType.micro,
-                            color = VisorColors.TextDim,
-                        )
-                    }
-                    VisorButton(
-                        label = "[ X ]",
-                        accent = VisorColors.TextDim,
-                        onClick = onDismiss,
-                        modifier = Modifier.width(48.dp).height(22.dp),
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-                Spacer(Modifier.height(6.dp))
+                },
+            )
+            Spacer(Modifier.height(6.dp))
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -780,7 +837,6 @@ fun CosmeticsDialog(
                 }
             }
         }
-    }
 }
 
 private fun CosmeticCategory.visorTitle(): String = when (this) {
@@ -830,84 +886,80 @@ fun StartProfileDialog(
 ) {
     var nickname by remember { mutableStateOf("") }
     var faction by remember { mutableStateOf(initialFaction) }
-    val accent = faction.visorAccent()
+    val accent = VisorColors.AccentPrimary
     val canStart = nickname.trim().length >= 2
-    Dialog(
-        onDismissRequest = { },
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false),
+    androidx.activity.compose.BackHandler(enabled = true) { }
+    VisorModalBackdrop(
+        onDismiss = null,
     ) {
-        VisorModalBackdrop(
-            onDismiss = null,
+        VisorPanel(
+            accent = accent,
+            containerAlpha = 0.98f,
+            consumeClicks = true,
+            contentPadding = PaddingValues(18.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 420.dp),
         ) {
-            VisorPanel(
-                accent = accent,
-                containerAlpha = 0.98f,
-                consumeClicks = true,
-                contentPadding = PaddingValues(18.dp),
-                modifier = Modifier
-                    .fillMaxWidth(0.94f)
-                    .widthIn(max = 420.dp),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    VisorText("НОВЫЙ КОМАНДИР", style = VisorType.title, color = VisorColors.TextPrimary)
-                    VisorText("ВВЕДИТЕ ИМЯ И ВЫБЕРИТЕ РАСУ", style = VisorType.micro, color = VisorColors.TextDim)
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(32.dp)
-                            .background(VisorColors.Void.copy(alpha = 0.8f), RoundedCornerShape(2.dp))
-                            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
-                            .padding(horizontal = 8.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        BasicTextField(
-                            value = nickname,
-                            onValueChange = { nickname = it.take(18) },
-                            singleLine = true,
-                            textStyle = VisorType.body.copy(color = VisorColors.TextPrimary),
-                            cursorBrush = androidx.compose.ui.graphics.SolidColor(accent),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        if (nickname.isEmpty()) {
-                            VisorText("ИМЯ КОМАНДИРА", style = VisorType.micro, color = VisorColors.TextDim)
-                        }
-                    }
-                    VisorText("РАСА", style = VisorType.micro, color = VisorColors.TextDim)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(Faction.AEGIS, Faction.KRYOS, Faction.VESPERA).forEach { option ->
-                            val selected = option == faction
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .height(30.dp)
-                                    .background(
-                                        if (selected) option.visorAccent().copy(alpha = 0.18f) else VisorColors.Void.copy(alpha = 0.25f),
-                                        RoundedCornerShape(2.dp),
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (selected) option.visorAccent().copy(alpha = 0.8f) else VisorColors.Hairline,
-                                        RoundedCornerShape(2.dp),
-                                    )
-                                    .pointerInput(option) { detectTapGestures { faction = option } },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                VisorText(
-                                    option.shortTag(),
-                                    style = VisorType.micro,
-                                    color = if (selected) option.visorAccent() else VisorColors.TextDim,
-                                )
-                            }
-                        }
-                    }
-                    VisorButton(
-                        label = "НАЧАТЬ СЛУЖБУ",
-                        accent = accent,
-                        enabled = canStart,
-                        onClick = { onConfirm(nickname.trim(), faction) },
-                        modifier = Modifier.fillMaxWidth().height(30.dp),
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                VisorText("НОВЫЙ КОМАНДИР", style = VisorType.title, color = VisorColors.TextPrimary)
+                VisorText("ВВЕДИТЕ ИМЯ И ВЫБЕРИТЕ РАСУ", style = VisorType.micro, color = VisorColors.TextDim)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(32.dp)
+                        .background(VisorColors.Void.copy(alpha = 0.8f), RoundedCornerShape(2.dp))
+                        .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    BasicTextField(
+                        value = nickname,
+                        onValueChange = { nickname = it.take(18) },
+                        singleLine = true,
+                        textStyle = VisorType.body.copy(color = VisorColors.TextPrimary),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(accent),
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                    if (nickname.isEmpty()) {
+                        VisorText("ИМЯ КОМАНДИРА", style = VisorType.micro, color = VisorColors.TextDim)
+                    }
                 }
+                VisorText("РАСА", style = VisorType.micro, color = VisorColors.TextDim)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(Faction.AEGIS, Faction.KRYOS, Faction.VESPERA).forEach { option ->
+                        val selected = option == faction
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(30.dp)
+                                .background(
+                                    if (selected) VisorColors.AccentSoftFill else VisorColors.Void.copy(alpha = 0.25f),
+                                    RoundedCornerShape(2.dp),
+                                )
+                                .border(
+                                    1.dp,
+                                    if (selected) accent else VisorColors.Hairline,
+                                    RoundedCornerShape(2.dp),
+                                )
+                                .pointerInput(option) { detectTapGestures { faction = option } },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            VisorText(
+                                option.shortTag(),
+                                style = VisorType.micro,
+                                color = if (selected) VisorColors.AccentHighlight else VisorColors.TextDim,
+                            )
+                        }
+                    }
+                }
+                VisorButton(
+                    label = "НАЧАТЬ СЛУЖБУ",
+                    accent = accent,
+                    enabled = canStart,
+                    onClick = { onConfirm(nickname.trim(), faction) },
+                    modifier = Modifier.fillMaxWidth().height(30.dp),
+                )
             }
         }
     }
@@ -1036,17 +1088,17 @@ fun VisorButton(
             .background(
                 when {
                     !enabled -> VisorColors.ButtonDisabled
-                    pressed -> accent.copy(alpha = 0.24f)
-                    else -> VisorColors.Panel.copy(alpha = 0.82f)
+                    pressed -> VisorColors.AccentSoftFill
+                    else -> VisorColors.SurfaceElevated.copy(alpha = 0.92f)
                 },
                 RoundedCornerShape(2.dp),
             )
             .border(
                 1.dp,
                 when {
-                    !enabled -> VisorColors.Hairline
-                    pressed -> accent.copy(alpha = 0.92f)
-                    else -> accent.copy(alpha = 0.55f)
+                    !enabled -> VisorColors.BorderSubtle
+                    pressed -> VisorColors.AccentHighlight
+                    else -> accent.copy(alpha = 0.65f)
                 },
                 RoundedCornerShape(2.dp),
             )
@@ -1123,8 +1175,8 @@ fun VisorTabStrip(
         modifier = modifier
             .height(height)
             .clip(shape)
-            .background(VisorColors.Panel.copy(alpha = 0.96f), shape)
-            .border(1.dp, accent.copy(alpha = 0.55f), shape),
+            .background(VisorColors.Surface.copy(alpha = 0.96f), shape)
+            .border(1.dp, VisorColors.BorderSubtle, shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         tabs.forEachIndexed { index, (label, badgeTint) ->
@@ -1138,20 +1190,21 @@ fun VisorTabStrip(
                         .width(1.dp)
                         .fillMaxHeight()
                         .padding(vertical = 4.dp)
-                        .background(VisorColors.Hairline),
+                        .background(VisorColors.BorderSubtle),
                 )
             }
             Box(
                 modifier = itemMod
                     .fillMaxHeight()
-                    // Активный сегмент — плотная акцентная заливка с тёмным
-                    // текстом: состояние читается и на тёмной сцене, и на светлой.
                     .background(
                         when {
-                            selected -> itemAccent
-                            pressed -> itemAccent.copy(alpha = 0.30f)
+                            selected -> VisorColors.AccentSoftFill
+                            pressed -> itemAccent.copy(alpha = 0.18f)
                             else -> Color.Transparent
                         },
+                    )
+                    .then(
+                        if (selected) Modifier.border(1.dp, itemAccent) else Modifier,
                     )
                     .clickable(
                         interactionSource = interactions[index],
@@ -1165,9 +1218,9 @@ fun VisorTabStrip(
                     label.uppercase(Locale.US),
                     style = resolvedStyle,
                     color = when {
-                        selected -> VisorColors.Void
+                        selected -> VisorColors.AccentHighlight
                         pressed -> VisorColors.TextPrimary
-                        else -> VisorColors.TextDim
+                        else -> VisorColors.TextSecondary
                     },
                 )
             }

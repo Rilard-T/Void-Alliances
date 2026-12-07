@@ -48,7 +48,7 @@ fun DebugLogOverlay(
     ) {
         val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
         VisorPanel(
-            accent = VisorColors.VesperaAccent,
+            accent = VisorColors.AccentPrimary,
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(14.dp),
@@ -57,27 +57,19 @@ fun DebugLogOverlay(
                 .widthIn(max = spec.modalMaxWidth)
                 .heightIn(max = (maxHeight * 0.88f).coerceAtLeast(220.dp)),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                VisorText("DEBUG LOG", style = VisorType.title, color = VisorColors.TextPrimary)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            VisorModalHeader(
+                title = "DEBUG LOG",
+                onClose = onClose,
+                accent = VisorColors.AccentPrimary,
+                trailingExtra = {
                     VisorButton(
                         label = "ОЧИСТИТЬ",
-                        accent = VisorColors.TextDim,
+                        accent = VisorColors.TextSecondary,
                         onClick = { DevLog.clear() },
-                        modifier = Modifier.width(92.dp).height(22.dp),
+                        modifier = Modifier.width(84.dp).height(24.dp),
                     )
-                    VisorButton(
-                        label = "×",
-                        accent = VisorColors.TextDim,
-                        onClick = onClose,
-                        modifier = Modifier.width(28.dp).height(22.dp),
-                    )
-                }
-            }
+                },
+            )
             LazyColumn(
                 state = listState,
                 modifier = Modifier

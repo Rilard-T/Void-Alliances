@@ -2,7 +2,23 @@
 
 История прежних проходов вынесена в [docs/HISTORY.md](docs/HISTORY.md). Здесь только актуальное состояние, один блок текущего прохода и открытый бэклог.
 
-## Текущий проход: ревизия дерева технологий (оплата со склада выбранной планеты, подключение всех `TechEffect`, ревизия `TechScreen`)
+## Текущий проход: Пакет A — единая тема Figma Starlight HUD, z-order и framing модальных окон, центровка нижней навигации и фиксы локализации/потолка уровней
+
+- **Единая цветовая палитра (`VisorStyle.kt`, `VoidAlliancesApp.kt`, `TopTelemetryBar.kt`, `ContractsScreen.kt`, `MapLayers.kt`):**
+  - Введены точные токены Figma Starlight HUD (`BgDeep = #060B14`, `Scrim = #040810`, `Surface = #0B1422`, `SurfaceElevated = #0F1C2E`, `BorderSubtle = #1C324A`, `BorderActive = #38BDF8`, `AccentPrimary = #38BDF8`, `AccentHighlight = #22D3EE`, `AccentSoftFill = #102A42`, `TextPrimary = #E6F1FC`, `TextSecondary = #7C95B0`, `Warning = #F59E0B`, `Danger = #EF4444`, `RivalAccent = #818CF8`), а `Faction.visorPalette()` унифицирован на `StarlightVisorPalette`.
+  - Убран переключатель «Цветовая тема интерфейса по виду» из `SettingsDialog` (поля совместимости в сохранённых настройках и контракты сохранены), бейдж вида игрока (`ProtectorateBadge`) и иконки NPC-связных оставлены без перекраски всего HUD. Маркеры чужих/дружественных систем и планет на карте переведены на нейтральный тактический `RivalAccent` / `AccentPrimary`.
+- **Единый модальный слой, framing и `ACTIVE OPS` (`VoidAlliancesApp.kt`, `ActiveOperationsHud.kt`, `VisorStyle.kt`, экраны модалок):**
+  - Все 15 модальных оверлеев (`TechScreen`, `ContractsScreen`, `FleetTroopScreen`, `ProfileDialog`, `CosmeticsDialog`, `SettingsDialog`, `StartProfileDialog`, `AllianceChatModal`, `DevMenuDialog`, `DebugLogOverlay`, `showEmpireLog`, `showBattleReplay`, `offlineReport`, `planetList`, `missionDispatch`, `showTutorial`) вынесены в единый верхний контейнер `Box(Modifier.fillMaxSize().zIndex(40f))` поверх всего HUD, с click-blocking backdrop (`Scrim` 78%) и автосворачиванием `ActiveOperationsHud` (`forceCollapse = modalOpen`).
+  - Удалены внешние `Dialog(...)` у `ProfileDialog`, `CosmeticsDialog`, `StartProfileDialog`, `SettingsDialog`; добавлен общий `VisorModalHeader` с корректным правым `[ X ]`; убраны дублирующие нижние кнопки `ЗАКРЫТЬ` в `FleetTroopScreen`, `ContractsScreen` и `TechScreen`; для `VisorType` заданы явные `lineHeight` и `PlatformTextStyle(includeFontPadding = true)`.
+- **Центровка нижней навигации (`AdaptiveHudScaffold.kt`, `LeftOrbitalArc.kt`, `VoidAlliancesApp.kt`, `TopTelemetryBar.kt`):**
+  - Панель `AdaptiveBottomHudBar` переведена на 3-слотовый `BoxWithConstraints` (`CenterStart` для левых кнопок/`ИНФО`, `Center` строго для `BottomScaleNavBar` с названиями `ГАЛАКТИКА / СИСТЕМА / БАЗА`, `CenterEnd` для действий масштаба); свёрнутая кнопка `ОТКРЫТЬ` также сохраняет `BottomScaleNavBar` строго по центру экрана.
+  - В `TopTelemetryBar` действие `КОСМЕТИКА` перенесено в левый блок `if (actionsVisible)`, чтобы оно скрывалось в режиме скрытого HUD вместе с остальными кнопками.
+- **Локализация и защита потолка уровней (`FleetTroopScreen.kt`, `ActionDrawer.kt`, `MapLayers.kt`, `VoidAlliancesApp.kt`, `LocalAuthoritativeServer.kt`, `StarlightMechanicsTest.kt`):**
+  - Исправлено: `ТРАНСПОРТ` вместо `CARGO`, `displayName` вместо `order.shipType.id`, карточки `SurfaceElevated` в `showEmpireLog` без обрезки нижних краёв строк, расширенная капсула обратного отсчёта варпа на карте (`144.dp`, без дублирования `ВАРП Nс · 00:...`).
+  - В `SlotActionContent` и `ОРБИТАЛЬНАЯ ОБОРОНА // ТУРЕЛИ` добавлена корректная индикация потолка и наследованных уровней (`level >= maxBuildingLevel` и `level > maxBuildingLevel`, без «След. ур.»), а `LocalAuthoritativeServer.buildOrbitalDefense` блокирует достройку турелей сверх `maxLevelFor(ORBITAL_DEFENSE)` с `MAX_LEVEL_REACHED`, не понижая старые сейвы.
+- **Проверки:** `gradle clean test --offline` — `BUILD SUCCESSFUL`, `291 PASSED` (`0 FAILED`, `0 SKIPPED`); `gradle -p androidApp compileDebugKotlin --offline` — `BUILD SUCCESSFUL` (APK локально не собирался).
+
+## Предыдущий проход: ревизия дерева технологий (оплата со склада выбранной планеты, подключение всех `TechEffect`, ревизия `TechScreen`)
 
 - **Оплата строго со склада выбранной планеты:**
   - `TechResearch` получил безопасное `@Serializable`-поле `sourcePlanetId: String? = null`; `TechTree.start` и алиасы принимают `sourcePlanetId: String? = null`; добавлены общие проверки `TechTree.empireTechLabLevel`, `TechTree.researchBlockReason` и `TechTree.missingResourcesLabel`.

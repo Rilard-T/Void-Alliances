@@ -498,7 +498,7 @@ fun SystemMapLayer(
                 val ringColor = when {
                     incomingRaid != null -> VisorColors.PirateRaid
                     isOwn -> accent
-                    p.ownerId != null -> state.playerById(p.ownerId)?.faction?.visorAccent() ?: VisorColors.VesperaAccent
+                    p.ownerId != null -> state.playerById(p.ownerId)?.faction?.let { VisorColors.RivalAccent } ?: VisorColors.RivalAccent
                     else -> VisorColors.TextDim
                 }
                 val hasDamaged = isOwn && p.slots.any { it.damaged }
@@ -680,7 +680,7 @@ fun SystemMapLayer(
                     when {
                         indication.tone == WarpJumpWindow.Tone.ALERT -> VisorColors.PirateRaid
                         mission.ownerId == state.player.id -> accent
-                        state.isFriendlyOwner(mission.ownerId) -> VisorColors.KryosAccent
+                        state.isFriendlyOwner(mission.ownerId) -> VisorColors.RivalAccent
                         else -> VisorColors.TextPrimary
                     }
                 }
@@ -713,8 +713,8 @@ fun SystemMapLayer(
                 val currentOnMission by rememberUpdatedState(onMission)
                 Box(
                     Modifier
-                        .offset(x = posX - 48.dp, y = posY - 26.dp)
-                        .width(96.dp)
+                        .offset(x = posX - 72.dp, y = posY - 26.dp)
+                        .width(144.dp)
                         .pointerInput(mission.missionId) {
                             detectTapGestures { currentOnMission(currentMission) }
                         },
@@ -732,7 +732,7 @@ fun SystemMapLayer(
                         contentAlignment = Alignment.Center,
                     ) {
                         VisorText(
-                            "$prefix · $remaining",
+                            if (warpIndication != null) prefix else "$prefix · $remaining",
                             style = VisorType.micro,
                             color = badgeColor,
                         )
@@ -919,9 +919,11 @@ fun GalaxyMapLayer(
                 else -> {
                     val otherOwner = sysPlanets.firstNotNullOfOrNull { it.ownerId }
                     val capitalFaction = sysPlanets.firstNotNullOfOrNull { it.capitalFaction }
-                    state.playerById(otherOwner)?.faction?.visorAccent()
-                        ?: capitalFaction?.visorAccent()
-                        ?: VisorColors.TextDim
+                    if (otherOwner != null || capitalFaction != null) {
+                        VisorColors.RivalAccent
+                    } else {
+                        VisorColors.TextDim
+                    }
                 }
             }
             s.id to color
