@@ -504,7 +504,7 @@ fun SystemMapLayer(
                 val hasDamaged = isOwn && p.slots.any { it.damaged }
                 val currentPlanet by rememberUpdatedState(p)
                 val currentOnPlanet by rememberUpdatedState(onPlanet)
-                val topOffset = if (incomingRaid != null) 22.dp else 18.dp
+                val topOffset = if (incomingRaid != null) 20.dp else 18.dp
                 Box(
                     Modifier
                         .offset(x = posX - 54.dp, y = posY - (topOffset + 18.dp))
@@ -513,28 +513,23 @@ fun SystemMapLayer(
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     if (incomingRaid != null) {
-                        val raidIntel = RaidIntel.report(incomingRaid, raidScannerLevel, now, p.name)
                         Row(
                             Modifier
-                                .background(VisorColors.Panel.copy(alpha = 0.94f), RoundedCornerShape(2.dp))
-                                .border(1.dp, VisorColors.PirateRaid.copy(alpha = 0.85f), RoundedCornerShape(2.dp))
-                                .padding(horizontal = 5.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                .background(VisorColors.Surface.copy(alpha = 0.94f), RoundedCornerShape(3.dp))
+                                .border(1.dp, VisorColors.Danger.copy(alpha = 0.90f), RoundedCornerShape(3.dp))
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             VisorIcon(
                                 imageVector = VisorIcons.FactionPirates,
-                                tint = VisorColors.PirateRaid,
-                                size = 9.dp,
+                                tint = VisorColors.Danger,
+                                size = 10.dp,
                             )
                             VisorText(
-                                if (raidIntel.tier.hasTimer) {
-                                    "НАЛЁТ · ${raidIntel.threatLabel}"
-                                } else {
-                                    "НАЛЁТ · УГРОЗА"
-                                },
+                                "!",
                                 style = VisorType.micro,
-                                color = VisorColors.PirateRaid,
+                                color = VisorColors.Danger,
                             )
                         }
                     }
@@ -762,14 +757,14 @@ fun SystemMapLayer(
                     .filter { it.key.hull != ShipClass.CARGO && it.value > 0 }
                     .sumOf { it.value }
                 val hasCarrier = planet.stationedFleet.any { it.key.hull == ShipClass.CARRIER && it.value > 0 }
-                val fleetColor = if (hasCarrier) VisorColors.VoidCores else accent
+                val fleetColor = if (hasCarrier) VisorColors.AccentPrimary else accent
                 val isSelected = selectedStationedFleetPlanetId == planet.id
                 val currentPlanet by rememberUpdatedState(planet)
                 val currentOnStationed by rememberUpdatedState(onStationedFleet)
                 Box(
                     Modifier
-                        .offset(x = posX - 50.dp, y = posY - 26.dp)
-                        .width(100.dp)
+                        .offset(x = posX - 24.dp, y = posY - 26.dp)
+                        .width(48.dp)
                         .pointerInput(planet.id) {
                             detectTapGestures { currentOnStationed(currentPlanet) }
                         },
@@ -777,28 +772,30 @@ fun SystemMapLayer(
                 ) {
                     Row(
                         Modifier
-                            .background(VisorColors.Panel.copy(alpha = 0.90f), RoundedCornerShape(2.dp))
+                            .background(VisorColors.Surface.copy(alpha = 0.92f), RoundedCornerShape(3.dp))
                             .border(
                                 if (isSelected) 1.4.dp else 1.dp,
-                                fleetColor.copy(alpha = if (isSelected) 0.95f else 0.70f),
-                                RoundedCornerShape(2.dp),
+                                fleetColor.copy(alpha = if (isSelected) 0.95f else 0.78f),
+                                RoundedCornerShape(3.dp),
                             )
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         VisorIcon(
                             imageVector = if (hasCarrier) VisorIcons.ShipCarrier else VisorIcons.ShipFighter,
                             tint = fleetColor,
-                            size = 9.dp,
+                            size = 10.dp,
                         )
-                        VisorText(
-                            if (hasCarrier) "★ АВИАН. · $shipCount" else "ПАТРУЛЬ · $shipCount",
-                            style = VisorType.micro,
-                            color = fleetColor,
-                        )
+                        if (!hasCarrier || shipCount > 1) {
+                            VisorText(
+                                "$shipCount",
+                                style = VisorType.micro,
+                                color = fleetColor,
+                            )
+                        }
                     }
-                    Canvas(Modifier.padding(top = 15.dp).size(22.dp)) {
+                    Canvas(Modifier.padding(top = 16.dp).size(22.dp)) {
                         val r = size.width / 2f
                         drawCircle(
                             color = fleetColor.copy(alpha = if (isSelected) 0.28f else 0.12f),
