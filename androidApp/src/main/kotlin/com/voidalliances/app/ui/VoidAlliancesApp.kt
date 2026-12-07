@@ -1252,6 +1252,19 @@ fun VoidAlliancesApp(
                             )
                         }
                     },
+                    onLaunchTransport = { originId, targetId, ships, cargo ->
+                        run {
+                            game.launchFleet(
+                                LaunchFleetRequest(
+                                    originPlanetId = originId,
+                                    targetPlanetId = targetId,
+                                    missionType = com.voidalliances.core.model.MissionType.TRANSPORT,
+                                    ships = ships,
+                                    cargo = cargo,
+                                )
+                            )
+                        }
+                    },
                     onClose = { showFleetTroops = false },
                     modifier = Modifier.zIndex(30f),
                 )

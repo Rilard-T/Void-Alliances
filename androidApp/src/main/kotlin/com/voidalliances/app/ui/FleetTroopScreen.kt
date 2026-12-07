@@ -37,6 +37,7 @@ import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
@@ -75,6 +76,12 @@ fun FleetTroopScreen(
         ships: Map<ShipType, Int>,
         troops: Map<TroopType, Int>,
     ) -> Unit = { _, _, _, _, _ -> },
+    onLaunchTransport: (
+        originPlanetId: String,
+        targetPlanetId: String,
+        ships: Map<ShipType, Int>,
+        cargo: Resources,
+    ) -> Unit = { _, _, _, _ -> },
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -294,6 +301,8 @@ fun FleetTroopScreen(
                                         now = now,
                                         accent = accent,
                                         transportMissions = transportMissions,
+                                        targets = ownedPlanets.filter { it.id != summary.planetId },
+                                        onLaunchTransport = onLaunchTransport,
                                     )
                                 }
                             }
@@ -660,11 +669,39 @@ private fun CargoPlanetCard(
     now: Long,
     accent: Color,
     transportMissions: List<FleetMission>,
+    targets: List<Planet>,
+    onLaunchTransport: (String, String, Map<ShipType, Int>, Resources) -> Unit,
 ) {
     val cargoShips = summary.ships.filterKeys { it.hull == ShipClass.CARGO && (summary.ships[it] ?: 0) > 0 }
-    val planet = state.planet(summary.planetId)
+    val resources = state.planet(summary.planetId)?.resources ?: Resources.ZERO
+    val capacity = FleetLoadout.cargoCapacity(cargoShips)
     val routes = transportMissions.filter {
         it.originPlanetId == summary.planetId || it.targetPlanetId == summary.planetId
+    }
+    var targetId by remember(summary.planetId) { mutableStateOf<String?>(null) }
+    var metal by remember(summary.planetId) { mutableStateOf(0.0) }
+    var gas by remember(summary.planetId) { mutableStateOf(0.0) }
+    var crystals by remember(summary.planetId) { mutableStateOf(0.0) }
+    // Показываем и отправляем ровно то, что влезет: подрезаем по складу и трюму.
+    val cargo = FleetLoadout.clampCargo(
+        Resources(metal = metal, gas = gas, crystals = crystals),
+        resources,
+        capacity,
+    )
+    val free = (capacity - cargo.totalUnits).coerceAtLeast(0.0)
+
+    fun apply(next: Resources) {
+        val fitted = FleetLoadout.clampCargo(next, resources, capacity)
+        metal = fitted.metal
+        gas = fitted.gas
+        crystals = fitted.crystals
+    }
+
+    fun resetDraft() {
+        targetId = null
+        metal = 0.0
+        gas = 0.0
+        crystals = 0.0
     }
     Column(
         Modifier
@@ -708,17 +745,128 @@ private fun CargoPlanetCard(
             }
         }
 
-        val resources = planet?.resources
         VisorText(
-            "ТРЮМ ФЛОТА: ${FleetLoadout.formatCapacity(summary.cargoCapacity)} · СКЛАД: " +
-                if (resources == null) "—"
-                else "М ${FleetLoadout.formatCapacity(resources.metal)} · " +
-                    "Г ${FleetLoadout.formatCapacity(resources.gas)} · " +
-                    "К ${FleetLoadout.formatCapacity(resources.crystals)}",
+            "ТРЮМ: ${FleetLoadout.formatCapacity(cargo.totalUnits)} / ${FleetLoadout.formatCapacity(capacity)} · " +
+                "СВОБОДНО ${FleetLoadout.formatCapacity(free)} · СКЛАД: " +
+                "М ${FleetLoadout.formatCapacity(resources.metal)} · " +
+                "Г ${FleetLoadout.formatCapacity(resources.gas)} · " +
+                "К ${FleetLoadout.formatCapacity(resources.crystals)}",
             style = VisorType.micro,
-            color = VisorColors.TextDim,
+            color = if (capacity > 0.0 && free <= 0.0) VisorColors.VesperaSecondary else VisorColors.TextDim,
             maxLines = 3,
         )
+        VisorSegmentedBar(
+            fraction = if (capacity > 0.0) (cargo.totalUnits / capacity).toFloat().coerceIn(0f, 1f) else 0f,
+            fillColor = VisorColors.Gas,
+            segments = 12,
+            height = 5.dp,
+        )
+
+        if (targets.isEmpty()) {
+            VisorText(
+                "НЕТ ДРУГИХ КОЛОНИЙ — ГРУЗОВОЙ РЕЙС ОТПРАВИТЬ НЕКУДА",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+                maxLines = 2,
+            )
+        } else {
+            VisorText("ГРУЗ В РЕЙС", style = VisorType.label, color = accent)
+            CargoResourceRow(
+                label = "МЕТАЛЛ",
+                color = VisorColors.Metal,
+                amount = cargo.metal,
+                stock = resources.metal,
+                free = (capacity - cargo.gas - cargo.crystals).coerceAtLeast(0.0),
+                step = 100.0,
+                accent = accent,
+                onChange = { apply(Resources(metal = it, gas = cargo.gas, crystals = cargo.crystals)) },
+            )
+            CargoResourceRow(
+                label = "ГАЗ",
+                color = VisorColors.Gas,
+                amount = cargo.gas,
+                stock = resources.gas,
+                free = (capacity - cargo.metal - cargo.crystals).coerceAtLeast(0.0),
+                step = 100.0,
+                accent = accent,
+                onChange = { apply(Resources(metal = cargo.metal, gas = it, crystals = cargo.crystals)) },
+            )
+            CargoResourceRow(
+                label = "КРИСТАЛЛЫ",
+                color = VisorColors.Crystals,
+                amount = cargo.crystals,
+                stock = resources.crystals,
+                free = (capacity - cargo.metal - cargo.gas).coerceAtLeast(0.0),
+                step = 50.0,
+                accent = accent,
+                onChange = { apply(Resources(metal = cargo.metal, gas = cargo.gas, crystals = it)) },
+            )
+
+            VisorText(
+                "ЦЕЛЬ РЕЙСА: СВОЯ ПЛАНЕТА · БЕЗ БОЯ · ТРАНСПОРТ ВНЕ СТРОЯ",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+                maxLines = 2,
+            )
+            targets.forEach { target ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        target.name.uppercase(Locale.US),
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                    )
+                    VisorButton(
+                        label = if (targetId == target.id) "ВЫБРАНО" else "ЦЕЛЬ",
+                        accent = if (targetId == target.id) VisorColors.Gas else VisorColors.TextDim,
+                        onClick = { targetId = target.id },
+                        modifier = Modifier.width(72.dp).height(20.dp),
+                    )
+                }
+            }
+
+            val selected = targetId
+            val blockedHint = when {
+                cargoShips.isEmpty() -> "НЕТ ТРАНСПОРТА НА ОРБИТЕ"
+                selected == null -> "ВЫБЕРИТЕ ПЛАНЕТУ-ЦЕЛЬ"
+                capacity <= 0.0 -> "НУЛЕВОЙ ТРЮМ — НУЖЕН ТРАНСПОРТ"
+                cargo.totalUnits <= Resources.EPSILON -> "ЗАГРУЗИТЕ РЕСУРСЫ СО СКЛАДА"
+                else -> null
+            }
+            if (blockedHint != null) {
+                VisorText(
+                    blockedHint,
+                    style = VisorType.micro,
+                    color = VisorColors.VesperaSecondary,
+                    maxLines = 2,
+                )
+            } else {
+                VisorText(
+                    "К ОТПРАВКЕ: ${cargoShips.values.sum()} ТРАНСПОРТ(ОВ) · " +
+                        "${FleetLoadout.formatCapacity(cargo.totalUnits)} ГРУЗА",
+                    style = VisorType.micro,
+                    color = VisorColors.Gas,
+                    maxLines = 2,
+                )
+            }
+            VisorButton(
+                label = "ОТПРАВИТЬ РЕЙС",
+                accent = VisorColors.Gas,
+                enabled = blockedHint == null,
+                onClick = {
+                    if (selected != null && blockedHint == null) {
+                        onLaunchTransport(summary.planetId, selected, cargoShips, cargo)
+                        resetDraft()
+                    }
+                },
+                modifier = Modifier.widthIn(min = 168.dp).height(22.dp),
+            )
+        }
 
         VisorText(
             "МАРШРУТЫ ДОСТАВКИ: ${routes.size}",
@@ -736,10 +884,62 @@ private fun CargoPlanetCard(
         }
         if (routes.isEmpty() && cargoShips.isNotEmpty()) {
             VisorText(
-                "НЕТ АКТИВНЫХ РЕЙСОВ — ОТПРАВЬТЕ ТРАНСПОРТ ИЗ ОКНА ПЛАНЕТЫ-ЦЕЛИ",
+                "НЕТ АКТИВНЫХ РЕЙСОВ",
                 style = VisorType.micro,
                 color = VisorColors.TextDim,
-                maxLines = 2,
+            )
+        }
+    }
+}
+
+/**
+ * Одна строка выбора ресурса в трюм: ±шаг и MAX ограничены и складом планеты,
+ * и свободным местом (остальные ресурсы в трюме не вытесняются).
+ */
+@Composable
+private fun CargoResourceRow(
+    label: String,
+    amount: Double,
+    stock: Double,
+    free: Double,
+    step: Double,
+    color: Color,
+    accent: Color,
+    onChange: (Double) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VisorText(
+            "$label: ${FleetLoadout.formatCapacity(amount)} / ${FleetLoadout.formatCapacity(stock)}",
+            style = VisorType.micro,
+            color = color,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            VisorButton(
+                label = "-",
+                accent = accent,
+                enabled = amount > 0.0,
+                onClick = { onChange((amount - step).coerceAtLeast(0.0)) },
+                modifier = Modifier.width(26.dp).height(22.dp),
+            )
+            VisorButton(
+                label = "+",
+                accent = accent,
+                enabled = free > 0.0 && stock > amount,
+                onClick = { onChange(minOf(amount + step, amount + free, stock)) },
+                modifier = Modifier.width(26.dp).height(22.dp),
+            )
+            VisorButton(
+                label = "MAX",
+                accent = accent,
+                enabled = free > 0.0 && stock > amount,
+                onClick = { onChange(minOf(stock, amount + free)) },
+                modifier = Modifier.width(38.dp).height(22.dp),
             )
         }
     }

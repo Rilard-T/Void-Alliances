@@ -68,6 +68,14 @@ class StarlightMechanicsTest {
         config: BalanceConfig = BalanceConfig.default()
     ) = LocalAuthoritativeServer(clock = { now }, seed = state, balanceConfig = config)
 
+    /** Прокручивает сервер до [target], чтобы сработали таймеры миссий. */
+    private suspend fun advanceTo(game: LocalAuthoritativeServer, target: Long) {
+        while (now < target) {
+            now = minOf(target, now + 300_000L)
+            game.getPlayerState()
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------
     // 1. Вместимость ангара по тирам и заглушки моделей
     // ---------------------------------------------------------------------------------------------
@@ -284,6 +292,73 @@ class StarlightMechanicsTest {
             game.loadFlagship("planet_helios", carrier, mapOf(fighter to 5))
         }
         assertTrue(overflow.message!!.contains("Ангар"))
+    }
+
+    @Test
+    fun `flagship relocates through hangar unload and a deploy mission`() = runTest {
+        val base = seed()
+        val home = base.planet("planet_helios")!!
+        val second = home.copy(
+            id = "planet_second",
+            name = "Second Base",
+            orbit = 4,
+            resources = Resources(metal = 100.0),
+            garrison = emptyMap(),
+            stationedFleet = emptyMap()
+        )
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(planets = base.planets + second)
+        )
+
+        // Эскорт физически лежит в ангаре флагмана, а не на орбите.
+        val loaded = game.loadFlagship("planet_helios", carrier, mapOf(fighter to 2))
+        assertEquals(2, loaded.flagshipLoads.single().escorts.values.sum())
+        assertNull(loaded.planet("planet_helios")!!.stationedFleet[fighter])
+
+        // Перед переброской ангар выгружается: launchFleet списывает корабли
+        // только с орбиты и иначе не нашёл бы истребители.
+        val unloaded = game.unloadFlagship("planet_helios", carrier)
+        assertTrue(unloaded.flagshipLoads.isEmpty())
+        val orbit = unloaded.planet("planet_helios")!!
+        assertEquals(2, orbit.stationedFleet[fighter])
+        val troops = minOf(orbit.garrison[TroopType.INFANTRY] ?: 0, 5)
+        assertTrue(troops > 0)
+
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "planet_helios",
+                targetPlanetId = "planet_second",
+                missionType = MissionType.DEPLOY,
+                ships = mapOf(carrier to 1, fighter to 2),
+                troops = mapOf(TroopType.INFANTRY to troops)
+            )
+        )
+        val mission = launched.fleets.single()
+        assertEquals(MissionType.DEPLOY, mission.missionType)
+        assertEquals("planet_second", mission.targetPlanetId)
+        assertEquals(1, mission.ships[carrier])
+        assertEquals(2, mission.ships[fighter])
+        assertEquals(troops, mission.troops[TroopType.INFANTRY])
+
+        // С орбиты списано ровно переброшенное.
+        val originAfter = launched.planet("planet_helios")!!
+        assertNull(originAfter.stationedFleet[carrier])
+        assertNull(originAfter.stationedFleet[fighter])
+        assertEquals((orbit.garrison[TroopType.INFANTRY] ?: 0) - troops, originAfter.garrison[TroopType.INFANTRY] ?: 0)
+
+        // По прибытии DEPLOY проходит процедуру на орбите и только потом
+        // флагман с эскортом и десантом остаются на своей планете.
+        advanceTo(game, mission.arrivalTime)
+        val orbitEnds = game.getPlayerState().mission(mission.missionId)!!.orbitEndsAt
+        advanceTo(game, orbitEnds)
+        val arrived = game.getPlayerState()
+        assertTrue(arrived.fleets.isEmpty())
+        assertTrue(arrived.flagshipLoads.isEmpty())
+        val target = arrived.planet("planet_second")!!
+        assertEquals(1, target.stationedFleet[carrier])
+        assertEquals(2, target.stationedFleet[fighter])
+        assertEquals(troops, target.garrison[TroopType.INFANTRY] ?: 0)
     }
 
     // ---------------------------------------------------------------------------------------------
