@@ -24,6 +24,7 @@ import com.voidalliances.core.tutorial.PrologueStep
 import com.voidalliances.core.net.GameApiService
 import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.net.RaidAnomalyRequest
+import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RookieShield
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -597,6 +598,14 @@ fun VoidAlliancesApp(
                     if (soonestRaid != null) {
                         val raidPlanet = state.planet(soonestRaid.targetPlanetId)
                         val raidPlanetName = (raidPlanet?.name ?: soonestRaid.targetPlanetId).uppercase(Locale.US)
+                        // Ступень разведки: на низком сканере только сам факт
+                        // угрозы, таймер и сила — со средним/высоким ([RaidIntel]).
+                        val raidIntel = RaidIntel.report(
+                            soonestRaid,
+                            RaidIntel.empireScannerLevel(state.planets, state.player.id),
+                            now,
+                            raidPlanet?.name,
+                        )
                         val raidShape = remember { TacticalChamferShape(5.dp) }
                         Row(
                             modifier = Modifier
@@ -620,12 +629,12 @@ fun VoidAlliancesApp(
                             VisorIcon(VisorIcons.FactionPirates, tint = VisorColors.PirateRaid, size = 12.dp)
                             VisorBadge(text = "НАЛЁТ", color = VisorColors.PirateRaid)
                             VisorText(
-                                "$raidPlanetName · ${formatDuration(soonestRaid.arrivesAt - now)}",
+                                "$raidPlanetName · ${raidIntel.threatLabel}",
                                 style = VisorType.micro,
                                 color = VisorColors.TextPrimary,
                                 modifier = Modifier.weight(1f),
                             )
-                            VisorText("СИЛА ${soonestRaid.raidPower}", style = VisorType.micro, color = VisorColors.PirateRaid)
+                            VisorText(raidIntel.powerLabel, style = VisorType.micro, color = VisorColors.PirateRaid)
                         }
                     }
                     // Пролог-обучение: одна компактная подсказка без блокировки игры.
@@ -1058,6 +1067,7 @@ fun VoidAlliancesApp(
                                     },
                                     balanceConfig = balanceConfig,
                                     incomingRaid = planetRaid,
+                                    raidScannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id),
                                 )
                             }
                         }

@@ -24,6 +24,7 @@ import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.model.TroopCatalog
 import com.voidalliances.core.raid.ActiveRaid
+import com.voidalliances.core.raid.RaidIntel
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -715,6 +716,8 @@ fun PlanetActionContent(
     balanceConfig: BalanceConfig = BalanceConfig.default(),
     /** Ближайший обнаруженный пиратский налёт на эту планету (если есть). */
     incomingRaid: ActiveRaid? = null,
+    /** Лучший сканер империи: от него зависит ступень разведки налёта. */
+    raidScannerLevel: Int = 0,
 ) {
     val damagedSlots = planet.slots.filter { it.damaged && it.type != null }
     val damagedCount = damagedSlots.size
@@ -750,6 +753,7 @@ fun PlanetActionContent(
         color = VisorColors.TextDim,
     )
     if (incomingRaid != null && incomingRaid.arrivesAt > now) {
+        val raidIntel = RaidIntel.report(incomingRaid, raidScannerLevel, now, planet.name)
         Column(
             Modifier
                 .fillMaxWidth()
@@ -765,12 +769,20 @@ fun PlanetActionContent(
             ) {
                 VisorIcon(VisorIcons.FactionPirates, tint = VisorColors.PirateRaid, size = 13.dp)
                 VisorText(
-                    "НАЛЁТ ПИРАТОВ · ${formatDuration(incomingRaid.arrivesAt - now)}",
+                    "НАЛЁТ ПИРАТОВ · ${raidIntel.timingLabel}",
                     style = VisorType.micro,
                     color = VisorColors.PirateRaid,
                     modifier = Modifier.weight(1f),
                 )
-                VisorBadge(text = "СИЛА ${incomingRaid.raidPower}", color = VisorColors.PirateRaid)
+                VisorBadge(text = raidIntel.powerLabel, color = VisorColors.PirateRaid)
+            }
+            raidIntel.compositionLabel?.let { composition ->
+                VisorText(
+                    composition,
+                    style = VisorType.micro,
+                    color = VisorColors.PirateRaid,
+                    maxLines = 2,
+                )
             }
             VisorText(
                 "Усильте гарнизон, орбитальную оборону или перебросьте флот до прибытия.",
@@ -778,6 +790,13 @@ fun PlanetActionContent(
                 color = VisorColors.TextPrimary,
                 maxLines = 2,
             )
+            raidIntel.upgradeHint?.let { hint ->
+                VisorText(
+                    hint,
+                    style = VisorType.micro,
+                    color = VisorColors.TextDim,
+                )
+            }
         }
     }
     if (damagedCount > 0) {

@@ -14,6 +14,7 @@ import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.StarSystem
 import com.voidalliances.core.model.WarpJumpWindow
+import com.voidalliances.core.raid.RaidIntel
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -449,6 +450,8 @@ fun SystemMapLayer(
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
     val activeSystemId = systemId ?: ownPlanet?.systemId
     val system = activeSystemId?.let { state.system(it) }
+    // Ступень разведки налётов по лучшему сканеру империи ([RaidIntel]).
+    val raidScannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id)
 
     val density = LocalDensity.current
     val frame = rememberProjectionFrame(projection)
@@ -510,6 +513,7 @@ fun SystemMapLayer(
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     if (incomingRaid != null) {
+                        val raidIntel = RaidIntel.report(incomingRaid, raidScannerLevel, now, p.name)
                         Row(
                             Modifier
                                 .background(VisorColors.Panel.copy(alpha = 0.94f), RoundedCornerShape(2.dp))
@@ -524,7 +528,11 @@ fun SystemMapLayer(
                                 size = 9.dp,
                             )
                             VisorText(
-                                "НАЛЁТ · ${formatDuration(incomingRaid.arrivesAt - now)}",
+                                if (raidIntel.tier.hasTimer) {
+                                    "НАЛЁТ · ${raidIntel.threatLabel}"
+                                } else {
+                                    "НАЛЁТ · УГРОЗА"
+                                },
                                 style = VisorType.micro,
                                 color = VisorColors.PirateRaid,
                             )
@@ -833,6 +841,8 @@ fun GalaxyMapLayer(
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var zoomScale by remember { mutableStateOf(1f) }
     val currentOnCoordsChange by rememberUpdatedState(onViewportCoordsChange)
+    // Ступень разведки налётов по лучшему сканеру империи ([RaidIntel]).
+    val raidScannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id)
 
     val bounds = remember(state.systems) {
         if (state.systems.isEmpty()) {
@@ -1132,8 +1142,13 @@ fun GalaxyMapLayer(
                             color = if (hasOwn) sysColor else VisorColors.TextDim,
                         )
                         if (incomingSystemRaid != null) {
+                            val raidIntel = RaidIntel.report(incomingSystemRaid, raidScannerLevel, now)
                             VisorText(
-                                "⚠ НАЛЁТ ${formatDuration(incomingSystemRaid.arrivesAt - now)}",
+                                if (raidIntel.tier.hasTimer) {
+                                    "⚠ НАЛЁТ ${raidIntel.threatLabel}"
+                                } else {
+                                    "⚠ УГРОЗА НАЛЁТА"
+                                },
                                 style = VisorType.micro,
                                 color = VisorColors.PirateRaid,
                             )

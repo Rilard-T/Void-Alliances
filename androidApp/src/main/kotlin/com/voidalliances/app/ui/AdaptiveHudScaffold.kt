@@ -49,6 +49,7 @@ import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.StarSystem
 import com.voidalliances.core.raid.ActiveRaid
+import com.voidalliances.core.raid.RaidIntel
 
 /**
  * Связный адаптивный каркас HUD по периметру экрана.
@@ -176,6 +177,9 @@ fun AdaptiveBottomHudBar(
                     .filter { it.targetPlanetId == currentColony.id && it.arrivesAt > now }
                     .minByOrNull { it.arrivesAt }
                 val chipRaid = currentColonyRaid ?: soonestRaid
+                // Ступень разведки налёта: на базовом сканере виден только факт
+                // угрозы, точный отсчёт — со среднего ([RaidIntel]).
+                val raidScannerLevel = ownedPlanets.maxOfOrNull { it.scannerLevel } ?: 0
                 val dropdownShape = remember { TacticalChamferShape(5.dp) }
                 val currentDropdownOpen by rememberUpdatedState(colonyDropdownOpen)
                 Box {
@@ -205,8 +209,9 @@ fun AdaptiveBottomHudBar(
                             color = VisorColors.TextPrimary,
                         )
                         if (chipRaid != null) {
+                            val raidIntel = RaidIntel.report(chipRaid, raidScannerLevel, now)
                             VisorText(
-                                "⚠ ${formatDuration(chipRaid.arrivesAt - now)}",
+                                "⚠ ${raidIntel.threatLabel}",
                                 style = VisorType.micro,
                                 color = VisorColors.PirateRaid,
                             )

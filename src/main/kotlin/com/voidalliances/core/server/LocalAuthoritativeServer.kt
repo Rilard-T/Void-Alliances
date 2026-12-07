@@ -37,6 +37,7 @@ import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.offline.OfflineProgress
 import com.voidalliances.core.raid.ActiveRaid
+import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RaidResolver
 import com.voidalliances.core.raid.RookieShield
 import com.voidalliances.core.model.ShipBuildOrder
@@ -1483,11 +1484,16 @@ class LocalAuthoritativeServer(
                 targetPlanetId = colony.id,
                 targetSystemId = colony.systemId,
                 arrivesAt = now + delayMs,
-                raidPower = power
+                raidPower = power,
+                // DEV-налёт не гаснет от щита новичка: это отладочный вызов.
+                shieldBypass = true
             )
             current.copy(
                 activeRaids = current.activeRaids + raid,
-                empireEvents = (current.empireEvents + warningEvent(now, raid, colony.name)).takeLast(80)
+                empireEvents = (
+                    current.empireEvents +
+                        warningEvent(now, raid, colony.name, RaidIntel.empireScannerLevel(current.planets, current.player.id))
+                    ).takeLast(80)
             )
         }
     }
@@ -2414,7 +2420,32 @@ class LocalAuthoritativeServer(
         events: MutableList<EmpireEvent>
     ): Triple<Long, Int, List<ActiveRaid>> {
         val rules = RaidResolver.Rules.from(balanceConfig)
+        // Щит новичка: пока он действует, автоматические налёты не планируются и
+        // не запускаются. Уже обнаруженный налёт снимается вместе со щитом, а
+        // якорь расписания (`lastPirateRaidAt`) двигается вместе с временем —
+        // поэтому после истечения/снятия щита нет ни «залипания» расписания,
+        // ни пачки налётов задним числом за время защиты.
+        val scannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id)
         val allyBonus = rules.allyBonusPerMember * state.allyCount()
+        if (rookieShieldActive(state, now)) {
+            // Обнаруженные налёты щит снимает, новые не планируются. Исключение —
+            // налёт из DEV-меню ([ActiveRaid.shieldBypass]): отладочный вызов
+            // должен доходить до прибытия даже на защищённом новом мире.
+            val kept = mutableListOf<ActiveRaid>()
+            state.activeRaids.forEach { raid ->
+                if (!raid.shieldBypass) return@forEach
+                val colony = planets[raid.targetPlanetId]
+                when {
+                    raid.arrivesAt > now -> kept += raid
+                    colony != null && colony.ownerId == state.player.id -> {
+                        val outcome = RaidResolver.resolveArrival(colony, raid.raidPower, rules, allyBonus)
+                        planets[colony.id] = outcome.colony
+                        events += raidEvent(raid.arrivesAt, outcome)
+                    }
+                }
+            }
+            return Triple(now, 0, kept)
+        }
         val pending = mutableListOf<ActiveRaid>()
 
         // 1. Видимые налёты, чей срок прибытия наступил: защита считается
@@ -2432,7 +2463,13 @@ class LocalAuthoritativeServer(
 
         // 2. Новые налёты — не чаще раза в 12 часов и не больше лимита.
         var raids = state.pirateRaidCount.coerceAtLeast(0)
-        var last = state.lastPirateRaidAt
+        // Якорь расписания — последний проверенный интервал. У нового мира (0)
+        // это текущее время: первый налёт не приходит «задним числом» за прошлые
+        // сутки. У старых сейвов окно догона ограничено catchUpWindowMs.
+        var last = when {
+            state.lastPirateRaidAt > 0L -> maxOf(state.lastPirateRaidAt, now - rules.catchUpWindowMs)
+            else -> now
+        }
         if (raids < rules.maxPerOfflineSession) {
             val homeSystemId = state.homeSystemIdOf(state.player.id)
             val colonies = planets.values
@@ -2461,7 +2498,7 @@ class LocalAuthoritativeServer(
                             events += raidEvent(planned.arrivesAt, outcome)
                         } else {
                             pending += planned
-                            events += warningEvent(now, planned, colony.name)
+                            events += warningEvent(now, planned, colony.name, scannerLevel)
                         }
                         raids++
                     }
@@ -2470,25 +2507,33 @@ class LocalAuthoritativeServer(
                 interval = RaidResolver.nextInterval(last, now, rules)
             }
         }
-        return Triple(now, raids, pending)
+        // Возвращаем именно якорь последнего проверенного интервала: если писать
+        // `now` каждый тик, следующее окно сдвигалось бы вместе с часами и
+        // расписание налётов «залипало» навсегда.
+        return Triple(last, raids, pending)
     }
 
-    /** Предупреждение о видимом налёте: окно на реакцию игрока. */
-    private fun warningEvent(now: Long, raid: ActiveRaid, planetName: String? = null): EmpireEvent {
+    /**
+     * Предупреждение о видимом налёте: окно на реакцию игрока.
+     *
+     * Детализация записи в журнале ступенчатая и идёт из [RaidIntel]: на низком
+     * сканере фиксируется только факт угрозы, со среднего добавляется таймер,
+     * с высокого — сила и состав эскадры.
+     */
+    private fun warningEvent(
+        now: Long,
+        raid: ActiveRaid,
+        planetName: String? = null,
+        scannerLevel: Int = 0
+    ): EmpireEvent {
         val displayName = (planetName ?: raid.targetPlanetId).uppercase()
-        val remainingMs = (raid.arrivesAt - now).coerceAtLeast(0L)
-        val etaLabel = if (remainingMs < 60_000L) {
-            "${((remainingMs + 999L) / 1000L).coerceAtLeast(1L)} СЕК"
-        } else {
-            "${remainingMs / 60_000L} МИН"
-        }
+        val intel = RaidIntel.report(raid, scannerLevel, now, planetName)
         return EmpireEvent(
             id = "evt_${UUID.randomUUID()}",
             timestamp = now,
             kind = EmpireEventKind.PIRATE_RAID_WARNING,
             title = "НАЛЁТ: $displayName",
-            detail = "ПИРАТЫ ${raid.raidPower} · ЧЕРЕЗ $etaLabel · " +
-                "ПЕРЕБРОСЬ ФЛОТ / ПОДКРЕПЛЕНИЕ / ОБОРОНА",
+            detail = intel.warnDetail(),
             planetId = raid.targetPlanetId
         )
     }

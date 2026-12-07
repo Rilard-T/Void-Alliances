@@ -75,6 +75,7 @@ import com.voidalliances.core.model.CosmeticLoadout
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.raid.ActiveRaid
+import com.voidalliances.core.raid.RaidIntel
 import java.util.Locale
 import kotlin.math.roundToLong
 
@@ -523,6 +524,9 @@ fun ProfileDialog(
     onDismiss: () -> Unit,
 ) {
     val accent = themeAccent
+    // Ступень разведки налётов по лучшему сканеру империи: точный отсчёт
+    // до прибытия открывается со среднего сканера ([RaidIntel]).
+    val raidScannerLevel = profile.colonies.maxOfOrNull { it.scannerLevel } ?: 0
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -643,7 +647,9 @@ fun ProfileDialog(
                                 ColonyRow(
                                     colony = colony,
                                     accent = accent,
-                                    incomingRaidRemainingMs = raid?.let { it.arrivesAt - now },
+                                    incomingRaidRemainingMs = raid
+                                        ?.takeIf { RaidIntel.tierFor(raidScannerLevel).hasTimer }
+                                        ?.let { it.arrivesAt - now },
                                     onClick = { onSelectPlanet(colony.planetId) },
                                 )
                             }
@@ -667,7 +673,9 @@ fun ProfileDialog(
                             ColonyRow(
                                 colony = colony,
                                 accent = accent,
-                                incomingRaidRemainingMs = raid?.let { it.arrivesAt - now },
+                                incomingRaidRemainingMs = raid
+                                    ?.takeIf { RaidIntel.tierFor(raidScannerLevel).hasTimer }
+                                    ?.let { it.arrivesAt - now },
                                 onClick = { onSelectPlanet(colony.planetId) },
                             )
                         }

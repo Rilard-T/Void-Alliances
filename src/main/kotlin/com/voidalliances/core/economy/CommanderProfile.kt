@@ -33,6 +33,11 @@ data class ColonySummary(
     /** Уровень лаборатории именно на этой планете. */
     val techLabLevel: Int = 0,
     /**
+     * Уровень сканера на этой планете: от него зависит ступень разведданных
+     * о налётах ([com.voidalliances.core.raid.RaidIntel]).
+     */
+    val scannerLevel: Int = 0,
+    /**
      * Бонусы зданий этой планеты. Они действуют строго локально:
      * лаборатория на Helios не ускоряет верфь на другой колонии.
      */
@@ -144,6 +149,7 @@ fun GameState.commanderProfile(config: BalanceConfig = balanceConfig): Commander
             garrisonCount = planet.garrison.values.sum(),
             isUpgrading = planet.slots.any { it.isUpgrading } || planet.hasProductionInProgress,
             techLabLevel = planet.techLabLevel,
+            scannerLevel = planet.scannerLevel,
             bonuses = planetBonuses(planet, config),
         )
     }

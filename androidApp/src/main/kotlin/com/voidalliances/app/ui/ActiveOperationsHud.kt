@@ -38,6 +38,7 @@ import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.raid.RaidIntel
 import java.util.Locale
 
 /**
@@ -81,6 +82,9 @@ fun ActiveOperationsHud(
     }
     val missions = state.fleets
     val pendingRaids = state.activeRaids.filter { it.arrivesAt > now }.sortedBy { it.arrivesAt }
+    // Ступень разведки налётов: таймер открывается со среднего сканера,
+    // сила и состав — только с высокого ([RaidIntel]).
+    val raidScannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id)
     val totalOps = activeUpgrades.size + shipOrders.size + troopOrders.size + missions.size + pendingRaids.size
 
     Column(
@@ -176,12 +180,21 @@ fun ActiveOperationsHud(
                 // 0. Incoming pirate raids
                 pendingRaids.forEach { raid ->
                     val planetName = state.planet(raid.targetPlanetId)?.name?.uppercase(Locale.US) ?: raid.targetPlanetId
+                    val intel = RaidIntel.report(
+                        raid = raid,
+                        scannerLevel = raidScannerLevel,
+                        now = now,
+                        planetName = state.planet(raid.targetPlanetId)?.name,
+                    )
+                    val arrivalText = intel.etaMs
+                        ?.let { "ПРИБЫТИЕ · ${formatDuration(it)}" }
+                        ?: "ПРИБЫТИЕ · СРОК НЕИЗВЕСТЕН"
                     OperationRow(
                         tag = "НАЛЁТ",
                         tagColor = VisorColors.PirateRaid,
                         icon = VisorIcons.FactionPirates,
-                        title = "$planetName · СИЛА ${raid.raidPower}",
-                        status = "ПРИБЫТИЕ · ${formatDuration(raid.arrivesAt - now)}",
+                        title = "$planetName · ${intel.powerLabel}",
+                        status = intel.compositionLabel?.let { "$arrivalText · $it" } ?: arrivalText,
                         actionLabel = null,
                         actionEnabled = false,
                         accent = VisorColors.PirateRaid,
