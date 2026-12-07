@@ -13,20 +13,34 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class OfflineSummary(
-    /** Сколько игрового времени сервер догнал. */
+    /** Сколько реального времени игрок отсутствовал. */
     val elapsedMs: Long = 0L,
+    /** Сколько из этого времени реально догнано (потолок `maxCatchUpMs`). */
+    val caughtUpMs: Long = 0L,
     /** На сколько чанков разбит догон. */
     val chunks: Int = 0,
     val metalGained: Double = 0.0,
     val gasGained: Double = 0.0,
     val crystalsGained: Double = 0.0,
+    /** Прирост voidCores за время отсутствия (только положительный). */
+    val voidCoresGained: Long = 0L,
     /** Завершённые стройки/апгрейды за время отсутствия. */
     val buildingsCompleted: Int = 0,
+    /** Краткие подписи завершённых строек: «МЕТАЛЛОШАХТА УР.2». */
+    val buildingHighlights: List<String> = emptyList(),
     val shipsBuilt: Int = 0,
     val troopsBuilt: Int = 0,
+    /** Завершённые миссии флота (транспорт, переброска, колонизация, разведка, рейды). */
+    val missionsCompleted: Int = 0,
+    /** Краткие подписи миссий: «ТРАНСПОРТ ВЫПОЛНЕН ×2». */
+    val missionHighlights: List<String> = emptyList(),
     /** Новые записи журнала (включая налёты). */
     val events: Int = 0,
     val raids: Int = 0,
+    /** Налёты, отбитые обороной колонии. */
+    val raidsRepelled: Int = 0,
+    /** Налёты, прорвавшие оборону и унёсшие часть склада. */
+    val raidsBreached: Int = 0,
     /** Потери склада от налётов (положительные числа). */
     val metalLost: Double = 0.0,
     val gasLost: Double = 0.0,
@@ -35,8 +49,9 @@ data class OfflineSummary(
     val hasChanges: Boolean
         get() = elapsedMs > 0L && (
             metalGained > 0.0 || gasGained > 0.0 || crystalsGained > 0.0 ||
-                buildingsCompleted > 0 || shipsBuilt > 0 || troopsBuilt > 0 ||
-                events > 0 || raids > 0 || metalLost > 0.0 || gasLost > 0.0 || crystalsLost > 0.0
+                voidCoresGained > 0L || buildingsCompleted > 0 || shipsBuilt > 0 || troopsBuilt > 0 ||
+                missionsCompleted > 0 || events > 0 || raids > 0 ||
+                metalLost > 0.0 || gasLost > 0.0 || crystalsLost > 0.0
             )
 }
 
@@ -49,6 +64,16 @@ data class OfflineSummary(
  * сохраняется: чанк — чистая функция времени, без `Math.random()`.
  */
 object OfflineProgress {
+
+    /** События журнала, означающие завершение миссии флота. */
+    private val MISSION_COMPLETION_KINDS = setOf(
+        EmpireEventKind.TRANSPORT_COMPLETED,
+        EmpireEventKind.DEPLOY_COMPLETED,
+        EmpireEventKind.COLONIZATION_COMPLETED,
+        EmpireEventKind.SPY_COMPLETED,
+        EmpireEventKind.ANOMALY_RAIDED,
+        EmpireEventKind.ANOMALY_FAILED,
+    )
 
     /** Один расчётный чанк догона. */
     data class Chunk(val fromMs: Long, val toMs: Long) {
@@ -84,6 +109,7 @@ object OfflineProgress {
         after: GameState,
         elapsedMs: Long,
         chunks: Int,
+        caughtUpMs: Long = elapsedMs,
     ): OfflineSummary {
         val playerId = before.player.id
         val planetsBefore = before.planets.filter { it.ownerId == playerId }.associateBy { it.id }
@@ -103,10 +129,18 @@ object OfflineProgress {
             gasLost += (old.resources.gas - now.resources.gas).coerceAtLeast(0.0)
             crystalsLost += (old.resources.crystals - now.resources.crystals).coerceAtLeast(0.0)
         }
-        val buildings = planetsBefore.values.sumOf { old ->
-            val now = planetsAfter[old.id] ?: return@sumOf 0
-            old.slots.count { slot ->
-                ((now.slot(slot.slotId)?.level ?: 0) > slot.level)
+        var buildings = 0
+        val buildingHighlights = mutableListOf<String>()
+        planetsBefore.values.forEach { old ->
+            val now = planetsAfter[old.id] ?: return@forEach
+            old.slots.forEach { slot ->
+                val built = now.slot(slot.slotId) ?: return@forEach
+                if (built.level > slot.level) {
+                    buildings++
+                    val name = built.type?.displayName ?: "СЛОТ ${slot.slotId + 1}"
+                    val label = "${name.uppercase()} УР.${built.level}"
+                    if (label !in buildingHighlights) buildingHighlights += label
+                }
             }
         }
         val ships = planetsBefore.values.sumOf { old ->
@@ -121,21 +155,37 @@ object OfflineProgress {
                 (count - old.garrison.getOrDefault(troop, 0)).coerceAtLeast(0)
             }
         }
-        val events = (after.empireEvents.size - before.empireEvents.size).coerceAtLeast(0)
-        val raids = after.empireEvents
+        val newEvents = after.empireEvents
             .drop(before.empireEvents.size.coerceAtMost(after.empireEvents.size))
-            .count { it.kind == EmpireEventKind.PIRATE_RAID }
+        val events = newEvents.size
+        val raidEvents = newEvents.filter { it.kind == EmpireEventKind.PIRATE_RAID }
+        val raids = raidEvents.size
+        val raidsRepelled = raidEvents.count { it.title.contains("ОТРАЖ") }
+        val raidsBreached = raids - raidsRepelled
+        val missionEvents = newEvents.filter { it.kind in MISSION_COMPLETION_KINDS }
+        val missionHighlights = missionEvents
+            .groupingBy { it.kind.displayName }
+            .eachCount()
+            .map { (kind, count) -> if (count > 1) "$kind ×$count" else kind }
+        val voidCores = (after.player.voidCores - before.player.voidCores).coerceAtLeast(0L)
         return OfflineSummary(
             elapsedMs = elapsedMs,
+            caughtUpMs = caughtUpMs.coerceIn(0L, elapsedMs.coerceAtLeast(0L)),
             chunks = chunks,
             metalGained = metal,
             gasGained = gas,
             crystalsGained = crystals,
+            voidCoresGained = voidCores,
             buildingsCompleted = buildings,
+            buildingHighlights = buildingHighlights,
             shipsBuilt = ships,
             troopsBuilt = troops,
+            missionsCompleted = missionEvents.size,
+            missionHighlights = missionHighlights,
             events = events,
             raids = raids,
+            raidsRepelled = raidsRepelled,
+            raidsBreached = raidsBreached,
             metalLost = metalLost,
             gasLost = gasLost,
             crystalsLost = crystalsLost,

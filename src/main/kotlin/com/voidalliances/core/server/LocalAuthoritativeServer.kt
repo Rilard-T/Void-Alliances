@@ -178,7 +178,14 @@ class LocalAuthoritativeServer(
         if (chunks.isEmpty()) fresh = advance(initial, start)
         lastRealNow = start
         offlineElapsedMs = offlineElapsed
-        val summary = OfflineProgress.summarize(initial, fresh, offlineElapsed, chunks.size)
+        val caughtUpMs = (catchUpEnd - initial.serverTimestamp).coerceAtLeast(0L)
+        val summary = OfflineProgress.summarize(
+            before = initial,
+            after = fresh,
+            elapsedMs = offlineElapsed,
+            chunks = chunks.size,
+            caughtUpMs = caughtUpMs,
+        )
         fresh = if (summary.hasChanges) {
             fresh.copy(
                 lastOfflineSummary = summary,
@@ -190,7 +197,8 @@ class LocalAuthoritativeServer(
                     kind = EmpireEventKind.OFFLINE_SUMMARY,
                     title = "ОФЛАЙН: ПРОПУЩЕНО ${summary.elapsedMs / 60_000L} МИН",
                     detail = "ПОСТРОЙКИ ${summary.buildingsCompleted} · КОРАБЛИ ${summary.shipsBuilt} · " +
-                        "ДЕСАНТ ${summary.troopsBuilt} · НАЛЁТЫ ${summary.raids}",
+                        "ДЕСАНТ ${summary.troopsBuilt} · МИССИИ ${summary.missionsCompleted} · " +
+                        "НАЛЁТЫ ${summary.raids} (ОТБИТО ${summary.raidsRepelled})",
                 )).takeLast(80)
             )
         } else {

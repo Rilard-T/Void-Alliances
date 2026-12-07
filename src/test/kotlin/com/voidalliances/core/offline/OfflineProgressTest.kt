@@ -1,6 +1,8 @@
 package com.voidalliances.core.offline
 
 import com.voidalliances.core.balance.BalanceConfig
+import com.voidalliances.core.model.EmpireEvent
+import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.server.GameStateSeed
 import com.voidalliances.core.server.LocalAuthoritativeServer
 import kotlinx.coroutines.test.runTest
@@ -50,6 +52,7 @@ class OfflineProgressTest {
             (8 * 3_600_000L / BalanceConfig.OfflineRules().chunkMs).toInt(),
             summary.chunks
         )
+        assertEquals(8 * 3_600_000L, summary.caughtUpMs)
         assertEquals(1, summary.buildingsCompleted, "Стройка завершилась во время офлайна")
         assertEquals(1, state.planet("planet_helios")!!.slot(7)!!.level)
         assertTrue(state.planet("planet_helios")!!.resources.metal > metalBefore)
@@ -61,5 +64,58 @@ class OfflineProgressTest {
         assertNull(GameStateSeed.newGame(now).lastOfflineSummary)
 
         storage.delete()
+    }
+
+    @Test
+    fun `offline summary reports gains, work, missions and raids`() {
+        val base = GameStateSeed.newGame(now)
+        val home = base.planet("planet_helios")!!
+        val grown = home.copy(
+            resources = home.resources.copy(
+                metal = home.resources.metal + 500.0,
+                gas = home.resources.gas - 50.0,
+            ),
+            slots = home.slots.map { slot ->
+                if (slot.slotId == 1) slot.copy(level = slot.level + 1) else slot
+            },
+        )
+        val events = listOf(
+            EmpireEvent(id = "test_transport_1", kind = EmpireEventKind.TRANSPORT_COMPLETED, title = "ТРАНСПОРТ: СЕВЕР"),
+            EmpireEvent(id = "test_transport_2", kind = EmpireEventKind.TRANSPORT_COMPLETED, title = "ТРАНСПОРТ: ЮГ"),
+            EmpireEvent(id = "test_raid_repelled", kind = EmpireEventKind.PIRATE_RAID, title = "НАЛЁТ ОТРАЖЁН: HELIOS"),
+            EmpireEvent(id = "test_raid_breached", kind = EmpireEventKind.PIRATE_RAID, title = "НАЛЁТ ПИРАТОВ: HELIOS"),
+        )
+        val after = base.copy(
+            planets = base.planets.map { if (it.id == home.id) grown else it },
+            player = base.player.copy(voidCores = base.player.voidCores + 25L),
+            empireEvents = base.empireEvents + events,
+        )
+
+        val summary = OfflineProgress.summarize(
+            before = base,
+            after = after,
+            elapsedMs = 30 * 3_600_000L,
+            chunks = 180,
+            caughtUpMs = 24 * 3_600_000L,
+        )
+
+        assertEquals(home.resources.metal + 500.0 - home.resources.metal, summary.metalGained, 1e-9)
+        assertEquals(50.0, summary.gasLost, 1e-9)
+        assertEquals(0.0, summary.gasGained, 1e-9)
+        assertEquals(25L, summary.voidCoresGained)
+        assertEquals(1, summary.buildingsCompleted)
+        assertTrue(summary.buildingHighlights.isNotEmpty(), "Стройка попадает в краткий список")
+        assertEquals(2, summary.missionsCompleted)
+        assertEquals(listOf("ТРАНСПОРТ ВЫПОЛНЕН ×2"), summary.missionHighlights)
+        assertEquals(2, summary.raids)
+        assertEquals(1, summary.raidsRepelled)
+        assertEquals(1, summary.raidsBreached)
+        assertEquals(24 * 3_600_000L, summary.caughtUpMs)
+        assertEquals(30 * 3_600_000L, summary.elapsedMs)
+        assertTrue(summary.hasChanges)
+
+        // Без новых событий сводка остаётся «пустой» и не рисует ложный прогресс.
+        val quiet = OfflineProgress.summarize(base, base.copy(), elapsedMs = 0L, chunks = 0)
+        assertTrue(!quiet.hasChanges)
     }
 }

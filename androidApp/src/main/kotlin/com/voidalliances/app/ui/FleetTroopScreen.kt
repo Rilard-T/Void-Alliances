@@ -48,7 +48,7 @@ import java.util.Locale
 
 /** Вкладки единого меню флота. */
 private enum class FleetTab(val label: String) {
-    CARRIER("АВИАНОСЕР"),
+    CARRIER("ФЛАГМАН"),
     TRANSPORT("ТРАНСПОРТ"),
 }
 

@@ -1392,23 +1392,132 @@ fun VoidAlliancesApp(
                     onDismiss = { showOfflineSummary = false },
                     modifier = Modifier.zIndex(30f),
                 ) {
+                    val summary = state.lastOfflineSummary
+                    val elapsed = game.offlineElapsedMs
+                    // Захватываем до входа в ColumnScope: внутри вложенных Column
+                    // неявный получатель maxHeight уже другой.
+                    val panelMaxHeight = (maxHeight * 0.9f).coerceAtLeast(200.dp)
+                    val detailsMaxHeight = (maxHeight * 0.55f).coerceAtLeast(110.dp)
                     VisorPanel(
                         accent = accent,
                         containerAlpha = 0.98f,
                         consumeClicks = true,
-                        contentPadding = PaddingValues(16.dp),
+                        contentPadding = PaddingValues(14.dp),
                         modifier = Modifier
-                            .fillMaxWidth(0.90f)
-                            .widthIn(max = 380.dp),
+                            .fillMaxWidth(0.94f)
+                            .widthIn(max = 420.dp)
+                            .heightIn(max = panelMaxHeight),
                     ) {
                         Column(
                             Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             VisorText("ПОКА ВАС НЕ БЫЛО", style = VisorType.label, color = VisorColors.TextPrimary)
-                            VisorText("Прошло: ${formatDuration(game.offlineElapsedMs)}", style = VisorType.micro, color = VisorColors.TextDim)
-                            VisorText("Сервер начислил офлайн-прогресс", style = VisorType.micro, color = VisorColors.TextDim)
+                            VisorText(
+                                "Прошло: ${formatDuration(elapsed)}",
+                                style = VisorType.micro,
+                                color = VisorColors.TextDim,
+                            )
+                            if (summary != null && summary.caughtUpMs in 1L until elapsed) {
+                                VisorText(
+                                    "Догнано: ${formatDuration(summary.caughtUpMs)} из ${formatDuration(elapsed)}",
+                                    style = VisorType.micro,
+                                    color = VisorColors.VesperaSecondary,
+                                    maxLines = 2,
+                                )
+                            }
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = detailsMaxHeight)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (summary == null || !summary.hasChanges) {
+                                    VisorText(
+                                        "Крупных событий не произошло",
+                                        style = VisorType.micro,
+                                        color = VisorColors.TextDim,
+                                    )
+                                } else {
+                                    val hasGains = summary.metalGained > 0.0 ||
+                                        summary.gasGained > 0.0 || summary.crystalsGained > 0.0
+                                    if (hasGains || summary.voidCoresGained > 0L) {
+                                        VisorText("ДОБЫЧА", style = VisorType.label, color = accent)
+                                        if (hasGains) {
+                                            VisorText(
+                                                "М ${formatAmount(summary.metalGained)} · " +
+                                                    "Г ${formatAmount(summary.gasGained)} · " +
+                                                    "К ${formatAmount(summary.crystalsGained)}",
+                                                style = VisorType.micro,
+                                                color = VisorColors.TextPrimary,
+                                                maxLines = 2,
+                                            )
+                                        }
+                                        if (summary.voidCoresGained > 0L) {
+                                            VisorText(
+                                                "VC +${summary.voidCoresGained}",
+                                                style = VisorType.micro,
+                                                color = VisorColors.VoidCores,
+                                            )
+                                        }
+                                    }
+                                    if (summary.buildingsCompleted > 0 || summary.shipsBuilt > 0 || summary.troopsBuilt > 0) {
+                                        VisorText(
+                                            "СТРОЙКИ: ${summary.buildingsCompleted} · " +
+                                                "КОРАБЛИ: ${summary.shipsBuilt} · ДЕСАНТ: ${summary.troopsBuilt}",
+                                            style = VisorType.micro,
+                                            color = VisorColors.TextPrimary,
+                                            maxLines = 2,
+                                        )
+                                        summary.buildingHighlights.forEach { line ->
+                                            VisorText(
+                                                "· $line",
+                                                style = VisorType.micro,
+                                                color = VisorColors.TextDim,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                    if (summary.missionsCompleted > 0) {
+                                        VisorText(
+                                            "МИССИИ ФЛОТА: ${summary.missionsCompleted}",
+                                            style = VisorType.micro,
+                                            color = VisorColors.TextPrimary,
+                                        )
+                                        summary.missionHighlights.forEach { line ->
+                                            VisorText(
+                                                "· $line",
+                                                style = VisorType.micro,
+                                                color = VisorColors.TextDim,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                    if (summary.raids > 0) {
+                                        VisorText(
+                                            "НАЛЁТЫ: ${summary.raids} · ОТБИТО ${summary.raidsRepelled} · " +
+                                                "ПРОРВАНО ${summary.raidsBreached}",
+                                            style = VisorType.micro,
+                                            color = VisorColors.TextPrimary,
+                                            maxLines = 2,
+                                        )
+                                        val lost = summary.metalLost > 0.0 ||
+                                            summary.gasLost > 0.0 || summary.crystalsLost > 0.0
+                                        if (lost) {
+                                            VisorText(
+                                                "ПОТЕРИ СКЛАДА: М ${formatAmount(summary.metalLost)} · " +
+                                                    "Г ${formatAmount(summary.gasLost)} · " +
+                                                    "К ${formatAmount(summary.crystalsLost)}",
+                                                style = VisorType.micro,
+                                                color = VisorColors.ProgressAttack,
+                                                maxLines = 2,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             VisorButton(
                                 label = "OK",
                                 accent = accent,
