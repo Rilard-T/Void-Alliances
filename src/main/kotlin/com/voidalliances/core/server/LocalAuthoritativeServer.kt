@@ -41,6 +41,7 @@ import com.voidalliances.core.model.Resources
 import com.voidalliances.core.offline.OfflineProgress
 import com.voidalliances.core.raid.ActiveRaid
 import com.voidalliances.core.tech.TechTree
+import com.voidalliances.core.tech.TechTreeState
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RaidResolver
 import com.voidalliances.core.raid.RookieShield
@@ -290,7 +291,13 @@ class LocalAuthoritativeServer(
         // этой планете: склад колонии локальный, общий котёл империи больше не
         // оплачивает стройку — ресурсы нужно завезти на планету заранее.
         val techLabLevel = planet.slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.level } ?: 0
-        val durationSeconds = Economy.upgradeDurationSeconds(buildingType, slot.level, planet.hqLevel, techLabLevel)
+        val durationSeconds = Economy.upgradeDurationSeconds(
+            buildingType,
+            slot.level,
+            planet.hqLevel,
+            techLabLevel,
+            current.techTree
+        )
         // Ресурсы списываются сразу при старте стройки — так же ведёт себя настоящий сервер.
         val updated = planet.copy(
             slots = planet.slots.map { existing ->
@@ -577,7 +584,7 @@ class LocalAuthoritativeServer(
         val order = OrbitalDefenseBuildOrder(
             orderId = orderIdFactory(),
             remainingCount = count,
-            completesAt = startAt + Economy.orbitalDefenseBuildSeconds(level, count)
+            completesAt = startAt + Economy.orbitalDefenseBuildSeconds(level, count, current.techTree)
         )
         current.replacePlanet(
             planet.copy(
@@ -795,7 +802,8 @@ class LocalAuthoritativeServer(
             seed = RaidResolver.seedFor(now, colony.id),
             now = now,
             rules = rules,
-            allyBonus = allyBonus
+            allyBonus = allyBonus,
+            techTree = current.techTree
         ) ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Родная система неприкосновенна")
         current.replacePlanet(outcome.colony).copy(
             empireEvents = current.empireEvents + raidEvent(now, outcome)
@@ -1503,27 +1511,49 @@ class LocalAuthoritativeServer(
         )
     }
 
-    override suspend fun startResearch(techId: String): GameState = mutate { current, now ->
+    override suspend fun startResearch(techId: String, planetId: String?): GameState = mutate { current, now ->
         val tech = TechTree.byId(techId)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Технология $techId не найдена")
-        val techLabLevel = current.planets.filter { it.ownerId == current.player.id }
-            .maxOfOrNull { it.techLabLevel } ?: 0
-        if (!TechTree.canResearch(current.techTree, techId, techLabLevel, current.player.faction)) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Технология $techId недоступна")
+        val target = if (planetId != null) {
+            current.requireOwnedPlanet(planetId)
+        } else {
+            current.ownedPlanets().firstOrNull()
+                ?: throw GameException(GameErrorCode.NOT_FOUND, "Нет подконтрольной планеты для оплаты исследования")
         }
-        val empire = current.empireResources()
-        if (empire.metal < tech.cost.metal || empire.gas < tech.cost.gas || empire.crystals < tech.cost.crystals) {
-            throw GameException(GameErrorCode.INSUFFICIENT_RESOURCES, "Недостаточно ресурсов для $techId")
+        val techLabLevel = TechTree.empireTechLabLevel(current.planets, current.player.id)
+        TechTree.researchBlockReason(current.techTree, techId, techLabLevel, current.player.faction)?.let { reason ->
+            throw GameException(GameErrorCode.INVALID_REQUEST, reason)
         }
-        // Списываем стоимость со склада первой колонии (упрощённо).
-        val ownerPlanets = current.planets.filter { it.ownerId == current.player.id }
-        val target = ownerPlanets.firstOrNull()
-        var next = current
-        if (target != null) {
-            val updated = target.copy(resources = target.resources - tech.cost)
-            next = current.replacePlanet(updated)
+        val missing = TechTree.missingResourcesLabel(tech.cost, target.resources)
+        if (missing != null) {
+            throw GameException(
+                GameErrorCode.INSUFFICIENT_RESOURCES,
+                "Недостаточно ресурсов на складе ${target.name}: не хватает $missing"
+            )
         }
-        next.copy(techTree = TechTree.start(next.techTree, techId, now, techLabLevel, current.player.faction))
+        if (tech.vcCost > 0L && current.player.voidCores < tech.vcCost) {
+            throw GameException(
+                GameErrorCode.INSUFFICIENT_CORES,
+                "Нужно ${tech.vcCost} VC, доступно ${current.player.voidCores}"
+            )
+        }
+        val updatedPlanet = target.copy(resources = target.resources - tech.cost)
+        val updatedPlayer = if (tech.vcCost > 0L) {
+            current.player.copy(voidCores = current.player.voidCores - tech.vcCost)
+        } else {
+            current.player
+        }
+        current.replacePlanet(updatedPlanet).copy(
+            player = updatedPlayer,
+            techTree = TechTree.start(
+                current.techTree,
+                techId,
+                now,
+                techLabLevel,
+                current.player.faction,
+                sourcePlanetId = target.id
+            )
+        )
     }
 
     override suspend fun cancelResearch(): GameState = mutate { current, now ->
@@ -1941,9 +1971,9 @@ class LocalAuthoritativeServer(
         } ?: Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
         val travelSeconds = if (targetAnomaly != null || request.missionType == MissionType.SPY) {
             // Разведка и PvE-сигналы используют ускоренный маршрут из BalanceConfig.
-            Economy.anomalyTravelSeconds(dist, ships, current.player.faction, balanceConfig)
+            Economy.anomalyTravelSeconds(dist, ships, current.player.faction, balanceConfig, current.techTree)
         } else {
-            Economy.travelSeconds(dist, ships, current.player.faction, balanceConfig)
+            Economy.travelSeconds(dist, ships, current.player.faction, balanceConfig, current.techTree)
         }
         val arrivalTime = now + travelSeconds * 1000L
 
@@ -2032,7 +2062,15 @@ class LocalAuthoritativeServer(
         // 1. Экономика и очереди производства.
         val planets = state.planets.associateBy { it.id }.toMutableMap()
         state.planets.forEach { planet ->
-            planets[planet.id] = advancePlanet(planet, state.player.faction, state.serverTimestamp, now)
+            val planetTechTree = if (planet.ownerId == state.player.id) state.techTree else TechTreeState()
+            planets[planet.id] = advancePlanet(
+                planet = planet,
+                faction = state.player.faction,
+                from = state.serverTimestamp,
+                now = now,
+                techTree = planetTechTree,
+                worldSeed = state.worldSeed,
+            )
         }
 
         // 2. Аномалии живут ограниченное время.
@@ -2085,9 +2123,9 @@ class LocalAuthoritativeServer(
                     Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
                 }
                 if (mission.targetAnomalyId != null || mission.missionType == MissionType.SPY) {
-                    Economy.anomalyTravelSeconds(dist, ships, state.player.faction, balanceConfig)
+                    Economy.anomalyTravelSeconds(dist, ships, state.player.faction, balanceConfig, state.techTree)
                 } else {
-                    Economy.travelSeconds(dist, ships, state.player.faction, balanceConfig)
+                    Economy.travelSeconds(dist, ships, state.player.faction, balanceConfig, state.techTree)
                 }
             }
             resolvedFleets += mission.copy(
@@ -2235,7 +2273,8 @@ class LocalAuthoritativeServer(
                                 faction = state.player.faction,
                                 ships = orbitMission.ships,
                                 troops = orbitMission.troops,
-                                cosmetics = state.player.cosmetics
+                                cosmetics = state.player.cosmetics,
+                                defenseMultiplier = TechTree.defenseMultiplier(state.techTree)
                             ),
                             defenderPlayerId = SpaceAnomaly.PIRATE_OWNER_ID,
                             defenderFaction = targetAnomaly.guardFaction,
@@ -2454,13 +2493,19 @@ class LocalAuthoritativeServer(
                                 faction = state.player.faction,
                                 ships = orbitMission.ships,
                                 troops = orbitMission.troops,
-                                cosmetics = state.player.cosmetics
+                                cosmetics = state.player.cosmetics,
+                                defenseMultiplier = TechTree.defenseMultiplier(state.techTree)
                             ),
                             defenderPlayerId = targetPlanet.ownerId ?: SpaceAnomaly.PIRATE_OWNER_ID,
                             defenderFaction = state.factionOf(targetPlanet.ownerId),
                             defenderCosmetics = state.playerById(targetPlanet.ownerId)?.cosmetics
                                 ?: CosmeticLoadout(),
-                            seed = battleSeed(orbitMission)
+                            seed = battleSeed(orbitMission),
+                            defenderDefenseMultiplier = if (targetPlanet.ownerId == state.player.id) {
+                                TechTree.defenseMultiplier(state.techTree)
+                            } else {
+                                1.0
+                            }
                         )
                     )
                     val rawReport = resolution.report
@@ -2715,7 +2760,7 @@ class LocalAuthoritativeServer(
                 when {
                     raid.arrivesAt > now -> kept += raid
                     colony != null && colony.ownerId == state.player.id -> {
-                        val outcome = RaidResolver.resolveArrival(colony, raid.raidPower, rules, allyBonus)
+                        val outcome = RaidResolver.resolveArrival(colony, raid.raidPower, rules, allyBonus, state.techTree)
                         planets[colony.id] = outcome.colony
                         events += raidEvent(raid.arrivesAt, outcome)
                     }
@@ -2732,7 +2777,7 @@ class LocalAuthoritativeServer(
             if (raid.arrivesAt > now) {
                 pending += raid
             } else if (colony != null && colony.ownerId == state.player.id) {
-                val outcome = RaidResolver.resolveArrival(colony, raid.raidPower, rules, allyBonus)
+                val outcome = RaidResolver.resolveArrival(colony, raid.raidPower, rules, allyBonus, state.techTree)
                 planets[colony.id] = outcome.colony
                 events += raidEvent(raid.arrivesAt, outcome)
             }
@@ -2769,7 +2814,8 @@ class LocalAuthoritativeServer(
                                 colony = planets[colony.id] ?: colony,
                                 raidPower = planned.raidPower,
                                 rules = rules,
-                                allyBonus = allyBonus
+                                allyBonus = allyBonus,
+                                techTree = state.techTree
                             )
                             planets[colony.id] = outcome.colony
                             events += raidEvent(planned.arrivesAt, outcome)
@@ -2839,7 +2885,14 @@ class LocalAuthoritativeServer(
     private fun GameState.allyCount(): Int =
         ((playerAlliance()?.members?.size ?: 1) - 1).coerceAtLeast(0)
 
-    private fun advancePlanet(planet: Planet, faction: Faction, from: Long, now: Long): Planet {
+    private fun advancePlanet(
+        planet: Planet,
+        faction: Faction,
+        from: Long,
+        now: Long,
+        techTree: TechTreeState = TechTreeState(),
+        worldSeed: Long = 0L,
+    ): Planet {
         var current = completeProduction(planet, now)
         // Точка, с которой ещё не начислена добыча.
         var cursor = current.resources.serverTimestamp.takeIf { it > 0L }?.coerceAtLeast(from) ?: from
@@ -2859,17 +2912,21 @@ class LocalAuthoritativeServer(
         )
 
         while (true) {
-            val nextCompletion = current.slots
+            val nextSlotCompletion = current.slots
                 .mapNotNull { it.upgradeCompletesAt }
                 .filter { it > cursor && it <= now }
                 .minOrNull()
+            val nextTechCompletion = techTree.research?.completesAt
+                ?.takeIf { it > cursor && it <= now }
+            val nextCompletion = listOfNotNull(nextSlotCompletion, nextTechCompletion).minOrNull()
             val until = nextCompletion ?: now
             val seconds = (until - cursor) / 1000.0
 
             if (seconds > 0.0) {
-                // Офлайн-догон обязан считать добычу по тому же балансу, что и тик:
-                // тип планеты и живой конфиг, иначе догон чанками расходится.
-                val rate = Economy.productionPerSecond(current, faction, balanceConfig)
+                // Офлайн-догон обязан считать добычу по тому же балансу и технологиям,
+                // что и тик: иначе догон чанками расходится.
+                val activeTechTree = TechTree.advance(techTree, cursor, worldSeed)
+                val rate = Economy.productionPerSecond(current, faction, balanceConfig, activeTechTree)
                 val capacity = Economy.storageCapacity(current)
                 current = current.copy(
                     resources = current.resources
@@ -3060,7 +3117,7 @@ class LocalAuthoritativeServer(
                     val to = state.system(anomaly.systemId)
                     if (from == null || to == null) return@any false
                     val distance = Economy.distanceUnits(from, planet.orbit, to, 0)
-                    distance <= Economy.scanRadiusUnits(planet.scannerLevel, balanceConfig)
+                    distance <= Economy.scanRadiusUnits(planet.scannerLevel, balanceConfig, state.techTree)
                 }) {
                 anomaly.id
             } else {
@@ -3227,9 +3284,9 @@ class LocalAuthoritativeServer(
             Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
         }
         return if (accelerated) {
-            Economy.anomalyTravelSeconds(distance, ships, player.faction, balanceConfig)
+            Economy.anomalyTravelSeconds(distance, ships, player.faction, balanceConfig, techTree)
         } else {
-            Economy.travelSeconds(distance, ships, player.faction, balanceConfig)
+            Economy.travelSeconds(distance, ships, player.faction, balanceConfig, techTree)
         }
     }
 

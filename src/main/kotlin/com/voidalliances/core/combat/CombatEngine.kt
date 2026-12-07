@@ -52,6 +52,7 @@ class CombatEngine {
         val defenderSpace = buildShipSquads(BattleSide.DEFENDER, setup.defender, defenderCombatShips).toMutableList()
         if (turretLevel > 0) {
             val stats = CombatCatalog.orbitalDefenseStats(setup.defender.faction)
+            val defMult = setup.defender.defenseMultiplier.coerceAtLeast(0.1)
             defenderSpace += MutableSquad(
                 squadId = "defender_orbital_defense",
                 side = BattleSide.DEFENDER,
@@ -60,8 +61,8 @@ class CombatEngine {
                 troopType = null,
                 faction = setup.defender.faction,
                 initialCount = turretLevel,
-                hpPerUnit = stats.hp,
-                shieldPerUnit = stats.shield,
+                hpPerUnit = stats.hp * defMult,
+                shieldPerUnit = stats.shield * defMult,
                 damagePerUnit = stats.damage
             )
         }
@@ -507,6 +508,7 @@ class CombatEngine {
         ships: Map<ShipType, Int>
     ): List<MutableSquad> = ships.map { (ship, count) ->
         val stats = CombatCatalog.shipStats(ship, force.faction)
+        val defMult = force.defenseMultiplier.coerceAtLeast(0.1)
         MutableSquad(
             squadId = squadId(side, ship.id),
             side = side,
@@ -515,8 +517,8 @@ class CombatEngine {
             troopType = null,
             faction = force.faction,
             initialCount = count,
-            hpPerUnit = stats.hp,
-            shieldPerUnit = stats.shield,
+            hpPerUnit = stats.hp * defMult,
+            shieldPerUnit = stats.shield * defMult,
             damagePerUnit = stats.damage
         )
     }
@@ -527,6 +529,7 @@ class CombatEngine {
         troops: Map<TroopType, Int>
     ): List<MutableSquad> = troops.map { (troop, count) ->
         val stats = CombatCatalog.troopStats(troop, force.faction)
+        val defMult = force.defenseMultiplier.coerceAtLeast(0.1)
         MutableSquad(
             squadId = squadId(side, "ground_${troop.name}"),
             side = side,
@@ -535,8 +538,8 @@ class CombatEngine {
             troopType = troop,
             faction = force.faction,
             initialCount = count,
-            hpPerUnit = stats.hp,
-            shieldPerUnit = stats.shield,
+            hpPerUnit = stats.hp * defMult,
+            shieldPerUnit = stats.shield * defMult,
             damagePerUnit = stats.damage
         )
     }

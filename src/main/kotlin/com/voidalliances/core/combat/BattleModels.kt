@@ -20,7 +20,8 @@ data class BattleForce(
     val faction: Faction,
     val ships: Map<ShipType, Int> = emptyMap(),
     val troops: Map<TroopType, Int> = emptyMap(),
-    val cosmetics: CosmeticLoadout = CosmeticLoadout()
+    val cosmetics: CosmeticLoadout = CosmeticLoadout(),
+    val defenseMultiplier: Double = 1.0,
 )
 
 /**
@@ -41,7 +42,8 @@ data class BattleSetup(
     val defenderPlayerId: String,
     val defenderFaction: Faction,
     val defenderCosmetics: CosmeticLoadout = CosmeticLoadout(),
-    val seed: Long
+    val seed: Long,
+    val defenderDefenseMultiplier: Double = 1.0,
 ) {
     /**
      * Силы защитника, собранные из планеты. Единственный источник истины для боя,
@@ -53,7 +55,8 @@ data class BattleSetup(
             faction = defenderFaction,
             ships = planet.stationedFleet,
             troops = planet.garrison,
-            cosmetics = defenderCosmetics
+            cosmetics = defenderCosmetics,
+            defenseMultiplier = defenderDefenseMultiplier,
         )
 }
 

@@ -127,8 +127,8 @@ class LocalServerTransport(
     override suspend fun speedUpContractRefresh(): GameState =
         server.speedUpContractRefresh()
 
-    override suspend fun startResearch(techId: String): GameState =
-        server.startResearch(techId)
+    override suspend fun startResearch(techId: String, planetId: String?): GameState =
+        server.startResearch(techId, planetId)
 
     override suspend fun cancelResearch(): GameState =
         server.cancelResearch()

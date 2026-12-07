@@ -25,6 +25,7 @@ import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.model.TroopCatalog
 import com.voidalliances.core.raid.ActiveRaid
 import com.voidalliances.core.raid.RaidIntel
+import com.voidalliances.core.tech.TechTreeState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -197,6 +198,8 @@ fun SlotActionContent(
     flagshipLimit: Int = 1,
     /** Живая конфигурация баланса сервера (обновляется после правок в DEV). */
     balanceConfig: BalanceConfig = BalanceConfig.default(),
+    /** Состояние дерева технологий для расчёта скорости стройки и производства. */
+    techTree: TechTreeState = TechTreeState(),
 ) {
     VisorText(
         if (slot.isOrbitalSlot) "ORBITAL SLOT" else "SLOT ${"%02d".format(slot.slotId)}",
@@ -295,7 +298,7 @@ fun SlotActionContent(
         val blockedByCap = targetLevel > levelCap
         val cost = Economy.upgradeCost(slot.type, slot.level)
         val techLabLevel = planet.slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.effectiveLevel } ?: 0
-        val seconds = Economy.upgradeDurationSeconds(slot.type, slot.level, planet.hqLevel, techLabLevel)
+        val seconds = Economy.upgradeDurationSeconds(slot.type, slot.level, planet.hqLevel, techLabLevel, techTree)
         // Явный эффект здания: что даёт текущий уровень и какой будет прирост.
         val effect = BuildingEffects.describe(
             type = slot.type,
@@ -672,7 +675,7 @@ fun SlotActionContent(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(1, 5, 10).forEach { count ->
                 val cost = Economy.orbitalDefenseCost(slot.level, count)
-                val buildSec = Economy.orbitalDefenseBuildSeconds(slot.level, count)
+                val buildSec = Economy.orbitalDefenseBuildSeconds(slot.level, count, techTree)
                 val canAfford = localResources.covers(cost)
                 VisorButton(
                     label = "+$count",
@@ -729,6 +732,8 @@ fun PlanetActionContent(
     incomingRaid: ActiveRaid? = null,
     /** Лучший сканер империи: от него зависит ступень разведки налёта. */
     raidScannerLevel: Int = 0,
+    /** Состояние дерева технологий для актуального расчёта добычи. */
+    techTree: TechTreeState = TechTreeState(),
 ) {
     val damagedSlots = planet.slots.filter { it.damaged && it.type != null }
     val damagedCount = damagedSlots.size
@@ -891,7 +896,7 @@ fun PlanetActionContent(
             ResourceReadout("GAS", localResources.gas, VisorColors.Gas)
             ResourceReadout("CRY", localResources.crystals, VisorColors.Crystals)
         }
-        val production = Economy.productionPerSecond(planet, faction, balanceConfig)
+        val production = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
         VisorText(
             "PROD/s ${formatAmount(production.metal)} M · ${formatAmount(production.gas)} G · ${formatAmount(production.crystals)} C",
             style = VisorType.micro,
@@ -1191,8 +1196,8 @@ fun RemotePlanetActionContent(
         if (clamped.gas != cargoGas) cargoGas = clamped.gas
         if (clamped.crystals != cargoCrystal) cargoCrystal = clamped.crystals
     }
-    val eta = if (selectedFleet.isNotEmpty()) Economy.travelSeconds(distance, selectedFleet, state.player.faction, state.balanceConfig) * 1000L else 0L
-    val spyEta = if (selectedFleet.isNotEmpty()) Economy.anomalyTravelSeconds(distance, selectedFleet, state.player.faction, state.balanceConfig) * 1000L else 0L
+    val eta = if (selectedFleet.isNotEmpty()) Economy.travelSeconds(distance, selectedFleet, state.player.faction, state.balanceConfig, state.techTree) * 1000L else 0L
+    val spyEta = if (selectedFleet.isNotEmpty()) Economy.anomalyTravelSeconds(distance, selectedFleet, state.player.faction, state.balanceConfig, state.techTree) * 1000L else 0L
     val cargoSelected = cargoMetal + cargoGas + cargoCrystal
     val cargoFree = (cargoCapacity - cargoSelected).coerceAtLeast(0.0)
 
@@ -1233,7 +1238,7 @@ fun RemotePlanetActionContent(
             VisorText("СКАН РЕСУРСОВ ЦЕЛИ: ??? (СКАНЕР УР.2)", style = VisorType.micro, color = VisorColors.TextDim)
         }
         VisorText(
-            "РАДИУС ОБНАРУЖЕНИЯ: ${formatAmount(Economy.scanRadiusUnits(selectedOrigin.scannerLevel, state.balanceConfig))} ЕД.",
+            "РАДИУС ОБНАРУЖЕНИЯ: ${formatAmount(Economy.scanRadiusUnits(selectedOrigin.scannerLevel, state.balanceConfig, state.techTree))} ЕД.",
             style = VisorType.micro,
             color = VisorColors.TextDim,
         )
@@ -1698,7 +1703,7 @@ fun AnomalyActionContent(
     val activeMission = assignedMission?.takeIf { it.status == com.voidalliances.core.model.MissionStatus.IN_TRANSIT }
     val bodyScroll = rememberScrollState()
     val orbitMs = state.balanceConfig.missions.anomalyOrbitMs
-    val travelMs = if (selectedFleet.isEmpty()) 0L else Economy.anomalyTravelSeconds(distance, selectedFleet, state.player.faction, state.balanceConfig) * 1000L
+    val travelMs = if (selectedFleet.isEmpty()) 0L else Economy.anomalyTravelSeconds(distance, selectedFleet, state.player.faction, state.balanceConfig, state.techTree) * 1000L
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Закреплённая шапка окна сигнала: при прокрутке заголовок не уезжает

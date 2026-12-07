@@ -7,6 +7,7 @@ import com.voidalliances.core.model.FactionBonus
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
+import com.voidalliances.core.tech.TechTreeState
 import java.util.Locale
 import kotlin.math.roundToLong
 
@@ -143,14 +144,14 @@ fun GameState.commanderProfile(config: BalanceConfig = balanceConfig): Commander
             systemName = systems[planet.systemId]?.name ?: planet.systemId,
             biomeName = planet.biome.displayName,
             hqLevel = planet.hqLevel,
-            production = Economy.productionPerSecond(planet, player.faction, config),
+            production = Economy.productionPerSecond(planet, player.faction, config, techTree),
             resources = planet.resources,
             fleetCount = planet.stationedFleet.values.sum(),
             garrisonCount = planet.garrison.values.sum(),
             isUpgrading = planet.slots.any { it.isUpgrading } || planet.hasProductionInProgress,
             techLabLevel = planet.techLabLevel,
             scannerLevel = planet.scannerLevel,
-            bonuses = planetBonuses(planet, config),
+            bonuses = planetBonuses(planet, config, techTree),
         )
     }
 
@@ -175,12 +176,13 @@ fun GameState.commanderProfile(config: BalanceConfig = balanceConfig): Commander
 private fun planetBonuses(
     planet: Planet,
     config: BalanceConfig,
+    techTree: TechTreeState = TechTreeState(),
 ): List<CommanderBonus> = buildList {
     if (planet.scannerLevel > 0) {
         add(
             CommanderBonus(
                 label = "СКАНЕР · ОБЗОР",
-                value = "${formatUnits(Economy.scanRadiusUnits(planet.scannerLevel, config))} ед.",
+                value = "${formatUnits(Economy.scanRadiusUnits(planet.scannerLevel, config, techTree))} ед.",
                 detail = "уровень ${planet.scannerLevel} · только полёты с этой планеты"
             )
         )

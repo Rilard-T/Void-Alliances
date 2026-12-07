@@ -13,6 +13,8 @@ import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.model.StarSystem
+import com.voidalliances.core.tech.TechTree
+import com.voidalliances.core.tech.TechTreeState
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
@@ -53,9 +55,15 @@ object Economy {
     /** Радиус сканирования в условных единицах (базовый + за уровень сканера). */
     fun scanRadiusUnits(scannerLevel: Int): Double = scanRadiusUnits(scannerLevel, BalanceConfig.default())
 
-    /** Радиус сканирования с учётом конфига баланса. */
-    fun scanRadiusUnits(scannerLevel: Int, config: BalanceConfig): Double =
-        5.0 + config.buildings.scannerRadiusPerLevel * scannerLevel.coerceAtLeast(0)
+    /** Радиус сканирования с учётом конфига баланса и технологий. */
+    fun scanRadiusUnits(
+        scannerLevel: Int,
+        config: BalanceConfig,
+        techTree: TechTreeState = TechTreeState(),
+    ): Double {
+        val base = 5.0 + config.buildings.scannerRadiusPerLevel * scannerLevel.coerceAtLeast(0)
+        return base * TechTree.scannerRangeMultiplier(techTree)
+    }
 
     /** Сканер ур.1+ раскрывает состав гарнизона/флота цели. */
     fun revealsFleetComposition(scannerLevel: Int): Boolean = scannerLevel.coerceAtLeast(0) >= 1
@@ -178,7 +186,8 @@ object Economy {
     fun productionPerSecond(
         planet: Planet,
         faction: Faction,
-        config: BalanceConfig = BalanceConfig.default()
+        config: BalanceConfig = BalanceConfig.default(),
+        techTree: TechTreeState = TechTreeState(),
     ): Resources {
         val hqMultiplier = 1.0 + HQ_PRODUCTION_BONUS_PER_LEVEL * planet.hqLevel
         val factionMultiplier = FactionBonus.productionMultiplier(faction)
@@ -197,17 +206,17 @@ object Economy {
             metal = rate(
                 BuildingType.METAL_MINE,
                 bonus.metalPercent,
-                biomeMultiplier.first * config.production.metalMultiplier
+                biomeMultiplier.first * config.production.metalMultiplier * TechTree.metalProductionMultiplier(techTree)
             ),
             gas = rate(
                 BuildingType.GAS_EXTRACTOR,
                 bonus.gasPercent,
-                biomeMultiplier.second * config.production.gasMultiplier
+                biomeMultiplier.second * config.production.gasMultiplier * TechTree.gasProductionMultiplier(techTree)
             ),
             crystals = rate(
                 BuildingType.CRYSTAL_SYNTHESIZER,
                 bonus.crystalsPercent,
-                biomeMultiplier.third * config.production.crystalsMultiplier
+                biomeMultiplier.third * config.production.crystalsMultiplier * TechTree.crystalsProductionMultiplier(techTree)
             )
         )
     }
@@ -253,12 +262,19 @@ object Economy {
      * Бонус HQ применяется к текущему уровню HQ (для самого HQ — к его уровню).
      * Минимум 5 секунд, чтобы UI успевал показать прогресс.
      */
-    fun upgradeDurationSeconds(type: BuildingType, currentLevel: Int, hqLevel: Int, techLabLevel: Int = 0): Long {
+    fun upgradeDurationSeconds(
+        type: BuildingType,
+        currentLevel: Int,
+        hqLevel: Int,
+        techLabLevel: Int = 0,
+        techTree: TechTreeState = TechTreeState(),
+    ): Long {
         val baseSeconds = upgradeBaseSeconds.getValue(type)
         val growth = UPGRADE_TIME_GROWTH.pow(currentLevel.toDouble())
         val hqBonus = 1.0 + HQ_BUILD_SPEED_BONUS_PER_LEVEL * hqLevel
         val techBonus = 1.0 + techLabUpgradeSpeedBonus(techLabLevel)
-        return (baseSeconds * growth / (hqBonus * techBonus)).toLong().coerceAtLeast(MIN_UPGRADE_SECONDS)
+        val techResearchBonus = TechTree.buildSpeedMultiplier(techTree)
+        return (baseSeconds * growth / (hqBonus * techBonus * techResearchBonus)).toLong().coerceAtLeast(MIN_UPGRADE_SECONDS)
     }
 
     /**
@@ -283,8 +299,12 @@ object Economy {
         upgradeCost(BuildingType.ORBITAL_DEFENSE, level) * count.toDouble()
 
     /** Время постройки [count] орбитальных турелей на уровне [level]. */
-    fun orbitalDefenseBuildSeconds(level: Int, count: Int): Long =
-        upgradeDurationSeconds(BuildingType.ORBITAL_DEFENSE, level, level) * count.toLong()
+    fun orbitalDefenseBuildSeconds(
+        level: Int,
+        count: Int,
+        techTree: TechTreeState = TechTreeState(),
+    ): Long =
+        upgradeDurationSeconds(BuildingType.ORBITAL_DEFENSE, level, level, techTree = techTree) * count.toLong()
 
     /** Шаг между соседними орбитами внутри одной системы (условные единицы карты). */
     const val ORBIT_SPACING_UNITS = 2.0
@@ -377,6 +397,7 @@ object Economy {
         ships: Map<ShipType, Int>,
         faction: Faction,
         config: BalanceConfig = BalanceConfig.default(),
+        techTree: TechTreeState = TechTreeState(),
     ): Long {
         if (ships.isEmpty()) return 0L
         val slowest = ships.keys.minOf { it.stats.speed }
@@ -384,7 +405,10 @@ object Economy {
             .takeIf { it.isFinite() && it > 0.0 }
             ?: DEFAULT_TRAVEL_SPEED_MULTIPLIER
         val minSeconds = config.missions.minTravelSeconds.coerceAtLeast(1L)
-        val effectiveSpeed = slowest * FactionBonus.speedMultiplier(faction) * speedMult
+        val effectiveSpeed = slowest *
+            FactionBonus.speedMultiplier(faction) *
+            speedMult *
+            TechTree.flightSpeedMultiplier(techTree)
         return (distanceUnits / effectiveSpeed * SECONDS_PER_HOUR).toLong()
             .coerceAtLeast(minSeconds)
     }
@@ -397,10 +421,11 @@ object Economy {
         ships: Map<ShipType, Int>,
         faction: Faction,
         config: BalanceConfig = BalanceConfig.default(),
+        techTree: TechTreeState = TechTreeState(),
     ): Long {
         val minSeconds = config.missions.minTravelSeconds.coerceAtLeast(1L)
         val maxSeconds = config.missions.maxAnomalyTravelSeconds.coerceAtLeast(minSeconds)
-        return travelSeconds(distanceUnits, ships, faction, config)
+        return travelSeconds(distanceUnits, ships, faction, config, techTree)
             .coerceIn(minSeconds, maxSeconds)
     }
 

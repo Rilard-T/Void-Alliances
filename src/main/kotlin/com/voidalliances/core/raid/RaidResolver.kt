@@ -5,6 +5,9 @@ import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.TroopType
+import com.voidalliances.core.tech.TechTree
+import com.voidalliances.core.tech.TechTreeState
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /**
@@ -91,20 +94,35 @@ object RaidResolver {
         return seed xor (now / 1000L)
     }
 
-    /** Сила обороны: гарнизон (вес десанта), корабли на планете, турели, союз. */
-    fun defenseOf(colony: Planet, allyBonus: Int = 0): Defense {
-        val garrisonPower = colony.garrison.entries.sumOf { (troop, count) ->
+    /** Сила обороны: гарнизон (вес десанта), корабли на планете, турели, союз и технологии обороны. */
+    fun defenseOf(
+        colony: Planet,
+        allyBonus: Int = 0,
+        techTree: TechTreeState = TechTreeState(),
+    ): Defense {
+        val rawGarrison = colony.garrison.entries.sumOf { (troop, count) ->
             troopWeight(troop) * count * 2
         }
-        val stationPower = colony.stationedFleet.entries.sumOf { (ship, count) ->
+        val rawStation = colony.stationedFleet.entries.sumOf { (ship, count) ->
             (ship.stats.damage * count).toInt()
         }
-        return Defense(
-            garrisonPower = garrisonPower,
-            stationPower = stationPower,
-            turretPower = turretLevel(colony) * TURRET_POWER,
-            allyBonus = allyBonus.coerceAtLeast(0),
-        )
+        val rawTurret = turretLevel(colony) * TURRET_POWER
+        val mult = TechTree.defenseMultiplier(techTree)
+        return if (mult == 1.0) {
+            Defense(
+                garrisonPower = rawGarrison,
+                stationPower = rawStation,
+                turretPower = rawTurret,
+                allyBonus = allyBonus.coerceAtLeast(0),
+            )
+        } else {
+            Defense(
+                garrisonPower = (rawGarrison * mult).roundToInt(),
+                stationPower = (rawStation * mult).roundToInt(),
+                turretPower = (rawTurret * mult).roundToInt(),
+                allyBonus = allyBonus.coerceAtLeast(0),
+            )
+        }
     }
 
     /** Вклад развития колонии (уровни построек) в силу налётов. */
@@ -180,12 +198,13 @@ object RaidResolver {
         now: Long = 0L,
         rules: Rules = Rules(),
         allyBonus: Int = 0,
-        rookieShieldActive: Boolean = false
+        rookieShieldActive: Boolean = false,
+        techTree: TechTreeState = TechTreeState(),
     ): Outcome? {
         if (homeSystemId != null && colony.systemId == homeSystemId) return null
         if (rookieShieldActive) return null
         val power = raidPowerFor(colony, seed)
-        return resolveArrival(colony, power, rules, allyBonus)
+        return resolveArrival(colony, power, rules, allyBonus, techTree)
     }
 
     /**
@@ -198,8 +217,9 @@ object RaidResolver {
         raidPower: Int,
         rules: Rules = Rules(),
         allyBonus: Int = 0,
+        techTree: TechTreeState = TechTreeState(),
     ): Outcome {
-        val defense = defenseOf(colony, allyBonus)
+        val defense = defenseOf(colony, allyBonus, techTree)
         val broken = raidPower > defense.total
         val looted = lootOf(colony, turretLevel(colony), broken, rules)
         // Гарнизон и владелец не меняются: налёт — потери склада, не захват.

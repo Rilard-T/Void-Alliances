@@ -189,8 +189,8 @@ interface GameApiService {
     /** Ускорить окно обновления контрактов за voidCores (VC). */
     suspend fun speedUpContractRefresh(): GameState = getPlayerState()
 
-    /** Начать исследование технологии из дерева технологий. */
-    suspend fun startResearch(techId: String): GameState = getPlayerState()
+    /** Начать исследование технологии со склада выбранной планеты игрока. */
+    suspend fun startResearch(techId: String, planetId: String? = null): GameState = getPlayerState()
 
     /** Отменить текущее исследование технологии. */
     suspend fun cancelResearch(): GameState = getPlayerState()

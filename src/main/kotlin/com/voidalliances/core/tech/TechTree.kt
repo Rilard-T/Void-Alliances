@@ -1,8 +1,10 @@
 package com.voidalliances.core.tech
 
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
 import kotlinx.serialization.Serializable
+import kotlin.math.ceil
 
 @Serializable
 enum class TechEffect(val displayName: String) {
@@ -34,7 +36,8 @@ data class Technology(
 data class TechResearch(
     val techId: String = "",
     val startedAt: Long = 0L,
-    val completesAt: Long = 0L
+    val completesAt: Long = 0L,
+    val sourcePlanetId: String? = null
 )
 
 @Serializable
@@ -144,6 +147,8 @@ object TechTree {
         )
     )
 
+    const val BONUS_PER_TECH = 0.10
+
     fun catalog(): List<Technology> = technologies
 
     fun byId(id: String): Technology? = technologies.firstOrNull { it.id == id }
@@ -169,20 +174,61 @@ object TechTree {
     fun advance(state: TechTreeState, now: Long, worldSeed: Long): TechTreeState =
         normalize(state, worldSeed, now)
 
+    /** Максимальный уровень лаборатории среди подконтрольных игроку планет. */
+    fun empireTechLabLevel(planets: List<Planet>, ownerId: String?): Int {
+        if (ownerId == null) return 0
+        return planets.filter { it.ownerId == ownerId }.maxOfOrNull { it.techLabLevel } ?: 0
+    }
+
+    /** Причина, по которой исследование недоступно, либо `null`, если всё готово к запуску. */
+    fun researchBlockReason(
+        state: TechTreeState,
+        techId: String,
+        techLabLevel: Int = 0,
+        faction: Faction? = null
+    ): String? {
+        val tech = byId(techId) ?: return "Технология $techId не найдена"
+        if (techId in state.completed) return "Технология «${tech.name}» уже изучена"
+        if (state.research != null) {
+            val activeName = byId(state.research.techId)?.name ?: state.research.techId
+            return "Уже исследуется: $activeName"
+        }
+        if (tech.faction != null && faction != null && tech.faction != faction) {
+            return "Доступно только фракции ${tech.faction.displayName}"
+        }
+        if (techLabLevel < tech.requiredTechLabLevel) {
+            return "Нужна лаборатория ур. ${tech.requiredTechLabLevel} (есть $techLabLevel)"
+        }
+        val missingPrereqs = tech.prerequisites.filter { it !in state.completed }
+        if (missingPrereqs.isNotEmpty()) {
+            return "Требуется: ${missingPrereqs.joinToString { byId(it)?.name ?: it }}"
+        }
+        return null
+    }
+
+    /** Читаемый список недостающих ресурсов на складе, либо `null`, если ресурсов достаточно. */
+    fun missingResourcesLabel(cost: Resources, available: Resources): String? {
+        if (available.covers(cost)) return null
+        val missing = buildList {
+            if (cost.metal > available.metal + Resources.EPSILON) {
+                add("${ceil(cost.metal - available.metal).toInt()} MTL")
+            }
+            if (cost.gas > available.gas + Resources.EPSILON) {
+                add("${ceil(cost.gas - available.gas).toInt()} GAS")
+            }
+            if (cost.crystals > available.crystals + Resources.EPSILON) {
+                add("${ceil(cost.crystals - available.crystals).toInt()} CRY")
+            }
+        }
+        return if (missing.isEmpty()) null else missing.joinToString(" · ")
+    }
+
     fun canResearch(
         state: TechTreeState,
         techId: String,
         techLabLevel: Int = 0,
         faction: Faction? = null
-    ): Boolean {
-        val tech = byId(techId) ?: return false
-        if (techId in state.completed) return false
-        if (state.research != null) return false
-        if (techLabLevel < tech.requiredTechLabLevel) return false
-        if (tech.prerequisites.any { it !in state.completed }) return false
-        if (tech.faction != null && faction != null && tech.faction != faction) return false
-        return true
-    }
+    ): Boolean = researchBlockReason(state, techId, techLabLevel, faction) == null
 
     fun requirementsMet(
         state: TechTreeState,
@@ -210,7 +256,8 @@ object TechTree {
         techId: String,
         now: Long,
         techLabLevel: Int = 0,
-        faction: Faction? = null
+        faction: Faction? = null,
+        sourcePlanetId: String? = null
     ): TechTreeState {
         if (!canResearch(state, techId, techLabLevel, faction)) return state
         val tech = byId(techId) ?: return state
@@ -218,7 +265,8 @@ object TechTree {
             research = TechResearch(
                 techId = techId,
                 startedAt = now,
-                completesAt = now + tech.researchTimeMs
+                completesAt = now + tech.researchTimeMs,
+                sourcePlanetId = sourcePlanetId
             )
         )
     }
@@ -228,24 +276,27 @@ object TechTree {
         techId: String,
         now: Long,
         techLabLevel: Int = 0,
-        faction: Faction? = null
-    ): TechTreeState = start(state, techId, now, techLabLevel, faction)
+        faction: Faction? = null,
+        sourcePlanetId: String? = null
+    ): TechTreeState = start(state, techId, now, techLabLevel, faction, sourcePlanetId)
 
     fun beginResearch(
         state: TechTreeState,
         techId: String,
         now: Long,
         techLabLevel: Int = 0,
-        faction: Faction? = null
-    ): TechTreeState = start(state, techId, now, techLabLevel, faction)
+        faction: Faction? = null,
+        sourcePlanetId: String? = null
+    ): TechTreeState = start(state, techId, now, techLabLevel, faction, sourcePlanetId)
 
     fun research(
         state: TechTreeState,
         techId: String,
         now: Long,
         techLabLevel: Int = 0,
-        faction: Faction? = null
-    ): TechTreeState = start(state, techId, now, techLabLevel, faction)
+        faction: Faction? = null,
+        sourcePlanetId: String? = null
+    ): TechTreeState = start(state, techId, now, techLabLevel, faction, sourcePlanetId)
 
     fun cancelResearch(state: TechTreeState): TechTreeState = state.copy(research = null)
 
@@ -281,22 +332,61 @@ object TechTree {
     fun effects(state: TechTreeState): Set<TechEffect> =
         state.completed.mapNotNull { byId(it)?.effect }.toSet()
 
+    fun effectCount(state: TechTreeState, effect: TechEffect): Int =
+        state.completed.count { byId(it)?.effect == effect }
+
+    fun metalProductionBonus(state: TechTreeState): Double =
+        BONUS_PER_TECH * effectCount(state, TechEffect.PRODUCTION_MTL)
+
+    fun gasProductionBonus(state: TechTreeState): Double =
+        BONUS_PER_TECH * effectCount(state, TechEffect.PRODUCTION_GAS)
+
+    fun crystalsProductionBonus(state: TechTreeState): Double =
+        BONUS_PER_TECH * effectCount(state, TechEffect.PRODUCTION_CRY)
+
+    fun metalProductionMultiplier(state: TechTreeState): Double =
+        1.0 + metalProductionBonus(state)
+
+    fun gasProductionMultiplier(state: TechTreeState): Double =
+        1.0 + gasProductionBonus(state)
+
+    fun crystalsProductionMultiplier(state: TechTreeState): Double =
+        1.0 + crystalsProductionBonus(state)
+
     fun productionMultiplier(state: TechTreeState): Double {
-        val count = state.completed.count { byId(it)?.effect in setOf(TechEffect.PRODUCTION_MTL, TechEffect.PRODUCTION_GAS, TechEffect.PRODUCTION_CRY) }
-        return 1.0 + 0.1 * count
+        val count = state.completed.count {
+            byId(it)?.effect in setOf(
+                TechEffect.PRODUCTION_MTL,
+                TechEffect.PRODUCTION_GAS,
+                TechEffect.PRODUCTION_CRY
+            )
+        }
+        return 1.0 + BONUS_PER_TECH * count
     }
 
     fun buildSpeedBonus(state: TechTreeState): Double =
-        if (TechEffect.BUILD_SPEED in effects(state)) 0.1 else 0.0
+        BONUS_PER_TECH * effectCount(state, TechEffect.BUILD_SPEED)
+
+    fun buildSpeedMultiplier(state: TechTreeState): Double =
+        1.0 + buildSpeedBonus(state)
 
     fun flightSpeedBonus(state: TechTreeState): Double =
-        if (TechEffect.FLIGHT_SPEED in effects(state)) 0.1 else 0.0
+        BONUS_PER_TECH * effectCount(state, TechEffect.FLIGHT_SPEED)
+
+    fun flightSpeedMultiplier(state: TechTreeState): Double =
+        1.0 + flightSpeedBonus(state)
 
     fun defenseBonus(state: TechTreeState): Double =
-        if (TechEffect.DEFENSE in effects(state)) 0.1 else 0.0
+        BONUS_PER_TECH * effectCount(state, TechEffect.DEFENSE)
+
+    fun defenseMultiplier(state: TechTreeState): Double =
+        1.0 + defenseBonus(state)
 
     fun scannerRangeBonus(state: TechTreeState): Double =
-        if (TechEffect.SCANNER_RANGE in effects(state)) 0.1 else 0.0
+        BONUS_PER_TECH * effectCount(state, TechEffect.SCANNER_RANGE)
+
+    fun scannerRangeMultiplier(state: TechTreeState): Double =
+        1.0 + scannerRangeBonus(state)
 
     fun tick(state: TechTreeState, now: Long, worldSeed: Long): TechTreeState =
         advance(state, now, worldSeed)

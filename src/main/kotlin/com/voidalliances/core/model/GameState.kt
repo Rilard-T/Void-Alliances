@@ -233,14 +233,11 @@ data class GameState(
     fun empireResources(): Resources =
         ownedPlanets().fold(Resources()) { total, planet -> total + planet.resources }
 
-    /** Суммарная добыча всех колоний в секунду. */
-    fun empireProductionPerSecond(config: BalanceConfig = balanceConfig): Resources {
-        val base = ownedPlanets().fold(Resources()) { total, planet ->
-            total + com.voidalliances.core.economy.Economy.productionPerSecond(planet, player.faction, config)
+    /** Суммарная добыча всех колоний в секунду (с учётом изученных технологий по каждому ресурсу). */
+    fun empireProductionPerSecond(config: BalanceConfig = balanceConfig): Resources =
+        ownedPlanets().fold(Resources()) { total, planet ->
+            total + com.voidalliances.core.economy.Economy.productionPerSecond(planet, player.faction, config, techTree)
         }
-        val multiplier = com.voidalliances.core.tech.TechTree.productionMultiplier(techTree)
-        return if (multiplier == 1.0) base else base * multiplier
-    }
 
     /** Все корабли игрока: на планетах + в полёте. */
     fun totalShips(): Map<ShipType, Int> {

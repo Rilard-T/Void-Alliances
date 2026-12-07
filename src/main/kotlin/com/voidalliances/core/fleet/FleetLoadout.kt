@@ -438,6 +438,7 @@ object FleetLoadout {
             ships = ships,
             faction = state.player.faction,
             config = state.balanceConfig,
+            techTree = state.techTree,
         ) * 1000L
         val orbitMs = MissionRules.orbitProcedureMs(MissionType.TRANSPORT, state.balanceConfig)
         // Обратный рейс идёт по тому же маршруту тем же составом — столько же.

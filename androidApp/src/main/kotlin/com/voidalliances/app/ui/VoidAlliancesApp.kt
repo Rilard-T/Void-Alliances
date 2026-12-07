@@ -902,6 +902,7 @@ fun VoidAlliancesApp(
                                     empireFlagshipCount = empireFlagshipCount,
                                     flagshipLimit = flagshipLimit,
                                     balanceConfig = balanceConfig,
+                                    techTree = state.techTree,
                                 )
                             }
                             selectedMission != null -> {
@@ -1072,6 +1073,7 @@ fun VoidAlliancesApp(
                                     balanceConfig = balanceConfig,
                                     incomingRaid = planetRaid,
                                     raidScannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id),
+                                    techTree = state.techTree,
                                 )
                             }
                         }
@@ -1270,7 +1272,8 @@ fun VoidAlliancesApp(
                     state = state,
                     accent = accent,
                     now = now,
-                    onStartResearch = { techId -> run { game.startResearch(techId) } },
+                    initialPlanetId = ownPlanet?.id,
+                    onStartResearch = { techId, planetId -> run { game.startResearch(techId, planetId) } },
                     onCancelResearch = { run { game.cancelResearch() } },
                     onClose = { showTech = false },
                 )
