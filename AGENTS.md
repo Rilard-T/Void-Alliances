@@ -7,10 +7,12 @@
 ## 1. Обзор проекта и стек
 - **Жанр:** 4X космическая стратегия (*Void Alliances: Starlight*) в ландшафтной ориентации (`sensorLandscape`).
 - **Технологический стек:** Kotlin, Jetpack Compose, OpenGL ES (`StarSystemRenderer`, `PlanetRenderer`, `StarSystem3DView`), kotlinx.serialization, Gradle (offline-first).
-- **Модули:**
-  - `src/main/kotlin/com/voidalliances/core/` — чистая игровая логика, симуляция, модели, правила баланса, сервер и транспорт.
+- **Модули и документация:**
+  - `src/main/kotlin/com/voidalliances/core/` — чистая игровая логика, симуляция, модели, правила баланса, дерево технологий (`core/tech/TechTree.kt`), NPC-контракты (`core/contracts`), сервер и транспорт.
   - `src/test/kotlin/com/voidalliances/core/` — unit-тесты ядра.
-  - `androidApp/` — Android-клиент на Jetpack Compose + 3D-рендеринг сцены.
+  - `androidApp/` — Android-клиент на Jetpack Compose + 3D-рендеринг сцены (`TechScreen.kt`, `ContractsScreen.kt` и др.).
+  - [`ForAgents.md`](ForAgents.md) — краткий вводный контекст, канонические фракции и приоритеты задач (производная от `AGENTS.md`; при расхождениях приоритет у `AGENTS.md`).
+  - [`repo-map.md`](repo-map.md) — карта модулей, ключевых файлов и инструментов окружения.
   - `PROJECT_STATUS.md` — актуальный журнал состояния, выполненных проходов, проверок и хэшей коммитов в `main`.
 
 ---
