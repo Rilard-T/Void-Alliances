@@ -289,6 +289,10 @@ fun SlotActionContent(
         }
         val targetLevel = slot.level + 1
         val blockedByHq = slot.type != BuildingType.HQ && targetLevel > planet.hqLevel
+        // Потолок уровней настраивается в балансе: у штаба и обычных зданий
+        // он свой. Уже более высокий уровень из старого сейва не блокирует игру.
+        val levelCap = balanceConfig.levels.maxLevelFor(slot.type)
+        val blockedByCap = targetLevel > levelCap
         val cost = Economy.upgradeCost(slot.type, slot.level)
         val techLabLevel = planet.slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.effectiveLevel } ?: 0
         val seconds = Economy.upgradeDurationSeconds(slot.type, slot.level, planet.hqLevel, techLabLevel)
@@ -325,14 +329,21 @@ fun SlotActionContent(
         if (blockedByHq) {
             VisorText("ТРЕБУЕТСЯ ШТАБ (HQ) УР. $targetLevel", style = VisorType.micro, color = VisorColors.VesperaAccent)
         }
+        if (blockedByCap) {
+            VisorText(
+                "ПОТОЛОК УРОВНЯ: $levelCap · ДАЛЬШЕ НЕ ПРОКАЧИВАЕТСЯ",
+                style = VisorType.micro,
+                color = VisorColors.VesperaSecondary,
+            )
+        }
         VisorButton(
             label = when {
                 slot.damaged -> "СНАЧАЛА РЕМОНТ"
-                targetLevel > BuildingType.MAX_BUILDING_LEVEL -> "MAX LEVEL"
+                blockedByCap -> "MAX LEVEL · $levelCap"
                 else -> "UPGRADE · LVL $targetLevel"
             },
             accent = accent,
-            enabled = !slot.damaged && !blockedByHq && hasRes && targetLevel <= BuildingType.MAX_BUILDING_LEVEL,
+            enabled = !slot.damaged && !blockedByHq && !blockedByCap && hasRes,
             onClick = { onStartUpgrade(slot.type) },
             modifier = Modifier.fillMaxWidth().height(24.dp),
         )

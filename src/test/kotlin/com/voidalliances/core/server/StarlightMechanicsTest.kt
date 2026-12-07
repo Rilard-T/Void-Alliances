@@ -15,6 +15,7 @@ import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FlagshipHangar
+import com.voidalliances.core.model.FlagshipUpgrade
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.FleetPreset
 import com.voidalliances.core.model.GameErrorCode
@@ -751,6 +752,146 @@ class StarlightMechanicsTest {
             OtaStartupPlan.EnterWithBundledAssets,
             OtaStartup.plan(OtaCacheSnapshot(), null, networkFailed = true)
         )
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 6. Апгрейд флагмана по разнице тиров и потолки уровней зданий
+    // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `flagship upgrade charges only the tier difference and keeps the hangar`() = runTest {
+        // Даём планете запас на оба шага MK1 → MK2 → MK3.
+        val base = seed()
+        val rich = base.copy(
+            planets = base.planets.map {
+                if (it.id == "planet_helios") {
+                    it.copy(resources = Resources(metal = 20_000.0, gas = 10_000.0, crystals = 3_000.0))
+                } else {
+                    it
+                }
+            }
+        )
+        val game = server(rich)
+        val loadedPlanet = game.loadFlagship("planet_helios", carrier, mapOf(fighter to 2))
+            .planet("planet_helios")!!
+        val expected = FlagshipUpgrade.cost(carrier, ShipTier.MK2)
+        // Разница по каталогу: цена MK2 минус цена MK1 (носитель 2400/1100/240).
+        assertEquals(3_360.0, expected.metal, 1e-6)
+        assertEquals(1_540.0, expected.gas, 1e-6)
+        assertEquals(336.0, expected.crystals, 1e-6)
+
+        val after = game.upgradeFlagship("planet_helios", carrier)
+        val planet = after.planet("planet_helios")!!
+        assertNull(planet.stationedFleet[carrier], "Старый MK1 заменяется, а не копится")
+        assertEquals(1, planet.stationedFleet[carrierMk2])
+        assertEquals(loadedPlanet.resources.metal - expected.metal, planet.resources.metal, 1e-6)
+        assertEquals(loadedPlanet.resources.gas - expected.gas, planet.resources.gas, 1e-6)
+        assertEquals(loadedPlanet.resources.crystals - expected.crystals, planet.resources.crystals, 1e-6)
+
+        // Эскорт переехал в ангар нового тира; второй флагман не появился.
+        val load = after.flagshipLoads.single()
+        assertEquals(carrierMk2, load.flagship)
+        assertEquals(2, load.escorts[fighter])
+        assertEquals(1, FleetLoadout.empireFlagshipCount(after))
+
+        val mk3 = game.upgradeFlagship("planet_helios", carrierMk2).planet("planet_helios")!!
+        assertEquals(1, mk3.stationedFleet[ShipType(ShipClass.CARRIER, ShipTier.MK3)])
+        assertNull(mk3.stationedFleet[carrierMk2])
+    }
+
+    @Test
+    fun `flagship upgrade is blocked without stock, at max tier and in flight`() = runTest {
+        val base = seed()
+        val home = base.planet("planet_helios")!!
+
+        val poor = server(
+            base.copy(
+                planets = base.planets.map {
+                    if (it.id == home.id) it.copy(resources = Resources()) else it
+                }
+            )
+        )
+        val noStock = assertFailsWithGameException { poor.upgradeFlagship(home.id, carrier) }
+        assertEquals(GameErrorCode.INSUFFICIENT_RESOURCES, noStock.code)
+        assertTrue(noStock.message!!.contains("планеты"), "Подсказка про склад планеты: ${noStock.message}")
+
+        val topTier = ShipType(ShipClass.CARRIER, ShipTier.MK3)
+        val maxed = server(
+            base.copy(
+                planets = base.planets.map {
+                    if (it.id == home.id) it.copy(stationedFleet = mapOf(topTier to 1)) else it
+                }
+            )
+        )
+        val maxedError = assertFailsWithGameException { maxed.upgradeFlagship(home.id, topTier) }
+        assertEquals(GameErrorCode.MAX_LEVEL_REACHED, maxedError.code)
+
+        // Флагман ушёл в переброску — на орбите его нет, апгрейд недоступен.
+        val second = home.copy(
+            id = "planet_second",
+            name = "Second Base",
+            orbit = 4,
+            resources = Resources(metal = 100.0),
+            garrison = emptyMap(),
+            stationedFleet = emptyMap()
+        )
+        val flying = LocalAuthoritativeServer(clock = { now }, seed = base.copy(planets = base.planets + second))
+        flying.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = home.id,
+                targetPlanetId = second.id,
+                missionType = MissionType.DEPLOY,
+                ships = mapOf(carrier to 1)
+            )
+        )
+        val inFlight = assertFailsWithGameException { flying.upgradeFlagship(home.id, carrier) }
+        assertEquals(GameErrorCode.INVALID_REQUEST, inFlight.code)
+        assertTrue(inFlight.message!!.contains("полёте"), "Понятная причина: ${inFlight.message}")
+    }
+
+    @Test
+    fun `level caps come from balance and do not downgrade legacy saves`() = runTest {
+        val defaults = BalanceConfig.default().levels
+        assertEquals(15, defaults.maxHqLevel)
+        assertEquals(12, defaults.maxBuildingLevel)
+        assertEquals(15, defaults.maxLevelFor(BuildingType.HQ))
+        assertEquals(12, defaults.maxLevelFor(BuildingType.METAL_MINE))
+
+        val base = seed()
+        val home = base.planet("planet_helios")!!
+        // Старый сейв: штаб 16 при новом потолке 16 и здания не выше 3.
+        val legacy = home.copy(
+            slots = home.slots.map {
+                when (it.type) {
+                    BuildingType.HQ -> it.copy(level = 16)
+                    else -> it
+                }
+            }
+        )
+        val config = BalanceConfig.default().copy(
+            levels = BalanceConfig.LevelRules(maxHqLevel = 16, maxBuildingLevel = 3)
+        )
+        val game = server(base.copy(planets = base.planets.map { if (it.id == home.id) legacy else it }), config)
+
+        val started = game.getPlayerState().planet(home.id)!!
+        val hq = started.slots.first { it.type == BuildingType.HQ }
+        assertEquals(16, hq.level, "Старый уровень не понижается")
+        val hqError = assertFailsWithGameException { game.startUpgrade(home.id, hq.slotId, BuildingType.HQ) }
+        assertEquals(GameErrorCode.MAX_LEVEL_REACHED, hqError.code)
+
+        val mine = started.slots.first { it.type == BuildingType.METAL_MINE }
+        val upgraded = game.startUpgrade(home.id, mine.slotId, BuildingType.METAL_MINE)
+        val building = upgraded.planet(home.id)!!.slots.first { it.slotId == mine.slotId }
+        now += Economy.upgradeDurationSeconds(BuildingType.METAL_MINE, mine.level, 16) * 1000L + 1_000L
+        game.getPlayerState()
+        val finished = game.getPlayerState().planet(home.id)!!.slots.first { it.slotId == mine.slotId }
+        assertEquals(3, finished.level, "Последний разрешённый уровень: $building")
+
+        val capError = assertFailsWithGameException {
+            game.startUpgrade(home.id, mine.slotId, BuildingType.METAL_MINE)
+        }
+        assertEquals(GameErrorCode.MAX_LEVEL_REACHED, capError.code)
+        assertTrue(capError.message!!.contains("3"), "Потолок в сообщении: ${capError.message}")
     }
 
     private suspend fun assertFailsWithGameException(block: suspend () -> Unit): GameException {

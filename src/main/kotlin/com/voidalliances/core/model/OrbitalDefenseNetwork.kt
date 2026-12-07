@@ -19,7 +19,7 @@ object OrbitalDefenseNetwork {
     const val MIN_LEVEL = 1
 
     /** Потолок числа платформ: больше не читается в `sensorLandscape`. */
-    const val MAX_PLATFORMS = 12
+    const val MAX_PLATFORMS = 6
 
     /** Одна платформа в локальных координатах планеты (радиус орбитального контура). */
     data class Platform(
@@ -29,10 +29,21 @@ object OrbitalDefenseNetwork {
         val z: Float,
     )
 
-    /** Число платформ для уровня обороны: 1 -> 3, 10 -> 12, выше 10 — потолок. */
+    /**
+     * Число платформ для уровня обороны.
+     *
+     * Плавная прогрессия держит сеть читаемой: 0 -> 0, 1–2 -> 1–2,
+     * 3–5 -> 3, 6–8 -> 4, 9–11 -> 5, 12+ -> 6 ([MAX_PLATFORMS]).
+     */
     fun platformCount(level: Int): Int {
         if (level < MIN_LEVEL) return 0
-        return (2 + level).coerceAtMost(MAX_PLATFORMS)
+        return when {
+            level >= 12 -> MAX_PLATFORMS
+            level >= 9 -> 5
+            level >= 6 -> 4
+            level >= 3 -> 3
+            else -> level.coerceAtMost(2)
+        }
     }
 
     /**

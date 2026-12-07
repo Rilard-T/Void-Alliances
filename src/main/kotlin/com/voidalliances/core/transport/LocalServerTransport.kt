@@ -107,6 +107,11 @@ class LocalServerTransport(
 
     override suspend fun renameFlagship(name: String): GameState = server.renameFlagship(name)
 
+    override suspend fun upgradeFlagship(
+        planetId: String,
+        flagship: com.voidalliances.core.model.ShipType,
+    ): GameState = server.upgradeFlagship(planetId, flagship)
+
     override suspend fun resetSession(): GameState = server.resetSession()
     override suspend fun pirateRaid(planetId: String?): GameState = server.pirateRaid(planetId)
     override suspend fun triggerPirateRaid(planetId: String?): GameState = server.triggerPirateRaid(planetId)

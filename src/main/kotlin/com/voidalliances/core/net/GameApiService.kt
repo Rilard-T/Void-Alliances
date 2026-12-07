@@ -161,6 +161,16 @@ interface GameApiService {
      */
     suspend fun renameFlagship(name: String): GameState = getPlayerState()
 
+    /**
+     * Апгрейд существующего флагмана до следующего тира (MK2/MK3).
+     *
+     * Второй флагман не создаётся — лимит флагманов не меняется. Цена —
+     * разница стоимости тиров, списывается со склада планеты остановки
+     * флагмана; загруженный эскорт остаётся в (более вместительном) ангаре.
+     * Локальный сервер переопределяет метод, удалённый — безопасный no-op.
+     */
+    suspend fun upgradeFlagship(planetId: String, flagship: ShipType): GameState = getPlayerState()
+
     /** Базовый расчёт обороны колонии от пиратского налёта. */
     suspend fun pirateRaid(planetId: String? = null): GameState = getPlayerState()
     suspend fun triggerPirateRaid(planetId: String? = null): GameState = pirateRaid(planetId)

@@ -35,6 +35,7 @@ import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.fleet.FleetTroopOverview
 import com.voidalliances.core.fleet.FleetTroopSummary
 import com.voidalliances.core.fleet.TransportRunTimings
+import com.voidalliances.core.model.FlagshipUpgrade
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionStatus
@@ -42,6 +43,7 @@ import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
 import java.util.Locale
@@ -87,6 +89,8 @@ fun FleetTroopScreen(
         ships: Map<ShipType, Int>,
         cargo: Resources,
     ) -> Unit = { _, _, _, _ -> },
+    /** Апгрейд существующего флагмана на следующий тир на планете остановки. */
+    onUpgradeFlagship: (planetId: String, flagship: ShipType) -> Unit = { _, _ -> },
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -157,6 +161,22 @@ fun FleetTroopScreen(
         carrierMission != null -> missionPosition(carrierMission, now)
         corePlanet != null -> "${corePlanet.name.uppercase(Locale.US)} · ОРБИТА ${corePlanet.orbit}"
         else -> "НЕТ АВИАНОСЦА В ИМПЕРИИ"
+    }
+    // Цена апгрейда — разница стоимости тиров, платится со склада планеты
+    // остановки. Пока флагман в полёте или на максимуме, кнопка заблокирована.
+    val upgradeNextTier = coreFlagship?.let { FlagshipUpgrade.nextTier(it.tier) }
+    val upgradeCost = if (coreFlagship != null && upgradeNextTier != null) {
+        FlagshipUpgrade.cost(coreFlagship, upgradeNextTier)
+    } else {
+        null
+    }
+    val upgradeBlockedReason: String? = when {
+        coreFlagship == null -> "НЕТ АВИАНОСЦА ДЛЯ АПГРЕЙДА"
+        carrierMission != null -> "ФЛАГМАН В ПОЛЁТЕ: АПГРЕЙД НА ПЛАНЕТЕ ОСТАНОВКИ"
+        upgradeNextTier == null -> "ФЛАГМАН УЖЕ MK3"
+        upgradeCost != null && corePlanet != null && !corePlanet.resources.covers(upgradeCost) ->
+            "НЕ ХВАТАЕТ РЕСУРСОВ НА ПЛАНЕТЕ ОСТАНОВКИ"
+        else -> null
     }
 
     BackHandler(onBack = onClose)
@@ -238,6 +258,14 @@ fun FleetTroopScreen(
                                     targets = ownedPlanets.filter { it.id != corePlanet?.id },
                                     accent = accent,
                                     onRename = onRenameFlagship,
+                                    upgradeTarget = upgradeNextTier,
+                                    upgradeCost = upgradeCost,
+                                    upgradeBlockedReason = upgradeBlockedReason,
+                                    onUpgrade = {
+                                        if (corePlanet != null && coreFlagship != null) {
+                                            onUpgradeFlagship(corePlanet.id, coreFlagship)
+                                        }
+                                    },
                                     onRelocate = { targetId ->
                                         if (corePlanet != null && coreFlagship != null) {
                                             onRelocateFlagship(
@@ -368,6 +396,10 @@ private fun FlagshipCoreCard(
     targets: List<Planet>,
     accent: Color,
     onRename: (String) -> Unit,
+    upgradeTarget: ShipTier? = null,
+    upgradeCost: Resources? = null,
+    upgradeBlockedReason: String? = null,
+    onUpgrade: () -> Unit = {},
     onRelocate: (String) -> Unit,
 ) {
     var renaming by remember { mutableStateOf(false) }
@@ -442,6 +474,37 @@ private fun FlagshipCoreCard(
                     modifier = Modifier.height(20.dp),
                 )
             }
+        }
+
+        if (flagship != null) {
+            val priceText = upgradeCost?.let {
+                "${it.metal.toLong()} M · ${it.gas.toLong()} G · ${it.crystals.toLong()} C"
+            }
+            VisorText(
+                if (upgradeTarget != null) {
+                    "АПГРЕЙД ${flagship.tier.name} → ${upgradeTarget.name}: ${priceText ?: "БЕСПЛАТНО"} · РАЗНИЦА ТИРОВ"
+                } else {
+                    "МАКСИМАЛЬНЫЙ ТИР ${flagship.tier.name}"
+                },
+                style = VisorType.micro,
+                color = if (upgradeBlockedReason == null) VisorColors.TextPrimary else VisorColors.TextDim,
+                maxLines = 2,
+            )
+            if (upgradeBlockedReason != null) {
+                VisorText(
+                    upgradeBlockedReason,
+                    style = VisorType.micro,
+                    color = VisorColors.VesperaSecondary,
+                    maxLines = 2,
+                )
+            }
+            VisorButton(
+                label = if (upgradeTarget != null) "АПГРЕЙД ДО ${upgradeTarget.name}" else "МАКСИМАЛЬНЫЙ ТИР",
+                accent = VisorColors.VoidCores,
+                enabled = upgradeBlockedReason == null && upgradeTarget != null,
+                onClick = onUpgrade,
+                modifier = Modifier.widthIn(min = 168.dp).height(22.dp),
+            )
         }
 
         if (renaming) {

@@ -12,10 +12,18 @@ class OrbitalDefenseNetworkTest {
     fun `platform count grows with level and stops at the readability cap`() {
         assertEquals(0, OrbitalDefenseNetwork.platformCount(0))
         assertEquals(0, OrbitalDefenseNetwork.platformCount(-3))
-        assertEquals(3, OrbitalDefenseNetwork.platformCount(1))
-        assertEquals(4, OrbitalDefenseNetwork.platformCount(2))
-        assertEquals(12, OrbitalDefenseNetwork.platformCount(10))
-        assertEquals(OrbitalDefenseNetwork.MAX_PLATFORMS, OrbitalDefenseNetwork.platformCount(25))
+        // Плавная прогрессия: компоновка остаётся компактной даже на 12+.
+        assertEquals(1, OrbitalDefenseNetwork.platformCount(1))
+        assertEquals(2, OrbitalDefenseNetwork.platformCount(2))
+        assertEquals(3, OrbitalDefenseNetwork.platformCount(3))
+        assertEquals(3, OrbitalDefenseNetwork.platformCount(5))
+        assertEquals(4, OrbitalDefenseNetwork.platformCount(6))
+        assertEquals(4, OrbitalDefenseNetwork.platformCount(8))
+        assertEquals(5, OrbitalDefenseNetwork.platformCount(9))
+        assertEquals(5, OrbitalDefenseNetwork.platformCount(11))
+        assertEquals(6, OrbitalDefenseNetwork.platformCount(12))
+        assertEquals(6, OrbitalDefenseNetwork.platformCount(25))
+        assertEquals(6, OrbitalDefenseNetwork.MAX_PLATFORMS)
     }
 
     @Test

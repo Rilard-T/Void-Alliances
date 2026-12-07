@@ -96,6 +96,42 @@ object FlagshipHangar {
 }
 
 /**
+ * Апгрейд существующего флагмана на следующий тир (MK1 → MK2 → MK3).
+ *
+ * Второй флагман не создаётся: один и тот же корабль меняет тир, поэтому
+ * лимит флагманов ([com.voidalliances.core.balance.BalanceConfig.FlagshipRules])
+ * не затрагивается. Стоимость — строго разница цен тиров по каталогу
+ * ([ShipCatalog.cost]): игрок доплачивает только разницу, а не полную цену.
+ */
+object FlagshipUpgrade {
+
+    /** Следующий тир или null, если достигнут максимум. */
+    fun nextTier(tier: ShipTier): ShipTier? = when (tier) {
+        ShipTier.MK1 -> ShipTier.MK2
+        ShipTier.MK2 -> ShipTier.MK3
+        ShipTier.MK3 -> null
+    }
+
+    /** Тот же корабль (с сохранением скина) на следующем тире. */
+    fun upgradedOrNull(ship: ShipType): ShipType? =
+        nextTier(ship.tier)?.let { ship.copy(tier = it) }
+
+    /**
+     * Стоимость апгрейда: `cost(nextTier) - cost(currentTier)` по каждому
+     * ресурсу строительства, минимум `0` (скидка не возвращает ресурсы).
+     */
+    fun cost(current: ShipType, nextTier: ShipTier): Resources {
+        val from = ShipCatalog.cost(current.hull, current.tier)
+        val to = ShipCatalog.cost(current.hull, nextTier)
+        return Resources(
+            metal = (to.metal - from.metal).coerceAtLeast(0.0),
+            gas = (to.gas - from.gas).coerceAtLeast(0.0),
+            crystals = (to.crystals - from.crystals).coerceAtLeast(0.0)
+        )
+    }
+}
+
+/**
  * Готовый флот для быстрой отправки: флагман + его ангар.
  *
  * Пресеты хранятся в [GameState.fleetPresets] и позволяют отправлять 2 и более

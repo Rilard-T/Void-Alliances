@@ -47,6 +47,7 @@ import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.ShipyardRules
 import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.FlagshipLoad
+import com.voidalliances.core.model.FlagshipUpgrade
 import com.voidalliances.core.model.FleetPreset
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.SpyReport
@@ -254,8 +255,15 @@ class LocalAuthoritativeServer(
                 "Орбитальная оборона строится в выделенном орбитальном слоте"
             )
         }
-        if (slot.level >= BuildingType.MAX_BUILDING_LEVEL) {
-            throw GameException(GameErrorCode.MAX_LEVEL_REACHED, "Достигнут максимальный уровень здания")
+        // Потолок уровней настраивается в балансе: штаб и обычные здания
+        // растут раздельно. Уже более высокий уровень из старого сейва не
+        // понижается — блокируется только следующая прокачка.
+        val levelCap = balanceConfig.levels.maxLevelFor(buildingType)
+        if (slot.level >= levelCap) {
+            throw GameException(
+                GameErrorCode.MAX_LEVEL_REACHED,
+                "Достигнут максимальный уровень здания: $levelCap"
+            )
         }
         // На планете может быть только один HQ: запрещаем постройку второго HQ в пустом слоте,
         // но разрешаем улучшение уже существующего штаба выше 2-го уровня.
@@ -1287,6 +1295,95 @@ class LocalAuthoritativeServer(
                 if (it.id == planetId) it.copy(stationedFleet = mergeShips(it.stationedFleet, load.escorts)) else it
             },
             flagshipLoads = current.flagshipLoads - load
+        )
+    }
+
+    /**
+     * Апгрейд существующего флагмана на следующий тир (MK2 / MK3).
+     *
+     * Второй флагман не создаётся: корабль на орбите планеты остановки меняет
+     * тир, поэтому лимит флагманов не затрагивается. Цена — разница стоимости
+     * тиров по каталогу и списывается строго со склада этой планеты. Эскорт из
+     * ангара переезжает в новый (более вместимый) ангар, а не влезшие корабли
+     * возвращаются на планету — ничего не теряется.
+     */
+    override suspend fun upgradeFlagship(planetId: String, flagship: ShipType): GameState = mutate { current, now ->
+        val planet = current.requireOwnedPlanet(planetId)
+        if (flagship.hull != ShipClass.CARRIER) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Апгрейдится только флагман-авианосец")
+        }
+        val oldType = flagship.blueprint
+        val ownFleet = normalizeFleet(planet.stationedFleet)
+        if ((ownFleet[oldType] ?: 0) <= 0) {
+            val inFlight = current.fleets.any { mission ->
+                mission.ownerId == current.player.id &&
+                    mission.ships.any { (ship, count) -> count > 0 && ship.blueprint == oldType }
+            }
+            throw GameException(
+                if (inFlight) GameErrorCode.INVALID_REQUEST else GameErrorCode.FLEET_UNAVAILABLE,
+                if (inFlight) "Флагман в полёте: апгрейд доступен только на планете остановки"
+                else "На планете ${planet.name} нет флагмана ${oldType.id}"
+            )
+        }
+        val nextTier = FlagshipUpgrade.nextTier(flagship.tier)
+            ?: throw GameException(
+                GameErrorCode.MAX_LEVEL_REACHED,
+                "Флагман уже максимального тира ${flagship.tier.name}"
+            )
+        val newType = oldType.copy(tier = nextTier)
+        val cost = FlagshipUpgrade.cost(oldType, nextTier)
+        if (!planet.resources.covers(cost)) {
+            throw GameException(
+                GameErrorCode.INSUFFICIENT_RESOURCES,
+                "Не хватает ресурсов на складе планеты ${planet.name}: нужно $cost, есть ${planet.resources}"
+            )
+        }
+
+        // Эскорт из старого ангара переносим в новый: тир растёт, поэтому
+        // обычно всё помещается, но лишнее детерминированно возвращается на планету.
+        val load = current.flagshipLoads.firstOrNull {
+            it.planetId == planetId && it.flagship.id == flagship.id
+        }
+        val rules = balanceConfig.flagship
+        val capacity = rules.capacitySlots(nextTier)
+        fun slotsOf(ship: ShipType): Int =
+            rules.classSlots(ship.hull) * (ship.tier.ordinal + 1)
+        var used = 0
+        val kept = linkedMapOf<ShipType, Int>()
+        val overflow = linkedMapOf<ShipType, Int>()
+        load?.escorts.orEmpty().forEach { (ship, count) ->
+            if (count <= 0) return@forEach
+            val slot = slotsOf(ship)
+            val fits = if (slot <= 0) 0 else ((capacity - used) / slot).coerceIn(0, count)
+            if (fits > 0) {
+                kept[ship] = fits
+                used += fits * slot
+            }
+            if (count - fits > 0) overflow[ship] = count - fits
+        }
+
+        val fleet = ownFleet.toMutableMap()
+        val remaining = (fleet[oldType] ?: 0) - 1
+        if (remaining > 0) fleet[oldType] = remaining else fleet.remove(oldType)
+        fleet[newType] = (fleet[newType] ?: 0) + 1
+        overflow.forEach { (ship, count) ->
+            fleet[ship] = (fleet[ship] ?: 0) + count
+        }
+        val upgradedLoad = load?.let { FlagshipLoad(planetId, newType, kept, now) }
+        current.copy(
+            planets = current.planets.map {
+                if (it.id == planetId) {
+                    it.copy(
+                        stationedFleet = fleet.filterValues { count -> count > 0 },
+                        resources = it.resources - cost
+                    )
+                } else {
+                    it
+                }
+            },
+            flagshipLoads = current.flagshipLoads.filterNot {
+                it.planetId == planetId && it.flagship.id == flagship.id
+            } + listOfNotNull(upgradedLoad)
         )
     }
 

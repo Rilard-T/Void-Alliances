@@ -1255,6 +1255,9 @@ fun VoidAlliancesApp(
                     now = now,
                     initialTransportTargetId = cargoRunTargetId,
                     onRenameFlagship = { name -> run { game.renameFlagship(name) } },
+                    onUpgradeFlagship = { planetId, flagship ->
+                        run { game.upgradeFlagship(planetId, flagship) }
+                    },
                     onRelocateFlagship = { originId, targetId, flagship, ships, troops ->
                         run {
                             // Ангар физически лежит в flagshipLoads, а launchFleet

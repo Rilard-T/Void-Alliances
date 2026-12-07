@@ -1,5 +1,6 @@
 package com.voidalliances.core.balance
 
+import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
@@ -24,6 +25,7 @@ data class BalanceConfig(
     val capture: CaptureRules = CaptureRules(),
     val economy: EconomyRules = EconomyRules(),
     val buildings: BuildingBonuses = BuildingBonuses(),
+    val levels: LevelRules = LevelRules(),
     val biomes: BiomeModifiers = BiomeModifiers(),
     val missions: MissionRulesConfig = MissionRulesConfig(),
     val flagship: FlagshipRules = FlagshipRules(),
@@ -52,6 +54,30 @@ data class BalanceConfig(
         val maxRealDeltaMs: Long = 600_000L,
         val defaultTimeScale: Double = 1.0
     )
+
+    /**
+     * Потолки уровней построек.
+     *
+     * Штаб и обычные здания растут раздельно: темп игры остаётся компактным и
+     * не уходит в 20+ уровней. Уже сохранённые сейвы с более высоким уровнем
+     * не понижаются — блокируется только следующая прокачка.
+     */
+    @Serializable
+    data class LevelRules(
+        /** Максимальный уровень штаба (`HQ`). */
+        val maxHqLevel: Int = 15,
+        /** Максимальный уровень обычных построек (не выше [BuildingType.MAX_BUILDING_LEVEL]). */
+        val maxBuildingLevel: Int = 12
+    ) {
+        fun buildingCap(): Int =
+            maxBuildingLevel.coerceIn(1, BuildingType.MAX_BUILDING_LEVEL)
+
+        fun hqCap(): Int = maxHqLevel.coerceIn(1, BuildingType.MAX_BUILDING_LEVEL)
+
+        /** Потолок уровня для конкретного типа здания. */
+        fun maxLevelFor(type: BuildingType): Int =
+            if (type == BuildingType.HQ) hqCap() else buildingCap()
+    }
 
     @Serializable
     data class BuildingBonuses(
@@ -292,6 +318,10 @@ data class BalanceConfig(
                 travelSpeedMultiplier = safeTravelSpeedMult,
                 minTravelSeconds = safeMinTravel,
                 maxAnomalyTravelSeconds = safeMaxAnomalyTravel
+            ),
+            levels = levels.copy(
+                maxHqLevel = levels.maxHqLevel.coerceIn(1, BuildingType.MAX_BUILDING_LEVEL),
+                maxBuildingLevel = levels.maxBuildingLevel.coerceIn(1, BuildingType.MAX_BUILDING_LEVEL)
             ),
             biomes = biomes.copy(
                 profileMultiplier = cautiousMultiplier(biomes.profileMultiplier, d.biomes.profileMultiplier),
