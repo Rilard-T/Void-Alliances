@@ -498,6 +498,20 @@ private fun DevBalanceTab(
                 }
         }
     }
+    // Потолки уровней меняются как пресетами, так и шагом ±1 в коридоре 1..30.
+    fun applyLevelCaps(hqCap: Int = currentConfig.levels.hqCap(), buildingCap: Int = currentConfig.levels.buildingCap()) {
+        val base = BalanceConfig.parseOrNull(game.exportBalance()) ?: currentConfig
+        val updated = base.copy(
+            levels = base.levels.copy(
+                maxHqLevel = hqCap.coerceIn(1, BuildingType.MAX_BUILDING_LEVEL),
+                maxBuildingLevel = buildingCap.coerceIn(1, BuildingType.MAX_BUILDING_LEVEL),
+            ),
+        )
+        applyUpdatedConfig(
+            updated,
+            "Потолки уровней: HQ ${updated.levels.hqCap()} · здания ${updated.levels.buildingCap()}",
+        )
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         VisorText("БАЛАНС СЕРВЕРА", style = VisorType.micro, color = VisorColors.TextDim)
         VisorText(
@@ -571,6 +585,34 @@ private fun DevBalanceTab(
                     modifier = Modifier.weight(1f).height(26.dp),
                 )
             }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            val hqCap = currentConfig.levels.hqCap()
+            val buildingCap = currentConfig.levels.buildingCap()
+            VisorButton(
+                label = "HQ -1",
+                enabled = hqCap > 1,
+                onClick = { applyLevelCaps(hqCap = hqCap - 1) },
+                modifier = Modifier.weight(1f).height(26.dp),
+            )
+            VisorButton(
+                label = "HQ +1",
+                enabled = hqCap < BuildingType.MAX_BUILDING_LEVEL,
+                onClick = { applyLevelCaps(hqCap = hqCap + 1) },
+                modifier = Modifier.weight(1f).height(26.dp),
+            )
+            VisorButton(
+                label = "ЗДАНИЯ -1",
+                enabled = buildingCap > 1,
+                onClick = { applyLevelCaps(buildingCap = buildingCap - 1) },
+                modifier = Modifier.weight(1f).height(26.dp),
+            )
+            VisorButton(
+                label = "ЗДАНИЯ +1",
+                enabled = buildingCap < BuildingType.MAX_BUILDING_LEVEL,
+                onClick = { applyLevelCaps(buildingCap = buildingCap + 1) },
+                modifier = Modifier.weight(1f).height(26.dp),
+            )
         }
         VisorText(
             "ЛИМИТ ФЛАГМАНОВ (БАЗА): ${currentConfig.flagship.maxFlagshipsBase} (ПОТОЛОК ${currentConfig.flagship.maxFlagshipsAbsolute})",
