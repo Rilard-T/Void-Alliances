@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +70,8 @@ fun FleetTroopScreen(
     onFlagshipsChange: (Map<String, ShipType>) -> Unit = {},
     flagshipLimit: Int = 1,
     now: Long = state.serverTimestamp,
+    /** Быстрый вход из карточки колонии: сразу открыть «ТРАНСПОРТ» с этой целью. */
+    initialTransportTargetId: String? = null,
     onRenameFlagship: (String) -> Unit = {},
     onRelocateFlagship: (
         originPlanetId: String,
@@ -99,6 +103,15 @@ fun FleetTroopScreen(
     val flagshipCount = remember(fleetKey) { FleetLoadout.empireFlagshipCount(state) }
     val ownedPlanets = remember(state.player.id, state.planets) {
         state.planets.filter { it.ownerId == state.player.id }
+    }
+    // Для быстрого входа цель известна, а отправителя выбираем детерминированно:
+    // ближайшая по списку своя колония с транспортом на орбите.
+    val transportOriginId = remember(initialTransportTargetId, ownedPlanets) {
+        val targetId = initialTransportTargetId
+        if (targetId == null) null
+        else ownedPlanets.firstOrNull {
+            it.id != targetId && FleetLoadout.transportShips(it.stationedFleet).isNotEmpty()
+        }?.id ?: ownedPlanets.firstOrNull { it.id != targetId }?.id
     }
     val carrierMission = remember(fleetKey) {
         state.fleets.firstOrNull { mission ->
@@ -135,7 +148,9 @@ fun FleetTroopScreen(
         state.fleets.filter { it.ownerId == state.player.id && it.missionType == MissionType.TRANSPORT }
     }
 
-    var tab by remember { mutableStateOf(FleetTab.CARRIER) }
+    var tab by remember(initialTransportTargetId) {
+        mutableStateOf(if (initialTransportTargetId != null) FleetTab.TRANSPORT else FleetTab.CARRIER)
+    }
     val flagshipName = state.player.flagshipName.ifBlank { "ФЛАГМАН" }
     val positionText = when {
         carrierMission != null -> missionPosition(carrierMission, now)
@@ -271,10 +286,19 @@ fun FleetTroopScreen(
                         }
                     }
                     FleetTab.TRANSPORT -> {
+                        val transportListState = rememberLazyListState()
+                        LaunchedEffect(transportOriginId, summaries) {
+                            if (transportOriginId != null) {
+                                val index = summaries.indexOfFirst { it.planetId == transportOriginId }
+                                // Строка 0 — подсказка вкладки, дальше карточки колоний.
+                                if (index >= 0) transportListState.scrollToItem(index + 1)
+                            }
+                        }
                         LazyColumn(
                             Modifier
                                 .fillMaxWidth()
                                 .weight(1f, fill = false),
+                            state = transportListState,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             item(key = "cargo-note") {
@@ -302,6 +326,12 @@ fun FleetTroopScreen(
                                         accent = accent,
                                         transportMissions = transportMissions,
                                         targets = ownedPlanets.filter { it.id != summary.planetId },
+                                        initialTargetId = if (summary.planetId == transportOriginId) {
+                                            initialTransportTargetId
+                                        } else {
+                                            null
+                                        },
+                                        highlighted = summary.planetId == transportOriginId,
                                         onLaunchTransport = onLaunchTransport,
                                     )
                                 }
@@ -670,6 +700,8 @@ private fun CargoPlanetCard(
     accent: Color,
     transportMissions: List<FleetMission>,
     targets: List<Planet>,
+    initialTargetId: String? = null,
+    highlighted: Boolean = false,
     onLaunchTransport: (String, String, Map<ShipType, Int>, Resources) -> Unit,
 ) {
     val cargoShips = summary.ships.filterKeys { it.hull == ShipClass.CARGO && (summary.ships[it] ?: 0) > 0 }
@@ -684,7 +716,7 @@ private fun CargoPlanetCard(
     val routes = transportMissions.filter {
         it.originPlanetId == summary.planetId || it.targetPlanetId == summary.planetId
     }
-    var targetId by remember(summary.planetId) { mutableStateOf<String?>(null) }
+    var targetId by remember(summary.planetId, initialTargetId) { mutableStateOf(initialTargetId) }
     var metal by remember(summary.planetId) { mutableStateOf(0.0) }
     var gas by remember(summary.planetId) { mutableStateOf(0.0) }
     var crystals by remember(summary.planetId) { mutableStateOf(0.0) }
@@ -714,7 +746,11 @@ private fun CargoPlanetCard(
         Modifier
             .fillMaxWidth()
             .background(VisorColors.Void.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
-            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+            .border(
+                width = 1.dp,
+                color = if (highlighted) VisorColors.Gas.copy(alpha = 0.75f) else VisorColors.Hairline,
+                shape = RoundedCornerShape(2.dp),
+            )
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
@@ -730,7 +766,12 @@ private fun CargoPlanetCard(
                 modifier = Modifier.weight(1f),
                 maxLines = 2,
             )
-            VisorBadge(text = "ВНЕ БОЯ", color = VisorColors.Gas)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (highlighted) {
+                    VisorBadge(text = "ОТПРАВИТЕЛЬ", color = VisorColors.Gas)
+                }
+                VisorBadge(text = "ВНЕ БОЯ", color = VisorColors.Gas)
+            }
         }
 
         if (cargoShips.isEmpty()) {
@@ -881,6 +922,32 @@ private fun CargoPlanetCard(
             }
 
             val selected = targetId
+            // Прогноз до отправки: те же правила, что у серверной миссии.
+            val timings = selected?.let { target ->
+                FleetLoadout.transportRunTimings(state, summary.planetId, target, sendShips)
+            }
+            if (timings != null) {
+                VisorText(
+                    "В ПУТИ: ${formatDuration(timings.outboundMs)} · " +
+                        "РАЗГРУЗКА: ${formatDuration(timings.orbitMs)} · " +
+                        "ВОЗВРАТ: ${formatDuration(timings.returnMs)}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextDim,
+                    maxLines = 2,
+                )
+                val speed = state.timeScale
+                VisorText(
+                    "ПОЛНЫЙ ЦИКЛ: ${formatDuration(timings.fullCycleMs)}" +
+                        if (speed > 1.05) {
+                            " · ПРИ ×${speed.toInt()}: ${formatDuration((timings.fullCycleMs / speed).toLong())}"
+                        } else {
+                            ""
+                        },
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 2,
+                )
+            }
             val blockedHint = when {
                 cargoShips.isEmpty() -> "НЕТ ТРАНСПОРТА НА ОРБИТЕ"
                 sendCount <= 0 -> "ВЫБЕРИТЕ ХОТЯ БЫ ОДИН ТРАНСПОРТ"

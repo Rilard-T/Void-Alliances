@@ -5,6 +5,7 @@ import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionRules
+import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
@@ -403,6 +404,47 @@ object FleetLoadout {
     }
 
     /**
+     * Оценка длительности транспортного рейса: перелёт до цели, разгрузка на
+     * орбите и возврат тем же маршрутом и составом. Считается теми же
+     * правилами, что и сервер при вылете ([Economy.travelSeconds] и
+     * [MissionRules.orbitProcedureMs]), поэтому прогноз совпадает с таймерами
+     * реальной миссии. `null` — рейс невозможен (нет кораблей, цели нет или
+     * она совпадает с источником).
+     */
+    fun transportRunTimings(
+        state: GameState,
+        originPlanetId: String,
+        targetPlanetId: String,
+        ships: Map<ShipType, Int>,
+    ): TransportRunTimings? {
+        if (originPlanetId == targetPlanetId) return null
+        if (ships.values.none { it > 0 }) return null
+        val origin = state.planet(originPlanetId) ?: return null
+        val target = state.planet(targetPlanetId) ?: return null
+        val from = state.system(origin.systemId)
+        val to = state.system(target.systemId)
+        val distance = if (from != null && to != null) {
+            Economy.distanceUnits(
+                from = from,
+                originCoords = state.planetLocalCoords(origin),
+                to = to,
+                targetCoords = state.planetLocalCoords(target),
+            )
+        } else {
+            Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
+        }
+        val oneWayMs = Economy.travelSeconds(
+            distanceUnits = distance,
+            ships = ships,
+            faction = state.player.faction,
+            config = state.balanceConfig,
+        ) * 1000L
+        val orbitMs = MissionRules.orbitProcedureMs(MissionType.TRANSPORT, state.balanceConfig)
+        // Обратный рейс идёт по тому же маршруту тем же составом — столько же.
+        return TransportRunTimings(outboundMs = oneWayMs, orbitMs = orbitMs, returnMs = oneWayMs)
+    }
+
+    /**
      * Суммарное количество флагманов (авианосцев) игрока: на орбитах своих
      * колоний, в активных миссиях и в очередях верфей.
      */
@@ -434,6 +476,18 @@ object FleetLoadout {
     /** Сколько ещё флагманов можно построить до достижения лимита. */
     fun remainingFlagshipSlots(state: GameState, rules: BalanceConfig.FlagshipRules = state.balanceConfig.flagship): Int =
         (flagshipLimit(state, rules) - empireFlagshipCount(state)).coerceAtLeast(0)
+}
+
+/**
+ * Тайминги транспортного рейса в игровых миллисекундах: туда, разгрузка и
+ * обратно. Реальный темп зависит от `timeScale` и применяется в UI.
+ */
+data class TransportRunTimings(
+    val outboundMs: Long,
+    val orbitMs: Long,
+    val returnMs: Long,
+) {
+    val fullCycleMs: Long get() = outboundMs + orbitMs + returnMs
 }
 
 /**

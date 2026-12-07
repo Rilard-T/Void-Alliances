@@ -6,7 +6,9 @@ import com.voidalliances.core.combat.BattleSetup
 import com.voidalliances.core.combat.BattleSide
 import com.voidalliances.core.combat.CombatEngine
 import com.voidalliances.core.combat.SquadManeuver
+import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.economy.EventSpawnRules
+import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
@@ -435,6 +437,51 @@ class StarlightMechanicsTest {
         assertTrue(mission.arrivalTime > mission.departureTime)
         assertTrue(launched.flagshipLoads.isEmpty())
         assertTrue(!FlagshipHangar.isHangarCapable(cargo))
+    }
+
+    @Test
+    fun `transport run timings cover both legs and orbital unload`() {
+        val base = seed()
+        val home = base.planet("planet_helios")!!
+        val second = home.copy(
+            id = "planet_second",
+            name = "Second Base",
+            orbit = 4,
+            resources = Resources(metal = 100.0),
+            garrison = emptyMap(),
+            stationedFleet = emptyMap()
+        )
+        val state = base.copy(planets = base.planets + second)
+        val fleet = mapOf(cargo to 1)
+
+        val timings = FleetLoadout.transportRunTimings(
+            state = state,
+            originPlanetId = "planet_helios",
+            targetPlanetId = "planet_second",
+            ships = fleet,
+        )
+        assertNotNull(timings)
+        // Разгрузка — та же орбитальная процедура, что у серверной TRANSPORT-миссии.
+        assertEquals(state.balanceConfig.missions.transportOrbitMs, timings.orbitMs)
+        assertEquals(timings.outboundMs, timings.returnMs)
+        assertEquals(timings.outboundMs * 2 + timings.orbitMs, timings.fullCycleMs)
+        assertTrue(timings.outboundMs > 0L)
+
+        // Перелёт считается по тем же дистанции, составу и балансу, что на сервере.
+        val from = state.system(home.systemId)!!
+        val to = state.system(second.systemId)!!
+        val distance = Economy.distanceUnits(
+            from = from,
+            originCoords = state.planetLocalCoords(home),
+            to = to,
+            targetCoords = state.planetLocalCoords(second),
+        )
+        val expected = Economy.travelSeconds(distance, fleet, state.player.faction, state.balanceConfig) * 1000L
+        assertEquals(expected, timings.outboundMs)
+
+        // Одинаковая планета или пустой состав — рейса нет, прогноза тоже.
+        assertNull(FleetLoadout.transportRunTimings(state, "planet_helios", "planet_helios", fleet))
+        assertNull(FleetLoadout.transportRunTimings(state, "planet_helios", "planet_second", emptyMap()))
     }
 
     @Test

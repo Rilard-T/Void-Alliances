@@ -705,6 +705,8 @@ fun PlanetActionContent(
     onOpenFleetTroops: (() -> Unit)? = null,
     /** Открыть переброску флота / доставку груза на эту планету с другой колонии. */
     onOpenTransfer: (() -> Unit)? = null,
+    /** Быстрый переход в «ФЛОТ → ТРАНСПОРТ» с этой планетой в качестве цели. */
+    onOpenCargoRun: (() -> Unit)? = null,
     /** Массовый ремонт всех повреждённых построек планеты со склада этой планеты. */
     onRepairAll: (() -> Unit)? = null,
     /** Точечный ремонт выбранного слота со склада этой планеты. */
@@ -893,6 +895,14 @@ fun PlanetActionContent(
                 )
             }
         }
+    }
+    if (onOpenCargoRun != null) {
+        VisorButton(
+            label = "ДОСТАВИТЬ ГРУЗ",
+            accent = VisorColors.Gas,
+            onClick = onOpenCargoRun,
+            modifier = Modifier.fillMaxWidth().height(26.dp),
+        )
     }
     val fleetCount = planet.stationedFleet.values.sum()
     val garrisonCount = planet.garrison.values.sum()

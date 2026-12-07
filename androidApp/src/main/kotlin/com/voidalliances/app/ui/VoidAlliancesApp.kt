@@ -135,6 +135,8 @@ fun VoidAlliancesApp(
     var showEmpireLog by remember { mutableStateOf(false) }
     var showAlliance by remember { mutableStateOf(false) }
     var showFleetTroops by remember { mutableStateOf(false) }
+    // Быстрый вход в «ФЛОТ → ТРАНСПОРТ»: планета-цель из карточки колонии.
+    var cargoRunTargetId by remember { mutableStateOf<String?>(null) }
     // План загрузки «Флот и десант» по планетам: общий для раздела
     // и для окна отправки миссии с этой планеты-источника, чтобы десант
     // не приходилось набирать заново.
@@ -1039,6 +1041,15 @@ fun VoidAlliancesApp(
                                     } else {
                                         null
                                     },
+                                    onOpenCargoRun = if (ownedPlanets.size > 1) {
+                                        {
+                                            clearSelection()
+                                            cargoRunTargetId = ownPlanet.id
+                                            showFleetTroops = true
+                                        }
+                                    } else {
+                                        null
+                                    },
                                     onRepairAll = {
                                         run { game.repairAllBuildings(ownPlanet.id) }
                                     },
@@ -1232,6 +1243,7 @@ fun VoidAlliancesApp(
                     onFlagshipsChange = { flagshipPlans = it },
                     flagshipLimit = flagshipLimit,
                     now = now,
+                    initialTransportTargetId = cargoRunTargetId,
                     onRenameFlagship = { name -> run { game.renameFlagship(name) } },
                     onRelocateFlagship = { originId, targetId, flagship, ships, troops ->
                         run {
@@ -1265,7 +1277,10 @@ fun VoidAlliancesApp(
                             )
                         }
                     },
-                    onClose = { showFleetTroops = false },
+                    onClose = {
+                        showFleetTroops = false
+                        cargoRunTargetId = null
+                    },
                     modifier = Modifier.zIndex(30f),
                 )
             }
