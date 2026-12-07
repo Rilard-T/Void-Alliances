@@ -33,6 +33,7 @@ import androidx.compose.ui.zIndex
 import com.voidalliances.app.debug.DevLog
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.model.AnomalyType
+import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.net.GameApiService
@@ -532,6 +533,46 @@ private fun DevBalanceTab(
             }
         }
         VisorText(
+            "ПОТОЛКИ УРОВНЕЙ: HQ ${currentConfig.levels.hqCap()} · ЗДАНИЯ ${currentConfig.levels.buildingCap()} " +
+                "(МАКС ${BuildingType.MAX_BUILDING_LEVEL})",
+            style = VisorType.micro,
+            color = VisorColors.TextPrimary,
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(10, 15, 20).forEach { hqCap ->
+                val active = currentConfig.levels.hqCap() == hqCap
+                VisorButton(
+                    label = "HQ $hqCap",
+                    accent = if (active) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+                    onClick = {
+                        val base = BalanceConfig.parseOrNull(game.exportBalance()) ?: currentConfig
+                        val updated = base.copy(
+                            levels = base.levels.copy(maxHqLevel = hqCap),
+                        )
+                        applyUpdatedConfig(updated, "Потолок штаба: $hqCap")
+                    },
+                    modifier = Modifier.weight(1f).height(26.dp),
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(8, 12, 16).forEach { buildingCap ->
+                val active = currentConfig.levels.buildingCap() == buildingCap
+                VisorButton(
+                    label = "ЗДАНИЯ $buildingCap",
+                    accent = if (active) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+                    onClick = {
+                        val base = BalanceConfig.parseOrNull(game.exportBalance()) ?: currentConfig
+                        val updated = base.copy(
+                            levels = base.levels.copy(maxBuildingLevel = buildingCap),
+                        )
+                        applyUpdatedConfig(updated, "Потолок зданий: $buildingCap")
+                    },
+                    modifier = Modifier.weight(1f).height(26.dp),
+                )
+            }
+        }
+        VisorText(
             "ЛИМИТ ФЛАГМАНОВ (БАЗА): ${currentConfig.flagship.maxFlagshipsBase} (ПОТОЛОК ${currentConfig.flagship.maxFlagshipsAbsolute})",
             style = VisorType.micro,
             color = VisorColors.TextPrimary,
@@ -615,7 +656,9 @@ private fun DevBalanceTab(
                                 "G=${parsed.production.gasMultiplier}, " +
                                 "C=${parsed.production.crystalsMultiplier}, " +
                                 "flagBase=${parsed.flagship.maxFlagshipsBase}, " +
-                                "allianceMax=${parsed.allianceAi.maxMembers} (${exported.length} chars)",
+                                "allianceMax=${parsed.allianceAi.maxMembers}, " +
+                                "lvlHq=${parsed.levels.hqCap()}, lvlBuilding=${parsed.levels.buildingCap()} " +
+                                "(${exported.length} chars)",
                         )
                         onFeedback("Баланс записан в DEBUG LOG", false)
                     }
