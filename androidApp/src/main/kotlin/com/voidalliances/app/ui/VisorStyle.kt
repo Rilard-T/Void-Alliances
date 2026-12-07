@@ -709,6 +709,7 @@ fun ProfileDialog(
                             Modifier
                                 .weight(1f)
                                 .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             VisorText("ИМПЕРСКИЕ БОНУСЫ", style = VisorType.label, color = accent)
                             profile.bonuses.forEach { bonus -> BonusRow(bonus = bonus, accent = accent) }
@@ -717,6 +718,7 @@ fun ProfileDialog(
                             Modifier
                                 .weight(1f)
                                 .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             VisorText("ПЛАНЕТЫ ИМПЕРИИ", style = VisorType.label, color = accent)
                             profile.colonies.forEach { colony ->
@@ -968,10 +970,13 @@ fun StartProfileDialog(
 @Composable
 fun BonusRow(bonus: CommanderBonus, accent: Color) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             VisorText(bonus.label, style = VisorType.label, color = VisorColors.TextPrimary)
             if (bonus.detail.isNotEmpty()) {
                 VisorText(bonus.detail, style = VisorType.micro, color = VisorColors.TextDim)

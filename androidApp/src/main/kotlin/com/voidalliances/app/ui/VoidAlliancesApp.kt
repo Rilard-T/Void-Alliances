@@ -1383,8 +1383,8 @@ fun VoidAlliancesApp(
                                                         .fillMaxWidth()
                                                         .background(VisorColors.SurfaceElevated, RoundedCornerShape(2.dp))
                                                         .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
-                                                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(5.dp),
                                                 ) {
                                                     Row(
                                                         Modifier.fillMaxWidth(),
