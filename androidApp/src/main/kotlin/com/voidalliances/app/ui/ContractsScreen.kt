@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.voidalliances.core.contracts.BrokerStanding
 import com.voidalliances.core.contracts.ContractResource
@@ -37,8 +38,11 @@ import com.voidalliances.core.contracts.Contracts
 import com.voidalliances.core.contracts.NpcBroker
 import com.voidalliances.core.contracts.NpcContract
 import com.voidalliances.core.contracts.NpcContractBoard
+import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.Resources
 import java.util.Locale
 
@@ -264,6 +268,120 @@ fun ContractsScreen(
                 onCancel = { declineTarget = null },
             )
         }
+    }
+}
+
+/**
+ * Демо-состояние для `@Preview`: две колонии с разными складами, 48 VC и
+ * доска, сгенерированная тем же детерминированным [Contracts.initial], что
+ * и на сервере, поэтому в превью видны настоящие предложения связных.
+ */
+private fun previewContractsState(now: Long = 1_700_000_000_000L): GameState {
+    val player = PlayerProfile(
+        id = "p1",
+        nickname = "COMMANDER",
+        faction = Faction.AEGIS,
+        voidCores = 48,
+    )
+    val home = Planet(
+        id = "pl_1",
+        systemId = "sys_1",
+        ownerId = "p1",
+        name = "Helios Prime",
+        biome = Biome.TERRAN,
+        resources = Resources(metal = 12_400.0, gas = 6_200.0, crystals = 1_850.0),
+        orbit = 1,
+    )
+    val outpost = Planet(
+        id = "pl_2",
+        systemId = "sys_1",
+        ownerId = "p1",
+        name = "Vesta Outpost",
+        biome = Biome.ICE,
+        resources = Resources(metal = 900.0, gas = 120.0, crystals = 40.0),
+        orbit = 2,
+    )
+    return GameState(
+        player = player,
+        planets = listOf(home, outpost),
+        serverTimestamp = now,
+        contracts = Contracts.initial(seed = 42L, now = now),
+    )
+}
+
+/** Панель целиком на типичном ландшафтном экране 800×360. */
+@Preview(name = "Contracts 800x360", widthDp = 800, heightDp = 360, showBackground = true)
+@Composable
+private fun PreviewContracts800x360() {
+    val state = remember { previewContractsState() }
+    Box(Modifier.fillMaxSize().background(VisorColors.Void)) {
+        ContractsScreen(state = state, accent = VisorColors.AegisAccent, onClose = {})
+    }
+}
+
+/** Тот же экран при системном шрифте 1.3×: проверка переносов и высоты строк. */
+@Preview(
+    name = "Contracts 800x360 (1.3x font)",
+    widthDp = 800,
+    heightDp = 360,
+    fontScale = 1.3f,
+    showBackground = true,
+)
+@Composable
+private fun PreviewContractsLargeFont800x360() {
+    val state = remember { previewContractsState() }
+    Box(Modifier.fillMaxSize().background(VisorColors.Void)) {
+        ContractsScreen(state = state, accent = VisorColors.AegisAccent, onClose = {})
+    }
+}
+
+/** Раскрытая карточка контракта с условиями, наградой и действиями. */
+@Preview(
+    name = "Contract Card Expanded 800x360 (1.3x font)",
+    widthDp = 800,
+    heightDp = 360,
+    fontScale = 1.3f,
+    showBackground = true,
+)
+@Composable
+private fun PreviewContractCardExpanded800x360() {
+    val state = remember { previewContractsState() }
+    val offer = state.contracts.offers.first()
+    Box(Modifier.fillMaxSize().background(VisorColors.Void).padding(12.dp)) {
+        ContractCard(
+            contract = offer.copy(deliveredAmount = offer.requiredAmount / 3),
+            accent = brokerColor(offer.broker),
+            now = state.serverTimestamp,
+            planet = state.planets.first(),
+            expanded = true,
+            onToggle = {},
+            onAccept = {},
+            onDeliver = {},
+            onReplace = {},
+            onDeclineRequest = {},
+        )
+    }
+}
+
+/** Предупреждение об отказе поверх панели: текст не должен обрезаться. */
+@Preview(
+    name = "Contract Decline Warning 800x360 (1.3x font)",
+    widthDp = 800,
+    heightDp = 360,
+    fontScale = 1.3f,
+    showBackground = true,
+)
+@Composable
+private fun PreviewContractDecline800x360() {
+    val state = remember { previewContractsState() }
+    val offer = state.contracts.offers.first()
+    Box(Modifier.fillMaxSize().background(VisorColors.Void)) {
+        DeclineConfirmCard(
+            contract = offer.copy(deliveredAmount = offer.requiredAmount / 2),
+            cooldownLabel = "КУЛДАУН 10 МИН",
+            onConfirm = {},
+            onCancel = {},
+        )
     }
 }
 
