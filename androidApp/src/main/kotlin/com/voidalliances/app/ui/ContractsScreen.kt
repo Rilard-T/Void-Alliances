@@ -5,10 +5,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -119,78 +122,101 @@ fun ContractsScreen(
                     height = 22.dp,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                VisorText(
-                    "${broker.geneLine} · ${broker.focus}",
-                    style = VisorType.micro,
-                    color = brokerColor,
-                    maxLines = 2,
-                )
-                VisorText(
-                    "РЕПУТАЦИЯ ${standing.reputation} · ДОВЕРИЕ ${standing.trustTier}/5 · " +
-                        "СДАНО ${standing.completed} · ОТКАЗОВ ${standing.declined}" +
-                        standingCooldownSuffix(standing, now),
-                    style = VisorType.micro,
-                    color = if (standing.cooldownUntil > now) VisorColors.VesperaSecondary else VisorColors.TextDim,
-                    maxLines = 2,
-                )
-
-                RefreshRow(
-                    board = board,
-                    now = now,
-                    voidCores = state.player.voidCores,
-                    accent = accent,
-                    onSpeedUpRefresh = onSpeedUpRefresh,
-                )
-
-                // Склад: награда и списание идут по конкретной колонии.
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorText("СКЛАД", style = VisorType.micro, color = VisorColors.TextDim)
-                    ownedPlanets.forEach { planet ->
-                        val selected = planet.id == selectedPlanet?.id
-                        VisorButton(
-                            label = planet.name.uppercase(Locale.US),
-                            accent = if (selected) accent else VisorColors.TextDim,
-                            onClick = { planetId = planet.id },
-                            modifier = Modifier.widthIn(max = 132.dp).height(22.dp),
-                        )
-                    }
-                }
-                if (selectedPlanet != null) {
-                    VisorText(
-                        "НА СКЛАДЕ: ${formatResources(selectedPlanet.resources)}",
-                        style = VisorType.micro,
-                        color = VisorColors.TextDim,
-                        maxLines = 2,
-                    )
-                }
-
-                BoxDivider()
-
-                if (offers.isEmpty()) {
-                    VisorText(
-                        if (standing.cooldownUntil > now) {
-                            "СЛОТ СВОБОДЕН: СВЯЗНОЙ НА КУЛДАУНЕ ДО ${timeLabel(standing.cooldownUntil, now)}"
-                        } else {
-                            "НЕТ ПРЕДЛОЖЕНИЙ: ОБНОВИТЕ ОКНО ЗА VC"
-                        },
-                        style = VisorType.micro,
-                        color = VisorColors.TextDim,
-                        maxLines = 2,
-                    )
-                }
-
+                // Вся информационная часть прокручивается вместе с карточками:
+                // при шрифте 1.3× фиксированная шапка съедала высоту, и список
+                // предложений схлопывался в ноль на экране 360dp по высоте.
                 LazyColumn(
                     Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false),
+                        .weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    item(key = "broker") {
+                        VisorText(
+                            "${broker.geneLine} · ${broker.focus}",
+                            style = VisorType.micro,
+                            color = brokerColor,
+                            maxLines = 3,
+                        )
+                    }
+
+                    item(key = "standing") {
+                        VisorText(
+                            "РЕПУТАЦИЯ ${standing.reputation} · ДОВЕРИЕ ${standing.trustTier}/5 · " +
+                                "СДАНО ${standing.completed} · ОТКАЗОВ ${standing.declined}" +
+                                standingCooldownSuffix(standing, now),
+                            style = VisorType.micro,
+                            color = if (standing.cooldownUntil > now) {
+                                VisorColors.VesperaSecondary
+                            } else {
+                                VisorColors.TextDim
+                            },
+                            maxLines = 3,
+                        )
+                    }
+
+                    item(key = "refresh") {
+                        RefreshRow(
+                            board = board,
+                            now = now,
+                            voidCores = state.player.voidCores,
+                            accent = accent,
+                            onSpeedUpRefresh = onSpeedUpRefresh,
+                        )
+                    }
+
+                    // Склад: награда и списание идут по конкретной колонии.
+                    item(key = "warehouse") {
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VisorText("СКЛАД", style = VisorType.micro, color = VisorColors.TextDim)
+                                ownedPlanets.forEach { planet ->
+                                    val selected = planet.id == selectedPlanet?.id
+                                    VisorButton(
+                                        label = planet.name.uppercase(Locale.US),
+                                        accent = if (selected) accent else VisorColors.TextDim,
+                                        onClick = { planetId = planet.id },
+                                        modifier = Modifier.widthIn(max = 132.dp).height(22.dp),
+                                    )
+                                }
+                            }
+                            if (selectedPlanet != null) {
+                                VisorText(
+                                    "НА СКЛАДЕ: ${formatResources(selectedPlanet.resources)}",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextDim,
+                                    maxLines = 2,
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "divider") { BoxDivider() }
+
+                    if (offers.isEmpty()) {
+                        item(key = "empty") {
+                            VisorText(
+                                if (standing.cooldownUntil > now) {
+                                    "СЛОТ СВОБОДЕН: СВЯЗНОЙ НА КУЛДАУНЕ ДО ${timeLabel(standing.cooldownUntil, now)}"
+                                } else {
+                                    "НЕТ ПРЕДЛОЖЕНИЙ: ОБНОВИТЕ ОКНО ЗА VC"
+                                },
+                                style = VisorType.micro,
+                                color = VisorColors.TextDim,
+                                maxLines = 3,
+                            )
+                        }
+                    }
+
                     items(offers, key = { it.id }) { contract ->
                         ContractCard(
                             contract = contract,
@@ -198,11 +224,8 @@ fun ContractsScreen(
                             now = now,
                             planet = selectedPlanet,
                             expanded = expandedId == contract.id,
-                            declineConfirm = declineTarget?.id == contract.id,
-                            cooldownLabel = standingCooldownLabel(board.standingFor(contract.broker), now),
                             onToggle = {
                                 expandedId = if (expandedId == contract.id) null else contract.id
-                                declineTarget = null
                             },
                             onAccept = {
                                 val planet = selectedPlanet
@@ -214,11 +237,6 @@ fun ContractsScreen(
                             },
                             onReplace = { onReplace(contract.id) },
                             onDeclineRequest = { declineTarget = contract },
-                            onDeclineConfirm = {
-                                declineTarget = null
-                                onDecline(contract.id)
-                            },
-                            onDeclineCancel = { declineTarget = null },
                         )
                     }
                 }
@@ -230,6 +248,21 @@ fun ContractsScreen(
                     modifier = Modifier.width(96.dp).height(22.dp),
                 )
             }
+        }
+
+        // Отказ подтверждается поверх панели: встроенный в раскрытую карточку
+        // блок уходил за нижний край списка, а строка «доставленные ресурсы не
+        // вернутся» обрезалась многоточием при шрифте 1.3×.
+        declineTarget?.let { target ->
+            DeclineConfirmCard(
+                contract = target,
+                cooldownLabel = standingCooldownLabel(board.standingFor(target.broker), now),
+                onConfirm = {
+                    declineTarget = null
+                    onDecline(target.id)
+                },
+                onCancel = { declineTarget = null },
+            )
         }
     }
 }
@@ -245,25 +278,115 @@ private fun RefreshRow(
 ) {
     val remaining = Contracts.refreshRemainingMs(board, now)
     val cost = Contracts.refreshCost(board)
+    val anyBrokerFree = Contracts.canSpeedUp(board, now)
+    val windowOpen = remaining <= 0L
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         VisorText(
-            if (remaining <= 0L) "ОКНО ОБНОВЛЕНИЯ ОТКРЫТО" else "ОБНОВЛЕНИЕ ЧЕРЕЗ ${durationLabel(remaining)}",
+            when {
+                windowOpen -> "ОКНО ОБНОВЛЕНИЯ ОТКРЫТО"
+                !anyBrokerFree ->
+                    "ОБНОВЛЕНИЕ ЧЕРЕЗ ${durationLabel(remaining)} · СВЯЗНЫЕ НА КУЛДАУНЕ"
+                else -> "ОБНОВЛЕНИЕ ЧЕРЕЗ ${durationLabel(remaining)}"
+            },
             style = VisorType.micro,
-            color = if (remaining <= 0L) accent else VisorColors.TextDim,
-            maxLines = 1,
+            color = if (windowOpen) accent else VisorColors.TextDim,
+            maxLines = 2,
             modifier = Modifier.weight(1f),
         )
-        VisorButton(
-            label = "УСКОРИТЬ · $cost VC",
-            accent = VisorColors.VoidCores,
-            enabled = voidCores >= cost,
-            onClick = onSpeedUpRefresh,
-            modifier = Modifier.widthIn(max = 148.dp).height(24.dp),
-        )
+        // Ускорение имеет смысл только пока окно закрыто и есть кому выдать
+        // предложение. Иначе сервер ничего не спишет, и кнопка с ценой VC
+        // показывала бы цену за пустое действие.
+        if (!windowOpen && anyBrokerFree) {
+            VisorButton(
+                label = "УСКОРИТЬ · $cost VC",
+                accent = VisorColors.VoidCores,
+                enabled = voidCores >= cost,
+                onClick = onSpeedUpRefresh,
+                modifier = Modifier.widthIn(max = 148.dp).height(24.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Подтверждение отказа поверх панели: предупреждение всегда целиком на экране,
+ * независимо от прокрутки списка и масштаба шрифта.
+ */
+@Composable
+private fun DeclineConfirmCard(
+    contract: NpcContract,
+    cooldownLabel: String,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable(interactionSource = interaction, indication = null, onClick = onCancel),
+        contentAlignment = Alignment.Center,
+    ) {
+        VisorPanel(
+            accent = VisorColors.ProgressAttack,
+            containerAlpha = 0.99f,
+            consumeClicks = true,
+            contentPadding = PaddingValues(12.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.86f)
+                .widthIn(max = 420.dp),
+        ) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                VisorText(
+                    "ОТКАЗ ОТ КОНТРАКТА",
+                    style = VisorType.title,
+                    color = VisorColors.ProgressAttack,
+                )
+                VisorText(
+                    contract.title,
+                    style = VisorType.label,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 2,
+                )
+                VisorText(
+                    buildString {
+                        append("ПОСЛЕ ОТКАЗА: ")
+                        append(cooldownLabel)
+                        append(". ДОСТАВЛЕННЫЕ РЕСУРСЫ НЕ ВЕРНУТСЯ")
+                        if (contract.deliveredAmount > 0) {
+                            append(": ${contract.deliveredAmount} ")
+                            append(contract.resource.shortLabel)
+                            append(" ОСТАНУТСЯ У СВЯЗНОГО")
+                        }
+                        append(".")
+                    },
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 4,
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    VisorButton(
+                        label = "ПОДТВЕРДИТЬ",
+                        accent = VisorColors.ProgressAttack,
+                        onClick = onConfirm,
+                        modifier = Modifier.weight(1f).height(28.dp),
+                    )
+                    VisorButton(
+                        label = "ОТМЕНА",
+                        accent = VisorColors.TextDim,
+                        onClick = onCancel,
+                        modifier = Modifier.weight(1f).height(28.dp),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -279,15 +402,11 @@ private fun ContractCard(
     now: Long,
     planet: Planet?,
     expanded: Boolean,
-    declineConfirm: Boolean,
-    cooldownLabel: String?,
     onToggle: () -> Unit,
     onAccept: () -> Unit,
     onDeliver: () -> Unit,
     onReplace: () -> Unit,
     onDeclineRequest: () -> Unit,
-    onDeclineConfirm: () -> Unit,
-    onDeclineCancel: () -> Unit,
 ) {
     val shape = remember { RoundedCornerShape(2.dp) }
     val expired = contract.expiresAt in 1..now
@@ -372,41 +491,7 @@ private fun ContractCard(
                 maxLines = 1,
             )
 
-            if (declineConfirm) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(VisorColors.ProgressAttack.copy(alpha = 0.10f), shape)
-                        .border(1.dp, VisorColors.ProgressAttack.copy(alpha = 0.7f), shape)
-                        .padding(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorText(
-                        "ОТКАЗ: $cooldownLabel. ДОСТАВЛЕННЫЕ РЕСУРСЫ НЕ ВЕРНУТСЯ.",
-                        style = VisorType.micro,
-                        color = VisorColors.ProgressAttack,
-                        maxLines = 3,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    VisorButton(
-                        label = "ПОДТВЕРДИТЬ ОТКАЗ",
-                        accent = VisorColors.ProgressAttack,
-                        onClick = onDeclineConfirm,
-                        modifier = Modifier.weight(1f).height(26.dp),
-                    )
-                    VisorButton(
-                        label = "ОТМЕНА",
-                        accent = VisorColors.TextDim,
-                        onClick = onDeclineCancel,
-                        modifier = Modifier.weight(1f).height(26.dp),
-                    )
-                }
-            } else if (contract.status == com.voidalliances.core.contracts.ContractStatus.OFFERED) {
+            if (contract.status == com.voidalliances.core.contracts.ContractStatus.OFFERED) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -414,7 +499,8 @@ private fun ContractCard(
                     VisorButton(
                         label = "ПРИНЯТЬ",
                         accent = accent,
-                        enabled = !expired,
+                        // Без колонии принимать некуда: контракт привязывается к складу.
+                        enabled = !expired && planet != null,
                         onClick = onAccept,
                         modifier = Modifier.weight(1f).height(26.dp),
                     )
