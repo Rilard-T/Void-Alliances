@@ -13,6 +13,7 @@ import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.StarSystem
+import com.voidalliances.core.model.WarpJumpWindow
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -653,13 +654,24 @@ fun SystemMapLayer(
                 val isArrived = mission.status == MissionStatus.ARRIVED
                 val isReturning = mission.status == MissionStatus.RETURNING
                 val isCross = state.isCrossSystem(mission)
+                val warpWarningMs = if (isCross) {
+                    state.crossSystemLegs(activeSystemId)[mission.missionId]?.let { leg ->
+                        val departing = if (isReturning) !leg.leaving else leg.leaving
+                        WarpJumpWindow.warningRemainingMs(mission, now, departing)
+                    }
+                } else {
+                    null
+                }
+                val warpWarningSeconds = warpWarningMs?.let { ((it + 999L) / 1_000L).toInt() }
                 val badgeColor = when {
+                    warpWarningSeconds != null -> VisorColors.PirateRaid
                     isArrived -> VisorColors.AegisAccent
                     isReturning -> accent
                     mission.targetAnomalyId != null -> VisorColors.VesperaAccent
                     else -> VisorColors.ProgressAttack
                 }
                 val prefix = when {
+                    warpWarningSeconds != null -> "ВАРП ${warpWarningSeconds}с"
                     isArrived -> "ORBIT"
                     isCross && isReturning -> "WARP IN"
                     isCross -> "WARP"

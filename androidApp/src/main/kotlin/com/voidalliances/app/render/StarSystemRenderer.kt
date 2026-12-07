@@ -13,6 +13,7 @@ import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
+import com.voidalliances.core.model.WarpJumpWindow
 import com.voidalliances.app.debug.DevLog
 import kotlin.math.cos
 import kotlin.math.sin
@@ -523,6 +524,38 @@ class StarSystemRenderer(
             if (pose != null) {
                 drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ)
             }
+        }
+
+        // Предпрыжковое окно 5–10 с: подсвечиваем точку выхода в варп на границе
+        // и ведём к ней вектор от корабля, чтобы прыжок не выглядел уходом за экран.
+        missions.forEachIndexed { i, mission ->
+            val leg = scene.crossSystemLegs[mission.missionId] ?: return@forEachIndexed
+            val departing = if (mission.status == MissionStatus.RETURNING) !leg.leaving else leg.leaving
+            val remaining = WarpJumpWindow.warningRemainingMs(
+                mission = mission,
+                now = now,
+                departing = departing,
+                legFraction = CROSS_SYSTEM_LEG_FRACTION,
+            ) ?: return@forEachIndexed
+            val edge = edgePoint(leg.edgeAngleRad)
+            val pulse = 0.55f + 0.45f * ((remaining % 1_000L) / 1_000f)
+            GLES30.glDepthMask(false)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            drawGlowBillboard(
+                center = edge,
+                size = 0.6f,
+                color = Rgba(0.35f, 0.85f, 1f),
+                intensity = 0.9f * pulse,
+                falloff = 2.2f,
+                viewProj = vpMatrix,
+                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+            )
+            val pose = missionPoses.getOrNull(i)
+            if (pose != null) {
+                drawBeam(pose.pos, edge, 0.012f, Rgba(0.35f, 0.85f, 1f), 0.7f, vpMatrix)
+            }
+            GLES30.glDepthMask(true)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         }
 
         // Publish planet + anomaly + mission + stationed fleet screen positions for the Compose overlay.

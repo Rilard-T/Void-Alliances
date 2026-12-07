@@ -7,6 +7,7 @@ import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.OrbitalDefenseNetwork
 import com.voidalliances.app.debug.DevLog
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -364,42 +365,18 @@ class PlanetRenderer(
         // Кольцо вокруг планеты убрано: оно рисовалось в нижней половине экрана
         // и перехватывало касания по зданиям/функциям.
         val sp = shipProgram ?: return
-        val oModel = rotPlanet.copyOf()
-        val geoDir = GEOSTATIONARY_LOCAL_DIR
-        Matrix.translateM(oModel, 0, geoDir[0] * orbitalRadius, geoDir[1] * orbitalRadius, geoDir[2] * orbitalRadius)
-        // Orient turret outward away from sphere surface along +X.
-        Matrix.rotateM(oModel, 0, -24f, 0f, 1f, 0f)
-
-        val oMvp = FloatArray(16)
         sp.use()
         sp.setVec3("uAccent", accent.r, accent.g, accent.b)
         sp.setVec3("uLightDir", 0.55f, 0.72f, 0.42f)
         sp.setVec3("uCameraPos", 0f, 0f, cameraDistance)
 
-        if (slot.level >= 1 || slot.isUpgrading) {
-            val scale = 0.38f + (slot.level.coerceIn(1, 10) - 1) * 0.015f
-            Matrix.scaleM(oModel, 0, scale, scale, scale)
-            Matrix.multiplyMM(oMvp, 0, vpMatrix, 0, oModel, 0)
-            val asset = ShipAssetCatalog.forCombatant(faction, CombatantType.ORBITAL_DEFENSE)
-            val meshKey = asset?.key ?: ShipAssetCatalog.proceduralKey(CombatantType.ORBITAL_DEFENSE)
-            val diffuseMap = asset?.diffusePath?.let(textureProvider::texture)
-            val emissiveMap = asset?.emissivePath?.let(textureProvider::texture)
-            sp.setMat4("uMvp", oMvp)
-            sp.setMat4("uModel", oModel)
-            sp.setVec3("uColor", 0.55f, 0.70f, 0.85f)
-            sp.setFloat("uGlow", if (slot.isUpgrading) 0.55f else 0.25f)
-            sp.setFloat("uEmissive", if (slot.isUpgrading) 0.30f else 0.14f)
-            sp.setInt("uHasTexture", if (diffuseMap != null) 1 else 0)
-            if (diffuseMap != null) {
-                sp.setInt("uDiffuse", 0)
-                sp.setInt("uEmissiveMap", 1)
-                sp.setFloat("uEmissiveBoost", 1.5f)
-                diffuseMap.bind(0)
-                (emissiveMap ?: GpuTexture.NONE).bind(1)
-            }
-            meshCache.get(meshKey).draw()
-        } else {
+        if (slot.level < OrbitalDefenseNetwork.MIN_LEVEL && !slot.isUpgrading) {
+            // Слот ещё не построен: маленький маркер на месте будущей сети.
+            val oModel = rotPlanet.copyOf()
+            val geoDir = GEOSTATIONARY_LOCAL_DIR
+            Matrix.translateM(oModel, 0, geoDir[0] * orbitalRadius, geoDir[1] * orbitalRadius, geoDir[2] * orbitalRadius)
             Matrix.scaleM(oModel, 0, 0.09f, 0.09f, 0.09f)
+            val oMvp = FloatArray(16)
             Matrix.multiplyMM(oMvp, 0, vpMatrix, 0, oModel, 0)
             sp.setMat4("uMvp", oMvp)
             sp.setMat4("uModel", oModel)
@@ -408,6 +385,45 @@ class PlanetRenderer(
             sp.setFloat("uGlow", 0.4f)
             sp.setFloat("uEmissive", 0.35f)
             meshCache.get(MeshKeys.OCTAHEDRON).draw()
+            return
+        }
+
+        // Сеть компактных платформ: уровень добавляет батареи по контуру,
+        // а не раздувает одну модель. Размер платформы фиксирован.
+        val level = slot.level.coerceAtLeast(OrbitalDefenseNetwork.MIN_LEVEL)
+        val platforms = OrbitalDefenseNetwork.platforms(level, orbitalRadius)
+        val asset = ShipAssetCatalog.forCombatant(faction, CombatantType.ORBITAL_DEFENSE)
+        val meshKey = asset?.key ?: ShipAssetCatalog.proceduralKey(CombatantType.ORBITAL_DEFENSE)
+        val diffuseMap = asset?.diffusePath?.let(textureProvider::texture)
+        val emissiveMap = asset?.emissivePath?.let(textureProvider::texture)
+        sp.setVec3("uColor", 0.55f, 0.70f, 0.85f)
+        sp.setFloat("uGlow", if (slot.isUpgrading) 0.55f else 0.25f)
+        sp.setFloat("uEmissive", if (slot.isUpgrading) 0.30f else 0.14f)
+        sp.setInt("uHasTexture", if (diffuseMap != null) 1 else 0)
+        if (diffuseMap != null) {
+            sp.setInt("uDiffuse", 0)
+            sp.setInt("uEmissiveMap", 1)
+            sp.setFloat("uEmissiveBoost", 1.5f)
+            diffuseMap.bind(0)
+            (emissiveMap ?: GpuTexture.NONE).bind(1)
+        }
+        val platformScale = 0.17f
+        platforms.forEach { platform ->
+            val oModel = rotPlanet.copyOf()
+            Matrix.translateM(oModel, 0, platform.x, platform.y, platform.z)
+            // Батарея смотрит наружу от контура, а не в центр планеты.
+            Matrix.rotateM(
+                oModel,
+                0,
+                Math.toDegrees(atan2(-platform.z.toDouble(), platform.x.toDouble())).toFloat(),
+                0f, 1f, 0f,
+            )
+            Matrix.scaleM(oModel, 0, platformScale, platformScale, platformScale)
+            val oMvp = FloatArray(16)
+            Matrix.multiplyMM(oMvp, 0, vpMatrix, 0, oModel, 0)
+            sp.setMat4("uMvp", oMvp)
+            sp.setMat4("uModel", oModel)
+            meshCache.get(meshKey).draw()
         }
     }
 
