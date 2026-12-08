@@ -1142,6 +1142,9 @@ class StarSystemRenderer(
     }
 
     private companion object {
+        /** Визуальный радиус 3D-планет в системе (~1.55× от прежних 0.22f). */
+        const val PLANET_RENDER_RADIUS = 0.34f
+
         /** Минимальная дистанция ручного зума (включая фокус на планете/корабле). */
         const val MIN_ZOOM_DISTANCE = PLANET_RENDER_RADIUS * 4f
 
@@ -1150,9 +1153,6 @@ class StarSystemRenderer(
 
         /** Визуальный радиус 3D-звезды в центре системы. */
         const val STAR_RENDER_RADIUS = 0.42f
-
-        /** Визуальный радиус 3D-планет в системе (~1.55× от прежних 0.22f). */
-        const val PLANET_RENDER_RADIUS = 0.34f
 
         /** Безопасный орбитальный радиус выхода/подлёта кораблей (`planetRadius * 1.85f`). */
         const val SAFE_ORBIT_RADIUS = PLANET_RENDER_RADIUS * 1.85f
