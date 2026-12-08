@@ -484,9 +484,18 @@ class StarSystemRenderer(
             val ax = pos[0]
             val ay = pos[1]
             val az = pos[2]
+            // Размер маркера привязан к дистанции камеры: при сильном
+            // приближении (фокус на корабле) он ужимается и не раздувается на
+            // четверть экрана, а в широком обзоре остаётся заметным.
+            val camDx = ax - eyeX
+            val camDy = ay - eyeY
+            val camDz = az - eyeZ
+            val camDistance = sqrt(camDx * camDx + camDy * camDy + camDz * camDz)
+            val markerScale = (ANOMALY_MARKER_BASE_SCALE * (camDistance / ANOMALY_MARKER_REFERENCE_DISTANCE))
+                .coerceIn(ANOMALY_MARKER_MIN_SCALE, ANOMALY_MARKER_MAX_SCALE)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, ax, ay, az)
-            Matrix.scaleM(modelMatrix, 0, 0.16f, 0.16f, 0.16f)
+            Matrix.scaleM(modelMatrix, 0, markerScale, markerScale, markerScale)
             val amvp = FloatArray(16)
             Matrix.multiplyMM(amvp, 0, vpMatrix, 0, modelMatrix, 0)
             shipProgram.use()
@@ -505,7 +514,7 @@ class StarSystemRenderer(
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
             drawGlowBillboard(
                 center = floatArrayOf(ax, ay, az),
-                size = 0.55f,
+                size = markerScale * ANOMALY_MARKER_GLOW_RATIO,
                 color = Rgba(1f, 0.72f, 0.22f),
                 intensity = 0.9f,
                 falloff = 2.6f,
@@ -790,18 +799,34 @@ class StarSystemRenderer(
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         GLES30.glDepthMask(true)
+        // Меши кораблей и печёные `.obj` нарисованы с CCW-обходом наружу
+        // (проверено по `vn` в ассетах), поэтому отсекаем задние грани: без этого
+        // внутренние грани корпуса рисовались поверх и давали чёрные артефакты.
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glCullFace(GLES30.GL_BACK)
+        GLES30.glFrontFace(GLES30.GL_CCW)
         if (shipDiffuse != null) {
             GLES30.glDisable(GLES30.GL_BLEND)
         } else {
             GLES30.glEnable(GLES30.GL_BLEND)
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         }
+        // Ключевой свет — звезда в центре системы: раньше все корабли
+        // освещались фиксированным направлением (0.5, 0.7, 0.4), поэтому
+        // относительно звезды половина корпусов уходила в чёрный силуэт.
+        val ldx = -pose.pos[0]
+        val ldy = -pose.pos[1]
+        val ldz = -pose.pos[2]
+        val lightLen = sqrt(ldx * ldx + ldy * ldy + ldz * ldz)
+        val lx = if (lightLen > 1e-3f) ldx / lightLen else 0.5f
+        val ly = if (lightLen > 1e-3f) ldy / lightLen else 0.7f
+        val lz = if (lightLen > 1e-3f) ldz / lightLen else 0.4f
         shipProgram.use()
         shipProgram.setMat4("uMvp", mmvp)
         shipProgram.setMat4("uModel", sm)
         shipProgram.setVec3("uColor", pose.color.r, pose.color.g, pose.color.b)
         shipProgram.setVec3("uAccent", currentAccent.r, currentAccent.g, currentAccent.b)
-        shipProgram.setVec3("uLightDir", 0.5f, 0.7f, 0.4f)
+        shipProgram.setVec3("uLightDir", lx, ly, lz)
         shipProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
         shipProgram.setFloat("uGlow", 0.25f)
         shipProgram.setFloat("uEmissive", 0.20f)
@@ -809,12 +834,19 @@ class StarSystemRenderer(
         if (shipDiffuse != null) {
             shipProgram.setInt("uDiffuse", 0)
             shipProgram.setInt("uEmissiveMap", 1)
-            shipProgram.setFloat("uEmissiveBoost", 1.5f)
+            shipProgram.setFloat("uEmissiveBoost", 1.15f)
             shipDiffuse.bind(0)
             (shipEmissive ?: GpuTexture.NONE).bind(1)
+        } else {
+            // Без карт корпус не должен унаследовать текстуру планеты с юнита 0.
+            GpuTexture.NONE.bind(0)
         }
         meshCache.get(shipKey).draw()
 
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        // Снимаем текстуры корабля с текстурных юнитов, чтобы следующая сцена
+        // (планеты, орбиты, облака) не получила чужую карту.
+        GpuTexture.NONE.bind(1)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glDepthMask(true)
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -1038,6 +1070,21 @@ class StarSystemRenderer(
 
         /** Радиус условной границы системы для маркеров межсистемных флотов. */
         const val SYSTEM_EDGE_RADIUS = 7.5f
+
+        /** Радиус маркера аномалии на опорной дистанции камеры. */
+        const val ANOMALY_MARKER_BASE_SCALE = 0.16f
+
+        /** Дистанция камеры, на которой маркер имеет базовый радиус. */
+        const val ANOMALY_MARKER_REFERENCE_DISTANCE = 7.0f
+
+        /** Нижний предел размера маркера (сильный зум на корабле). */
+        const val ANOMALY_MARKER_MIN_SCALE = 0.045f
+
+        /** Верхний предел размера маркера (широкий обзор системы). */
+        const val ANOMALY_MARKER_MAX_SCALE = 0.22f
+
+        /** Ореол маркера аномалии относительно его радиуса. */
+        const val ANOMALY_MARKER_GLOW_RATIO = 3.4f
 
         /** Период, после которого фаза заворачивается (сутки в секундах). */
         const val SIMULATION_WRAP_SECONDS = 86_400.0

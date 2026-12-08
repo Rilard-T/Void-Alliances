@@ -393,7 +393,10 @@ out vec2 vUv;
 void main() {
     vec4 world = uModel * vec4(aPos, 1.0);
     vWorldPos = world.xyz;
-    vNormal = mat3(uModel) * aNormal;
+    // Нормаль в мировое пространство и сразу нормализуем: модельная матрица
+    // корабля — это поворот с равномерным масштабом, поэтому mat3(uModel)
+    // эквивалентна нормальной матрице (обратное транспонирование не нужно).
+    vNormal = normalize(mat3(uModel) * aNormal);
     vUv = aUv;
     gl_Position = uMvp * vec4(aPos, 1.0);
 }
@@ -408,7 +411,7 @@ in vec2 vUv;
 
 uniform vec3  uColor;          // hull tint, used by the procedural meshes
 uniform vec3  uAccent;         // faction accent
-uniform vec3  uLightDir;
+uniform vec3  uLightDir;       // world-space direction to the key light (the star)
 uniform vec3  uCameraPos;
 uniform float uGlow;
 uniform float uEmissive;
@@ -419,33 +422,56 @@ uniform sampler2D uEmissiveMap;
 
 out vec4 fragColor;
 
+// Мягкая полусферическая подсветка: холодный «верх» (свет звёзд/туманности)
+// и тёмно-стальной «низ». Теневая сторона корпуса остаётся читаемой, но не
+// выглядит залитой светом.
+const vec3 AMBIENT_SKY    = vec3(0.17, 0.23, 0.34);
+const vec3 AMBIENT_GROUND = vec3(0.045, 0.06, 0.10);
+const vec3 RIM_TINT       = vec3(0.45, 0.72, 1.00);
+
 void main() {
     float nLen = length(vNormal);
     vec3 n = nLen > 1e-5 ? vNormal / nLen : vec3(0.0, 1.0, 0.0);
     vec3 viewDir = normalize(uCameraPos - vWorldPos);
-    float ndl = max(dot(n, normalize(uLightDir)), 0.0);
-    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.6);
-    float facet = 0.32 + 0.68 * ndl;
+    vec3 lightDir = normalize(uLightDir);
 
-    vec3 color;
+    // Половина Ламберта: терминатор мягкий, теневая сторона не проваливается
+    // в чистый чёрный даже на фоне яркой звезды.
+    float ndl = dot(n, lightDir) * 0.5 + 0.5;
+    float diffuse = ndl * ndl;
+    float hemi = n.y * 0.5 + 0.5;
+    vec3 ambient = mix(AMBIENT_GROUND, AMBIENT_SKY, hemi);
+
+    // Умеренный блик: только на освещённой стороне и с малой силой, чтобы на
+    // корпусе не появлялись выжженные белые пятна.
+    vec3 halfDir = normalize(lightDir + viewDir);
+    float spec = pow(max(dot(n, halfDir), 0.0), 44.0) * 0.30 * smoothstep(0.45, 1.0, ndl);
+
+    // Мягкий контровой свет по касательной к силуэту — отделяет корабль от
+    // чёрного космоса холодным кантом.
+    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.3);
+    vec3 rimLight = RIM_TINT * rim * (0.20 + 0.40 * (1.0 - diffuse));
+
+    vec3 albedo;
     float alpha;
     if (uHasTexture == 1) {
-        // Baked hull: keep the authored plating, then add a weak ambient term so
-        // the night side of the asset stays readable against the void.
-        vec3 albedo = texture(uDiffuse, vUv).rgb;
-        color = albedo * facet + albedo * 0.22 * (1.0 - ndl);
-        color += uAccent * rim * 0.18;
+        albedo = texture(uDiffuse, vUv).rgb;
+        alpha = 1.0;
+    } else {
+        albedo = uColor;
+        alpha = clamp(0.86 + rim * 0.14, 0.0, 1.0);
+    }
+
+    vec3 color = albedo * (ambient + 0.9 * diffuse) + vec3(spec) + rimLight;
+    if (uHasTexture == 1) {
         // Additive engine glow: the emissive map only covers thruster bells and
         // running lights, so adding it reads as light instead of paint.
         color += texture(uEmissiveMap, vUv).rgb * uEmissiveBoost;
-        alpha = 1.0;
     } else {
-        color = uColor * facet;
-        color += uAccent * rim * 0.85;
-        color += uAccent * uGlow;
-        color += uAccent * uEmissive;
-        alpha = clamp(0.86 + rim * 0.14, 0.0, 1.0);
+        color += uAccent * (uGlow + uEmissive);
     }
+    // Мягкий срез вместо жёсткого клиппинга в белый.
+    color = min(color, vec3(1.0));
     fragColor = vec4(color, alpha);
 }
 """

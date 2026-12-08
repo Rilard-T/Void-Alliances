@@ -92,13 +92,13 @@ class AssetTextureProvider(
     private fun load(assetPath: String): GpuTexture? {
         val bitmap = AssetDataCache.getOrLoadBitmap(assets, assetPath) ?: return null
         // Do not recycle bitmap: it is shared from the process-wide AssetDataCache.
-        return runCatching { upload(bitmap) }.getOrElse { error ->
+        return runCatching { upload(bitmap, assetPath) }.getOrElse { error ->
             Log.w(TAG, "Texture upload failed for $assetPath ($error)")
             null
         }
     }
 
-    private fun upload(bitmap: Bitmap): GpuTexture {
+    private fun upload(bitmap: Bitmap, assetPath: String): GpuTexture {
         val ids = IntArray(1)
         GLES30.glGenTextures(1, ids, 0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ids[0])
@@ -108,6 +108,16 @@ class AssetTextureProvider(
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+        // Печёные атласы корпусов (`assets/models/*_diffuse.png`) склеены из
+        // тысяч мелких UV-островов без зазоров. На глубоких мип-уровнях
+        // линейная фильтрация смешивает соседние острова и на корпусе
+        // появляются рваные цветные пятна от чужих участков атласа. Ограничиваем
+        // LOD и зажимаем край, чтобы корабль читал только свой остров.
+        if (assetPath.startsWith(HULL_ATLAS_DIRECTORY)) {
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D, GL_TEXTURE_MAX_LOD, HULL_ATLAS_MAX_LOD)
+        }
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         return GpuTexture(ids[0])
     }
@@ -129,5 +139,12 @@ class AssetTextureProvider(
 
     private companion object {
         const val TAG = "AssetTextureProvider"
+
+        /** Каталог печёных атласов корпусов в APK/OTA ассетах. */
+        const val HULL_ATLAS_DIRECTORY = "models/"
+
+        /** `GL_TEXTURE_MAX_LOD`: глубже второго уровня атлас корпуса уже «плывёт». */
+        const val GL_TEXTURE_MAX_LOD = 0x813B
+        const val HULL_ATLAS_MAX_LOD = 1f
     }
 }
