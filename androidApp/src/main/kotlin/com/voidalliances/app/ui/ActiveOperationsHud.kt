@@ -201,10 +201,10 @@ fun ActiveOperationsHud(
                     val rem = (complete - now).coerceAtLeast(0L)
                     val cost = Economy.speedUpCoreCost(rem)
                     OperationRow(
-                        tag = "BUILD",
+                        tag = "СТРОЙ",
                         tagColor = VisorColors.VesperaAccent,
                         icon = slot.type?.let { VisorIcons.buildingIcon(it) },
-                        title = "${slot.type?.let(::shortName) ?: "SITE"} L${slot.level + 1} · ${planet.name.uppercase(Locale.US)}",
+                        title = "${slot.type?.let(::shortName) ?: "УЧАСТОК"} L${slot.level + 1} · ${planet.name.uppercase(Locale.US)}",
                         status = formatDuration(rem),
                         actionLabel = "${cost}VC",
                         actionEnabled = state.player.voidCores >= cost,
@@ -218,7 +218,7 @@ fun ActiveOperationsHud(
                     val rem = (order.completesAt - now).coerceAtLeast(0L)
                     val cost = Economy.speedUpCoreCost(rem)
                     OperationRow(
-                        tag = "YARD",
+                        tag = "ВЕРФЬ",
                         tagColor = accent,
                         icon = VisorIcons.shipSilhouette(order.shipType.hull),
                         title = "${order.shipType.hull.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
@@ -235,7 +235,7 @@ fun ActiveOperationsHud(
                     val rem = (order.completesAt - now).coerceAtLeast(0L)
                     val cost = Economy.speedUpCoreCost(rem)
                     OperationRow(
-                        tag = "TROOP",
+                        tag = "КАЗАРМ",
                         tagColor = accent,
                         icon = VisorIcons.troopIcon(order.troopType),
                         title = "${order.troopType.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
@@ -252,8 +252,8 @@ fun ActiveOperationsHud(
                     val originName = state.planet(mission.originPlanetId)?.name?.uppercase(Locale.US) ?: mission.originPlanetId
                     val targetName = mission.targetName?.uppercase(Locale.US)
                         ?: mission.targetPlanetId?.let { state.planet(it)?.name?.uppercase(Locale.US) }
-                        ?: mission.targetAnomalyId?.let { state.anomaly(it)?.type?.displayName?.uppercase(Locale.US) ?: "ANOMALY" }
-                        ?: "TARGET"
+                        ?: mission.targetAnomalyId?.let { state.anomaly(it)?.type?.displayName?.uppercase(Locale.US) ?: "АНОМАЛИЯ" }
+                        ?: "ЦЕЛЬ"
                     val isArrived = mission.status == MissionStatus.ARRIVED
                     // На орбите флот отрабатывает процедуру: показываем её таймер,
                     // а не «ARRIVED», иначе казалось, что миссия уже схлопнулась.

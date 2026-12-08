@@ -360,7 +360,7 @@ fun VoidAlliancesApp(
         scope.launch {
             runCatching { block() }
                 .onFailure { err ->
-                    val msg = (err as? GameException)?.message ?: err.message ?: "Unknown error"
+                    val msg = (err as? GameException)?.message ?: err.message ?: "Неизвестная ошибка"
                     DevLog.warn("Action", msg)
                     error = msg
                 }
@@ -547,12 +547,29 @@ fun VoidAlliancesApp(
             }
             val activeSystemName = activeSystemId?.let { state.system(it)?.name } ?: "—"
             val scaleHeaderLabel = when (scale) {
-                MapScale.GALAXY -> "GALAXY // ${state.systems.size} SYSTEMS"
-                MapScale.SYSTEM -> "SYSTEM // ${activeSystemName.uppercase()}"
-                MapScale.BASE -> "BASE // ${(ownPlanet?.name ?: "—").uppercase()}"
+                MapScale.GALAXY -> "ГАЛАКТИКА // ${state.systems.size} СИСТЕМ"
+                MapScale.SYSTEM -> "СИСТЕМА // ${activeSystemName.uppercase()}"
+                MapScale.BASE -> "БАЗА // ${(ownPlanet?.name ?: "—").uppercase()}"
             }
 
             val pendingAllianceApps = state.playerAlliance()?.pendingApplications?.size ?: 0
+            // [QA-08] Бейджи разделов верхнего HUD: сколько контрактов можно взять
+            // и сколько технологий доступно к исследованию прямо сейчас.
+            val availableContracts = state.contracts.offers.count {
+                it.status == com.voidalliances.core.contracts.ContractStatus.OFFERED
+            }
+            val hudTechLabLevel = com.voidalliances.core.tech.TechTree.empireTechLabLevel(
+                state.planets,
+                state.player.id,
+            )
+            val availableTech = com.voidalliances.core.tech.TechTree.technologies.count { tech ->
+                com.voidalliances.core.tech.TechTree.canResearch(
+                    state.techTree,
+                    tech.id,
+                    hudTechLabLevel,
+                    state.player.faction,
+                )
+            }
             val speedLabel = SimulationSpeed.labelFor(state.timeScale)
             AdaptiveHudScaffold(
                 visorVisible = visorVisible,
@@ -571,6 +588,11 @@ fun VoidAlliancesApp(
                         compactOverride = spec.compactTopBar,
                         onAllianceClick = { showAlliance = true },
                         pendingAllianceApps = pendingAllianceApps,
+                        onFleetClick = { showFleetTroops = true },
+                        onContractsClick = { showContracts = true },
+                        onTechClick = { showTech = true },
+                        availableContracts = availableContracts,
+                        availableTech = availableTech,
                         onJournalClick = {
                             showEmpireLog = true
                             seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()

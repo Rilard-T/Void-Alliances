@@ -1496,7 +1496,7 @@ fun RemotePlanetActionContent(
                                 )),
                             )
                         }, modifier = Modifier.width(32.dp).height(22.dp))
-                        VisorButton(label = "MAX", accent = accent, enabled = sel < maxCount, onClick = {
+                        VisorButton(label = "ВСЕ", accent = accent, enabled = sel < maxCount, onClick = {
                             updateTroops(selectedTroops + (troop to maxCount))
                         }, modifier = Modifier.width(38.dp).height(22.dp))
                     }
@@ -1906,7 +1906,7 @@ private fun CargoStepperRow(
                 modifier = Modifier.width(26.dp).height(22.dp),
             )
             VisorButton(
-                label = "MAX",
+                label = "ВСЕ",
                 accent = accent,
                 enabled = canAdd,
                 onClick = { onChange(maxAddable) },
@@ -2097,7 +2097,7 @@ fun AnomalyActionContent(
                         com.voidalliances.core.model.MissionStatus.IN_TRANSIT -> "В ПУТИ"
                         com.voidalliances.core.model.MissionStatus.ARRIVED -> "НА ОРБИТЕ"
                         com.voidalliances.core.model.MissionStatus.RETURNING -> "ВОЗВРАТ"
-                        else -> assignedMission.status.name
+                        else -> "ОЖИДАНИЕ"
                     }}",
                     style = VisorType.micro,
                     color = VisorColors.VesperaAccent,
@@ -2112,7 +2112,7 @@ fun AnomalyActionContent(
             if (peaceful) {
                 VisorText("МИРНЫЙ СИГНАЛ: ОХРАНЫ НЕТ", style = VisorType.micro, color = VisorColors.KryosAccent)
             } else {
-                VisorText("ОХРАНА (${anomaly.guardFaction.name}): ${anomaly.guardFleet.values.sum()} КОР.", style = VisorType.micro, color = VisorColors.ProgressAttack)
+                VisorText("ОХРАНА (${anomaly.guardFaction.displayName}): ${anomaly.guardFleet.values.sum()} КОР.", style = VisorType.micro, color = VisorColors.ProgressAttack)
                 if (Economy.revealsFleetComposition(scannerLevel)) {
                     VisorText(
                         "СОСТАВ ОХРАНЫ: ${anomaly.guardFleet.entries.joinToString(" · ") { "${it.key.hull.displayName} ${it.value}" }}",
@@ -2344,7 +2344,7 @@ private fun FleetShipSelectorRow(
                 modifier = Modifier.width(26.dp).height(22.dp),
             )
             VisorButton(
-                label = "MAX",
+                label = "ВСЕ",
                 accent = accent,
                 enabled = controlsEnabled && selectedCount < maxCount,
                 onClick = { onUpdateCount(maxCount) },

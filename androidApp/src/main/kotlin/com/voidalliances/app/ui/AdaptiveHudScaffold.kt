@@ -200,7 +200,7 @@ fun AdaptiveBottomHudBar(
                 Box {
                     VisorChip(
                         label = buildString {
-                            append("${shortLabel(currentColony.name, if (tightText) 7 else 9)} · HQ${currentColony.hqLevel}")
+                            append("${shortLabel(currentColony.name, if (tightText) 7 else 9)} · ШТАБ ${currentColony.hqLevel}")
                             if (chipRaid != null) {
                                 append(" ⚠ ${RaidIntel.report(chipRaid, raidScannerLevel, now).threatLabel}")
                             }
@@ -251,7 +251,7 @@ fun AdaptiveBottomHudBar(
                                             .minByOrNull { it.arrivesAt }
                                         val label = buildString {
                                             append(shortLabel(colony.name, 12))
-                                            append(" · HQ ${colony.hqLevel}")
+                                            append(" · ШТАБ ${colony.hqLevel}")
                                             if (colonyRaid != null) {
                                                 append(" · ⚠ ${formatDuration(colonyRaid.arrivesAt - now)}")
                                             }
@@ -344,7 +344,7 @@ fun AdaptiveBottomHudBar(
                 }
                 if (onOpenDebugLog != null) {
                     VisorSecondaryButton(
-                        label = "LOG",
+                        label = "ЛОГ",
                         accent = VisorColors.TextSecondary,
                         onClick = onOpenDebugLog,
                         modifier = Modifier.width(38.dp).height(24.dp),
@@ -410,7 +410,7 @@ private fun AdaptiveHudPreviewSample() {
                 )
             },
             leftContent = { spec ->
-                VisorText("BASE // HELIOS PRIME", style = VisorType.micro, color = VisorColors.TextDim)
+                VisorText("БАЗА // HELIOS PRIME", style = VisorType.micro, color = VisorColors.TextDim)
                 ActiveOperationsHud(
                     state = sampleState,
                     now = now,

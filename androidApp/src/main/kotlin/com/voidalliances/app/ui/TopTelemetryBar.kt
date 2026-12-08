@@ -71,6 +71,12 @@ fun TopTelemetryBar(
     compactOverride: Boolean? = null,
     onAllianceClick: () -> Unit = {},
     pendingAllianceApps: Int = 0,
+    /** Разделы верхнего HUD: флот, контракты и технологии на векторных иконках. */
+    onFleetClick: (() -> Unit)? = null,
+    onContractsClick: (() -> Unit)? = null,
+    onTechClick: (() -> Unit)? = null,
+    availableContracts: Int = 0,
+    availableTech: Int = 0,
     onJournalClick: () -> Unit = {},
     unreadEmpireEvents: Int = 0,
     hasRaidUnread: Boolean = false,
@@ -99,22 +105,6 @@ fun TopTelemetryBar(
         val forceCompact = compact || density.fontScale > 1.15f
         val avatarSize = if (compact) 20.dp else 22.dp
 
-        val allianceLong = buildString {
-            append("АЛЬЯНС")
-            if (pendingAllianceApps > 0) append(" +$pendingAllianceApps")
-        }
-        val allianceShort = buildString {
-            append("АЛЬ")
-            if (pendingAllianceApps > 0) append("+$pendingAllianceApps")
-        }
-        val journalLong = buildString {
-            append("ЖУРНАЛ")
-            if (unreadEmpireEvents > 0) append(" $unreadEmpireEvents")
-        }
-        val journalShort = buildString {
-            append("ЖУР")
-            if (unreadEmpireEvents > 0) append("$unreadEmpireEvents")
-        }
         val resourceText =
             "М${formatAmount(resources.metal)}·Г${formatAmount(resources.gas)}" +
                 "·К${formatAmount(resources.crystals)}·VC$voidCores"
@@ -185,8 +175,15 @@ fun TopTelemetryBar(
                 }
             }
         }
+        // [QA-08] Разделы верхнего HUD — чистые векторные иконки с бейджами:
+        // текст больше не занимает строку, поэтому бар помещается на 800×360
+        // при fontScale 1.3 и не «съедает» ширину у ресурсов/ника.
         val actionsCluster: @Composable (TopBarTier) -> Unit = { tier ->
-            val short = tier != TopBarTier.LONG
+            val iconSize = when (tier) {
+                TopBarTier.LONG -> 26.dp
+                TopBarTier.SHORT -> 24.dp
+                TopBarTier.DENSE -> 22.dp
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(
                     when (tier) {
@@ -198,64 +195,105 @@ fun TopTelemetryBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (actionsVisible) {
-                    VisorButton(
-                        label = if (short) allianceShort else allianceLong,
-                        accent = if (pendingAllianceApps > 0) VisorColors.VoidCores else themeSecondary,
-                        onClick = onAllianceClick,
-                        modifier = Modifier.height(22.dp),
-                    )
-                    VisorButton(
-                        label = if (short) journalShort else journalLong,
+                    onFleetClick?.let { openFleet ->
+                        VisorBadgeIconButton(
+                            icon = VisorIcons.HudFleet,
+                            contentDescription = "Флот и десант",
+                            onClick = openFleet,
+                            accent = accent,
+                            size = iconSize,
+                        )
+                    }
+                    onContractsClick?.let { openContracts ->
+                        VisorBadgeIconButton(
+                            icon = VisorIcons.HudContracts,
+                            contentDescription = "Контракты",
+                            onClick = openContracts,
+                            accent = VisorColors.VoidCores,
+                            size = iconSize,
+                            badge = if (availableContracts > 0) "$availableContracts" else null,
+                            badgeColor = VisorColors.VoidCores,
+                        )
+                    }
+                    onTechClick?.let { openTech ->
+                        VisorBadgeIconButton(
+                            icon = VisorIcons.HudTech,
+                            contentDescription = "Технологии",
+                            onClick = openTech,
+                            accent = themeSecondary,
+                            size = iconSize,
+                            badge = if (availableTech > 0) "$availableTech" else null,
+                            badgeColor = themeSecondary,
+                        )
+                    }
+                    VisorBadgeIconButton(
+                        icon = VisorIcons.HudJournal,
+                        contentDescription = when {
+                            hasRaidUnread -> "Журнал: новый налёт"
+                            unreadEmpireEvents > 0 -> "Журнал: $unreadEmpireEvents новых"
+                            else -> "Журнал событий"
+                        },
+                        onClick = onJournalClick,
                         accent = when {
                             hasRaidUnread -> VisorColors.PirateRaid
                             unreadEmpireEvents > 0 -> themeSecondary
-                            else -> VisorColors.TextDim
+                            else -> VisorColors.TextSecondary
                         },
-                        onClick = onJournalClick,
-                        modifier = Modifier.height(22.dp),
+                        size = iconSize,
+                        badge = when {
+                            hasRaidUnread -> "!"
+                            unreadEmpireEvents > 0 -> "$unreadEmpireEvents"
+                            else -> null
+                        },
+                        badgeColor = if (hasRaidUnread) VisorColors.PirateRaid else themeSecondary,
                     )
-                    VisorButton(
-                        label = speedLabel,
-                        accent = themeSecondary,
+                    VisorBadgeIconButton(
+                        icon = VisorIcons.HudAlliance,
+                        contentDescription = if (pendingAllianceApps > 0) {
+                            "Альянс: $pendingAllianceApps заявок"
+                        } else {
+                            "Альянс"
+                        },
+                        onClick = onAllianceClick,
+                        accent = if (pendingAllianceApps > 0) VisorColors.VoidCores else themeSecondary,
+                        size = iconSize,
+                        badge = if (pendingAllianceApps > 0) "$pendingAllianceApps" else null,
+                        badgeColor = VisorColors.VoidCores,
+                    )
+                    VisorBadgeIconButton(
+                        icon = VisorIcons.HudSpeed,
+                        contentDescription = "Скорость симуляции $speedLabel",
                         onClick = onCycleSpeed,
-                        modifier = Modifier.height(22.dp),
-                    )
-                    VisorButton(
-                        label = "DEV",
                         accent = themeSecondary,
-                        onClick = onDevClick,
-                        modifier = Modifier.height(22.dp),
+                        size = iconSize,
+                        badge = speedLabel,
+                        badgeColor = VisorColors.TextPrimary,
                     )
                     onCosmeticsClick?.let { openCosmetics ->
                         val currentOnCosmeticsClick by rememberUpdatedState(openCosmetics)
-                        VisorButton(
-                            label = if (short) "КОСМ" else "КОСМЕТИКА",
-                            accent = themeSecondary,
+                        VisorBadgeIconButton(
+                            icon = VisorIcons.HudCosmetics,
+                            contentDescription = "Косметика планет",
                             onClick = { currentOnCosmeticsClick() },
-                            modifier = Modifier.height(22.dp),
+                            accent = themeSecondary,
+                            size = iconSize,
                         )
                     }
+                    VisorButton(
+                        label = "ОТЛ",
+                        accent = VisorColors.TextDim,
+                        onClick = onDevClick,
+                        modifier = Modifier.height(20.dp),
+                    )
                 }
                 if (settingsVisible) {
-                    Row(
-                        modifier = Modifier
-                            .height(22.dp)
-                            .background(VisorColors.Panel.copy(alpha = 0.85f), RoundedCornerShape(2.dp))
-                            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
-                            .pointerInput(Unit) { detectTapGestures { currentOnSettingsClick() } }
-                            .padding(horizontal = if (tier == TopBarTier.DENSE) 4.dp else 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        VisorIcon(
-                            imageVector = VisorIcons.Settings,
-                            tint = accent,
-                            size = 12.dp,
-                        )
-                        if (!compact) {
-                            VisorText("SET", style = VisorType.micro, color = VisorColors.TextPrimary)
-                        }
-                    }
+                    VisorBadgeIconButton(
+                        icon = VisorIcons.Settings,
+                        contentDescription = "Настройки",
+                        onClick = { currentOnSettingsClick() },
+                        accent = accent,
+                        size = iconSize,
+                    )
                 }
             }
         }
@@ -347,7 +385,7 @@ fun ProtectorateBadge() {
             .padding(horizontal = 5.dp, vertical = 1.dp),
         contentAlignment = Alignment.Center,
     ) {
-        VisorText("PROTECTORATE", style = VisorType.micro, color = VisorColors.AccentPrimary)
+        VisorText("ПРОТЕКТОРАТ", style = VisorType.micro, color = VisorColors.AccentPrimary)
     }
 }
 
@@ -417,10 +455,10 @@ fun SettingsDialog(
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
             ) {
-            VisorText("VISOR DISPLAY", style = VisorType.micro, color = VisorColors.TextDim)
+            VisorText("ВИЗОР", style = VisorType.micro, color = VisorColors.TextDim)
             Spacer(Modifier.height(4.dp))
             VisorButton(
-                label = if (visorVisible) "HIDE VISOR" else "SHOW VISOR",
+                label = if (visorVisible) "СКРЫТЬ ВИЗОР" else "ПОКАЗАТЬ ВИЗОР",
                 accent = accent,
                 onClick = onToggleVisor,
                 modifier = Modifier.fillMaxWidth().height(26.dp),
@@ -443,7 +481,7 @@ fun SettingsDialog(
                 }
             }
             Spacer(Modifier.height(4.dp))
-            VisorText("EMISSIVE: ${String.format(java.util.Locale.US, "%.2f", emissive)}", style = VisorType.micro, color = VisorColors.TextDim)
+            VisorText("СВЕЧЕНИЕ: ${String.format(java.util.Locale.US, "%.2f", emissive)}", style = VisorType.micro, color = VisorColors.TextDim)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf(0f, 0.5f, 1f, 1.5f, 2f, 3f).forEach { v ->
                     val selected = kotlin.math.abs(emissive - v) < 0.01f
@@ -462,7 +500,7 @@ fun SettingsDialog(
             VisorText("ГРАФИКА / ИНТЕРФЕЙС", style = VisorType.micro, color = VisorColors.TextDim)
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf("LOW" to 0, "MED" to 1, "HIGH" to 2).forEach { (label, v) ->
+                listOf("НИЗ" to 0, "СРЕД" to 1, "ВЫС" to 2).forEach { (label, v) ->
                     val selected = gfx == v
                     VisorButton(
                         label = label,
@@ -480,7 +518,7 @@ fun SettingsDialog(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     VisorText(label, style = VisorType.micro, color = VisorColors.TextPrimary)
                     VisorButton(
-                        label = if (value) "ON" else "OFF",
+                        label = if (value) "ВКЛ" else "ВЫКЛ",
                         accent = if (value) VisorColors.AccentPrimary else VisorColors.Danger,
                         onClick = {
                             val nv = !value
@@ -521,7 +559,7 @@ fun SettingsDialog(
                 modifier = Modifier.fillMaxWidth().height(22.dp),
             )
             Spacer(Modifier.height(10.dp))
-            VisorText("OTA ASSETS", style = VisorType.micro, color = VisorColors.TextDim)
+            VisorText("АССЕТЫ OTA", style = VisorType.micro, color = VisorColors.TextDim)
             Spacer(Modifier.height(4.dp))
             VisorText(
                 if (ota.cacheEmpty) "КЭШ: встроенные ассеты APK"

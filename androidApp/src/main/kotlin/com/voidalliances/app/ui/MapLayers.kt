@@ -341,7 +341,7 @@ fun PlanetBaseScreen(
         if (backdrop) {
             Box(Modifier.align(Alignment.TopStart).windowInsetsPadding(labelInsets).padding(start = 16.dp, top = 48.dp)) {
                 VisorText(
-                    "BASE // ${planet.name.uppercase(Locale.US)}",
+                    "БАЗА // ${planet.name.uppercase(Locale.US)}",
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
                 )
@@ -707,11 +707,11 @@ fun SystemMapLayer(
                         warpIndication.remainingMs,
                         warpIndication.entering,
                     )
-                    isArrived -> "ORBIT"
-                    isCross && isReturning -> "WARP IN"
-                    isCross -> "WARP"
-                    isReturning -> "HOME"
-                    mission.targetAnomalyId != null -> "RAID"
+                    isArrived -> "ОРБ"
+                    isCross && isReturning -> "ВАРП ВХ"
+                    isCross -> "ВАРП"
+                    isReturning -> "ДОМ"
+                    mission.targetAnomalyId != null -> "РЕЙД"
                     else -> missionTag(mission.missionType)
                 }
                 val remaining = if (isArrived) {
@@ -829,7 +829,7 @@ fun SystemMapLayer(
             if (showHeaderLabel) {
                 Box(Modifier.align(Alignment.TopStart).windowInsetsPadding(labelInsets).padding(start = 16.dp, top = 48.dp)) {
                     VisorText(
-                        "SYSTEM // ${system?.name?.uppercase(Locale.US) ?: "—"}",
+                        "СИСТЕМА // ${system?.name?.uppercase(Locale.US) ?: "—"}",
                         style = VisorType.micro,
                         color = VisorColors.TextDim,
                     )
@@ -1205,7 +1205,7 @@ fun GalaxyMapLayer(
                     else -> VisorColors.VesperaAccent
                 }
                 val orbitLeft = mission.orbitRemainingSeconds(now) * 1000L
-                val prefix = if (mission.status == MissionStatus.ARRIVED) "ORBIT" else if (isReturning) "RET" else missionTag(mission.missionType)
+                val prefix = if (mission.status == MissionStatus.ARRIVED) "ОРБ" else if (isReturning) "ВОЗВР" else missionTag(mission.missionType)
                 val timeLabel = if (mission.status == MissionStatus.ARRIVED) formatDuration(orbitLeft)
                 else formatDuration((mission.arrivalTime - now).coerceAtLeast(0L))
                 Box(
@@ -1230,11 +1230,11 @@ fun GalaxyMapLayer(
 
 /** Короткий читаемый тег типа миссии для орбитального маркера. */
 private fun missionTag(type: MissionType): String = when (type) {
-    MissionType.ATTACK -> "ATT"
-    MissionType.TRANSPORT -> "TRAN"
-    MissionType.DEPLOY -> "DEPL"
-    MissionType.COLONIZE -> "COL"
-    MissionType.SPY -> "SPY"
+    MissionType.ATTACK -> "АТК"
+    MissionType.TRANSPORT -> "ТРАН"
+    MissionType.DEPLOY -> "ПЕРЕБ"
+    MissionType.COLONIZE -> "КОЛ"
+    MissionType.SPY -> "РАЗВ"
 }
 
 @Composable

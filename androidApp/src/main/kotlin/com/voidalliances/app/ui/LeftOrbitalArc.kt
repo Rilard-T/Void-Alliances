@@ -142,7 +142,7 @@ fun VisorToggle(
         contentAlignment = Alignment.Center,
     ) {
         VisorText(
-            if (hidden) "▸ VISOR" else "▾ VISOR",
+            if (hidden) "▸ ВИЗОР" else "▾ ВИЗОР",
             style = VisorType.micro,
             color = if (hidden) accent else VisorColors.TextDim,
         )

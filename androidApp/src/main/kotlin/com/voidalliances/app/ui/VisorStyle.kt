@@ -670,7 +670,7 @@ fun ProfileDialog(
             Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     VisorText("VC: ${player.voidCores}", style = VisorType.micro, color = VisorColors.VoidCores)
-                    VisorText("STL: ${player.stellarCredits}", style = VisorType.micro, color = VisorColors.TextDim)
+                    VisorText("ЗВЁЗД: ${player.stellarCredits}", style = VisorType.micro, color = VisorColors.TextDim)
                     VisorText(
                         "КАЗНА: ${formatAmount(profile.totalResources.metal)} M · ${formatAmount(profile.totalResources.gas)} G · ${formatAmount(profile.totalResources.crystals)} C",
                         style = VisorType.micro,
@@ -1025,7 +1025,7 @@ fun ColonyRow(
                 }
             }
             VisorText(
-                "${colony.systemName} · ${colony.biomeName} · HQ ${colony.hqLevel}" +
+                "${colony.systemName} · ${colony.biomeName} · ШТАБ ${colony.hqLevel}" +
                     if (colony.isUpgrading) " · В РАБОТЕ" else "",
                 style = VisorType.micro,
                 color = VisorColors.TextDim,
@@ -1064,7 +1064,7 @@ fun CosmeticRow(
         Column(Modifier.weight(1f)) {
             VisorText(cosmetic.name, style = VisorType.label, color = VisorColors.TextPrimary)
             VisorText(
-                "${cosmetic.rarity.name} · ${cosmetic.category.name}",
+                "${cosmeticRarityLabel(cosmetic.rarity)} · ${cosmeticCategoryLabel(cosmetic.category)}",
                 style = VisorType.micro,
                 color = VisorColors.TextDim,
             )
@@ -1154,6 +1154,33 @@ private fun VisorPressSurface(
     }
 }
 
+/** Человекочитаемая редкость косметики вместо сырого имени enum. */
+private fun cosmeticRarityLabel(rarity: com.voidalliances.core.model.CosmeticRarity): String = when (rarity) {
+    com.voidalliances.core.model.CosmeticRarity.COMMON -> "ОБЫЧНЫЙ"
+    com.voidalliances.core.model.CosmeticRarity.RARE -> "РЕДКИЙ"
+    com.voidalliances.core.model.CosmeticRarity.EPIC -> "ЭПИЧЕСКИЙ"
+    com.voidalliances.core.model.CosmeticRarity.LEGENDARY -> "ЛЕГЕНДАРНЫЙ"
+}
+
+/** Человекочитаемая категория косметики вместо `SHIP_SKIN`-подобных кодов. */
+private fun cosmeticCategoryLabel(
+    category: com.voidalliances.core.model.CosmeticCategory,
+): String = when (category) {
+    com.voidalliances.core.model.CosmeticCategory.SHIP_SKIN -> "КОРПУС"
+    com.voidalliances.core.model.CosmeticCategory.TRAIL_VFX -> "СЛЕД"
+    com.voidalliances.core.model.CosmeticCategory.SHIELD_VFX -> "ЩИТ"
+    com.voidalliances.core.model.CosmeticCategory.WEAPON_VFX -> "ОРУЖИЕ"
+    com.voidalliances.core.model.CosmeticCategory.AVATAR_FRAME -> "АВАТАР"
+    com.voidalliances.core.model.CosmeticCategory.MONUMENT -> "МОНУМЕНТ"
+    com.voidalliances.core.model.CosmeticCategory.PLANET_ATMOSPHERE -> "АТМОСФЕРА"
+    com.voidalliances.core.model.CosmeticCategory.PLANET_NIGHT_LIGHTS -> "ОГНИ"
+    com.voidalliances.core.model.CosmeticCategory.PLANET_ORBITAL_RING -> "КОЛЬЦА"
+    com.voidalliances.core.model.CosmeticCategory.STAR_SPECTRUM -> "СПЕКТР"
+    com.voidalliances.core.model.CosmeticCategory.STAR_CORONA -> "КОРОНА"
+    com.voidalliances.core.model.CosmeticCategory.BINARY_SYSTEM -> "ДВОЙНАЯ"
+    com.voidalliances.core.model.CosmeticCategory.NEBULA_GLOW -> "НЕБУЛА"
+}
+
 /**
  * Компактная квадратная иконка-кнопка (`36–40.dp` зона тапа): карандаш
  * переименования, стрелка аккордеона, иконки нижней навигации.
@@ -1186,6 +1213,64 @@ fun VisorIconButton(
             size = 15.dp,
             contentDescription = contentDescription,
         )
+    }
+}
+
+/**
+ * Квадратная иконка-кнопка раздела HUD с числовым/символьным бейджем
+ * (непрочитанные события, входящие заявки, доступные контракты и технологии).
+ *
+ * Бейдж — маленькая капсула в правом верхнем углу: не расширяет кнопку и не
+ * ломает `SubcomposeLayout` верхнего бара на `800×360` при `fontScale = 1.3f`.
+ */
+@Composable
+fun VisorBadgeIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Color = VisorColors.AccentPrimary,
+    enabled: Boolean = true,
+    size: Dp = 26.dp,
+    badge: String? = null,
+    badgeColor: Color = accent,
+) {
+    Box(modifier = modifier.size(size)) {
+        VisorPressSurface(
+            enabled = enabled,
+            shape = RoundedCornerShape(4.dp),
+            fill = VisorColors.Surface.copy(alpha = 0.88f),
+            pressedFill = VisorColors.AccentSoftFill,
+            border = VisorColors.BorderSubtle,
+            pressedBorder = accent,
+            onClick = onClick,
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            VisorIcon(
+                imageVector = icon,
+                tint = if (enabled) accent else VisorColors.TextSecondary,
+                size = 15.dp,
+                contentDescription = contentDescription,
+            )
+        }
+        if (!badge.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .height(9.dp)
+                    .background(badgeColor, RoundedCornerShape(3.dp))
+                    .padding(horizontal = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                VisorText(
+                    badge,
+                    style = VisorType.micro.copy(fontSize = 7.sp, letterSpacing = 0.sp),
+                    color = VisorColors.BgDeep,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
