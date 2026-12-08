@@ -864,12 +864,21 @@ fun VoidAlliancesApp(
                         remotePlanet == null &&
                         selectedAnomaly == null
                     val isCompactOwnPlanetDrawer = isCompactSystemFocusDrawer && planetPanelOpen
+                    // Карточка планеты сама владеет прокруткой (шапка закреплена,
+                    // содержимое — в LazyColumn), поэтому дровер не оборачивает её
+                    // во второй verticalScroll.
+                    val planetPanelOwnsScroll = planetPanelOpen &&
+                        slot == null &&
+                        selectedMission == null &&
+                        selectedStationedPlanet == null &&
+                        remotePlanet == null &&
+                        selectedAnomaly == null
                     val ownPlanetDamagedCount = ownPlanet.slots.count { it.damaged && it.type != null }
                     ActionDrawer(
                         visible = drawerOpen,
                         accent = accent,
                         onClose = { clearSelection() },
-                        scrollable = drawerOpen && remotePlanet == null && selectedAnomaly == null,
+                        scrollable = drawerOpen && !planetPanelOwnsScroll && remotePlanet == null && selectedAnomaly == null,
                         widthFraction = if (isCompactSystemFocusDrawer) spec.ownPlanetDrawerFraction else spec.drawerMaxWidthFraction,
                         minWidth = if (isCompactSystemFocusDrawer) 220.dp else 260.dp,
                         maxWidth = if (isCompactSystemFocusDrawer) 420.dp else 640.dp,

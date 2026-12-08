@@ -109,6 +109,24 @@ fun ContractsScreen(
                     accent = accent,
                 )
 
+                // [CT-01] Сводка активного контракта всегда строится из живого
+                // стейта: человекочитаемое название, без сырого `contract.id`.
+                // Никакого `remember` — иначе после сдачи контракта залипало
+                // прежнее значение вместе с техническим ID.
+                val activeContract = board.offers.firstOrNull {
+                    it.status == com.voidalliances.core.contracts.ContractStatus.ACTIVE
+                }
+                VisorText(
+                    if (activeContract != null) {
+                        "АКТИВ: ${activeContract.title.ifBlank { activeContract.kind.displayName }}"
+                    } else {
+                        "АКТИВ: НЕТ АКТИВНОГО КОНТРАКТА"
+                    },
+                    style = VisorType.micro,
+                    color = if (activeContract != null) brokerColor(activeContract.broker) else VisorColors.TextDim,
+                    maxLines = 1,
+                )
+
                 // Три связных: переключение вида и его профиль/репутация.
                 VisorTabStrip(
                     tabs = NpcBroker.ordered().map { it.displayName to brokerColor(it) },
@@ -118,6 +136,39 @@ fun ContractsScreen(
                     height = 24.dp,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                // [CT-02] Шапка склада закреплена снаружи LazyColumn: чипы колоний
+                // с горизонтальным скроллом не обрезаются и не уезжают при прокрутке.
+                Column(
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorText("СКЛАД", style = VisorType.micro, color = VisorColors.TextDim)
+                        ownedPlanets.forEach { planet ->
+                            VisorChip(
+                                label = planet.name.uppercase(Locale.US),
+                                selected = planet.id == selectedPlanet?.id,
+                                accent = accent,
+                                onClick = { planetId = planet.id },
+                                modifier = Modifier.heightIn(min = 24.dp),
+                            )
+                        }
+                    }
+                    if (selectedPlanet != null) {
+                        VisorText(
+                            "НА СКЛАДЕ: ${formatResources(selectedPlanet.resources)}",
+                            style = VisorType.micro,
+                            color = VisorColors.TextDim,
+                            maxLines = 2,
+                        )
+                    }
+                }
                 // Вся информационная часть прокручивается вместе с карточками:
                 // при шрифте 1.3× фиксированная шапка съедала высоту, и список
                 // предложений схлопывался в ноль на экране 360dp по высоте.
@@ -171,41 +222,6 @@ fun ContractsScreen(
                             accent = accent,
                             onSpeedUpRefresh = onSpeedUpRefresh,
                         )
-                    }
-
-                    // Склад: награда и списание идут по конкретной колонии.
-                    item(key = "warehouse") {
-                        Column(
-                            Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                VisorText("СКЛАД", style = VisorType.micro, color = VisorColors.TextDim)
-                                ownedPlanets.forEach { planet ->
-                                    val selected = planet.id == selectedPlanet?.id
-                                    VisorButton(
-                                        label = planet.name.uppercase(Locale.US),
-                                        accent = if (selected) accent else VisorColors.TextDim,
-                                        onClick = { planetId = planet.id },
-                                        modifier = Modifier.widthIn(max = 132.dp).height(22.dp),
-                                    )
-                                }
-                            }
-                            if (selectedPlanet != null) {
-                                VisorText(
-                                    "НА СКЛАДЕ: ${formatResources(selectedPlanet.resources)}",
-                                    style = VisorType.micro,
-                                    color = VisorColors.TextDim,
-                                    maxLines = 2,
-                                )
-                            }
-                        }
                     }
 
                     item(key = "divider") { BoxDivider() }
@@ -697,9 +713,9 @@ private fun Resources.amountOf(resource: ContractResource): Double = when (resou
 /** Награда компактно: только ненулевые ресурсы. */
 private fun formatResources(resources: Resources): String {
     val parts = buildList {
-        if (resources.metal > 0.5) add("${resources.metal.toInt()} M")
-        if (resources.gas > 0.5) add("${resources.gas.toInt()} G")
-        if (resources.crystals > 0.5) add("${resources.crystals.toInt()} C")
+        if (resources.metal > 0.5) add("${resources.metal.toInt()} MTL")
+        if (resources.gas > 0.5) add("${resources.gas.toInt()} GAS")
+        if (resources.crystals > 0.5) add("${resources.crystals.toInt()} CRY")
     }
     return if (parts.isEmpty()) "—" else parts.joinToString(" · ")
 }

@@ -7,6 +7,7 @@ import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.economy.DropStepper
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.MissionRules
+import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
@@ -37,6 +38,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,9 +50,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -69,6 +73,7 @@ import com.voidalliances.app.render.PlanetLightSettings
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -174,7 +179,7 @@ fun ActionDrawer(
 @Composable
 fun PlanetStock(resources: Resources, accent: Color) {
     VisorText(
-        "СКЛАД ПЛАНЕТЫ: ${formatAmount(resources.metal)} M · ${formatAmount(resources.gas)} G · ${formatAmount(resources.crystals)} C",
+        "СКЛАД ПЛАНЕТЫ: ${formatAmount(resources.metal)} MTL · ${formatAmount(resources.gas)} GAS · ${formatAmount(resources.crystals)} CRY",
         style = VisorType.micro,
         color = accent,
     )
@@ -209,7 +214,7 @@ fun SlotActionContent(
     techTree: TechTreeState = TechTreeState(),
 ) {
     VisorText(
-        if (slot.isOrbitalSlot) "ORBITAL SLOT" else "SLOT ${"%02d".format(slot.slotId)}",
+        if (slot.isOrbitalSlot) "ОРБИТАЛЬНЫЙ СЛОТ" else "СЛОТ ${"%02d".format(slot.slotId)}",
         style = VisorType.micro,
         color = VisorColors.TextDim,
     )
@@ -227,7 +232,7 @@ fun SlotActionContent(
         }
         VisorText(
             slot.type?.displayName?.uppercase(Locale.US)
-                ?: if (slot.isOrbitalSlot) "ORBITAL DEFENSE SITE" else "EMPTY SITE",
+                ?: if (slot.isOrbitalSlot) "ПУСТОЙ ОРБИТАЛЬНЫЙ СЛОТ" else "ПУСТОЙ СЛОТ",
             style = VisorType.label,
             color = VisorColors.TextPrimary,
             modifier = Modifier.weight(1f),
@@ -238,19 +243,53 @@ fun SlotActionContent(
     }
     PlanetStock(localResources, accent)
     Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+    // Лаборатория и потолки уровней одинаковы для стройки и апгрейда этого слота.
+    val slotTechLabLevel = planet.slots
+        .filter { it.type == BuildingType.TECH_LAB }
+        .maxOfOrNull { it.effectiveLevel } ?: 0
     if (slot.isUpgrading) {
-        VisorText("СТРОЙКА ИДЁТ", style = VisorType.micro, color = VisorColors.TextDim)
+        val upgradeTargetLevel = slot.level + 1
+        val upgradeTotalMs = Economy.upgradeDurationSeconds(
+            type = slot.type ?: BuildingType.HQ,
+            currentLevel = slot.level,
+            hqLevel = planet.hqLevel,
+            techLabLevel = slotTechLabLevel,
+            techTree = techTree,
+        ).coerceAtLeast(1L) * 1000L
         slot.upgradeCompletesAt?.let { complete ->
-            VisorText("Осталось: ${formatDuration(complete - now)}", style = VisorType.label, color = VisorColors.VesperaAccent)
             val remaining = (complete - now).coerceAtLeast(0L)
+            val progress = (1f - remaining.toFloat() / upgradeTotalMs.toFloat()).coerceIn(0f, 1f)
             val cost = Economy.speedUpCoreCost(remaining)
-            VisorButton(
-                label = "FINISH · $cost VC",
-                accent = accent,
-                enabled = voidCores >= cost,
-                onClick = onSpeedUp,
-                modifier = Modifier.fillMaxWidth().height(24.dp),
+            VisorText(
+                "СТРОЙКА УР. $upgradeTargetLevel · ОСТАЛОСЬ ${formatDuration(remaining)}",
+                style = VisorType.label,
+                color = VisorColors.VesperaAccent,
             )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Реальная шкала хода стройки вместо пустой широкой рамки.
+                VisorProgressBar(
+                    fraction = progress,
+                    modifier = Modifier.weight(1f),
+                    fillColor = VisorColors.AccentHighlight,
+                    height = 7.dp,
+                )
+                VisorText(
+                    "${(progress * 100).toInt()}%",
+                    style = VisorType.micro,
+                    color = accent,
+                )
+                VisorPrimaryButton(
+                    label = "УСКОР. · $cost VC",
+                    accent = VisorColors.VoidCores,
+                    enabled = voidCores >= cost,
+                    onClick = onSpeedUp,
+                    modifier = Modifier.widthIn(min = 96.dp).heightIn(min = 24.dp),
+                )
+            }
         }
     } else if (slot.type != null) {
         val levelCap = balanceConfig.levels.maxLevelFor(slot.type)
@@ -290,7 +329,7 @@ fun SlotActionContent(
                         )
                     }
                     VisorText(
-                        "Ремонт (склад планеты): ${formatAmount(repairCost.metal)} M · ${formatAmount(repairCost.gas)} G · ${formatAmount(repairCost.crystals)} C",
+                        "Ремонт (склад планеты): ${formatAmount(repairCost.metal)} MTL · ${formatAmount(repairCost.gas)} GAS · ${formatAmount(repairCost.crystals)} CRY",
                         style = VisorType.micro,
                         color = if (localResources.covers(repairCost)) VisorColors.TextPrimary else VisorColors.ProgressAttack,
                         maxLines = 2,
@@ -311,7 +350,7 @@ fun SlotActionContent(
         // он свой. Уже более высокий уровень из старого сейва не блокирует игру.
         val blockedByCap = atOrAboveCap || targetLevel > levelCap
         val cost = Economy.upgradeCost(slot.type, slot.level)
-        val techLabLevel = planet.slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.effectiveLevel } ?: 0
+        val techLabLevel = slotTechLabLevel
         val seconds = Economy.upgradeDurationSeconds(slot.type, slot.level, planet.hqLevel, techLabLevel, techTree)
         // Явный эффект здания: что даёт текущий уровень и какой будет прирост.
         val effect = BuildingEffects.describe(
@@ -332,7 +371,7 @@ fun SlotActionContent(
             // Стоимость платится со склада этой планеты, а не из общего котла.
             val hasRes = localResources.covers(cost)
             VisorText(
-                "Стоимость: ${formatAmount(cost.metal)} M · ${formatAmount(cost.gas)} G · ${formatAmount(cost.crystals)} C",
+                "Стоимость: ${formatAmount(cost.metal)} MTL · ${formatAmount(cost.gas)} GAS · ${formatAmount(cost.crystals)} CRY",
                 style = VisorType.micro,
                 color = if (hasRes) VisorColors.TextDim else VisorColors.ProgressAttack,
             )
@@ -345,12 +384,12 @@ fun SlotActionContent(
             }
             VisorText("Время: ${formatDuration(seconds * 1000L)}", style = VisorType.micro, color = VisorColors.TextDim)
             if (blockedByHq) {
-                VisorText("ТРЕБУЕТСЯ ШТАБ (HQ) УР. $targetLevel", style = VisorType.micro, color = VisorColors.VesperaAccent)
+                VisorText("ТРЕБУЕТСЯ ШТАБ УР. $targetLevel", style = VisorType.micro, color = VisorColors.VesperaAccent)
             }
             VisorButton(
                 label = when {
                     slot.damaged -> "СНАЧАЛА РЕМОНТ"
-                    else -> "UPGRADE · LVL $targetLevel"
+                    else -> "УЛУЧШИТЬ · УР. $targetLevel"
                 },
                 accent = accent,
                 enabled = !slot.damaged && !blockedByHq && hasRes,
@@ -368,29 +407,14 @@ fun SlotActionContent(
                 color = VisorColors.Warning,
             )
             VisorButton(
-                label = if (slot.damaged) "СНАЧАЛА РЕМОНТ" else "MAX LEVEL · $levelCap",
+                label = if (slot.damaged) "СНАЧАЛА РЕМОНТ" else "МАКС. УР. $levelCap",
                 accent = accent,
                 enabled = false,
                 onClick = {},
                 modifier = Modifier.fillMaxWidth().height(24.dp),
             )
         }
-        if (slot.type != BuildingType.HQ) {
-            val refund = Economy.upgradeCost(slot.type, (slot.level - 1).coerceAtLeast(0)) * 0.5
-            VisorText(
-                "СНОС: +${formatAmount(refund.metal)} M · +${formatAmount(refund.gas)} G · +${formatAmount(refund.crystals)} C",
-                style = VisorType.micro,
-                color = VisorColors.TextDim,
-            )
-            VisorButton(
-                label = "СНЕСТИ ЗДАНИЕ",
-                accent = VisorColors.ProgressAttack,
-                onClick = onDemolish,
-                modifier = Modifier.fillMaxWidth().height(22.dp),
-            )
-        }
     } else {
-        VisorText("ВЫБЕРИТЕ ПОСТРОЙКУ", style = VisorType.micro, color = VisorColors.TextDim)
         val types = if (slot.isOrbitalSlot) {
             listOf(BuildingType.ORBITAL_DEFENSE)
         } else {
@@ -398,17 +422,91 @@ fun SlotActionContent(
                 it != BuildingType.ORBITAL_DEFENSE && (it != BuildingType.HQ || planet.hqLevel == 0)
             }
         }
+        // Выбор постройки без «стройки вслепую в 1 тап»: сначала чип,
+        // затем предпросмотр карточки и отдельная кнопка подтверждения.
+        var selectedBuildType by remember(slot.slotId, planet.id) {
+            mutableStateOf<BuildingType?>(types.firstOrNull())
+        }
+        VisorText("ВЫБЕРИТЕ ПОСТРОЙКУ", style = VisorType.label, color = accent)
         types.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { type ->
-                    VisorButton(
+                    VisorChip(
                         label = shortName(type),
+                        selected = type == selectedBuildType,
                         accent = accent,
-                        onClick = { onStartUpgrade(type) },
-                        modifier = Modifier.weight(1f).height(22.dp),
+                        onClick = { selectedBuildType = type },
+                        modifier = Modifier.weight(1f).heightIn(min = 24.dp),
                     )
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        val previewType = selectedBuildType
+        if (previewType != null) {
+            val buildCost = Economy.upgradeCost(previewType, 0)
+            val buildSeconds = Economy.upgradeDurationSeconds(
+                type = previewType,
+                currentLevel = 0,
+                hqLevel = planet.hqLevel,
+                techLabLevel = slotTechLabLevel,
+                techTree = techTree,
+            )
+            val buildEffect = BuildingEffects.describe(
+                type = previewType,
+                level = 1,
+                hqLevel = planet.hqLevel,
+                techLabLevel = slotTechLabLevel,
+                tradeHubLevel = planet.slots
+                    .filter { it.type == BuildingType.TRADE_HUB }
+                    .sumOf { it.effectiveLevel },
+                config = balanceConfig,
+            )
+            val blockedByHq = previewType != BuildingType.HQ && planet.hqLevel < 1
+            val canAfford = localResources.covers(buildCost)
+            VisorPanelShell(accent = accent) {
+                VisorText(
+                    previewType.displayName.uppercase(Locale.US),
+                    style = VisorType.label,
+                    color = VisorColors.TextPrimary,
+                )
+                VisorText(
+                    buildEffect.description,
+                    style = VisorType.micro,
+                    color = VisorColors.TextDim,
+                    maxLines = 3,
+                )
+                VisorText("ЭФФЕКТ: ${buildEffect.current}", style = VisorType.micro, color = accent, maxLines = 2)
+                VisorText(
+                    "СТОИМОСТЬ (СКЛАД ПЛАНЕТЫ): ${formatAmount(buildCost.metal)} MTL · " +
+                        "${formatAmount(buildCost.gas)} GAS · ${formatAmount(buildCost.crystals)} CRY",
+                    style = VisorType.micro,
+                    color = if (canAfford) VisorColors.TextDim else VisorColors.ProgressAttack,
+                    maxLines = 2,
+                )
+                VisorText(
+                    "ВРЕМЯ СТРОЙКИ: ${formatDuration(buildSeconds * 1000L)}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextDim,
+                )
+                val reason = when {
+                    blockedByHq -> "СНАЧАЛА ПОСТРОЙТЕ ШТАБ"
+                    !canAfford -> "НЕ ХВАТАЕТ РЕСУРСОВ НА СКЛАДЕ ПЛАНЕТЫ · ПЕРЕВЕЗИ ФЛОТОМ"
+                    else -> "ГОТОВО К СТРОЙКЕ"
+                }
+                VisorText(
+                    reason,
+                    style = VisorType.micro,
+                    color = if (blockedByHq || !canAfford) VisorColors.ProgressAttack else VisorColors.Gas,
+                    maxLines = 2,
+                )
+                VisorPrimaryButton(
+                    label = "ПОСТРОИТЬ",
+                    accent = accent,
+                    enabled = !blockedByHq && canAfford,
+                    onClick = { onStartUpgrade(previewType) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
+                )
             }
         }
     }
@@ -433,42 +531,23 @@ fun SlotActionContent(
                 val active = tier == selectedTier
                 val reqLevel = ShipyardRules.shipyardLevelRequired(tier)
                 val reqLab = ShipyardRules.techLabLevelRequired(tier)
-                val unlocked = maxYardLevel >= reqLevel && techLabLevel >= reqLab
-                val currentOnClearError by rememberUpdatedState(onClearError)
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(20.dp)
-                        .background(
-                            if (active) accent.copy(alpha = 0.18f) else Color.Transparent,
-                            RoundedCornerShape(2.dp),
-                        )
-                        .border(
-                            1.dp,
-                            if (active) accent else VisorColors.Hairline,
-                            RoundedCornerShape(2.dp),
-                        )
-                        .pointerInput(tier, maxYardLevel, techLabLevel) {
-                            detectTapGestures {
-                                selectedTier = tier
-                                // Ошибка прошлой вкладки не должна висеть на новой.
-                                currentOnClearError()
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    VisorText(
-                        "${tier.name}${
-                            when {
-                                maxYardLevel < reqLevel -> " L$reqLevel"
-                                techLabLevel < reqLab -> " LAB$reqLab"
-                                else -> ""
-                            }
-                        }",
-                        style = VisorType.micro,
-                        color = if (active) accent else if (unlocked) VisorColors.TextPrimary else VisorColors.TextDim,
-                    )
-                }
+                VisorChip(
+                    label = "${tier.name}${
+                        when {
+                            maxYardLevel < reqLevel -> " · ВЕРФЬ УР. $reqLevel"
+                            techLabLevel < reqLab -> " · ЛАБ УР. $reqLab"
+                            else -> ""
+                        }
+                    }",
+                    selected = active,
+                    accent = accent,
+                    onClick = {
+                        selectedTier = tier
+                        // Ошибка прошлой вкладки не должна висеть на новой.
+                        onClearError()
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                )
             }
         }
 
@@ -526,10 +605,10 @@ fun SlotActionContent(
                             color = VisorColors.TextPrimary,
                         )
                     }
-                    VisorButton(
+                    VisorSecondaryButton(
                         label = when {
-                            maxYardLevel < reqYardLevel -> "YARD L$reqYardLevel"
-                            techLabLevel < reqLabLevel -> "LAB L$reqLabLevel"
+                            maxYardLevel < reqYardLevel -> "ВЕРФЬ УР. $reqYardLevel"
+                            techLabLevel < reqLabLevel -> "ЛАБ УР. $reqLabLevel"
                             blockedByFlagshipCap -> "ЛИМИТ"
                             else -> "СТРОИТЬ"
                         },
@@ -540,7 +619,7 @@ fun SlotActionContent(
                             onClearError()
                             onBuildShip(shipType)
                         },
-                        modifier = Modifier.width(84.dp).height(20.dp),
+                        modifier = Modifier.widthIn(min = 92.dp).heightIn(min = 22.dp),
                     )
                 }
                 if (blockedByFlagshipCap) {
@@ -552,7 +631,7 @@ fun SlotActionContent(
                     )
                 }
                 VisorText(
-                    "${formatAmount(cost.metal)} M · ${formatAmount(cost.gas)} G · ${formatAmount(cost.crystals)} C · ${formatDuration(buildSec * 1000L)}",
+                    "${formatAmount(cost.metal)} MTL · ${formatAmount(cost.gas)} GAS · ${formatAmount(cost.crystals)} CRY · ${formatDuration(buildSec * 1000L)}",
                     style = VisorType.micro,
                     color = if (canAfford) VisorColors.TextDim else VisorColors.ProgressAttack,
                 )
@@ -600,12 +679,12 @@ fun SlotActionContent(
                         style = VisorType.micro,
                         color = VisorColors.VesperaAccent,
                     )
-                    VisorButton(
-                        label = "${coreCost}VC",
-                        accent = accent,
+                    VisorSecondaryButton(
+                        label = "УСКОР. · $coreCost VC",
+                        accent = VisorColors.VoidCores,
                         enabled = voidCores >= coreCost,
                         onClick = { onSpeedUpShipOrder(order.orderId) },
-                        modifier = Modifier.width(54.dp).height(20.dp),
+                        modifier = Modifier.widthIn(min = 92.dp).heightIn(min = 22.dp),
                     )
                 }
             }
@@ -665,7 +744,7 @@ fun SlotActionContent(
                     }
                 }
                 VisorText(
-                    "${formatAmount(cost1.metal)} M · ${formatAmount(cost1.gas)} G · ${formatAmount(cost1.crystals)} C · ${formatDuration(buildSec * 1000L)}",
+                    "${formatAmount(cost1.metal)} MTL · ${formatAmount(cost1.gas)} GAS · ${formatAmount(cost1.crystals)} CRY · ${formatDuration(buildSec * 1000L)}",
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
                 )
@@ -723,7 +802,7 @@ fun SlotActionContent(
                 }
             }
             VisorText(
-                "Стоимость за 1: ${formatAmount(Economy.orbitalDefenseCost(slot.level, 1).metal)} M · ${formatAmount(Economy.orbitalDefenseCost(slot.level, 1).gas)} G · ${formatAmount(Economy.orbitalDefenseCost(slot.level, 1).crystals)} C",
+                "Стоимость за 1: ${formatAmount(Economy.orbitalDefenseCost(slot.level, 1).metal)} MTL · ${formatAmount(Economy.orbitalDefenseCost(slot.level, 1).gas)} GAS · ${formatAmount(Economy.orbitalDefenseCost(slot.level, 1).crystals)} CRY",
                 style = VisorType.micro,
                 color = VisorColors.TextDim,
             )
@@ -738,6 +817,27 @@ fun SlotActionContent(
                 )
             }
         }
+    }
+
+    // Снос — самое разрушительное действие панели, поэтому оно всегда в самом
+    // низу, под производством и основными действиями.
+    val demolishType = slot.type
+    if (demolishType != null && demolishType != BuildingType.HQ) {
+        Spacer(Modifier.height(6.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+        val refund = Economy.upgradeCost(demolishType, (slot.level - 1).coerceAtLeast(0)) * 0.5
+        VisorText(
+            "СНОС: +${formatAmount(refund.metal)} MTL · +${formatAmount(refund.gas)} GAS · +${formatAmount(refund.crystals)} CRY",
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+            maxLines = 2,
+        )
+        VisorDangerButton(
+            label = "СНЕСТИ ЗДАНИЕ",
+            enabled = !slot.isUpgrading,
+            onClick = onDemolish,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+        )
     }
 }
 
@@ -777,6 +877,8 @@ fun PlanetActionContent(
     val orbitalDefenseLevel = planet.slots
         .filter { it.type == BuildingType.ORBITAL_DEFENSE }
         .sumOf { it.effectiveLevel }
+    // Шапка планеты закреплена сверху, содержимое — в LazyColumn(weight(1f)).
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -800,11 +902,17 @@ fun PlanetActionContent(
         }
     }
     VisorText(
-        "${planet.biome.displayName.uppercase(Locale.US)} · ORBIT ${planet.orbit} · HQ ${planet.hqLevel}" +
-            if (orbitalDefenseLevel > 0) " · DEF $orbitalDefenseLevel" else "",
+        "${planet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${planet.orbit} · ШТАБ УР. ${planet.hqLevel}" +
+            if (orbitalDefenseLevel > 0) " · ОБОРОНА УР. $orbitalDefenseLevel" else "",
         style = VisorType.micro,
         color = VisorColors.TextDim,
     )
+    LazyColumn(
+        Modifier.fillMaxWidth().weight(1f),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+    item {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     if (incomingRaid != null && incomingRaid.arrivesAt > now) {
         val raidIntel = RaidIntel.report(incomingRaid, raidScannerLevel, now, planet.name)
         Column(
@@ -903,7 +1011,7 @@ fun PlanetActionContent(
                 }
             }
             VisorText(
-                "Все разом: ${formatAmount(allRepairCost.metal)} M · ${formatAmount(allRepairCost.gas)} G · ${formatAmount(allRepairCost.crystals)} C",
+                "Все разом: ${formatAmount(allRepairCost.metal)} MTL · ${formatAmount(allRepairCost.gas)} GAS · ${formatAmount(allRepairCost.crystals)} CRY",
                 style = VisorType.micro,
                 color = if (localResources.covers(allRepairCost)) VisorColors.TextPrimary else VisorColors.ProgressAttack,
                 maxLines = 2,
@@ -935,7 +1043,7 @@ fun PlanetActionContent(
         }
         val production = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
         VisorText(
-            "PROD/s ${formatAmount(production.metal)} M · ${formatAmount(production.gas)} G · ${formatAmount(production.crystals)} C",
+            "ДОБЫЧА/С ${formatAmount(production.metal)} MTL · ${formatAmount(production.gas)} GAS · ${formatAmount(production.crystals)} CRY",
             style = VisorType.micro,
             color = VisorColors.TextDim,
         )
@@ -976,7 +1084,10 @@ fun PlanetActionContent(
             modifier = Modifier.fillMaxWidth().height(26.dp),
         )
     }
-    val fleetCount = planet.stationedFleet.values.sum()
+    // Транспорт (CARGO) не входит в боевой орбитальный счётчик: у него своя
+    // роль в разделе «ФЛОТ → ТРАНСПОРТ» (B1/B2).
+    val orbitalWarships = planet.stationedFleet.filterKeys { it.hull != ShipClass.CARGO }
+    val fleetCount = orbitalWarships.values.sum()
     val garrisonCount = planet.garrison.values.sum()
     Column(
         Modifier
@@ -987,8 +1098,8 @@ fun PlanetActionContent(
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         VisorText("ФЛОТ НА ОРБИТЕ: $fleetCount · ГАРНИЗОН: $garrisonCount", style = VisorType.micro, color = accent)
-        if (planet.stationedFleet.isNotEmpty()) {
-            planet.stationedFleet.entries.filter { it.value > 0 }.forEach { (ship, count) ->
+        if (orbitalWarships.isNotEmpty()) {
+            orbitalWarships.entries.filter { it.value > 0 }.forEach { (ship, count) ->
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1002,7 +1113,7 @@ fun PlanetActionContent(
                 }
             }
         } else {
-            VisorText("На орбите нет кораблей — стройте в Верфи (SHIPYARD)", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
+            VisorText("На орбите нет боевых кораблей — стройте на Верфи", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
         }
         val activeGarrison = planet.garrison.filterValues { it > 0 }
         if (activeGarrison.isNotEmpty()) {
@@ -1046,7 +1157,7 @@ fun PlanetActionContent(
     if (lastBattleId != null) {
         Spacer(Modifier.height(4.dp))
         VisorButton(
-            label = "LAST BATTLE · RESULT",
+            label = "ПОСЛЕДНИЙ БОЙ · ПОВТОР",
             accent = VisorColors.ProgressDefender,
             onClick = { onOpenReplay(lastBattleId) },
             modifier = Modifier.fillMaxWidth().height(24.dp),
@@ -1059,13 +1170,23 @@ fun PlanetActionContent(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         PlanetLightSettings.Preset.entries.forEach { p ->
             val selected = PlanetLightSettings.preset == p
-            VisorButton(
-                label = p.name,
-                accent = if (selected) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+            VisorChip(
+                label = when (p) {
+                    PlanetLightSettings.Preset.DAY -> "ДЕНЬ"
+                    PlanetLightSettings.Preset.SIDE -> "БОК"
+                    PlanetLightSettings.Preset.NIGHT -> "НОЧЬ"
+                    PlanetLightSettings.Preset.AUTO -> "АВТО"
+                },
+                selected = selected,
+                accent = accent,
                 onClick = { PlanetLightSettings.savePreset(lightCtx, p) },
-                modifier = Modifier.weight(1f).height(20.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
             )
         }
+    }
+    }
+    }
+    }
     }
 }
 
@@ -1080,17 +1201,18 @@ fun RemotePlanetActionContent(
     // Общий план «Флот и десант» по планетам-источникам: id планеты -> десант.
     troopPlans: Map<String, Map<TroopType, Int>> = emptyMap(),
     onTroopPlanChange: (String, Map<TroopType, Int>) -> Unit = { _, _ -> },
-    // Выбранный флагман по планетам-источникам: id планеты -> авианосец.
-    // Выбор общий с разделом «Флот и десант», поэтому это один и тот же корабль.
+    // Выбранный флагман по планетам-источникам: id планеты -> носитель.
     flagships: Map<String, ShipType> = emptyMap(),
     onFlagshipChange: (String, ShipType) -> Unit = { _, _ -> },
     onLaunchMission: (Planet, MissionType, Map<ShipType, Int>, Map<TroopType, Int>, Resources) -> Unit,
     onClose: () -> Unit,
 ) {
+    // [DR-04] Одна колонка с вкладками вместо тесной двухколоночной сетки:
+    // чипы колоний, кнопки MAX и правый край больше не обрезаются.
     val owner = targetPlanet.ownerId?.let { state.playerById(it) }
     val isOwnTarget = targetPlanet.ownerId == state.player.id
     val minCaptureHq = state.balanceConfig.capture.minimumHqLevel
-    // Протекторат ограничивает игрока, а не цель: пока HQ игрока ниже порога,
+    // Протекторат ограничивает игрока, а не цель: пока ШТАБ игрока ниже порога,
     // PvP-атаки недоступны. NPC-планеты и свои планеты не блокируются.
     val ownHq = state.planets.filter { it.ownerId == state.player.id }.maxOfOrNull { it.hqLevel } ?: 0
     val underProtectorate = owner != null && !isOwnTarget && ownHq < minCaptureHq
@@ -1101,8 +1223,6 @@ fun RemotePlanetActionContent(
     } else {
         originOptions
     }
-    // Храним только id выбранного источника (без списка Planet в ключе remember),
-    // иначе 500мс-опрос состояния каждый раз сбрасывал выбор обратно на первую планету.
     var selectedOriginId by remember(targetPlanet.id, originPlanet.id) {
         mutableStateOf(
             FleetLoadout.resolveOrigin(
@@ -1167,8 +1287,6 @@ fun RemotePlanetActionContent(
         onTroopPlanChange(selectedOrigin.id, normalized)
     }
 
-    // При открытии и смене планеты-источника сбрасываем хвосты прежней планеты,
-    // подтягиваем живой флот/десант выбранного источника и его флагман.
     LaunchedEffect(targetPlanet.id, selectedOrigin.id) {
         applyOriginDraft(selectedOrigin)
     }
@@ -1197,9 +1315,9 @@ fun RemotePlanetActionContent(
         }
     }
 
-    // Флагман: авианосец на орбите выбранной планеты. Выбор нормализуется по
+    // Флагман: носитель на орбите выбранной планеты. Выбор нормализуется по
     // живому флоту: если выбранный корабль погиб или ушёл с орбиты, план
-    // переезжает на старший доступный авианосец, а не на несуществующий.
+    // переезжает на старший доступный носитель.
     val flagship = FleetLoadout.resolveFlagship(availableShips, flagships[selectedOrigin.id])
     LaunchedEffect(selectedOrigin.id, flagship) {
         if (flagship != null && flagship != flagships[selectedOrigin.id]) {
@@ -1213,7 +1331,6 @@ fun RemotePlanetActionContent(
     val transportSelectedFleet = FleetLoadout.transportShips(selectedFleet)
     val samePlanetBlocked = isOwnTarget && selectedOrigin.id == targetPlanet.id
     val canLaunch = !samePlanetBlocked && availableShips.isNotEmpty() && selectedFleet.isNotEmpty()
-    // Бой начинается только с флагманом: авианосец обязателен и держит тыл боевого строя.
     val hasFlagship = MissionRules.hasFlagship(combatSelectedFleet)
     val isInterSystem = selectedOrigin.systemId != targetPlanet.systemId
     val hasSelectedTroops = selectedTroops.values.any { it > 0 }
@@ -1238,173 +1355,86 @@ fun RemotePlanetActionContent(
     val cargoSelected = cargoMetal + cargoGas + cargoCrystal
     val cargoFree = (cargoCapacity - cargoSelected).coerceAtLeast(0.0)
 
-    val leftSection: @Composable ColumnScope.() -> Unit = {
-        VisorText(targetPlanet.name.uppercase(Locale.US), style = VisorType.label, color = VisorColors.TextPrimary)
-        VisorText(
-            "${targetPlanet.biome.displayName.uppercase(Locale.US)} · ORBIT ${targetPlanet.orbit} · HQ ${targetPlanet.hqLevel}",
-            style = VisorType.micro,
-            color = VisorColors.TextDim,
-        )
-        VisorText(
-            "ВЛАДЕЛЕЦ: ${owner?.nickname ?: "NPC / НЕЙТРАЛ"}",
-            style = VisorType.micro,
-            color = if (underProtectorate) VisorColors.VesperaSecondary else VisorColors.TextDim,
-        )
-        if (underProtectorate) {
-            VisorText("ЗАЩИТА НОВИЧКА: PVP-АТАКИ ДО HQ $minCaptureHq, РАЗВЕДКА ДОСТУПНА", style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
-        }
-        if (Economy.revealsFleetComposition(selectedOrigin.scannerLevel)) {
-            val garrison = targetPlanet.garrison.filterValues { it > 0 }
-            VisorText(
-                "СКАН ГАРНИЗОНА: ${if (garrison.isEmpty()) "НЕТ" else garrison.entries.joinToString(" · ") { "${it.key.displayName} ${it.value}" }}",
-                style = VisorType.micro,
-                color = VisorColors.TextDim,
-                maxLines = 2,
-            )
-        } else {
-            VisorText("СКАН ГАРНИЗОНА: СКРЫТ (СКАНЕР УР.1)", style = VisorType.micro, color = VisorColors.TextDim)
-        }
-        if (Economy.revealsAnomalyDetails(selectedOrigin.scannerLevel)) {
-            VisorText(
-                "СКАН РЕСУРСОВ ЦЕЛИ: ${formatAmount(targetPlanet.resources.metal)} MTL · ${formatAmount(targetPlanet.resources.gas)} GAS · ${formatAmount(targetPlanet.resources.crystals)} CRY",
-                style = VisorType.micro,
-                color = VisorColors.TextDim,
-                maxLines = 2,
-            )
-        } else {
-            VisorText("СКАН РЕСУРСОВ ЦЕЛИ: ??? (СКАНЕР УР.2)", style = VisorType.micro, color = VisorColors.TextDim)
-        }
-        VisorText(
-            "РАДИУС ОБНАРУЖЕНИЯ: ${formatAmount(Economy.scanRadiusUnits(selectedOrigin.scannerLevel, state.balanceConfig, state.techTree))} ЕД.",
-            style = VisorType.micro,
-            color = VisorColors.TextDim,
-        )
-        val spyReport = state.spyReports[targetPlanet.id]
-        if (spyReport != null) {
-            val ageMinutes = spyReport.ageMs(state.serverTimestamp) / 60_000L
-            VisorText(
-                "РАЗВЕДКА: HQ ${spyReport.hqLevel} · ГАРНИЗОН ${spyReport.garrison.values.sum()} · ФЛОТ ${spyReport.stationedFleet.values.sum()} · РЕСУРСЫ ${formatAmount(spyReport.resources.metal)}/${formatAmount(spyReport.resources.gas)}/${formatAmount(spyReport.resources.crystals)} · АКТУАЛЬНОСТЬ ${ageMinutes} МИН",
-                style = VisorType.micro,
-                color = VisorColors.TextDim,
-                maxLines = 3,
-            )
-        } else {
-            VisorText("РАЗВЕДКА: НЕТ ДАННЫХ — ОТПРАВЬТЕ РАЗВЕДКУ", style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+    // Вкладки однозначные: штурм, разведка, транспорт.
+    var tabIndex by remember(targetPlanet.id) { mutableStateOf(0) }
 
+    val originChips: @Composable () -> Unit = {
         if (selectableOrigins.size > 1) {
             VisorText("ИСТОЧНИК ВЫЛЕТА", style = VisorType.label, color = accent)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 selectableOrigins.forEach { origin ->
-                    val selected = origin.id == selectedOrigin.id
-                    VisorButton(
+                    VisorChip(
                         label = "${shortLabel(origin.name, 12)} · ${FleetLoadout.combatShips(origin.stationedFleet).values.sum()}",
-                        accent = if (selected) accent else VisorColors.TextDim,
+                        selected = origin.id == selectedOrigin.id,
+                        accent = accent,
                         onClick = {
                             if (origin.id != selectedOriginId) {
                                 selectedOriginId = origin.id
                                 applyOriginDraft(origin)
                             }
                         },
-                        modifier = Modifier.weight(1f).height(22.dp),
-                    )
-                }
-            }
-        }
-        VisorText("БОЕВОЙ СТРОЙ", style = VisorType.label, color = accent)
-        if (availableShips.isEmpty()) {
-            VisorText("НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}", style = VisorType.micro, color = VisorColors.ProgressAttack)
-        } else {
-            val flagshipCandidates = FleetLoadout.flagshipCandidates(combatAvailable)
-            if (flagshipCandidates.isEmpty()) {
-                VisorText(
-                    "НЕТ ФЛАГМАНА · ДЛЯ ШТУРМА И ДЕСАНТА НУЖЕН АВИАНОСЕЦ",
-                    style = VisorType.micro,
-                    color = VisorColors.ProgressAttack,
-                    maxLines = 2,
-                )
-            } else {
-                VisorText(
-                    "ФЛАГМАН: ${flagship?.let { "${it.hull.displayName} ${it.tier.name}" } ?: "НЕ ВЫБРАН"} · ВХОДИТ В СОСТАВ",
-                    style = VisorType.micro,
-                    color = VisorColors.VoidCores,
-                    maxLines = 2,
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    flagshipCandidates.forEach { ship ->
-                        val selected = ship == flagship
-                        VisorButton(
-                            label = "${ship.hull.displayName} ${ship.tier.name}",
-                            accent = if (selected) VisorColors.VoidCores else VisorColors.TextDim,
-                            onClick = {
-                                onFlagshipChange(selectedOrigin.id, ship)
-                                if ((selectedShips[ship] ?: 0) < 1) {
-                                    selectedShips = selectedShips.toMutableMap().apply { put(ship, 1) }
-                                }
-                            },
-                            modifier = Modifier.weight(1f).height(22.dp),
-                        )
-                    }
-                }
-            }
-            if (combatAvailable.isEmpty()) {
-                VisorText("НЕТ БОЕВЫХ КОРАБЛЕЙ НА ОРБИТЕ", style = VisorType.micro, color = VisorColors.TextDim)
-            } else {
-                combatAvailable.forEach { (ship, maxCount) ->
-                    FleetShipSelectorRow(
-                        ship = ship,
-                        selectedCount = selectedShips[ship] ?: 0,
-                        maxCount = maxCount,
-                        isFlagship = ship == flagship,
-                        accent = accent,
-                        subtitle = null,
-                        onUpdateCount = { next ->
-                            selectedShips = if (next == 0) selectedShips - ship else selectedShips + (ship to next)
-                        },
-                    )
-                }
-            }
-            if (transportAvailable.isNotEmpty()) {
-                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-                VisorText("СНАБЖЕНИЕ / ТРАНСПОРТ", style = VisorType.label, color = VisorColors.VesperaSecondary)
-                VisorText(
-                    "ГРУЗЫ MTL/GAS/CRY И СНАБЖЕНИЕ КОЛОНИЙ · НЕ ВХОДИТ В БОЕВОЙ СТРОЙ АТАКИ",
-                    style = VisorType.micro,
-                    color = VisorColors.TextDim,
-                    maxLines = 2,
-                )
-                transportAvailable.forEach { (ship, maxCount) ->
-                    FleetShipSelectorRow(
-                        ship = ship,
-                        selectedCount = selectedShips[ship] ?: 0,
-                        maxCount = maxCount,
-                        isFlagship = false,
-                        accent = VisorColors.VesperaSecondary,
-                        subtitle = "ТРЮМ ${formatAmount(ship.stats.cargoCapacity)} · SPD ${formatAmount(ship.stats.speed)}",
-                        onUpdateCount = { next ->
-                            selectedShips = if (next == 0) selectedShips - ship else selectedShips + (ship to next)
-                        },
+                        modifier = Modifier.heightIn(min = 24.dp),
                     )
                 }
             }
         }
     }
 
-    val rightSetupSection: @Composable ColumnScope.() -> Unit = {
-        VisorText("УДАРНАЯ МОЩЬ: ${formatAmount(fleetPower)}", style = VisorType.micro, color = VisorColors.TextDim)
-        VisorText("ТРЮМ: ${formatAmount(cargoCapacity)} · ДЕСАНТ (АВИАНОСЕЦ): ${formatAmount(troopCapacity)}", style = VisorType.micro, color = VisorColors.TextDim)
-        VisorText("ВРЕМЯ ПОЛЁТА: ${formatDuration(eta)} · РАЗВЕДКА: ${formatDuration(spyEta)}", style = VisorType.micro, color = VisorColors.TextDim)
-        if (targetPlanet.ownerId != state.player.id && combatSelectedFleet.isNotEmpty() && selectedTroops.isEmpty()) {
-            VisorText("БЕЗ ДЕСАНТА: ОРБИТА БУДЕТ ЗАЧИЩЕНА, НО ПЛАНЕТА НЕ ЗАХВАЧЕНА", style = VisorType.micro, color = VisorColors.ProgressAttack, maxLines = 2)
+    val flagshipSection: @Composable () -> Unit = {
+        val flagshipCandidates = FleetLoadout.flagshipCandidates(combatAvailable)
+        if (flagshipCandidates.isEmpty()) {
+            VisorText(
+                "НЕТ НОСИТЕЛЯ · ДЛЯ ШТУРМА И ДЕСАНТА НУЖЕН ФЛАГМАН",
+                style = VisorType.micro,
+                color = VisorColors.ProgressAttack,
+                maxLines = 2,
+            )
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(VisorColors.VoidCores.copy(alpha = 0.08f), RoundedCornerShape(2.dp))
+                    .border(1.dp, VisorColors.VoidCores.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorBadge(text = "★ НОСИТЕЛЬ · ФЛАГМАН", color = VisorColors.VoidCores)
+                VisorText(
+                    flagship?.let { "${it.hull.displayName} ${it.tier.name}" } ?: "НЕ ВЫБРАН",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (flagshipCandidates.size > 1) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    flagshipCandidates.forEach { ship ->
+                        VisorChip(
+                            label = "${ship.hull.displayName} ${ship.tier.name}",
+                            selected = ship == flagship,
+                            accent = VisorColors.VoidCores,
+                            onClick = {
+                                onFlagshipChange(selectedOrigin.id, ship)
+                                if ((selectedShips[ship] ?: 0) < 1) {
+                                    selectedShips = selectedShips.toMutableMap().apply { put(ship, 1) }
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 24.dp),
+                        )
+                    }
+                }
+            }
         }
-        if (selectedOrigin.garrison.values.any { it > 0 } && troopCapacity <= 0.0) {
-            VisorText("ДЕСАНТ ПЕРЕВОЗИТ ТОЛЬКО АВИАНОСЕЦ (ТРАНСПОРТ ТОЛЬКО ДЛЯ ГРУЗОВ)", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
-        }
-        if (combatSelectedFleet.isNotEmpty() && !hasFlagship) {
-            VisorText("ДЛЯ БОЯ НУЖЕН ФЛАГМАН-АВИАНОСЕЦ", style = VisorType.micro, color = VisorColors.ProgressAttack, maxLines = 2)
-        }
+    }
 
+    val troopsSection: @Composable () -> Unit = {
         if (troopCapacity > 0) {
             VisorText("ДЕСАНТ", style = VisorType.label, color = accent)
             if (troopPlans[selectedOrigin.id].orEmpty().values.any { it > 0 }) {
@@ -1424,10 +1454,9 @@ fun RemotePlanetActionContent(
                 style = VisorType.micro,
                 color = VisorColors.TextDim,
             )
-            VisorSegmentedBar(
+            VisorProgressBar(
                 fraction = if (capacityUnits > 0) usedWeight.toFloat() / capacityUnits.toFloat() else 0f,
                 fillColor = if (usedWeight <= capacityUnits) VisorColors.Gas else VisorColors.ProgressAttack,
-                segments = 10,
                 height = 5.dp,
             )
             TroopType.entries.forEach { troop ->
@@ -1468,57 +1497,175 @@ fun RemotePlanetActionContent(
                 }
             }
         }
+    }
 
-        VisorText("ГРУЗ (MTL/GAS/CRY)", style = VisorType.label, color = accent)
+    val strikeSection: @Composable () -> Unit = {
+        VisorText("БОЕВОЙ СТРОЙ · ШТУРМ", style = VisorType.label, color = accent)
+        if (availableShips.isEmpty()) {
+            VisorText(
+                "НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}",
+                style = VisorType.micro,
+                color = VisorColors.ProgressAttack,
+            )
+        } else {
+            flagshipSection()
+            if (combatAvailable.isEmpty()) {
+                VisorText("НЕТ БОЕВЫХ КОРАБЛЕЙ НА ОРБИТЕ", style = VisorType.micro, color = VisorColors.TextDim)
+            } else {
+                combatAvailable.forEach { (ship, maxCount) ->
+                    FleetShipSelectorRow(
+                        ship = ship,
+                        selectedCount = selectedShips[ship] ?: 0,
+                        maxCount = maxCount,
+                        isFlagship = ship == flagship,
+                        accent = accent,
+                        subtitle = null,
+                        onUpdateCount = { next ->
+                            selectedShips = if (next == 0) selectedShips - ship else selectedShips + (ship to next)
+                        },
+                    )
+                }
+            }
+        }
+        VisorText("УДАРНАЯ МОЩЬ: ${formatAmount(fleetPower)}", style = VisorType.micro, color = VisorColors.TextDim)
+        VisorText(
+            "ТРЮМ: ${formatAmount(cargoCapacity)} · ДЕСАНТ (НОСИТЕЛЬ): ${formatAmount(troopCapacity)}",
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+        )
+        VisorText("ВРЕМЯ ПОЛЁТА: ${formatDuration(eta)}", style = VisorType.micro, color = VisorColors.TextDim)
+        if (!isOwnTarget && targetPlanet.ownerId != null && combatSelectedFleet.isNotEmpty() && selectedTroops.isEmpty()) {
+            VisorText(
+                "БЕЗ ДЕСАНТА: ОРБИТА БУДЕТ ЗАЧИЩЕНА, НО ПЛАНЕТА НЕ ЗАХВАЧЕНА",
+                style = VisorType.micro,
+                color = VisorColors.ProgressAttack,
+                maxLines = 2,
+            )
+        }
+        if (selectedOrigin.garrison.values.any { it > 0 } && troopCapacity <= 0.0) {
+            VisorText(
+                "ДЕСАНТ ПЕРЕВОЗИТ ТОЛЬКО НОСИТЕЛЬ (ТРАНСПОРТ — ТОЛЬКО ДЛЯ ГРУЗОВ)",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+                maxLines = 2,
+            )
+        }
+        troopsSection()
+    }
+
+    val spySection: @Composable () -> Unit = {
+        VisorText("РАЗВЕДКА ПЛАНЕТЫ", style = VisorType.label, color = accent)
+        // Разведка не требует штурмового флагмана: достаточно любого боевого корабля.
+        VisorText(
+            "НОСИТЕЛЬ НЕ ТРЕБУЕТСЯ · ДОСТАТОЧНО ОДНОГО КОРАБЛЯ",
+            style = VisorType.micro,
+            color = VisorColors.KryosAccent,
+            maxLines = 2,
+        )
+        if (combatAvailable.isEmpty()) {
+            VisorText(
+                "НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}",
+                style = VisorType.micro,
+                color = VisorColors.ProgressAttack,
+                maxLines = 2,
+            )
+        } else {
+            combatAvailable.forEach { (ship, maxCount) ->
+                FleetShipSelectorRow(
+                    ship = ship,
+                    selectedCount = selectedShips[ship] ?: 0,
+                    maxCount = maxCount,
+                    isFlagship = ship == flagship,
+                    accent = accent,
+                    subtitle = "SPD ${formatAmount(ship.stats.speed)}",
+                    onUpdateCount = { next ->
+                        selectedShips = if (next == 0) selectedShips - ship else selectedShips + (ship to next)
+                    },
+                )
+            }
+        }
+        VisorText("ВРЕМЯ РАЗВЕДКИ: ${formatDuration(spyEta)}", style = VisorType.micro, color = VisorColors.TextDim)
+        val spyReport = state.spyReports[targetPlanet.id]
+        if (spyReport != null) {
+            val ageMinutes = spyReport.ageMs(state.serverTimestamp) / 60_000L
+            VisorText(
+                "ПОСЛЕДНИЕ ДАННЫЕ: ШТАБ ${spyReport.hqLevel} · ГАРНИЗОН ${spyReport.garrison.values.sum()} · " +
+                    "ФЛОТ ${spyReport.stationedFleet.values.sum()} · ${ageMinutes} МИН НАЗАД",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+                maxLines = 3,
+            )
+        } else {
+            VisorText("ДАННЫХ РАЗВЕДКИ НЕТ", style = VisorType.micro, color = VisorColors.TextDim)
+        }
+    }
+
+    val transportSection: @Composable () -> Unit = {
+        VisorText("СНАБЖЕНИЕ / ТРАНСПОРТ", style = VisorType.label, color = VisorColors.VesperaSecondary)
+        VisorText(
+            "ГРУЗЫ MTL / GAS / CRY И СНАБЖЕНИЕ КОЛОНИЙ · НЕ ВХОДИТ В БОЕВОЙ СТРОЙ",
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+            maxLines = 2,
+        )
+        if (transportAvailable.isEmpty()) {
+            VisorText("НЕТ ТРАНСПОРТОВ НА ОРБИТЕ", style = VisorType.micro, color = VisorColors.TextDim)
+        } else {
+            transportAvailable.forEach { (ship, maxCount) ->
+                FleetShipSelectorRow(
+                    ship = ship,
+                    selectedCount = selectedShips[ship] ?: 0,
+                    maxCount = maxCount,
+                    isFlagship = false,
+                    accent = VisorColors.VesperaSecondary,
+                    subtitle = "ТРЮМ ${formatAmount(ship.stats.cargoCapacity)} · SPD ${formatAmount(ship.stats.speed)}",
+                    onUpdateCount = { next ->
+                        selectedShips = if (next == 0) selectedShips - ship else selectedShips + (ship to next)
+                    },
+                )
+            }
+        }
         PlanetStock(selectedOrigin.resources, accent)
         VisorText(
             "В ТРЮМЕ: ${formatAmount(cargoSelected)} / ${formatAmount(cargoCapacity)} · СВОБОДНО ${formatAmount(cargoFree)}",
             style = VisorType.micro,
             color = if (cargoFree <= 0.0 && cargoCapacity > 0) VisorColors.VesperaSecondary else VisorColors.TextDim,
         )
-        VisorSegmentedBar(
+        VisorProgressBar(
             fraction = if (cargoCapacity > 0.0) (cargoSelected / cargoCapacity).toFloat() else 0f,
             fillColor = VisorColors.VesperaSecondary,
-            segments = 10,
             height = 5.dp,
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            VisorText("MTL: ${formatAmount(cargoMetal)}", style = VisorType.micro, color = VisorColors.Metal)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                VisorButton(label = "-", accent = accent, enabled = cargoMetal > 0, onClick = { cargoMetal = (cargoMetal - 100.0).coerceAtLeast(0.0) }, modifier = Modifier.width(26.dp).height(22.dp))
-                VisorButton(label = "+", accent = accent, enabled = cargoFree > 0.0 && selectedOrigin.resources.metal > cargoMetal, onClick = {
-                    cargoMetal = minOf(cargoMetal + 100.0, cargoMetal + cargoFree, selectedOrigin.resources.metal)
-                }, modifier = Modifier.width(26.dp).height(22.dp))
-                VisorButton(label = "MAX", accent = accent, enabled = cargoFree > 0.0 && selectedOrigin.resources.metal > cargoMetal, onClick = {
-                    cargoMetal = minOf(selectedOrigin.resources.metal, cargoMetal + cargoFree)
-                }, modifier = Modifier.width(38.dp).height(22.dp))
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            VisorText("GAS: ${formatAmount(cargoGas)}", style = VisorType.micro, color = VisorColors.Gas)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                VisorButton(label = "-", accent = accent, enabled = cargoGas > 0, onClick = { cargoGas = (cargoGas - 100.0).coerceAtLeast(0.0) }, modifier = Modifier.width(26.dp).height(22.dp))
-                VisorButton(label = "+", accent = accent, enabled = cargoFree > 0.0 && selectedOrigin.resources.gas > cargoGas, onClick = {
-                    cargoGas = minOf(cargoGas + 100.0, cargoGas + cargoFree, selectedOrigin.resources.gas)
-                }, modifier = Modifier.width(26.dp).height(22.dp))
-                VisorButton(label = "MAX", accent = accent, enabled = cargoFree > 0.0 && selectedOrigin.resources.gas > cargoGas, onClick = {
-                    cargoGas = minOf(selectedOrigin.resources.gas, cargoGas + cargoFree)
-                }, modifier = Modifier.width(38.dp).height(22.dp))
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            VisorText("CRY: ${formatAmount(cargoCrystal)}", style = VisorType.micro, color = VisorColors.Crystals)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                VisorButton(label = "-", accent = accent, enabled = cargoCrystal > 0, onClick = { cargoCrystal = (cargoCrystal - 50.0).coerceAtLeast(0.0) }, modifier = Modifier.width(26.dp).height(22.dp))
-                VisorButton(label = "+", accent = accent, enabled = cargoFree > 0.0 && selectedOrigin.resources.crystals > cargoCrystal, onClick = {
-                    cargoCrystal = minOf(cargoCrystal + 50.0, cargoCrystal + cargoFree, selectedOrigin.resources.crystals)
-                }, modifier = Modifier.width(26.dp).height(22.dp))
-                VisorButton(label = "MAX", accent = accent, enabled = cargoFree > 0.0 && selectedOrigin.resources.crystals > cargoCrystal, onClick = {
-                    cargoCrystal = minOf(selectedOrigin.resources.crystals, cargoCrystal + cargoFree)
-                }, modifier = Modifier.width(38.dp).height(22.dp))
-            }
-        }
-
+        CargoStepperRow(
+            label = "MTL",
+            color = VisorColors.Metal,
+            value = cargoMetal,
+            step = 100.0,
+            canAdd = cargoFree > 0.0 && selectedOrigin.resources.metal > cargoMetal,
+            maxAddable = minOf(selectedOrigin.resources.metal, cargoMetal + cargoFree),
+            onChange = { cargoMetal = it },
+            accent = accent,
+        )
+        CargoStepperRow(
+            label = "GAS",
+            color = VisorColors.Gas,
+            value = cargoGas,
+            step = 100.0,
+            canAdd = cargoFree > 0.0 && selectedOrigin.resources.gas > cargoGas,
+            maxAddable = minOf(selectedOrigin.resources.gas, cargoGas + cargoFree),
+            onChange = { cargoGas = it },
+            accent = accent,
+        )
+        CargoStepperRow(
+            label = "CRY",
+            color = VisorColors.Crystals,
+            value = cargoCrystal,
+            step = 50.0,
+            canAdd = cargoFree > 0.0 && selectedOrigin.resources.crystals > cargoCrystal,
+            maxAddable = minOf(selectedOrigin.resources.crystals, cargoCrystal + cargoFree),
+            onChange = { cargoCrystal = it },
+            accent = accent,
+        )
         // Тот же прогноз, что и в «ФЛОТ → ТРАНСПОРТ»: перелёт, разгрузка и возврат.
         val transportTimings = FleetLoadout.transportRunTimings(
             state = state,
@@ -1527,7 +1674,6 @@ fun RemotePlanetActionContent(
             ships = selectedFleet,
         )
         if (transportTimings != null) {
-            VisorText("ТРАНСПОРТ", style = VisorType.label, color = VisorColors.Gas)
             VisorText(
                 transportTimingLine(transportTimings),
                 style = VisorType.micro,
@@ -1543,111 +1689,165 @@ fun RemotePlanetActionContent(
         }
     }
 
-    val launchBarSection: @Composable ColumnScope.() -> Unit = {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-        val hint = when {
-            samePlanetBlocked -> "ЗАБЛОКИРОВАНО: НУЖНА ДРУГАЯ КОЛОНИЯ-ИСТОЧНИК ДЛЯ ПЕРЕБРОСКИ"
-            availableShips.isEmpty() -> "ЗАБЛОКИРОВАНО: НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}"
-            !canLaunch -> "ЗАБЛОКИРОВАНО: ВЫБЕРИТЕ ХОТЯ БЫ ОДИН КОРАБЛЬ ДЛЯ МИССИИ"
-            !isOwnTarget && underProtectorate -> "АТАКА ЗАБЛОКИРОВАНА: ВАШ HQ < $minCaptureHq"
-            !isOwnTarget && combatSelectedFleet.isEmpty() && transportSelectedFleet.isNotEmpty() ->
-                "ТРАНСПОРТ ОТДЕЛЁН В БЛОК СНАБЖЕНИЯ: ДЛЯ АТАКИ НУЖЕН БОЕВОЙ СТРОЙ С АВИАНОСЦЕМ"
-            !isOwnTarget && !hasFlagship -> "АТАКА ЗАБЛОКИРОВАНА: НУЖЕН АВИАНОСЕЦ-ФЛАГМАН"
-            targetPlanet.ownerId == null && needsCarrierForColonize && !hasFlagship ->
-                "ДЛЯ МЕЖСИСТЕМНОЙ КОЛОНИЗАЦИИ И ДЕСАНТА НУЖЕН АВИАНОСЕЦ"
+    val blockReason: String? = when {
+        samePlanetBlocked -> "ЗАБЛОКИРОВАНО: НУЖНА ДРУГАЯ КОЛОНИЯ-ИСТОЧНИК"
+        availableShips.isEmpty() -> "ЗАБЛОКИРОВАНО: НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}"
+        tabIndex == 1 -> if (combatSelectedFleet.isEmpty()) "ВЫБЕРИТЕ КОРАБЛЬ ДЛЯ РАЗВЕДКИ" else null
+        tabIndex == 2 -> when {
+            !isOwnTarget && transportSelectedFleet.isEmpty() -> "ВЫБЕРИТЕ ТРАНСПОРТ · БЕЗ ТРАНСПОРТА ГРУЗ НЕ ПЕРЕВЕЗТИ"
+            selectedFleet.isEmpty() -> "ВЫБЕРИТЕ КОРАБЛИ ДЛЯ ПЕРЕБРОСКИ"
             else -> null
         }
-        if (hint != null) {
-            VisorText(hint, style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
+        isOwnTarget -> if (selectedFleet.isEmpty()) "ВЫБЕРИТЕ КОРАБЛИ ДЛЯ ПЕРЕБРОСКИ" else null
+        targetPlanet.ownerId == null -> when {
+            selectedFleet.isEmpty() -> "ВЫБЕРИТЕ КОРАБЛИ ДЛЯ КОЛОНИЗАЦИИ"
+            !hasColonizeHull -> "ДЛЯ КОЛОНИЗАЦИИ НУЖЕН НОСИТЕЛЬ ИЛИ ТРАНСПОРТ"
+            needsCarrierForColonize && !hasFlagship -> "ДЛЯ МЕЖСИСТЕМНОЙ КОЛОНИЗАЦИИ И ДЕСАНТА НУЖЕН НОСИТЕЛЬ"
+            else -> null
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (!isOwnTarget) {
-                VisorButton(
-                    label = "РАЗВЕДКА (SPY)",
-                    accent = accent,
-                    enabled = canLaunch,
-                    onClick = { onLaunchMission(selectedOrigin, MissionType.SPY, selectedFleet, emptyMap(), Resources()) },
-                    modifier = Modifier.weight(1f).height(26.dp),
-                )
-            }
-            VisorButton(
-                label = "ТРАНСПОРТ",
-                accent = accent,
-                enabled = canLaunch,
-                onClick = { onLaunchMission(selectedOrigin, MissionType.TRANSPORT, selectedFleet, emptyMap(), Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal)) },
-                modifier = Modifier.weight(1f).height(26.dp),
-            )
-        }
-        if (!isOwnTarget) {
-            VisorButton(
-                label = if (underProtectorate) "АТАКА (НУЖЕН HQ $minCaptureHq)" else "ОТПРАВИТЬ ФЛОТ (АТАКА)",
-                accent = VisorColors.ProgressAttack,
-                enabled = !samePlanetBlocked && combatSelectedFleet.isNotEmpty() && !underProtectorate && hasFlagship,
-                onClick = { onLaunchMission(selectedOrigin, MissionType.ATTACK, combatSelectedFleet, selectedTroops, Resources()) },
-                modifier = Modifier.fillMaxWidth().height(26.dp),
-            )
-        }
-        if (isOwnTarget) {
-            VisorButton(
-                label = "ПЕРЕБРОСКА (DEPLOY)",
-                accent = accent,
-                enabled = canLaunch,
-                onClick = { onLaunchMission(selectedOrigin, MissionType.DEPLOY, selectedFleet, selectedTroops, Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal)) },
-                modifier = Modifier.fillMaxWidth().height(26.dp),
-            )
-        }
-        if (targetPlanet.ownerId == null) {
-            VisorButton(
-                label = "КОЛОНИЗАЦИЯ",
-                accent = accent,
-                enabled = canLaunch && hasColonizeHull && (!needsCarrierForColonize || hasFlagship),
-                onClick = { onLaunchMission(selectedOrigin, MissionType.COLONIZE, selectedFleet, selectedTroops, Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal)) },
-                modifier = Modifier.fillMaxWidth().height(26.dp),
-            )
-        }
+        underProtectorate -> "АТАКА ЗАБЛОКИРОВАНА: ВАШ ШТАБ НИЖЕ УР. $minCaptureHq"
+        combatSelectedFleet.isEmpty() -> "ВЫБЕРИТЕ БОЕВОЙ СТРОЙ"
+        !hasFlagship -> "АТАКА ЗАБЛОКИРОВАНА: НУЖЕН НОСИТЕЛЬ-ФЛАГМАН"
+        else -> null
     }
 
-    if (twoColumns) {
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                content = leftSection,
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Закреплённая шапка цели.
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorIcon(
+                imageVector = VisorIcons.factionEmblem(owner?.faction ?: state.player.faction),
+                tint = if (owner == null) VisorColors.TextDim else VisorColors.RivalAccent,
+                size = 14.dp,
             )
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    content = rightSetupSection,
-                )
-                launchBarSection()
+            VisorText(
+                targetPlanet.name.uppercase(Locale.US),
+                style = VisorType.label,
+                color = VisorColors.TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            if (underProtectorate) {
+                VisorBadge(text = "ЩИТ НОВИЧКА", color = VisorColors.VesperaSecondary)
             }
         }
-    } else {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                leftSection()
-                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-                rightSetupSection()
+        VisorText(
+            "${targetPlanet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${targetPlanet.orbit} · " +
+                "ШТАБ УР. ${targetPlanet.hqLevel} · ВЛАДЕЛЕЦ: ${owner?.nickname ?: "НЕЙТРАЛ"}",
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+            maxLines = 2,
+        )
+        VisorTabStrip(
+            tabs = listOf("ШТУРМ" to null, "РАЗВЕДКА" to null, "ТРАНСПОРТ" to null),
+            selectedIndex = tabIndex,
+            accent = accent,
+            onSelect = { tabIndex = it },
+            height = 26.dp,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            originChips()
+            when (tabIndex) {
+                0 -> strikeSection()
+                1 -> spySection()
+                else -> transportSection()
             }
-            launchBarSection()
+        }
+        // Закреплённый низ: ровно одна основная кнопка и понятная причина блокировки.
+        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+        if (blockReason != null) {
+            VisorText(blockReason, style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
+        }
+        val launchLabel = when {
+            tabIndex == 1 -> "РАЗВЕДКА"
+            tabIndex == 2 -> if (isOwnTarget) "ПЕРЕБРОСКА" else "ТРАНСПОРТ"
+            isOwnTarget -> "ПЕРЕБРОСКА"
+            targetPlanet.ownerId == null -> "КОЛОНИЗАЦИЯ"
+            else -> "ОТПРАВИТЬ ФЛОТ · АТАКА"
+        }
+        VisorPrimaryButton(
+            label = launchLabel,
+            accent = accent,
+            enabled = blockReason == null && canLaunch,
+            onClick = {
+                when {
+                    tabIndex == 1 -> onLaunchMission(
+                        selectedOrigin, MissionType.SPY, combatSelectedFleet, emptyMap(), Resources(),
+                    )
+                    tabIndex == 2 -> onLaunchMission(
+                        selectedOrigin,
+                        if (isOwnTarget) MissionType.DEPLOY else MissionType.TRANSPORT,
+                        selectedFleet,
+                        emptyMap(),
+                        Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal),
+                    )
+                    isOwnTarget -> onLaunchMission(
+                        selectedOrigin, MissionType.DEPLOY, selectedFleet, selectedTroops,
+                        Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal),
+                    )
+                    targetPlanet.ownerId == null -> onLaunchMission(
+                        selectedOrigin, MissionType.COLONIZE, selectedFleet, selectedTroops,
+                        Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal),
+                    )
+                    else -> onLaunchMission(
+                        selectedOrigin, MissionType.ATTACK, combatSelectedFleet, selectedTroops, Resources(),
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
+        )
+    }
+}
+
+/** Компактный шаг груза `− / + / MAX` для строки ресурса в транспортной вкладке. */
+@Composable
+private fun CargoStepperRow(
+    label: String,
+    color: Color,
+    value: Double,
+    step: Double,
+    canAdd: Boolean,
+    maxAddable: Double,
+    onChange: (Double) -> Unit,
+    accent: Color,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VisorText("$label: ${formatAmount(value)}", style = VisorType.micro, color = color)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            VisorButton(
+                label = "-",
+                accent = accent,
+                enabled = value > 0,
+                onClick = { onChange((value - step).coerceAtLeast(0.0)) },
+                modifier = Modifier.width(26.dp).height(22.dp),
+            )
+            VisorButton(
+                label = "+",
+                accent = accent,
+                enabled = canAdd,
+                onClick = { onChange(minOf(value + step, maxAddable)) },
+                modifier = Modifier.width(26.dp).height(22.dp),
+            )
+            VisorButton(
+                label = "MAX",
+                accent = accent,
+                enabled = canAdd,
+                onClick = { onChange(maxAddable) },
+                modifier = Modifier.width(38.dp).height(22.dp),
+            )
         }
     }
 }
@@ -1680,9 +1880,12 @@ fun AnomalyActionContent(
     }
     val selectedOrigin = FleetLoadout.resolveOrigin(originOptions, selectedOriginId, originPlanet)
     var selectedShips by remember(anomaly.id) { mutableStateOf<Map<ShipType, Int>>(emptyMap()) }
+    // Мирный сигнал без носителя — только перехватчики; с носителем игрок
+    // может отправить обычный боевой флот, если сам так решит.
+    var peacefulCombatFleet by remember(anomaly.id) { mutableStateOf(false) }
 
     fun applyOriginDraft(origin: Planet) {
-        if (peaceful) {
+        if (peaceful && !peacefulCombatFleet) {
             selectedShips = FleetLoadout.draftForPeacefulAnomaly(origin, anomaly.requiredShipClasses).selectedShips
         } else {
             val draft = FleetLoadout.draftForOrigin(
@@ -1702,7 +1905,14 @@ fun AnomalyActionContent(
     }
 
     val availableShips = selectedOrigin.stationedFleet.filterValues { it > 0 }
-    val displayShips = if (peaceful) availableShips else FleetLoadout.combatShips(availableShips)
+    // [DR-06] Без носителя на мирный сигнал допускаются строго перехватчики.
+    val peacefulInterceptorShips = availableShips
+        .filterKeys { FleetLoadout.isPeacefulSignalHull(it.hull) }
+    val displayShips = if (peaceful && !peacefulCombatFleet) {
+        peacefulInterceptorShips
+    } else {
+        FleetLoadout.combatShips(availableShips)
+    }
     LaunchedEffect(selectedOrigin.id, displayShips) {
         val clamped = selectedShips.mapNotNull { (ship, count) ->
             val max = displayShips[ship] ?: 0
@@ -1712,9 +1922,14 @@ fun AnomalyActionContent(
         if (clamped != selectedShips) selectedShips = clamped
     }
 
-    val flagship = if (peaceful) null else FleetLoadout.resolveFlagship(displayShips, flagships[selectedOrigin.id])
-    LaunchedEffect(selectedOrigin.id, flagship, peaceful) {
-        if (!peaceful && flagship != null && flagship != flagships[selectedOrigin.id]) {
+    val peacefulWithoutFlagship = peaceful && !peacefulCombatFleet
+    val flagship = if (peacefulWithoutFlagship) {
+        null
+    } else {
+        FleetLoadout.resolveFlagship(displayShips, flagships[selectedOrigin.id])
+    }
+    LaunchedEffect(selectedOrigin.id, flagship, peacefulWithoutFlagship) {
+        if (!peacefulWithoutFlagship && flagship != null && flagship != flagships[selectedOrigin.id]) {
             onFlagshipChange(selectedOrigin.id, flagship)
         }
     }
@@ -1723,6 +1938,9 @@ fun AnomalyActionContent(
     val canLaunch = displayShips.isNotEmpty() && selectedFleet.isNotEmpty()
     val hasCombatShip = selectedFleet.keys.any { it.hull != ShipClass.CARGO }
     val hasFlagship = MissionRules.hasFlagship(selectedFleet)
+    // Счётчики эскорта без носителя на орбите неактивны: без флагмана лететь
+    // на охраняемый сигнал нельзя, и кнопки не должны делать вид, что можно.
+    val escortEnabled = peacefulWithoutFlagship || flagship != null
     val missingRequired = anomaly.requiredShipClasses.isNotEmpty() &&
         anomaly.requiredShipClasses.any { req -> selectedFleet.none { it.key.hull == req && it.value > 0 } }
     val fromSys = state.system(selectedOrigin.systemId)
@@ -1851,7 +2069,12 @@ fun AnomalyActionContent(
                 color = VisorColors.TextDim,
             )
             if (peaceful) {
-                VisorText("СБОР / ИССЛЕДОВАНИЕ: авианосец не требуется, достаточно разведчика или транспорта", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
+                VisorText(
+                    "БЕЗ НОСИТЕЛЯ ЛЕТЯТ ТОЛЬКО ПЕРЕХВАТЧИКИ — ЭТОГО ДЛЯ СБОРА ДОСТАТОЧНО",
+                    style = VisorType.micro,
+                    color = VisorColors.TextDim,
+                    maxLines = 2,
+                )
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
             if (activeMission != null) {
@@ -1863,44 +2086,54 @@ fun AnomalyActionContent(
             }
             if (displayShips.isNotEmpty()) {
                 if (peaceful) {
+                    // [DR-06] Режим отряда: перехватчики без носителя либо боевой флот с ним.
+                    val peacefulFlagShips = FleetLoadout.combatShips(availableShips)
+                    val canUseCombatFleet = FleetLoadout.flagshipCandidates(peacefulFlagShips).isNotEmpty()
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        VisorChip(
+                            label = "ПЕРЕХВАТЧИКИ",
+                            selected = !peacefulCombatFleet,
+                            accent = VisorColors.KryosAccent,
+                            onClick = { peacefulCombatFleet = false },
+                            modifier = Modifier.weight(1f),
+                        )
+                        VisorChip(
+                            label = "С НОСИТЕЛЕМ",
+                            selected = peacefulCombatFleet,
+                            accent = accent,
+                            enabled = canUseCombatFleet,
+                            onClick = { peacefulCombatFleet = true },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     VisorText(
-                        "ЛЁГКИЙ НАРЯД: АВИАНОСЕЦ НЕ ТРЕБУЕТСЯ · РАЗВЕДЧИК ИЛИ ТРАНСПОРТ",
+                        if (peacefulCombatFleet) {
+                            "БОЕВОЙ ФЛОТ С НОСИТЕЛЕМ · БЕЗ НЕГО ВЫЛЕТ ЗАБЛОКИРОВАН"
+                        } else {
+                            "ОТРЯД ПЕРЕХВАТЧИКОВ · НОСИТЕЛЬ НЕ ТРЕБУЕТСЯ"
+                        },
                         style = VisorType.micro,
                         color = VisorColors.KryosAccent,
                         maxLines = 2,
                     )
                 } else {
+                    // Один блок выбора флагмана без дублирующей строки «входит в состав».
                     val flagshipCandidates = FleetLoadout.flagshipCandidates(displayShips)
-                    if (flagshipCandidates.isEmpty()) {
-                        VisorText(
-                            "НЕТ ФЛАГМАНА · НУЖЕН АВИАНОСЕЦ НА ОРБИТЕ",
-                            style = VisorType.micro,
-                            color = VisorColors.ProgressAttack,
-                            maxLines = 2,
-                        )
-                    } else {
-                        VisorText(
-                            "ФЛАГМАН: ${flagship?.let { "${it.hull.displayName} ${it.tier.name}" } ?: "НЕ ВЫБРАН"} · ВХОДИТ В СОСТАВ",
-                            style = VisorType.micro,
-                            color = VisorColors.VoidCores,
-                            maxLines = 2,
-                        )
-                        if (flagshipCandidates.size > 1) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                flagshipCandidates.forEach { ship ->
-                                    val selected = ship == flagship
-                                    VisorButton(
-                                        label = "${ship.hull.displayName} ${ship.tier.name}",
-                                        accent = if (selected) VisorColors.VoidCores else VisorColors.TextDim,
-                                        onClick = {
-                                            onFlagshipChange(selectedOrigin.id, ship)
-                                            if ((selectedShips[ship] ?: 0) < 1) {
-                                                selectedShips = selectedShips + (ship to 1)
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f).height(22.dp),
-                                    )
-                                }
+                    if (flagshipCandidates.size > 1) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            flagshipCandidates.forEach { ship ->
+                                VisorChip(
+                                    label = "${ship.hull.displayName} ${ship.tier.name}",
+                                    selected = ship == flagship,
+                                    accent = VisorColors.VoidCores,
+                                    onClick = {
+                                        onFlagshipChange(selectedOrigin.id, ship)
+                                        if ((selectedShips[ship] ?: 0) < 1) {
+                                            selectedShips = selectedShips + (ship to 1)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
                         }
                     }
@@ -1912,6 +2145,7 @@ fun AnomalyActionContent(
                         maxCount = maxCount,
                         isFlagship = ship == flagship,
                         accent = accent,
+                        controlsEnabled = escortEnabled,
                         subtitle = "HP ${formatAmount(ship.stats.hp)} · DMG ${formatAmount(ship.stats.damage)} · SPD ${formatAmount(ship.stats.speed)}",
                         onUpdateCount = { next ->
                             selectedShips = if (next == 0) selectedShips - ship else selectedShips + (ship to next)
@@ -1944,7 +2178,7 @@ fun AnomalyActionContent(
             displayShips.isEmpty() -> "ЗАБЛОКИРОВАНО: НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}"
             !canLaunch -> "ЗАБЛОКИРОВАНО: ВЫБЕРИТЕ ХОТЯ БЫ ОДИН КОРАБЛЬ"
             missingRequired -> "ЗАБЛОКИРОВАНО: НУЖНЫ ${anomaly.requiredShipClasses.joinToString(", ") { it.displayName }}"
-            !peaceful && !hasFlagship -> "ЗАБЛОКИРОВАНО: НУЖЕН АВИАНОСЕЦ-ФЛАГМАН В СОСТАВЕ"
+            !peaceful && !hasFlagship -> "ЗАБЛОКИРОВАНО: НУЖЕН НОСИТЕЛЬ-ФЛАГМАН В СОСТАВЕ"
             !peaceful && !hasCombatShip -> "ЗАБЛОКИРОВАНО: НУЖЕН БОЕВОЙ КОРАБЛЬ"
             else -> null
         }
@@ -1954,7 +2188,7 @@ fun AnomalyActionContent(
         VisorButton(
             label = if (peaceful) "СБОР / ИССЛЕДОВАНИЕ" else "БОЕВОЙ ВЫЛЕТ (PvE)",
             accent = if (peaceful) VisorColors.KryosAccent else accent,
-            enabled = canLaunch && !missingRequired && (peaceful || (hasFlagship && hasCombatShip)),
+            enabled = canLaunch && !missingRequired && (peacefulWithoutFlagship || (hasFlagship && hasCombatShip)),
             onClick = { onRaid(selectedOrigin, selectedFleet) },
             modifier = Modifier.fillMaxWidth().height(26.dp),
         )
@@ -1969,6 +2203,8 @@ private fun FleetShipSelectorRow(
     isFlagship: Boolean,
     accent: Color,
     subtitle: String?,
+    /** Без носителя на орбите счётчики эскорта неактивны. */
+    controlsEnabled: Boolean = true,
     onUpdateCount: (Int) -> Unit,
 ) {
     Row(
@@ -2007,21 +2243,21 @@ private fun FleetShipSelectorRow(
             VisorButton(
                 label = "-",
                 accent = accent,
-                enabled = selectedCount > 0,
+                enabled = controlsEnabled && selectedCount > 0,
                 onClick = { onUpdateCount((selectedCount - 1).coerceAtLeast(0)) },
                 modifier = Modifier.width(26.dp).height(22.dp),
             )
             VisorButton(
                 label = "+",
                 accent = accent,
-                enabled = selectedCount < maxCount,
+                enabled = controlsEnabled && selectedCount < maxCount,
                 onClick = { onUpdateCount((selectedCount + 1).coerceAtMost(maxCount)) },
                 modifier = Modifier.width(26.dp).height(22.dp),
             )
             VisorButton(
                 label = "MAX",
                 accent = accent,
-                enabled = selectedCount < maxCount,
+                enabled = controlsEnabled && selectedCount < maxCount,
                 onClick = { onUpdateCount(maxCount) },
                 modifier = Modifier.width(38.dp).height(22.dp),
             )
@@ -2029,18 +2265,19 @@ private fun FleetShipSelectorRow(
     }
 }
 
+/** Короткое русское название постройки для чипов и строк списка. */
 fun shortName(type: BuildingType): String = when (type) {
-    BuildingType.HQ -> "HQ"
-    BuildingType.METAL_MINE -> "MINE"
-    BuildingType.GAS_EXTRACTOR -> "GAS"
-    BuildingType.CRYSTAL_SYNTHESIZER -> "CRYST"
-    BuildingType.STORAGE -> "STORE"
-    BuildingType.SHIPYARD -> "YARD"
-    BuildingType.BARRACKS -> "BAR"
-    BuildingType.SCANNER -> "SCAN"
-    BuildingType.TECH_LAB -> "LAB"
-    BuildingType.TRADE_HUB -> "TRADE"
-    BuildingType.ORBITAL_DEFENSE -> "DEF"
+    BuildingType.HQ -> "ШТАБ"
+    BuildingType.METAL_MINE -> "МЕТАЛЛ"
+    BuildingType.GAS_EXTRACTOR -> "ГАЗ"
+    BuildingType.CRYSTAL_SYNTHESIZER -> "КРИСТАЛЛЫ"
+    BuildingType.STORAGE -> "СКЛАД"
+    BuildingType.SHIPYARD -> "ВЕРФЬ"
+    BuildingType.BARRACKS -> "КАЗАРМЫ"
+    BuildingType.SCANNER -> "СКАНЕР"
+    BuildingType.TECH_LAB -> "ЛАБОРАТОРИЯ"
+    BuildingType.TRADE_HUB -> "ТОРГОВЛЯ"
+    BuildingType.ORBITAL_DEFENSE -> "ОБОРОНА"
 }
 
 /**
@@ -2150,7 +2387,7 @@ fun MissionFocusContent(
         }
         if (mission.cargo.totalUnits > 0.0) {
             VisorText(
-                "ГРУЗ: ${formatAmount(mission.cargo.metal)} M · ${formatAmount(mission.cargo.gas)} G · ${formatAmount(mission.cargo.crystals)} C",
+                "ГРУЗ: ${formatAmount(mission.cargo.metal)} MTL · ${formatAmount(mission.cargo.gas)} GAS · ${formatAmount(mission.cargo.crystals)} CRY",
                 style = VisorType.micro,
                 color = VisorColors.TextDim,
             )
@@ -2227,7 +2464,7 @@ fun StationedFleetFocusContent(
             modifier = Modifier.weight(1f),
         )
         VisorBadge(
-            text = if (hasCarrier) "★ АВИАНОСЕЦ" else "ПАТРУЛЬ",
+            text = if (hasCarrier) "★ НОСИТЕЛЬ" else "ПАТРУЛЬ",
             color = if (hasCarrier) VisorColors.VoidCores else accent,
         )
     }
@@ -2396,4 +2633,108 @@ fun StationedFleetFocusContent(
         onClick = onReturnToSystem,
         modifier = Modifier.fillMaxWidth().height(24.dp),
     )
+}
+
+/**
+ * Демо-планета для `@Preview` ключевых состояний дровера: пустой слот,
+ * Верфь с идущей стройкой и карточка «БАЗА → ИНФО».
+ */
+private fun previewDrawerPlanet(now: Long = 1_700_000_000_000L): Planet = Planet(
+    id = "pl_1",
+    systemId = "sys_1",
+    ownerId = "p1",
+    name = "Helios Prime",
+    biome = Biome.TERRAN,
+    resources = Resources(metal = 4_200.0, gas = 2_100.0, crystals = 640.0),
+    slots = listOf(
+        BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 2),
+        BuildingSlot(slotId = 1, type = BuildingType.SHIPYARD, level = 1, upgradeCompletesAt = now + 120_000L),
+        BuildingSlot(slotId = 2),
+    ),
+    stationedFleet = mapOf(
+        ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 3,
+        ShipType(ShipClass.CARRIER, ShipTier.MK1) to 1,
+    ),
+    garrison = mapOf(TroopType.INFANTRY to 12),
+    orbit = 2,
+)
+
+/** [DR-01] Пустой слот: чипы построек, предпросмотр и кнопка подтверждения. */
+@Preview(
+    name = "Drawer Empty Slot 800x360 (1.3x font)",
+    widthDp = 800,
+    heightDp = 360,
+    fontScale = 1.3f,
+    showBackground = true,
+)
+@Composable
+private fun PreviewDrawerEmptySlot800x360() {
+    val now = 1_700_000_000_000L
+    val planet = remember { previewDrawerPlanet(now) }
+    Box(Modifier.fillMaxSize().background(VisorColors.Void).padding(12.dp)) {
+        Column(Modifier.fillMaxWidth(0.72f)) {
+            SlotActionContent(
+                planet = planet,
+                slot = planet.slots.first { it.type == null },
+                now = now,
+                voidCores = 40,
+                accent = VisorColors.AccentPrimary,
+                onStartUpgrade = {},
+                onSpeedUp = {},
+            )
+        }
+    }
+}
+
+/** [DR-02] Верфь с идущей стройкой: шкала прогресса и кнопка ускорения. */
+@Preview(
+    name = "Drawer Shipyard 800x360 (1.3x font)",
+    widthDp = 800,
+    heightDp = 360,
+    fontScale = 1.3f,
+    showBackground = true,
+)
+@Composable
+private fun PreviewDrawerShipyard800x360() {
+    val now = 1_700_000_000_000L
+    val planet = remember { previewDrawerPlanet(now) }
+    Box(Modifier.fillMaxSize().background(VisorColors.Void).padding(12.dp)) {
+        Column(Modifier.fillMaxWidth(0.8f)) {
+            SlotActionContent(
+                planet = planet,
+                slot = planet.slots.first { it.type == BuildingType.SHIPYARD },
+                now = now,
+                voidCores = 40,
+                accent = VisorColors.AccentPrimary,
+                onStartUpgrade = {},
+                onSpeedUp = {},
+            )
+        }
+    }
+}
+
+/** [DR-03] Карточка «БАЗА → ИНФО»: закреплённая шапка и прокручиваемый список. */
+@Preview(
+    name = "Drawer Planet Info 800x360 (1.3x font)",
+    widthDp = 800,
+    heightDp = 360,
+    fontScale = 1.3f,
+    showBackground = true,
+)
+@Composable
+private fun PreviewDrawerPlanetInfo800x360() {
+    val now = 1_700_000_000_000L
+    val planet = remember { previewDrawerPlanet(now) }
+    Box(Modifier.fillMaxSize().background(VisorColors.Void).padding(12.dp)) {
+        Column(Modifier.fillMaxWidth(0.72f).fillMaxSize()) {
+            PlanetActionContent(
+                planet = planet,
+                faction = Faction.AEGIS,
+                now = now,
+                lastBattleId = null,
+                accent = VisorColors.AccentPrimary,
+                onOpenReplay = {},
+            )
+        }
+    }
 }

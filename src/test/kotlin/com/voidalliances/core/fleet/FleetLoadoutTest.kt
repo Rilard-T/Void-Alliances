@@ -554,16 +554,17 @@ class FleetLoadoutTest {
         assertNull(draft.flagship)
         assertEquals(mapOf(interceptor to 1), draft.selectedShips)
 
-        // Если в ближайшей системе вообще нет перехватчика, берётся транспорт из ближайшей доступной планеты.
+        // [DR-06] Без носителя на мирный сигнал допускаются строго перехватчики:
+        // колония с одним транспортом больше не подходит как источник сбора.
         val pickedCargoOrigin = FleetLoadout.resolvePeacefulAnomalyOrigin(
             state = state,
             originOptions = listOf(emptyInKepler, farVegaWithCargo),
             fallbackOrigin = emptyInKepler,
             anomaly = anomaly,
         )
-        assertEquals("planet_vega_outpost", pickedCargoOrigin.id)
+        assertEquals("planet_kepler_empty", pickedCargoOrigin.id)
         val cargoDraft = FleetLoadout.draftForPeacefulAnomaly(pickedCargoOrigin)
-        assertEquals(mapOf(cargo to 1), cargoDraft.selectedShips)
+        assertEquals(emptyMap<ShipType, Int>(), cargoDraft.selectedShips)
     }
 
     @Test

@@ -1957,6 +1957,21 @@ class LocalAuthoritativeServer(
                 "Транспорт не участвует в боевом штурме — оставьте его для грузов и снабжения"
             )
         }
+        // Мирный сигнал без флагмана: быстрый отряд — строго перехватчики.
+        // С носителем в составе можно лететь любым боевым флотом.
+        if (isPeacefulAnomaly && !MissionRules.hasFlagship(ships)) {
+            val forbidden = ships.keys
+                .filter { !FleetLoadout.isPeacefulSignalHull(it.hull) }
+                .map { it.hull }
+                .distinct()
+            if (forbidden.isNotEmpty()) {
+                throw GameException(
+                    GameErrorCode.INVALID_REQUEST,
+                    "Без носителя на мирный сигнал летят только перехватчики: уберите " +
+                        forbidden.joinToString { it.displayName }
+                )
+            }
+        }
         if (request.missionType == MissionType.COLONIZE) {
             if ((isInterSystem || hasTroops) && !MissionRules.hasFlagship(ships)) {
                 throw GameException(

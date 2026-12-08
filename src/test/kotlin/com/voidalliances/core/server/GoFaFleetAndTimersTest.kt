@@ -211,20 +211,70 @@ class GoFaFleetAndTimersTest {
         assertTrue(completed.anomalies.none { it.id == keplerPeaceful.id })
         assertTrue(completed.player.voidCores >= coresBefore + 4)
 
-        // Мирный сигнал в другой системе можно исследовать и транспортом (CARGO).
-        val peaceful2 = keplerPeaceful.copy(id = "anom_kepler_cargo", orbit = 4)
+        // [DR-06] Без носителя на мирный сигнал допускаются строго перехватчики:
+        // транспорту, истребителю и бомбардировщику там делать нечего.
+        val peaceful2 = keplerPeaceful.copy(id = "anom_kepler_strict", orbit = 4)
         val game2 = LocalAuthoritativeServer(
             clock = { now },
             seed = base.copy(anomalies = base.anomalies + peaceful2)
         )
-        val launchedCargo = game2.raidAnomaly(
+        val cargoErr = assertFailsWithGameException {
+            game2.raidAnomaly(
+                RaidAnomalyRequest(
+                    originPlanetId = "planet_helios",
+                    anomalyId = peaceful2.id,
+                    ships = mapOf(cargo to 1),
+                )
+            )
+        }
+        assertEquals(GameErrorCode.INVALID_REQUEST, cargoErr.code)
+        val fighterErr = assertFailsWithGameException {
+            game2.raidAnomaly(
+                RaidAnomalyRequest(
+                    originPlanetId = "planet_helios",
+                    anomalyId = peaceful2.id,
+                    ships = mapOf(fighter to 1),
+                )
+            )
+        }
+        assertEquals(GameErrorCode.INVALID_REQUEST, fighterErr.code)
+        val heliosWithBomber = base.planet("planet_helios")!!
+        val bomber = ShipType(ShipClass.BOMBER, ShipTier.MK1)
+        val bomberPlanet = heliosWithBomber.copy(
+            stationedFleet = heliosWithBomber.stationedFleet + (bomber to 1),
+        )
+        val gameBomber = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(
+                planets = base.planets.map { if (it.id == bomberPlanet.id) bomberPlanet else it },
+                anomalies = base.anomalies + peaceful2,
+            ),
+        )
+        val bomberErr = assertFailsWithGameException {
+            gameBomber.raidAnomaly(
+                RaidAnomalyRequest(
+                    originPlanetId = "planet_helios",
+                    anomalyId = peaceful2.id,
+                    ships = mapOf(bomber to 1),
+                )
+            )
+        }
+        assertEquals(GameErrorCode.INVALID_REQUEST, bomberErr.code)
+        assertTrue(bomberErr.message!!.contains("перехватчик", ignoreCase = true))
+
+        // С носителем в составе ограничение снимается: боевой флот летит по желанию игрока.
+        val game3 = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(anomalies = base.anomalies + peaceful2)
+        )
+        val launchedWithCarrier = game3.raidAnomaly(
             RaidAnomalyRequest(
                 originPlanetId = "planet_helios",
                 anomalyId = peaceful2.id,
-                ships = mapOf(cargo to 1),
+                ships = mapOf(carrier to 1, fighter to 1),
             )
         )
-        assertEquals(mapOf(cargo to 1), launchedCargo.fleets.single().ships)
+        assertEquals(mapOf(carrier to 1, fighter to 1), launchedWithCarrier.fleets.single().ships)
     }
 
     @Test

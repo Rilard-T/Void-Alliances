@@ -277,10 +277,12 @@ object FleetLoadout {
     }
 
     /**
-     * Подбирает один лёгкий корабль для мирного/исследовательского сигнала без
-     * привязки к авианосцу: сначала `INTERCEPTOR`, затем `CARGO`, затем прочие
-     * лёгкие/ударные корпуса. `CARRIER` возвращается только если сигнал явно
-     * требует именно его через [requiredClasses].
+     * Подбирает один корабль для мирного/исследовательского сигнала без флагмана.
+     *
+     * Правило `[DR-06]`: без носителя (`CARRIER`) на мирный сигнал допускаются
+     * строго перехватчики (`INTERCEPTOR`) — ни `BOMBER`, ни `FIGHTER`, ни `CARGO`.
+     * Если сигнал сам требует конкретные корпуса через [requiredClasses], они
+     * соблюдаются как есть (это контракт аномалии, а не поблажка флоту).
      */
     fun preferredPeacefulAnomalyShip(
         availableShips: Map<ShipType, Int>,
@@ -290,17 +292,7 @@ object FleetLoadout {
             .filter { it.value > 0 }
             .map { it.key }
         if (candidates.isEmpty()) return null
-
-        val rank: (ShipClass) -> Int = { hull ->
-            when (hull) {
-                ShipClass.INTERCEPTOR -> 0
-                ShipClass.CARGO -> 1
-                ShipClass.FIGHTER -> 2
-                ShipClass.BOMBER -> 3
-                ShipClass.CARRIER -> 4
-            }
-        }
-        val order = compareBy<ShipType>({ rank(it.hull) }, { -it.tier.ordinal }, { it.id })
+        val order = compareBy<ShipType>({ -it.tier.ordinal }, { it.id })
 
         if (requiredClasses.isNotEmpty()) {
             val matchingNonCarrier = candidates
@@ -313,10 +305,14 @@ object FleetLoadout {
             return null
         }
 
-        return candidates
-            .filter { it.hull != ShipClass.CARRIER }
-            .minWithOrNull(order)
+        return candidates.filter { it.hull == ShipClass.INTERCEPTOR }.minWithOrNull(order)
     }
+
+    /**
+     * Допустим ли корпус в безфлагманском отряде на мирный сигнал.
+     * Единственный разрешённый корпус — перехватчик.
+     */
+    fun isPeacefulSignalHull(hull: ShipClass): Boolean = hull == ShipClass.INTERCEPTOR
 
     /**
      * Автоматически выбирает ближайшую собственную планету (включая другие системы)
@@ -366,8 +362,8 @@ object FleetLoadout {
     }
 
     /**
-     * Черновик вылета на мирный/исследовательский сигнал: подставляет один лёгкий
-     * корабль (`INTERCEPTOR` или `CARGO`) без требования авианосца-флагмана.
+     * Черновик вылета на мирный/исследовательский сигнал: подставляет один
+     * перехватчик (`INTERCEPTOR`) без требования носителя-флагмана.
      */
     fun draftForPeacefulAnomaly(
         origin: Planet,

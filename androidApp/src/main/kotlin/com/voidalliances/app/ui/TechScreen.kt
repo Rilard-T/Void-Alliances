@@ -101,12 +101,9 @@ fun TechScreen(
                     accent = accent,
                 )
 
-                LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    item(key = "warehouse") {
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // [CT-02] Шапка склада закреплена снаружи LazyColumn: чипы колоний
+                // с горизонтальным скроллом не обрезаются и не уезжают при прокрутке.
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -116,12 +113,12 @@ fun TechScreen(
                             ) {
                                 VisorText("СКЛАД СПИСАНИЯ", style = VisorType.micro, color = VisorColors.TextDim)
                                 ownedPlanets.forEach { planet ->
-                                    val selected = planet.id == selectedPlanet?.id
-                                    VisorButton(
+                                    VisorChip(
                                         label = planet.name.uppercase(Locale.US),
-                                        accent = if (selected) accent else VisorColors.TextDim,
+                                        selected = planet.id == selectedPlanet?.id,
+                                        accent = accent,
                                         onClick = { planetId = planet.id },
-                                        modifier = Modifier.widthIn(max = 148.dp).heightIn(min = 24.dp),
+                                        modifier = Modifier.heightIn(min = 24.dp),
                                     )
                                 }
                             }
@@ -141,9 +138,12 @@ fun TechScreen(
                                     maxLines = 2,
                                 )
                             }
-                        }
-                    }
+                }
 
+                LazyColumn(
+                    Modifier.fillMaxWidth().weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     if (activeResearch != null) {
                         item(key = "active_research") {
                             ActiveResearchCard(

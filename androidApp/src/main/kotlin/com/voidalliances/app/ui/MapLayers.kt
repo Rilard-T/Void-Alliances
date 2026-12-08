@@ -399,7 +399,7 @@ fun PlanetBaseScreen(
                             )
                         }
                         VisorText(
-                            slot.type?.displayName?.uppercase(Locale.US) ?: "EMPTY SITE",
+                            slot.type?.displayName?.uppercase(Locale.US) ?: "ПУСТОЙ СЛОТ",
                             style = VisorType.micro,
                             color = VisorColors.TextPrimary,
                             modifier = Modifier.weight(1f),
@@ -411,7 +411,7 @@ fun PlanetBaseScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         VisorText(
-                            "LVL ${slot.level}",
+                            "УР. ${slot.level}",
                             style = VisorType.micro,
                             color = VisorColors.TextDim,
                         )
@@ -484,6 +484,9 @@ fun SystemMapLayer(
         val stationedFleetPlanets = state.stationedFleetPlanetsInSystem(activeSystemId)
 
         if (showLabels) {
+            // [MAP-03] Подписи планет в плотных системах не должны наезжать друг
+            // на друга: занятые места сдвигают следующие подписи вверх.
+            val placedLabelSpots = mutableListOf<Pair<Dp, Dp>>()
             planets.forEachIndexed { index, p ->
                 val hasProjection = projection != null && frame.size >= index * 3 + 3
                 if (hasProjection && frame[index * 3 + 2] <= 0.5f) return@forEachIndexed
@@ -510,9 +513,24 @@ fun SystemMapLayer(
                 val currentPlanet by rememberUpdatedState(p)
                 val currentOnPlanet by rememberUpdatedState(onPlanet)
                 val topOffset = if (incomingRaid != null) 20.dp else 18.dp
+                // Компактный разнос коллизий: до 5 шагов по 18.dp вверх.
+                val baseLabelTop = posY - (topOffset + 18.dp)
+                var labelTop = baseLabelTop
+                var labelAttempts = 0
+                while (
+                    labelAttempts < 5 &&
+                    placedLabelSpots.any { (spotX, spotY) ->
+                        kotlin.math.abs((spotX - posX).value) < 96f &&
+                            kotlin.math.abs((spotY - labelTop).value) < 30f
+                    }
+                ) {
+                    labelTop -= 18.dp
+                    labelAttempts++
+                }
+                placedLabelSpots += posX to labelTop.coerceAtLeast(0.dp)
                 Box(
                     Modifier
-                        .offset(x = posX - 54.dp, y = posY - (topOffset + 18.dp))
+                        .offset(x = posX - 54.dp, y = labelTop.coerceAtLeast(0.dp))
                         .width(108.dp)
                         .pointerInput(p.id) { detectTapGestures { currentOnPlanet(currentPlanet) } },
                     contentAlignment = Alignment.TopCenter,
@@ -567,7 +585,7 @@ fun SystemMapLayer(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             VisorText(
-                                if (isOwn) "HQ ${p.hqLevel} · OWN" else "HQ ${p.hqLevel}",
+                                if (isOwn) "ШТАБ ${p.hqLevel} · СВОЙ" else "ШТАБ ${p.hqLevel}",
                                 style = VisorType.micro,
                                 color = if (isOwn) accent else VisorColors.TextDim,
                             )
@@ -931,7 +949,9 @@ fun GalaxyMapLayer(
         val nx = ((s.x - bounds[0]) / (bounds[1] - bounds[0]).coerceAtLeast(1e-3)).coerceIn(0.0, 1.0)
         val ny = ((s.y - bounds[2]) / (bounds[3] - bounds[2]).coerceAtLeast(1e-3)).coerceIn(0.0, 1.0)
         val baseX = (0.14 + nx * 0.72) * w
-        val baseY = (0.20 + ny * 0.58) * h
+        // Безопасные отступы камеры: крайние системы не уезжают под верхний HUD
+        // и нижнюю навигацию даже на максимальном зуме.
+        val baseY = (0.26 + ny * 0.48) * h
         val cx = w * 0.5f
         val cy = h * 0.5f
         return Offset(
@@ -956,7 +976,7 @@ fun GalaxyMapLayer(
                     val nextZoom = (zoomScale * zoom).coerceIn(0.65f, 2.5f)
                     zoomScale = nextZoom
                     val maxPanX = size.width * 0.45f * nextZoom
-                    val maxPanY = size.height * 0.45f * nextZoom
+                    val maxPanY = size.height * 0.30f * nextZoom
                     panOffset = Offset(
                         x = (panOffset.x + pan.x).coerceIn(-maxPanX, maxPanX),
                         y = (panOffset.y + pan.y).coerceIn(-maxPanY, maxPanY),
@@ -975,7 +995,7 @@ fun GalaxyMapLayer(
                 val baseX = cx - panOffset.x / zoomScale
                 val baseY = cy - panOffset.y / zoomScale
                 val nx = ((baseX / maxWPx) - 0.14) / 0.72
-                val ny = ((baseY / maxHPx) - 0.20) / 0.58
+                val ny = ((baseY / maxHPx) - 0.26) / 0.48
                 val gx = bounds[0] + nx * (bounds[1] - bounds[0])
                 val gy = bounds[2] + ny * (bounds[3] - bounds[2])
                 currentOnCoordsChange?.invoke(gx, gy, zoomScale)
@@ -1137,8 +1157,8 @@ fun GalaxyMapLayer(
                         )
                         VisorText(
                             buildString {
-                                append("$planetCount PL · $anomalyCount ANM")
-                                if (hasOwn) append(" · OWN")
+                                append("$planetCount ПЛ · $anomalyCount АНМ")
+                                if (hasOwn) append(" · СВОЙ")
                             },
                             style = VisorType.micro,
                             color = if (hasOwn) sysColor else VisorColors.TextDim,
@@ -1201,7 +1221,7 @@ fun GalaxyMapLayer(
 
             if (showHeaderLabel) {
                 Box(Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 48.dp)) {
-                    VisorText("GALAXY // ${state.systems.size} SYSTEMS", style = VisorType.micro, color = VisorColors.TextDim)
+                    VisorText("ГАЛАКТИКА // ${state.systems.size} СИСТЕМ", style = VisorType.micro, color = VisorColors.TextDim)
                 }
             }
         }
