@@ -1291,6 +1291,34 @@ object VisorIcons {
         }
     }
 
+    /**
+     * [UX-02] Сводка колоний «Империя»: центральная планета с орбитальной дугой
+     * и тремя узлами короны сверху (24x24, обводка 1.6).
+     */
+    val HudEmpire: ImageVector by lazy {
+        icon("HudEmpire") {
+            strokePath {
+                // Центральная планета.
+                moveTo(16.2f, 14f)
+                arcTo(4.2f, 4.2f, 0f, true, true, 7.8f, 14f)
+                arcTo(4.2f, 4.2f, 0f, true, true, 16.2f, 14f)
+            }
+            strokePath {
+                // Нижняя орбитальная дуга.
+                moveTo(4.5f, 16.4f)
+                curveTo(7.2f, 19.6f, 16.8f, 19.6f, 19.5f, 16.4f)
+            }
+            strokePath {
+                // Тактическая корона колоний сверху.
+                moveTo(5.6f, 8.2f)
+                lineTo(8.8f, 5.4f)
+                lineTo(12f, 7.4f)
+                lineTo(15.2f, 5.4f)
+                lineTo(18.4f, 8.2f)
+            }
+        }
+    }
+
     /** Косметика: планета с образцом цвета. */
     val HudCosmetics: ImageVector by lazy {
         icon("HudCosmetics") {

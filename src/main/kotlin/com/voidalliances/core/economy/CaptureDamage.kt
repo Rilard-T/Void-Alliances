@@ -40,6 +40,10 @@ object CaptureDamage {
         }
     }
 
+    /** Требует ли слот ремонта (повреждение захвата или мягкий урон целостности). */
+    fun needsRepair(slot: BuildingSlot): Boolean =
+        slot.type != null && (slot.damaged || slot.integrity < 100)
+
     /** Стоимость ремонта здания [type] текущего уровня [level]. */
     fun repairCost(type: BuildingType, level: Int): Resources =
         Economy.upgradeCost(type, (level - 1).coerceAtLeast(0)) * REPAIR_COST_SHARE
@@ -47,7 +51,7 @@ object CaptureDamage {
     /** Стоимость ремонта конкретного слота; `null` — чинить нечего. */
     fun repairCostOf(slot: BuildingSlot): Resources? {
         val type = slot.type ?: return null
-        if (!slot.damaged) return null
+        if (!slot.damaged && slot.integrity >= 100) return null
         return repairCost(type, slot.level)
     }
 
@@ -55,7 +59,7 @@ object CaptureDamage {
     fun repaired(planet: Planet, slotId: Int): Planet =
         planet.copy(
             slots = planet.slots.map { slot ->
-                if (slot.slotId == slotId) slot.copy(damaged = false) else slot
+                if (slot.slotId == slotId) slot.copy(damaged = false, integrity = 100) else slot
             }
         )
 
@@ -74,7 +78,7 @@ object CaptureDamage {
     fun repairedAll(planet: Planet): Planet =
         planet.copy(
             slots = planet.slots.map { slot ->
-                if (slot.damaged) slot.copy(damaged = false) else slot
+                if (slot.damaged || slot.integrity < 100) slot.copy(damaged = false, integrity = 100) else slot
             }
         )
 }

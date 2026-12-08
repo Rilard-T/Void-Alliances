@@ -273,7 +273,7 @@ class LocalAuthoritativeServerTest {
     @Test
     fun `speed up spends cores and finishes immediately`() = runTest {
         val game = server()
-        game.startUpgrade("planet_helios", slotId = 7, buildingType = BuildingType.GAS_EXTRACTOR)
+        game.startUpgrade("planet_helios", slotId = 7, buildingType = BuildingType.SHIPYARD)
         val before = game.getPlayerState().player.voidCores
 
         val after = game.speedUpWithCores("planet_helios", slotId = 7)

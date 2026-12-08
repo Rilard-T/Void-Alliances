@@ -47,7 +47,7 @@
 
 ## core — OTA и тесты (ota, test)
 - `OtaStartup.kt`, `OtaManifest.kt`, `OtaAssetCache.kt`, `Sha256.kt` — обновление, кэш и хеши.
-- Тесты в `src/test/kotlin/com/voidalliances/core/`: `MechanicsTest.kt`, `StarlightMechanicsTest.kt`, `LocalAuthoritativeServerTest.kt`, `LocalGameServerTest.kt`, `FleetLoadoutTest.kt`, `ProfileSessionFixTest.kt`, `CombatEngineTest.kt`, `GalaxyAndBattleTest.kt`, `tech/TechTreeTest.kt`, `contracts/ContractsTest.kt`, `raid/RaidIntelTest.kt`, `offline/OfflineProgressTest.kt` и др.
+- Тесты в `src/test/kotlin/com/voidalliances/core/`: `MechanicsTest.kt`, `StarlightMechanicsTest.kt`, `LocalAuthoritativeServerTest.kt`, `LocalGameServerTest.kt`, `FleetLoadoutTest.kt`, `ProfileSessionFixTest.kt`, `CombatEngineTest.kt`, `GalaxyAndBattleTest.kt`, `balance/SpeedupRulesTest.kt`, `tech/TechTreeTest.kt`, `contracts/ContractsTest.kt`, `raid/RaidIntelTest.kt`, `offline/OfflineProgressTest.kt` и др.
 
 ## androidApp — UI (ui)
 - `VoidAlliancesApp.kt` — главный экран: навигация по системам и планетам, альянс/чат, журнал событий, окно косметики планет и звёзд (`CosmeticScreen`), HUD, `TopTelemetryBar`.
@@ -56,7 +56,7 @@
 - `TechScreen.kt` — панель «ТЕХНОЛОГИИ» (исследования из `com.voidalliances.core.tech.TechTree.kt`, требования, стоимость, прогресс).
 - `ContractsScreen.kt` — панель «КОНТРАКТЫ» (NPC-контракты из `com.voidalliances.core.contracts`, принятие, прогресс, награды, адаптация под `sensorLandscape` при `1.3×`).
 - `ActiveOperationsHud.kt` — список активных операций (`ACTIVE OPS` с `targetName`).
-- `Planet3DView.kt`, `StarSystem3DView.kt`, `MapLayers.kt`, `LeftOrbitalArc.kt`, `AdaptiveHudScaffold.kt`, `AllianceChatModal.kt`, `VisorStyle.kt`, `BattleReplayHud.kt`, `DebugLogOverlay.kt`, `DevMenuDialog.kt`, `OtaLoadingOverlay.kt` — слои карты, 3D-представления планет/систем/кораблей, 2D/голографический реплей боя, отладка и OTA.
+- `Planet3DView.kt`, `StarSystem3DView.kt`, `MapLayers.kt`, `LeftOrbitalArc.kt`, `AdaptiveHudScaffold.kt`, `EmpireOverviewDialog.kt`, `AllianceChatModal.kt`, `VisorStyle.kt`, `BattleReplayHud.kt`, `DebugLogOverlay.kt`, `DevMenuDialog.kt`, `OtaLoadingOverlay.kt` — слои карты, 3D-представления планет/систем/кораблей, сводка колоний «Империя», 2D/голографический реплей боя, отладка и OTA.
 
 ## androidApp — рендеринг, OTA и точка входа (render, ota, app)
 - `StarSystemRenderer.kt`, `PlanetRenderer.kt`, `PlanetLightSettings.kt`, `PlanetLighting.kt`, `SceneLayout.kt`, `Shaders.kt`, `GlProgram.kt`, `MaterialProvider.kt`, `MeshProvider.kt`, `ObjMesh.kt`, `PlanetTextureCatalog.kt`, `TextureProvider.kt`, `AssetDataCache.kt` — рендеринг планет, звёздных систем, атмосфер/колец/корон и визуальных эффектов.

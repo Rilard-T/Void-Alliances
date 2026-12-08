@@ -9,6 +9,19 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import kotlin.math.ceil
+
+/** Тип операции для расчёта стоимости ускорения в VC. */
+enum class SpeedupKind {
+    /** Стройки, верфь, казармы, орбитальная оборона, исследования. */
+    STANDARD,
+
+    /** Капитальный ремонт повреждённого флагмана (×1.5, потолок 35 VC). */
+    FLAGSHIP_REPAIR,
+
+    /** Досрочный ФОРСАЖ миссии на орбите (минимум 2 VC при > 60 с, потолок 25 VC). */
+    MISSION
+}
 
 /** Ступень мягкого урона зданиям планеты по итогам штурма или налёта. */
 enum class BattleDamageTier {
@@ -43,6 +56,7 @@ data class BalanceConfig(
     val missions: MissionRulesConfig = MissionRulesConfig(),
     val flagship: FlagshipRules = FlagshipRules(),
     val flagshipRepair: FlagshipRepairRules = FlagshipRepairRules(),
+    val speedup: SpeedupRules = SpeedupRules(),
     val battleDamage: BattleDamageRules = BattleDamageRules(),
     val events: EventRules = EventRules(),
     val production: ProductionRules = ProductionRules(),
@@ -247,6 +261,54 @@ data class BalanceConfig(
         }.coerceAtLeast(1_000L)
     }
 
+    /**
+     * Единая динамическая формула расчёта стоимости ускорения в `VC` по остатку времени:
+     *  - `<= 60 с` -> `0 VC` (бесплатный порог дожима «ЗАВЕРШИТЬ»);
+     *  - `61..300 с` (1–5 мин) -> `1 VC`;
+     *  - `301..900 с` (5–15 мин) -> `2 VC`;
+     *  - свыше 15 мин -> `ceil(remainingSec / 900.0)` (+4 VC/час с округлением вверх), потолок `25 VC`;
+     *  - капитальный ремонт флагмана: множитель `×1.5` вверх, потолок `35 VC` (`<= 60 с` тоже `0 VC`);
+     *  - досрочный ФОРСАЖ миссии: минимум `2 VC` при `> 60 с`, потолок `25 VC`.
+     */
+    @Serializable
+    data class SpeedupRules(
+        val freeThresholdSeconds: Long = 60L,
+        val tier1MaxSeconds: Long = 300L,
+        val tier2MaxSeconds: Long = 900L,
+        val stepSecondsAfterTier2: Long = 900L,
+        val maxStandardCost: Long = 25L,
+        val flagshipRepairMultiplier: Double = 1.5,
+        val maxFlagshipRepairCost: Long = 35L,
+        val minMissionCost: Long = 2L,
+        val maxMissionCost: Long = 25L
+    ) {
+        fun baseUncappedCostSeconds(remainingSec: Long): Long {
+            if (remainingSec <= freeThresholdSeconds) return 0L
+            if (remainingSec <= tier1MaxSeconds) return 1L
+            if (remainingSec <= tier2MaxSeconds) return 2L
+            val step = stepSecondsAfterTier2.coerceAtLeast(1L)
+            return 2L + ceil((remainingSec - tier2MaxSeconds).toDouble() / step.toDouble()).toLong()
+        }
+
+        fun costForSeconds(remainingSec: Long, kind: SpeedupKind = SpeedupKind.STANDARD): Long {
+            if (remainingSec <= freeThresholdSeconds) return 0L
+            val base = baseUncappedCostSeconds(remainingSec)
+            return when (kind) {
+                SpeedupKind.STANDARD -> base.coerceAtMost(maxStandardCost)
+                SpeedupKind.FLAGSHIP_REPAIR -> ceil(base.toDouble() * flagshipRepairMultiplier)
+                    .toLong()
+                    .coerceAtMost(maxFlagshipRepairCost)
+                SpeedupKind.MISSION -> maxOf(base, minMissionCost).coerceAtMost(maxMissionCost)
+            }
+        }
+
+        fun costForMs(remainingMs: Long, kind: SpeedupKind = SpeedupKind.STANDARD): Long {
+            if (remainingMs <= 0L) return 0L
+            val remainingSec = (remainingMs + 999L) / 1000L
+            return costForSeconds(remainingSec, kind)
+        }
+    }
+
     /** Пассивная генерация событий и активный поиск сканером. */
     @Serializable
     data class EventRules(
@@ -424,6 +486,21 @@ data class BalanceConfig(
                 mk3Crystals = flagshipRepair.mk3Crystals.coerceAtLeast(0.0),
                 mk3DurationMs = positive(flagshipRepair.mk3DurationMs, d.flagshipRepair.mk3DurationMs),
                 emergencyDamagePercent = flagshipRepair.emergencyDamagePercent.coerceIn(1, 100)
+            ),
+            speedup = speedup.copy(
+                freeThresholdSeconds = speedup.freeThresholdSeconds.coerceIn(0L, 300L),
+                tier1MaxSeconds = speedup.tier1MaxSeconds.coerceAtLeast(speedup.freeThresholdSeconds.coerceIn(0L, 300L)),
+                tier2MaxSeconds = speedup.tier2MaxSeconds.coerceAtLeast(speedup.tier1MaxSeconds),
+                stepSecondsAfterTier2 = positive(speedup.stepSecondsAfterTier2, d.speedup.stepSecondsAfterTier2),
+                maxStandardCost = speedup.maxStandardCost.coerceAtLeast(1L),
+                flagshipRepairMultiplier = if (speedup.flagshipRepairMultiplier.isFinite() && speedup.flagshipRepairMultiplier >= 1.0) {
+                    speedup.flagshipRepairMultiplier.coerceAtMost(5.0)
+                } else {
+                    d.speedup.flagshipRepairMultiplier
+                },
+                maxFlagshipRepairCost = speedup.maxFlagshipRepairCost.coerceAtLeast(1L),
+                minMissionCost = speedup.minMissionCost.coerceAtLeast(1L),
+                maxMissionCost = speedup.maxMissionCost.coerceAtLeast(speedup.minMissionCost.coerceAtLeast(1L))
             ),
             flagship = flagship.copy(
                 mk1Slots = flagship.mk1Slots.coerceAtLeast(1),

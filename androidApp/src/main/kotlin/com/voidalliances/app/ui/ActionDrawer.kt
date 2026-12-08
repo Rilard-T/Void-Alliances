@@ -1,6 +1,7 @@
 package com.voidalliances.app.ui
 
 import com.voidalliances.core.balance.BalanceConfig
+import com.voidalliances.core.balance.SpeedupKind
 import com.voidalliances.core.economy.BuildingEffects
 import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.fleet.FleetLoadout
@@ -68,8 +69,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import com.voidalliances.app.render.PlanetLightSettings
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -197,7 +196,9 @@ fun SlotActionContent(
     onBuildShip: (ShipType) -> Unit = {},
     onSpeedUpShipOrder: (String) -> Unit = {},
     onBuildTroop: (TroopType, Int) -> Unit = { _, _ -> },
+    onSpeedUpTroopOrder: (String) -> Unit = {},
     onBuildOrbitalDefense: (Int) -> Unit = {},
+    onSpeedUpOrbitalDefenseOrder: (String) -> Unit = {},
     onDemolish: () -> Unit = {},
     /** Ремонт повреждённого при захвате здания со склада планеты. */
     onRepair: (() -> Unit)? = null,
@@ -238,7 +239,7 @@ fun SlotActionContent(
         slot.upgradeCompletesAt?.let { complete ->
             val remaining = (complete - now).coerceAtLeast(0L)
             val progress = (1f - remaining.toFloat() / upgradeTotalMs.toFloat()).coerceIn(0f, 1f)
-            val cost = Economy.speedUpCoreCost(remaining)
+            val cost = balanceConfig.speedup.costForMs(remaining, SpeedupKind.STANDARD)
             VisorText(
                 "СТРОЙКА УР. $upgradeTargetLevel · ОСТАЛОСЬ ${formatDuration(remaining)}",
                 style = VisorType.label,
@@ -262,9 +263,20 @@ fun SlotActionContent(
                     color = accent,
                 )
                 VisorPrimaryButton(
-                    label = "УСКОР. · $cost VC",
-                    accent = VisorColors.VoidCores,
+                    label = formatSpeedupLabel(cost),
+                    accent = if (cost > 0L) VisorColors.VoidCores else accent,
                     enabled = voidCores >= cost,
+                    leading = if (cost > 0L) {
+                        {
+                            VisorIcon(
+                                imageVector = VisorIcons.ResourceVoidCores,
+                                tint = VisorColors.BgDeep,
+                                size = 10.dp,
+                            )
+                        }
+                    } else {
+                        null
+                    },
                     onClick = onSpeedUp,
                     modifier = Modifier.widthIn(min = 96.dp).heightIn(min = 24.dp),
                 )
@@ -274,17 +286,19 @@ fun SlotActionContent(
         val levelCap = balanceConfig.levels.maxLevelFor(slot.type)
         val atOrAboveCap = slot.level >= levelCap
         val aboveCap = slot.level > levelCap
+        val slotNeedsRepair = CaptureDamage.needsRepair(slot)
         VisorText(
             when {
                 aboveCap && slot.damaged -> "Уровень: ${slot.level} (наслед., макс. $levelCap · эфф. ${slot.effectiveLevel} · 50%)"
                 aboveCap -> "Уровень: ${slot.level} (наслед. макс. $levelCap)"
                 slot.damaged -> "Уровень: ${slot.level} (эфф. ${slot.effectiveLevel} · 50%)"
+                slot.integrity < 100 -> "Уровень: ${slot.level} (целостность ${slot.integrity}%)"
                 else -> "Уровень: ${slot.level}"
             },
             style = VisorType.body,
-            color = if (slot.damaged) VisorColors.ProgressAttack else VisorColors.TextPrimary,
+            color = if (slotNeedsRepair) VisorColors.ProgressAttack else VisorColors.TextPrimary,
         )
-        if (slot.damaged) {
+        if (slotNeedsRepair) {
             val repairCost = CaptureDamage.repairCostOf(slot)
             if (repairCost != null) {
                 val canRepair = localResources.covers(repairCost) && onRepair != null
@@ -302,7 +316,8 @@ fun SlotActionContent(
                     ) {
                         VisorIcon(VisorIcons.Wrench, tint = VisorColors.VesperaSecondary, size = 12.dp)
                         VisorText(
-                            "ТРЕБУЕТСЯ РЕМОНТ · АПГРЕЙД ЗАБЛОКИРОВАН",
+                            if (slot.damaged) "ТРЕБУЕТСЯ РЕМОНТ · АПГРЕЙД ЗАБЛОКИРОВАН"
+                            else "ПОВРЕЖДЕНО (${slot.integrity}%) · ТРЕБУЕТСЯ РЕМОНТ",
                             style = VisorType.micro,
                             color = VisorColors.ProgressAttack,
                         )
@@ -658,7 +673,7 @@ fun SlotActionContent(
             VisorText("ОЧЕРЕДЬ ВЕРФИ", style = VisorType.micro, color = VisorColors.TextPrimary)
             planet.shipBuildQueue.forEach { order ->
                 val rem = (order.completesAt - now).coerceAtLeast(0L)
-                val coreCost = Economy.speedUpCoreCost(rem)
+                val coreCost = balanceConfig.speedup.costForMs(rem, SpeedupKind.STANDARD)
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -670,9 +685,20 @@ fun SlotActionContent(
                         color = VisorColors.VesperaAccent,
                     )
                     VisorSecondaryButton(
-                        label = "УСКОР. · $coreCost VC",
-                        accent = VisorColors.VoidCores,
+                        label = formatSpeedupLabel(coreCost, compact = true),
+                        accent = if (coreCost > 0L) VisorColors.VoidCores else accent,
                         enabled = voidCores >= coreCost,
+                        leading = if (coreCost > 0L) {
+                            {
+                                VisorIcon(
+                                    imageVector = VisorIcons.ResourceVoidCores,
+                                    tint = VisorColors.VoidCores,
+                                    size = 10.dp,
+                                )
+                            }
+                        } else {
+                            null
+                        },
                         onClick = { onSpeedUpShipOrder(order.orderId) },
                         modifier = Modifier.widthIn(min = 92.dp).heightIn(min = 22.dp),
                     )
@@ -752,11 +778,37 @@ fun SlotActionContent(
         if (planet.troopBuildQueue.isNotEmpty()) {
             VisorText("ОЧЕРЕДЬ КАЗАРМ", style = VisorType.micro, color = VisorColors.TextPrimary)
             planet.troopBuildQueue.forEach { order ->
-                VisorText(
-                    "${order.troopType.displayName} ×${order.remainingCount} · ${formatDuration(order.completesAt - now)}",
-                    style = VisorType.micro,
-                    color = VisorColors.VesperaAccent,
-                )
+                val rem = (order.completesAt - now).coerceAtLeast(0L)
+                val coreCost = balanceConfig.speedup.costForMs(rem, SpeedupKind.STANDARD)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        "${order.troopType.displayName} ×${order.remainingCount} · ${formatDuration(rem)}",
+                        style = VisorType.micro,
+                        color = VisorColors.VesperaAccent,
+                    )
+                    VisorSecondaryButton(
+                        label = formatSpeedupLabel(coreCost, compact = true),
+                        accent = if (coreCost > 0L) VisorColors.VoidCores else accent,
+                        enabled = voidCores >= coreCost,
+                        leading = if (coreCost > 0L) {
+                            {
+                                VisorIcon(
+                                    imageVector = VisorIcons.ResourceVoidCores,
+                                    tint = VisorColors.VoidCores,
+                                    size = 10.dp,
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        onClick = { onSpeedUpTroopOrder(order.orderId) },
+                        modifier = Modifier.widthIn(min = 92.dp).heightIn(min = 22.dp),
+                    )
+                }
             }
         }
     }
@@ -800,11 +852,37 @@ fun SlotActionContent(
         if (planet.orbitalDefenseBuildQueue.isNotEmpty()) {
             VisorText("ОЧЕРЕДЬ ОБОРОНЫ", style = VisorType.micro, color = VisorColors.TextPrimary)
             planet.orbitalDefenseBuildQueue.forEach { order ->
-                VisorText(
-                    "×${order.remainingCount} · ${formatDuration(order.completesAt - now)}",
-                    style = VisorType.micro,
-                    color = VisorColors.VesperaAccent,
-                )
+                val rem = (order.completesAt - now).coerceAtLeast(0L)
+                val coreCost = balanceConfig.speedup.costForMs(rem, SpeedupKind.STANDARD)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        "×${order.remainingCount} · ${formatDuration(rem)}",
+                        style = VisorType.micro,
+                        color = VisorColors.VesperaAccent,
+                    )
+                    VisorSecondaryButton(
+                        label = formatSpeedupLabel(coreCost, compact = true),
+                        accent = if (coreCost > 0L) VisorColors.VoidCores else accent,
+                        enabled = voidCores >= coreCost,
+                        leading = if (coreCost > 0L) {
+                            {
+                                VisorIcon(
+                                    imageVector = VisorIcons.ResourceVoidCores,
+                                    tint = VisorColors.VoidCores,
+                                    size = 10.dp,
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        onClick = { onSpeedUpOrbitalDefenseOrder(order.orderId) },
+                        modifier = Modifier.widthIn(min = 92.dp).heightIn(min = 22.dp),
+                    )
+                }
             }
         }
     }
@@ -862,7 +940,7 @@ fun PlanetActionContent(
     /** Состояние дерева технологий для актуального расчёта добычи. */
     techTree: TechTreeState = TechTreeState(),
 ) {
-    val damagedSlots = planet.slots.filter { it.damaged && it.type != null }
+    val damagedSlots = planet.slots.filter { CaptureDamage.needsRepair(it) }
     val damagedCount = damagedSlots.size
     val orbitalDefenseLevel = planet.slots
         .filter { it.type == BuildingType.ORBITAL_DEFENSE }
@@ -886,7 +964,7 @@ fun PlanetActionContent(
             modifier = Modifier.weight(1f),
         )
         if (damagedCount > 0) {
-            VisorBadge(text = "! 50% · $damagedCount", color = VisorColors.ProgressAttack)
+            VisorBadge(text = "ПОВР. $damagedCount", color = VisorColors.Warning)
         } else {
             VisorBadge(text = "ИНФРА 100%", color = VisorColors.Gas)
         }
@@ -950,73 +1028,8 @@ fun PlanetActionContent(
             }
         }
     }
-    if (damagedCount > 0) {
-        val allRepairCost = CaptureDamage.repairAllCost(planet)
-        val canRepairAll = localResources.covers(allRepairCost) && onRepairAll != null
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(VisorColors.ProgressAttack.copy(alpha = 0.08f), RoundedCornerShape(2.dp))
-                .border(1.dp, VisorColors.ProgressAttack.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
-                .padding(7.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                VisorIcon(VisorIcons.AlertDamage, tint = VisorColors.ProgressAttack, size = 12.dp)
-                VisorText(
-                    "ПОВРЕЖДЕНО ПОСТРОЕК: $damagedCount (! 50% МОЩН.)",
-                    style = VisorType.micro,
-                    color = VisorColors.ProgressAttack,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            damagedSlots.forEach { slot ->
-                val type = slot.type ?: return@forEach
-                val slotCost = CaptureDamage.repairCostOf(slot)
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorIcon(VisorIcons.buildingIcon(type), tint = VisorColors.ProgressAttack, size = 11.dp)
-                    VisorText(
-                        "${shortName(type)} L${slot.level}→${slot.effectiveLevel}",
-                        style = VisorType.micro,
-                        color = VisorColors.TextPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (slotCost != null && onRepairSlot != null) {
-                        VisorButton(
-                            label = "РЕМ",
-                            accent = VisorColors.VesperaSecondary,
-                            enabled = localResources.covers(slotCost),
-                            onClick = { onRepairSlot(slot.slotId) },
-                            modifier = Modifier.width(42.dp).height(18.dp),
-                        )
-                    }
-                }
-            }
-            VisorText(
-                "Все разом: ${formatAmount(allRepairCost.metal)} MTL · ${formatAmount(allRepairCost.gas)} GAS · ${formatAmount(allRepairCost.crystals)} CRY",
-                style = VisorType.micro,
-                color = if (localResources.covers(allRepairCost)) VisorColors.TextPrimary else VisorColors.ProgressAttack,
-                maxLines = 2,
-            )
-            if (onRepairAll != null) {
-                VisorButton(
-                    label = "РЕМОНТ ВСЕХ ($damagedCount)",
-                    accent = VisorColors.VesperaSecondary,
-                    enabled = canRepairAll,
-                    onClick = onRepairAll,
-                    modifier = Modifier.fillMaxWidth().height(24.dp),
-                )
-            }
-        }
-    }
+    val production = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
+    val storageCap = Economy.storageCapacity(planet)
     Column(
         Modifier
             .fillMaxWidth()
@@ -1025,18 +1038,145 @@ fun PlanetActionContent(
             .padding(7.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        VisorText("СКЛАД ПЛАНЕТЫ И ДОБЫЧА", style = VisorType.micro, color = accent)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ResourceReadout("MTL", localResources.metal, VisorColors.Metal)
-            ResourceReadout("GAS", localResources.gas, VisorColors.Gas)
-            ResourceReadout("CRY", localResources.crystals, VisorColors.Crystals)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorText("СКЛАД И ДОБЫЧА В ЧАС", style = VisorType.micro, color = accent)
+            VisorText("ЛИМИТ ${formatAmount(storageCap)}", style = VisorType.micro, color = VisorColors.TextDim)
         }
-        val production = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
-        VisorText(
-            "ДОБЫЧА/С ${formatAmount(production.metal)} MTL · ${formatAmount(production.gas)} GAS · ${formatAmount(production.crystals)} CRY",
-            style = VisorType.micro,
-            color = VisorColors.TextDim,
-        )
+        VisorStatWell(modifier = Modifier.fillMaxWidth()) {
+            HudResourceReadout(VisorIcons.ResourceMetal, localResources.metal, VisorColors.Metal, 11.dp)
+            HudResourceReadout(VisorIcons.ResourceGas, localResources.gas, VisorColors.Gas, 11.dp)
+            HudResourceReadout(VisorIcons.ResourceCrystal, localResources.crystals, VisorColors.Crystals, 11.dp)
+        }
+        VisorStatWell(modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                VisorIcon(VisorIcons.ResourceMetal, tint = VisorColors.Metal, size = 10.dp)
+                VisorText("+${formatAmount(production.metal * Economy.SECONDS_PER_HOUR)}/ч", style = VisorType.micro, color = VisorColors.TextPrimary)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                VisorIcon(VisorIcons.ResourceGas, tint = VisorColors.Gas, size = 10.dp)
+                VisorText("+${formatAmount(production.gas * Economy.SECONDS_PER_HOUR)}/ч", style = VisorType.micro, color = VisorColors.TextPrimary)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                VisorIcon(VisorIcons.ResourceCrystal, tint = VisorColors.Crystals, size = 10.dp)
+                VisorText("+${formatAmount(production.crystals * Economy.SECONDS_PER_HOUR)}/ч", style = VisorType.micro, color = VisorColors.TextPrimary)
+            }
+        }
+        VisorStatWell(modifier = Modifier.fillMaxWidth()) {
+            VisorIcon(VisorIcons.BuildingOrbitalDefense, tint = accent, size = 12.dp)
+            VisorText(
+                if (orbitalDefenseLevel > 0) "ОРБИТАЛЬНАЯ ОБОРОНА (ПВО) · УР. $orbitalDefenseLevel"
+                else "ОРБИТАЛЬНАЯ ОБОРОНА (ПВО) · НЕТ",
+                style = VisorType.micro,
+                color = if (orbitalDefenseLevel > 0) VisorColors.TextPrimary else VisorColors.TextDim,
+            )
+        }
+    }
+    // [UX-05] Целостность построек: спокойный статус при 100%, иначе список повреждений с ремонтом.
+    if (damagedCount == 0) {
+        VisorStatWell(modifier = Modifier.fillMaxWidth()) {
+            VisorIcon(VisorIcons.Wrench, tint = VisorColors.Gas, size = 12.dp)
+            VisorText("Все постройки целы (100%)", style = VisorType.micro, color = VisorColors.Gas)
+        }
+    } else {
+        val allRepairCost = CaptureDamage.repairAllCost(planet)
+        val canRepairAll = localResources.covers(allRepairCost) && onRepairAll != null
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(VisorColors.Warning.copy(alpha = 0.08f), RoundedCornerShape(2.dp))
+                .border(1.dp, VisorColors.Warning.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                .padding(7.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorIcon(VisorIcons.AlertDamage, tint = VisorColors.Warning, size = 12.dp)
+                VisorText(
+                    "ЦЕЛОСТНОСТЬ ПОСТРОЕК · ПОВР. $damagedCount",
+                    style = VisorType.micro,
+                    color = VisorColors.Warning,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            damagedSlots.forEach { slot ->
+                val type = slot.type ?: return@forEach
+                val slotCost = CaptureDamage.repairCostOf(slot)
+                val badgeColor = if (slot.integrity < BuildingSlot.DAMAGED_INTEGRITY_THRESHOLD) {
+                    VisorColors.Danger
+                } else {
+                    VisorColors.Warning
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(VisorColors.BgDeep.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
+                        .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(VisorIcons.buildingIcon(type), tint = badgeColor, size = 12.dp)
+                        VisorText(
+                            "${shortName(type)} УР.${slot.level}",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        VisorBadge(text = "${slot.integrity}%", color = badgeColor)
+                    }
+                    if (slotCost != null) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorText(
+                                "${formatAmount(slotCost.metal)} MTL · ${formatAmount(slotCost.gas)} GAS · ${formatAmount(slotCost.crystals)} CRY",
+                                style = VisorType.micro,
+                                color = if (localResources.covers(slotCost)) VisorColors.TextDim else VisorColors.Danger,
+                                maxLines = 2,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (onRepairSlot != null) {
+                                VisorSecondaryButton(
+                                    label = "РЕМОНТИРОВАТЬ",
+                                    accent = VisorColors.Warning,
+                                    enabled = localResources.covers(slotCost),
+                                    onClick = { onRepairSlot(slot.slotId) },
+                                    modifier = Modifier.heightIn(min = 22.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (damagedCount > 1 && onRepairAll != null) {
+                VisorText(
+                    "Все разом: ${formatAmount(allRepairCost.metal)} MTL · ${formatAmount(allRepairCost.gas)} GAS · ${formatAmount(allRepairCost.crystals)} CRY",
+                    style = VisorType.micro,
+                    color = if (localResources.covers(allRepairCost)) VisorColors.TextPrimary else VisorColors.Danger,
+                    maxLines = 2,
+                )
+                VisorPrimaryButton(
+                    label = "РЕМОНТ ВСЕХ ($damagedCount)",
+                    accent = VisorColors.Warning,
+                    enabled = canRepairAll,
+                    onClick = onRepairAll,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                )
+            }
+        }
     }
     if (onOpenBase != null) {
         VisorButton(
@@ -1152,27 +1292,6 @@ fun PlanetActionContent(
             onClick = { onOpenReplay(lastBattleId) },
             modifier = Modifier.fillMaxWidth().height(24.dp),
         )
-    }
-    val lightCtx = LocalContext.current
-    Spacer(Modifier.height(4.dp))
-    VisorText("СВЕТ (БЫСТРЫЙ)", style = VisorType.micro, color = VisorColors.TextDim)
-    Spacer(Modifier.height(2.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        PlanetLightSettings.Preset.entries.forEach { p ->
-            val selected = PlanetLightSettings.preset == p
-            VisorChip(
-                label = when (p) {
-                    PlanetLightSettings.Preset.DAY -> "ДЕНЬ"
-                    PlanetLightSettings.Preset.SIDE -> "БОК"
-                    PlanetLightSettings.Preset.NIGHT -> "НОЧЬ"
-                    PlanetLightSettings.Preset.AUTO -> "АВТО"
-                },
-                selected = selected,
-                accent = accent,
-                onClick = { PlanetLightSettings.savePreset(lightCtx, p) },
-                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
-            )
-        }
     }
     }
     }
@@ -1431,63 +1550,135 @@ fun RemotePlanetActionContent(
 
     val troopsSection: @Composable () -> Unit = {
         if (troopCapacity > 0) {
-            VisorText("ДЕСАНТ", style = VisorType.label, color = accent)
-            if (troopPlans[selectedOrigin.id].orEmpty().values.any { it > 0 }) {
-                VisorText(
-                    "ЕСТЬ ПЛАН ИЗ РАЗДЕЛА «ФЛОТ И ДЕСАНТ»",
-                    style = VisorType.micro,
-                    color = accent,
-                    maxLines = 2,
-                )
-            }
             val capacityUnits = troopCapacity.toInt()
             val usedWeight = selectedTroops.entries.sumOf { (troop, count) ->
                 MissionRules.troopWeight(troop) * count
             }
-            VisorText(
-                "ВМЕСТИМОСТЬ: $usedWeight / $capacityUnits · ШАГ ±${DropStepper.STEP}",
-                style = VisorType.micro,
-                color = VisorColors.TextDim,
-            )
-            VisorProgressBar(
-                fraction = if (capacityUnits > 0) usedWeight.toFloat() / capacityUnits.toFloat() else 0f,
-                fillColor = if (usedWeight <= capacityUnits) VisorColors.Gas else VisorColors.ProgressAttack,
-                height = 5.dp,
-            )
-            TroopType.entries.forEach { troop ->
-                val sel = selectedTroops[troop] ?: 0
-                val availableTroops = selectedOrigin.garrison[troop] ?: 0
-                val weight = MissionRules.troopWeight(troop)
-                val usedByOthers = (usedWeight - sel * weight).coerceAtLeast(0)
-                val maxCount = DropStepper.maxCount(troop, availableTroops, usedByOthers, capacityUnits)
+            val totalOnboard = selectedTroops.values.sum()
+            val totalGarrison = selectedOrigin.garrison.values.sum()
+            val freeOnPlanet = (totalGarrison - totalOnboard).coerceAtLeast(0)
+            val freeCapacityWeight = (capacityUnits - usedWeight).coerceAtLeast(0)
+            VisorPanelShell(
+                accent = VisorColors.Gas,
+                containerAlpha = 0.85f,
+                contentPadding = PaddingValues(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    VisorIcon(imageVector = VisorIcons.Helmet, tint = VisorColors.Gas, size = 13.dp)
                     VisorText(
-                        "${troop.displayName}: $sel / $maxCount",
+                        "ДЕСАНТ НА БОРТУ ФЛАГМАНА",
                         style = VisorType.micro,
-                        color = VisorColors.TextPrimary,
+                        color = VisorColors.Gas,
+                        modifier = Modifier.weight(1f),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        VisorButton(label = "-${DropStepper.STEP}", accent = accent, enabled = sel > 0, onClick = {
-                            updateTroops(selectedTroops + (troop to DropStepper.decrease(sel)))
-                        }, modifier = Modifier.width(32.dp).height(22.dp))
-                        VisorButton(label = "+${DropStepper.STEP}", accent = accent, enabled = sel < maxCount, onClick = {
-                            updateTroops(
-                                selectedTroops + (troop to DropStepper.increase(
-                                    troop = troop,
-                                    count = sel,
-                                    available = availableTroops,
-                                    usedWeight = usedWeight,
-                                    capacity = capacityUnits,
-                                )),
+                    VisorBadge(text = "$usedWeight / $capacityUnits", color = VisorColors.Gas)
+                }
+                if (totalOnboard == 0 && totalGarrison == 0) {
+                    VisorText(
+                        "Десант обучается в Казарме",
+                        style = VisorType.micro,
+                        color = VisorColors.TextSecondary,
+                    )
+                } else {
+                    VisorStatWell(modifier = Modifier.fillMaxWidth()) {
+                        VisorIcon(imageVector = VisorIcons.Helmet, tint = VisorColors.Gas, size = 11.dp)
+                        VisorText(
+                            "НА БОРТУ: $totalOnboard / $capacityUnits · НА ПЛАНЕТЕ: $freeOnPlanet",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                        )
+                    }
+                    VisorProgressBar(
+                        fraction = if (capacityUnits > 0) usedWeight.toFloat() / capacityUnits.toFloat() else 0f,
+                        fillColor = if (usedWeight <= capacityUnits) VisorColors.Gas else VisorColors.ProgressAttack,
+                        height = 5.dp,
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        VisorSecondaryButton(
+                            label = "ПОГРУЗИТЬ ВСЁ",
+                            accent = VisorColors.Gas,
+                            enabled = freeOnPlanet > 0 && freeCapacityWeight > 0,
+                            onClick = {
+                                updateTroops(
+                                    FleetLoadout.suggestedLoad(selectedShips, selectedOrigin.garrison),
+                                )
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                        )
+                        if (totalOnboard > 0) {
+                            VisorSecondaryButton(
+                                label = "СНЯТЬ",
+                                accent = VisorColors.TextSecondary,
+                                onClick = { updateTroops(emptyMap()) },
+                                modifier = Modifier.heightIn(min = 24.dp),
                             )
-                        }, modifier = Modifier.width(32.dp).height(22.dp))
-                        VisorButton(label = "ВСЕ", accent = accent, enabled = sel < maxCount, onClick = {
-                            updateTroops(selectedTroops + (troop to maxCount))
-                        }, modifier = Modifier.width(38.dp).height(22.dp))
+                        }
+                    }
+                    FleetLoadout.LOAD_ORDER.forEach { troop ->
+                        val availableTroops = selectedOrigin.garrison[troop] ?: 0
+                        val sel = selectedTroops[troop] ?: 0
+                        if (availableTroops <= 0 && sel <= 0) return@forEach
+                        val weight = MissionRules.troopWeight(troop)
+                        val usedByOthers = (usedWeight - sel * weight).coerceAtLeast(0)
+                        val maxCount = DropStepper.maxCount(troop, availableTroops, usedByOthers, capacityUnits)
+                        val remainingOnPlanet = (availableTroops - sel).coerceAtLeast(0)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorIcon(
+                                imageVector = VisorIcons.troopIcon(troop),
+                                tint = if (sel > 0) VisorColors.Gas else VisorColors.TextSecondary,
+                                size = 12.dp,
+                            )
+                            VisorText(
+                                "${troop.displayName}: $sel (СВОБ. $remainingOnPlanet)",
+                                style = VisorType.micro,
+                                color = VisorColors.TextPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                VisorSecondaryButton(
+                                    label = "−",
+                                    accent = accent,
+                                    enabled = sel > 0,
+                                    onClick = {
+                                        val next = (sel - 1).coerceAtLeast(0)
+                                        updateTroops(
+                                            if (next == 0) selectedTroops - troop else selectedTroops + (troop to next),
+                                        )
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                                    modifier = Modifier.heightIn(min = 22.dp),
+                                )
+                                VisorSecondaryButton(
+                                    label = "+1",
+                                    accent = VisorColors.Gas,
+                                    enabled = sel < maxCount,
+                                    onClick = {
+                                        updateTroops(selectedTroops + (troop to (sel + 1).coerceAtMost(maxCount)))
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier.heightIn(min = 22.dp),
+                                )
+                                VisorSecondaryButton(
+                                    label = "МАКС",
+                                    accent = VisorColors.Gas,
+                                    enabled = sel < maxCount,
+                                    onClick = {
+                                        updateTroops(selectedTroops + (troop to maxCount))
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier.heightIn(min = 22.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -2508,11 +2699,25 @@ fun MissionFocusContent(
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (isArrived) {
-            VisorButton(
-                label = "ФОРСАЖ",
-                accent = VisorColors.AegisAccent,
+            val orbitRemainingMs = (mission.orbitEndsAt - now).coerceAtLeast(0L)
+            val boostCost = state.balanceConfig.speedup.costForMs(orbitRemainingMs, SpeedupKind.MISSION)
+            VisorPrimaryButton(
+                label = formatSpeedupLabel(boostCost, isMission = true),
+                accent = if (boostCost > 0L) VisorColors.VoidCores else VisorColors.AegisAccent,
+                enabled = state.player.voidCores >= boostCost,
+                leading = if (boostCost > 0L) {
+                    {
+                        VisorIcon(
+                            imageVector = VisorIcons.ResourceVoidCores,
+                            tint = VisorColors.BgDeep,
+                            size = 10.dp,
+                        )
+                    }
+                } else {
+                    null
+                },
                 onClick = onBoost,
-                modifier = Modifier.weight(1f).height(26.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 26.dp),
             )
         } else if (!isReturning) {
             VisorButton(
@@ -2557,6 +2762,10 @@ fun StationedFleetFocusContent(
     now: Long = 0L,
     /** Запуск ремонта повреждённого флагмана со склада планеты. */
     onRepairFlagship: () -> Unit = {},
+    /** Остаток VC и правила ускорения капитального ремонта. */
+    voidCores: Long = 0L,
+    speedupRules: BalanceConfig.SpeedupRules = BalanceConfig.SpeedupRules(),
+    onSpeedUpFlagshipRepair: (() -> Unit)? = null,
 ) {
     // [QA-01] Флаг диалога переименования (сам ввод — в центрированном модале).
     var renaming by remember(planet.id, flagship?.id) { mutableStateOf(false) }
@@ -2613,13 +2822,35 @@ fun StationedFleetFocusContent(
                 height = 4.dp,
             )
             if (underRepair) {
+                val repairRemainingMs = (flagshipCondition.repairCompletesAt - now).coerceAtLeast(0L)
+                val speedupCost = speedupRules.costForMs(repairRemainingMs, SpeedupKind.FLAGSHIP_REPAIR)
                 VisorText(
-                    "ГОТОВ ЧЕРЕЗ ${formatDuration((flagshipCondition.repairCompletesAt - now).coerceAtLeast(0L))} · " +
+                    "ГОТОВ ЧЕРЕЗ ${formatDuration(repairRemainingMs)} · " +
                         "БОЕВЫЕ ВЫЛЕТЫ ЗАБЛОКИРОВАНЫ",
                     style = VisorType.micro,
                     color = VisorColors.TextPrimary,
                     maxLines = 2,
                 )
+                if (onSpeedUpFlagshipRepair != null) {
+                    VisorSecondaryButton(
+                        label = formatSpeedupLabel(speedupCost),
+                        accent = if (speedupCost > 0L) VisorColors.VoidCores else VisorColors.Warning,
+                        enabled = voidCores >= speedupCost,
+                        leading = if (speedupCost > 0L) {
+                            {
+                                VisorIcon(
+                                    imageVector = VisorIcons.ResourceVoidCores,
+                                    tint = VisorColors.VoidCores,
+                                    size = 10.dp,
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        onClick = onSpeedUpFlagshipRepair,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp),
+                    )
+                }
             } else {
                 val affordable = planet.resources.covers(flagshipRepairCost)
                 VisorText(
@@ -2781,6 +3012,7 @@ private fun previewDrawerPlanet(now: Long = 1_700_000_000_000L): Planet = Planet
         BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 2),
         BuildingSlot(slotId = 1, type = BuildingType.SHIPYARD, level = 1, upgradeCompletesAt = now + 120_000L),
         BuildingSlot(slotId = 2),
+        BuildingSlot(slotId = 3, type = BuildingType.METAL_MINE, level = 3, integrity = 72),
     ),
     stationedFleet = mapOf(
         ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 3,
@@ -2844,7 +3076,13 @@ private fun PreviewDrawerShipyard800x360() {
     }
 }
 
-/** [DR-03] Карточка «БАЗА → ИНФО»: закреплённая шапка и прокручиваемый список. */
+/** [UX-05] Карточка «БАЗА → ИНФО»: 800×360 при 1.0× и 1.3× шрифте. */
+@Preview(
+    name = "Drawer Planet Info 800x360 (1.0x font)",
+    widthDp = 800,
+    heightDp = 360,
+    showBackground = true,
+)
 @Preview(
     name = "Drawer Planet Info 800x360 (1.3x font)",
     widthDp = 800,
@@ -2865,6 +3103,8 @@ private fun PreviewDrawerPlanetInfo800x360() {
                 lastBattleId = null,
                 accent = VisorColors.AccentPrimary,
                 onOpenReplay = {},
+                onRepairSlot = {},
+                onRepairAll = {},
             )
         }
     }

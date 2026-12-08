@@ -9,6 +9,7 @@ import com.voidalliances.core.balance.SimulationSpeed
 import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
+import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.economy.commanderProfile
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.DiplomaticStatus
@@ -150,6 +151,8 @@ fun VoidAlliancesApp(
     var showTech by remember { mutableStateOf(false) }
     // [UX-01] 2D-реестр слотов колонии (иконка-ключ в нижнем блоке БАЗЫ).
     var showBaseSlots by remember { mutableStateOf(false) }
+    // [UX-02] Сводка колоний «Империя».
+    var showEmpireOverview by remember { mutableStateOf(false) }
     // Быстрый вход в «ФЛОТ → ТРАНСПОРТ»: планета-цель из карточки колонии.
     var cargoRunTargetId by remember { mutableStateOf<String?>(null) }
     // План загрузки «Флот и десант» по планетам: общий для раздела
@@ -270,7 +273,7 @@ fun VoidAlliancesApp(
     val modalOpen = showSettings || showProfile || showCosmetics || battleSummaryReport != null ||
         activeReplay != null || showEmpireLog || showAlliance || showFleetTroops || showContracts || showTech ||
         showDebugLog || showAdminPanel || showOfflineSummary || showOtaOverlay ||
-        showBaseSlots || !state.profileInitialized
+        showBaseSlots || showEmpireOverview || !state.profileInitialized
     val overlayOpen = modalOpen || drawerOpen
     // Сводка офлайна ждёт полной готовности стейта и загрузки: никогда не
     // появляется поверх «ЗАГРУЗКА ДАННЫХ» с нулями `+0 M · +0 G · +0 C`.
@@ -802,6 +805,7 @@ fun VoidAlliancesApp(
                             planetPanelOpen = true
                         },
                         onOpenBaseSlots = { showBaseSlots = true },
+                        onOpenEmpireOverview = { showEmpireOverview = true },
                         onSelectColony = { colony ->
                             selectedPlanetId = colony.id
                             selectedSystemId = colony.systemId
@@ -909,7 +913,7 @@ fun VoidAlliancesApp(
                         selectedStationedPlanet == null &&
                         remotePlanet == null &&
                         selectedAnomaly == null
-                    val ownPlanetDamagedCount = ownPlanet.slots.count { it.damaged && it.type != null }
+                    val ownPlanetDamagedCount = ownPlanet.slots.count { CaptureDamage.needsRepair(it) }
                     ActionDrawer(
                         visible = drawerOpen,
                         accent = accent,
@@ -926,9 +930,9 @@ fun VoidAlliancesApp(
                             isCompactOwnPlanetDrawer -> ownPlanet.name.uppercase(java.util.Locale.US)
                             else -> null
                         },
-                        headerBadge = when {
-                            slot != null && slot.damaged -> "ПОВРЕЖДЕНО"
-                            isCompactOwnPlanetDrawer && ownPlanetDamagedCount > 0 -> "! 50% · $ownPlanetDamagedCount"
+                            headerBadge = when {
+                            slot != null && CaptureDamage.needsRepair(slot) -> "ПОВРЕЖДЕНО"
+                            isCompactOwnPlanetDrawer && ownPlanetDamagedCount > 0 -> "ПОВР. $ownPlanetDamagedCount"
                             else -> null
                         },
                         headerIcon = when {
@@ -966,8 +970,14 @@ fun VoidAlliancesApp(
                                     onBuildTroop = { troop, count ->
                                         run { game.buildTroops(ownPlanet.id, troop, count) }
                                     },
+                                    onSpeedUpTroopOrder = { orderId ->
+                                        run { game.speedUpTroopBuild(ownPlanet.id, orderId) }
+                                    },
                                     onBuildOrbitalDefense = { count ->
                                         run { game.buildOrbitalDefense(ownPlanet.id, count) }
+                                    },
+                                    onSpeedUpOrbitalDefenseOrder = { orderId ->
+                                        run { game.speedUpOrbitalDefenseBuild(ownPlanet.id, orderId) }
                                     },
                                     onDemolish = {
                                         run { game.demolishBuilding(ownPlanet.id, slot.slotId) }
@@ -1055,6 +1065,18 @@ fun VoidAlliancesApp(
                                         if (stationedFlagship != null) {
                                             run {
                                                 game.repairFlagship(
+                                                    selectedStationedPlanet.id,
+                                                    stationedFlagship,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    voidCores = state.player.voidCores,
+                                    speedupRules = balanceConfig.speedup,
+                                    onSpeedUpFlagshipRepair = {
+                                        if (stationedFlagship != null) {
+                                            run {
+                                                game.speedUpFlagshipRepair(
                                                     selectedStationedPlanet.id,
                                                     stationedFlagship,
                                                 )
@@ -1417,6 +1439,24 @@ fun VoidAlliancesApp(
                             },
                         )
                     }
+                    // [UX-02] Сводка колоний «Империя»: тап по колонии закрывает окно и
+                    // переводит камеру/контекст в режим БАЗА.
+                    if (showEmpireOverview) {
+                        EmpireOverviewDialog(
+                            state = state,
+                            selectedPlanetId = selectedPlanetId ?: ownPlanet?.id,
+                            accent = accent,
+                            now = now,
+                            onSelectColony = { colony ->
+                                showEmpireOverview = false
+                                selectedPlanetId = colony.id
+                                selectedSystemId = colony.systemId
+                                clearSelection()
+                                scale = MapScale.BASE
+                            },
+                            onClose = { showEmpireOverview = false },
+                        )
+                    }
                     if (showTech) {
                         TechScreen(
                             state = state,
@@ -1425,6 +1465,7 @@ fun VoidAlliancesApp(
                             initialPlanetId = ownPlanet?.id,
                             onStartResearch = { techId, planetId -> run { game.startResearch(techId, planetId) } },
                             onCancelResearch = { run { game.cancelResearch() } },
+                            onSpeedUpResearch = { run { game.speedUpResearch() } },
                             onClose = { showTech = false },
                         )
                     }

@@ -35,7 +35,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.balance.SpeedupKind
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
@@ -196,19 +196,21 @@ fun ActiveOperationsHud(
                 }
 
                 // 1. Base constructions
+                val speedupRules = state.balanceConfig.speedup
                 activeUpgrades.forEach { (planet, slot) ->
                     val complete = slot.upgradeCompletesAt ?: now
                     val rem = (complete - now).coerceAtLeast(0L)
-                    val cost = Economy.speedUpCoreCost(rem)
+                    val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD)
                     OperationRow(
                         tag = "СТРОЙ",
                         tagColor = VisorColors.VesperaAccent,
                         icon = slot.type?.let { VisorIcons.buildingIcon(it) },
                         title = "${slot.type?.let(::shortName) ?: "УЧАСТОК"} L${slot.level + 1} · ${planet.name.uppercase(Locale.US)}",
                         status = formatDuration(rem),
-                        actionLabel = "${cost}VC",
+                        actionLabel = formatSpeedupLabel(cost, compact = true),
+                        actionShowVcIcon = cost > 0L,
                         actionEnabled = state.player.voidCores >= cost,
-                        accent = accent,
+                        accent = if (cost > 0L) VisorColors.VoidCores else accent,
                         onAction = { onSpeedUpBuilding(planet.id, slot.slotId) },
                     )
                 }
@@ -216,16 +218,17 @@ fun ActiveOperationsHud(
                 // 2. Shipyard orders
                 shipOrders.forEach { (planet, order) ->
                     val rem = (order.completesAt - now).coerceAtLeast(0L)
-                    val cost = Economy.speedUpCoreCost(rem)
+                    val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD)
                     OperationRow(
                         tag = "ВЕРФЬ",
                         tagColor = accent,
                         icon = VisorIcons.shipSilhouette(order.shipType.hull),
                         title = "${order.shipType.hull.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
                         status = formatDuration(rem),
-                        actionLabel = "${cost}VC",
+                        actionLabel = formatSpeedupLabel(cost, compact = true),
+                        actionShowVcIcon = cost > 0L,
                         actionEnabled = state.player.voidCores >= cost,
-                        accent = accent,
+                        accent = if (cost > 0L) VisorColors.VoidCores else accent,
                         onAction = { onSpeedUpShipOrder(planet.id, order.orderId) },
                     )
                 }
@@ -233,16 +236,17 @@ fun ActiveOperationsHud(
                 // 3. Barracks orders
                 troopOrders.forEach { (planet, order) ->
                     val rem = (order.completesAt - now).coerceAtLeast(0L)
-                    val cost = Economy.speedUpCoreCost(rem)
+                    val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD)
                     OperationRow(
                         tag = "КАЗАРМ",
                         tagColor = accent,
                         icon = VisorIcons.troopIcon(order.troopType),
                         title = "${order.troopType.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
                         status = formatDuration(rem),
-                        actionLabel = "${cost}VC",
+                        actionLabel = formatSpeedupLabel(cost, compact = true),
+                        actionShowVcIcon = cost > 0L,
                         actionEnabled = state.player.voidCores >= cost,
-                        accent = accent,
+                        accent = if (cost > 0L) VisorColors.VoidCores else accent,
                         onAction = { onSpeedUpTroopOrder(planet.id, order.orderId) },
                     )
                 }
@@ -297,6 +301,8 @@ fun ActiveOperationsHud(
                         mission.missionType == MissionType.ATTACK -> VisorIcons.Crosshair
                         else -> mission.ships.keys.firstOrNull()?.hull?.let { VisorIcons.shipSilhouette(it) }
                     }
+                    val boostRemainingMs = if (isArrived) (mission.orbitEndsAt - now).coerceAtLeast(0L) else 0L
+                    val boostCost = if (isArrived) speedupRules.costForMs(boostRemainingMs, SpeedupKind.MISSION) else 0L
                     OperationRow(
                         tag = tag,
                         tagColor = tagColor,
@@ -305,13 +311,14 @@ fun ActiveOperationsHud(
                         status = if (isArrived) "НА ОРБИТЕ · ${formatDuration(orbitRemaining)}"
                         else formatDuration(mission.arrivalTime - now),
                         // Кнопка лишь ускоряет процедуру: флот не исчезает, а уходит домой.
-                        actionLabel = if (isArrived) "ФОРСАЖ" else null,
-                        actionEnabled = true,
+                        actionLabel = if (isArrived) formatSpeedupLabel(boostCost, isMission = true, compact = true) else null,
+                        actionShowVcIcon = isArrived && boostCost > 0L,
+                        actionEnabled = !isArrived || state.player.voidCores >= boostCost,
                         // Пока флот в пути, его можно вернуть вручную, не довозя
                         // миссию до цели: корабли вернутся на базу.
                         recallLabel = if (!isArrived && !isReturning) "ВЕРНУТЬ" else null,
                         onRecall = { onCancelMission(mission.missionId) },
-                        accent = VisorColors.AegisAccent,
+                        accent = if (boostCost > 0L) VisorColors.VoidCores else VisorColors.AegisAccent,
                         onAction = { onCollectMission(mission.missionId) },
                     )
                 }
@@ -333,6 +340,8 @@ private fun OperationRow(
     onAction: () -> Unit,
     /** Необязательная тактическая иконка операции (`VisorIcons`). */
     icon: ImageVector? = null,
+    /** Показывать иконку VC на кнопке ускорения (при цене > 0). */
+    actionShowVcIcon: Boolean = false,
     /** Вторая кнопка (ручной отзыв флота); null — не показывать. */
     recallLabel: String? = null,
     onRecall: () -> Unit = {},
@@ -367,12 +376,24 @@ private fun OperationRow(
             )
         }
         if (actionLabel != null) {
-            VisorButton(
+            VisorSecondaryButton(
                 label = actionLabel,
                 accent = accent,
                 enabled = actionEnabled,
+                leading = if (actionShowVcIcon) {
+                    {
+                        VisorIcon(
+                            imageVector = VisorIcons.ResourceVoidCores,
+                            tint = VisorColors.VoidCores,
+                            size = 10.dp,
+                        )
+                    }
+                } else {
+                    null
+                },
                 onClick = onAction,
-                modifier = Modifier.width(58.dp).height(20.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.widthIn(min = 66.dp).heightIn(min = 20.dp),
             )
         }
     }

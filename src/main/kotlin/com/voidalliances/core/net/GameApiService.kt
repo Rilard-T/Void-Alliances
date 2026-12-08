@@ -212,6 +212,12 @@ interface GameApiService {
     /** Отменить текущее исследование технологии. */
     suspend fun cancelResearch(): GameState = getPlayerState()
 
+    /** Ускорить текущее исследование технологии за VC (по SpeedupRules). */
+    suspend fun speedUpResearch(): GameState = getPlayerState()
+
+    /** Ускорить капитальный ремонт повреждённого флагмана за VC (по SpeedupRules). */
+    suspend fun speedUpFlagshipRepair(planetId: String, flagship: ShipType): GameState = getPlayerState()
+
     /** Базовый расчёт обороны колонии от пиратского налёта. */
     suspend fun pirateRaid(planetId: String? = null): GameState = getPlayerState()
     suspend fun triggerPirateRaid(planetId: String? = null): GameState = pirateRaid(planetId)

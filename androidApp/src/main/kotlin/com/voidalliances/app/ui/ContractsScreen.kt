@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -158,11 +160,28 @@ fun ContractsScreen(
                         },
                     )
                     VisorText("СКЛАД", style = VisorType.micro, color = VisorColors.TextDim)
+                    val targetContracts = expandedId
+                        ?.let { id -> offers.firstOrNull { it.id == id }?.let(::listOf) }
+                        ?: offers.ifEmpty { listOfNotNull(activeContract) }
                     ownedPlanets.forEach { planet ->
+                        val hasEnough = targetContracts.any { contract ->
+                            contract.remainingAmount > 0 &&
+                                planet.resources.amountOf(contract.resource) >= contract.remainingAmount
+                        }
                         VisorChip(
                             label = planet.name.uppercase(Locale.US),
                             selected = planet.id == selectedPlanet?.id,
                             accent = accent,
+                            leading = {
+                                Box(
+                                    Modifier
+                                        .size(6.dp)
+                                        .background(
+                                            if (hasEnough) VisorColors.Gas else VisorColors.TextDim.copy(alpha = 0.45f),
+                                            CircleShape,
+                                        ),
+                                )
+                            },
                             onClick = { planetId = planet.id },
                             modifier = Modifier.heightIn(min = 24.dp),
                         )

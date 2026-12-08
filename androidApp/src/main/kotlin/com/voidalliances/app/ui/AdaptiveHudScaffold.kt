@@ -141,6 +141,7 @@ fun AdaptiveBottomHudBar(
     overlayOpen: Boolean,
     onInfoClick: () -> Unit,
     onOpenBaseSlots: (() -> Unit)? = null,
+    onOpenEmpireOverview: (() -> Unit)? = null,
     onSelectColony: (Planet) -> Unit,
     onSelectScale: (MapScale) -> Unit,
     onToggleVisor: () -> Unit,
@@ -189,7 +190,7 @@ fun AdaptiveBottomHudBar(
                 onToggle = onToggleVisor,
             )
             if (!overlayOpen && currentColony != null) {
-                val currentDamaged = currentColony.slots.any { it.damaged }
+                val currentDamaged = currentColony.slots.any { it.type != null && (it.damaged || it.integrity < 100) }
                 val soonestRaid = activeRaids.filter { it.arrivesAt > now }.minByOrNull { it.arrivesAt }
                 val currentColonyRaid = activeRaids
                     .filter { it.targetPlanetId == currentColony.id && it.arrivesAt > now }
@@ -198,6 +199,11 @@ fun AdaptiveBottomHudBar(
                 // Ступень разведки налёта: на базовом сканере виден только факт
                 // угрозы, точный отсчёт — со среднего ([RaidIntel]).
                 val raidScannerLevel = ownedPlanets.maxOfOrNull { it.scannerLevel } ?: 0
+                val chipAccent = when {
+                    chipRaid != null -> VisorColors.PirateRaid
+                    currentDamaged -> VisorColors.ProgressAttack
+                    else -> accent
+                }
                 Box {
                     VisorChip(
                         label = buildString {
@@ -206,14 +212,25 @@ fun AdaptiveBottomHudBar(
                                 append(" ⚠ ${RaidIntel.report(chipRaid, raidScannerLevel, now).threatLabel}")
                             }
                             if (currentDamaged) append(" !")
-                            append(if (colonyDropdownOpen) " ▴" else " ▾")
+                            if (onOpenEmpireOverview == null) {
+                                append(if (colonyDropdownOpen) " ▴" else " ▾")
+                            }
                         },
-                        selected = colonyDropdownOpen,
-                        onClick = { colonyDropdownOpen = !colonyDropdownOpen },
-                        accent = when {
-                            chipRaid != null -> VisorColors.PirateRaid
-                            currentDamaged -> VisorColors.ProgressAttack
-                            else -> accent
+                        selected = if (onOpenEmpireOverview != null) false else colonyDropdownOpen,
+                        onClick = {
+                            if (onOpenEmpireOverview != null) {
+                                onOpenEmpireOverview()
+                            } else {
+                                colonyDropdownOpen = !colonyDropdownOpen
+                            }
+                        },
+                        accent = chipAccent,
+                        leading = {
+                            VisorIcon(
+                                imageVector = VisorIcons.HudEmpire,
+                                tint = chipAccent,
+                                size = 12.dp,
+                            )
                         },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier
@@ -223,7 +240,7 @@ fun AdaptiveBottomHudBar(
                             )
                             .height(24.dp),
                     )
-                    if (colonyDropdownOpen) {
+                    if (onOpenEmpireOverview == null && colonyDropdownOpen) {
                         Popup(
                             alignment = Alignment.BottomStart,
                             offset = IntOffset(0, popupOffsetY),

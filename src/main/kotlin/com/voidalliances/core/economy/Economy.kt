@@ -12,6 +12,7 @@ import com.voidalliances.core.model.ShipCatalog
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.balance.BalanceConfig
+import com.voidalliances.core.balance.SpeedupKind
 import com.voidalliances.core.model.StarSystem
 import com.voidalliances.core.tech.TechTree
 import com.voidalliances.core.tech.TechTreeState
@@ -278,15 +279,13 @@ object Economy {
     }
 
     /**
-     * Цена мгновенного завершения стройки в voidCores.
-     *   ceil(remainingMs / 60 000) * 3, минимум 1.
-     * voidCores зарабатываются квестами, поэтому ускорение не является pay-to-win.
+     * Цена мгновенного завершения таймера в voidCores по единой формуле [BalanceConfig.SpeedupRules].
      */
-    fun speedUpCoreCost(remainingMs: Long): Long {
-        if (remainingMs <= 0L) return 0L
-        val minutes = ceil(remainingMs / 60_000.0).toLong()
-        return (minutes * SPEEDUP_CORES_PER_MINUTE).coerceAtLeast(MIN_SPEEDUP_CORES)
-    }
+    fun speedUpCoreCost(
+        remainingMs: Long,
+        rules: BalanceConfig.SpeedupRules = BalanceConfig.SpeedupRules(),
+        kind: SpeedupKind = SpeedupKind.STANDARD,
+    ): Long = rules.costForMs(remainingMs, kind)
 
     /** Стоимость постройки [count] кораблей. */
     fun shipCost(ship: ShipType, count: Int): Resources =

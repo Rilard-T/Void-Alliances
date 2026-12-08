@@ -1,0 +1,346 @@
+package com.voidalliances.app.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.voidalliances.core.economy.CaptureDamage
+import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.BuildingSlot
+import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FlagshipConditions
+import com.voidalliances.core.model.FlagshipNames
+import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.PlayerProfile
+import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ShipBuildOrder
+import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipTier
+import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.StarSystem
+import com.voidalliances.core.raid.ActiveRaid
+import java.util.Locale
+
+/**
+ * [UX-02] Сводка колоний «Империя»: быстрый обзор всех подконтрольных колоний
+ * со складами `MTL / GAS / CRY`, активными стройками/верфью, повреждениями
+ * инфраструктуры, стоящими флагманами и транспортами.
+ */
+@Composable
+fun EmpireOverviewDialog(
+    state: GameState,
+    selectedPlanetId: String?,
+    accent: Color,
+    now: Long,
+    onSelectColony: (Planet) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val ownedPlanets = remember(state.player.id, state.planets) {
+        state.planets.filter { it.ownerId == state.player.id }
+    }
+    BackHandler(onBack = onClose)
+
+    VisorModalBackdrop(onDismiss = onClose, modifier = modifier) {
+        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+        val cardMaxWidth = if (spec.drawerTwoColumns) maxOf(spec.modalMaxWidth, 560.dp) else spec.modalMaxWidth
+        VisorPanelShell(
+            accent = accent,
+            containerAlpha = 0.98f,
+            contentPadding = PaddingValues(10.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = cardMaxWidth)
+                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
+        ) {
+            VisorModalHeader(
+                title = "ИМПЕРИЯ",
+                subtitle = "КОЛОНИЙ: ${ownedPlanets.size}",
+                leading = {
+                    VisorIcon(imageVector = VisorIcons.HudEmpire, tint = accent, size = 15.dp)
+                },
+                accent = accent,
+                onClose = onClose,
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (ownedPlanets.isEmpty()) {
+                    item(key = "empty") {
+                        VisorText(
+                            "Нет подконтрольных колоний",
+                            style = VisorType.micro,
+                            color = VisorColors.TextDim,
+                        )
+                    }
+                } else {
+                    items(ownedPlanets, key = { it.id }) { planet ->
+                        val activeRaid = state.activeRaids
+                            .filter { it.targetPlanetId == planet.id && it.arrivesAt > now }
+                            .minByOrNull { it.arrivesAt }
+                        EmpireColonyRow(
+                            planet = planet,
+                            player = state.player,
+                            selected = planet.id == selectedPlanetId,
+                            incomingRaid = activeRaid,
+                            accent = accent,
+                            now = now,
+                            onClick = { onSelectColony(planet) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmpireColonyRow(
+    planet: Planet,
+    player: PlayerProfile,
+    selected: Boolean,
+    incomingRaid: ActiveRaid?,
+    accent: Color,
+    now: Long,
+    onClick: () -> Unit,
+) {
+    val damagedCount = planet.slots.count { CaptureDamage.needsRepair(it) }
+    val activeSlot = planet.slots.firstOrNull { it.isUpgrading }
+    val firstShipOrder = planet.shipBuildQueue.firstOrNull()
+    val firstTroopOrder = planet.troopBuildQueue.firstOrNull()
+    val carriers = planet.stationedFleet.entries
+        .filter { (ship, count) -> ship.hull == ShipClass.CARRIER && count > 0 }
+        .map { it.key }
+    val transportCount = planet.stationedFleet.entries
+        .filter { (ship, count) -> ship.hull == ShipClass.CARGO && count > 0 }
+        .sumOf { it.value }
+
+    val rowAccent = when {
+        incomingRaid != null -> VisorColors.PirateRaid
+        selected -> VisorColors.AccentHighlight
+        damagedCount > 0 -> VisorColors.Warning
+        else -> accent
+    }
+
+    VisorPressableBox(
+        onClick = onClick,
+        accent = rowAccent,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorText(
+                    planet.name.uppercase(Locale.US),
+                    style = VisorType.label,
+                    color = if (selected) VisorColors.AccentHighlight else VisorColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                VisorBadge(
+                    text = "ШТАБ ${planet.hqLevel}",
+                    color = if (selected) VisorColors.AccentHighlight else accent,
+                )
+                if (damagedCount > 0) {
+                    VisorBadge(text = "ПОВР. $damagedCount", color = VisorColors.Warning)
+                }
+                if (incomingRaid != null) {
+                    VisorBadge(text = "НАЛЁТ", color = VisorColors.PirateRaid)
+                }
+            }
+
+            VisorStatWell(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+            ) {
+                HudResourceReadout(VisorIcons.ResourceMetal, planet.resources.metal, VisorColors.Metal, 11.dp)
+                HudResourceReadout(VisorIcons.ResourceGas, planet.resources.gas, VisorColors.Gas, 11.dp)
+                HudResourceReadout(VisorIcons.ResourceCrystal, planet.resources.crystals, VisorColors.Crystals, 11.dp)
+            }
+
+            val buildStatus = buildList {
+                if (activeSlot != null) {
+                    val rem = ((activeSlot.upgradeCompletesAt ?: now) - now).coerceAtLeast(0L)
+                    val bName = activeSlot.type?.let(::shortName) ?: "СЛОТ"
+                    add("СТРОЙ: $bName УР.${activeSlot.level + 1} · ${formatDuration(rem)}")
+                }
+                if (firstShipOrder != null) {
+                    val rem = (firstShipOrder.completesAt - now).coerceAtLeast(0L)
+                    add("ВЕРФЬ ×${planet.shipBuildQueue.sumOf { it.remainingCount }} · ${formatDuration(rem)}")
+                } else if (firstTroopOrder != null) {
+                    val rem = (firstTroopOrder.completesAt - now).coerceAtLeast(0L)
+                    add("КАЗАРМЫ ×${planet.troopBuildQueue.sumOf { it.remainingCount }} · ${formatDuration(rem)}")
+                }
+            }.joinToString(" · ")
+
+            if (buildStatus.isNotEmpty()) {
+                VisorText(
+                    buildStatus,
+                    style = VisorType.micro,
+                    color = VisorColors.VesperaAccent,
+                    maxLines = 2,
+                )
+            }
+
+            if (carriers.isNotEmpty() || transportCount > 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (carriers.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorIcon(
+                                imageVector = VisorIcons.ShipCarrier,
+                                tint = VisorColors.VoidCores,
+                                size = 11.dp,
+                            )
+                            val carrierText = carriers.joinToString(", ") { carrier ->
+                                val name = FlagshipNames.nameOf(player, planet.id, carrier)
+                                val cond = FlagshipConditions.of(player, planet.id, carrier)
+                                if (cond.damaged) "$name (РЕМОНТ)" else "$name ${carrier.tier.name}"
+                            }
+                            VisorText(
+                                carrierText.uppercase(Locale.US),
+                                style = VisorType.micro,
+                                color = VisorColors.VoidCores,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (transportCount > 0) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorIcon(
+                                imageVector = VisorIcons.CargoContainer,
+                                tint = VisorColors.TextSecondary,
+                                size = 11.dp,
+                            )
+                            VisorText(
+                                "ТРАНСП. $transportCount",
+                                style = VisorType.micro,
+                                color = VisorColors.TextSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmpireOverviewPreviewSample() {
+    val now = 1_700_000_000_000L
+    val player = PlayerProfile(
+        id = "p1",
+        nickname = "COMMANDER",
+        faction = Faction.AEGIS,
+        voidCores = 24,
+        flagshipNames = mapOf("pl_1:CARRIER_MK1" to "Аврора"),
+    )
+    val planet1 = Planet(
+        id = "pl_1",
+        systemId = "sys_1",
+        ownerId = "p1",
+        name = "Helios Prime",
+        biome = Biome.TERRAN,
+        orbit = 1,
+        resources = Resources(metal = 14_200.0, gas = 6_450.0, crystals = 1_920.0),
+        slots = listOf(
+            BuildingSlot(0, BuildingType.HQ, level = 5, upgradeCompletesAt = now + 240_000L),
+            BuildingSlot(1, BuildingType.SHIPYARD, level = 2),
+        ),
+        shipBuildQueue = listOf(
+            ShipBuildOrder("o1", ShipType(ShipClass.FIGHTER, ShipTier.MK1), 2, now + 90_000L),
+        ),
+        stationedFleet = mapOf(
+            ShipType(ShipClass.CARRIER, ShipTier.MK1) to 1,
+            ShipType(ShipClass.CARGO, ShipTier.MK1) to 3,
+        ),
+    )
+    val planet2 = Planet(
+        id = "pl_2",
+        systemId = "sys_1",
+        ownerId = "p1",
+        name = "Vesta Outpost",
+        biome = Biome.ICE,
+        orbit = 3,
+        resources = Resources(metal = 2_100.0, gas = 840.0, crystals = 150.0),
+        slots = listOf(
+            BuildingSlot(0, BuildingType.HQ, level = 2),
+            BuildingSlot(1, BuildingType.METAL_MINE, level = 2, integrity = 68),
+        ),
+        stationedFleet = mapOf(
+            ShipType(ShipClass.CARGO, ShipTier.MK1) to 1,
+        ),
+    )
+    val state = GameState(
+        player = player,
+        systems = listOf(StarSystem(id = "sys_1", name = "Solis", x = 0.0, y = 0.0)),
+        planets = listOf(planet1, planet2),
+        serverTimestamp = now,
+    )
+    Box(Modifier.fillMaxSize().background(VisorColors.Void)) {
+        EmpireOverviewDialog(
+            state = state,
+            selectedPlanetId = planet1.id,
+            accent = VisorColors.AccentPrimary,
+            now = now,
+            onSelectColony = {},
+            onClose = {},
+        )
+    }
+}
+
+@Preview(name = "Empire Overview 800x360", widthDp = 800, heightDp = 360, showBackground = true)
+@Composable
+private fun PreviewEmpireOverview800x360() {
+    EmpireOverviewPreviewSample()
+}
+
+@Preview(
+    name = "Empire Overview 800x360 (1.3x font)",
+    widthDp = 800,
+    heightDp = 360,
+    fontScale = 1.3f,
+    showBackground = true,
+)
+@Composable
+private fun PreviewEmpireOverviewLargeFont800x360() {
+    EmpireOverviewPreviewSample()
+}

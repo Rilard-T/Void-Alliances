@@ -495,14 +495,20 @@ fun SettingsDialog(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 PlanetLightSettings.Preset.entries.forEach { p ->
                     val selected = lightPreset == p
-                    VisorButton(
-                        label = p.name,
-                        accent = if (selected) VisorColors.AccentHighlight else VisorColors.TextSecondary,
+                    VisorChip(
+                        label = when (p) {
+                            PlanetLightSettings.Preset.DAY -> "ДЕНЬ"
+                            PlanetLightSettings.Preset.SIDE -> "БОК"
+                            PlanetLightSettings.Preset.NIGHT -> "НОЧЬ"
+                            PlanetLightSettings.Preset.AUTO -> "АВТО"
+                        },
+                        selected = selected,
+                        accent = accent,
                         onClick = {
                             lightPreset = p
                             PlanetLightSettings.savePreset(context, p)
                         },
-                        modifier = Modifier.weight(1f).height(22.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 24.dp),
                     )
                 }
             }

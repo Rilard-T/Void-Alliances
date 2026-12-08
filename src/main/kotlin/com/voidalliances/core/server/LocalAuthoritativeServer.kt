@@ -7,6 +7,7 @@ import com.voidalliances.core.combat.BattleOperationKind
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.combat.BattleSetup
 import com.voidalliances.core.balance.BalanceConfig
+import com.voidalliances.core.balance.SpeedupKind
 import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.combat.CombatEngine
 import com.voidalliances.core.contracts.ContractResource
@@ -357,7 +358,7 @@ class LocalAuthoritativeServer(
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует на планете $planetId")
         val type = slot.type
             ?: throw GameException(GameErrorCode.INVALID_REQUEST, "В слоте $slotId нет здания")
-        if (!slot.damaged) {
+        if (!slot.damaged && slot.integrity >= 100) {
             throw GameException(GameErrorCode.BUILDING_NOT_DAMAGED, "Здание в слоте $slotId не повреждено")
         }
         if (slot.isUpgrading) {
@@ -406,7 +407,7 @@ class LocalAuthoritativeServer(
                 "Не хватает ресурсов на ремонт всех зданий на складе планеты ${planet.name}: нужно $cost, есть ${planet.resources}"
             )
         }
-        val damagedCount = planet.slots.count { it.damaged }
+        val damagedCount = planet.slots.count { CaptureDamage.needsRepair(it) }
         val updated = planet.copy(
             resources = planet.resources - cost,
             slots = planet.slots.map { existing ->
@@ -516,7 +517,7 @@ class LocalAuthoritativeServer(
             orderId = orderIdFactory(),
             shipType = blueprint,
             remainingCount = count,
-            completesAt = startAt + Economy.shipBuildSeconds(blueprint, techLabLevel) * count.toLong()
+            completesAt = startAt + Economy.shipBuildSeconds(blueprint, techLabLevel) * count.toLong() * 1000L
         )
         current.replacePlanet(
             planet.copy(
@@ -568,7 +569,7 @@ class LocalAuthoritativeServer(
             orderId = orderIdFactory(),
             troopType = troopType,
             remainingCount = count,
-            completesAt = startAt + (TroopCatalog.buildSeconds(troopType).toDouble() / (1.0 + 0.1 * techLabLevel)).toLong().coerceAtLeast(1L) * count.toLong()
+            completesAt = startAt + (TroopCatalog.buildSeconds(troopType).toDouble() / (1.0 + 0.1 * techLabLevel)).toLong().coerceAtLeast(1L) * count.toLong() * 1000L
         )
         current.replacePlanet(
             planet.copy(
@@ -604,7 +605,7 @@ class LocalAuthoritativeServer(
         val order = OrbitalDefenseBuildOrder(
             orderId = orderIdFactory(),
             remainingCount = count,
-            completesAt = startAt + Economy.orbitalDefenseBuildSeconds(level, count, current.techTree)
+            completesAt = startAt + Economy.orbitalDefenseBuildSeconds(level, count, current.techTree) * 1000L
         )
         current.replacePlanet(
             planet.copy(
@@ -630,7 +631,9 @@ class LocalAuthoritativeServer(
                     slot.copy(level = slot.level + order.remainingCount)
                 } else slot
             }
-            current.replacePlanet(updatedPlanet.copy(slots = upgradedSlots))
+            current
+                .replacePlanet(updatedPlanet.copy(slots = upgradedSlots))
+                .copy(player = current.player.copy(voidCores = current.player.voidCores - coreCost))
         }
 
     override suspend fun speedUpShipBuild(planetId: String, orderId: String): GameState =
@@ -699,27 +702,48 @@ class LocalAuthoritativeServer(
      * таймер. Исход считается тем же кодом, что и по расписанию, а выжившие
      * уходят в обратный рейс (RETURNING) и летят домой своим таймером.
      */
-    override suspend fun collectMission(missionId: String): GameState = mutate { current, now ->
-        val mission = current.mission(missionId)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Миссия $missionId не найдена")
-        if (mission.status != MissionStatus.ARRIVED) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Миссия $missionId ещё не прибыла")
-        }
-        val forced = current.copy(
-            fleets = current.fleets.map { m ->
-                // Сжимаем процедуру до минимума, но строго больше её начала:
-                // иначе advance воспримет таймер как «некорректный» и восстановит
-                // полную длительность, и флот останется на орбите.
-                if (m.missionId == missionId) {
-                    val started = if (m.orbitStartedAt > 0L) m.orbitStartedAt else m.arrivalTime
-                    m.copy(orbitEndsAt = (started + 1L).coerceAtMost(m.orbitEndsAt))
-                } else {
-                    m
+    override suspend fun collectMission(missionId: String): GameState {
+        var preMissionStatus: MissionStatus? = null
+        return mutate(
+            onPreAdvance = { pre -> preMissionStatus = pre.mission(missionId)?.status }
+        ) { current, now ->
+            val mission = current.mission(missionId)
+            if (mission == null) {
+                if (preMissionStatus == MissionStatus.ARRIVED) {
+                    return@mutate current
                 }
+                throw GameException(GameErrorCode.NOT_FOUND, "Миссия $missionId не найдена")
             }
-        )
-        // +1 мс игрового времени: advance должен увидеть, что процедура закончилась.
-        advance(forced, clock(), extraElapsedMs = 1L)
+            if (mission.status == MissionStatus.RETURNING && preMissionStatus == MissionStatus.ARRIVED) {
+                // Орбитальный таймер уже истёк: сбор строго бесплатный.
+                return@mutate current
+            }
+            if (mission.status != MissionStatus.ARRIVED) {
+                throw GameException(GameErrorCode.INVALID_REQUEST, "Миссия $missionId ещё не прибыла")
+            }
+            val remainingMs = (mission.orbitEndsAt - now).coerceAtLeast(0L)
+            val coreCost = if (remainingMs > 0L) {
+                current.chargeCores(mission.orbitEndsAt, now, SpeedupKind.MISSION)
+            } else {
+                0L
+            }
+            val forced = current.copy(
+                player = current.player.copy(voidCores = current.player.voidCores - coreCost),
+                fleets = current.fleets.map { m ->
+                    // Сжимаем процедуру до минимума, но строго больше её начала:
+                    // иначе advance воспримет таймер как «некорректный» и восстановит
+                    // полную длительность, и флот останется на орбите.
+                    if (m.missionId == missionId) {
+                        val started = if (m.orbitStartedAt > 0L) m.orbitStartedAt else m.arrivalTime
+                        m.copy(orbitEndsAt = (started + 1L).coerceAtMost(m.orbitEndsAt))
+                    } else {
+                        m
+                    }
+                }
+            )
+            // +1 мс игрового времени: advance должен увидеть, что процедура закончилась.
+            advance(forced, clock(), extraElapsedMs = 1L)
+        }
     }
 
     /**
@@ -1467,6 +1491,23 @@ class LocalAuthoritativeServer(
         )
     }
 
+    override suspend fun speedUpFlagshipRepair(planetId: String, flagship: ShipType): GameState = mutate { current, now ->
+        val planet = current.requireOwnedPlanet(planetId)
+        if (flagship.hull != ShipClass.CARRIER) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Ускоряется только ремонт флагмана-носителя")
+        }
+        if ((planet.stationedFleet[flagship] ?: 0) <= 0) {
+            throw GameException(GameErrorCode.FLEET_UNAVAILABLE, "На планете ${planet.name} нет флагмана ${flagship.id}")
+        }
+        val condition = FlagshipConditions.of(current.player, planetId, flagship)
+        if (!condition.isUnderRepair(now)) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Ремонт флагмана на планете ${planet.name} не запущен")
+        }
+        val coreCost = current.chargeCores(condition.repairCompletesAt, now, SpeedupKind.FLAGSHIP_REPAIR)
+        val repairedPlayer = FlagshipConditions.with(current.player, condition.repairedCopy(now))
+        current.copy(player = repairedPlayer.copy(voidCores = repairedPlayer.voidCores - coreCost))
+    }
+
     // ---------------------------------------------------------------------
     // Контракты NPC-связных (Aegis Union, Vespera Pact, Kryos Dominion)
     // ---------------------------------------------------------------------
@@ -1626,6 +1667,19 @@ class LocalAuthoritativeServer(
 
     override suspend fun cancelResearch(): GameState = mutate { current, now ->
         current.copy(techTree = TechTree.cancelResearch(current.techTree))
+    }
+
+    override suspend fun speedUpResearch(): GameState = mutate { current, now ->
+        val research = current.techTree.research
+            ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Нет активного исследования")
+        val coreCost = current.chargeCores(research.completesAt, now, SpeedupKind.STANDARD)
+        current.copy(
+            player = current.player.copy(voidCores = current.player.voidCores - coreCost),
+            techTree = current.techTree.copy(
+                completed = current.techTree.completed + research.techId,
+                research = null
+            )
+        )
     }
 
     /** Сколько единиц указанного ресурса лежит на складе. */
@@ -3327,9 +3381,11 @@ class LocalAuthoritativeServer(
     private suspend fun mutate(
         /** Сбрасывать ли счётчик налётов офлайн-сессии (игрок снова действует). */
         resetRaidSession: Boolean = true,
+        onPreAdvance: ((GameState) -> Unit)? = null,
         block: (GameState, Long) -> GameState
     ): GameState = mutex.withLock {
         val realNow = clock()
+        onPreAdvance?.invoke(_authoritativeState.value)
         val advanced = advance(_authoritativeState.value, realNow)
         // Завершённые ремонты флагманов снимаются лениво и детерминированно:
         // отметка повреждения не остаётся висеть после окончания таймера.
@@ -3507,13 +3563,17 @@ class LocalAuthoritativeServer(
      * Списывает voidCores за мгновенное завершение таймера, возвращая цену.
      * Единая точка, чтобы все ускорения стоили одинаково и не уходили в минус.
      */
-    private fun GameState.chargeCores(completesAt: Long, now: Long): Long {
+    private fun GameState.chargeCores(
+        completesAt: Long,
+        now: Long,
+        kind: SpeedupKind = SpeedupKind.STANDARD,
+    ): Long {
         val remainingMs = (completesAt - now).coerceAtLeast(0L)
-        val coreCost = Economy.speedUpCoreCost(remainingMs)
-        if (player.voidCores < coreCost) {
+        val coreCost = balanceConfig.speedup.costForMs(remainingMs, kind)
+        if (coreCost > 0L && player.voidCores < coreCost) {
             throw GameException(
                 GameErrorCode.INSUFFICIENT_CORES,
-                "Нужно $coreCost voidCores, доступно ${player.voidCores}"
+                "Недостаточно VC: требуется $coreCost"
             )
         }
         return coreCost

@@ -63,7 +63,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import com.voidalliances.app.render.PlanetLightSettings
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -257,8 +259,19 @@ fun formatDuration(ms: Long): String {
     }
 }
 
-/** Целое значение стата для иконок `HP / DMG / SPD` без сокращений и дробей. */
+/** Целое значение ресурса без дробей для статов и сводок. */
 fun formatWhole(value: Double): String = value.roundToLong().toString()
+
+/** Единая подпись кнопок ускорения и ФОРСАЖ по динамической цене в VC. */
+fun formatSpeedupLabel(
+    cost: Long,
+    isMission: Boolean = false,
+    compact: Boolean = false,
+): String = when {
+    cost <= 0L -> if (compact) "ЗАВЕРШИТЬ" else "ЗАВЕРШИТЬ (0 VC)"
+    isMission -> "ФОРСАЖ · $cost VC"
+    else -> "УСКОР. · $cost VC"
+}
 
 /**
  * Аккуратное сокращение подписи для кнопок и чипов HUD.
@@ -795,6 +808,8 @@ fun CosmeticsDialog(
     onDismiss: () -> Unit,
 ) {
     val accent = themeAccent
+    val lightCtx = LocalContext.current
+    var lightPreset by remember { mutableStateOf(PlanetLightSettings.preset) }
     androidx.activity.compose.BackHandler(onBack = onDismiss)
     VisorModalBackdrop(
         onDismiss = onDismiss,
@@ -831,6 +846,26 @@ fun CosmeticsDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    VisorText("ОСВЕЩЕНИЕ ПЛАНЕТЫ", style = VisorType.label, color = accent)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        PlanetLightSettings.Preset.entries.forEach { preset ->
+                            VisorChip(
+                                label = when (preset) {
+                                    PlanetLightSettings.Preset.DAY -> "ДЕНЬ"
+                                    PlanetLightSettings.Preset.SIDE -> "БОК"
+                                    PlanetLightSettings.Preset.NIGHT -> "НОЧЬ"
+                                    PlanetLightSettings.Preset.AUTO -> "АВТО"
+                                },
+                                selected = lightPreset == preset,
+                                accent = accent,
+                                onClick = {
+                                    lightPreset = preset
+                                    PlanetLightSettings.savePreset(lightCtx, preset)
+                                },
+                                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                            )
+                        }
+                    }
                     CosmeticCatalog.profileItems.groupBy { it.category }.forEach { (category, items) ->
                         VisorText(category.visorTitle(), style = VisorType.label, color = accent)
                         items.forEach { cosmetic ->

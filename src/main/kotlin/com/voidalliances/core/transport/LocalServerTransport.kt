@@ -146,6 +146,14 @@ class LocalServerTransport(
     override suspend fun cancelResearch(): GameState =
         server.cancelResearch()
 
+    override suspend fun speedUpResearch(): GameState =
+        server.speedUpResearch()
+
+    override suspend fun speedUpFlagshipRepair(
+        planetId: String,
+        flagship: com.voidalliances.core.model.ShipType,
+    ): GameState = server.speedUpFlagshipRepair(planetId, flagship)
+
     override suspend fun resetSession(): GameState = server.resetSession()
     override suspend fun pirateRaid(planetId: String?): GameState = server.pirateRaid(planetId)
     override suspend fun triggerPirateRaid(planetId: String?): GameState = server.triggerPirateRaid(planetId)

@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.voidalliances.core.balance.SpeedupKind
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
@@ -60,6 +63,7 @@ fun TechScreen(
     initialPlanetId: String? = null,
     onStartResearch: (techId: String, planetId: String) -> Unit = { _, _ -> },
     onCancelResearch: () -> Unit = {},
+    onSpeedUpResearch: (() -> Unit)? = null,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -78,6 +82,14 @@ fun TechScreen(
     val activeResearch = tree.research
     val inProgressId = TechTree.inProgress(tree)
     val completed = TechTree.completed(tree)
+    val availableTechs = remember(tree, techLabLevel, state.player.faction) {
+        val idleTree = tree.copy(research = null)
+        TechTree.technologies.filter { tech ->
+            tech.id !in completed &&
+                inProgressId != tech.id &&
+                TechTree.researchBlockReason(idleTree, tech.id, techLabLevel, state.player.faction) == null
+        }
+    }
 
     BackHandler(onBack = onClose)
 
@@ -114,10 +126,21 @@ fun TechScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 ownedPlanets.forEach { planet ->
+                                    val canAffordAny = availableTechs.any { planet.resources.covers(it.cost) }
                                     VisorChip(
                                         label = planet.name.uppercase(Locale.US),
                                         selected = planet.id == selectedPlanet?.id,
                                         accent = accent,
+                                        leading = {
+                                            Box(
+                                                Modifier
+                                                    .size(6.dp)
+                                                    .background(
+                                                        if (canAffordAny) VisorColors.Gas else VisorColors.TextDim.copy(alpha = 0.45f),
+                                                        CircleShape,
+                                                    ),
+                                            )
+                                        },
                                         onClick = { planetId = planet.id },
                                         modifier = Modifier.heightIn(min = 24.dp),
                                     )
@@ -156,7 +179,10 @@ fun TechScreen(
                                     state.planet(id)?.name
                                 },
                                 now = now,
+                                voidCores = state.player.voidCores,
+                                speedupRules = state.balanceConfig.speedup,
                                 accent = accent,
+                                onSpeedUp = onSpeedUpResearch,
                                 onCancel = onCancelResearch,
                             )
                         }
@@ -232,13 +258,17 @@ private fun ActiveResearchCard(
     tech: Technology?,
     sourcePlanetName: String?,
     now: Long,
+    voidCores: Long,
+    speedupRules: com.voidalliances.core.balance.BalanceConfig.SpeedupRules,
     accent: Color,
+    onSpeedUp: (() -> Unit)?,
     onCancel: () -> Unit,
 ) {
     val shape = remember { RoundedCornerShape(2.dp) }
     val remaining = TechTree.researchRemainingMs(TechTreeState(research = research), now)
     val totalDuration = (research.completesAt - research.startedAt).coerceAtLeast(1L)
     val progress = (1.0 - remaining.toDouble() / totalDuration.toDouble()).toFloat().coerceIn(0f, 1f)
+    val speedupCost = speedupRules.costForMs(remaining, SpeedupKind.STANDARD)
     Column(
         Modifier
             .fillMaxWidth()
@@ -295,11 +325,31 @@ private fun ActiveResearchCard(
                     modifier = Modifier.weight(1f),
                 )
             }
+            if (onSpeedUp != null) {
+                VisorSecondaryButton(
+                    label = formatSpeedupLabel(speedupCost, compact = true),
+                    accent = VisorColors.VoidCores,
+                    enabled = voidCores >= speedupCost,
+                    leading = if (speedupCost > 0L) {
+                        {
+                            VisorIcon(
+                                imageVector = VisorIcons.ResourceVoidCores,
+                                tint = VisorColors.VoidCores,
+                                size = 10.dp,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = onSpeedUp,
+                    modifier = Modifier.heightIn(min = 26.dp),
+                )
+            }
             VisorButton(
                 label = "ОТМЕНИТЬ",
                 accent = VisorColors.ProgressAttack,
                 onClick = onCancel,
-                modifier = Modifier.widthIn(min = 96.dp).heightIn(min = 26.dp),
+                modifier = Modifier.widthIn(min = 84.dp).heightIn(min = 26.dp),
             )
         }
     }

@@ -186,16 +186,23 @@ class GalaxyAndBattleTest {
         assertTrue(completed.shipBuildQueue.isEmpty())
         assertEquals(shipsBefore + 2, completed.stationedFleet[interceptor])
 
-        // Ускорение за voidCores завершает заказ мгновенно.
+        // Ускорение за voidCores завершает заказ мгновенно (> 60 сек стоит VC).
         val coresBefore = game.getPlayerState().player.voidCores
-        val queued = game.buildShips("planet_helios", interceptor, count = 1)
+        val bomber = ShipType(ShipClass.BOMBER, ShipTier.MK1)
+        val bombersBefore = afterSpeedUpBombersBefore(game.getPlayerState().planet("planet_helios")!!, bomber)
+        val queued = game.buildShips("planet_helios", bomber, count = 2)
             .planet("planet_helios")!!.shipBuildQueue.single()
         val spedUp = game.speedUpShipBuild("planet_helios", queued.orderId)
         val afterSpeedUp = spedUp.planet("planet_helios")!!
         assertTrue(afterSpeedUp.shipBuildQueue.isEmpty())
-        assertEquals(shipsBefore + 3, afterSpeedUp.stationedFleet[interceptor])
+        assertEquals(bombersBefore + 2, afterSpeedUp.stationedFleet[bomber])
         assertTrue(spedUp.player.voidCores < coresBefore)
     }
+
+    private fun afterSpeedUpBombersBefore(
+        planet: Planet,
+        ship: ShipType
+    ): Int = planet.stationedFleet[ship] ?: 0
 
     // ---------------------------------------------------------------------------------------------
     // в) Протекторат новичков и успешный рейд на PvE-аномалию
