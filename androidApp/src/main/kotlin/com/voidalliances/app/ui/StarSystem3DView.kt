@@ -81,6 +81,12 @@ fun StarSystem3DView(
         scene.snapshotRealtimeMs = android.os.SystemClock.elapsedRealtime()
         renderer.accent = accent.toRgba()
     }
+    // [UX-03] Укрупнённый «настольный» масштаб карты системы: обзорная камера
+    // стартует на 28% ближе, поэтому планеты читаются крупнее, а орбитальные
+    // маркеры расходятся на боковые дуги без слипания в плотных системах.
+    // Дистанция остаётся в штатных пределах рендерера (1.0..18.0), pinch
+    // игрока работает поверх этого стартового масштаба.
+    LaunchedEffect(renderer) { renderer.applyZoom(MAP_OVERVIEW_ZOOM_BOOST) }
     LaunchedEffect(cameraFocus) { renderer.setCameraFocus(cameraFocus) }
     var glView by remember { mutableStateOf<StarSystemGlSurfaceView?>(null) }
     DisposableEffect(renderer, glView) {
@@ -224,3 +230,6 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
 }
 
 private fun Color.toRgba(): Rgba = Rgba(red, green, blue, alpha)
+
+/** [UX-03] Стартовое приближение обзорной камеры карты системы (~+28%). */
+private const val MAP_OVERVIEW_ZOOM_BOOST = 1.28f

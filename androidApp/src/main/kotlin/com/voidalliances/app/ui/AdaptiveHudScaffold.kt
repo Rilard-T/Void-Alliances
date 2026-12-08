@@ -140,6 +140,7 @@ fun AdaptiveBottomHudBar(
     showInfoButton: Boolean,
     overlayOpen: Boolean,
     onInfoClick: () -> Unit,
+    onOpenBaseSlots: (() -> Unit)? = null,
     onSelectColony: (Planet) -> Unit,
     onSelectScale: (MapScale) -> Unit,
     onToggleVisor: () -> Unit,
@@ -285,6 +286,17 @@ fun AdaptiveBottomHudBar(
                     onClick = onInfoClick,
                     modifier = Modifier.width(if (tightText) 44.dp else 50.dp).height(24.dp),
                 )
+                // [UX-01] 2D-реестр слотов колонии рядом с управлением базой:
+                // иконка-ключ (36dp зона тапа) вместо вращения 3D-планеты.
+                if (onOpenBaseSlots != null) {
+                    VisorIconButton(
+                        icon = VisorIcons.HudBaseSlots,
+                        contentDescription = "Слоты колонии",
+                        accent = accent,
+                        onClick = onOpenBaseSlots,
+                        size = 36.dp,
+                    )
+                }
             }
         }
 

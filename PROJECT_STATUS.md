@@ -581,3 +581,18 @@
 - **Тесты:** `TechTreeTest` (7 тестов: требования/стоимость, пререквизиты, завершение и эффекты, фракционная блокировка, отмена, совместимость старых сейвов, детерминизм). Итого unit-тестов core: 283.
 - **Проверки:** `gradle clean test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL.
 - **repo-map.md:** обновлён (секция core — технологии, TechScreen.kt).
+
+## Проход 8A: 2D-реестр слотов колонии (UX-01) и настольный масштаб карты (UX-03)
+
+- **main @ `6874f0c` + этот проход** (ветка `tmp/pass8a-slots-and-scale`, fast-forward в `origin/main`).
+- **UX-01 (`VisorIcons.kt`, `VisorStyle.kt`, `AdaptiveHudScaffold.kt`, `MapLayers.kt`, `VoidAlliancesApp.kt`):**
+  - В `VisorIcons` добавлен контурный гаечный ключ `HudBaseSlots` (24×24, обводка 1.6dp, открытый зев + ручка) — читается на 15dp так же ясно, как иконки построек.
+  - В `VisorStyle` появился публичный pressable-корпус `VisorPressableBox` поверх общего `VisorPressSurface` (сжатие `0.96f`, акцентная вспышка рамки, haptic) — на нём собраны строки реестра; иконочная кнопка использует `VisorIconButton` с зоной тапа `36dp`.
+  - В нижнем блоке `БАЗЫ` рядом с `ИНФО` появилась иконка-ключ, открывающая `BaseSlotsRegistryDialog`: панель `VisorPanelShell` с закреплённой шапкой `VisorModalHeader` (`[ X ]` снаружи `LazyColumn`), прокручивается только список слотов.
+  - Строка реестра: иконка постройки (или ключ для пустого слота), русское название из `BuildingType.displayName` либо «Пустой слот», `УР. N`, бейдж целостности при `< 100%` (янтарный `Warning` от 50%, красный `Danger` ниже 50%, плюс «ВПОЛСИЛЫ» для `damaged`), индикатор идущей стройки `↻ <остаток>`. Тап по строке закрывает реестр и сразу открывает этот слот в `ActionDrawer`; `showBaseSlots` входит в `modalOpen` (слой `zIndex(40f)`, `BackHandler`).
+- **UX-03 (`MapLayers.kt`, `StarSystem3DView.kt`):**
+  - Обзорная камера карты системы стартует на 28% ближе (`MAP_OVERVIEW_ZOOM_BOOST = 1.28f` через публичный `StarSystemRenderer.applyZoom`; дистанция клампится штатными `MIN/MAX_ZOOM_DISTANCE = 1.0..18.0`, сам `StarSystemRenderer.kt` не менялся), поэтому планеты читаются крупнее при том же составе сцены и 3D-моделях.
+  - Маркеры флотов и миссий получили явную зону тапа `heightIn(min = 36.dp)` (миссия — 144dp по ширине, флот — 48dp), кольца маркеров выросли 22dp → 24dp.
+  - Разнос маркеров на боковую дугу из `6874f0c` сохранён: шаг ряда 24dp → 36dp, нижний кламп `maxH - 44.dp`, поэтому увеличенные бейджи не наезжают друг на друга, на подписи планет и на нижнюю навигацию даже в плотных системах (`BELLONA`).
+- **Проверки:** `bash .agents/skills/starlight-verify-and-push/scripts/verify.sh` — unit-тесты core `BUILD SUCCESSFUL`, `0 FAILED`; `gradle -p androidApp compileDebugKotlin --offline` — `BUILD SUCCESSFUL`. `assembleDebug` не запускался.
+- **Требует визуальной проверки на устройстве:** фактический вид увеличенного масштаба и зазор планет в `BELLONA`, попадание пальцем по дуговым маркерам, читаемость реестра слотов на `800×360` при `fontScale = 1.3f`.

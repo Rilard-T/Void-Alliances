@@ -8,6 +8,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.Dp
@@ -1266,6 +1268,29 @@ object VisorIcons {
         }
     }
 
+    /**
+     * [UX-01] Реестр слотов колонии: контурный гаечный ключ (24x24, обводка 1.6).
+     * Открытая головка ключа читается на 15dp так же ясно, как иконки зданий.
+     */
+    val HudBaseSlots: ImageVector by lazy {
+        icon("HudBaseSlots") {
+            strokePath {
+                // Открытый зев головки ключа.
+                moveTo(13.83f, 3.48f)
+                lineTo(14.27f, 5.12f)
+                arcTo(3.6f, 3.6f, 0f, true, true, 11.72f, 7.67f)
+                lineTo(10.08f, 7.23f)
+            }
+            strokePath {
+                // Ручка ключа.
+                moveTo(12.98f, 12.58f)
+                lineTo(5.38f, 20.18f)
+                lineTo(3.82f, 18.62f)
+                lineTo(11.42f, 11.02f)
+            }
+        }
+    }
+
     /** Косметика: планета с образцом цвета. */
     val HudCosmetics: ImageVector by lazy {
         icon("HudCosmetics") {
@@ -1523,6 +1548,19 @@ object VisorIcons {
         BuildingType.TECH_LAB -> BuildingTechLab
         BuildingType.TRADE_HUB -> BuildingTradeHub
         BuildingType.ORBITAL_DEFENSE -> BuildingOrbitalDefense
+    }
+
+    /** Контурная обводка иконки: 1.6dp в системе координат 24x24. */
+    private fun ImageVector.Builder.strokePath(
+        block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit,
+    ) {
+        path(
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.6f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+            pathBuilder = block,
+        )
     }
 
     private inline fun icon(

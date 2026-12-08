@@ -1157,6 +1157,36 @@ private fun VisorPressSurface(
     }
 }
 
+/**
+ * [UX-01] Публичный pressable-корпус HUD: произвольное содержимое (строка
+ * списка, компактная иконочная кнопка) с общим откликом нажатия — сжатием
+ * `0.96f`, акцентной вспышкой рамки и haptic-откликом.
+ */
+@Composable
+fun VisorPressableBox(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Color = VisorColors.AccentPrimary,
+    enabled: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+    contentAlignment: Alignment = Alignment.CenterStart,
+    content: @Composable () -> Unit,
+) {
+    VisorPressSurface(
+        enabled = enabled,
+        shape = RoundedCornerShape(3.dp),
+        fill = VisorColors.Surface.copy(alpha = 0.92f),
+        pressedFill = VisorColors.AccentSoftFill,
+        border = VisorColors.BorderSubtle,
+        pressedBorder = accent,
+        onClick = onClick,
+        modifier = modifier,
+        contentPadding = contentPadding,
+        contentAlignment = contentAlignment,
+        content = content,
+    )
+}
+
 /** Человекочитаемая редкость косметики вместо сырого имени enum. */
 private fun cosmeticRarityLabel(rarity: com.voidalliances.core.model.CosmeticRarity): String = when (rarity) {
     com.voidalliances.core.model.CosmeticRarity.COMMON -> "ОБЫЧНЫЙ"

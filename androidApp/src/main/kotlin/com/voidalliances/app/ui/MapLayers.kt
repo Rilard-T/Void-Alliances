@@ -4,6 +4,9 @@ import com.voidalliances.app.render.CrossSystemLeg
 import com.voidalliances.app.render.SceneLayout
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.rememberProjectionFrame
+import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.BuildingSlot
+import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionStatus
@@ -15,6 +18,7 @@ import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.StarSystem
 import com.voidalliances.core.model.WarpJumpWindow
 import com.voidalliances.core.raid.RaidIntel
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,11 +34,15 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +62,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -448,6 +457,163 @@ fun PlanetBaseScreen(
     }
 }
 
+/**
+ * [UX-01] 2D-реестр всех слотов текущей планеты — аналог `Wrench` из GoF:A.
+ * Шапка с `[ X ]` закреплена снаружи `LazyColumn`; тап по строке закрывает
+ * реестр и сразу открывает слот в `ActionDrawer`.
+ */
+@Composable
+fun BaseSlotsRegistryDialog(
+    planet: Planet,
+    accent: Color,
+    now: Long,
+    onClose: () -> Unit,
+    onPickSlot: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BackHandler(onBack = onClose)
+    VisorModalBackdrop(onDismiss = onClose, modifier = modifier) {
+        VisorPanelShell(
+            accent = accent,
+            containerAlpha = 0.98f,
+            contentPadding = PaddingValues(8.dp),
+            modifier = Modifier
+                .widthIn(max = 400.dp)
+                .fillMaxWidth(0.94f),
+        ) {
+            VisorModalHeader(
+                title = "СЛОТЫ КОЛОНИИ",
+                subtitle = planet.name.uppercase(Locale.US),
+                accent = accent,
+                onClose = onClose,
+            )
+            val damagedCount = planet.slots.count { it.integrity < 100 || it.damaged }
+            VisorText(
+                buildString {
+                    append("${planet.slots.size} СЛОТОВ")
+                    if (damagedCount > 0) append(" · ПОВРЕЖДЕНО $damagedCount")
+                },
+                style = VisorType.micro,
+                color = if (damagedCount > 0) VisorColors.Warning else VisorColors.TextDim,
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 236.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                items(planet.slots, key = { it.slotId }) { slot ->
+                    BaseSlotRegistryRow(
+                        slot = slot,
+                        accent = accent,
+                        now = now,
+                        onClick = { onPickSlot(slot.slotId) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Компактная строка реестра: иконка, название, уровень, целостность, стройка. */
+@Composable
+private fun BaseSlotRegistryRow(
+    slot: BuildingSlot,
+    accent: Color,
+    now: Long,
+    onClick: () -> Unit,
+) {
+    val completesAt = slot.upgradeCompletesAt
+    VisorPressableBox(
+        onClick = onClick,
+        accent = accent,
+        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 36.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorIcon(
+                imageVector = slot.type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
+                tint = if (slot.type == null) VisorColors.TextDim else accent,
+                size = 15.dp,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                VisorText(
+                    slot.type?.displayName ?: "Пустой слот",
+                    style = VisorType.micro,
+                    color = if (slot.type == null) VisorColors.TextSecondary else VisorColors.TextPrimary,
+                    maxLines = 1,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText("УР. ${slot.level}", style = VisorType.micro, color = VisorColors.TextDim)
+                    if (slot.damaged) {
+                        VisorText("ВПОЛСИЛЫ", style = VisorType.micro, color = VisorColors.ProgressAttack)
+                    }
+                    if (completesAt != null) {
+                        VisorText(
+                            "↻ ${formatDuration(completesAt - now)}",
+                            style = VisorType.micro,
+                            color = VisorColors.VesperaAccent,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            if (slot.integrity < 100) {
+                VisorBadge(
+                    text = "${slot.integrity}%",
+                    color = if (slot.integrity < BuildingSlot.DAMAGED_INTEGRITY_THRESHOLD) {
+                        VisorColors.Danger
+                    } else {
+                        VisorColors.Warning
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Слоты колонии 800x360", widthDp = 800, heightDp = 360, showBackground = true)
+@Preview(name = "Слоты колонии 800x360 (1.3x)", widthDp = 800, heightDp = 360, fontScale = 1.3f, showBackground = true)
+@Composable
+private fun PreviewBaseSlotsRegistry800x360() {
+    val now = 1_700_000_090_000L
+    val planet = Planet(
+        id = "pl_1",
+        systemId = "sys_1",
+        ownerId = "p1",
+        name = "Helios Prime",
+        biome = Biome.TERRAN,
+        slots = listOf(
+            BuildingSlot(0, BuildingType.HQ, level = 4, upgradeCompletesAt = now + 95_000L),
+            BuildingSlot(1, BuildingType.METAL_MINE, level = 3, integrity = 62),
+            BuildingSlot(2, BuildingType.SCANNER, level = 2, damaged = true, integrity = 40),
+            BuildingSlot(3),
+            BuildingSlot(10, BuildingType.ORBITAL_DEFENSE, level = 1),
+        ),
+    )
+    Box(Modifier.fillMaxSize().background(VisorColors.Void)) {
+        BaseSlotsRegistryDialog(
+            planet = planet,
+            accent = VisorColors.AccentPrimary,
+            now = now,
+            onClose = {},
+            onPickSlot = {},
+        )
+    }
+}
+
 @Composable
 fun SystemMapLayer(
     state: GameState,
@@ -673,6 +839,9 @@ fun SystemMapLayer(
             // орбитальных флотов и бейджи миссий выносятся ниже подписи
             // планеты и никогда не перекрывают её (HELIOS PRIME, HORIZON GATE,
             // BELLONA 2/5). Ряды на каждой стороне идут сверху вниз с шагом 24dp.
+            // [UX-03] Маркеры стали крупнее (36dp зона тапа), поэтому шаг
+            // ряда увеличен до 36dp: бейджи миссий и флотов не наезжают друг
+            // на друга и не уходят под нижнюю навигацию.
             val arcRowsLeft = mutableMapOf<Int, Int>()
             val arcRowsRight = mutableMapOf<Int, Int>()
             fun arcMarkerPos(anchorX: Dp, anchorY: Dp): Pair<Dp, Dp> {
@@ -683,8 +852,8 @@ fun SystemMapLayer(
                 rows[key] = row + 1
                 val x = (anchorX + if (rightSide) 96.dp else -96.dp)
                     .coerceIn(76.dp, (maxW - 76.dp).coerceAtLeast(76.dp))
-                val y = (anchorY + 34.dp + (row * 24).dp)
-                    .coerceIn(44.dp, (maxH - 26.dp).coerceAtLeast(44.dp))
+                val y = (anchorY + 34.dp + (row * 36).dp)
+                    .coerceIn(44.dp, (maxH - 44.dp).coerceAtLeast(44.dp))
                 return x to y
             }
             fun planetAnchor(planetId: String?, fallbackX: Dp, fallbackY: Dp): Pair<Dp, Dp> {
@@ -776,6 +945,7 @@ fun SystemMapLayer(
                     Modifier
                         .offset(x = markerX - 72.dp, y = markerY)
                         .width(144.dp)
+                        .heightIn(min = 36.dp)
                         .pointerInput(mission.missionId) {
                             detectTapGestures { currentOnMission(currentMission) }
                         },
@@ -798,7 +968,7 @@ fun SystemMapLayer(
                             color = badgeColor,
                         )
                     }
-                    Canvas(Modifier.padding(top = 15.dp).size(22.dp)) {
+                    Canvas(Modifier.padding(top = 15.dp).size(24.dp)) {
                         val r = size.width / 2f
                         drawCircle(
                             color = badgeColor.copy(alpha = if (isSelected) 0.30f else 0.14f),
@@ -834,6 +1004,7 @@ fun SystemMapLayer(
                     Modifier
                         .offset(x = fleetMarkerX - 24.dp, y = fleetMarkerY)
                         .width(48.dp)
+                        .heightIn(min = 36.dp)
                         .pointerInput(planet.id) {
                             detectTapGestures { currentOnStationed(currentPlanet) }
                         },
@@ -864,7 +1035,7 @@ fun SystemMapLayer(
                             )
                         }
                     }
-                    Canvas(Modifier.padding(top = 16.dp).size(22.dp)) {
+                    Canvas(Modifier.padding(top = 16.dp).size(24.dp)) {
                         val r = size.width / 2f
                         drawCircle(
                             color = fleetColor.copy(alpha = if (isSelected) 0.28f else 0.12f),

@@ -148,6 +148,8 @@ fun VoidAlliancesApp(
     var showFleetTroops by remember { mutableStateOf(false) }
     var showContracts by remember { mutableStateOf(false) }
     var showTech by remember { mutableStateOf(false) }
+    // [UX-01] 2D-реестр слотов колонии (иконка-ключ в нижнем блоке БАЗЫ).
+    var showBaseSlots by remember { mutableStateOf(false) }
     // Быстрый вход в «ФЛОТ → ТРАНСПОРТ»: планета-цель из карточки колонии.
     var cargoRunTargetId by remember { mutableStateOf<String?>(null) }
     // План загрузки «Флот и десант» по планетам: общий для раздела
@@ -267,7 +269,8 @@ fun VoidAlliancesApp(
         )
     val modalOpen = showSettings || showProfile || showCosmetics || battleSummaryReport != null ||
         activeReplay != null || showEmpireLog || showAlliance || showFleetTroops || showContracts || showTech ||
-        showDebugLog || showAdminPanel || showOfflineSummary || showOtaOverlay || !state.profileInitialized
+        showDebugLog || showAdminPanel || showOfflineSummary || showOtaOverlay ||
+        showBaseSlots || !state.profileInitialized
     val overlayOpen = modalOpen || drawerOpen
     // Сводка офлайна ждёт полной готовности стейта и загрузки: никогда не
     // появляется поверх «ЗАГРУЗКА ДАННЫХ» с нулями `+0 M · +0 G · +0 C`.
@@ -798,6 +801,7 @@ fun VoidAlliancesApp(
                             clearSelection()
                             planetPanelOpen = true
                         },
+                        onOpenBaseSlots = { showBaseSlots = true },
                         onSelectColony = { colony ->
                             selectedPlanetId = colony.id
                             selectedSystemId = colony.systemId
@@ -1394,6 +1398,25 @@ fun VoidAlliancesApp(
                         )
                     }
 
+                    // [UX-01] Реестр слотов: тап по строке закрывает его и
+                    // сразу открывает выбранный слот в `ActionDrawer`.
+                    if (showBaseSlots && ownPlanet != null) {
+                        BaseSlotsRegistryDialog(
+                            planet = ownPlanet,
+                            accent = accent,
+                            now = now,
+                            onClose = { showBaseSlots = false },
+                            onPickSlot = { slotId ->
+                                showBaseSlots = false
+                                selectedSlotId = slotId
+                                planetPanelOpen = false
+                                selectedRemotePlanetId = null
+                                selectedAnomalyId = null
+                                selectedMissionId = null
+                                selectedStationedFleetPlanetId = null
+                            },
+                        )
+                    }
                     if (showTech) {
                         TechScreen(
                             state = state,
