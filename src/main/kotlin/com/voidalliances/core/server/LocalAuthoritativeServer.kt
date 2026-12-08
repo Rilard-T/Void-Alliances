@@ -2494,20 +2494,22 @@ class LocalAuthoritativeServer(
                         // построенный на прежней планете, не должен унаследовать
                         // чужое имя и чужой ремонт.
                         val relocatedCarrier = FlagshipOps.carrierOf(orbitMission.ships)
-                        if (relocatedCarrier != null &&
-                            (targetPlanet.stationedFleet[relocatedCarrier] ?: 0) <= 0
-                        ) {
+                        if (relocatedCarrier != null) {
                             val fromKey = FlagshipNames.key(orbitMission.originPlanetId, relocatedCarrier)
                             val toKey = FlagshipNames.key(targetPlanet.id, relocatedCarrier)
+                            val destinationFree =
+                                (targetPlanet.stationedFleet[relocatedCarrier] ?: 0) <= 0
                             val movedNames = FlagshipNames.migrated(player.flagshipNames, fromKey, toKey) - fromKey
-                            val movedCondition = FlagshipConditions.of(
-                                player,
-                                orbitMission.originPlanetId,
-                                relocatedCarrier
-                            ).copy(flagshipId = toKey, tier = relocatedCarrier.tier)
+                            val storedCondition = player.flagshipConditions[fromKey]
+                            val movedConditions = if (destinationFree && storedCondition != null) {
+                                player.flagshipConditions - fromKey +
+                                    (toKey to storedCondition.copy(flagshipId = toKey, tier = relocatedCarrier.tier))
+                            } else {
+                                player.flagshipConditions - fromKey
+                            }
                             player = player.copy(
                                 flagshipNames = movedNames,
-                                flagshipConditions = player.flagshipConditions - fromKey + (toKey to movedCondition)
+                                flagshipConditions = movedConditions
                             )
                         }
                     } else {

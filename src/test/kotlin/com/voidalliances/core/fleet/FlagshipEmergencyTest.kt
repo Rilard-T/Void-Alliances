@@ -3,6 +3,7 @@ package com.voidalliances.core.fleet
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.combat.BattleCosmetics
 import com.voidalliances.core.combat.BattleLosses
+import com.voidalliances.core.combat.BattleOperationKind
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
@@ -287,6 +288,158 @@ class FlagshipEmergencyTest {
         )
         assertTrue(restored.flagshipConditions.isEmpty())
         assertTrue(FlagshipConditions.isCombatReady(restored, "pl_home", carrier, now))
+    }
+
+    private fun defenseReport(captured: Boolean): BattleReport = BattleReport(
+        battleId = "battle_defense_pl_home_3",
+        planetId = "pl_home",
+        seed = 3L,
+        attackerPlayerId = "npc_pirate",
+        defenderPlayerId = "p1",
+        winnerId = "npc_pirate",
+        isPlanetCaptured = captured,
+        attackerLosses = BattleLosses(),
+        defenderLosses = BattleLosses(ships = mapOf(carrier to 1)),
+        lootedResources = Resources(),
+        cosmeticLoadouts = BattleCosmetics(),
+        events = emptyList(),
+        spaceRounds = 3,
+        groundRounds = 0,
+        operationKind = BattleOperationKind.COLONY_DEFENSE,
+    )
+
+    private fun defenseState(): GameState = baseState().let { base ->
+        val key = FlagshipNames.key("pl_home", carrier)
+        base.copy(
+            player = base.player.copy(
+                flagshipNames = mapOf(key to "Аврора"),
+                flagshipConditions = mapOf(
+                    key to FlagshipCondition(
+                        flagshipId = key,
+                        tier = ShipTier.MK1,
+                        veteranRank = 4,
+                        veteranXp = 880
+                    )
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `defense loss with captured colony warps flagship to another own colony`() {
+        val warp = FlagshipOps.applyDefenseLoss(
+            state = defenseState(),
+            report = defenseReport(captured = true),
+            defendedPlanetId = "pl_home",
+            defendedSystemId = "sys_1",
+            defenderShips = mapOf(carrier to 1),
+            rules = BalanceConfig.FlagshipRepairRules()
+        )
+
+        assertTrue(warp.warped)
+        assertEquals("pl_near", warp.destination!!.id)
+        assertEquals(1, warp.state.planet("pl_near")!!.stationedFleet[carrier])
+        assertEquals(0, warp.state.planet("pl_home")!!.stationedFleet[carrier] ?: 0)
+
+        val oldKey = FlagshipNames.key("pl_home", carrier)
+        val newKey = FlagshipNames.key("pl_near", carrier)
+        assertEquals("Аврора", warp.state.player.flagshipNames[newKey])
+        assertNull(warp.state.player.flagshipNames[oldKey])
+        val condition = warp.state.player.flagshipConditions[newKey]
+        assertNotNull(condition)
+        assertEquals(ShipTier.MK1, condition.tier)
+        assertEquals(4, condition.veteranRank)
+        assertEquals(880, condition.veteranXp)
+        assertTrue(condition.damaged)
+        assertTrue(!condition.isCombatReady(now))
+
+        assertTrue(warp.report.flagshipFate.contains("Аврора"))
+        assertTrue(warp.report.flagshipFate.contains("аварийный варп"))
+    }
+
+    @Test
+    fun `defense loss on a held colony keeps flagship damaged on the same planet`() {
+        val warp = FlagshipOps.applyDefenseLoss(
+            state = defenseState(),
+            report = defenseReport(captured = false),
+            defendedPlanetId = "pl_home",
+            defendedSystemId = "sys_1",
+            defenderShips = mapOf(carrier to 1),
+            rules = BalanceConfig.FlagshipRepairRules()
+        )
+
+        assertNull(warp.destination)
+        assertTrue(!warp.warped)
+        assertEquals(1, warp.state.planet("pl_home")!!.stationedFleet[carrier])
+
+        val key = FlagshipNames.key("pl_home", carrier)
+        assertEquals("Аврора", warp.state.player.flagshipNames[key])
+        val condition = warp.state.player.flagshipConditions[key]
+        assertNotNull(condition)
+        assertEquals(4, condition.veteranRank)
+        assertTrue(condition.damaged)
+        assertTrue(!FlagshipConditions.isCombatReady(warp.state.player, "pl_home", carrier, now))
+
+        assertTrue(warp.report.flagshipFate.contains("Аврора"))
+        assertTrue(warp.report.flagshipFate.contains("повреждён"))
+        assertEquals(1, warp.report.survivingDefenderShips[carrier])
+    }
+
+    @Test
+    fun `defense loss with a single colony keeps flagship damaged instead of deleting it`() {
+        val only = defenseState().let { base ->
+            base.copy(planets = base.planets.filter { it.id == "pl_home" })
+        }
+        val warp = FlagshipOps.applyDefenseLoss(
+            state = only,
+            report = defenseReport(captured = true),
+            defendedPlanetId = "pl_home",
+            defendedSystemId = "sys_1",
+            defenderShips = mapOf(carrier to 1),
+            rules = BalanceConfig.FlagshipRepairRules()
+        )
+
+        assertNull(warp.destination)
+        assertEquals(1, warp.state.planet("pl_home")!!.stationedFleet[carrier])
+        val key = FlagshipNames.key("pl_home", carrier)
+        assertEquals("Аврора", warp.state.player.flagshipNames[key])
+        val condition = warp.state.player.flagshipConditions[key]
+        assertNotNull(condition)
+        assertTrue(condition.damaged)
+        assertEquals(4, condition.veteranRank)
+        assertTrue(warp.report.flagshipFate.contains("повреждён"))
+    }
+
+    @Test
+    fun `deploy clears old flagship name and condition keys on the origin planet`() = runTest {
+        var clockNow = now
+        val oldKey = FlagshipNames.key("pl_home", carrier)
+        val game = LocalAuthoritativeServer(
+            clock = { clockNow },
+            seed = defenseState(),
+            balanceConfig = BalanceConfig.default()
+        )
+
+        val launched = game.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = "pl_home",
+                targetPlanetId = "pl_near",
+                missionType = MissionType.DEPLOY,
+                ships = mapOf(carrier to 1)
+            )
+        )
+        val mission = launched.fleets.last()
+        clockNow = mission.arrivalTime
+        val orbit = game.getPlayerState().mission(mission.missionId)!!
+        clockNow = orbit.orbitEndsAt
+        val after = game.getPlayerState()
+
+        val newKey = FlagshipNames.key("pl_near", carrier)
+        assertEquals("Аврора", after.player.flagshipNames[newKey])
+        assertNull(after.player.flagshipNames[oldKey])
+        assertEquals(4, after.player.flagshipConditions[newKey]?.veteranRank)
+        assertNull(after.player.flagshipConditions[oldKey])
+        assertEquals(1, after.planet("pl_near")!!.stationedFleet[carrier])
     }
 
     private fun assertNear(actual: Double, expected: Double) {

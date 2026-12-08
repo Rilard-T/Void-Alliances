@@ -139,6 +139,106 @@ object FlagshipOps {
         return EmergencyWarpResult(updatedState, updatedReport, destination, message)
     }
 
+    /**
+     * Судьба флагмана обороны: носитель в гарнизоне уничтожен при защите колонии.
+     *
+     * Носитель не исчезает навсегда. Если колония захвачена и у игрока есть
+     * другая своя колония, он уходит туда аварийным варпом; если колония
+     * устояла или других колоний нет — остаётся повреждённым на текущей
+     * колонии. Имя (`flagshipNames`), тир и ветеранство сохраняются, вылеты
+     * блокируются до ремонта. Считается детерминированно от состояния.
+     */
+    fun applyDefenseLoss(
+        state: GameState,
+        report: BattleReport,
+        defendedPlanetId: String,
+        defendedSystemId: String,
+        defenderShips: Map<ShipType, Int>,
+        rules: BalanceConfig.FlagshipRepairRules = BalanceConfig.FlagshipRepairRules()
+    ): EmergencyWarpResult {
+        val carrier = carrierOf(defenderShips)
+            ?: return EmergencyWarpResult(state, report, null, "")
+        if ((report.defenderLosses.ships[carrier] ?: 0) <= 0) {
+            return EmergencyWarpResult(state, report, null, "")
+        }
+        val damaged = rules.emergencyDamagePercent.coerceIn(1, 100)
+        val oldKey = FlagshipNames.key(defendedPlanetId, carrier)
+        val name = FlagshipNames.nameOf(state.player, defendedPlanetId, carrier)
+        val previous = state.player.flagshipConditions[oldKey]
+            ?: FlagshipCondition(flagshipId = oldKey, tier = carrier.tier)
+        val refuge = if (report.isPlanetCaptured) {
+            nearestColony(state, defendedSystemId, excludePlanetId = defendedPlanetId)
+        } else {
+            null
+        }
+
+        if (refuge != null) {
+            val newKey = FlagshipNames.key(refuge.id, carrier)
+            val names = FlagshipNames.migrated(state.player.flagshipNames, oldKey, newKey) - oldKey
+            val conditions = state.player.flagshipConditions - oldKey +
+                (newKey to previous.warpedCopy(newKey, carrier.tier).copy(damagePercent = damaged))
+            val updatedPlanets = state.planets.map { planet ->
+                when (planet.id) {
+                    refuge.id -> planet.copy(
+                        stationedFleet = planet.stationedFleet.toMutableMap().also { fleet ->
+                            fleet[carrier] = (fleet[carrier] ?: 0) + 1
+                        }
+                    )
+                    defendedPlanetId -> planet.copy(
+                        stationedFleet = planet.stationedFleet.toMutableMap().also { fleet ->
+                            val left = (fleet[carrier] ?: 0) - 1
+                            if (left > 0) fleet[carrier] = left else fleet.remove(carrier)
+                        }
+                    )
+                    else -> planet
+                }
+            }
+            val survivors = report.survivingDefenderShips.toMutableMap().also { fleet ->
+                val left = (fleet[carrier] ?: 0) - 1
+                if (left > 0) fleet[carrier] = left else fleet.remove(carrier)
+            }
+            val message = "Флагман $name (${carrier.tier.name}) ушёл в аварийный варп на " +
+                "${refuge.name} — требуется ремонт"
+            return EmergencyWarpResult(
+                state = state.copy(
+                    player = state.player.copy(flagshipNames = names, flagshipConditions = conditions),
+                    planets = updatedPlanets
+                ),
+                report = report.copy(survivingDefenderShips = survivors, flagshipFate = message),
+                destination = refuge,
+                message = message
+            )
+        }
+
+        val planetName = state.planets.firstOrNull { it.id == defendedPlanetId }?.name ?: "колонии"
+        val conditions = state.player.flagshipConditions +
+            (oldKey to previous.warpedCopy(oldKey, carrier.tier).copy(damagePercent = damaged))
+        val updatedPlanets = state.planets.map { planet ->
+            if (planet.id == defendedPlanetId) {
+                planet.copy(
+                    stationedFleet = planet.stationedFleet.toMutableMap().also { fleet ->
+                        fleet[carrier] = maxOf(fleet[carrier] ?: 0, 1)
+                    }
+                )
+            } else {
+                planet
+            }
+        }
+        val survivors = report.survivingDefenderShips +
+            (carrier to maxOf(report.survivingDefenderShips[carrier] ?: 0, 1))
+        val message = "Флагман $name (${carrier.tier.name}) повреждён, но остался на " +
+            "$planetName — требуется ремонт"
+        return EmergencyWarpResult(
+            state = state.copy(
+                player = state.player.copy(flagshipConditions = conditions),
+                planets = updatedPlanets
+            ),
+            report = report.copy(survivingDefenderShips = survivors, flagshipFate = message),
+            destination = null,
+            message = message
+        )
+    }
+
     /** Носитель, который блокирует боевой вылет с этой планеты, или null. */
     fun blockedCombatCarrier(
         state: GameState,
