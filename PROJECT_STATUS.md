@@ -5,8 +5,8 @@
 ## Текущий этап и состояние
 
 - **Этап:** Проход 11B (`V11-05..V11-08`) — точечная UI-полировка по итогам видео-теста базы `000a8a8`. Предыдущий — проход 11A (3D-рендер, свет, маркеры флота).
-- **База:** `cd2cecf` (ветка `tmp/pass11b-ui-polish`).
-- **Проверки:** `verify.sh` в облачной VM локально не запускался (нет JDK/Gradle/Android SDK и нет root). Проверка — прогон `Build & Sign APK` в GitHub Actions на коммите прохода.
+- **База:** `cd2cecf`; код прохода — `d47057a` (ветка `tmp/pass11b-ui-polish`).
+- **Проверки:** `verify.sh` в облачной VM локально не запускался (нет JDK/Gradle/Android SDK и нет root). Проверка — `Build & Sign APK` #202 в GitHub Actions на `d47057a`: зелёный (`Core unit tests`, `assembleRelease`, подпись, OTA).
 - **Границы:** 3D-рендер (`StarSystemRenderer`, `PlanetRenderer`, `ObjMesh`, `MeshProvider`, `ScreenProjection`, `Shaders`), `MapLayers.kt`, контракты сервера и `.agents/skills/` не тронуты.
 
 ## Проход 11B — UI-полировка (`V11-05..V11-08`)
