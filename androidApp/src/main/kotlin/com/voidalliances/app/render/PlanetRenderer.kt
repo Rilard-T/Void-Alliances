@@ -108,14 +108,9 @@ class PlanetRenderer(
         starfieldProgram = GlProgram(Shaders.STARFIELD_VERT, Shaders.STARFIELD_FRAG)
         shipProgram = GlProgram(Shaders.SHIP_VERT, Shaders.SHIP_FRAG)
 
-        // Preload orbital defense asset and basic planet/turret geometry from AssetDataCache.
+        // Preload planet/turret geometry from AssetDataCache (ПВО — планетарная постройка без орбитальной 3D-станции).
         meshCache.get(MeshKeys.PLANET)
         meshCache.get(MeshKeys.OCTAHEDRON)
-        ShipAssetCatalog.forCombatant(faction, CombatantType.ORBITAL_DEFENSE)?.let { asset ->
-            meshCache.get(asset.key)
-            asset.diffusePath?.let(textureProvider::texture)
-            asset.emissivePath?.let(textureProvider::texture)
-        }
 
         // Starfield point cloud.
         val rng = java.util.Random(42)
@@ -279,9 +274,8 @@ class PlanetRenderer(
         val geoWorldY = center[1] + geoY1 * orbitalRadius
         val geoWorldZ = center[2] + geoZ2 * orbitalRadius
 
-        if (orbitalSlot != null) {
-            drawGeostationaryDefense(orbitalRadius, orbitalSlot)
-        }
+        // Орбитальная 3D-модель станции убрана: ПВО — планетарная постройка в слоте
+        // (тап по выноске слота по-прежнему открывает карточку ПВО в ActionDrawer).
 
         // Publish slot positions for the Compose overlay.
         projection?.begin()

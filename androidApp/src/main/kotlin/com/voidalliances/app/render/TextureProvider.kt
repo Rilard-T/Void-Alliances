@@ -114,6 +114,7 @@ class AssetTextureProvider(
         // появляются рваные цветные пятна от чужих участков атласа. Ограничиваем
         // LOD и зажимаем край, чтобы корабль читал только свой остров.
         if (assetPath.startsWith(HULL_ATLAS_DIRECTORY)) {
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
             GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D, GL_TEXTURE_MAX_LOD, HULL_ATLAS_MAX_LOD)
@@ -143,8 +144,8 @@ class AssetTextureProvider(
         /** Каталог печёных атласов корпусов в APK/OTA ассетах. */
         const val HULL_ATLAS_DIRECTORY = "models/"
 
-        /** `GL_TEXTURE_MAX_LOD`: глубже второго уровня атлас корпуса уже «плывёт». */
+        /** `GL_TEXTURE_MAX_LOD`: читаем строго базовый мип, чтобы соседние острова атласа не просачивались. */
         const val GL_TEXTURE_MAX_LOD = 0x813B
-        const val HULL_ATLAS_MAX_LOD = 1f
+        const val HULL_ATLAS_MAX_LOD = 0f
     }
 }

@@ -189,11 +189,14 @@ fun AllianceCompactModal(
                 )
             } else {
                 // Единая тактическая полоса вкладок (ЧАТ | СОСТАВ | ДИПЛОМАТИЯ)
+                val visibleChatCount = remember(alliance.messages) {
+                    alliance.messages.count { !isSyntheticChatMessage(it) }
+                }
                 val tabEntries = AllianceTab.entries
                 VisorTabStrip(
                     tabs = tabEntries.map { tab ->
                         when {
-                            tab == AllianceTab.CHAT -> "${tab.label} (${alliance.messages.size})" to null
+                            tab == AllianceTab.CHAT -> "${tab.label} ($visibleChatCount)" to null
                             tab == AllianceTab.MEMBERS && alliance.pendingApplications.isNotEmpty() ->
                                 "${tab.label} +${alliance.pendingApplications.size}" to VisorColors.VoidCores
                             else -> tab.label to null
@@ -608,7 +611,9 @@ private fun CompactAllianceChatTab(
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val messages = remember(alliance.messages) { alliance.messages.takeLast(30) }
+    val messages = remember(alliance.messages) {
+        alliance.messages.filterNot(::isSyntheticChatMessage).takeLast(30)
+    }
     val listState = rememberLazyListState()
     var forceScrollOnSend by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
@@ -645,7 +650,7 @@ private fun CompactAllianceChatTab(
                     .padding(vertical = 8.dp),
             ) {
                 VisorText(
-                    "КАНАЛ ЧИСТ · НАПИШИТЕ СОЮЗНИКАМ ПЕРВОЕ СООБЩЕНИЕ",
+                    "Сообщений пока нет",
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
                     maxLines = 2,
@@ -924,3 +929,12 @@ private fun NoAllianceBody(
         }
     }
 }
+
+/**
+ * [V9-11] Скрывает захардкоженные синтетические ИИ-реплики в чате альянса,
+ * оставляя реальные сообщения игрока и системные отклики дипломатии.
+ */
+private fun isSyntheticChatMessage(message: AllianceMessage): Boolean =
+    message.senderId.startsWith("ai_") ||
+        message.id.startsWith("ai_welcome_") ||
+        message.id.startsWith("ai_msg_")

@@ -74,7 +74,7 @@ class DefaultMaterialProvider : MaterialProvider {
         Biome.CRYSTAL -> PlanetMaterial(biome, 6.8f, Rgba(0.55f, 0.72f, 1.0f), Rgba(0.82f, 0.92f, 1.0f))
     }
 
-    override fun star(): StarMaterial = StarMaterial(Rgba(1.0f, 0.62f, 0.22f), glowSize = 3.2f)
+    override fun star(): StarMaterial = StarMaterial(Rgba(1.0f, 0.62f, 0.22f), glowSize = 1.75f)
 
     override fun ship(factionAccent: Rgba, isFlagship: Boolean): ShipMaterial = ShipMaterial(
         hull = if (isFlagship) Rgba(0.14f, 0.17f, 0.22f) else Rgba(0.19f, 0.22f, 0.27f),

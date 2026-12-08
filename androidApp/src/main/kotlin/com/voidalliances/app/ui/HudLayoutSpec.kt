@@ -52,11 +52,15 @@ data class HudLayoutSpec(
                     HudWidthClass.WIDE -> 140.dp
                 },
                 drawerMaxWidthFraction = when (widthClass) {
-                    HudWidthClass.NARROW -> 0.92f
-                    HudWidthClass.STANDARD -> 0.66f
-                    HudWidthClass.WIDE -> 0.48f
+                    HudWidthClass.NARROW -> 0.62f
+                    HudWidthClass.STANDARD -> 0.43f
+                    HudWidthClass.WIDE -> 0.36f
                 },
-                ownPlanetDrawerFraction = if (widthClass == HudWidthClass.NARROW) 0.45f else 0.44f,
+                ownPlanetDrawerFraction = when (widthClass) {
+                    HudWidthClass.NARROW -> 0.56f
+                    HudWidthClass.STANDARD -> 0.42f
+                    HudWidthClass.WIDE -> 0.35f
+                },
                 drawerTwoColumns = maxWidth >= 600.dp,
                 modalMaxWidth = if (widthClass == HudWidthClass.WIDE) 640.dp else 560.dp,
             )

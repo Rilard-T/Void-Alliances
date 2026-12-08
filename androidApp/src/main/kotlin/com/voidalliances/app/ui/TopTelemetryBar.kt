@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -98,7 +99,7 @@ fun TopTelemetryBar(
             .clip(barShape)
             .background(barBg.copy(alpha = 0.90f), barShape)
             .border(1.dp, accent.copy(alpha = 0.40f), barShape)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
         val compact = compactOverride ?: (maxWidth < 680.dp)
         val density = LocalDensity.current
@@ -118,20 +119,20 @@ fun TopTelemetryBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PlayerAvatar(player.faction, player.nickname, size = avatarSize)
-                Spacer(Modifier.width(5.dp))
+                Spacer(Modifier.width(3.dp))
                 VisorText(
                     player.nickname.uppercase(Locale.US),
                     style = VisorType.label,
                     color = VisorColors.TextPrimary,
                     modifier = Modifier.widthIn(
                         max = when (tier) {
-                            TopBarTier.LONG -> 124.dp
-                            TopBarTier.SHORT -> if (compact) 64.dp else 96.dp
-                            TopBarTier.DENSE -> 44.dp
+                            TopBarTier.LONG -> 112.dp
+                            TopBarTier.SHORT -> if (compact) 58.dp else 84.dp
+                            TopBarTier.DENSE -> 40.dp
                         },
                     ),
                 )
-                Spacer(Modifier.width(5.dp))
+                Spacer(Modifier.width(3.dp))
                 FactionTag(player.faction, iconOnly = tier == TopBarTier.DENSE)
             }
         }
@@ -142,17 +143,17 @@ fun TopTelemetryBar(
                     .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
                     .padding(
                         horizontal = when (tier) {
-                            TopBarTier.LONG -> 9.dp
-                            TopBarTier.SHORT -> 6.dp
-                            TopBarTier.DENSE -> 4.dp
+                            TopBarTier.LONG -> 7.dp
+                            TopBarTier.SHORT -> 5.dp
+                            TopBarTier.DENSE -> 3.dp
                         },
                         vertical = 2.dp,
                     ),
                 horizontalArrangement = Arrangement.spacedBy(
                     when (tier) {
-                        TopBarTier.LONG -> 10.dp
-                        TopBarTier.SHORT -> 6.dp
-                        TopBarTier.DENSE -> 4.dp
+                        TopBarTier.LONG -> 8.dp
+                        TopBarTier.SHORT -> 5.dp
+                        TopBarTier.DENSE -> 3.dp
                     },
                 ),
                 verticalAlignment = Alignment.CenterVertically,
@@ -176,16 +177,16 @@ fun TopTelemetryBar(
         // при fontScale 1.3 и не «съедает» ширину у ресурсов/ника.
         val actionsCluster: @Composable (TopBarTier) -> Unit = { tier ->
             val iconSize = when (tier) {
-                TopBarTier.LONG -> 26.dp
-                TopBarTier.SHORT -> 24.dp
-                TopBarTier.DENSE -> 22.dp
+                TopBarTier.LONG -> 25.dp
+                TopBarTier.SHORT -> 23.dp
+                TopBarTier.DENSE -> 21.dp
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(
                     when (tier) {
-                        TopBarTier.LONG -> 4.dp
-                        TopBarTier.SHORT -> 3.dp
-                        TopBarTier.DENSE -> 2.dp
+                        TopBarTier.LONG -> 3.dp
+                        TopBarTier.SHORT -> 2.dp
+                        TopBarTier.DENSE -> 1.5.dp
                     },
                 ),
                 verticalAlignment = Alignment.CenterVertically,
@@ -279,7 +280,7 @@ fun TopTelemetryBar(
                         label = "ОТЛ",
                         accent = VisorColors.TextDim,
                         onClick = onDevClick,
-                        modifier = Modifier.height(20.dp),
+                        modifier = Modifier.widthIn(min = 28.dp).height(20.dp),
                     )
                 }
                 if (settingsVisible) {
@@ -297,9 +298,9 @@ fun TopTelemetryBar(
         SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
             fun gapFor(tier: TopBarTier): Int = with(density) {
                 when (tier) {
-                    TopBarTier.LONG -> 6.dp
-                    TopBarTier.SHORT -> 4.dp
-                    TopBarTier.DENSE -> 3.dp
+                    TopBarTier.LONG -> 5.dp
+                    TopBarTier.SHORT -> 3.dp
+                    TopBarTier.DENSE -> 2.dp
                 }.roundToPx()
             }
 
@@ -668,4 +669,33 @@ private fun formatCacheSize(bytes: Long): String = when {
     bytes >= 1024L * 1024 -> String.format(Locale.US, "%.1f МБ", bytes / (1024.0 * 1024.0))
     bytes >= 1024 -> String.format(Locale.US, "%.0f КБ", bytes / 1024.0)
     else -> "$bytes Б"
+}
+
+@Preview(name = "TopTelemetryBar 800x360 (1.0x)", widthDp = 800, heightDp = 72, showBackground = true)
+@Preview(name = "TopTelemetryBar 800x360 (1.3x)", widthDp = 800, heightDp = 72, fontScale = 1.3f, showBackground = true)
+@Composable
+private fun PreviewTopTelemetryBar800x360() {
+    Box(Modifier.fillMaxWidth().background(VisorColors.Void).padding(8.dp)) {
+        TopTelemetryBar(
+            player = PlayerProfile(
+                id = "p1",
+                nickname = "Commander",
+                faction = Faction.AEGIS,
+                voidCores = 250L,
+                stellarCredits = 1200L,
+            ),
+            resources = Resources(metal = 12_400.0, gas = 6_200.0, crystals = 1_850.0),
+            voidCores = 250L,
+            onProfileClick = {},
+            onSettingsClick = {},
+            onCosmeticsClick = {},
+            onFleetClick = {},
+            onContractsClick = {},
+            onTechClick = {},
+            availableContracts = 3,
+            availableTech = 2,
+            unreadEmpireEvents = 4,
+            pendingAllianceApps = 1,
+        )
+    }
 }

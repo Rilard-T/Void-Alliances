@@ -326,9 +326,9 @@ void main() {
         + noise3(n * 15.0 - uTime * 0.22) * 0.3;
     float pulse = 0.85 + 0.15 * sin(uTime * 1.7);
     float corona = pow(1.0 - max(dot(n, viewDir), 0.0), 2.2);
-    vec3 plasma = mix(vec3(1.0, 0.42, 0.08), vec3(1.0, 0.95, 0.78), turbulence + 0.45);
-    vec3 color = plasma * (1.15 + turbulence * 1.4) * pulse;
-    color += vec3(1.0, 0.55, 0.18) * corona * 2.2;
+    vec3 plasma = mix(vec3(1.0, 0.42, 0.08), vec3(1.0, 0.92, 0.72), turbulence + 0.35);
+    vec3 color = plasma * (0.95 + turbulence * 0.90) * pulse;
+    color += vec3(1.0, 0.55, 0.18) * corona * 1.25;
     fragColor = vec4(color, 1.0);
 }
 """
@@ -425,8 +425,8 @@ out vec4 fragColor;
 // Мягкая полусферическая подсветка: холодный «верх» (свет звёзд/туманности)
 // и тёмно-стальной «низ». Теневая сторона корпуса остаётся читаемой, но не
 // выглядит залитой светом.
-const vec3 AMBIENT_SKY    = vec3(0.17, 0.23, 0.34);
-const vec3 AMBIENT_GROUND = vec3(0.045, 0.06, 0.10);
+const vec3 AMBIENT_SKY    = vec3(0.24, 0.31, 0.44);
+const vec3 AMBIENT_GROUND = vec3(0.11, 0.15, 0.22);
 const vec3 RIM_TINT       = vec3(0.45, 0.72, 1.00);
 
 void main() {
@@ -448,7 +448,7 @@ void main() {
     // Умеренный блик: только на освещённой стороне и с малой силой, чтобы на
     // корпусе не появлялись выжженные белые пятна.
     vec3 halfDir = normalize(lightDir + viewDir);
-    float spec = pow(max(dot(n, halfDir), 0.0), 44.0) * 0.30 * smoothstep(0.45, 1.0, ndl);
+    float spec = pow(max(dot(n, halfDir), 0.0), 44.0) * 0.22 * smoothstep(0.45, 1.0, ndl);
 
     // Мягкий контровой свет по касательной к силуэту — отделяет корабль от
     // чёрного космоса холодным кантом.

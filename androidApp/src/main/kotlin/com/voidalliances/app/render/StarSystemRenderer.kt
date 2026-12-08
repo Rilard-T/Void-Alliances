@@ -360,7 +360,7 @@ class StarSystemRenderer(
 
         // Star.
         Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.scaleM(modelMatrix, 0, 0.55f, 0.55f, 0.55f)
+        Matrix.scaleM(modelMatrix, 0, STAR_RENDER_RADIUS, STAR_RENDER_RADIUS, STAR_RENDER_RADIUS)
         val starMvp = FloatArray(16)
         Matrix.multiplyMM(starMvp, 0, vpMatrix, 0, modelMatrix, 0)
         starProgram.use()
@@ -370,7 +370,7 @@ class StarSystemRenderer(
         starProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
         meshCache.get(MeshKeys.STAR).draw()
 
-        // Star glow billboard.
+        // Star glow billboard (уменьшенная корона, чтобы не засвечивать треть экрана).
         GLES30.glDepthMask(false)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
         val starMat = materialProvider.star()
@@ -378,8 +378,8 @@ class StarSystemRenderer(
             center = floatArrayOf(0f, 0f, 0f),
             size = starMat.glowSize,
             color = starMat.corona,
-            intensity = 1.2f,
-            falloff = 2.0f,
+            intensity = 0.65f,
+            falloff = 2.7f,
             viewProj = vpMatrix,
             eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
         )
@@ -409,7 +409,7 @@ class StarSystemRenderer(
             Matrix.translateM(modelMatrix, 0, px, py, pz)
             Matrix.rotateM(modelMatrix, 0, tiltDeg, 1f, 0f, 0f)
             Matrix.rotateM(modelMatrix, 0, spinDeg, 0f, 1f, 0f)
-            Matrix.scaleM(modelMatrix, 0, 0.22f, 0.22f, 0.22f)
+            Matrix.scaleM(modelMatrix, 0, PLANET_RENDER_RADIUS, PLANET_RENDER_RADIUS, PLANET_RENDER_RADIUS)
             val planetMvp = FloatArray(16)
             Matrix.multiplyMM(planetMvp, 0, vpMatrix, 0, modelMatrix, 0)
             planetProgram.use()
@@ -442,7 +442,7 @@ class StarSystemRenderer(
             val tiltRad = Math.toRadians(tiltDeg.toDouble())
             val axisY = kotlin.math.cos(tiltRad).toFloat()
             val axisZ = kotlin.math.sin(tiltRad).toFloat()
-            val pole = 0.34f
+            val pole = PLANET_RENDER_RADIUS * 1.45f
             val axisStart = floatArrayOf(px, py + axisY * pole, pz + axisZ * pole)
             val axisEnd = floatArrayOf(px, py - axisY * pole, pz - axisZ * pole)
             GLES30.glEnable(GLES30.GL_BLEND)
@@ -627,6 +627,7 @@ class StarSystemRenderer(
         val origin = planets.firstOrNull { it.id == mission.originPlanetId }
         val targetPlanet = mission.targetPlanetId?.let { tid -> planets.firstOrNull { it.id == tid } }
         val targetAnomaly = mission.targetAnomalyId?.let { aid -> anomalies.firstOrNull { it.id == aid } }
+        val leg = scene.crossSystemLegs[mission.missionId]
         val originPos = origin?.let { planetPositions.getOrNull(planets.indexOf(it)) }
         val targetPos: FloatArray? = when {
             targetPlanet != null -> planetPositions.getOrNull(planets.indexOf(targetPlanet))
@@ -634,8 +635,8 @@ class StarSystemRenderer(
                 val ai = anomalies.indexOf(targetAnomaly)
                 anomalyWorldPos(targetAnomaly, ai)
             }
-            mission.targetAnomalyId != null -> {
-                // Зачищенная аномалия: статичный сектор возврата без привязки ко времени.
+            mission.targetAnomalyId != null && leg == null -> {
+                // Зачищенная внутрисистемная аномалия: статичный сектор возврата.
                 val (cx, cy, cz) = OrbitalMotion.staticClearedAnomalyPosition(mission.targetAnomalyId)
                 floatArrayOf(cx, cy, cz)
             }
@@ -643,10 +644,13 @@ class StarSystemRenderer(
         }
 
         val p = relativeProgress(mission, now)
-        val routeStart: FloatArray
-        val routeEnd: FloatArray
+        val rawStart: FloatArray
+        val rawEnd: FloatArray
+        val startIsPlanet: Boolean
+        val endIsPlanet: Boolean
+        val startIsAnomaly: Boolean
+        val endIsAnomaly: Boolean
         var localProgress = p
-        val leg = scene.crossSystemLegs[mission.missionId]
         val arcColor = when {
             isReturning -> Rgba(0.32f, 0.88f, 1.0f)
             mission.targetAnomalyId != null -> Rgba(1f, 0.65f, 0.22f)
@@ -658,8 +662,12 @@ class StarSystemRenderer(
             val planetSide = (if (leg.leaving) originPos else targetPos) ?: return null
             val edge = edgePoint(leg.edgeAngleRad)
             val goToEdge = WarpJumpWindow.departing(isReturning, leg.leaving)
-            routeStart = if (goToEdge) planetSide else edge
-            routeEnd = if (goToEdge) edge else planetSide
+            rawStart = if (goToEdge) planetSide else edge
+            rawEnd = if (goToEdge) edge else planetSide
+            startIsPlanet = goToEdge
+            endIsPlanet = !goToEdge
+            startIsAnomaly = false
+            endIsAnomaly = false
             val rawLocal = if (goToEdge) {
                 p / WarpJumpWindow.LEG_FRACTION
             } else {
@@ -673,19 +681,26 @@ class StarSystemRenderer(
         } else {
             val from = originPos ?: return null
             val to = targetPos ?: return null
-            routeStart = if (isReturning) to else from
-            routeEnd = if (isReturning) from else to
+            val targetIsPlanet = targetPlanet != null
+            val targetIsAnomaly = targetPlanet == null && mission.targetAnomalyId != null
+            rawStart = if (isReturning) to else from
+            rawEnd = if (isReturning) from else to
+            startIsPlanet = if (isReturning) targetIsPlanet else true
+            endIsPlanet = if (isReturning) true else targetIsPlanet
+            startIsAnomaly = isReturning && targetIsAnomaly
+            endIsAnomaly = !isReturning && targetIsAnomaly
         }
 
         val combatant = missionCombatantFor(mission)
         if (mission.status == MissionStatus.ARRIVED && targetPos != null) {
+            val patrolRadius = if (targetPlanet != null) ARRIVED_PATROL_RADIUS else 0.32f
             val patrol = OrbitalMotion.patrolPose(
                 centerX = targetPos[0],
                 centerY = targetPos[1],
                 centerZ = targetPos[2],
                 entityId = "arrived_${mission.missionId}",
                 nowMs = now,
-                orbitRadius = ARRIVED_PATROL_RADIUS,
+                orbitRadius = patrolRadius,
             )
             return ShipPose(
                 pos = floatArrayOf(patrol.x, patrol.y, patrol.z),
@@ -695,21 +710,62 @@ class StarSystemRenderer(
             )
         }
 
+        // Останавливаем старт и финиш на безопасном орбитальном радиусе от центра
+        // планеты/аномалии, чтобы корабли не влетали внутрь меша планеты.
+        val routeDx = rawEnd[0] - rawStart[0]
+        val routeDy = rawEnd[1] - rawStart[1]
+        val routeDz = rawEnd[2] - rawStart[2]
+        val routeDist = sqrt(routeDx * routeDx + routeDy * routeDy + routeDz * routeDz)
+        val startOffset = when {
+            startIsPlanet -> SAFE_ORBIT_RADIUS
+            startIsAnomaly -> ANOMALY_ORBIT_CLEARANCE
+            else -> 0f
+        }
+        val endOffset = when {
+            endIsPlanet -> SAFE_ORBIT_RADIUS
+            endIsAnomaly -> ANOMALY_ORBIT_CLEARANCE
+            else -> 0f
+        }
+        val routeStart: FloatArray
+        val routeEnd: FloatArray
+        if (routeDist > (startOffset + endOffset + 0.08f)) {
+            val ux = routeDx / routeDist
+            val uy = routeDy / routeDist
+            val uz = routeDz / routeDist
+            routeStart = floatArrayOf(
+                rawStart[0] + ux * startOffset,
+                rawStart[1] + uy * startOffset,
+                rawStart[2] + uz * startOffset,
+            )
+            routeEnd = floatArrayOf(
+                rawEnd[0] - ux * endOffset,
+                rawEnd[1] - uy * endOffset,
+                rawEnd[2] - uz * endOffset,
+            )
+        } else {
+            routeStart = rawStart
+            routeEnd = rawEnd
+        }
+
         val mid = floatArrayOf(
             (routeStart[0] + routeEnd[0]) * 0.5f,
             (routeStart[1] + routeEnd[1]) * 0.5f + 0.04f,
             (routeStart[2] + routeEnd[2]) * 0.5f,
         )
-        val tangent = bezierTangent(routeStart, mid, routeEnd, localProgress)
+        // Плавный разгон и плавное торможение на подходе к безопасной орбите.
+        val eased = localProgress * localProgress * (3f - 2f * localProgress)
+        // Считаем касательную по сглаженной точке (или по конечной хорде на краях),
+        // чтобы при RETURNING корабль гарантированно шёл носом строго по курсу вперёд.
+        val tangent = bezierTangent(routeStart, mid, routeEnd, eased)
         val tanLen = sqrt(tangent[0] * tangent[0] + tangent[1] * tangent[1] + tangent[2] * tangent[2])
+        val chordX = routeEnd[0] - routeStart[0]
+        val chordY = routeEnd[1] - routeStart[1]
+        val chordZ = routeEnd[2] - routeStart[2]
         val dir = if (tanLen > 1e-4f) {
-            tangent
+            val dot = tangent[0] * chordX + tangent[1] * chordY + tangent[2] * chordZ
+            if (dot >= 0f) tangent else floatArrayOf(-tangent[0], -tangent[1], -tangent[2])
         } else {
-            floatArrayOf(
-                routeEnd[0] - routeStart[0],
-                routeEnd[1] - routeStart[1],
-                routeEnd[2] - routeStart[2],
-            )
+            floatArrayOf(chordX, chordY, chordZ)
         }
         val dirLen = sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2])
         val fwd = if (dirLen > 1e-4f) {
@@ -718,7 +774,7 @@ class StarSystemRenderer(
             floatArrayOf(1f, 0f, 0f)
         }
         return ShipPose(
-            pos = bezier(routeStart, mid, routeEnd, localProgress),
+            pos = bezier(routeStart, mid, routeEnd, eased),
             fwd = fwd,
             color = arcColor,
             combatant = combatant,
@@ -799,12 +855,13 @@ class StarSystemRenderer(
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         GLES30.glDepthMask(true)
-        // [QA-07] Часть отзеркаленных панелей меша имеет CW-обход, поэтому
-        // отсечение задних граней (включено в `daee554`) вырезало обшивку
-        // дырами: сквозь центральную палубу и крылья просвечивала планета.
-        // Корабль рисуем двусторонним — нормаль разворачивается в шейдере
-        // по `gl_FrontFacing`, — без блендинга и с записью глубины.
-        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        // Все меши выравнены в CCW на этапе ObjParser, поэтому отсекаем задние грани
+        // и включаем polygonOffset против Z-fighting на близких панелях корпуса.
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glCullFace(GLES30.GL_BACK)
+        GLES30.glFrontFace(GLES30.GL_CCW)
+        GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
+        GLES30.glPolygonOffset(1.0f, 1.0f)
         GLES30.glDisable(GLES30.GL_BLEND)
         // Ключевой свет — звезда в центре системы: раньше все корабли
         // освещались фиксированным направлением (0.5, 0.7, 0.4), поэтому
@@ -838,6 +895,7 @@ class StarSystemRenderer(
         }
         meshCache.get(shipKey).draw()
 
+        GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         // Снимаем текстуры корабля с текстурных юнитов, чтобы следующая сцена
         // (планеты, орбиты, облака) не получила чужую карту.
@@ -1042,8 +1100,20 @@ class StarSystemRenderer(
         /** Максимальная дистанция обзорного зума. */
         const val MAX_ZOOM_DISTANCE = 18.0f
 
+        /** Визуальный радиус 3D-звезды в центре системы. */
+        const val STAR_RENDER_RADIUS = 0.42f
+
+        /** Визуальный радиус 3D-планет в системе (~1.55× от прежних 0.22f). */
+        const val PLANET_RENDER_RADIUS = 0.34f
+
+        /** Безопасный орбитальный радиус выхода/подлёта кораблей (`planetRadius * 1.55f`). */
+        const val SAFE_ORBIT_RADIUS = PLANET_RENDER_RADIUS * 1.55f
+
+        /** Отступ остановки при подлёте к аномалии. */
+        const val ANOMALY_ORBIT_CLEARANCE = 0.26f
+
         /** Дистанция плавного зума при фокусировке камеры на выбранной планете. */
-        const val FOCUS_ZOOM_DISTANCE = 1.45f
+        const val FOCUS_ZOOM_DISTANCE = 1.85f
 
         /** Дистанция плавного зума при фокусировке камеры на 3D-корабле или патрульном флоте. */
         const val SHIP_FOCUS_ZOOM_DISTANCE = 1.20f
@@ -1055,10 +1125,10 @@ class StarSystemRenderer(
         const val SHIP_FOCUS_SCREEN_SHIFT_NDC = 0.36f
 
         /** Радиус орбитального патруля стоящего флота/авианосца вокруг своей планеты. */
-        const val STATIONED_PATROL_RADIUS = 0.42f
+        const val STATIONED_PATROL_RADIUS = PLANET_RENDER_RADIUS * 1.60f
 
         /** Радиус орбитального патруля прибывшего на орбиту цели флота. */
-        const val ARRIVED_PATROL_RADIUS = 0.48f
+        const val ARRIVED_PATROL_RADIUS = PLANET_RENDER_RADIUS * 1.75f
 
         /** tan(22.5°) для перспективной камеры с FOV = 45°. */
         const val TAN_HALF_FOV = 0.41421356f

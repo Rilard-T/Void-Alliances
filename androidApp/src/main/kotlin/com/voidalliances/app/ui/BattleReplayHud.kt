@@ -494,9 +494,15 @@ private fun GroundPhaseTab(report: BattleReport, accent: Color) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 VisorText("4 ТАКТИЧЕСКИХ СЕКТОРА", style = VisorType.label, color = VisorColors.TextPrimary)
+                val capturedCount = sectors.count { it.status == GroundSectorStatus.CAPTURED }
+                val breachedCount = sectors.count { it.status == GroundSectorStatus.BREACHED }
                 VisorBadge(
-                    text = "ЗАХВАЧЕНО ${sectors.count { it.status == GroundSectorStatus.CAPTURED }} / ${sectors.size}",
-                    color = if (sectors.any { it.status != GroundSectorStatus.HELD }) VisorColors.Danger else accent,
+                    text = "ЗАХВАЧЕНО $capturedCount / ${sectors.size}",
+                    color = when {
+                        capturedCount > 0 -> VisorColors.Danger
+                        breachedCount > 0 -> VisorColors.Warning
+                        else -> VisorColors.Gas
+                    },
                 )
             }
             VisorText(
@@ -526,7 +532,7 @@ private fun SectorCard(sector: GroundSectorReport, accent: Color) {
     val statusColor = when (sector.status) {
         GroundSectorStatus.CAPTURED -> VisorColors.Danger
         GroundSectorStatus.BREACHED -> VisorColors.Warning
-        GroundSectorStatus.HELD -> VisorColors.AccentPrimary
+        GroundSectorStatus.HELD -> VisorColors.Gas
     }
     VisorPanelShell(accent = statusColor, modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -554,7 +560,11 @@ private fun SectorCard(sector: GroundSectorReport, accent: Color) {
         }
         VisorProgressBar(
             fraction = ((100 - sector.damagePercent).coerceIn(0, 100)).toFloat() / 100f,
-            fillColor = if (sector.damagePercent >= 30) VisorColors.Warning else VisorColors.AccentHighlight,
+            fillColor = when {
+                sector.status == GroundSectorStatus.CAPTURED || sector.damagePercent >= 30 -> VisorColors.Danger
+                sector.status == GroundSectorStatus.BREACHED || sector.damagePercent > 0 -> VisorColors.Warning
+                else -> VisorColors.Gas
+            },
             height = 4.dp,
         )
     }
@@ -562,6 +572,11 @@ private fun SectorCard(sector: GroundSectorReport, accent: Color) {
 
 @Composable
 private fun BuildingIntegrityRow(damage: BuildingDamageReport) {
+    val integrityColor = when {
+        damage.damagePercent <= 0 -> VisorColors.Gas
+        damage.integrityPercent < 50 -> VisorColors.Danger
+        else -> VisorColors.Warning
+    }
     VisorStatWell(Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             VisorText(damage.buildingName.uppercase(), style = VisorType.micro, color = VisorColors.TextPrimary)
@@ -571,7 +586,7 @@ private fun BuildingIntegrityRow(damage: BuildingDamageReport) {
                 color = VisorColors.TextSecondary,
             )
         }
-        VisorText("${damage.integrityPercent}%", style = VisorType.label, color = VisorColors.Warning)
+        VisorText("${damage.integrityPercent}%", style = VisorType.label, color = integrityColor)
     }
 }
 

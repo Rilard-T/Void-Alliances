@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,7 +94,7 @@ fun ActiveOperationsHud(
     val totalOps = activeUpgrades.size + shipOrders.size + troopOrders.size + missions.size + pendingRaids.size
 
     Column(
-        modifier = modifier,
+        modifier = modifier.wrapContentSize(Alignment.TopStart),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.Start,
     ) {
@@ -124,7 +125,7 @@ fun ActiveOperationsHud(
 
         AnimatedVisibility(visible = expanded && !forceCollapse) {
             VisorPanel(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.widthIn(min = 224.dp, max = 256.dp),
                 accent = accent,
                 containerAlpha = 0.96f,
                 chamfer = 6.dp,
@@ -149,16 +150,12 @@ fun ActiveOperationsHud(
                     )
                 }
 
-                val heightConstraint = if (contentMaxHeight != Dp.Unspecified) {
-                    Modifier.heightIn(max = contentMaxHeight)
-                } else {
-                    Modifier
-                }
+                val resolvedMaxHeight = if (contentMaxHeight != Dp.Unspecified) contentMaxHeight else 196.dp
                 Column(
                     Modifier
                         .fillMaxWidth()
                         .padding(top = 6.dp)
-                        .then(heightConstraint)
+                        .heightIn(max = resolvedMaxHeight)
                         .verticalScroll(rememberScrollState(), reverseScrolling = false),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
@@ -205,7 +202,7 @@ fun ActiveOperationsHud(
                         tag = "СТРОЙ",
                         tagColor = VisorColors.VesperaAccent,
                         icon = slot.type?.let { VisorIcons.buildingIcon(it) },
-                        title = "${slot.type?.let(::shortName) ?: "УЧАСТОК"} L${slot.level + 1} · ${planet.name.uppercase(Locale.US)}",
+                        title = "${slot.type?.let(::shortName) ?: "УЧАСТОК"} УР.${slot.level + 1} · ${planet.name.uppercase(Locale.US)}",
                         status = formatDuration(rem),
                         actionLabel = formatSpeedupLabel(cost, compact = true),
                         actionShowVcIcon = cost > 0L,
@@ -311,7 +308,15 @@ fun ActiveOperationsHud(
                         status = if (isArrived) "НА ОРБИТЕ · ${formatDuration(orbitRemaining)}"
                         else formatDuration(mission.arrivalTime - now),
                         // Кнопка лишь ускоряет процедуру: флот не исчезает, а уходит домой.
-                        actionLabel = if (isArrived) formatSpeedupLabel(boostCost, isMission = true, compact = true) else null,
+                        actionLabel = if (isArrived) {
+                            formatMissionCompleteLabel(
+                                missionType = mission.missionType,
+                                remainingMs = boostRemainingMs,
+                                cost = boostCost,
+                            )
+                        } else {
+                            null
+                        },
                         actionShowVcIcon = isArrived && boostCost > 0L,
                         actionEnabled = !isArrived || state.player.voidCores >= boostCost,
                         // Пока флот в пути, его можно вернуть вручную, не довозя
@@ -346,55 +351,74 @@ private fun OperationRow(
     recallLabel: String? = null,
     onRecall: () -> Unit = {},
 ) {
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
             .background(VisorColors.SurfaceElevated.copy(alpha = 0.88f), RoundedCornerShape(2.dp))
             .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
             .padding(horizontal = 6.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        if (icon != null) {
-            VisorIcon(imageVector = icon, tint = tagColor, size = 12.dp)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                VisorIcon(imageVector = icon, tint = tagColor, size = 12.dp)
+            }
+            VisorBadge(text = tag, color = tagColor)
+            VisorText(
+                title,
+                style = VisorType.micro,
+                color = VisorColors.TextPrimary,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
         }
-        VisorBadge(text = tag, color = tagColor)
-        Column(Modifier.weight(1f)) {
-            VisorText(title, style = VisorType.micro, color = VisorColors.TextPrimary, maxLines = 2)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             VisorText(
                 status,
                 style = VisorType.micro,
                 color = if (status.startsWith("НА ОРБИТЕ")) tagColor else VisorColors.TextDim,
+                maxLines = 1,
+                modifier = Modifier
+                    .widthIn(min = 54.dp)
+                    .weight(1f),
             )
-        }
-        if (recallLabel != null) {
-            VisorButton(
-                label = recallLabel,
-                accent = VisorColors.TextDim,
-                onClick = onRecall,
-                modifier = Modifier.width(58.dp).height(20.dp),
-            )
-        }
-        if (actionLabel != null) {
-            VisorSecondaryButton(
-                label = actionLabel,
-                accent = accent,
-                enabled = actionEnabled,
-                leading = if (actionShowVcIcon) {
-                    {
-                        VisorIcon(
-                            imageVector = VisorIcons.ResourceVoidCores,
-                            tint = VisorColors.VoidCores,
-                            size = 10.dp,
-                        )
-                    }
-                } else {
-                    null
-                },
-                onClick = onAction,
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                modifier = Modifier.widthIn(min = 66.dp).heightIn(min = 20.dp),
-            )
+            if (recallLabel != null) {
+                VisorButton(
+                    label = recallLabel,
+                    accent = VisorColors.TextDim,
+                    onClick = onRecall,
+                    modifier = Modifier.widthIn(min = 58.dp).height(20.dp),
+                )
+            }
+            if (actionLabel != null) {
+                VisorSecondaryButton(
+                    label = actionLabel,
+                    accent = accent,
+                    enabled = actionEnabled,
+                    leading = if (actionShowVcIcon) {
+                        {
+                            VisorIcon(
+                                imageVector = VisorIcons.ResourceVoidCores,
+                                tint = VisorColors.VoidCores,
+                                size = 10.dp,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = onAction,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                    modifier = Modifier.widthIn(min = 64.dp).heightIn(min = 20.dp),
+                )
+            }
         }
     }
 }

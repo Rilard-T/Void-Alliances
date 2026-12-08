@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -249,10 +250,13 @@ fun VoidAlliancesApp(
         }
     }
 
+    val ownedPlanetIds = remember(state.planets, state.player.id) {
+        state.planets.filter { it.ownerId == state.player.id }.map { it.id }.toSet()
+    }
     val ownPlanet = selectedPlanetId
         ?.let { state.planet(it) }
-        ?.takeIf { it.ownerId == state.player.id }
-        ?: state.planets.firstOrNull { it.ownerId == state.player.id }
+        ?.takeIf { it.id in ownedPlanetIds }
+        ?: state.planets.firstOrNull { it.id in ownedPlanetIds }
     LaunchedEffect(ownPlanet?.id) {
         selectedSlotId = null
     }
@@ -451,7 +455,9 @@ fun VoidAlliancesApp(
                             systemId = activeSystemId,
                             onPlanet = { planet ->
                                 selectedSystemId = planet.systemId
-                                if (planet.ownerId == state.player.id) {
+                                val isOwnColony = planet.id in ownedPlanetIds ||
+                                    state.planet(planet.id)?.ownerId == state.player.id
+                                if (isOwnColony) {
                                     // Тап по своей планете в режиме SYSTEM плавно приближает камеру
                                     // и открывает инфо-шторку планеты вместо резкого прыжка в BASE.
                                     clearSelection()
@@ -663,7 +669,7 @@ fun VoidAlliancesApp(
                         val raidShape = remember { TacticalChamferShape(5.dp) }
                         Row(
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .widthIn(max = 256.dp)
                                 .clip(raidShape)
                                 .background(VisorColors.Panel.copy(alpha = 0.94f), raidShape)
                                 .border(1.dp, VisorColors.PirateRaid.copy(alpha = 0.85f), raidShape)
@@ -700,7 +706,7 @@ fun VoidAlliancesApp(
                         val prologueShape = remember { TacticalChamferShape(5.dp) }
                         Row(
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .widthIn(max = 256.dp)
                                 .clip(prologueShape)
                                 .background(VisorColors.Panel.copy(alpha = 0.92f), prologueShape)
                                 .border(1.dp, accent.copy(alpha = 0.55f), prologueShape)
@@ -743,8 +749,9 @@ fun VoidAlliancesApp(
                         onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
                         onCollectMission = { mid -> collectMissionSafely(mid) },
                         onCancelMission = { mid -> run { game.cancelMission(mid) } },
+                        contentMaxHeight = 190.dp,
                         forceCollapse = modalOpen,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.wrapContentSize(Alignment.TopStart),
                     )
                     battleBannerReport?.let { latestReport ->
                         if (battleSummaryReport == null) {
@@ -752,7 +759,7 @@ fun VoidAlliancesApp(
                             val bannerAccent = if (won) accent else VisorColors.ProgressAttack
                             Row(
                                 Modifier
-                                    .fillMaxWidth()
+                                    .widthIn(max = 256.dp)
                                     .background(VisorColors.Panel.copy(alpha = 0.94f), RoundedCornerShape(2.dp))
                                     .border(1.dp, bannerAccent.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -876,7 +883,9 @@ fun VoidAlliancesApp(
             }
 
             // --- 3. Выдвижная шторка действий (zIndex 14f..15f) ---
-            if (visorVisible && ownPlanet != null) {
+            // [V9-06] Когда правый ActionDrawer закрыт, контейнер полностью исключается
+            // из композиции и hit-test, чтобы правая часть экрана скроллила 3D-сцену.
+            if (drawerOpen && ownPlanet != null) {
                 BoxWithConstraints(
                     Modifier
                         .fillMaxSize()
@@ -921,7 +930,7 @@ fun VoidAlliancesApp(
                         scrollable = drawerOpen && !planetPanelOwnsScroll && remotePlanet == null && selectedAnomaly == null,
                         widthFraction = if (isCompactSystemFocusDrawer) spec.ownPlanetDrawerFraction else spec.drawerMaxWidthFraction,
                         minWidth = if (isCompactSystemFocusDrawer) 220.dp else 260.dp,
-                        maxWidth = if (isCompactSystemFocusDrawer) 420.dp else 640.dp,
+                        maxWidth = 350.dp,
                         // [QA-08] Заголовок слота постройки (или ПВО) закреплён
                         // в шапке дровера вместе с `[ X ]` снаружи прокрутки.
                         headerTitle = when {

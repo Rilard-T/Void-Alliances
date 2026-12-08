@@ -1114,5 +1114,74 @@ class LocalAuthoritativeServerTest {
         // Транспорт не считается боевым флотом/патрулём.
         assertTrue(com.voidalliances.core.fleet.FleetLoadout.combatShips(destination.stationedFleet).isEmpty())
     }
+
+    @Test
+    fun `cannot attack or spy own second colony`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val interceptor = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
+        val home = base.planet("planet_helios")!!
+        val secondColony = base.planet("planet_sol_umbra")!!.copy(ownerId = base.player.id)
+        val seeded = base.copy(
+            planets = base.planets.map { planet ->
+                when (planet.id) {
+                    home.id -> home.copy(
+                        stationedFleet = mapOf(
+                            carrier to 1,
+                            interceptor to 2,
+                            ShipType(ShipClass.CARGO, ShipTier.MK1) to 1,
+                        ),
+                    )
+                    secondColony.id -> secondColony
+                    else -> planet
+                }
+            }
+        )
+        val server = LocalAuthoritativeServer(clock = { now }, seed = seeded)
+
+        val attackErr = assertFailsWithGameException {
+            server.launchFleet(
+                LaunchFleetRequest(
+                    originPlanetId = home.id,
+                    targetPlanetId = secondColony.id,
+                    missionType = MissionType.ATTACK,
+                    ships = mapOf(carrier to 1, interceptor to 1),
+                )
+            )
+        }
+        assertEquals(GameErrorCode.INVALID_REQUEST, attackErr.code)
+
+        val spyErr = assertFailsWithGameException {
+            server.launchFleet(
+                LaunchFleetRequest(
+                    originPlanetId = home.id,
+                    targetPlanetId = secondColony.id,
+                    missionType = MissionType.SPY,
+                    ships = mapOf(interceptor to 1),
+                )
+            )
+        }
+        assertEquals(GameErrorCode.INVALID_REQUEST, spyErr.code)
+
+        // Переброска и транспорт на вторую свою колонию разрешены.
+        val deployed = server.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = home.id,
+                targetPlanetId = secondColony.id,
+                missionType = MissionType.DEPLOY,
+                ships = mapOf(interceptor to 1),
+            )
+        )
+        assertTrue(deployed.fleets.any { it.missionType == MissionType.DEPLOY && it.targetPlanetId == secondColony.id })
+
+        val transported = server.launchFleet(
+            LaunchFleetRequest(
+                originPlanetId = home.id,
+                targetPlanetId = secondColony.id,
+                missionType = MissionType.TRANSPORT,
+                ships = mapOf(ShipType(ShipClass.CARGO, ShipTier.MK1) to 1),
+            )
+        )
+        assertTrue(transported.fleets.any { it.missionType == MissionType.TRANSPORT && it.targetPlanetId == secondColony.id })
+    }
 }
 

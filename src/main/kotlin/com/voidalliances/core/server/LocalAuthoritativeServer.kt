@@ -1947,7 +1947,17 @@ class LocalAuthoritativeServer(
                             throw GameException(GameErrorCode.INVALID_REQUEST, "Переброска возможна только на свои планеты")
                         }
                     }
-                    MissionType.ATTACK -> current.ensureAttackAllowed(targetPlanet)
+                    MissionType.ATTACK -> {
+                        if (targetPlanet.ownerId == current.player.id) {
+                            throw GameException(GameErrorCode.INVALID_REQUEST, "Нельзя атаковать собственную колонию")
+                        }
+                        current.ensureAttackAllowed(targetPlanet)
+                    }
+                    MissionType.SPY -> {
+                        if (targetPlanet.ownerId == current.player.id) {
+                            throw GameException(GameErrorCode.INVALID_REQUEST, "Нельзя отправлять разведку на собственную колонию")
+                        }
+                    }
                     else -> Unit
                 }
             }
@@ -3496,7 +3506,9 @@ class LocalAuthoritativeServer(
      */
     private fun GameState.ensureAttackAllowed(target: Planet) {
         val ownerId = target.ownerId ?: return
-        if (ownerId == player.id) return
+        if (ownerId == player.id) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Нельзя атаковать собственную колонию")
+        }
         // Если владельца нет среди известных игроков, это NPC — протекторат не действует.
         playerById(ownerId) ?: return
         val ownHq = planets.filter { it.ownerId == player.id }.maxOfOrNull { it.hqLevel } ?: 0

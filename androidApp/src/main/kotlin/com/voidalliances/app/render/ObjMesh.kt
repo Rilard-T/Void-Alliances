@@ -79,7 +79,37 @@ object ObjParser {
                     if (corners.size < 3) return@forEach
                     // Fan triangulation: works for quads and n-gons alike.
                     for (i in 1 until corners.size - 1) {
-                        val tri = listOf(corners[0], corners[i], corners[i + 1])
+                        val baseTri = listOf(corners[0], corners[i], corners[i + 1])
+                        // Выравниваем обход треугольника по вертексным нормалям `vn`
+                        // в сторону CCW: ~1% зеркальных панелей в мешах имеет CW-обход,
+                        // из-за чего при GL_CULL_FACE появлялись дыры и Z-fighting.
+                        val tri = if (baseTri.all { it.normal >= 0 }) {
+                            val p0 = baseTri[0].position
+                            val p1 = baseTri[1].position
+                            val p2 = baseTri[2].position
+                            val e1x = positions[p1] - positions[p0]
+                            val e1y = positions[p1 + 1] - positions[p0 + 1]
+                            val e1z = positions[p1 + 2] - positions[p0 + 2]
+                            val e2x = positions[p2] - positions[p0]
+                            val e2y = positions[p2 + 1] - positions[p0 + 1]
+                            val e2z = positions[p2 + 2] - positions[p0 + 2]
+                            val gx = e1y * e2z - e1z * e2y
+                            val gy = e1z * e2x - e1x * e2z
+                            val gz = e1x * e2y - e1y * e2x
+                            val n0 = baseTri[0].normal
+                            val n1 = baseTri[1].normal
+                            val n2 = baseTri[2].normal
+                            val anx = normals[n0] + normals[n1] + normals[n2]
+                            val any = normals[n0 + 1] + normals[n1 + 1] + normals[n2 + 1]
+                            val anz = normals[n0 + 2] + normals[n1 + 2] + normals[n2 + 2]
+                            if (gx * anx + gy * any + gz * anz < 0f) {
+                                listOf(corners[0], corners[i + 1], corners[i])
+                            } else {
+                                baseTri
+                            }
+                        } else {
+                            baseTri
+                        }
                         if (tri.any { it.normal < 0 }) anyCornerWithoutNormal = true
                         tri.forEach { corner ->
                             indices.add(outPositions.size / 3)

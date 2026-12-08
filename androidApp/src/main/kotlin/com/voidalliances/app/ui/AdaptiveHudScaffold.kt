@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -97,11 +98,12 @@ fun AdaptiveHudScaffold(
                         .weight(1f)
                         .fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
                 ) {
                     Column(
                         modifier = Modifier
-                            .widthIn(min = minOf(168.dp, safeLeftMax), max = safeLeftMax)
-                            .fillMaxHeight(),
+                            .widthIn(max = safeLeftMax)
+                            .wrapContentSize(Alignment.TopStart),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         leftContent(spec)
@@ -112,9 +114,8 @@ fun AdaptiveHudScaffold(
 
                     Column(
                         modifier = Modifier
-                            .width(spec.rightColumnWidth)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
+                            .widthIn(max = spec.rightColumnWidth)
+                            .wrapContentSize(Alignment.TopEnd),
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                         horizontalAlignment = Alignment.End,
                     ) {

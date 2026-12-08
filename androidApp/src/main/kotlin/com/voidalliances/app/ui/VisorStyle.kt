@@ -130,6 +130,7 @@ object VisorColors {
 
     val ProgressAttack = Danger
     val ProgressDefender = Warning
+    val MilitaryBadge = Color(0xFFF87171)
     val ButtonDisabled = Color(0x800F1C2E)
 }
 
@@ -247,7 +248,7 @@ fun formatAmount(value: Double): String {
 }
 
 fun formatDuration(ms: Long): String {
-    if (ms <= 0L) return "READY"
+    if (ms <= 0L) return "ГОТОВО"
     val totalSec = ms / 1000L
     val h = totalSec / 3600
     val m = (totalSec % 3600) / 60
@@ -271,6 +272,25 @@ fun formatSpeedupLabel(
     cost <= 0L -> if (compact) "ЗАВЕРШИТЬ" else "ЗАВЕРШИТЬ (0 VC)"
     isMission -> "ФОРСАЖ · $cost VC"
     else -> "УСКОР. · $cost VC"
+}
+
+/**
+ * [V9-14] Подпись завершения/форсажа миссии на орбите:
+ * - если таймер уже завершён (`remainingMs <= 0`), показываем чистое действие
+ *   без `(0 VC)`: «ЗАБРАТЬ ОТЧЁТ» для разведки или «ЗАВЕРШИТЬ МИССИЮ»;
+ * - при активном таймере в окне 1..60 с (`cost == 0`) остаётся «ЗАВЕРШИТЬ (0 VC)»;
+ * - при `cost > 0` показывается «ФОРСАЖ · N VC».
+ */
+fun formatMissionCompleteLabel(
+    missionType: com.voidalliances.core.model.MissionType,
+    remainingMs: Long,
+    cost: Long,
+): String = when {
+    remainingMs <= 0L ->
+        if (missionType == com.voidalliances.core.model.MissionType.SPY) "ЗАБРАТЬ ОТЧЁТ"
+        else "ЗАВЕРШИТЬ МИССИЮ"
+    cost <= 0L -> "ЗАВЕРШИТЬ (0 VC)"
+    else -> "ФОРСАЖ · $cost VC"
 }
 
 /**
@@ -1142,6 +1162,8 @@ private fun VisorPressSurface(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
     contentAlignment: Alignment = Alignment.Center,
+    disabledAlpha: Float = 0.35f,
+    disabledFill: Color? = null,
     content: @Composable () -> Unit,
 ) {
     // Всегда держим актуальную лямбду: иначе при неизменном `enabled` вызывается
@@ -1167,13 +1189,20 @@ private fun VisorPressSurface(
                 scaleX = scale
                 scaleY = scale
             }
-            .alpha(if (enabled) 1f else 0.35f)
+            .alpha(if (enabled) 1f else disabledAlpha)
             .clip(shape)
-            .background(if (active) pressedFill else fill, shape)
+            .background(
+                when {
+                    !enabled && disabledFill != null -> disabledFill
+                    active -> pressedFill
+                    else -> fill
+                },
+                shape,
+            )
             .border(
                 1.dp,
                 when {
-                    !enabled -> VisorColors.BorderSubtle.copy(alpha = 0.6f)
+                    !enabled -> VisorColors.BorderSubtle.copy(alpha = 0.78f)
                     pressed -> pressedBorder
                     else -> border
                 },
@@ -1365,6 +1394,8 @@ fun VisorPrimaryButton(
         onClick = onClick,
         modifier = modifier,
         contentPadding = contentPadding,
+        disabledAlpha = 0.85f,
+        disabledFill = VisorColors.SurfaceElevated,
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1374,7 +1405,7 @@ fun VisorPrimaryButton(
             VisorText(
                 label.uppercase(Locale.US),
                 style = style,
-                color = VisorColors.BgDeep,
+                color = if (enabled) VisorColors.BgDeep else VisorColors.TextPrimary.copy(alpha = 0.72f),
             )
         }
     }

@@ -86,9 +86,9 @@ fun ActionDrawer(
     onClose: () -> Unit = {},
     /** When false the content owns its scrolling and can pin a footer to the drawer bottom. */
     scrollable: Boolean = true,
-    widthFraction: Float = 0.66f,
+    widthFraction: Float = 0.43f,
     minWidth: Dp = 260.dp,
-    maxWidth: Dp = 640.dp,
+    maxWidth: Dp = 350.dp,
     headerTitle: String? = null,
     headerBadge: String? = null,
     headerBadgeColor: Color = VisorColors.ProgressAttack,
@@ -109,7 +109,7 @@ fun ActionDrawer(
             containerAlpha = 0.97f,
             chamfer = 10.dp,
             consumeClicks = true,
-            contentPadding = PaddingValues(12.dp),
+            contentPadding = PaddingValues(10.dp),
             modifier = Modifier
                 .fillMaxWidth(widthFraction)
                 .widthIn(min = minWidth, max = maxWidth)
@@ -117,7 +117,7 @@ fun ActionDrawer(
         ) {
             Column(
                 Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -418,24 +418,27 @@ fun SlotActionContent(
                 it != BuildingType.ORBITAL_DEFENSE && (it != BuildingType.HQ || planet.hqLevel == 0)
             }
         }
-        // Выбор постройки без «стройки вслепую в 1 тап»: сначала чип,
-        // затем предпросмотр карточки и отдельная кнопка подтверждения.
+        // [V9-08] Компактные низкие чипы выбора построек (30 dp), чтобы
+        // карточка предпросмотра и кнопка ПОСТРОИТЬ помещались без скролла.
         var selectedBuildType by remember(slot.slotId, planet.id) {
             mutableStateOf<BuildingType?>(types.firstOrNull())
         }
-        VisorText("ВЫБЕРИТЕ ПОСТРОЙКУ", style = VisorType.label, color = accent)
-        types.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { type ->
-                    VisorChip(
-                        label = shortName(type),
-                        selected = type == selectedBuildType,
-                        accent = accent,
-                        onClick = { selectedBuildType = type },
-                        modifier = Modifier.weight(1f).heightIn(min = 24.dp),
-                    )
+        VisorText("ВЫБЕРИТЕ ПОСТРОЙКУ", style = VisorType.micro, color = accent)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            types.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    row.forEach { type ->
+                        VisorChip(
+                            label = shortName(type),
+                            selected = type == selectedBuildType,
+                            accent = accent,
+                            onClick = { selectedBuildType = type },
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                            modifier = Modifier.weight(1f).height(30.dp),
+                        )
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
         val previewType = selectedBuildType
@@ -460,48 +463,54 @@ fun SlotActionContent(
             )
             val blockedByHq = previewType != BuildingType.HQ && planet.hqLevel < 1
             val canAfford = localResources.covers(buildCost)
-            VisorPanelShell(accent = accent) {
-                VisorText(
-                    previewType.displayName.uppercase(Locale.US),
-                    style = VisorType.label,
-                    color = VisorColors.TextPrimary,
-                )
-                VisorText(
-                    buildEffect.description,
-                    style = VisorType.micro,
-                    color = VisorColors.TextDim,
-                    maxLines = 3,
-                )
-                VisorText("ЭФФЕКТ: ${buildEffect.current}", style = VisorType.micro, color = accent, maxLines = 2)
-                VisorText(
-                    "СТОИМОСТЬ (СКЛАД ПЛАНЕТЫ): ${formatAmount(buildCost.metal)} MTL · " +
-                        "${formatAmount(buildCost.gas)} GAS · ${formatAmount(buildCost.crystals)} CRY",
-                    style = VisorType.micro,
-                    color = if (canAfford) VisorColors.TextDim else VisorColors.ProgressAttack,
-                    maxLines = 2,
-                )
-                VisorText(
-                    "ВРЕМЯ СТРОЙКИ: ${formatDuration(buildSeconds * 1000L)}",
-                    style = VisorType.micro,
-                    color = VisorColors.TextDim,
-                )
-                val reason = when {
-                    blockedByHq -> "СНАЧАЛА ПОСТРОЙТЕ ШТАБ"
-                    !canAfford -> "НЕ ХВАТАЕТ РЕСУРСОВ НА СКЛАДЕ ПЛАНЕТЫ · ПЕРЕВЕЗИ ФЛОТОМ"
-                    else -> "ГОТОВО К СТРОЙКЕ"
+            VisorPanelShell(
+                accent = accent,
+                contentPadding = PaddingValues(7.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        previewType.displayName.uppercase(Locale.US),
+                        style = VisorType.label,
+                        color = VisorColors.TextPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    VisorText(
+                        formatDuration(buildSeconds * 1000L),
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                    )
                 }
                 VisorText(
-                    reason,
+                    "${buildEffect.current} · ${buildEffect.description}",
                     style = VisorType.micro,
-                    color = if (blockedByHq || !canAfford) VisorColors.ProgressAttack else VisorColors.Gas,
+                    color = VisorColors.TextDim,
                     maxLines = 2,
                 )
+                VisorText(
+                    "${formatAmount(buildCost.metal)} MTL · ${formatAmount(buildCost.gas)} GAS · ${formatAmount(buildCost.crystals)} CRY",
+                    style = VisorType.micro,
+                    color = if (canAfford) VisorColors.TextPrimary else VisorColors.ProgressAttack,
+                    maxLines = 1,
+                )
+                if (blockedByHq || !canAfford) {
+                    VisorText(
+                        if (blockedByHq) "СНАЧАЛА ПОСТРОЙТЕ ШТАБ"
+                        else "НЕ ХВАТАЕТ РЕСУРСОВ НА СКЛАДЕ ПЛАНЕТЫ",
+                        style = VisorType.micro,
+                        color = VisorColors.ProgressAttack,
+                        maxLines = 1,
+                    )
+                }
                 VisorPrimaryButton(
                     label = "ПОСТРОИТЬ",
                     accent = accent,
                     enabled = !blockedByHq && canAfford,
                     onClick = { onStartUpgrade(previewType) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
+                    modifier = Modifier.fillMaxWidth().height(28.dp),
                 )
             }
         }
@@ -615,28 +624,38 @@ fun SlotActionContent(
                             onClearError()
                             onBuildShip(shipType)
                         },
-                        modifier = Modifier.widthIn(min = 92.dp).heightIn(min = 22.dp),
+                        modifier = Modifier.widthIn(min = 84.dp).heightIn(min = 22.dp),
                     )
                 }
-                if (blockedByFlagshipCap) {
-                    VisorText(
-                        "ДОСТИГНУТ ЛИМИТ ФЛАГМАНОВ ($empireFlagshipCount / $flagshipLimit) — ОСНУЙТЕ ИЛИ ЗАХВАТИТЕ КОЛОНИЮ",
-                        style = VisorType.micro,
-                        color = VisorColors.ProgressAttack,
-                        maxLines = 2,
-                    )
+                val shipBlockReason = when {
+                    maxYardLevel < reqYardLevel -> "НУЖНА ВЕРФЬ УР. $reqYardLevel (ЕСТЬ $maxYardLevel)"
+                    techLabLevel < reqLabLevel -> "НУЖНА ЛАБОРАТОРИЯ УР. $reqLabLevel (ЕСТЬ $techLabLevel)"
+                    blockedByFlagshipCap -> "ЛИМИТ ФЛАГМАНОВ ($empireFlagshipCount / $flagshipLimit) — ОСНУЙТЕ КОЛОНИЮ"
+                    !canAfford -> buildString {
+                        append("НЕ ХВАТАЕТ: ")
+                        val missing = buildList {
+                            if (localResources.metal < cost.metal) add("MTL")
+                            if (localResources.gas < cost.gas) add("GAS")
+                            if (localResources.crystals < cost.crystals) add("CRY")
+                        }
+                        append(missing.joinToString(" / ").ifEmpty { "РЕСУРСОВ" })
+                    }
+                    else -> null
                 }
                 VisorText(
                     "${formatAmount(cost.metal)} MTL · ${formatAmount(cost.gas)} GAS · ${formatAmount(cost.crystals)} CRY · ${formatDuration(buildSec * 1000L)}",
                     style = VisorType.micro,
                     color = if (canAfford) VisorColors.TextDim else VisorColors.ProgressAttack,
                 )
-                if (maxYardLevel >= reqYardLevel && techLabLevel < reqLabLevel) {
-                    // Прямо в строке корабля: чего не хватает для этого тира.
+                if (shipBlockReason != null) {
                     VisorText(
-                        "НУЖНА ЛАБОРАТОРИЯ L$reqLabLevel (ЕСТЬ $techLabLevel)",
+                        shipBlockReason,
                         style = VisorType.micro,
-                        color = VisorColors.VesperaAccent,
+                        color = if (maxYardLevel >= reqYardLevel && techLabLevel < reqLabLevel) {
+                            VisorColors.VesperaAccent
+                        } else {
+                            VisorColors.ProgressAttack
+                        },
                         maxLines = 2,
                     )
                 }
@@ -676,13 +695,15 @@ fun SlotActionContent(
                 val coreCost = balanceConfig.speedup.costForMs(rem, SpeedupKind.STANDARD)
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     VisorText(
                         "${order.shipType.hull.displayName} ×${order.remainingCount} · ${formatDuration(rem)}",
                         style = VisorType.micro,
                         color = VisorColors.VesperaAccent,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f),
                     )
                     VisorSecondaryButton(
                         label = formatSpeedupLabel(coreCost, compact = true),
@@ -700,7 +721,7 @@ fun SlotActionContent(
                             null
                         },
                         onClick = { onSpeedUpShipOrder(order.orderId) },
-                        modifier = Modifier.widthIn(min = 92.dp).heightIn(min = 22.dp),
+                        modifier = Modifier.widthIn(min = 82.dp).heightIn(min = 22.dp),
                     )
                 }
             }
@@ -782,13 +803,15 @@ fun SlotActionContent(
                 val coreCost = balanceConfig.speedup.costForMs(rem, SpeedupKind.STANDARD)
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     VisorText(
                         "${order.troopType.displayName} ×${order.remainingCount} · ${formatDuration(rem)}",
                         style = VisorType.micro,
                         color = VisorColors.VesperaAccent,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f),
                     )
                     VisorSecondaryButton(
                         label = formatSpeedupLabel(coreCost, compact = true),
@@ -806,7 +829,7 @@ fun SlotActionContent(
                             null
                         },
                         onClick = { onSpeedUpTroopOrder(order.orderId) },
-                        modifier = Modifier.widthIn(min = 92.dp).heightIn(min = 22.dp),
+                        modifier = Modifier.widthIn(min = 82.dp).heightIn(min = 22.dp),
                     )
                 }
             }
@@ -856,13 +879,15 @@ fun SlotActionContent(
                 val coreCost = balanceConfig.speedup.costForMs(rem, SpeedupKind.STANDARD)
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     VisorText(
-                        "×${order.remainingCount} · ${formatDuration(rem)}",
+                        "Турели ПВО ×${order.remainingCount} · ${formatDuration(rem)}",
                         style = VisorType.micro,
                         color = VisorColors.VesperaAccent,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f),
                     )
                     VisorSecondaryButton(
                         label = formatSpeedupLabel(coreCost, compact = true),
@@ -880,7 +905,7 @@ fun SlotActionContent(
                             null
                         },
                         onClick = { onSpeedUpOrbitalDefenseOrder(order.orderId) },
-                        modifier = Modifier.widthIn(min = 92.dp).heightIn(min = 22.dp),
+                        modifier = Modifier.widthIn(min = 82.dp).heightIn(min = 22.dp),
                     )
                 }
             }
@@ -890,7 +915,15 @@ fun SlotActionContent(
     // Снос — самое разрушительное действие панели, поэтому оно всегда в самом
     // низу, под производством и основными действиями.
     val demolishType = slot.type
-    if (demolishType != null && demolishType != BuildingType.HQ) {
+    if (demolishType == BuildingType.ORBITAL_DEFENSE) {
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+        VisorText(
+            "ДЕМОНТАЖ ПВО НЕДОСТУПЕН",
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+        )
+    } else if (demolishType != null && demolishType != BuildingType.HQ) {
         Spacer(Modifier.height(6.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
         val refund = Economy.upgradeCost(demolishType, (slot.level - 1).coerceAtLeast(0)) * 0.5
@@ -1318,8 +1351,12 @@ fun RemotePlanetActionContent(
 ) {
     // [DR-04] Одна колонка с вкладками вместо тесной двухколоночной сетки:
     // чипы колоний, кнопки MAX и правый край больше не обрезаются.
-    val owner = targetPlanet.ownerId?.let { state.playerById(it) }
-    val isOwnTarget = targetPlanet.ownerId == state.player.id
+    val ownedPlanetIds = remember(state.planets, state.player.id) {
+        state.planets.filter { it.ownerId == state.player.id }.map { it.id }.toSet()
+    }
+    val liveTargetPlanet = state.planet(targetPlanet.id) ?: targetPlanet
+    val isOwnTarget = liveTargetPlanet.id in ownedPlanetIds || liveTargetPlanet.ownerId == state.player.id
+    val owner = liveTargetPlanet.ownerId?.let { state.playerById(it) }
     val minCaptureHq = state.balanceConfig.capture.minimumHqLevel
     // Протекторат ограничивает игрока, а не цель: пока ШТАБ игрока ниже порога,
     // PvP-атаки недоступны. NPC-планеты и свои планеты не блокируются.
@@ -1469,8 +1506,11 @@ fun RemotePlanetActionContent(
     val cargoSelected = cargoMetal + cargoGas + cargoCrystal
     val cargoFree = (cargoCapacity - cargoSelected).coerceAtLeast(0.0)
 
-    // Вкладки однозначные: штурм, разведка, транспорт.
-    var tabIndex by remember(targetPlanet.id) { mutableStateOf(0) }
+    // Вкладки однозначные: для своей колонии строго ПЕРЕБРОСКА ФЛОТА и ТРАНСПОРТ.
+    var tabIndex by remember(liveTargetPlanet.id) { mutableStateOf(0) }
+    LaunchedEffect(isOwnTarget) {
+        if (isOwnTarget && tabIndex > 1) tabIndex = 0
+    }
 
     val originChips: @Composable () -> Unit = {
         if (selectableOrigins.size > 1) {
@@ -1793,7 +1833,13 @@ fun RemotePlanetActionContent(
                 maxLines = 3,
             )
         } else {
-            VisorText("ДАННЫХ РАЗВЕДКИ НЕТ", style = VisorType.micro, color = VisorColors.TextDim)
+            VisorText(
+                "ДАННЫХ РАЗВЕДКИ НЕТ",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+                maxLines = 2,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
         }
     }
 
@@ -1968,7 +2014,7 @@ fun RemotePlanetActionContent(
                 size = 14.dp,
             )
             VisorText(
-                targetPlanet.name.uppercase(Locale.US),
+                liveTargetPlanet.name.uppercase(Locale.US),
                 style = VisorType.label,
                 color = VisorColors.TextPrimary,
                 modifier = Modifier.weight(1f),
@@ -1978,8 +2024,8 @@ fun RemotePlanetActionContent(
             }
         }
         VisorText(
-            "${targetPlanet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${targetPlanet.orbit} · " +
-                "ШТАБ УР. ${targetPlanet.hqLevel} · ВЛАДЕЛЕЦ: ${owner?.nickname ?: "НЕЙТРАЛ"}",
+            "${liveTargetPlanet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${liveTargetPlanet.orbit} · " +
+                "ШТАБ УР. ${liveTargetPlanet.hqLevel} · ВЛАДЕЛЕЦ: ${if (isOwnTarget) state.player.nickname else owner?.nickname ?: "НЕЙТРАЛ"}",
             style = VisorType.micro,
             color = VisorColors.TextDim,
             maxLines = 2,
@@ -2000,7 +2046,8 @@ fun RemotePlanetActionContent(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             originChips()
@@ -2606,7 +2653,8 @@ fun MissionFocusContent(
     val statusBadge = when {
         isArrived -> "НА ОРБИТЕ"
         isReturning -> "ВОЗВРАТ"
-        else -> mission.missionType.name
+        mission.targetAnomalyId != null -> "РЕЙД"
+        else -> mission.missionType.displayName.uppercase(Locale.US)
     }
     // Свой и союзный флот (включая ТРАНСПОРТ MK1) всегда в спокойной окраске:
     // тревожный красный — только у врагов и пиратов.
@@ -2702,7 +2750,11 @@ fun MissionFocusContent(
             val orbitRemainingMs = (mission.orbitEndsAt - now).coerceAtLeast(0L)
             val boostCost = state.balanceConfig.speedup.costForMs(orbitRemainingMs, SpeedupKind.MISSION)
             VisorPrimaryButton(
-                label = formatSpeedupLabel(boostCost, isMission = true),
+                label = formatMissionCompleteLabel(
+                    missionType = mission.missionType,
+                    remainingMs = orbitRemainingMs,
+                    cost = boostCost,
+                ),
                 accent = if (boostCost > 0L) VisorColors.VoidCores else VisorColors.AegisAccent,
                 enabled = state.player.voidCores >= boostCost,
                 leading = if (boostCost > 0L) {
@@ -3024,6 +3076,12 @@ private fun previewDrawerPlanet(now: Long = 1_700_000_000_000L): Planet = Planet
 
 /** [DR-01] Пустой слот: чипы построек, предпросмотр и кнопка подтверждения. */
 @Preview(
+    name = "Drawer Empty Slot 800x360 (1.0x font)",
+    widthDp = 800,
+    heightDp = 360,
+    showBackground = true,
+)
+@Preview(
     name = "Drawer Empty Slot 800x360 (1.3x font)",
     widthDp = 800,
     heightDp = 360,
@@ -3034,8 +3092,8 @@ private fun previewDrawerPlanet(now: Long = 1_700_000_000_000L): Planet = Planet
 private fun PreviewDrawerEmptySlot800x360() {
     val now = 1_700_000_000_000L
     val planet = remember { previewDrawerPlanet(now) }
-    Box(Modifier.fillMaxSize().background(VisorColors.Void).padding(12.dp)) {
-        Column(Modifier.fillMaxWidth(0.72f)) {
+    Box(Modifier.fillMaxSize().background(VisorColors.Void).padding(8.dp)) {
+        Column(Modifier.align(Alignment.CenterEnd).width(340.dp)) {
             SlotActionContent(
                 planet = planet,
                 slot = planet.slots.first { it.type == null },
@@ -3061,8 +3119,8 @@ private fun PreviewDrawerEmptySlot800x360() {
 private fun PreviewDrawerShipyard800x360() {
     val now = 1_700_000_000_000L
     val planet = remember { previewDrawerPlanet(now) }
-    Box(Modifier.fillMaxSize().background(VisorColors.Void).padding(12.dp)) {
-        Column(Modifier.fillMaxWidth(0.8f)) {
+    Box(Modifier.fillMaxSize().background(VisorColors.Void).padding(8.dp)) {
+        Column(Modifier.align(Alignment.CenterEnd).width(340.dp)) {
             SlotActionContent(
                 planet = planet,
                 slot = planet.slots.first { it.type == BuildingType.SHIPYARD },
@@ -3094,8 +3152,8 @@ private fun PreviewDrawerShipyard800x360() {
 private fun PreviewDrawerPlanetInfo800x360() {
     val now = 1_700_000_000_000L
     val planet = remember { previewDrawerPlanet(now) }
-    Box(Modifier.fillMaxSize().background(VisorColors.Void).padding(12.dp)) {
-        Column(Modifier.fillMaxWidth(0.72f).fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(VisorColors.Void).padding(8.dp)) {
+        Column(Modifier.align(Alignment.CenterEnd).width(340.dp).fillMaxSize()) {
             PlanetActionContent(
                 planet = planet,
                 faction = Faction.AEGIS,

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,8 +42,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,10 +59,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -208,12 +214,7 @@ fun PlanetBaseScreen(
                 key(planet.id, slot.slotId) {
                     val (posXPx, posYPx) = positionPx(index)
                     val isBuilt = slot.type != null && (slot.level >= 1 || slot.isUpgrading)
-                    val markerColor = when {
-                        slot.damaged -> VisorColors.ProgressAttack
-                        slot.isUpgrading -> VisorColors.VesperaAccent
-                        slot.isOrbitalSlot -> VisorColors.AegisAccent
-                        else -> accent
-                    }
+                    val markerColor = slotCategoryColor(slot, accent)
                     Column(
                         Modifier
                             .offset {
@@ -281,20 +282,20 @@ fun PlanetBaseScreen(
                             Row(
                                 modifier = Modifier
                                     .padding(top = 2.dp)
-                                    .background(VisorColors.Panel.copy(alpha = 0.86f), RoundedCornerShape(2.dp))
-                                    .border(1.dp, markerColor.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
-                                    .padding(horizontal = 4.dp, vertical = 1.dp),
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    .background(VisorColors.Panel.copy(alpha = 0.88f), RoundedCornerShape(2.dp))
+                                    .border(1.dp, markerColor.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
+                                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 VisorIcon(
                                     imageVector = VisorIcons.ShieldDefense,
                                     tint = markerColor,
-                                    size = 9.dp,
+                                    size = 16.dp,
                                 )
-                                // [QA-10] Компактная выноска: иконка + уровень.
+                                // [V9-09] Чистая цифра уровня без префикса L и крупная иконка 16 dp.
                                 VisorText(
-                                    if (isBuilt) "L${slot.level}" else "+",
+                                    if (isBuilt) "${slot.level}" else "+",
                                     style = VisorType.micro,
                                     color = VisorColors.TextPrimary,
                                 )
@@ -307,21 +308,20 @@ fun PlanetBaseScreen(
                             Row(
                                 modifier = Modifier
                                     .padding(top = 2.dp)
-                                    .background(VisorColors.Panel.copy(alpha = 0.86f), RoundedCornerShape(2.dp))
-                                    .border(1.dp, markerColor.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
-                                    .padding(horizontal = 4.dp, vertical = 1.dp),
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    .background(VisorColors.Panel.copy(alpha = 0.88f), RoundedCornerShape(2.dp))
+                                    .border(1.dp, markerColor.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
+                                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 VisorIcon(
                                     imageVector = VisorIcons.buildingIcon(slotType),
                                     tint = markerColor,
-                                    size = 9.dp,
+                                    size = 16.dp,
                                 )
-                                // [QA-10] Вместо `ГАЗ L4 / ШТАБ L8` — иконка
-                                // постройки (уже слева) и цифра уровня.
+                                // [V9-09] Иконка 16 dp + чистая цифра уровня без L.
                                 VisorText(
-                                    "L${slot.level}",
+                                    "${slot.level}",
                                     style = VisorType.micro,
                                     color = VisorColors.TextPrimary,
                                 )
@@ -330,13 +330,21 @@ fun PlanetBaseScreen(
                                 }
                             }
                         } else {
-                            // [QA-10] Пустой слот — только компактный `[+]`.
+                            // [V9-09] Пустой слот — компактный `[+]` в пунктирной рамке.
                             Row(
                                 modifier = Modifier
                                     .padding(top = 2.dp)
-                                    .background(VisorColors.Panel.copy(alpha = 0.86f), RoundedCornerShape(2.dp))
-                                    .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    .background(VisorColors.Panel.copy(alpha = 0.82f), RoundedCornerShape(2.dp))
+                                    .drawBehind {
+                                        drawRoundRect(
+                                            color = accent.copy(alpha = 0.65f),
+                                            style = Stroke(
+                                                width = 1.dp.toPx(),
+                                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f), 0f),
+                                            ),
+                                        )
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -694,86 +702,72 @@ fun SystemMapLayer(
                 val hasDamaged = isOwn && p.slots.any { it.damaged }
                 val currentPlanet by rememberUpdatedState(p)
                 val currentOnPlanet by rememberUpdatedState(onPlanet)
-                val topOffset = if (incomingRaid != null) 20.dp else 18.dp
-                // Компактный разнос коллизий: до 5 шагов по 18.dp вверх.
-                val baseLabelTop = posY - (topOffset + 18.dp)
+                // [V9-07] Компактная однострочная плавающая подпись над планетой
+                // (точка фракции + название + мини-тег) без толстой прямоугольной рамки.
+                val baseLabelTop = posY - 28.dp
                 var labelTop = baseLabelTop
                 var labelAttempts = 0
                 while (
                     labelAttempts < 5 &&
                     placedLabelSpots.any { (spotX, spotY) ->
-                        kotlin.math.abs((spotX - posX).value) < 96f &&
-                            kotlin.math.abs((spotY - labelTop).value) < 30f
+                        kotlin.math.abs((spotX - posX).value) < 78f &&
+                            kotlin.math.abs((spotY - labelTop).value) < 18f
                     }
                 ) {
-                    labelTop -= 18.dp
+                    labelTop -= 16.dp
                     labelAttempts++
                 }
-                placedLabelSpots += posX to labelTop.coerceAtLeast(0.dp)
+                val clampedTop = labelTop.coerceIn(42.dp, (maxH - 44.dp).coerceAtLeast(42.dp))
+                placedLabelSpots += posX to clampedTop
                 Box(
                     Modifier
-                        .offset(x = posX - 54.dp, y = labelTop.coerceAtLeast(0.dp))
+                        .offset(x = posX - 54.dp, y = clampedTop)
                         .width(108.dp)
+                        .heightIn(min = 28.dp)
                         .pointerInput(p.id) { detectTapGestures { currentOnPlanet(currentPlanet) } },
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    if (incomingRaid != null) {
-                        Row(
-                            Modifier
-                                .background(VisorColors.Surface.copy(alpha = 0.94f), RoundedCornerShape(3.dp))
-                                .border(1.dp, VisorColors.Danger.copy(alpha = 0.90f), RoundedCornerShape(3.dp))
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                    Row(
+                        Modifier
+                            .wrapContentWidth()
+                            .background(VisorColors.BgDeep.copy(alpha = 0.68f), RoundedCornerShape(3.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (incomingRaid != null) {
                             VisorIcon(
                                 imageVector = VisorIcons.FactionPirates,
                                 tint = VisorColors.Danger,
-                                size = 10.dp,
+                                size = 9.dp,
                             )
-                            VisorText(
-                                "!",
-                                style = VisorType.micro,
-                                color = VisorColors.Danger,
+                        } else {
+                            Box(
+                                Modifier
+                                    .size(6.dp)
+                                    .background(ringColor, CircleShape),
                             )
                         }
-                    }
-                    // Ошибочный бирюзовый прицел-перекрестие над своими колониями убран:
-                    // он растягивался с зумом и наезжал на планеты/лейблы. Осталась
-                    // только компактная подпись колонии и бейдж налёта.
-                    Column(
-                        Modifier
-                            .padding(top = topOffset)
-                            .background(VisorColors.Panel.copy(alpha = 0.84f), RoundedCornerShape(2.dp))
-                            .border(
-                                1.dp,
-                                when {
-                                    incomingRaid != null -> VisorColors.PirateRaid.copy(alpha = 0.85f)
-                                    hasDamaged -> VisorColors.ProgressAttack.copy(alpha = 0.7f)
-                                    else -> ringColor.copy(alpha = 0.45f)
-                                },
-                                RoundedCornerShape(2.dp),
-                            )
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
                         VisorText(
                             shortLabel(p.name, 13).uppercase(Locale.US),
                             style = VisorType.micro,
-                            color = VisorColors.TextPrimary,
+                            color = when {
+                                incomingRaid != null -> VisorColors.PirateRaid
+                                isOwn -> VisorColors.TextPrimary
+                                else -> VisorColors.TextSecondary
+                            },
+                            maxLines = 1,
                         )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        if (isOwn) {
                             VisorText(
-                                if (isOwn) "ШТАБ ${p.hqLevel} · СВОЙ" else "ШТАБ ${p.hqLevel}",
+                                "Ш${p.hqLevel}",
                                 style = VisorType.micro,
-                                color = if (isOwn) accent else VisorColors.TextDim,
+                                color = accent,
+                                maxLines = 1,
                             )
-                            if (hasDamaged) {
-                                VisorText("! 50%", style = VisorType.micro, color = VisorColors.ProgressAttack)
-                            }
+                        }
+                        if (hasDamaged) {
+                            VisorText("!", style = VisorType.micro, color = VisorColors.ProgressAttack)
                         }
                     }
                 }
@@ -835,25 +829,22 @@ fun SystemMapLayer(
                 }
             }
 
-            // [QA-09] Фиксированная боковая дуга вокруг планеты-якоря: иконки
-            // орбитальных флотов и бейджи миссий выносятся ниже подписи
-            // планеты и никогда не перекрывают её (HELIOS PRIME, HORIZON GATE,
-            // BELLONA 2/5). Ряды на каждой стороне идут сверху вниз с шагом 24dp.
-            // [UX-03] Маркеры стали крупнее (36dp зона тапа), поэтому шаг
-            // ряда увеличен до 36dp: бейджи миссий и флотов не наезжают друг
-            // на друга и не уходят под нижнюю навигацию.
-            val arcRowsLeft = mutableMapOf<Int, Int>()
-            val arcRowsRight = mutableMapOf<Int, Int>()
-            fun arcMarkerPos(anchorX: Dp, anchorY: Dp): Pair<Dp, Dp> {
-                val rightSide = anchorX >= maxW * 0.5f
-                val rows = if (rightSide) arcRowsRight else arcRowsLeft
-                val key = anchorX.value.toInt()
-                val row = rows[key] ?: 0
-                rows[key] = row + 1
-                val x = (anchorX + if (rightSide) 96.dp else -96.dp)
-                    .coerceIn(76.dp, (maxW - 76.dp).coerceAtLeast(76.dp))
-                val y = (anchorY + 34.dp + (row * 36).dp)
-                    .coerceIn(44.dp, (maxH - 44.dp).coerceAtLeast(44.dp))
+            // [V9-05] Компактная орбитальная дуга непосредственно вокруг экранных координат
+            // (planetScreenX, planetScreenY) планеты-якоря, без улёта маркеров на края экрана.
+            val orbitArcIndexByPlanet = mutableMapOf<String, Int>()
+            val arcAnglesDeg = floatArrayOf(35f, 145f, 70f, 110f, 10f, 170f)
+            fun compactOrbitArcPos(planetId: String?, anchorX: Dp, anchorY: Dp): Pair<Dp, Dp> {
+                val key = planetId ?: "${anchorX.value.toInt()}_${anchorY.value.toInt()}"
+                val slotIdx = orbitArcIndexByPlanet[key] ?: 0
+                orbitArcIndexByPlanet[key] = slotIdx + 1
+                val ring = slotIdx / arcAnglesDeg.size
+                val deg = arcAnglesDeg[slotIdx % arcAnglesDeg.size]
+                val rad = Math.toRadians(deg.toDouble())
+                val radiusDp = 36f + ring * 26f
+                val rawX = anchorX + (kotlin.math.cos(rad) * radiusDp).toFloat().dp
+                val rawY = anchorY + (kotlin.math.sin(rad) * radiusDp).toFloat().dp
+                val x = rawX.coerceIn(28.dp, (maxW - 28.dp).coerceAtLeast(28.dp))
+                val y = rawY.coerceIn(42.dp, (maxH - 42.dp).coerceAtLeast(42.dp))
                 return x to y
             }
             fun planetAnchor(planetId: String?, fallbackX: Dp, fallbackY: Dp): Pair<Dp, Dp> {
@@ -935,17 +926,18 @@ fun SystemMapLayer(
                 val isSelected = selectedMissionId == mission.missionId
                 val currentMission by rememberUpdatedState(mission)
                 val currentOnMission by rememberUpdatedState(onMission)
-                val (anchorX, anchorY) = planetAnchor(
-                    mission.targetPlanetId ?: mission.originPlanetId,
-                    posX,
-                    posY,
-                )
-                val (markerX, markerY) = arcMarkerPos(anchorX, anchorY)
+                val (markerX, markerY) = if (isArrived && mission.targetPlanetId != null) {
+                    val (anchorX, anchorY) = planetAnchor(mission.targetPlanetId, posX, posY)
+                    compactOrbitArcPos(mission.targetPlanetId, anchorX, anchorY)
+                } else {
+                    posX.coerceIn(36.dp, (maxW - 36.dp).coerceAtLeast(36.dp)) to
+                        (posY - 22.dp).coerceIn(42.dp, (maxH - 42.dp).coerceAtLeast(42.dp))
+                }
                 Box(
                     Modifier
-                        .offset(x = markerX - 72.dp, y = markerY)
-                        .width(144.dp)
-                        .heightIn(min = 36.dp)
+                        .offset(x = markerX - 44.dp, y = markerY - 12.dp)
+                        .width(88.dp)
+                        .defaultMinSize(minWidth = 36.dp, minHeight = 36.dp)
                         .pointerInput(mission.missionId) {
                             detectTapGestures { currentOnMission(currentMission) }
                         },
@@ -997,14 +989,14 @@ fun SystemMapLayer(
                 val isSelected = selectedStationedFleetPlanetId == planet.id
                 val currentPlanet by rememberUpdatedState(planet)
                 val currentOnStationed by rememberUpdatedState(onStationedFleet)
-                // [QA-09] Флот на орбите — тоже на дуге, а не поверх подписи.
+                // [V9-05] Флот на орбите привязан к компактной дуге вокруг планеты-якоря.
                 val (fleetAnchorX, fleetAnchorY) = planetAnchor(planet.id, posX, posY)
-                val (fleetMarkerX, fleetMarkerY) = arcMarkerPos(fleetAnchorX, fleetAnchorY)
+                val (fleetMarkerX, fleetMarkerY) = compactOrbitArcPos(planet.id, fleetAnchorX, fleetAnchorY)
                 Box(
                     Modifier
-                        .offset(x = fleetMarkerX - 24.dp, y = fleetMarkerY)
-                        .width(48.dp)
-                        .heightIn(min = 36.dp)
+                        .offset(x = fleetMarkerX - 24.dp, y = fleetMarkerY - 14.dp)
+                        .wrapContentSize()
+                        .defaultMinSize(minWidth = 36.dp, minHeight = 36.dp)
                         .pointerInput(planet.id) {
                             detectTapGestures { currentOnStationed(currentPlanet) }
                         },
@@ -1460,6 +1452,33 @@ private fun missionTag(type: MissionType): String = when (type) {
     MissionType.DEPLOY -> "ПЕРЕБ"
     MissionType.COLONIZE -> "КОЛ"
     MissionType.SPY -> "РАЗВ"
+}
+
+/**
+ * [V9-09] Цветовая кодировка 3D-выносок на планете по категории здания:
+ * янтарный — добыча, циан — инфраструктура/наука/склад, кораллово-красный — военные.
+ */
+private fun slotCategoryColor(slot: BuildingSlot, accent: Color): Color {
+    if (slot.damaged) return VisorColors.Danger
+    if (slot.isUpgrading) return VisorColors.VesperaAccent
+    if (slot.isOrbitalSlot) return VisorColors.MilitaryBadge
+    return when (slot.type) {
+        BuildingType.METAL_MINE,
+        BuildingType.GAS_EXTRACTOR,
+        BuildingType.CRYSTAL_SYNTHESIZER,
+        -> VisorColors.Warning
+        BuildingType.SHIPYARD,
+        BuildingType.BARRACKS,
+        BuildingType.ORBITAL_DEFENSE,
+        -> VisorColors.MilitaryBadge
+        BuildingType.HQ,
+        BuildingType.STORAGE,
+        BuildingType.TECH_LAB,
+        BuildingType.SCANNER,
+        BuildingType.TRADE_HUB,
+        -> VisorColors.AccentPrimary
+        null -> accent
+    }
 }
 
 @Composable
