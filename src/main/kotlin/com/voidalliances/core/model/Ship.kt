@@ -35,7 +35,9 @@ enum class ShipTier(
  *
  * @property speed скорость в условных единицах карты за час. Время полёта
  *   считается как `distanceUnits / speed * 3600` секунд (см. Economy.travelSeconds).
- * @property cargoCapacity сколько единиц груза берёт один корабль.
+ * @property cargoCapacity сколько единиц груза берёт один корабль. У носителя
+ *   (`CARRIER`) ресурсного трюма нет: это боевое ядро с ангаром эскорта и
+ *   десантным отсеком, а ресурсная логистика закреплена за `CARGO`.
  */
 @Serializable
 data class ShipStats(
@@ -99,7 +101,9 @@ object ShipCatalog {
         ShipClass.INTERCEPTOR to ShipStats(hp = 120.0, shield = 80.0, damage = 55.0, speed = 1150.0, cargoCapacity = 20.0, troopCapacity = 0.0),
         ShipClass.FIGHTER to ShipStats(hp = 220.0, shield = 120.0, damage = 90.0, speed = 620.0, cargoCapacity = 50.0, troopCapacity = 0.0),
         ShipClass.BOMBER to ShipStats(hp = 360.0, shield = 140.0, damage = 180.0, speed = 520.0, cargoCapacity = 40.0, troopCapacity = 0.0),
-        ShipClass.CARRIER to ShipStats(hp = 900.0, shield = 400.0, damage = 60.0, speed = 380.0, cargoCapacity = 300.0, troopCapacity = 100.0),
+        // [QA-12] Носитель — ангар эскорта и десантный отсек, БЕЗ ресурсного
+        // трюма: MTL/GAS/CRY возит только транспорт (`CARGO`).
+        ShipClass.CARRIER to ShipStats(hp = 900.0, shield = 400.0, damage = 60.0, speed = 380.0, cargoCapacity = 0.0, troopCapacity = 100.0),
         ShipClass.CARGO to ShipStats(hp = 300.0, shield = 90.0, damage = 5.0, speed = 420.0, cargoCapacity = 800.0, troopCapacity = 0.0)
     )
 

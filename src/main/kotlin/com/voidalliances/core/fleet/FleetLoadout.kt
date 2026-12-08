@@ -47,6 +47,23 @@ object FleetLoadout {
     fun cargoCapacity(ships: Map<ShipType, Int>): Double =
         ships.entries.sumOf { (ship, count) -> ship.stats.cargoCapacity * count.coerceAtLeast(0) }
 
+    /**
+     * Трофейная вместимость: ресурсный трюм боевых кораблей плюс трофейный
+     * отсек носителя ([com.voidalliances.core.combat.CombatRules.CARRIER_SALVAGE_HOLD]).
+     *
+     * [cargoCapacity] у флагмана равно `0` — ресурсы на нём не перевозятся, —
+     * но трофеи боёв и находки аномалий должны возвращаться на базу.
+     */
+    fun lootCapacity(ships: Map<ShipType, Int>): Double =
+        ships.entries.sumOf { (ship, count) ->
+            val salvage = if (ship.hull == ShipClass.CARRIER) {
+                com.voidalliances.core.combat.CombatRules.CARRIER_SALVAGE_HOLD * ship.tier.combatMultiplier
+            } else {
+                0.0
+            }
+            (ship.stats.cargoCapacity + salvage) * count.coerceAtLeast(0)
+        }
+
     /** Входит ли класс корабля в боевой строй (транспорт остаётся в блоке снабжения). */
     fun isCombatShip(hull: ShipClass): Boolean = hull != ShipClass.CARGO
 

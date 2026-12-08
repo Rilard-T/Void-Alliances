@@ -799,18 +799,13 @@ class StarSystemRenderer(
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         GLES30.glDepthMask(true)
-        // Меши кораблей и печёные `.obj` нарисованы с CCW-обходом наружу
-        // (проверено по `vn` в ассетах), поэтому отсекаем задние грани: без этого
-        // внутренние грани корпуса рисовались поверх и давали чёрные артефакты.
-        GLES30.glEnable(GLES30.GL_CULL_FACE)
-        GLES30.glCullFace(GLES30.GL_BACK)
-        GLES30.glFrontFace(GLES30.GL_CCW)
-        if (shipDiffuse != null) {
-            GLES30.glDisable(GLES30.GL_BLEND)
-        } else {
-            GLES30.glEnable(GLES30.GL_BLEND)
-            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
-        }
+        // [QA-07] Часть отзеркаленных панелей меша имеет CW-обход, поэтому
+        // отсечение задних граней (включено в `daee554`) вырезало обшивку
+        // дырами: сквозь центральную палубу и крылья просвечивала планета.
+        // Корабль рисуем двусторонним — нормаль разворачивается в шейдере
+        // по `gl_FrontFacing`, — без блендинга и с записью глубины.
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glDisable(GLES30.GL_BLEND)
         // Ключевой свет — звезда в центре системы: раньше все корабли
         // освещались фиксированным направлением (0.5, 0.7, 0.4), поэтому
         // относительно звезды половина корпусов уходила в чёрный силуэт.

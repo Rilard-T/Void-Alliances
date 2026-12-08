@@ -1,5 +1,6 @@
 package com.voidalliances.core.combat
 
+import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.Planet
@@ -613,9 +614,9 @@ class CombatEngine {
             return Resources()
         }
         val desired = planetResources * CombatRules.LOOT_FRACTION
-        val capacity = survivingShips.entries.sumOf { (ship, count) ->
-            ship.stats.cargoCapacity * count
-        }
+        // Трофейный отсек носителя считается отдельно от ресурсного трюма:
+        // у флагмана его нет, но добыча с захваченной планеты возвращается.
+        val capacity = FleetLoadout.lootCapacity(survivingShips)
         if (capacity <= 0.0) return Resources()
 
         val ratio = if (desired.totalUnits > capacity) capacity / desired.totalUnits else 1.0

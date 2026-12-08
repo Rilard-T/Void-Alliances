@@ -262,32 +262,45 @@ fun ActiveOperationsHud(
                     val route = if (isReturning) "$targetName → $originName" else "$originName → $targetName"
                     val noGroundForce = mission.missionType == MissionType.ATTACK && !mission.hasGroundAssaultForce
                     val tag = when {
-                        isArrived -> "ORBIT"
-                        isReturning -> "RET"
-                        mission.targetAnomalyId != null -> "RAID"
+                        isArrived -> "ОРБИТА"
+                        isReturning -> "ВОЗВР"
+                        mission.targetAnomalyId != null -> "РЕЙД"
                         else -> when (mission.missionType) {
-                            MissionType.ATTACK -> "ATT"
-                            MissionType.TRANSPORT -> "TRAN"
-                            MissionType.DEPLOY -> "DEPL"
-                            MissionType.COLONIZE -> "COL"
-                            MissionType.SPY -> "SPY"
+                            MissionType.ATTACK -> "АТАКА"
+                            MissionType.TRANSPORT -> "ГРУЗ"
+                            MissionType.DEPLOY -> "ПЕРЕБРОС"
+                            MissionType.COLONIZE -> "КОЛОНИЯ"
+                            MissionType.SPY -> "РАЗВЕДКА"
                         }
+                    }
+                    // [QA-05] Тревожный красный — только у вражеских налётов
+                    // на игрока (блок pendingRaids выше). Свои доставки, разведка
+                    // и переброски идут в спокойной циановой палитре, свои
+                    // боевые вылеты — в предупреждающем янтарном.
+                    val peacefulMission = when (mission.missionType) {
+                        MissionType.TRANSPORT, MissionType.SPY,
+                        MissionType.DEPLOY, MissionType.COLONIZE -> true
+                        MissionType.ATTACK -> false
                     }
                     val tagColor = when {
                         isArrived -> VisorColors.AegisAccent
                         isReturning -> accent
-                        mission.targetAnomalyId != null -> VisorColors.VesperaAccent
-                        else -> VisorColors.ProgressAttack
+                        peacefulMission -> accent
+                        else -> VisorColors.Warning
                     }
-                    val leadShipClass = mission.ships.keys.firstOrNull()?.hull
+                    val missionIcon = when {
+                        mission.targetAnomalyId != null -> VisorIcons.Crosshair
+                        mission.missionType == MissionType.TRANSPORT -> VisorIcons.CargoContainer
+                        mission.missionType == MissionType.SPY -> VisorIcons.Radar
+                        mission.missionType == MissionType.DEPLOY -> VisorIcons.EscortShip
+                        mission.missionType == MissionType.COLONIZE -> VisorIcons.NavBase
+                        mission.missionType == MissionType.ATTACK -> VisorIcons.Crosshair
+                        else -> mission.ships.keys.firstOrNull()?.hull?.let { VisorIcons.shipSilhouette(it) }
+                    }
                     OperationRow(
                         tag = tag,
                         tagColor = tagColor,
-                        icon = if (mission.targetAnomalyId != null) {
-                            VisorIcons.FactionPirates
-                        } else {
-                            leadShipClass?.let { VisorIcons.shipSilhouette(it) }
-                        },
+                        icon = missionIcon,
                         title = if (noGroundForce) "$route (БЕЗ ДЕСАНТА)" else route,
                         status = if (isArrived) "НА ОРБИТЕ · ${formatDuration(orbitRemaining)}"
                         else formatDuration(mission.arrivalTime - now),

@@ -42,6 +42,28 @@ class FleetLoadoutTest {
     }
 
     @Test
+    fun `QA-12 flagship has no resource hold while cargo keeps hauling resources`() {
+        // Носитель — ангар эскорта и десантный отсек, но не ресурсный трюм.
+        assertEquals(0.0, FleetLoadout.cargoCapacity(mapOf(carrier to 1)))
+        assertEquals(0.0, FleetLoadout.cargoCapacity(mapOf(carrierMk2 to 2)))
+        // Ресурсная логистика остаётся за транспортом.
+        assertEquals(1600.0, FleetLoadout.cargoCapacity(mapOf(cargo to 2)))
+        assertEquals(800.0, FleetLoadout.cargoCapacity(mapOf(carrier to 1, cargo to 1)))
+    }
+
+    @Test
+    fun `QA-12 battle trophies still return home on the carrier salvage hold`() {
+        // Трофейный отсек есть даже у чисто флагманского флота — иначе победа
+        // над планетой приносила бы пустой отчёт.
+        assertEquals(300.0, FleetLoadout.lootCapacity(mapOf(carrier to 1)))
+        // MK2: трофейный отсек 300 × 1.9 = 570.
+        assertEquals(570.0, FleetLoadout.lootCapacity(mapOf(carrierMk2 to 1)))
+        // Транспорт сохраняет свой трюм и в трофейной вместимости.
+        assertEquals(1100.0, FleetLoadout.lootCapacity(mapOf(carrier to 1, cargo to 1)))
+        assertEquals(0.0, FleetLoadout.lootCapacity(emptyMap()))
+    }
+
+    @Test
     fun `negative counts do not create capacity`() {
         assertEquals(0.0, FleetLoadout.troopCapacity(mapOf(carrier to -2)))
     }

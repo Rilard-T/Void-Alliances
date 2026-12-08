@@ -168,8 +168,11 @@ fun AdaptiveBottomHudBar(
             .fillMaxWidth()
             .heightIn(min = 26.dp),
     ) {
-        val centerReserve = if (tightText) 212.dp else 204.dp
-        val sideMaxWidth = ((maxWidth - centerReserve) / 2f - 6.dp).coerceAtLeast(88.dp)
+        // [QA-03] Гибридная навигация: активная вкладка — пилюля, две другие —
+        // компактные иконки. Центр больше не обрезается фиксированной шириной:
+        // на 800×360 при fontScale 1.3 `БАЗА` всегда остаётся видимой.
+        val centerReserve = if (tightText) 196.dp else 186.dp
+        val sideMaxWidth = ((maxWidth - centerReserve - 12.dp) / 2f).coerceAtLeast(76.dp)
 
         Row(
             modifier = Modifier
@@ -289,9 +292,7 @@ fun AdaptiveBottomHudBar(
         // ГАЛАКТИКА / СИСТЕМА / БАЗА всегда в одном и том же тире и позиции,
         // независимо от появления/скрытия боковых кнопок или открытия дровера.
         Box(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .width(centerReserve),
+            modifier = Modifier.align(Alignment.Center),
             contentAlignment = Alignment.Center,
         ) {
             BottomScaleNavBar(

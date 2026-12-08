@@ -152,12 +152,19 @@ object FlagshipNames {
     fun planetIdOf(flagshipId: String): String? =
         flagshipId.substringBefore(':', "").takeIf { it.isNotBlank() && flagshipId.contains(':') }
 
-    /** Очищенное имя или null, если после обрезки оно слишком короткое. */
+    /**
+     * Очищенное имя или null, если после обрезки оно слишком короткое.
+     *
+     * Разрешены буквы (кириллица и латиница), цифры, пробел и дефис — поэтому
+     * `Echo-1` сохраняется как есть, а мусорные символы вычищаются.
+     */
     fun normalize(raw: String): String? = raw
-        .trim()
         .replace('\n', ' ')
+        .replace(Regex("[^\\p{L}\\p{N} \\-]"), "")
         .replace(Regex("\\s+"), " ")
+        .trim()
         .take(24)
+        .trim()
         .takeIf { it.length >= 2 }
 
     /** Имя конкретного флагмана: личное, затем общее из профиля, затем дефолт. */

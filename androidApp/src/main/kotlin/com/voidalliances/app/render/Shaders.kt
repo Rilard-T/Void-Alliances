@@ -432,6 +432,9 @@ const vec3 RIM_TINT       = vec3(0.45, 0.72, 1.00);
 void main() {
     float nLen = length(vNormal);
     vec3 n = nLen > 1e-5 ? vNormal / nLen : vec3(0.0, 1.0, 0.0);
+    // Двусторонняя нормаль: у корабля есть отзеркаленные панели (CW-обход),
+    // и изнанка обшивки не должна выглядеть чёрной дырой.
+    if (!gl_FrontFacing) n = -n;
     vec3 viewDir = normalize(uCameraPos - vWorldPos);
     vec3 lightDir = normalize(uLightDir);
 
@@ -453,13 +456,10 @@ void main() {
     vec3 rimLight = RIM_TINT * rim * (0.20 + 0.40 * (1.0 - diffuse));
 
     vec3 albedo;
-    float alpha;
     if (uHasTexture == 1) {
         albedo = texture(uDiffuse, vUv).rgb;
-        alpha = 1.0;
     } else {
         albedo = uColor;
-        alpha = clamp(0.86 + rim * 0.14, 0.0, 1.0);
     }
 
     vec3 color = albedo * (ambient + 0.9 * diffuse) + vec3(spec) + rimLight;
@@ -470,9 +470,10 @@ void main() {
     } else {
         color += uAccent * (uGlow + uEmissive);
     }
-    // Мягкий срез вместо жёсткого клиппинга в белый.
+    // Мягкий срез вместо жёсткого клиппинга в белый. Альфа всегда непрозрачная:
+    // корпус не должен просвечивать из диффузного атласа.
     color = min(color, vec3(1.0));
-    fragColor = vec4(color, alpha);
+    fragColor = vec4(color, 1.0);
 }
 """
 

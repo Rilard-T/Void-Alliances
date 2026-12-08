@@ -107,6 +107,14 @@ class LocalServerTransport(
 
     override suspend fun renameFlagship(name: String): GameState = server.renameFlagship(name)
 
+    /**
+     * Переименование конкретного флагмана обязано дойти до сервера: раньше
+     * этот метод не был переопределён, и вызов молча падал в no-op-дефолт
+     * `GameApiService.renameFlagship(flagshipId, name)` — имя откатывалось.
+     */
+    override suspend fun renameFlagship(flagshipId: String, name: String): GameState =
+        server.renameFlagship(flagshipId, name)
+
     override suspend fun upgradeFlagship(
         planetId: String,
         flagship: com.voidalliances.core.model.ShipType,

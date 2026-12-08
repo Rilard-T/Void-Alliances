@@ -317,7 +317,8 @@ class LocalAuthoritativeServerTest {
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_kepler",
                 missionType = MissionType.SPY,
-                ships = mapOf(interceptor to 1, carrier to 1),
+                // [QA-12] Груз летит на транспорте: у носителя ресурсного трюма нет.
+                ships = mapOf(interceptor to 1, carrier to 1, cargoShip to 1),
                 troops = mapOf(TroopType.INFANTRY to 2),
                 cargo = Resources(metal = 100.0, gas = 50.0)
             )

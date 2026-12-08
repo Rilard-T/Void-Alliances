@@ -398,6 +398,10 @@ fun VoidAlliancesApp(
         // --- 1. Слой OpenGL-сцены и карты (zIndex 0f..2f) ---
             when (scale) {
                 MapScale.GALAXY -> {
+                    // [QA-07] Непрозрачная подложка кадра: 3D-сфера системы не
+                    // успевает исчезнуть и на кадр просвечивала серым при
+                    // переходе СИСТЕМА → ГАЛАКТИКА.
+                    Box(Modifier.fillMaxSize().background(VisorColors.Void).zIndex(1.5f))
                     GalaxyMapLayer(
                         state = uiState,
                         accent = accent,
@@ -779,7 +783,10 @@ fun VoidAlliancesApp(
                         },
                         onSelectScale = { nextScale ->
                             scale = nextScale
+                            // [QA-03] Тап по БАЗЕ из галактики возвращает на
+                            // последнюю выбранную (или родную) колонию игрока.
                             if (nextScale == MapScale.BASE && ownPlanet != null) {
+                                selectedPlanetId = ownPlanet.id
                                 selectedSystemId = ownPlanet.systemId
                             }
                             clearSelection()
@@ -808,7 +815,9 @@ fun VoidAlliancesApp(
                             accent = accent,
                             onSelect = { nextScale ->
                                 scale = nextScale
+                                // [QA-03] БАЗА из галактики возвращает на колонию игрока.
                                 if (nextScale == MapScale.BASE && ownPlanet != null) {
+                                    selectedPlanetId = ownPlanet.id
                                     selectedSystemId = ownPlanet.systemId
                                 }
                                 clearSelection()

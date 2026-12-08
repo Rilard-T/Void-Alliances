@@ -759,6 +759,306 @@ object VisorIcons {
         }
     }
 
+    // --- Навигация: гибридная нижняя полоса ---
+
+    /** Спиральный рукав галактики: ядро и закрученный рукав. */
+    val NavGalaxy: ImageVector by lazy {
+        icon("NavGalaxy") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(12f, 2.8f)
+                curveTo(17.1f, 2.8f, 21.2f, 6.9f, 21.2f, 12f)
+                curveTo(21.2f, 17.1f, 17.1f, 21.2f, 12f, 21.2f)
+                curveTo(7.6f, 21.2f, 4.1f, 18.4f, 3.1f, 14.6f)
+                lineTo(5.4f, 13.9f)
+                curveTo(6.2f, 16.7f, 8.9f, 18.8f, 12f, 18.8f)
+                curveTo(15.8f, 18.8f, 18.8f, 15.8f, 18.8f, 12f)
+                curveTo(18.8f, 8.2f, 15.8f, 5.2f, 12f, 5.2f)
+                curveTo(10f, 5.2f, 8.2f, 6.1f, 6.9f, 7.5f)
+                lineTo(5.2f, 5.9f)
+                curveTo(6.9f, 3.9f, 9.3f, 2.8f, 12f, 2.8f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 9.6f)
+                lineTo(14.4f, 12f)
+                lineTo(12f, 14.4f)
+                lineTo(9.6f, 12f)
+                close()
+            }
+        }
+    }
+
+    /** Звезда в центре системы с орбитой. */
+    val NavSystem: ImageVector by lazy {
+        icon("NavSystem") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(12f, 3.6f)
+                curveTo(17.6f, 3.6f, 21.8f, 7.2f, 21.8f, 12f)
+                curveTo(21.8f, 16.8f, 17.6f, 20.4f, 12f, 20.4f)
+                curveTo(6.4f, 20.4f, 2.2f, 16.8f, 2.2f, 12f)
+                curveTo(2.2f, 7.2f, 6.4f, 3.6f, 12f, 3.6f)
+                close()
+                moveTo(12f, 5.4f)
+                curveTo(7.4f, 5.4f, 4f, 8.3f, 4f, 12f)
+                curveTo(4f, 15.7f, 7.4f, 18.6f, 12f, 18.6f)
+                curveTo(16.6f, 18.6f, 20f, 15.7f, 20f, 12f)
+                curveTo(20f, 8.3f, 16.6f, 5.4f, 12f, 5.4f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 6.6f)
+                lineTo(13.4f, 10.6f)
+                lineTo(17.4f, 12f)
+                lineTo(13.4f, 13.4f)
+                lineTo(12f, 17.4f)
+                lineTo(10.6f, 13.4f)
+                lineTo(6.6f, 12f)
+                lineTo(10.6f, 10.6f)
+                close()
+            }
+        }
+    }
+
+    /** Колония: купол базы над планетой и орбитальная линия. */
+    val NavBase: ImageVector by lazy {
+        icon("NavBase") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 3.2f)
+                lineTo(16.6f, 6.1f)
+                lineTo(16.6f, 9.4f)
+                lineTo(7.4f, 9.4f)
+                lineTo(7.4f, 6.1f)
+                close()
+            }
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(12f, 9.8f)
+                curveTo(16.9f, 9.8f, 20.8f, 13.7f, 20.8f, 18.2f)
+                lineTo(3.2f, 18.2f)
+                curveTo(3.2f, 13.7f, 7.1f, 9.8f, 12f, 9.8f)
+                close()
+                moveTo(12f, 12.4f)
+                curveTo(8.7f, 12.4f, 6f, 14.7f, 5.4f, 17.2f)
+                lineTo(18.6f, 17.2f)
+                curveTo(18f, 14.7f, 15.3f, 12.4f, 12f, 12.4f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(2.6f, 19.8f)
+                lineTo(21.4f, 19.8f)
+                lineTo(21.4f, 21.2f)
+                lineTo(2.6f, 21.2f)
+                close()
+            }
+        }
+    }
+
+    // --- Сервисные иконки ФЛОТА и ОПЕРАЦИЙ ---
+
+    /** Карандаш: быстрое переименование флагмана. */
+    val Edit: ImageVector by lazy {
+        icon("Edit") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(16.4f, 2.8f)
+                lineTo(21.2f, 7.6f)
+                lineTo(19f, 9.8f)
+                lineTo(14.2f, 5f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(13f, 6.2f)
+                lineTo(17.8f, 11f)
+                lineTo(7.9f, 20.9f)
+                lineTo(3f, 21f)
+                lineTo(3.1f, 16.1f)
+                close()
+            }
+        }
+    }
+
+    /** Эскорт: малый корабль рядом с носителем. */
+    val EscortShip: ImageVector by lazy {
+        icon("EscortShip") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 3.4f)
+                lineTo(14.4f, 9.4f)
+                lineTo(19.4f, 12.4f)
+                lineTo(13.8f, 13.6f)
+                lineTo(12f, 19.4f)
+                lineTo(10.2f, 13.6f)
+                lineTo(4.6f, 12.4f)
+                lineTo(9.6f, 9.4f)
+                close()
+            }
+        }
+    }
+
+    /** Десант: шлем высадки. */
+    val Helmet: ImageVector by lazy {
+        icon("Helmet") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(12f, 3.2f)
+                curveTo(16.2f, 3.2f, 19.2f, 6.4f, 19.2f, 10.6f)
+                lineTo(19.2f, 14.2f)
+                lineTo(4.8f, 14.2f)
+                lineTo(4.8f, 10.6f)
+                curveTo(4.8f, 6.4f, 7.8f, 3.2f, 12f, 3.2f)
+                close()
+                moveTo(9.4f, 8.2f)
+                lineTo(14.6f, 8.2f)
+                lineTo(14.6f, 12.2f)
+                lineTo(9.4f, 12.2f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(4.8f, 15.6f)
+                lineTo(19.2f, 15.6f)
+                lineTo(19.2f, 17.4f)
+                lineTo(4.8f, 17.4f)
+                close()
+                moveTo(6.6f, 18.8f)
+                lineTo(17.4f, 18.8f)
+                lineTo(16.6f, 20.6f)
+                lineTo(7.4f, 20.6f)
+                close()
+            }
+        }
+    }
+
+    /** Транспорт: грузовой контейнер. */
+    val CargoContainer: ImageVector by lazy {
+        icon("CargoContainer") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(3.4f, 5.4f)
+                lineTo(20.6f, 5.4f)
+                lineTo(20.6f, 20.6f)
+                lineTo(3.4f, 20.6f)
+                close()
+                moveTo(5.4f, 7.4f)
+                lineTo(18.6f, 7.4f)
+                lineTo(18.6f, 18.6f)
+                lineTo(5.4f, 18.6f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(9.2f, 7.4f)
+                lineTo(10.8f, 7.4f)
+                lineTo(10.8f, 18.6f)
+                lineTo(9.2f, 18.6f)
+                close()
+                moveTo(13.2f, 7.4f)
+                lineTo(14.8f, 7.4f)
+                lineTo(14.8f, 18.6f)
+                lineTo(13.2f, 18.6f)
+                close()
+            }
+        }
+    }
+
+    /** Разведка: радар с сектором сканирования. */
+    val Radar: ImageVector by lazy {
+        icon("Radar") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(12f, 3.2f)
+                curveTo(16.9f, 3.2f, 20.8f, 7.1f, 20.8f, 12f)
+                curveTo(20.8f, 16.9f, 16.9f, 20.8f, 12f, 20.8f)
+                curveTo(7.1f, 20.8f, 3.2f, 16.9f, 3.2f, 12f)
+                curveTo(3.2f, 7.1f, 7.1f, 3.2f, 12f, 3.2f)
+                close()
+                moveTo(12f, 5f)
+                curveTo(8.1f, 5f, 5f, 8.1f, 5f, 12f)
+                curveTo(5f, 15.9f, 8.1f, 19f, 12f, 19f)
+                curveTo(15.9f, 19f, 19f, 15.9f, 19f, 12f)
+                curveTo(19f, 8.1f, 15.9f, 5f, 12f, 5f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                // Луч сканирования и ядро радара.
+                moveTo(11.3f, 12.7f)
+                lineTo(19.6f, 6.4f)
+                lineTo(20.4f, 7.6f)
+                lineTo(12.7f, 13.4f)
+                close()
+                moveTo(10.9f, 10.9f)
+                lineTo(13.1f, 10.9f)
+                lineTo(13.1f, 13.1f)
+                lineTo(10.9f, 13.1f)
+                close()
+            }
+        }
+    }
+
+    /** Аккордеон раскрыт: тонкая стрелка вверх. */
+    val ChevronUp: ImageVector by lazy {
+        icon("ChevronUp") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 7.2f)
+                lineTo(19f, 14.4f)
+                lineTo(17.4f, 16f)
+                lineTo(12f, 10.5f)
+                lineTo(6.6f, 16f)
+                lineTo(5f, 14.4f)
+                close()
+            }
+        }
+    }
+
+    /** Аккордеон свёрнут: тонкая стрелка вниз. */
+    val ChevronDown: ImageVector by lazy {
+        icon("ChevronDown") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 16.8f)
+                lineTo(5f, 9.6f)
+                lineTo(6.6f, 8f)
+                lineTo(12f, 13.5f)
+                lineTo(17.4f, 8f)
+                lineTo(19f, 9.6f)
+                close()
+            }
+        }
+    }
+
+    /** Штурм: прицел. */
+    val Crosshair: ImageVector by lazy {
+        icon("Crosshair") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(12f, 2.6f)
+                curveTo(17.2f, 2.6f, 21.4f, 6.8f, 21.4f, 12f)
+                curveTo(21.4f, 17.2f, 17.2f, 21.4f, 12f, 21.4f)
+                curveTo(6.8f, 21.4f, 2.6f, 17.2f, 2.6f, 12f)
+                curveTo(2.6f, 6.8f, 6.8f, 2.6f, 12f, 2.6f)
+                close()
+                moveTo(12f, 4.4f)
+                curveTo(7.8f, 4.4f, 4.4f, 7.8f, 4.4f, 12f)
+                curveTo(4.4f, 16.2f, 7.8f, 19.6f, 12f, 19.6f)
+                curveTo(16.2f, 19.6f, 19.6f, 16.2f, 19.6f, 12f)
+                curveTo(19.6f, 7.8f, 16.2f, 4.4f, 12f, 4.4f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(11.2f, 1f)
+                lineTo(12.8f, 1f)
+                lineTo(12.8f, 6.4f)
+                lineTo(11.2f, 6.4f)
+                close()
+                moveTo(11.2f, 17.6f)
+                lineTo(12.8f, 17.6f)
+                lineTo(12.8f, 23f)
+                lineTo(11.2f, 23f)
+                close()
+                moveTo(1f, 11.2f)
+                lineTo(6.4f, 11.2f)
+                lineTo(6.4f, 12.8f)
+                lineTo(1f, 12.8f)
+                close()
+                moveTo(17.6f, 11.2f)
+                lineTo(23f, 11.2f)
+                lineTo(23f, 12.8f)
+                lineTo(17.6f, 12.8f)
+                close()
+            }
+        }
+    }
+
     fun factionEmblem(faction: Faction): ImageVector = when (faction) {
         Faction.AEGIS -> FactionAegis
         Faction.KRYOS -> FactionKryos

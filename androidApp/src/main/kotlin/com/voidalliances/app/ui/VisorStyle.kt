@@ -70,6 +70,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -1150,6 +1151,41 @@ private fun VisorPressSurface(
         contentAlignment = contentAlignment,
     ) {
         content()
+    }
+}
+
+/**
+ * Компактная квадратная иконка-кнопка (`36–40.dp` зона тапа): карандаш
+ * переименования, стрелка аккордеона, иконки нижней навигации.
+ * Нажатие даёт тот же отклик, что и остальные примитивы HUD.
+ */
+@Composable
+fun VisorIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Color = VisorColors.AccentPrimary,
+    enabled: Boolean = true,
+    size: Dp = 28.dp,
+) {
+    VisorPressSurface(
+        enabled = enabled,
+        shape = RoundedCornerShape(4.dp),
+        fill = VisorColors.SurfaceElevated,
+        pressedFill = VisorColors.AccentSoftFill,
+        border = VisorColors.BorderSubtle,
+        pressedBorder = accent,
+        onClick = onClick,
+        contentPadding = PaddingValues(0.dp),
+        modifier = modifier.size(size),
+    ) {
+        VisorIcon(
+            imageVector = icon,
+            tint = if (enabled) accent else VisorColors.TextSecondary,
+            size = 15.dp,
+            contentDescription = contentDescription,
+        )
     }
 }
 

@@ -105,6 +105,32 @@ class FlagshipNamesTest {
     }
 
     @Test
+    fun `QA-01 hyphenated latin name saves per flagship and survives tier upgrade`() = runTest {
+        val game = server()
+        val first = FlagshipNames.key("pl_1", carrier)
+        val second = FlagshipNames.key("pl_2", carrier)
+
+        val after = game.renameFlagship(first, "  Echo-1  ")
+        assertEquals("Echo-1", after.player.flagshipNames[first])
+        assertEquals("Echo-1", FlagshipNames.nameOf(after.player, "pl_1", carrier))
+
+        val secondPlanet = game.renameFlagship(second, "Нова-2")
+        assertEquals("Echo-1", FlagshipNames.nameOf(secondPlanet.player, "pl_1", carrier))
+        assertEquals("Нова-2", FlagshipNames.nameOf(secondPlanet.player, "pl_2", carrier))
+
+        val upgraded = game.upgradeFlagship("pl_1", carrier)
+        assertEquals("Echo-1", FlagshipNames.nameOf(upgraded.player, "pl_1", carrierMk2))
+    }
+
+    @Test
+    fun `name normalization keeps letters digits space and hyphen only`() {
+        assertEquals("Echo-1", FlagshipNames.normalize("Echo-1"))
+        assertEquals("Аврора 2", FlagshipNames.normalize("Аврора@#$ 2"))
+        // Слишком короткое после чистки — имя не принимается.
+        assertNull(FlagshipNames.normalize("@@"))
+    }
+
+    @Test
     fun `blank name and foreign planet are rejected`() = runTest {
         val game = server()
         val blank = assertFailsWithGameException {
@@ -187,6 +213,7 @@ class FlagshipNamesTest {
             """{"id":"p1","nickname":"Pilot","faction":"AEGIS","flagshipName":"Аврора"}""",
         )
         assertTrue(restored.flagshipNames.isEmpty())
+        assertTrue(restored.flagshipConditions.isEmpty())
         assertEquals("Аврора", FlagshipNames.nameOf(restored, "pl_1", carrier))
         assertEquals(FlagshipNames.DEFAULT, FlagshipNames.nameOf(PlayerProfile("p2", "X", faction = Faction.KRYOS), "pl_1", carrier))
     }
