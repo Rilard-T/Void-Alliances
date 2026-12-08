@@ -76,9 +76,9 @@
 ---
 
 ## 4. Обязательные проверки перед завершением задачи
-1. Запусти все unit-тесты в оффлайн-режиме:
+1. Ежедневная проверка по умолчанию — инкрементальный прогон через `bash .agents/skills/starlight-verify-and-push/scripts/verify.sh` (или вручную `gradle test --offline` + `gradle -p androidApp compileDebugKotlin --offline`); при подозрении на сбой кэша используй `verify.sh --clean`:
    ```bash
-   gradle clean test --offline
+   gradle test --offline
    ```
 2. Проверь компиляцию Android-модуля в оффлайн-режиме:
    ```bash

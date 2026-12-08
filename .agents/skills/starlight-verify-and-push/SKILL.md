@@ -14,7 +14,7 @@ Before running builds, verify your diff (`git status`, `git diff`):
 - **Skills folder:** do not edit files under `.agents/skills/` unless explicitly requested.
 - **Docs:** update `PROJECT_STATUS.md` (and `repo-map.md` only if package/file structure changed).
 ## 3. Mandatory Offline Checks
-Run `bash .agents/skills/starlight-verify-and-push/scripts/verify.sh` or manually run both `gradle clean test --offline` and `gradle -p androidApp compileDebugKotlin --offline`. Both must finish with `BUILD SUCCESSFUL` and `0 FAILED` after the final code edit.
+Run `bash .agents/skills/starlight-verify-and-push/scripts/verify.sh` (incremental `gradle test --offline` + `gradle -p androidApp compileDebugKotlin --offline` by default; pass `--clean` if you suspect a cache issue) or manually run both `gradle test --offline` and `gradle -p androidApp compileDebugKotlin --offline`. Both must finish with `BUILD SUCCESSFUL` and `0 FAILED` after the final code edit.
 ## 4. Commit, Push & Concise Report
 1. Stage only intended repository files.
 2. Commit with a clear conventional message (`feat(...)`, `fix(...)`, `ui(...)`).
