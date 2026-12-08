@@ -140,12 +140,7 @@ object ObjParser {
         }
         normalise(meshNormals)
 
-        return MeshData(
-            positions = meshPositions,
-            normals = meshNormals,
-            uvs = outUvs.toFloatArray(),
-            indices = indices.toIntArray(),
-        )
+        return dropDuplicateTriangles(meshPositions, meshNormals, outUvs.toFloatArray())
     }
 
     // --------------------------------------------------------------- internals
@@ -227,6 +222,72 @@ object ObjParser {
         }
     }
 
+    /**
+     * Корабли рисуются двусторонне (без `GL_CULL_FACE`), поэтому дублирующиеся
+     * копланарные треугольники (одни и те же 3 вершины с обратным обходом)
+     * дают Z-fighting. Оставляем первое вхождение каждого треугольника.
+     * Вершины сравниваются с допуском [WELD_EPS] в единичном масштабе.
+     */
+    private fun dropDuplicateTriangles(
+        positions: FloatArray,
+        normals: FloatArray,
+        uvs: FloatArray,
+    ): MeshData {
+        val triCount = positions.size / 9
+        val seen = HashSet<VertexTriple>(triCount)
+        val outPositions = ArrayList<Float>(positions.size)
+        val outNormals = ArrayList<Float>(normals.size)
+        val outUvs = ArrayList<Float>(uvs.size)
+        val indices = ArrayList<Int>(triCount * 3)
+        for (t in 0 until triCount) {
+            val base = t * 9
+            if (!seen.add(VertexTriple.of(positions, base))) continue
+            for (k in 0 until 9) {
+                outPositions.add(positions[base + k])
+                outNormals.add(normals[base + k])
+            }
+            for (k in 0 until 6) outUvs.add(uvs[t * 6 + k])
+            indices.add(indices.size)
+            indices.add(indices.size)
+            indices.add(indices.size)
+        }
+        return MeshData(
+            positions = outPositions.toFloatArray(),
+            normals = outNormals.toFloatArray(),
+            uvs = outUvs.toFloatArray(),
+            indices = indices.toIntArray(),
+        )
+    }
+
+    /** Три вершины треугольника, отсортированные для сравнения без учёта обхода. */
+    private data class VertexTriple(val a: Long, val b: Long, val c: Long) {
+        companion object {
+            fun of(positions: FloatArray, offset: Int): VertexTriple {
+                val v0 = code(positions, offset)
+                val v1 = code(positions, offset + 3)
+                val v2 = code(positions, offset + 6)
+                // Сортировка трёх значений, чтобы обход треугольника не влиял на ключ.
+                val (x, y, z) = if (v0 <= v1) {
+                    if (v1 <= v2) Triple(v0, v1, v2)
+                    else if (v0 <= v2) Triple(v0, v2, v1)
+                    else Triple(v2, v0, v1)
+                } else {
+                    if (v0 <= v2) Triple(v1, v0, v2)
+                    else if (v1 <= v2) Triple(v1, v2, v0)
+                    else Triple(v2, v1, v0)
+                }
+                return VertexTriple(x, y, z)
+            }
+
+            private fun code(positions: FloatArray, offset: Int): Long {
+                val qx = Math.round(positions[offset] / WELD_EPS)
+                val qy = Math.round(positions[offset + 1] / WELD_EPS)
+                val qz = Math.round(positions[offset + 2] / WELD_EPS)
+                return (qx.toLong() shl 42) xor (qy.toLong() shl 21) xor qz.toLong()
+            }
+        }
+    }
+
     /** Area-weighted flat normals, used only when the file has no `vn`. */
     private fun deriveFlatNormals(positions: FloatArray, indices: List<Int>, normals: FloatArray) {
         var i = 0
@@ -263,4 +324,7 @@ object ObjParser {
     }
 
     private val WHITESPACE = Regex("\\s+")
+
+    /** Допуск сварки вершин для дедупликации (доли единичного габарита модели). */
+    private const val WELD_EPS = 1e-4f
 }

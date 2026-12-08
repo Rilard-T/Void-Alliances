@@ -218,6 +218,8 @@ class StarSystemRenderer(
         width = w
         height = h
         GLES30.glViewport(0, 0, w, h)
+        // zNear 0.30 меньше FOCUS_ZOOM_DISTANCE - PLANET_RENDER_RADIUS, поэтому
+        // сфера в фокусе не срезается ближней плоскостью.
         Matrix.perspectiveM(projMatrix, 0, 45f, w.toFloat() / h.toFloat(), 0.30f, 60f)
     }
 
@@ -386,9 +388,16 @@ class StarSystemRenderer(
         GLES30.glDepthMask(true)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
 
-        // Orbit rings + planets.
-        // Орбитальные линии рисуются ПОСЛЕ планет тонким кольцом без depth-теста:
-        // линия проходит ровно через центр планеты и не перекрывается текстурой.
+        // --- Непрозрачные сферы планет ---------------------------------------
+        // Жёсткий сброс GL-состояния: без него бленд предыдущих слоёв делал
+        // сферы полупрозрачными, а глубина не отсекала линии орбит по диску.
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glDepthMask(true)
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glCullFace(GLES30.GL_BACK)
+        GLES30.glFrontFace(GLES30.GL_CCW)
         // Planets: static positions on orbit rings.
         planets.forEachIndexed { index, planet ->
             val pos = planetPositions[index]
@@ -399,12 +408,8 @@ class StarSystemRenderer(
             // Planet sphere.
             // Fixed axial tilt (15-23 deg) + own spin: orbital motion (px/py/pz
             // above) stays independent from the planet's rotation around its poles.
-            val tiltDeg = 15f + ((planet.id.hashCode() and 0x7fffffff) % 9)
             val spinDeg = (simulationSeconds(now) * 4.5 % 360.0).toFloat()
-            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
-            GLES30.glDepthFunc(GLES30.GL_LEQUAL)
-            GLES30.glDepthMask(true)
-            GLES30.glDisable(GLES30.GL_BLEND)
+            val tiltDeg = 15f + ((planet.id.hashCode() and 0x7fffffff) % 9)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, px, py, pz)
             Matrix.rotateM(modelMatrix, 0, tiltDeg, 1f, 0f, 0f)
@@ -418,8 +423,11 @@ class StarSystemRenderer(
             planetProgram.setInt("uBiome", SceneLayout.biomeIndex(planet.biome))
             planetProgram.setFloat("uTime", (now % 100000) / 1000f)
             planetProgram.setFloat("uSeed", (planet.id.hashCode() and 0xffff).toFloat() / 65535f * 10f)
-            // Same oblique sun as every other planet sphere.
-            planetProgram.setVec3("uLightDir", PlanetLighting.X, PlanetLighting.Y, PlanetLighting.Z)
+            // Свет звезды: L — единичный вектор ОТ планеты К звезде (в центр
+            // системы). Раньше здесь стоял фиксированный наклон, и дневная
+            // сторона оказывалась отвёрнутой от звезды.
+            val ln = sqrt(px * px + py * py + pz * pz).coerceAtLeast(1e-3f)
+            planetProgram.setVec3("uLightDir", -px / ln, -py / ln, -pz / ln)
             planetProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
             planetProgram.setVec3("uAtmosphere", currentAccent.r, currentAccent.g, currentAccent.b)
             val textures = PlanetTextureCatalog.forPlanet(planet)
@@ -437,6 +445,18 @@ class StarSystemRenderer(
                 emissiveMap.bind(1)
             }
             meshCache.get(MeshKeys.PLANET).draw()
+        }
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+
+        // --- Полупрозрачные слои после непрозрачных сфер ----------------------
+        // Ось вращения и атмосфера читают глубину, но не пишут её: сфера планеты
+        // честно перекрывает всё, что за ней.
+        planets.forEachIndexed { index, planet ->
+            val pos = planetPositions[index]
+            val px = pos[0]
+            val py = pos[1]
+            val pz = pos[2]
+            val tiltDeg = 15f + ((planet.id.hashCode() and 0x7fffffff) % 9)
 
             // Visible rotation axis (tilted 15-23 deg) so spin reads separately from orbit.
             val tiltRad = Math.toRadians(tiltDeg.toDouble())
@@ -454,7 +474,11 @@ class StarSystemRenderer(
             if (planet.ownerId != null) {
                 GLES30.glDepthMask(false)
                 GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
-                val atmModel = modelMatrix.copyOf()
+                val planetModel = FloatArray(16)
+                Matrix.setIdentityM(planetModel, 0)
+                Matrix.translateM(planetModel, 0, px, py, pz)
+                Matrix.scaleM(planetModel, 0, PLANET_RENDER_RADIUS, PLANET_RENDER_RADIUS, PLANET_RENDER_RADIUS)
+                val atmModel = planetModel.copyOf()
                 Matrix.scaleM(atmModel, 0, 1.08f, 1.08f, 1.08f)
                 val atmMvp = FloatArray(16)
                 Matrix.multiplyMM(atmMvp, 0, vpMatrix, 0, atmModel, 0)
@@ -470,9 +494,9 @@ class StarSystemRenderer(
             }
         }
 
-        // --- Орбитальные линии: тонкие, ровно по центру планеты -------------
-        // Толстый тор (0.72..1.0 радиуса) накрывал диск планеты. Теперь это
-        // узкое кольцо, которое рисуется поверх сцены и проходит через центр.
+        // --- Орбитальные линии: ПОСЛЕ непрозрачных сфер ----------------------
+        // Depth-тест включён, а глубина не пишется: сфера планеты перекрывает
+        // проходящие за ней и внутри неё участки орбиты.
         planets.forEach { planet ->
             drawOrbitRing(OrbitalMotion.radius(planet.orbit))
         }
@@ -579,7 +603,14 @@ class StarSystemRenderer(
         planets.forEachIndexed { i, _ ->
             if (i in planetPositions.indices) {
                 val p = planetPositions[i]
-                projectPoint(p[0], p[1], p[2], vpMatrix, width, height, projection, i)
+                // Реальный экранный радиус диска под текущий зум: Compose ставит
+                // маркеры флотов и подписи за пределами сферы.
+                val camDx = p[0] - eyeX
+                val camDy = p[1] - eyeY
+                val camDz = p[2] - eyeZ
+                val camD = sqrt(camDx * camDx + camDy * camDy + camDz * camDz).coerceAtLeast(0.05f)
+                val radiusPx = PLANET_RENDER_RADIUS * projMatrix[5] * height * 0.5f / camD
+                projectPoint(p[0], p[1], p[2], vpMatrix, width, height, projection, i, radiusPx, true)
             }
         }
         anomalies.forEachIndexed { i, anomaly ->
@@ -855,11 +886,11 @@ class StarSystemRenderer(
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         GLES30.glDepthMask(true)
-        // Все меши выравнены в CCW на этапе ObjParser, поэтому отсекаем задние грани
-        // и включаем polygonOffset против Z-fighting на близких панелях корпуса.
-        GLES30.glEnable(GLES30.GL_CULL_FACE)
-        GLES30.glCullFace(GLES30.GL_BACK)
-        GLES30.glFrontFace(GLES30.GL_CCW)
+        // Двусторонний рендер: нормали в OBJ ненадёжны, а отсечение по ним
+        // вырезало внешние бронеплиты Kryos (сквозь корпус была видна планета).
+        // Зеркальную нормаль разворачивает SHIP_FRAG по gl_FrontFacing, а от
+        // Z-fighting дубли панелей убраны на этапе ObjParser.
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
         GLES30.glPolygonOffset(1.0f, 1.0f)
         GLES30.glDisable(GLES30.GL_BLEND)
@@ -947,7 +978,18 @@ class StarSystemRenderer(
         )
     }
 
-    private fun projectPoint(x: Float, y: Float, z: Float, vp: FloatArray, w: Int, h: Int, projection: ScreenProjection?, index: Int) {
+    private fun projectPoint(
+        x: Float,
+        y: Float,
+        z: Float,
+        vp: FloatArray,
+        w: Int,
+        h: Int,
+        projection: ScreenProjection?,
+        index: Int,
+        radiusPx: Float = 0f,
+        onScreenOnly: Boolean = false,
+    ) {
         if (projection == null) return
         if (index >= projection.count) return
         tmp[0] = x; tmp[1] = y; tmp[2] = z; tmp[3] = 1f
@@ -958,8 +1000,12 @@ class StarSystemRenderer(
         val ndcZ = if (clipW != 0f) tmp[2] / clipW else 0f
         val sx = (ndcX * 0.5f + 0.5f) * w
         val sy = (1f - (ndcY * 0.5f + 0.5f)) * h
-        val visible = clipW > 0f && ndcZ in -1f..1f
+        val inFront = clipW > 0f && ndcZ in -1f..1f
+        // Планета-якорь за границей экрана не держит маркеры: их лучше скрыть,
+        // чем прилипать к краю экрана.
+        val visible = inFront && (!onScreenOnly || (ndcX in -1f..1f && ndcY in -1f..1f))
         projection.publish(index, sx, sy, visible)
+        if (radiusPx > 0f) projection.publishRadius(index, radiusPx)
     }
 
     private fun drawGlowBillboard(
@@ -1070,7 +1116,8 @@ class StarSystemRenderer(
 
     /**
      * Тонкая орбитальная линия ровно по центру планеты.
-     * Глубина отключена, чтобы линия не «пропадала» под текстурой диска.
+     * Depth-тест включён (диск планеты перекрывает дальнюю часть кольца),
+     * глубина не пишется, чтобы линии не спорили друг с другом.
      */
     private fun drawOrbitRing(radius: Float, alpha: Float = 0.32f, dash: Float = 0f) {
         val ringProgram = programs?.ring ?: return
@@ -1080,8 +1127,10 @@ class StarSystemRenderer(
         Matrix.scaleM(m, 0, radius, 1f, radius)
         val mvp = FloatArray(16)
         Matrix.multiplyMM(mvp, 0, vpMatrix, 0, m, 0)
-        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthMask(false)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         ringProgram.use()
         ringProgram.setMat4("uMvp", mvp)
         ringProgram.setMat4("uModel", m)
@@ -1090,12 +1139,11 @@ class StarSystemRenderer(
         ringProgram.setFloat("uDash", dash)
         meshCache.get(MeshKeys.RING).draw()
         GLES30.glDepthMask(true)
-        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
     private companion object {
         /** Минимальная дистанция ручного зума (включая фокус на планете/корабле). */
-        const val MIN_ZOOM_DISTANCE = 1.0f
+        const val MIN_ZOOM_DISTANCE = PLANET_RENDER_RADIUS * 4f
 
         /** Максимальная дистанция обзорного зума. */
         const val MAX_ZOOM_DISTANCE = 18.0f
@@ -1106,17 +1154,21 @@ class StarSystemRenderer(
         /** Визуальный радиус 3D-планет в системе (~1.55× от прежних 0.22f). */
         const val PLANET_RENDER_RADIUS = 0.34f
 
-        /** Безопасный орбитальный радиус выхода/подлёта кораблей (`planetRadius * 1.55f`). */
-        const val SAFE_ORBIT_RADIUS = PLANET_RENDER_RADIUS * 1.55f
+        /** Безопасный орбитальный радиус выхода/подлёта кораблей (`planetRadius * 1.85f`). */
+        const val SAFE_ORBIT_RADIUS = PLANET_RENDER_RADIUS * 1.85f
 
         /** Отступ остановки при подлёте к аномалии. */
         const val ANOMALY_ORBIT_CLEARANCE = 0.26f
 
-        /** Дистанция плавного зума при фокусировке камеры на выбранной планете. */
-        const val FOCUS_ZOOM_DISTANCE = 1.85f
+        /**
+         * Дистанция плавного зума при фокусировке камеры на выбранной планете.
+         * Не меньше `zNear (0.30) + PLANET_RENDER_RADIUS`: иначе ближняя
+         * плоскость срезает край сферы.
+         */
+        const val FOCUS_ZOOM_DISTANCE = PLANET_RENDER_RADIUS * 6f
 
         /** Дистанция плавного зума при фокусировке камеры на 3D-корабле или патрульном флоте. */
-        const val SHIP_FOCUS_ZOOM_DISTANCE = 1.20f
+        const val SHIP_FOCUS_ZOOM_DISTANCE = PLANET_RENDER_RADIUS * 5f
 
         /** Смещение камеры вправо (в NDC), чтобы планета читалась крупно в левой части экрана рядом со шторкой. */
         const val FOCUS_SCREEN_SHIFT_NDC = 0.40f
@@ -1125,10 +1177,10 @@ class StarSystemRenderer(
         const val SHIP_FOCUS_SCREEN_SHIFT_NDC = 0.36f
 
         /** Радиус орбитального патруля стоящего флота/авианосца вокруг своей планеты. */
-        const val STATIONED_PATROL_RADIUS = PLANET_RENDER_RADIUS * 1.60f
+        const val STATIONED_PATROL_RADIUS = PLANET_RENDER_RADIUS * 1.75f
 
         /** Радиус орбитального патруля прибывшего на орбиту цели флота. */
-        const val ARRIVED_PATROL_RADIUS = PLANET_RENDER_RADIUS * 1.75f
+        const val ARRIVED_PATROL_RADIUS = PLANET_RENDER_RADIUS * 1.90f
 
         /** tan(22.5°) для перспективной камеры с FOV = 45°. */
         const val TAN_HALF_FOV = 0.41421356f

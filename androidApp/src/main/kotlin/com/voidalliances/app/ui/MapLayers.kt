@@ -704,7 +704,9 @@ fun SystemMapLayer(
                 val currentOnPlanet by rememberUpdatedState(onPlanet)
                 // [V9-07] Компактная однострочная плавающая подпись над планетой
                 // (точка фракции + название + мини-тег) без толстой прямоугольной рамки.
-                val baseLabelTop = posY - 28.dp
+                // [V11-04] Подпись — над верхним краем диска, а не на самой сфере.
+                val planetRadiusPx = if (hasProjection) projection?.radiusPx(index) ?: 0f else 0f
+                val baseLabelTop = posY - with(density) { planetRadiusPx.toDp() } - 8.dp
                 var labelTop = baseLabelTop
                 var labelAttempts = 0
                 while (
@@ -833,6 +835,11 @@ fun SystemMapLayer(
             // (planetScreenX, planetScreenY) планеты-якоря, без улёта маркеров на края экрана.
             val orbitArcIndexByPlanet = mutableMapOf<String, Int>()
             val arcAnglesDeg = floatArrayOf(35f, 145f, 70f, 110f, 10f, 170f)
+            fun planetRadiusDp(planetId: String?): Dp {
+                val index = planets.indexOfFirst { it.id == planetId }
+                if (index < 0 || projection == null) return 0.dp
+                return with(density) { projection.radiusPx(index).toDp() }
+            }
             fun compactOrbitArcPos(planetId: String?, anchorX: Dp, anchorY: Dp): Pair<Dp, Dp> {
                 val key = planetId ?: "${anchorX.value.toInt()}_${anchorY.value.toInt()}"
                 val slotIdx = orbitArcIndexByPlanet[key] ?: 0
@@ -840,18 +847,20 @@ fun SystemMapLayer(
                 val ring = slotIdx / arcAnglesDeg.size
                 val deg = arcAnglesDeg[slotIdx % arcAnglesDeg.size]
                 val rad = Math.toRadians(deg.toDouble())
-                val radiusDp = 36f + ring * 26f
-                val rawX = anchorX + (kotlin.math.cos(rad) * radiusDp).toFloat().dp
-                val rawY = anchorY + (kotlin.math.sin(rad) * radiusDp).toFloat().dp
-                val x = rawX.coerceIn(28.dp, (maxW - 28.dp).coerceAtLeast(28.dp))
-                val y = rawY.coerceIn(42.dp, (maxH - 42.dp).coerceAtLeast(42.dp))
-                return x to y
+                // [V11-04] Строго за пределами диска планеты: экранный радиус +
+                // 14 dp, внешние кольца — чуть шире. Без прижима к краям экрана.
+                val radiusDp = planetRadiusDp(planetId) + 14.dp + (ring * 26f).dp
+                val rawX = anchorX + (kotlin.math.cos(rad) * radiusDp.value).toFloat().dp
+                val rawY = anchorY + (kotlin.math.sin(rad) * radiusDp.value).toFloat().dp
+                return rawX to rawY
             }
-            fun planetAnchor(planetId: String?, fallbackX: Dp, fallbackY: Dp): Pair<Dp, Dp> {
+            /** null — планета-якорь за камерой или вне экрана: маркеры скрываем. */
+            fun planetAnchor(planetId: String?, fallbackX: Dp, fallbackY: Dp): Pair<Dp, Dp>? {
                 val index = planets.indexOfFirst { it.id == planetId }
                 if (index < 0 || projection == null || frame.size < index * 3 + 3) {
                     return fallbackX to fallbackY
                 }
+                if (frame[index * 3 + 2] <= 0.5f) return null
                 return with(density) {
                     frame[index * 3].toDp() to frame[index * 3 + 1].toDp()
                 }
@@ -927,8 +936,9 @@ fun SystemMapLayer(
                 val currentMission by rememberUpdatedState(mission)
                 val currentOnMission by rememberUpdatedState(onMission)
                 val (markerX, markerY) = if (isArrived && mission.targetPlanetId != null) {
-                    val (anchorX, anchorY) = planetAnchor(mission.targetPlanetId, posX, posY)
-                    compactOrbitArcPos(mission.targetPlanetId, anchorX, anchorY)
+                    val anchor = planetAnchor(mission.targetPlanetId, posX, posY)
+                        ?: return@forEachIndexed
+                    compactOrbitArcPos(mission.targetPlanetId, anchor.first, anchor.second)
                 } else {
                     posX.coerceIn(36.dp, (maxW - 36.dp).coerceAtLeast(36.dp)) to
                         (posY - 22.dp).coerceIn(42.dp, (maxH - 42.dp).coerceAtLeast(42.dp))
@@ -990,8 +1000,9 @@ fun SystemMapLayer(
                 val currentPlanet by rememberUpdatedState(planet)
                 val currentOnStationed by rememberUpdatedState(onStationedFleet)
                 // [V9-05] Флот на орбите привязан к компактной дуге вокруг планеты-якоря.
-                val (fleetAnchorX, fleetAnchorY) = planetAnchor(planet.id, posX, posY)
-                val (fleetMarkerX, fleetMarkerY) = compactOrbitArcPos(planet.id, fleetAnchorX, fleetAnchorY)
+                // [V11-04] Якорь вне экрана — маркеры не прилипают к краю, а скрываются.
+                val anchor = planetAnchor(planet.id, posX, posY) ?: return@forEachIndexed
+                val (fleetMarkerX, fleetMarkerY) = compactOrbitArcPos(planet.id, anchor.first, anchor.second)
                 Box(
                     Modifier
                         .offset(x = fleetMarkerX - 24.dp, y = fleetMarkerY - 14.dp)

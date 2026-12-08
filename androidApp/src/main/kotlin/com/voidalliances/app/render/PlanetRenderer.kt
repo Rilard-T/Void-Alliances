@@ -254,51 +254,17 @@ class PlanetRenderer(
         shipProgram?.let { drawSurfaceBuildings(it, modelMatrix) }
 
         val currentSlots = slots
-        val orbitalSlotIndex = currentSlots.indexOfFirst { it.isOrbitalSlot }
-        val orbitalSlot = if (orbitalSlotIndex >= 0) currentSlots[orbitalSlotIndex] else null
-        val orbitalRadius = GEOSTATIONARY_ORBIT_RADIUS
-        val cosPitch = cos(pitch)
-        val sinPitch = sin(pitch)
-        val cosYaw = cos(yaw)
-        val sinYaw = sin(yaw)
-        val radius = 1.15f
         val center = floatArrayOf(0f, -0.15f, 0f)
 
-        // Geostationary point locked to planet rotation (yaw/pitch) — does not orbit independently.
-        val geoDir = GEOSTATIONARY_LOCAL_DIR
-        val geoY1 = geoDir[1] * cosPitch - geoDir[2] * sinPitch
-        val geoZ1 = geoDir[1] * sinPitch + geoDir[2] * cosPitch
-        val geoX2 = geoDir[0] * cosYaw + geoZ1 * sinYaw
-        val geoZ2 = -geoDir[0] * sinYaw + geoZ1 * cosYaw
-        val geoWorldX = center[0] + geoX2 * orbitalRadius
-        val geoWorldY = center[1] + geoY1 * orbitalRadius
-        val geoWorldZ = center[2] + geoZ2 * orbitalRadius
-
-        // Орбитальная 3D-модель станции убрана: ПВО — планетарная постройка в слоте
-        // (тап по выноске слота по-прежнему открывает карточку ПВО в ActionDrawer).
-
+        // Орбитальная 3D-станция убрана: ПВО — планетарная постройка в слоте.
+        // Якорь его выноски берётся на поверхности шара, как у остальных слотов,
+        // а не в пустом космосе на геостационарной орбите.
         // Publish slot positions for the Compose overlay.
         projection?.begin()
         val slotLoopCount = currentSlots.size.coerceAtLeast(SceneLayout.slotFractions.size)
         for (i in 0 until slotLoopCount) {
             val slot = currentSlots.getOrNull(i)
-            if (slot != null && slot.isOrbitalSlot) {
-                tmp[0] = geoWorldX; tmp[1] = geoWorldY; tmp[2] = geoWorldZ; tmp[3] = 1f
-                Matrix.multiplyMV(tmp, 0, vpMatrix, 0, tmp, 0)
-                val wClip = tmp[3]
-                val ndcX = if (wClip != 0f) tmp[0] / wClip else 0f
-                val ndcY = if (wClip != 0f) tmp[1] / wClip else 0f
-                val ndcZ = if (wClip != 0f) tmp[2] / wClip else 0f
-                val sx = (ndcX * 0.5f + 0.5f) * width
-                val sy = (1f - (ndcY * 0.5f + 0.5f)) * height
-                val occluded = geoWorldZ < -0.15f && hypot(geoWorldX, geoWorldY - center[1]) < radius * 0.96f
-                val inBounds = sx in 12f..(width - 12f).coerceAtLeast(12f) && sy in 12f..(height - 12f).coerceAtLeast(12f)
-                val visible = wClip > 0f && ndcZ in -1f..1f && !occluded && inBounds
-                projection?.publish(i, sx, sy, visible)
-                continue
-            }
-
-            val dir = SceneLayout.slotDirection(i)
+            val dir = if (slot?.isOrbitalSlot == true) GEOSTATIONARY_LOCAL_DIR else SceneLayout.slotDirection(i)
             // Compute world surface point directly from modelMatrix so callouts match 3D buildings 1:1.
             tmp[0] = dir[0]; tmp[1] = dir[1]; tmp[2] = dir[2]; tmp[3] = 1f
             Matrix.multiplyMV(tmp, 0, modelMatrix, 0, tmp, 0)

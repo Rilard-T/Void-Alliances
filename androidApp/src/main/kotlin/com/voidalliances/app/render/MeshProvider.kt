@@ -130,8 +130,10 @@ class ProceduralMeshProvider : MeshProvider {
             for (x in 0 until segments) {
                 val a = y * (segments + 1) + x
                 val b = a + segments + 1
-                indices += a; indices += b; indices += a + 1
-                indices += a + 1; indices += b; indices += b + 1
+                // CCW снаружи: с GL_CULL_FACE(GLES30.GL_BACK) видна только
+                // лицевая полусфера, а не изнанка дальнего полушария.
+                indices += a; indices += a + 1; indices += b
+                indices += a + 1; indices += b + 1; indices += b
             }
         }
         return MeshData(positions.toFloatArray(), normals.toFloatArray(), uvs.toFloatArray(), indices.toIntArray())

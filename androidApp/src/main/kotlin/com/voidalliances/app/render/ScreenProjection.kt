@@ -19,11 +19,25 @@ class ScreenProjection(val count: Int) {
     @Volatile
     private var published = FloatArray(count * 3)
 
+    // Экранный радиус диска (px) для планет: по нему Compose ставит маркеры и
+    // подписи за пределами сферы, а не поверх неё.
+    private val workingRadii = FloatArray(count)
+    @Volatile
+    private var publishedRadii = FloatArray(count)
+
     fun begin() {
         for (i in 0 until count) {
             working[i * 3 + 2] = 0f
+            workingRadii[i] = 0f
         }
     }
+
+    fun publishRadius(index: Int, radiusPx: Float) {
+        if (index !in 0 until count) return
+        workingRadii[index] = radiusPx
+    }
+
+    fun radiusPx(index: Int): Float = publishedRadii.getOrElse(index) { 0f }
 
     fun publish(index: Int, x: Float, y: Float, visible: Boolean) {
         if (index !in 0 until count) return
@@ -35,6 +49,7 @@ class ScreenProjection(val count: Int) {
 
     fun commit() {
         published = working.copyOf()
+        publishedRadii = workingRadii.copyOf()
     }
 
     fun reset() {
@@ -42,6 +57,8 @@ class ScreenProjection(val count: Int) {
             working[i] = 0f
         }
         published = FloatArray(count * 3)
+        workingRadii.fill(0f)
+        publishedRadii = FloatArray(count)
     }
 
     fun snapshot(): FloatArray = published
