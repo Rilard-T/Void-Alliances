@@ -46,7 +46,13 @@ data class BuildingSlot(
     val type: BuildingType? = null,
     val level: Int = 0,
     val upgradeCompletesAt: Long? = null,
-    val damaged: Boolean = false
+    val damaged: Boolean = false,
+    /**
+     * Целостность здания в процентах (100 — целое). Мягкий урон штурма и
+     * налёта снижает её на 5–40%, но никогда не обнуляет здание. Старые
+     * сейвы без поля читаются как 100%.
+     */
+    val integrity: Int = 100
 ) {
     /** Идёт ли стройка прямо сейчас. */
     val isUpgrading: Boolean
@@ -58,12 +64,15 @@ data class BuildingSlot(
      * номинальным уровнем здания для ремонта и апгрейда после ремонта.
      */
     val effectiveLevel: Int
-        get() = if (damaged) level / 2 else level
+        get() = if (damaged || integrity <= DAMAGED_INTEGRITY_THRESHOLD) level / 2 else level
 
     val isOrbitalSlot: Boolean
         get() = slotId == ORBITAL_SLOT_ID
 
     companion object {
         const val ORBITAL_SLOT_ID = 10
+
+        /** Ниже этой целостности здание работает вполсилы до ремонта. */
+        const val DAMAGED_INTEGRITY_THRESHOLD = 50
     }
 }

@@ -178,6 +178,16 @@ interface GameApiService {
      */
     suspend fun upgradeFlagship(planetId: String, flagship: ShipType): GameState = getPlayerState()
 
+    /**
+     * Запустить ремонт повреждённого аварийным варпом флагмана.
+     *
+     * Стоимость `MTL / GAS / CRY` по тиру и длительность ремонта берутся из
+     * [com.voidalliances.core.balance.BalanceConfig.FlagshipRepairRules] и
+     * списываются со склада планеты, где стоит носитель. До завершения
+     * таймера флагман заблокирован для боевых вылетов.
+     */
+    suspend fun repairFlagship(planetId: String, flagship: ShipType): GameState = getPlayerState()
+
     /** Принять предложенный контракт NPC-связного; доска проверяет срок и кулдаун. */
     suspend fun acceptContract(contractId: String, planetId: String): GameState = getPlayerState()
 

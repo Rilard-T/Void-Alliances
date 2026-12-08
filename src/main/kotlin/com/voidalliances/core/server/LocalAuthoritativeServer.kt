@@ -3,6 +3,7 @@ package com.voidalliances.core.server
 import com.voidalliances.core.alliance.AllianceAi
 import com.voidalliances.core.alliance.AllianceApplications
 import com.voidalliances.core.combat.BattleForce
+import com.voidalliances.core.combat.BattleOperationKind
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.combat.BattleSetup
 import com.voidalliances.core.balance.BalanceConfig
@@ -14,6 +15,7 @@ import com.voidalliances.core.contracts.NpcContract
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.economy.EventSpawnRules
 import com.voidalliances.core.fleet.FleetLoadout
+import com.voidalliances.core.fleet.FlagshipOps
 import com.voidalliances.core.model.OrbitalMotion
 import com.voidalliances.core.model.Alliance
 import com.voidalliances.core.model.AllianceMember
@@ -51,6 +53,7 @@ import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.ShipyardRules
 import com.voidalliances.core.model.FlagshipHangar
+import com.voidalliances.core.model.FlagshipConditions
 import com.voidalliances.core.model.FlagshipLoad
 import com.voidalliances.core.model.FlagshipNames
 import com.voidalliances.core.model.FlagshipUpgrade
@@ -370,7 +373,11 @@ class LocalAuthoritativeServer(
         val updated = planet.copy(
             resources = planet.resources - cost,
             slots = planet.slots.map { existing ->
-                if (existing.slotId == slotId) existing.copy(damaged = false) else existing
+                if (existing.slotId == slotId) {
+                    existing.copy(damaged = false, integrity = 100)
+                } else {
+                    existing
+                }
             }
         )
         current.replacePlanet(updated)
@@ -403,7 +410,11 @@ class LocalAuthoritativeServer(
         val updated = planet.copy(
             resources = planet.resources - cost,
             slots = planet.slots.map { existing ->
-                if (existing.damaged) existing.copy(damaged = false) else existing
+                if (existing.damaged || existing.integrity < 100) {
+                    existing.copy(damaged = false, integrity = 100)
+                } else {
+                    existing
+                }
             }
         )
         current.replacePlanet(updated).copy(
@@ -1440,6 +1451,22 @@ class LocalAuthoritativeServer(
         )
     }
 
+    /**
+     * Ремонт повреждённого аварийным варпом флагмана со склада планеты.
+     *
+     * Стоимость и длительность — по тиру из `BalanceConfig.flagshipRepair`.
+     * До завершения таймера носитель заблокирован для боевых вылетов.
+     */
+    override suspend fun repairFlagship(planetId: String, flagship: ShipType): GameState = mutate { current, now ->
+        FlagshipOps.startRepair(
+            state = current,
+            planetId = planetId,
+            ship = flagship,
+            now = now,
+            rules = balanceConfig.flagshipRepair
+        )
+    }
+
     // ---------------------------------------------------------------------
     // Контракты NPC-связных (Aegis Union, Vespera Pact, Kryos Dominion)
     // ---------------------------------------------------------------------
@@ -1957,6 +1984,18 @@ class LocalAuthoritativeServer(
                 "Транспорт не участвует в боевом штурме — оставьте его для грузов и снабжения"
             )
         }
+        // Повреждённый аварийным варпом флагман не выходит в бой, пока идёт ремонт.
+        if (isCombatAssault) {
+            val damagedCarrier = FlagshipOps.blockedCombatCarrier(current, origin.id, ships, now)
+            if (damagedCarrier != null) {
+                val condition = FlagshipConditions.of(current.player, origin.id, damagedCarrier)
+                throw GameException(
+                    GameErrorCode.FLAGSHIP_DAMAGED,
+                    "Флагман ${damagedCarrier.hull.displayName} повреждён (" +
+                        "${condition.damagePercent}%) и не может вылетать: сначала завершите ремонт"
+                )
+            }
+        }
         // Мирный сигнал без флагмана: быстрый отряд — строго перехватчики.
         // С носителем в составе можно лететь любым боевым флотом.
         if (isPeacefulAnomaly && !MissionRules.hasFlagship(ships)) {
@@ -2334,18 +2373,54 @@ class LocalAuthoritativeServer(
                             ),
                             defenderPlayerId = SpaceAnomaly.PIRATE_OWNER_ID,
                             defenderFaction = targetAnomaly.guardFaction,
-                            seed = seed
+                            seed = seed,
+                            damageRules = balanceConfig.battleDamage,
+                            operationKind = if (targetAnomaly.type == AnomalyType.PIRATE_AMBUSH) {
+                                BattleOperationKind.PIRATE_RAID
+                            } else {
+                                BattleOperationKind.ANOMALY_BATTLE
+                            }
                         )
                     )
                     val rawReport = resolution.report
                     val wonAnomaly = rawReport.winnerId == state.player.id
-                    val report = if (wonAnomaly) {
+                    var report = if (wonAnomaly) {
                         rawReport.copy(
                             lootedResources = targetAnomaly.rewardResources,
                             rewardVoidCores = targetAnomaly.guaranteedVoidCores
                         )
                     } else {
                         rawReport
+                    }
+                    // Провал рейда: флагман уходит аварийным варпом на ближайшую
+                    // свою колонию, а не пропадает навсегда.
+                    if (!wonAnomaly) {
+                        val battleSnapshot = state.copy(
+                            planets = planets.values.toList(),
+                            player = player
+                        )
+                        val warp = FlagshipOps.applyEmergencyWarp(
+                            state = battleSnapshot,
+                            report = report,
+                            originPlanetId = orbitMission.originPlanetId,
+                            battleSystemId = targetAnomaly.systemId,
+                            committedShips = orbitMission.ships,
+                            rules = balanceConfig.flagshipRepair
+                        )
+                        warp.destination?.let { refuge ->
+                            report = warp.report
+                            player = warp.state.player
+                            warp.state.planets.firstOrNull { it.id == refuge.id }?.let { planets[refuge.id] = it }
+                            empireEventsToAdd += EmpireEvent(
+                                id = "evt_${UUID.randomUUID()}",
+                                timestamp = now,
+                                kind = EmpireEventKind.BATTLE_LOST,
+                                title = "АВАРИЙНЫЙ ВАРП: ${refuge.name.uppercase()}",
+                                detail = warp.message.uppercase(),
+                                planetId = refuge.id,
+                                battleId = report.battleId
+                            )
+                        }
                     }
                     reports += report
 
@@ -2414,6 +2489,27 @@ class LocalAuthoritativeServer(
                             detail = "${orbitMission.ships.values.sum()} КОР. · ${orbitMission.troops.values.sum()} ДЕС.",
                             planetId = targetPlanet.id
                         )
+                        // Имя и состояние носителя переезжают на ключ новой
+                        // планеты, а старый ключ удаляется: новый носитель,
+                        // построенный на прежней планете, не должен унаследовать
+                        // чужое имя и чужой ремонт.
+                        val relocatedCarrier = FlagshipOps.carrierOf(orbitMission.ships)
+                        if (relocatedCarrier != null &&
+                            (targetPlanet.stationedFleet[relocatedCarrier] ?: 0) <= 0
+                        ) {
+                            val fromKey = FlagshipNames.key(orbitMission.originPlanetId, relocatedCarrier)
+                            val toKey = FlagshipNames.key(targetPlanet.id, relocatedCarrier)
+                            val movedNames = FlagshipNames.migrated(player.flagshipNames, fromKey, toKey) - fromKey
+                            val movedCondition = FlagshipConditions.of(
+                                player,
+                                orbitMission.originPlanetId,
+                                relocatedCarrier
+                            ).copy(flagshipId = toKey, tier = relocatedCarrier.tier)
+                            player = player.copy(
+                                flagshipNames = movedNames,
+                                flagshipConditions = player.flagshipConditions - fromKey + (toKey to movedCondition)
+                            )
+                        }
                     } else {
                         // Планета больше не наша: корабли, десант и груз не оседают
                         // у соперника, а идут обратным рейсом на базу.
@@ -2564,7 +2660,9 @@ class LocalAuthoritativeServer(
                                 TechTree.defenseMultiplier(state.techTree)
                             } else {
                                 1.0
-                            }
+                            },
+                            damageRules = balanceConfig.battleDamage,
+                            operationKind = BattleOperationKind.COLONY_ASSAULT
                         )
                     )
                     val rawReport = resolution.report
@@ -2573,7 +2671,7 @@ class LocalAuthoritativeServer(
                     // бой отнимал бы стартовый мир и приводил к game over.
                     val homeProtected = targetPlanet.ownerId
                         ?.let { owner -> state.homeSystemIdOf(owner) == targetPlanet.systemId } ?: false
-                    val report = if (rawReport.isPlanetCaptured && homeProtected) {
+                    var report = if (rawReport.isPlanetCaptured && homeProtected) {
                         rawReport.copy(
                             isPlanetCaptured = false,
                             lootedResources = Resources(),
@@ -2581,6 +2679,36 @@ class LocalAuthoritativeServer(
                         )
                     } else {
                         rawReport
+                    }
+                    // Поражение с флагманом: носитель не теряется, а уходит
+                    // аварийным варпом на ближайшую свою колонию повреждённым.
+                    if (report.winnerId != state.player.id) {
+                        val battleSnapshot = state.copy(
+                            planets = planets.values.toList(),
+                            player = player
+                        )
+                        val warp = FlagshipOps.applyEmergencyWarp(
+                            state = battleSnapshot,
+                            report = report,
+                            originPlanetId = orbitMission.originPlanetId,
+                            battleSystemId = targetPlanet.systemId,
+                            committedShips = orbitMission.ships,
+                            rules = balanceConfig.flagshipRepair
+                        )
+                        warp.destination?.let { refuge ->
+                            report = warp.report
+                            player = warp.state.player
+                            warp.state.planets.firstOrNull { it.id == refuge.id }?.let { planets[refuge.id] = it }
+                            empireEventsToAdd += EmpireEvent(
+                                id = "evt_${UUID.randomUUID()}",
+                                timestamp = now,
+                                kind = EmpireEventKind.BATTLE_LOST,
+                                title = "АВАРИЙНЫЙ ВАРП: ${refuge.name.uppercase()}",
+                                detail = warp.message.uppercase(),
+                                planetId = refuge.id,
+                                battleId = report.battleId
+                            )
+                        }
                     }
                     reports += report
                     empireEventsToAdd += EmpireEvent(
@@ -3200,7 +3328,11 @@ class LocalAuthoritativeServer(
         block: (GameState, Long) -> GameState
     ): GameState = mutex.withLock {
         val realNow = clock()
-        val current = advance(_authoritativeState.value, realNow)
+        val advanced = advance(_authoritativeState.value, realNow)
+        // Завершённые ремонты флагманов снимаются лениво и детерминированно:
+        // отметка повреждения не остаётся висеть после окончания таймера.
+        val sweptPlayer = FlagshipConditions.swept(advanced.player, advanced.serverTimestamp)
+        val current = if (sweptPlayer === advanced.player) advanced else advanced.copy(player = sweptPlayer)
         // Команды получают уже «догнанное» (и, при ускорении, масштабированное)
         // время, чтобы таймеры/прибытие считались в том же масштабе, что и тики.
         val now = current.serverTimestamp

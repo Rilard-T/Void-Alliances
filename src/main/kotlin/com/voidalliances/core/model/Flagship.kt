@@ -181,6 +181,112 @@ object FlagshipNames {
 }
 
 /**
+ * Состояние конкретного носителя: повреждение после аварийного варпа и ремонт.
+ *
+ * Флагман никогда не теряется навсегда: при поражении он уходит в аварийный
+ * варп на свою ближайшую колонию с [damagePercent] = 100 и не может вылетать
+ * в бой, пока ремонт не завершён. Все поля имеют безопасные дефолты, поэтому
+ * старые сейвы читаются как «носитель цел».
+ */
+@Serializable
+data class FlagshipCondition(
+    val flagshipId: String = "",
+    val tier: ShipTier = ShipTier.MK1,
+    /** Остаточный урон в процентах: 0 — исправен, 100 — тяжёлое повреждение. */
+    val damagePercent: Int = 0,
+    val repairStartedAt: Long = 0L,
+    val repairCompletesAt: Long = 0L,
+    /** Ветеранский ранг и опыт переживают варп и ремонт. */
+    val veteranRank: Int = 0,
+    val veteranXp: Int = 0
+) {
+    val damaged: Boolean get() = damagePercent > 0
+
+    val repairing: Boolean
+        get() = repairStartedAt > 0L && repairCompletesAt > repairStartedAt
+
+    /** Ремонт запущен и ещё не закончился на момент [now]. */
+    fun isUnderRepair(now: Long): Boolean = repairing && now < repairCompletesAt
+
+    /** Ремонт поставлен и уже завершился на момент [now]. */
+    fun isRepaired(now: Long): Boolean = repairing && now >= repairCompletesAt
+
+    /** Готов ли носитель к боевому вылету. */
+    fun isCombatReady(now: Long): Boolean = !damaged || isRepaired(now)
+
+    /** Прогресс ремонта 0..1 (1.0 — ремонт не требуется или уже завершён). */
+    fun repairProgress(now: Long): Float {
+        if (!damaged) return 1f
+        if (!repairing) return 0f
+        if (now >= repairCompletesAt) return 1f
+        if (now <= repairStartedAt) return 0f
+        val total = (repairCompletesAt - repairStartedAt).coerceAtLeast(1L)
+        return ((now - repairStartedAt).toFloat() / total.toFloat()).coerceIn(0f, 1f)
+    }
+
+    /** Тот же носитель после ремонта: урон и таймеры сброшены, ветеранство сохранено. */
+    fun repairedCopy(now: Long): FlagshipCondition = copy(
+        damagePercent = 0,
+        repairStartedAt = 0L,
+        repairCompletesAt = 0L
+    )
+
+    /** Носитель сразу после аварийного варпа: тяжёлое повреждение, нужен ремонт. */
+    fun warpedCopy(newFlagshipId: String, newTier: ShipTier): FlagshipCondition = copy(
+        flagshipId = newFlagshipId,
+        tier = newTier,
+        damagePercent = 100,
+        repairStartedAt = 0L,
+        repairCompletesAt = 0L
+    )
+
+    companion object {
+        /** Тяжёлое повреждение после аварийного варпа. */
+        const val HEAVY_DAMAGE_PERCENT: Int = 100
+    }
+}
+
+/**
+ * Доступ к состоянию носителей по `flagshipId`
+ * (`planetId:ShipType.id`, см. [FlagshipNames]).
+ */
+object FlagshipConditions {
+
+    fun key(planetId: String, ship: ShipType): String = FlagshipNames.key(planetId, ship)
+
+    /** Состояние носителя: сохранённое или «цел» для старых сейвов. */
+    fun of(profile: PlayerProfile, planetId: String, ship: ShipType): FlagshipCondition {
+        val key = key(planetId, ship)
+        return profile.flagshipConditions[key] ?: FlagshipCondition(flagshipId = key, tier = ship.tier)
+    }
+
+    fun isCombatReady(profile: PlayerProfile, planetId: String, ship: ShipType, now: Long): Boolean =
+        of(profile, planetId, ship).isCombatReady(now)
+
+    /** Профиль с заменённым состоянием одного носителя. */
+    fun with(profile: PlayerProfile, condition: FlagshipCondition): PlayerProfile =
+        profile.copy(flagshipConditions = profile.flagshipConditions + (condition.flagshipId to condition))
+
+    /**
+     * Снимает отметку повреждения у носителей, чей ремонт уже завершился.
+     * Детерминированно от [now]; вызывается сервером на каждом мутировании.
+     */
+    fun swept(profile: PlayerProfile, now: Long): PlayerProfile {
+        if (profile.flagshipConditions.isEmpty()) return profile
+        var changed = false
+        val updated = profile.flagshipConditions.mapValues { (_, condition) ->
+            if (condition.damaged && condition.isRepaired(now)) {
+                changed = true
+                condition.repairedCopy(now)
+            } else {
+                condition
+            }
+        }
+        return if (changed) profile.copy(flagshipConditions = updated) else profile
+    }
+}
+
+/**
  * Готовый флот для быстрой отправки: флагман + его ангар.
  *
  * Пресеты хранятся в [GameState.fleetPresets] и позволяют отправлять 2 и более

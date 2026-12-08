@@ -99,6 +99,8 @@ fun FleetTroopScreen(
     ) -> Unit = { _, _, _, _ -> },
     /** Апгрейд существующего флагмана на следующий тир на планете остановки. */
     onUpgradeFlagship: (planetId: String, flagship: ShipType) -> Unit = { _, _ -> },
+    /** Ремонт повреждённого аварийным варпом флагмана со склада планеты. */
+    onRepairFlagship: (planetId: String, flagship: ShipType) -> Unit = { _, _ -> },
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -250,6 +252,14 @@ fun FleetTroopScreen(
                                     entry = entry,
                                     name = FlagshipNames.nameOf(state.player, entry.planetId, entry.ship),
                                     accent = accent,
+                                    now = now,
+                                    condition = com.voidalliances.core.model.FlagshipConditions.of(
+                                        state.player,
+                                        entry.planetId,
+                                        entry.ship,
+                                    ),
+                                    repairCost = state.balanceConfig.flagshipRepair.cost(entry.ship.tier),
+                                    onRepair = { onRepairFlagship(entry.planetId, entry.ship) },
                                     targets = ownedPlanets.filter { it.id != entry.planetId },
                                     onRename = { newName ->
                                         onRenameFlagship(
@@ -454,6 +464,11 @@ private fun FlagshipEntryCard(
     onUpgrade: () -> Unit,
     onRelocate: (String) -> Unit,
     onPlanChange: (Map<TroopType, Int>) -> Unit,
+    now: Long = 0L,
+    condition: com.voidalliances.core.model.FlagshipCondition =
+        com.voidalliances.core.model.FlagshipCondition(),
+    repairCost: Resources = Resources(),
+    onRepair: () -> Unit = {},
 ) {
     var renaming by remember(entry.planetId, entry.ship.id) { mutableStateOf(false) }
     var draft by remember(name) { mutableStateOf(name) }
@@ -485,6 +500,43 @@ private fun FlagshipEntryCard(
                 )
             }
             VisorBadge(text = "НОСИТЕЛЬ ${entry.ship.tier.name}", color = VisorColors.VoidCores)
+        }
+
+        // [BTL-03] Состояние повреждённого флагмана: ремонт и блокировка вылетов.
+        if (condition.damaged) {
+            val underRepair = condition.isUnderRepair(now)
+            VisorBadge(
+                text = if (underRepair) "РЕМОНТ В ПРОЦЕССЕ" else "ТРЕБУЕТСЯ РЕМОНТ",
+                color = VisorColors.Warning,
+            )
+            VisorProgressBar(
+                fraction = condition.repairProgress(now),
+                fillColor = VisorColors.Warning,
+                height = 4.dp,
+            )
+            if (underRepair) {
+                VisorText(
+                    "ГОТОВ ЧЕРЕЗ ${formatDuration((condition.repairCompletesAt - now).coerceAtLeast(0L))}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                )
+            } else {
+                val affordable = entry.planetResources.covers(repairCost)
+                VisorText(
+                    "РЕМОНТ: MTL ${repairCost.metal.toLong()} · GAS ${repairCost.gas.toLong()} · " +
+                        "CRY ${repairCost.crystals.toLong()}",
+                    style = VisorType.micro,
+                    color = if (affordable) VisorColors.TextPrimary else VisorColors.TextSecondary,
+                    maxLines = 2,
+                )
+                VisorPrimaryButton(
+                    label = "РЕМОНТИРОВАТЬ",
+                    onClick = onRepair,
+                    enabled = affordable,
+                    accent = VisorColors.Warning,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                )
+            }
         }
 
         VisorStatWell(Modifier.fillMaxWidth()) {

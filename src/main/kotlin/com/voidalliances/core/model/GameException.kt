@@ -35,7 +35,16 @@ enum class GameErrorCode {
     BUILDING_DAMAGED,
 
     /** Здание не повреждено: чинить нечего. */
-    BUILDING_NOT_DAMAGED
+    BUILDING_NOT_DAMAGED,
+
+    /** Флагман повреждён аварийным варпом: боевой вылет заблокирован до ремонта. */
+    FLAGSHIP_DAMAGED,
+
+    /** Флагман не повреждён: ремонт не требуется. */
+    FLAGSHIP_NOT_DAMAGED,
+
+    /** Ремонт флагмана уже запущен. */
+    FLAGSHIP_REPAIR_IN_PROGRESS
 }
 
 /** Ошибка бизнес-логики авторитарного сервера. */

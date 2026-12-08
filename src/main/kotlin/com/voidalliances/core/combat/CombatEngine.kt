@@ -217,15 +217,28 @@ class CombatEngine {
             Resources()
         }
 
+        // Наземная фаза: 4 тактических сектора, привязанных к реальным
+        // постройкам планеты, и мягкий ступенчатый урон зданиям (5–40%).
+        // Здание не сносится в ноль и не теряет уровень — только целостность.
+        val groundOutcome = GroundAssault.resolve(
+            planet = setup.planet,
+            seed = setup.seed,
+            groundFought = landed && defenderGround.isNotEmpty(),
+            groundWonByAttacker = groundWonByAttacker,
+            spaceWonByAttacker = spaceWonByAttacker,
+            captured = isPlanetCaptured,
+            rules = setup.damageRules
+        )
+
         val updatedPlanet = if (isPlanetCaptured) {
-            setup.planet.copy(
+            groundOutcome.planet.copy(
                 ownerId = setup.attacker.playerId,
                 resources = setup.planet.resources - lootedResources,
                 garrison = attackerTroopSurvivors,
                 stationedFleet = attackerShipSurvivors
             )
         } else {
-            setup.planet.copy(
+            groundOutcome.planet.copy(
                 garrison = defenderTroopSurvivors,
                 stationedFleet = defenderShipSurvivors
             )
@@ -262,6 +275,10 @@ class CombatEngine {
             survivingDefenderShips = defenderShipSurvivors,
             survivingDefenderTroops = defenderTroopSurvivors,
             survivingDefenderTurrets = turretSurvivors,
+            targetName = setup.planet.name,
+            operationKind = setup.operationKind,
+            groundSectors = groundOutcome.sectors,
+            buildingDamage = groundOutcome.buildingDamage,
             flagshipShipType = attackerFlagshipSquadId?.let { id ->
                 attackerSpace.firstOrNull { it.squadId == id }?.shipType
             }

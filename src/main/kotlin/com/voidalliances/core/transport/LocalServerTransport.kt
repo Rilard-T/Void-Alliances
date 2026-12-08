@@ -112,6 +112,11 @@ class LocalServerTransport(
         flagship: com.voidalliances.core.model.ShipType,
     ): GameState = server.upgradeFlagship(planetId, flagship)
 
+    override suspend fun repairFlagship(
+        planetId: String,
+        flagship: com.voidalliances.core.model.ShipType,
+    ): GameState = server.repairFlagship(planetId, flagship)
+
     override suspend fun acceptContract(contractId: String, planetId: String): GameState =
         server.acceptContract(contractId, planetId)
 

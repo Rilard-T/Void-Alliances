@@ -989,6 +989,27 @@ fun VoidAlliancesApp(
                                             }
                                         }
                                     },
+                                    flagshipCondition = stationedFlagship?.let {
+                                        com.voidalliances.core.model.FlagshipConditions.of(
+                                            state.player,
+                                            selectedStationedPlanet.id,
+                                            it,
+                                        )
+                                    },
+                                    flagshipRepairCost = stationedFlagship?.let {
+                                        state.balanceConfig.flagshipRepair.cost(it.tier)
+                                    } ?: Resources(),
+                                    now = now,
+                                    onRepairFlagship = {
+                                        if (stationedFlagship != null) {
+                                            run {
+                                                game.repairFlagship(
+                                                    selectedStationedPlanet.id,
+                                                    stationedFlagship,
+                                                )
+                                            }
+                                        }
+                                    },
                                     onOpenFleetTroops = {
                                         clearSelection()
                                         showFleetTroops = true
@@ -1260,6 +1281,7 @@ fun VoidAlliancesApp(
                             replay = replay,
                             accent = accent,
                             attackerFaction = state.player.faction,
+                            localPlayerId = state.player.id,
                             onExit = {
                                 activeReplay = null
                                 battleSummaryReport = replay.report
@@ -1350,6 +1372,9 @@ fun VoidAlliancesApp(
                             },
                             onUpgradeFlagship = { planetId, flagship ->
                                 run { game.upgradeFlagship(planetId, flagship) }
+                            },
+                            onRepairFlagship = { planetId, flagship ->
+                                run { game.repairFlagship(planetId, flagship) }
                             },
                             onRelocateFlagship = { originId, targetId, flagship, ships, troops ->
                                 run {

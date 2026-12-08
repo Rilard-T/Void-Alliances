@@ -64,6 +64,12 @@ data class PlayerProfile(
      * UI тогда показывает [flagshipName] или «ФЛАГМАН».
      */
     val flagshipNames: Map<String, String> = emptyMap(),
+    /**
+     * Состояние конкретных флагманов по их `flagshipId` (повреждение, ремонт,
+     * ветеранский ранг). Пустая карта — безопасный дефолт для старых сейвов:
+     * все носители считаются боеготовыми.
+     */
+    val flagshipConditions: Map<String, FlagshipCondition> = emptyMap(),
     val allianceTag: String? = null,
     val faction: Faction,
     val createdAt: Long = 0L,

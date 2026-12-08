@@ -2437,6 +2437,14 @@ fun StationedFleetFocusContent(
     onRenameFlagship: (String) -> Unit = {},
     /** Апгрейд MK1 → MK2 → MK3 на планете остановки. */
     onUpgradeFlagship: () -> Unit = {},
+    /** Состояние носителя: повреждение аварийным варпом и прогресс ремонта. */
+    flagshipCondition: com.voidalliances.core.model.FlagshipCondition? = null,
+    /** Стоимость ремонта по тиру (MTL / GAS / CRY). */
+    flagshipRepairCost: Resources = Resources(),
+    /** Текущее игровое время для прогресса ремонта. */
+    now: Long = 0L,
+    /** Запуск ремонта повреждённого флагмана со склада планеты. */
+    onRepairFlagship: () -> Unit = {},
 ) {
     var renaming by remember(planet.id, flagship?.id) { mutableStateOf(false) }
     var draft by remember(flagshipName) { mutableStateOf(flagshipName) }
@@ -2481,6 +2489,44 @@ fun StationedFleetFocusContent(
             color = VisorColors.VoidCores,
             maxLines = 2,
         )
+        // [BTL-03] Повреждённый флагман: ремонт и блокировка боевых вылетов.
+        if (flagshipCondition != null && flagshipCondition.damaged) {
+            val underRepair = flagshipCondition.isUnderRepair(now)
+            VisorBadge(
+                text = if (underRepair) "РЕМОНТ В ПРОЦЕССЕ" else "ТРЕБУЕТСЯ РЕМОНТ",
+                color = VisorColors.Warning,
+            )
+            VisorProgressBar(
+                fraction = flagshipCondition.repairProgress(now),
+                fillColor = VisorColors.Warning,
+                height = 4.dp,
+            )
+            if (underRepair) {
+                VisorText(
+                    "ГОТОВ ЧЕРЕЗ ${formatDuration((flagshipCondition.repairCompletesAt - now).coerceAtLeast(0L))} · " +
+                        "БОЕВЫЕ ВЫЛЕТЫ ЗАБЛОКИРОВАНЫ",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 2,
+                )
+            } else {
+                val affordable = planet.resources.covers(flagshipRepairCost)
+                VisorText(
+                    "РЕМОНТ: MTL ${flagshipRepairCost.metal.toLong()} · GAS ${flagshipRepairCost.gas.toLong()} · " +
+                        "CRY ${flagshipRepairCost.crystals.toLong()}",
+                    style = VisorType.micro,
+                    color = if (affordable) VisorColors.TextPrimary else VisorColors.TextSecondary,
+                    maxLines = 2,
+                )
+                VisorPrimaryButton(
+                    label = "РЕМОНТИРОВАТЬ",
+                    onClick = onRepairFlagship,
+                    enabled = affordable,
+                    accent = VisorColors.Warning,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
         // Апгрейд тира прямо с орбитальной карточки: цена — разница тиров и
         // списание со склада этой же планеты остановки.
         val nextTier = FlagshipUpgrade.nextTier(flagship.tier)

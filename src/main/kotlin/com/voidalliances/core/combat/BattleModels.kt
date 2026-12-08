@@ -1,5 +1,6 @@
 package com.voidalliances.core.combat
 
+import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.CosmeticLoadout
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.Planet
@@ -44,6 +45,11 @@ data class BattleSetup(
     val defenderCosmetics: CosmeticLoadout = CosmeticLoadout(),
     val seed: Long,
     val defenderDefenseMultiplier: Double = 1.0,
+    /** Мягкий урон зданиям планеты (значения из [com.voidalliances.core.balance.BalanceConfig]). */
+    val damageRules: com.voidalliances.core.balance.BalanceConfig.BattleDamageRules =
+        com.voidalliances.core.balance.BalanceConfig.BattleDamageRules(),
+    /** Тип операции для чистой шапки отчёта. */
+    val operationKind: BattleOperationKind = BattleOperationKind.COLONY_ASSAULT,
 ) {
     /**
      * Силы защитника, собранные из планеты. Единственный источник истины для боя,
@@ -70,6 +76,70 @@ data class BattleLosses(
     val totalUnits: Int
         get() = ships.values.sum() + troops.values.sum() + orbitalDefenseUnits
 }
+
+/** Тип операции для человекочитаемой шапки отчёта (никаких сырых ID). */
+@Serializable
+enum class BattleOperationKind(val title: String) {
+    COLONY_ASSAULT("ШТУРМ КОЛОНИИ"),
+    COLONY_DEFENSE("ОБОРОНА КОЛОНИИ"),
+    ANOMALY_BATTLE("БОЙ У АНОМАЛИИ"),
+    PIRATE_RAID("ПИРАТСКИЙ НАЛЁТ")
+}
+
+/**
+ * Тактический сектор наземной фазы `GROUND ASSAULT`.
+ *
+ * Секторы привязаны к реальным постройкам атакуемой планеты, поэтому в
+ * отчёте видно, какой узел инфраструктуры пострадал, а не абстрактный A/B/C.
+ */
+@Serializable
+enum class GroundSectorId(val displayName: String, val buildingTypes: List<BuildingType>) {
+    ORBITAL_PORT(
+        "ОРБИТАЛЬНЫЙ ПОРТ",
+        listOf(BuildingType.SHIPYARD, BuildingType.TRADE_HUB, BuildingType.STORAGE)
+    ),
+    COMMAND_CORE(
+        "КОМАНДНЫЙ ЦЕНТР",
+        listOf(BuildingType.HQ, BuildingType.BARRACKS, BuildingType.SCANNER)
+    ),
+    MINING_RIDGE(
+        "ДОБЫВАЮЩИЙ КОМПЛЕКС",
+        listOf(BuildingType.METAL_MINE, BuildingType.GAS_EXTRACTOR, BuildingType.CRYSTAL_SYNTHESIZER)
+    ),
+    SHIELD_RELAY(
+        "ЩИТОВОЙ УЗЕЛ",
+        listOf(BuildingType.ORBITAL_DEFENSE, BuildingType.TECH_LAB)
+    )
+}
+
+/** Статус сектора после штурма. */
+@Serializable
+enum class GroundSectorStatus(val displayName: String) {
+    HELD("УДЕРЖАН"),
+    BREACHED("ПРОРВАН"),
+    CAPTURED("ЗАХВАЧЕН")
+}
+
+/** Итог по одному тактическому сектору планеты. */
+@Serializable
+data class GroundSectorReport(
+    val sector: GroundSectorId = GroundSectorId.ORBITAL_PORT,
+    val status: GroundSectorStatus = GroundSectorStatus.HELD,
+    /** Человекочитаемые названия реальных зданий внутри сектора. */
+    val buildings: List<String> = emptyList(),
+    val slotIds: List<Int> = emptyList(),
+    val damagePercent: Int = 0
+)
+
+/** Мягкий урон конкретному зданию планеты (целостность, не снос). */
+@Serializable
+data class BuildingDamageReport(
+    val slotId: Int = -1,
+    val buildingName: String = "",
+    val damagePercent: Int = 0,
+    val integrityPercent: Int = 100,
+    val sector: GroundSectorId = GroundSectorId.ORBITAL_PORT
+)
 
 /** Косметика обеих сторон, нужная 3D-сцене для отрисовки скинов. */
 @Serializable
@@ -121,7 +191,17 @@ data class BattleReport(
      * владелец не меняется, трофеи не начисляются (защита от game over).
      * `false` в старых реплеях — планета либо захвачена, либо отбита.
      */
-    val homeSystemProtected: Boolean = false
+    val homeSystemProtected: Boolean = false,
+    /** Человекочитаемое имя цели: планета, колония или тип аномалии. */
+    val targetName: String = "",
+    /** Тип операции для чистой русской шапки отчёта и реплея. */
+    val operationKind: BattleOperationKind = BattleOperationKind.COLONY_ASSAULT,
+    /** 4 тактических сектора наземной фазы (пусто у старых реплеев). */
+    val groundSectors: List<GroundSectorReport> = emptyList(),
+    /** Мягкий урон зданиям планеты по итогам штурма. */
+    val buildingDamage: List<BuildingDamageReport> = emptyList(),
+    /** Строка о судьбе флагмана: аварийный варп, ремонт или целостность. */
+    val flagshipFate: String = ""
 ) {
     /** Упаковка в объект, который клиент кладёт в проигрыватель 3D-сцены. */
     fun toReplay(): BattleReplay {

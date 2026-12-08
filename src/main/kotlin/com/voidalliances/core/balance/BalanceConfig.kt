@@ -2,12 +2,25 @@ package com.voidalliances.core.balance
 
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+
+/** Ступень мягкого урона зданиям планеты по итогам штурма или налёта. */
+enum class BattleDamageTier {
+    /** Лёгкий налёт или отбитая атака: 5–10%. */
+    LIGHT,
+
+    /** Тяжёлый бой или прорыв части секторов: 15–20%. */
+    HEAVY,
+
+    /** Полное поражение обороны, захват или глубокий рейд: 30–40%. */
+    DECISIVE
+}
 
 /**
  * Структурированные параметры баланса, загружаемые сервером.
@@ -29,6 +42,8 @@ data class BalanceConfig(
     val biomes: BiomeModifiers = BiomeModifiers(),
     val missions: MissionRulesConfig = MissionRulesConfig(),
     val flagship: FlagshipRules = FlagshipRules(),
+    val flagshipRepair: FlagshipRepairRules = FlagshipRepairRules(),
+    val battleDamage: BattleDamageRules = BattleDamageRules(),
     val events: EventRules = EventRules(),
     val production: ProductionRules = ProductionRules(),
     val raids: RaidRules = RaidRules(),
@@ -170,6 +185,66 @@ data class BalanceConfig(
             val absMax = maxFlagshipsAbsolute.coerceAtLeast(base)
             return (base + (colonyCount - 1) * extra).coerceIn(1, absMax)
         }
+    }
+
+    /**
+     * Мягкий ступенчатый урон зданиям планеты по итогам штурма.
+     *
+     * Ни одно здание не сносится в ноль: 5–10% — лёгкий налёт или отбитая
+     * атака, 15–20% — тяжёлый бой и прорыв части секторов, 30–40% — полное
+     * поражение обороны / захват. Проценты считаются детерминированно от seed
+     * в [com.voidalliances.core.combat.GroundAssault].
+     */
+    @Serializable
+    data class BattleDamageRules(
+        val lightMinPercent: Int = 5,
+        val lightMaxPercent: Int = 10,
+        val heavyMinPercent: Int = 15,
+        val heavyMaxPercent: Int = 20,
+        val decisiveMinPercent: Int = 30,
+        val decisiveMaxPercent: Int = 40
+    ) {
+        fun percentRange(tier: BattleDamageTier): IntRange = when (tier) {
+            BattleDamageTier.LIGHT -> lightMinPercent..lightMaxPercent
+            BattleDamageTier.HEAVY -> heavyMinPercent..heavyMaxPercent
+            BattleDamageTier.DECISIVE -> decisiveMinPercent..decisiveMaxPercent
+        }
+    }
+
+    /**
+     * Стоимость и длительность ремонта повреждённого аварийным варпом флагмана.
+     *
+     * Ремонт оплачивается со склада планеты, на которой стоит носитель, и
+     * блокирует новые боевые вылеты до завершения таймера.
+     */
+    @Serializable
+    data class FlagshipRepairRules(
+        val mk1Metal: Double = 1_200.0,
+        val mk1Gas: Double = 800.0,
+        val mk1Crystals: Double = 150.0,
+        val mk1DurationMs: Long = 12L * 60_000L,
+        val mk2Metal: Double = 2_400.0,
+        val mk2Gas: Double = 1_600.0,
+        val mk2Crystals: Double = 320.0,
+        val mk2DurationMs: Long = 24L * 60_000L,
+        val mk3Metal: Double = 4_200.0,
+        val mk3Gas: Double = 2_800.0,
+        val mk3Crystals: Double = 600.0,
+        val mk3DurationMs: Long = 40L * 60_000L,
+        /** Урон, с которым носитель выходит из аварийного варпа. */
+        val emergencyDamagePercent: Int = 100
+    ) {
+        fun cost(tier: ShipTier): Resources = when (tier) {
+            ShipTier.MK1 -> Resources(metal = mk1Metal, gas = mk1Gas, crystals = mk1Crystals)
+            ShipTier.MK2 -> Resources(metal = mk2Metal, gas = mk2Gas, crystals = mk2Crystals)
+            ShipTier.MK3 -> Resources(metal = mk3Metal, gas = mk3Gas, crystals = mk3Crystals)
+        }
+
+        fun durationMs(tier: ShipTier): Long = when (tier) {
+            ShipTier.MK1 -> mk1DurationMs
+            ShipTier.MK2 -> mk2DurationMs
+            ShipTier.MK3 -> mk3DurationMs
+        }.coerceAtLeast(1_000L)
     }
 
     /** Пассивная генерация событий и активный поиск сканером. */
@@ -326,6 +401,29 @@ data class BalanceConfig(
             biomes = biomes.copy(
                 profileMultiplier = cautiousMultiplier(biomes.profileMultiplier, d.biomes.profileMultiplier),
                 otherMultiplier = cautiousMultiplier(biomes.otherMultiplier, d.biomes.otherMultiplier)
+            ),
+            battleDamage = battleDamage.copy(
+                lightMinPercent = battleDamage.lightMinPercent.coerceIn(1, 60),
+                lightMaxPercent = battleDamage.lightMaxPercent.coerceIn(1, 60),
+                heavyMinPercent = battleDamage.heavyMinPercent.coerceIn(1, 60),
+                heavyMaxPercent = battleDamage.heavyMaxPercent.coerceIn(1, 60),
+                decisiveMinPercent = battleDamage.decisiveMinPercent.coerceIn(1, 60),
+                decisiveMaxPercent = battleDamage.decisiveMaxPercent.coerceIn(1, 60)
+            ),
+            flagshipRepair = flagshipRepair.copy(
+                mk1Metal = flagshipRepair.mk1Metal.coerceAtLeast(0.0),
+                mk1Gas = flagshipRepair.mk1Gas.coerceAtLeast(0.0),
+                mk1Crystals = flagshipRepair.mk1Crystals.coerceAtLeast(0.0),
+                mk1DurationMs = positive(flagshipRepair.mk1DurationMs, d.flagshipRepair.mk1DurationMs),
+                mk2Metal = flagshipRepair.mk2Metal.coerceAtLeast(0.0),
+                mk2Gas = flagshipRepair.mk2Gas.coerceAtLeast(0.0),
+                mk2Crystals = flagshipRepair.mk2Crystals.coerceAtLeast(0.0),
+                mk2DurationMs = positive(flagshipRepair.mk2DurationMs, d.flagshipRepair.mk2DurationMs),
+                mk3Metal = flagshipRepair.mk3Metal.coerceAtLeast(0.0),
+                mk3Gas = flagshipRepair.mk3Gas.coerceAtLeast(0.0),
+                mk3Crystals = flagshipRepair.mk3Crystals.coerceAtLeast(0.0),
+                mk3DurationMs = positive(flagshipRepair.mk3DurationMs, d.flagshipRepair.mk3DurationMs),
+                emergencyDamagePercent = flagshipRepair.emergencyDamagePercent.coerceIn(1, 100)
             ),
             flagship = flagship.copy(
                 mk1Slots = flagship.mk1Slots.coerceAtLeast(1),
