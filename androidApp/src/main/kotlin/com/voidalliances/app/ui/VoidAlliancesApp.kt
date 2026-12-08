@@ -1,5 +1,6 @@
 package com.voidalliances.app.ui
 
+import android.app.Activity
 import com.voidalliances.app.debug.DevLog
 import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.render.ScreenProjection
@@ -88,6 +89,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.voidalliances.app.ota.OtaAssets
@@ -158,6 +160,8 @@ fun VoidAlliancesApp(
     var showBaseSlots by remember { mutableStateOf(false) }
     // [UX-02] Сводка колоний «Империя».
     var showEmpireOverview by remember { mutableStateOf(false) }
+    // [V10-01] Подтверждение выхода по системной кнопке «Назад» на корневом уровне.
+    var showExitConfirm by remember { mutableStateOf(false) }
     // [V9-18] Центрированный полноэкранный диалог переименования флагмана с орбиты (`flagshipKey` -> `initialName`).
     var orbitFlagshipRenameTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     // Быстрый вход в «ФЛОТ → ТРАНСПОРТ»: планета-цель из карточки колонии.
@@ -283,8 +287,13 @@ fun VoidAlliancesApp(
     val modalOpen = showSettings || showProfile || showCosmetics || battleSummaryReport != null ||
         activeReplay != null || showEmpireLog || showAlliance || showFleetTroops || showContracts || showTech ||
         showDebugLog || showAdminPanel || showOfflineSummary || showOtaOverlay ||
-        showBaseSlots || showEmpireOverview || orbitFlagshipRenameTarget != null || !state.profileInitialized
+        showBaseSlots || showEmpireOverview || orbitFlagshipRenameTarget != null ||
+        showExitConfirm || !state.profileInitialized
     val overlayOpen = modalOpen || drawerOpen
+    // «Назад» не выходит из приложения молча: открытые слои закрываются штатно,
+    // а на корневом уровне спрашиваем подтверждение (V10-01).
+    BackHandler(enabled = showExitConfirm) { showExitConfirm = false }
+    BackHandler(enabled = !overlayOpen) { showExitConfirm = true }
     // Сводка офлайна ждёт полной готовности стейта и загрузки: никогда не
     // появляется поверх «ЗАГРУЗКА ДАННЫХ» с нулями `+0 M · +0 G · +0 C`.
     val gameStateReady = state.serverTimestamp > 0L && state.systems.isNotEmpty() && !showOtaOverlay
@@ -1262,6 +1271,16 @@ fun VoidAlliancesApp(
                         .fillMaxSize()
                         .zIndex(40f),
                 ) {
+                    if (showExitConfirm) {
+                        ExitConfirmDialog(
+                            accent = accent,
+                            onDismiss = { showExitConfirm = false },
+                            onExit = {
+                                showExitConfirm = false
+                                (context as? Activity)?.finish()
+                            },
+                        )
+                    }
                     if (showAdminPanel) {
                         DevMenuDialog(
                             game = game,
@@ -1984,5 +2003,64 @@ private fun ColonySlotRegistryItem(
                 )
             }
         }
+    }
+}
+
+/**
+ * [V10-01] Подтверждение выхода из приложения: системная кнопка «Назад» на
+ * корневом уровне не закрывает игру без предупреждения.
+ */
+@Composable
+private fun ExitConfirmDialog(
+    accent: Color,
+    onDismiss: () -> Unit,
+    onExit: () -> Unit,
+) {
+    VisorModalBackdrop(onDismiss = onDismiss) {
+        VisorPanelShell(
+            accent = accent,
+            containerAlpha = 0.98f,
+            contentPadding = PaddingValues(12.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.9f)
+                .widthIn(max = 420.dp),
+        ) {
+            VisorModalHeader(
+                title = "ВЫХОД ИЗ ПРИЛОЖЕНИЯ",
+                accent = accent,
+                onClose = onDismiss,
+            )
+            VisorText(
+                "Локальный прогресс и активные таймеры сохраняются в стейте. " +
+                    "Непереданные черновики и ввод будут закрыты.",
+                style = VisorType.micro,
+                color = VisorColors.TextSecondary,
+                maxLines = 4,
+            )
+            Spacer(Modifier.height(2.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                VisorSecondaryButton(
+                    label = "ОСТАТЬСЯ",
+                    accent = accent,
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f).heightIn(min = 30.dp),
+                )
+                VisorPrimaryButton(
+                    label = "ВЫЙТИ",
+                    accent = accent,
+                    onClick = onExit,
+                    modifier = Modifier.weight(1f).heightIn(min = 30.dp),
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Exit confirm 800x360", widthDp = 800, heightDp = 360, showBackground = true)
+@Preview(name = "Exit confirm 800x360 (1.3x)", widthDp = 800, heightDp = 360, fontScale = 1.3f, showBackground = true)
+@Composable
+private fun PreviewExitConfirmDialog() {
+    Box(Modifier.fillMaxSize().background(VisorColors.BgDeep)) {
+        ExitConfirmDialog(accent = VisorColors.AccentPrimary, onDismiss = {}, onExit = {})
     }
 }
