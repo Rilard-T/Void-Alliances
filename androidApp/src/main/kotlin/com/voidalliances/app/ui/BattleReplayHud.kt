@@ -102,8 +102,20 @@ fun BattleReplayHud(
     localPlayerId: String = "",
 ) {
     val report = replay.report
-    var tabIndex by remember(replay) { mutableIntStateOf(0) }
-    val tabs = ReplayTab.entries
+    val isAnomalyBattle = report.operationKind == BattleOperationKind.ANOMALY_BATTLE ||
+        report.planetId.startsWith("anomaly_", ignoreCase = true) ||
+        report.battleId.contains("ANOMALY", ignoreCase = true)
+    val tabs = remember(isAnomalyBattle) {
+        if (isAnomalyBattle) listOf(ReplayTab.ORBIT, ReplayTab.SUMMARY) else ReplayTab.entries
+    }
+    var selectedTab by remember(report.battleId) { mutableStateOf(ReplayTab.ORBIT) }
+    LaunchedEffect(report.battleId, isAnomalyBattle) {
+        if (selectedTab !in tabs) {
+            selectedTab = ReplayTab.ORBIT
+        }
+    }
+    val activeTab = if (selectedTab in tabs) selectedTab else ReplayTab.ORBIT
+    val tabIndex = tabs.indexOf(activeTab).coerceAtLeast(0)
     val balance = remember(replay, playbackMs / 120L) { forceBalanceAt(report, playbackMs) }
     val outcome = outcomeLabel(report, localPlayerId)
     val headlineColor = if (outcome == "ПОРАЖЕНИЕ") VisorColors.Danger else accent
@@ -122,12 +134,12 @@ fun BattleReplayHud(
             tabs = tabs.map { it.title to null },
             selectedIndex = tabIndex,
             accent = accent,
-            onSelect = { tabIndex = it.coerceIn(0, tabs.lastIndex) },
+            onSelect = { idx -> selectedTab = tabs[idx.coerceIn(0, tabs.lastIndex)] },
             height = 24.dp,
         )
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (tabs[tabIndex]) {
+            when (activeTab) {
                 ReplayTab.ORBIT -> OrbitalPhaseTab(
                     report = report,
                     balance = balance,

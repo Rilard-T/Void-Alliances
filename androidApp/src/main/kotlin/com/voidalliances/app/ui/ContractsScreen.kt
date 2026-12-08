@@ -123,7 +123,7 @@ fun ContractsScreen(
                 // на 800×360 при шрифте 1.3× без прокрутки: строка вкладок
                 // связных + одна строка сводки (актив, репутация, склад).
                 VisorTabStrip(
-                    tabs = NpcBroker.ordered().map { it.displayName to brokerColor(it) },
+                    tabs = NpcBroker.ordered().map { brokerTabLabel(it) to brokerColor(it) },
                     selectedIndex = brokerIndex,
                     accent = accent,
                     onSelect = { brokerIndex = it },
@@ -603,9 +603,14 @@ private fun ContractCard(
                 color = VisorColors.TextDim,
                 maxLines = 3,
             )
+            val rewardParts = buildList {
+                val resText = formatResources(contract.reward)
+                if (resText != "—") add(resText)
+                if (contract.rewardVoidCores > 0L) add("${contract.rewardVoidCores} VC")
+                add("+${contract.reputationGain} РЕП.")
+            }.joinToString(" · ")
             VisorText(
-                "НАГРАДА: ${formatResources(contract.reward)} · ${contract.rewardVoidCores} VC · " +
-                    "+${contract.reputationGain} РЕП.",
+                "НАГРАДА: $rewardParts",
                 style = VisorType.micro,
                 color = VisorColors.VoidCores,
                 maxLines = 2,
@@ -680,6 +685,12 @@ private fun BoxDivider() {
 
 /** Единая тактическая палитра Starlight HUD и сохранение иконки вида NPC-связного. */
 private fun brokerColor(broker: NpcBroker): Color = VisorColors.AccentPrimary
+
+private fun brokerTabLabel(broker: NpcBroker): String = when (broker) {
+    NpcBroker.AEGIS_UNION -> "Союз Эгиды"
+    NpcBroker.VESPERA_PACT -> "Пакт Весперы"
+    NpcBroker.KRYOS_DOMINION -> "Доминион Криоса"
+}
 
 private fun brokerFaction(broker: NpcBroker): Faction = when (broker) {
     NpcBroker.AEGIS_UNION -> Faction.AEGIS

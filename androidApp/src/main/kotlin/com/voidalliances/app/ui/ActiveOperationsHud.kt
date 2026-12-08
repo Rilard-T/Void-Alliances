@@ -37,11 +37,31 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.voidalliances.core.balance.SpeedupKind
+import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.TroopCatalog
 import com.voidalliances.core.raid.RaidIntel
 import java.util.Locale
+
+private data class ActiveOperationEntry(
+    val key: String,
+    val tag: String,
+    val tagColor: Color,
+    val icon: ImageVector?,
+    val title: String,
+    val status: String,
+    val progress: Float? = null,
+    val actionLabel: String? = null,
+    val actionShowVcIcon: Boolean = false,
+    val actionEnabled: Boolean = false,
+    val accent: Color,
+    val onAction: () -> Unit = {},
+    val recallLabel: String? = null,
+    val onRecall: () -> Unit = {},
+)
 
 /**
  * Collapsible Active Operations HUD showing live base constructions, shipyard/barracks queues,
@@ -56,6 +76,7 @@ fun ActiveOperationsHud(
     onSpeedUpShipOrder: (planetId: String, orderId: String) -> Unit,
     onSpeedUpTroopOrder: (planetId: String, orderId: String) -> Unit,
     onCollectMission: (missionId: String) -> Unit,
+    onSpeedUpOrbitalDefenseOrder: (planetId: String, orderId: String) -> Unit = { _, _ -> },
     /**
      * Ручной отзыв флота домой (кнопка [ВЕРНУТЬ] в строке миссии).
      * Сервер снимает миссию и возвращает корабли/десант/груз на базу.
@@ -77,21 +98,262 @@ fun ActiveOperationsHud(
     }
 
     val ownPlanets = state.planets.filter { it.ownerId == state.player.id }
-    val activeUpgrades = ownPlanets.flatMap { planet ->
-        planet.slots.filter { it.isUpgrading }.map { slot -> planet to slot }
-    }
-    val shipOrders = ownPlanets.flatMap { planet ->
-        planet.shipBuildQueue.map { order -> planet to order }
-    }
-    val troopOrders = ownPlanets.flatMap { planet ->
-        planet.troopBuildQueue.map { order -> planet to order }
-    }
-    val missions = state.fleets
     val pendingRaids = state.activeRaids.filter { it.arrivesAt > now }.sortedBy { it.arrivesAt }
     // Ступень разведки налётов: таймер открывается со среднего сканера,
     // сила и состав — только с высокого ([RaidIntel]).
     val raidScannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id)
-    val totalOps = activeUpgrades.size + shipOrders.size + troopOrders.size + missions.size + pendingRaids.size
+    val speedupRules = state.balanceConfig.speedup
+
+    // Единый источник строк и счётчика: число на кнопке «ОПЕРАЦИИ · N» и
+    // строки внутри раскрытой панели строятся из одного списка `operations`.
+    val operations = buildList {
+        // 0. Incoming pirate raids
+        pendingRaids.forEach { raid ->
+            val planetName = state.planet(raid.targetPlanetId)?.name?.uppercase(Locale.US) ?: raid.targetPlanetId
+            val intel = RaidIntel.report(
+                raid = raid,
+                scannerLevel = raidScannerLevel,
+                now = now,
+                planetName = state.planet(raid.targetPlanetId)?.name,
+            )
+            val arrivalText = intel.etaMs
+                ?.let { "ПРИБЫТИЕ · ${formatDuration(it)}" }
+                ?: "ПРИБЫТИЕ · СРОК НЕИЗВЕСТЕН"
+            add(
+                ActiveOperationEntry(
+                    key = "raid_${raid.id}",
+                    tag = "НАЛЁТ",
+                    tagColor = VisorColors.PirateRaid,
+                    icon = VisorIcons.FactionPirates,
+                    title = "$planetName · ${intel.powerLabel}",
+                    status = intel.compositionLabel?.let { "$arrivalText · $it" } ?: arrivalText,
+                    accent = VisorColors.PirateRaid,
+                ),
+            )
+        }
+
+        // 1. Base constructions
+        ownPlanets.forEach { planet ->
+            val techLabLevel = planet.slots
+                .filter { it.type == BuildingType.TECH_LAB }
+                .maxOfOrNull { it.effectiveLevel } ?: 0
+            planet.slots.filter { it.isUpgrading }.forEach { slot ->
+                val complete = slot.upgradeCompletesAt ?: now
+                val rem = (complete - now).coerceAtLeast(0L)
+                val totalMs = slot.type?.let { type ->
+                    Economy.upgradeDurationSeconds(
+                        type = type,
+                        currentLevel = slot.level,
+                        hqLevel = planet.hqLevel,
+                        techLabLevel = techLabLevel,
+                        techTree = state.techTree,
+                    ).coerceAtLeast(1L) * 1000L
+                } ?: 1_000L
+                val progress = (1f - rem.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD)
+                add(
+                    ActiveOperationEntry(
+                        key = "upg_${planet.id}_${slot.slotId}",
+                        tag = "СТРОЙ",
+                        tagColor = VisorColors.VesperaAccent,
+                        icon = slot.type?.let { VisorIcons.buildingIcon(it) },
+                        title = "${slot.type?.let(::shortName) ?: "УЧАСТОК"} УР.${slot.level + 1} · ${planet.name.uppercase(Locale.US)}",
+                        status = formatDuration(rem),
+                        progress = progress,
+                        actionLabel = formatSpeedupLabel(cost, compact = true),
+                        actionShowVcIcon = cost > 0L,
+                        actionEnabled = state.player.voidCores >= cost,
+                        accent = if (cost > 0L) VisorColors.VoidCores else accent,
+                        onAction = { onSpeedUpBuilding(planet.id, slot.slotId) },
+                    ),
+                )
+            }
+
+            // 2. Shipyard orders (последовательная очередь Верфи)
+            planet.shipBuildQueue.forEachIndexed { idx, order ->
+                val rem = (order.completesAt - now).coerceAtLeast(0L)
+                val orderDurationMs = (
+                    Economy.shipBuildSeconds(order.shipType, techLabLevel) *
+                        order.remainingCount.toLong() * 1000L
+                    ).coerceAtLeast(1_000L)
+                val prevCompletesAt = planet.shipBuildQueue.getOrNull(idx - 1)?.completesAt
+                val orderStartAt = prevCompletesAt ?: (order.completesAt - orderDurationMs)
+                val progress = when {
+                    now <= orderStartAt -> 0f
+                    now >= order.completesAt -> 1f
+                    else -> ((now - orderStartAt).toFloat() / (order.completesAt - orderStartAt).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                }
+                val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD)
+                add(
+                    ActiveOperationEntry(
+                        key = "ship_${planet.id}_${order.orderId}",
+                        tag = "ВЕРФЬ",
+                        tagColor = accent,
+                        icon = VisorIcons.shipSilhouette(order.shipType.hull),
+                        title = "${order.shipType.hull.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
+                        status = formatDuration(rem),
+                        progress = progress,
+                        actionLabel = formatSpeedupLabel(cost, compact = true),
+                        actionShowVcIcon = cost > 0L,
+                        actionEnabled = state.player.voidCores >= cost,
+                        accent = if (cost > 0L) VisorColors.VoidCores else accent,
+                        onAction = { onSpeedUpShipOrder(planet.id, order.orderId) },
+                    ),
+                )
+            }
+
+            // 3. Barracks orders (последовательная очередь Казарм)
+            planet.troopBuildQueue.forEachIndexed { idx, order ->
+                val rem = (order.completesAt - now).coerceAtLeast(0L)
+                val unitSec = (TroopCatalog.buildSeconds(order.troopType).toDouble() / (1.0 + 0.1 * techLabLevel))
+                    .toLong()
+                    .coerceAtLeast(1L)
+                val orderDurationMs = (unitSec * order.remainingCount.toLong() * 1000L).coerceAtLeast(1_000L)
+                val prevCompletesAt = planet.troopBuildQueue.getOrNull(idx - 1)?.completesAt
+                val orderStartAt = prevCompletesAt ?: (order.completesAt - orderDurationMs)
+                val progress = when {
+                    now <= orderStartAt -> 0f
+                    now >= order.completesAt -> 1f
+                    else -> ((now - orderStartAt).toFloat() / (order.completesAt - orderStartAt).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                }
+                val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD)
+                add(
+                    ActiveOperationEntry(
+                        key = "troop_${planet.id}_${order.orderId}",
+                        tag = "КАЗАРМЫ",
+                        tagColor = accent,
+                        icon = VisorIcons.troopIcon(order.troopType),
+                        title = "${order.troopType.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
+                        status = formatDuration(rem),
+                        progress = progress,
+                        actionLabel = formatSpeedupLabel(cost, compact = true),
+                        actionShowVcIcon = cost > 0L,
+                        actionEnabled = state.player.voidCores >= cost,
+                        accent = if (cost > 0L) VisorColors.VoidCores else accent,
+                        onAction = { onSpeedUpTroopOrder(planet.id, order.orderId) },
+                    ),
+                )
+            }
+
+            // 4. Orbital defense turret queue (ПВО)
+            val orbitalLevel = planet.slots
+                .firstOrNull { it.type == BuildingType.ORBITAL_DEFENSE }
+                ?.level
+                ?.coerceAtLeast(1) ?: 1
+            planet.orbitalDefenseBuildQueue.forEachIndexed { idx, order ->
+                val rem = (order.completesAt - now).coerceAtLeast(0L)
+                val orderDurationMs = (
+                    Economy.orbitalDefenseBuildSeconds(orbitalLevel, order.remainingCount, state.techTree) * 1000L
+                    ).coerceAtLeast(1_000L)
+                val prevCompletesAt = planet.orbitalDefenseBuildQueue.getOrNull(idx - 1)?.completesAt
+                val orderStartAt = prevCompletesAt ?: (order.completesAt - orderDurationMs)
+                val progress = when {
+                    now <= orderStartAt -> 0f
+                    now >= order.completesAt -> 1f
+                    else -> ((now - orderStartAt).toFloat() / (order.completesAt - orderStartAt).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                }
+                val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD)
+                add(
+                    ActiveOperationEntry(
+                        key = "aa_${planet.id}_${order.orderId}",
+                        tag = "ПВО",
+                        tagColor = accent,
+                        icon = VisorIcons.buildingIcon(BuildingType.ORBITAL_DEFENSE),
+                        title = "Турели ПВО ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
+                        status = formatDuration(rem),
+                        progress = progress,
+                        actionLabel = formatSpeedupLabel(cost, compact = true),
+                        actionShowVcIcon = cost > 0L,
+                        actionEnabled = state.player.voidCores >= cost,
+                        accent = if (cost > 0L) VisorColors.VoidCores else accent,
+                        onAction = { onSpeedUpOrbitalDefenseOrder(planet.id, order.orderId) },
+                    ),
+                )
+            }
+        }
+
+        // 5. Active fleets (transports, scouts, attacks, PvE raids, returning)
+        state.fleets.forEach { mission ->
+            val originName = state.planet(mission.originPlanetId)?.name?.uppercase(Locale.US) ?: mission.originPlanetId
+            val targetName = mission.targetName?.uppercase(Locale.US)
+                ?: mission.targetPlanetId?.let { state.planet(it)?.name?.uppercase(Locale.US) }
+                ?: mission.targetAnomalyId?.let { state.anomaly(it)?.type?.displayName?.uppercase(Locale.US) ?: "АНОМАЛИЯ" }
+                ?: "ЦЕЛЬ"
+            val isArrived = mission.status == MissionStatus.ARRIVED
+            val orbitRemaining = mission.orbitRemainingSeconds(now) * 1000L
+            val isReturning = mission.status == MissionStatus.RETURNING
+            val route = if (isReturning) "$targetName → $originName" else "$originName → $targetName"
+            val noGroundForce = mission.missionType == MissionType.ATTACK && !mission.hasGroundAssaultForce
+            val tag = when {
+                isArrived -> "ОРБИТА"
+                isReturning -> "ВОЗВР"
+                mission.targetAnomalyId != null -> "РЕЙД"
+                else -> when (mission.missionType) {
+                    MissionType.ATTACK -> "АТАКА"
+                    MissionType.TRANSPORT -> "ГРУЗ"
+                    MissionType.DEPLOY -> "ПЕРЕБРОС"
+                    MissionType.COLONIZE -> "КОЛОНИЯ"
+                    MissionType.SPY -> "РАЗВЕДКА"
+                }
+            }
+            val peacefulMission = when (mission.missionType) {
+                MissionType.TRANSPORT, MissionType.SPY,
+                MissionType.DEPLOY, MissionType.COLONIZE -> true
+                MissionType.ATTACK -> false
+            }
+            val tagColor = when {
+                isArrived -> VisorColors.AegisAccent
+                isReturning -> accent
+                peacefulMission -> accent
+                else -> VisorColors.Warning
+            }
+            val missionIcon = when {
+                mission.targetAnomalyId != null -> VisorIcons.Crosshair
+                mission.missionType == MissionType.TRANSPORT -> VisorIcons.CargoContainer
+                mission.missionType == MissionType.SPY -> VisorIcons.Radar
+                mission.missionType == MissionType.DEPLOY -> VisorIcons.EscortShip
+                mission.missionType == MissionType.COLONIZE -> VisorIcons.NavBase
+                mission.missionType == MissionType.ATTACK -> VisorIcons.Crosshair
+                else -> mission.ships.keys.firstOrNull()?.hull?.let { VisorIcons.shipSilhouette(it) }
+            }
+            val flightProgress = if (isArrived) {
+                mission.orbitProgress(now).toFloat().coerceIn(0f, 1f)
+            } else {
+                val totalFlightMs = (mission.arrivalTime - mission.departureTime).coerceAtLeast(1L)
+                ((now - mission.departureTime).toFloat() / totalFlightMs.toFloat()).coerceIn(0f, 1f)
+            }
+            val boostRemainingMs = if (isArrived) (mission.orbitEndsAt - now).coerceAtLeast(0L) else 0L
+            val boostCost = if (isArrived) speedupRules.costForMs(boostRemainingMs, SpeedupKind.MISSION) else 0L
+            add(
+                ActiveOperationEntry(
+                    key = "fleet_${mission.missionId}",
+                    tag = tag,
+                    tagColor = tagColor,
+                    icon = missionIcon,
+                    title = if (noGroundForce) "$route (БЕЗ ДЕСАНТА)" else route,
+                    status = if (isArrived) "НА ОРБИТЕ · ${formatDuration(orbitRemaining)}"
+                    else formatDuration(mission.arrivalTime - now),
+                    progress = flightProgress,
+                    actionLabel = if (isArrived) {
+                        formatMissionCompleteLabel(
+                            missionType = mission.missionType,
+                            remainingMs = boostRemainingMs,
+                            cost = boostCost,
+                        )
+                    } else {
+                        null
+                    },
+                    actionShowVcIcon = isArrived && boostCost > 0L,
+                    actionEnabled = !isArrived || state.player.voidCores >= boostCost,
+                    recallLabel = if (!isArrived && !isReturning) "ВЕРНУТЬ" else null,
+                    onRecall = { onCancelMission(mission.missionId) },
+                    accent = if (boostCost > 0L) VisorColors.VoidCores else VisorColors.AegisAccent,
+                    onAction = { onCollectMission(mission.missionId) },
+                ),
+            )
+        }
+    }
+    val totalOps = operations.size
 
     Column(
         modifier = modifier.wrapContentSize(Alignment.TopStart),
@@ -123,7 +385,7 @@ fun ActiveOperationsHud(
                 .height(24.dp),
         )
 
-        AnimatedVisibility(visible = expanded && !forceCollapse) {
+        if (expanded && !forceCollapse) {
             VisorPanel(
                 modifier = Modifier.widthIn(min = 224.dp, max = 256.dp),
                 accent = accent,
@@ -159,178 +421,35 @@ fun ActiveOperationsHud(
                         .verticalScroll(rememberScrollState(), reverseScrolling = false),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                if (totalOps == 0) {
-                    VisorText(
-                        "Нет активных строек и полётов",
-                        style = VisorType.micro,
-                        color = VisorColors.TextDim,
-                    )
-                }
-
-                // 0. Incoming pirate raids
-                pendingRaids.forEach { raid ->
-                    val planetName = state.planet(raid.targetPlanetId)?.name?.uppercase(Locale.US) ?: raid.targetPlanetId
-                    val intel = RaidIntel.report(
-                        raid = raid,
-                        scannerLevel = raidScannerLevel,
-                        now = now,
-                        planetName = state.planet(raid.targetPlanetId)?.name,
-                    )
-                    val arrivalText = intel.etaMs
-                        ?.let { "ПРИБЫТИЕ · ${formatDuration(it)}" }
-                        ?: "ПРИБЫТИЕ · СРОК НЕИЗВЕСТЕН"
-                    OperationRow(
-                        tag = "НАЛЁТ",
-                        tagColor = VisorColors.PirateRaid,
-                        icon = VisorIcons.FactionPirates,
-                        title = "$planetName · ${intel.powerLabel}",
-                        status = intel.compositionLabel?.let { "$arrivalText · $it" } ?: arrivalText,
-                        actionLabel = null,
-                        actionEnabled = false,
-                        accent = VisorColors.PirateRaid,
-                        onAction = {},
-                    )
-                }
-
-                // 1. Base constructions
-                val speedupRules = state.balanceConfig.speedup
-                activeUpgrades.forEach { (planet, slot) ->
-                    val complete = slot.upgradeCompletesAt ?: now
-                    val rem = (complete - now).coerceAtLeast(0L)
-                    val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD)
-                    OperationRow(
-                        tag = "СТРОЙ",
-                        tagColor = VisorColors.VesperaAccent,
-                        icon = slot.type?.let { VisorIcons.buildingIcon(it) },
-                        title = "${slot.type?.let(::shortName) ?: "УЧАСТОК"} УР.${slot.level + 1} · ${planet.name.uppercase(Locale.US)}",
-                        status = formatDuration(rem),
-                        actionLabel = formatSpeedupLabel(cost, compact = true),
-                        actionShowVcIcon = cost > 0L,
-                        actionEnabled = state.player.voidCores >= cost,
-                        accent = if (cost > 0L) VisorColors.VoidCores else accent,
-                        onAction = { onSpeedUpBuilding(planet.id, slot.slotId) },
-                    )
-                }
-
-                // 2. Shipyard orders
-                shipOrders.forEach { (planet, order) ->
-                    val rem = (order.completesAt - now).coerceAtLeast(0L)
-                    val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD)
-                    OperationRow(
-                        tag = "ВЕРФЬ",
-                        tagColor = accent,
-                        icon = VisorIcons.shipSilhouette(order.shipType.hull),
-                        title = "${order.shipType.hull.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
-                        status = formatDuration(rem),
-                        actionLabel = formatSpeedupLabel(cost, compact = true),
-                        actionShowVcIcon = cost > 0L,
-                        actionEnabled = state.player.voidCores >= cost,
-                        accent = if (cost > 0L) VisorColors.VoidCores else accent,
-                        onAction = { onSpeedUpShipOrder(planet.id, order.orderId) },
-                    )
-                }
-
-                // 3. Barracks orders
-                troopOrders.forEach { (planet, order) ->
-                    val rem = (order.completesAt - now).coerceAtLeast(0L)
-                    val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD)
-                    OperationRow(
-                        tag = "КАЗАРМ",
-                        tagColor = accent,
-                        icon = VisorIcons.troopIcon(order.troopType),
-                        title = "${order.troopType.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
-                        status = formatDuration(rem),
-                        actionLabel = formatSpeedupLabel(cost, compact = true),
-                        actionShowVcIcon = cost > 0L,
-                        actionEnabled = state.player.voidCores >= cost,
-                        accent = if (cost > 0L) VisorColors.VoidCores else accent,
-                        onAction = { onSpeedUpTroopOrder(planet.id, order.orderId) },
-                    )
-                }
-
-                // 4. Active fleets (transports, scouts, attacks, PvE raids, returning)
-                missions.forEach { mission ->
-                    val originName = state.planet(mission.originPlanetId)?.name?.uppercase(Locale.US) ?: mission.originPlanetId
-                    val targetName = mission.targetName?.uppercase(Locale.US)
-                        ?: mission.targetPlanetId?.let { state.planet(it)?.name?.uppercase(Locale.US) }
-                        ?: mission.targetAnomalyId?.let { state.anomaly(it)?.type?.displayName?.uppercase(Locale.US) ?: "АНОМАЛИЯ" }
-                        ?: "ЦЕЛЬ"
-                    val isArrived = mission.status == MissionStatus.ARRIVED
-                    // На орбите флот отрабатывает процедуру: показываем её таймер,
-                    // а не «ARRIVED», иначе казалось, что миссия уже схлопнулась.
-                    val orbitRemaining = mission.orbitRemainingSeconds(now) * 1000L
-                    val isReturning = mission.status == MissionStatus.RETURNING
-                    val route = if (isReturning) "$targetName → $originName" else "$originName → $targetName"
-                    val noGroundForce = mission.missionType == MissionType.ATTACK && !mission.hasGroundAssaultForce
-                    val tag = when {
-                        isArrived -> "ОРБИТА"
-                        isReturning -> "ВОЗВР"
-                        mission.targetAnomalyId != null -> "РЕЙД"
-                        else -> when (mission.missionType) {
-                            MissionType.ATTACK -> "АТАКА"
-                            MissionType.TRANSPORT -> "ГРУЗ"
-                            MissionType.DEPLOY -> "ПЕРЕБРОС"
-                            MissionType.COLONIZE -> "КОЛОНИЯ"
-                            MissionType.SPY -> "РАЗВЕДКА"
+                    if (operations.isEmpty()) {
+                        VisorText(
+                            "Нет активных строек и полётов",
+                            style = VisorType.micro,
+                            color = VisorColors.TextDim,
+                        )
+                    } else {
+                        operations.forEach { op ->
+                            OperationRow(
+                                tag = op.tag,
+                                tagColor = op.tagColor,
+                                icon = op.icon,
+                                title = op.title,
+                                status = op.status,
+                                progress = op.progress,
+                                actionLabel = op.actionLabel,
+                                actionShowVcIcon = op.actionShowVcIcon,
+                                actionEnabled = op.actionEnabled,
+                                recallLabel = op.recallLabel,
+                                onRecall = op.onRecall,
+                                accent = op.accent,
+                                onAction = op.onAction,
+                            )
                         }
                     }
-                    // [QA-05] Тревожный красный — только у вражеских налётов
-                    // на игрока (блок pendingRaids выше). Свои доставки, разведка
-                    // и переброски идут в спокойной циановой палитре, свои
-                    // боевые вылеты — в предупреждающем янтарном.
-                    val peacefulMission = when (mission.missionType) {
-                        MissionType.TRANSPORT, MissionType.SPY,
-                        MissionType.DEPLOY, MissionType.COLONIZE -> true
-                        MissionType.ATTACK -> false
-                    }
-                    val tagColor = when {
-                        isArrived -> VisorColors.AegisAccent
-                        isReturning -> accent
-                        peacefulMission -> accent
-                        else -> VisorColors.Warning
-                    }
-                    val missionIcon = when {
-                        mission.targetAnomalyId != null -> VisorIcons.Crosshair
-                        mission.missionType == MissionType.TRANSPORT -> VisorIcons.CargoContainer
-                        mission.missionType == MissionType.SPY -> VisorIcons.Radar
-                        mission.missionType == MissionType.DEPLOY -> VisorIcons.EscortShip
-                        mission.missionType == MissionType.COLONIZE -> VisorIcons.NavBase
-                        mission.missionType == MissionType.ATTACK -> VisorIcons.Crosshair
-                        else -> mission.ships.keys.firstOrNull()?.hull?.let { VisorIcons.shipSilhouette(it) }
-                    }
-                    val boostRemainingMs = if (isArrived) (mission.orbitEndsAt - now).coerceAtLeast(0L) else 0L
-                    val boostCost = if (isArrived) speedupRules.costForMs(boostRemainingMs, SpeedupKind.MISSION) else 0L
-                    OperationRow(
-                        tag = tag,
-                        tagColor = tagColor,
-                        icon = missionIcon,
-                        title = if (noGroundForce) "$route (БЕЗ ДЕСАНТА)" else route,
-                        status = if (isArrived) "НА ОРБИТЕ · ${formatDuration(orbitRemaining)}"
-                        else formatDuration(mission.arrivalTime - now),
-                        // Кнопка лишь ускоряет процедуру: флот не исчезает, а уходит домой.
-                        actionLabel = if (isArrived) {
-                            formatMissionCompleteLabel(
-                                missionType = mission.missionType,
-                                remainingMs = boostRemainingMs,
-                                cost = boostCost,
-                            )
-                        } else {
-                            null
-                        },
-                        actionShowVcIcon = isArrived && boostCost > 0L,
-                        actionEnabled = !isArrived || state.player.voidCores >= boostCost,
-                        // Пока флот в пути, его можно вернуть вручную, не довозя
-                        // миссию до цели: корабли вернутся на базу.
-                        recallLabel = if (!isArrived && !isReturning) "ВЕРНУТЬ" else null,
-                        onRecall = { onCancelMission(mission.missionId) },
-                        accent = if (boostCost > 0L) VisorColors.VoidCores else VisorColors.AegisAccent,
-                        onAction = { onCollectMission(mission.missionId) },
-                    )
                 }
             }
         }
     }
-}
 }
 
 @Composable
@@ -345,6 +464,8 @@ private fun OperationRow(
     onAction: () -> Unit,
     /** Необязательная тактическая иконка операции (`VisorIcons`). */
     icon: ImageVector? = null,
+    /** Доля прогресса стройки / очереди / полёта `0..1`. */
+    progress: Float? = null,
     /** Показывать иконку VC на кнопке ускорения (при цене > 0). */
     actionShowVcIcon: Boolean = false,
     /** Вторая кнопка (ручной отзыв флота); null — не показывать. */
@@ -374,6 +495,14 @@ private fun OperationRow(
                 color = VisorColors.TextPrimary,
                 maxLines = 1,
                 modifier = Modifier.weight(1f),
+            )
+        }
+        if (progress != null) {
+            VisorProgressBar(
+                fraction = progress.coerceIn(0f, 1f),
+                fillColor = tagColor,
+                height = 3.dp,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         Row(

@@ -585,10 +585,10 @@ fun VisorSegmentedBar(
 }
 
 fun Faction.shortTag(): String = when (this) {
-    Faction.AEGIS -> "AEGIS"
-    Faction.KRYOS -> "KRYOS"
-    Faction.VESPERA -> "VESPERA"
-    Faction.PIRATES -> "PIRATES"
+    Faction.AEGIS -> "Эгида"
+    Faction.KRYOS -> "Криос"
+    Faction.VESPERA -> "Веспера"
+    Faction.PIRATES -> "Пираты"
 }
 
 @Composable
@@ -973,7 +973,7 @@ fun StartProfileDialog(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 VisorText("НОВЫЙ КОМАНДИР", style = VisorType.title, color = VisorColors.TextPrimary)
-                VisorText("ВВЕДИТЕ ИМЯ И ВЫБЕРИТЕ РАСУ", style = VisorType.micro, color = VisorColors.TextDim)
+                VisorText("ВВЕДИТЕ ИМЯ И ВЫБЕРИТЕ СОЮЗ", style = VisorType.micro, color = VisorColors.TextDim)
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -995,30 +995,31 @@ fun StartProfileDialog(
                         VisorText("ИМЯ КОМАНДИРА", style = VisorType.micro, color = VisorColors.TextDim)
                     }
                 }
-                VisorText("РАСА", style = VisorType.micro, color = VisorColors.TextDim)
+                VisorText("СОЮЗ", style = VisorType.micro, color = VisorColors.TextDim)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(Faction.AEGIS, Faction.KRYOS, Faction.VESPERA).forEach { option ->
                         val selected = option == faction
-                        Box(
-                            Modifier
+                        VisorPressableBox(
+                            onClick = { faction = option },
+                            accent = accent,
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
                                 .weight(1f)
                                 .height(30.dp)
                                 .background(
-                                    if (selected) VisorColors.AccentSoftFill else VisorColors.Void.copy(alpha = 0.25f),
-                                    RoundedCornerShape(2.dp),
+                                    if (selected) VisorColors.AccentSoftFill else Color.Transparent,
+                                    RoundedCornerShape(3.dp),
                                 )
                                 .border(
                                     1.dp,
-                                    if (selected) accent else VisorColors.Hairline,
-                                    RoundedCornerShape(2.dp),
-                                )
-                                .pointerInput(option) { detectTapGestures { faction = option } },
-                            contentAlignment = Alignment.Center,
+                                    if (selected) accent else VisorColors.BorderSubtle,
+                                    RoundedCornerShape(3.dp),
+                                ),
                         ) {
                             VisorText(
                                 option.shortTag(),
                                 style = VisorType.micro,
-                                color = if (selected) VisorColors.AccentHighlight else VisorColors.TextDim,
+                                color = if (selected) VisorColors.AccentHighlight else VisorColors.TextSecondary,
                             )
                         }
                     }
@@ -1162,8 +1163,9 @@ private fun VisorPressSurface(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
     contentAlignment: Alignment = Alignment.Center,
-    disabledAlpha: Float = 0.35f,
+    disabledAlpha: Float = 0.45f,
     disabledFill: Color? = null,
+    disabledBorder: Color = VisorColors.BorderSubtle.copy(alpha = 0.85f),
     content: @Composable () -> Unit,
 ) {
     // Всегда держим актуальную лямбду: иначе при неизменном `enabled` вызывается
@@ -1202,7 +1204,7 @@ private fun VisorPressSurface(
             .border(
                 1.dp,
                 when {
-                    !enabled -> VisorColors.BorderSubtle.copy(alpha = 0.78f)
+                    !enabled -> disabledBorder
                     pressed -> pressedBorder
                     else -> border
                 },
@@ -1394,8 +1396,9 @@ fun VisorPrimaryButton(
         onClick = onClick,
         modifier = modifier,
         contentPadding = contentPadding,
-        disabledAlpha = 0.85f,
+        disabledAlpha = 0.88f,
         disabledFill = VisorColors.SurfaceElevated,
+        disabledBorder = VisorColors.BorderSubtle.copy(alpha = 0.92f),
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1405,7 +1408,7 @@ fun VisorPrimaryButton(
             VisorText(
                 label.uppercase(Locale.US),
                 style = style,
-                color = if (enabled) VisorColors.BgDeep else VisorColors.TextPrimary.copy(alpha = 0.72f),
+                color = if (enabled) VisorColors.BgDeep else VisorColors.TextPrimary.copy(alpha = 0.76f),
             )
         }
     }
@@ -1434,6 +1437,9 @@ fun VisorSecondaryButton(
         onClick = onClick,
         modifier = modifier,
         contentPadding = contentPadding,
+        disabledAlpha = 0.85f,
+        disabledFill = VisorColors.Surface,
+        disabledBorder = VisorColors.BorderSubtle.copy(alpha = 0.90f),
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1443,7 +1449,7 @@ fun VisorSecondaryButton(
             VisorText(
                 label.uppercase(Locale.US),
                 style = style,
-                color = VisorColors.TextPrimary,
+                color = if (enabled) VisorColors.TextPrimary else VisorColors.TextPrimary.copy(alpha = 0.70f),
             )
         }
     }

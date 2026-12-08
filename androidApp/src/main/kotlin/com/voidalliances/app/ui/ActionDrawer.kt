@@ -846,7 +846,7 @@ fun SlotActionContent(
         VisorText("ОРБИТАЛЬНАЯ ОБОРОНА // ТУРЕЛИ", style = VisorType.label, color = accent)
         if (remainingOrbitalCapacity <= 0) {
             VisorText(
-                "ЛИМИТ ТУРЕЛЕЙ ДОСТИГНУТ (${slot.level}/$orbitalCap)",
+                "Лимит турелей ограничен уровнем Штаба",
                 style = VisorType.micro,
                 color = VisorColors.Warning,
             )
@@ -978,30 +978,9 @@ fun PlanetActionContent(
     val orbitalDefenseLevel = planet.slots
         .filter { it.type == BuildingType.ORBITAL_DEFENSE }
         .sumOf { it.effectiveLevel }
-    // Шапка планеты закреплена сверху, содержимое — в LazyColumn(weight(1f)).
+    // Название планеты и бейдж состояния уже закреплены в шапке `ActionDrawer`
+    // снаружи прокрутки — здесь не дублируем строку с именем колонии.
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        VisorIcon(
-            imageVector = VisorIcons.factionEmblem(faction),
-            tint = accent,
-            size = 15.dp,
-        )
-        VisorText(
-            planet.name.uppercase(Locale.US),
-            style = VisorType.label,
-            color = VisorColors.TextPrimary,
-            modifier = Modifier.weight(1f),
-        )
-        if (damagedCount > 0) {
-            VisorBadge(text = "ПОВР. $damagedCount", color = VisorColors.Warning)
-        } else {
-            VisorBadge(text = "ИНФРА 100%", color = VisorColors.Gas)
-        }
-    }
     VisorText(
         "${planet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${planet.orbit} · ШТАБ УР. ${planet.hqLevel}" +
             if (orbitalDefenseLevel > 0) " · ОБОРОНА УР. $orbitalDefenseLevel" else "",
@@ -2802,8 +2781,8 @@ fun StationedFleetFocusContent(
     onReturnToSystem: () -> Unit,
     /** Личное имя конкретного флагмана по его `flagshipId` (см. [FlagshipNames]). */
     flagshipName: String = "",
-    /** Переименование выбранного флагмана на орбите (null-имя отсекает сервер). */
-    onRenameFlagship: (String) -> Unit = {},
+    /** Открыть общий центрированный `FlagshipRenameDialog` в полноэкранном модальном слое. */
+    onRequestRenameFlagship: () -> Unit = {},
     /** Апгрейд MK1 → MK2 → MK3 на планете остановки. */
     onUpgradeFlagship: () -> Unit = {},
     /** Состояние носителя: повреждение аварийным варпом и прогресс ремонта. */
@@ -2819,8 +2798,6 @@ fun StationedFleetFocusContent(
     speedupRules: BalanceConfig.SpeedupRules = BalanceConfig.SpeedupRules(),
     onSpeedUpFlagshipRepair: (() -> Unit)? = null,
 ) {
-    // [QA-01] Флаг диалога переименования (сам ввод — в центрированном модале).
-    var renaming by remember(planet.id, flagship?.id) { mutableStateOf(false) }
     val activeShips = FleetLoadout.combatShips(planet.stationedFleet)
     val totalShips = activeShips.values.sum()
     val hasCarrier = activeShips.keys.any { it.hull == ShipClass.CARRIER }
@@ -2938,7 +2915,7 @@ fun StationedFleetFocusContent(
                 VisorSecondaryButton(
                     label = "НАЗВАТЬ",
                     accent = accent,
-                    onClick = { renaming = true },
+                    onClick = onRequestRenameFlagship,
                     modifier = Modifier.weight(1f),
                 )
                 VisorSecondaryButton(
@@ -2962,7 +2939,7 @@ fun StationedFleetFocusContent(
                 VisorSecondaryButton(
                     label = "НАЗВАТЬ",
                     accent = accent,
-                    onClick = { renaming = true },
+                    onClick = onRequestRenameFlagship,
                     modifier = Modifier.weight(1f),
                 )
                 VisorText(
@@ -2972,20 +2949,6 @@ fun StationedFleetFocusContent(
                     modifier = Modifier.weight(1f),
                 )
             }
-        }
-        if (renaming) {
-            // Ошибки сервера показываются тостом в корневом слое (`run` → VisorToast),
-            // поэтому диалог просто закрывается по явному действию.
-            FlagshipRenameDialog(
-                title = "ПЕРЕИМЕНОВАТЬ ФЛАГМАН",
-                initialName = flagshipName.ifBlank { FlagshipNames.DEFAULT },
-                accent = accent,
-                onSave = { newName ->
-                    onRenameFlagship(newName)
-                    renaming = false
-                },
-                onDismiss = { renaming = false },
-            )
         }
     }
 
@@ -3153,7 +3116,16 @@ private fun PreviewDrawerPlanetInfo800x360() {
     val now = 1_700_000_000_000L
     val planet = remember { previewDrawerPlanet(now) }
     Box(Modifier.fillMaxSize().background(VisorColors.Void).padding(8.dp)) {
-        Column(Modifier.align(Alignment.CenterEnd).width(340.dp).fillMaxSize()) {
+        ActionDrawer(
+            visible = true,
+            accent = VisorColors.AccentPrimary,
+            scrollable = false,
+            headerTitle = planet.name.uppercase(Locale.US),
+            headerBadge = "ПОВР. 1",
+            headerBadgeColor = VisorColors.Warning,
+            headerIcon = VisorIcons.factionEmblem(Faction.AEGIS),
+            modifier = Modifier.align(Alignment.CenterEnd),
+        ) {
             PlanetActionContent(
                 planet = planet,
                 faction = Faction.AEGIS,

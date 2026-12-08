@@ -425,46 +425,48 @@ internal fun FlagshipRenameDialog(
             contentPadding = PaddingValues(12.dp),
             modifier = Modifier.fillMaxWidth(0.9f).widthIn(max = 420.dp),
         ) {
-            VisorModalHeader(
-                title = title,
-                subtitle = "БУКВЫ, ЦИФРЫ, ПРОБЕЛ И ДЕФИС · ДО 24 СИМВОЛОВ",
-                onClose = onDismiss,
-                accent = accent,
-            )
-            Spacer(Modifier.height(8.dp))
-            BasicTextField(
-                value = draft,
-                onValueChange = { draft = it.take(24) },
-                singleLine = true,
-                cursorBrush = SolidColor(accent),
-                textStyle = VisorType.body.copy(color = VisorColors.TextPrimary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(VisorColors.BgDeep, RoundedCornerShape(2.dp))
-                    .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                decorationBox = { inner ->
-                    if (draft.isBlank()) {
-                        VisorText("ИМЯ ФЛАГМАНА", style = VisorType.micro, color = VisorColors.TextSecondary)
-                    }
-                    inner()
-                },
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                VisorSecondaryButton(
-                    label = "ОТМЕНА",
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                VisorModalHeader(
+                    title = title,
+                    subtitle = "БУКВЫ, ЦИФРЫ, ПРОБЕЛ И ДЕФИС · ДО 24 СИМВОЛОВ",
+                    onClose = onDismiss,
                     accent = accent,
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f).heightIn(min = 28.dp),
                 )
-                VisorPrimaryButton(
-                    label = "СОХРАНИТЬ",
-                    accent = accent,
-                    enabled = draft.trim().length >= 2,
-                    onClick = { onSave(draft) },
-                    modifier = Modifier.weight(1f).heightIn(min = 28.dp),
+                Spacer(Modifier.height(8.dp))
+                BasicTextField(
+                    value = draft,
+                    onValueChange = { draft = it.take(24) },
+                    singleLine = true,
+                    cursorBrush = SolidColor(accent),
+                    textStyle = VisorType.body.copy(color = VisorColors.TextPrimary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(VisorColors.BgDeep, RoundedCornerShape(2.dp))
+                        .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    decorationBox = { inner ->
+                        if (draft.isBlank()) {
+                            VisorText("ИМЯ ФЛАГМАНА", style = VisorType.micro, color = VisorColors.TextSecondary)
+                        }
+                        inner()
+                    },
                 )
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    VisorSecondaryButton(
+                        label = "ОТМЕНА",
+                        accent = accent,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f).heightIn(min = 28.dp),
+                    )
+                    VisorPrimaryButton(
+                        label = "СОХРАНИТЬ",
+                        accent = accent,
+                        enabled = draft.trim().length >= 2,
+                        onClick = { onSave(draft) },
+                        modifier = Modifier.weight(1f).heightIn(min = 28.dp),
+                    )
+                }
             }
         }
     }

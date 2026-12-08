@@ -12,16 +12,20 @@ import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.economy.commanderProfile
 import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.BuildingSlot
+import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.DiplomaticStatus
 import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FlagshipNames
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
+import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
+import androidx.activity.compose.BackHandler
 import com.voidalliances.core.tutorial.PrologueStep
 import com.voidalliances.core.net.GameApiService
 import com.voidalliances.core.net.LaunchFleetRequest
@@ -154,6 +158,8 @@ fun VoidAlliancesApp(
     var showBaseSlots by remember { mutableStateOf(false) }
     // [UX-02] Сводка колоний «Империя».
     var showEmpireOverview by remember { mutableStateOf(false) }
+    // [V9-18] Центрированный полноэкранный диалог переименования флагмана с орбиты (`flagshipKey` -> `initialName`).
+    var orbitFlagshipRenameTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     // Быстрый вход в «ФЛОТ → ТРАНСПОРТ»: планета-цель из карточки колонии.
     var cargoRunTargetId by remember { mutableStateOf<String?>(null) }
     // План загрузки «Флот и десант» по планетам: общий для раздела
@@ -277,7 +283,7 @@ fun VoidAlliancesApp(
     val modalOpen = showSettings || showProfile || showCosmetics || battleSummaryReport != null ||
         activeReplay != null || showEmpireLog || showAlliance || showFleetTroops || showContracts || showTech ||
         showDebugLog || showAdminPanel || showOfflineSummary || showOtaOverlay ||
-        showBaseSlots || showEmpireOverview || !state.profileInitialized
+        showBaseSlots || showEmpireOverview || orbitFlagshipRenameTarget != null || !state.profileInitialized
     val overlayOpen = modalOpen || drawerOpen
     // Сводка офлайна ждёт полной готовности стейта и загрузки: никогда не
     // появляется поверх «ЗАГРУЗКА ДАННЫХ» с нулями `+0 M · +0 G · +0 C`.
@@ -747,6 +753,7 @@ fun VoidAlliancesApp(
                         onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
                         onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
                         onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
+                        onSpeedUpOrbitalDefenseOrder = { pid, oid -> run { game.speedUpOrbitalDefenseBuild(pid, oid) } },
                         onCollectMission = { mid -> collectMissionSafely(mid) },
                         onCancelMission = { mid -> run { game.cancelMission(mid) } },
                         contentMaxHeight = 190.dp,
@@ -936,17 +943,24 @@ fun VoidAlliancesApp(
                         headerTitle = when {
                             slot != null -> slot.type?.displayName?.uppercase(java.util.Locale.US)
                                 ?: if (slot.isOrbitalSlot) "ПУСТОЙ ОРБИТАЛЬНЫЙ СЛОТ" else "ПУСТОЙ СЛОТ"
-                            isCompactOwnPlanetDrawer -> ownPlanet.name.uppercase(java.util.Locale.US)
+                            planetPanelOwnsScroll -> ownPlanet.name.uppercase(java.util.Locale.US)
                             else -> null
                         },
-                            headerBadge = when {
+                        headerBadge = when {
                             slot != null && CaptureDamage.needsRepair(slot) -> "ПОВРЕЖДЕНО"
-                            isCompactOwnPlanetDrawer && ownPlanetDamagedCount > 0 -> "ПОВР. $ownPlanetDamagedCount"
+                            planetPanelOwnsScroll && ownPlanetDamagedCount > 0 -> "ПОВР. $ownPlanetDamagedCount"
+                            planetPanelOwnsScroll -> "ИНФРА 100%"
                             else -> null
+                        },
+                        headerBadgeColor = when {
+                            slot != null && CaptureDamage.needsRepair(slot) -> VisorColors.ProgressAttack
+                            planetPanelOwnsScroll && ownPlanetDamagedCount > 0 -> VisorColors.Warning
+                            planetPanelOwnsScroll -> VisorColors.Gas
+                            else -> VisorColors.ProgressAttack
                         },
                         headerIcon = when {
                             slot != null -> slot.type?.let { VisorIcons.buildingIcon(it) }
-                            isCompactOwnPlanetDrawer -> VisorIcons.factionEmblem(state.player.faction)
+                            planetPanelOwnsScroll -> VisorIcons.factionEmblem(state.player.faction)
                             else -> null
                         },
                         // Дровер зажат в безопасной зоне МЕЖДУ верхним HUD-баром
@@ -1036,17 +1050,17 @@ fun VoidAlliancesApp(
                                             it,
                                         )
                                     }.orEmpty(),
-                                    onRenameFlagship = { name ->
+                                    onRequestRenameFlagship = {
                                         if (stationedFlagship != null) {
-                                            run {
-                                                game.renameFlagship(
-                                                    FlagshipNames.key(
-                                                        selectedStationedPlanet.id,
-                                                        stationedFlagship,
-                                                    ),
-                                                    name,
-                                                )
-                                            }
+                                            val currentName = FlagshipNames.nameOf(
+                                                state.player,
+                                                selectedStationedPlanet.id,
+                                                stationedFlagship,
+                                            ).ifBlank { FlagshipNames.DEFAULT }
+                                            orbitFlagshipRenameTarget = FlagshipNames.key(
+                                                selectedStationedPlanet.id,
+                                                stationedFlagship,
+                                            ) to currentName
                                         }
                                     },
                                     onUpgradeFlagship = {
@@ -1432,7 +1446,7 @@ fun VoidAlliancesApp(
                     // [UX-01] Реестр слотов: тап по строке закрывает его и
                     // сразу открывает выбранный слот в `ActionDrawer`.
                     if (showBaseSlots && ownPlanet != null) {
-                        BaseSlotsRegistryDialog(
+                        ColonySlotsRegistryModal(
                             planet = ownPlanet,
                             accent = accent,
                             now = now,
@@ -1446,6 +1460,18 @@ fun VoidAlliancesApp(
                                 selectedMissionId = null
                                 selectedStationedFleetPlanetId = null
                             },
+                        )
+                    }
+                    orbitFlagshipRenameTarget?.let { (flagshipKey, initialName) ->
+                        FlagshipRenameDialog(
+                            title = "ПЕРЕИМЕНОВАТЬ ФЛАГМАН",
+                            initialName = initialName,
+                            accent = accent,
+                            onSave = { newName ->
+                                run { game.renameFlagship(flagshipKey, newName) }
+                                orbitFlagshipRenameTarget = null
+                            },
+                            onDismiss = { orbitFlagshipRenameTarget = null },
                         )
                     }
                     // [UX-02] Сводка колоний «Империя»: тап по колонии закрывает окно и
@@ -1605,14 +1631,24 @@ fun VoidAlliancesApp(
                                                         verticalAlignment = Alignment.CenterVertically,
                                                     ) {
                                                         VisorBadge(
-                                                            text = if (event.kind == EmpireEventKind.PIRATE_RAID) "PIRATE_RAID" else event.kind.displayName,
+                                                            text = event.kind.displayName,
                                                             color = eventColor,
                                                         )
                                                         VisorText(formatEventTime(event.timestamp, now), style = VisorType.micro, color = VisorColors.TextDim)
                                                     }
-                                                    VisorText(event.title, style = VisorType.label, color = VisorColors.TextPrimary, maxLines = 3)
+                                                    VisorText(
+                                                        localizeEmpireEventText(event.title),
+                                                        style = VisorType.label,
+                                                        color = VisorColors.TextPrimary,
+                                                        maxLines = 3,
+                                                    )
                                                     if (event.detail.isNotBlank()) {
-                                                        VisorText(event.detail, style = VisorType.body, color = VisorColors.TextSecondary, maxLines = 4)
+                                                        VisorText(
+                                                            localizeEmpireEventText(event.detail),
+                                                            style = VisorType.body,
+                                                            color = VisorColors.TextSecondary,
+                                                            maxLines = 4,
+                                                        )
                                                     }
                                                     if (event.battleId != null) {
                                                         VisorButton(
@@ -1695,9 +1731,9 @@ fun VoidAlliancesApp(
                                                     VisorText("ДОБЫЧА", style = VisorType.label, color = accent)
                                                     if (hasGains) {
                                                         VisorText(
-                                                            "MTL ${formatAmount(summary.metalGained)} · " +
-                                                                "GAS ${formatAmount(summary.gasGained)} · " +
-                                                                "CRY ${formatAmount(summary.crystalsGained)}",
+                                                            "MTL ${formatWhole(summary.metalGained)} · " +
+                                                                "GAS ${formatWhole(summary.gasGained)} · " +
+                                                                "CRY ${formatWhole(summary.crystalsGained)}",
                                                             style = VisorType.micro,
                                                             color = VisorColors.TextPrimary,
                                                             maxLines = 2,
@@ -1755,9 +1791,9 @@ fun VoidAlliancesApp(
                                                         summary.gasLost > 0.0 || summary.crystalsLost > 0.0
                                                     if (lost) {
                                                         VisorText(
-                                                            "ПОТЕРИ СКЛАДА: MTL ${formatAmount(summary.metalLost)} · " +
-                                                                "GAS ${formatAmount(summary.gasLost)} · " +
-                                                                "CRY ${formatAmount(summary.crystalsLost)}",
+                                                            "ПОТЕРИ СКЛАДА: MTL ${formatWhole(summary.metalLost)} · " +
+                                                                "GAS ${formatWhole(summary.gasLost)} · " +
+                                                                "CRY ${formatWhole(summary.crystalsLost)}",
                                                             style = VisorType.micro,
                                                             color = VisorColors.Danger,
                                                             maxLines = 2,
@@ -1792,5 +1828,161 @@ fun formatEventTime(timestamp: Long, now: Long): String {
         diff < 60_000L -> "только что"
         diff < 3_600_000L -> "${diff / 60_000L} мин назад"
         else -> java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(timestamp))
+    }
+}
+
+/** Заменяет сырые имена enum построек, корпусов и войск в записях журнала на русские названия. */
+private fun localizeEmpireEventText(raw: String): String {
+    var result = raw
+    BuildingType.entries
+        .sortedByDescending { it.name.length }
+        .forEach { type ->
+            if (result.contains(type.name)) {
+                result = result.replace(Regex("\\b${Regex.escape(type.name)}\\b"), type.displayName)
+            }
+        }
+    ShipClass.entries
+        .sortedByDescending { it.name.length }
+        .forEach { hull ->
+            if (result.contains(hull.name)) {
+                result = result.replace(Regex("\\b${Regex.escape(hull.name)}\\b"), hull.displayName)
+            }
+        }
+    TroopType.entries
+        .sortedByDescending { it.name.length }
+        .forEach { troop ->
+            if (result.contains(troop.name)) {
+                result = result.replace(Regex("\\b${Regex.escape(troop.name)}\\b"), troop.displayName)
+            }
+        }
+    return result
+}
+
+/**
+ * [V9-19] 2D-реестр слотов колонии: у пустых слотов скрывается подпись `УР. 0`.
+ */
+@Composable
+private fun ColonySlotsRegistryModal(
+    planet: Planet,
+    accent: Color,
+    now: Long,
+    onClose: () -> Unit,
+    onPickSlot: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BackHandler(onBack = onClose)
+    VisorModalBackdrop(onDismiss = onClose, modifier = modifier) {
+        VisorPanelShell(
+            accent = accent,
+            containerAlpha = 0.98f,
+            contentPadding = PaddingValues(8.dp),
+            modifier = Modifier
+                .widthIn(max = 400.dp)
+                .fillMaxWidth(0.94f),
+        ) {
+            VisorModalHeader(
+                title = "СЛОТЫ КОЛОНИИ",
+                subtitle = planet.name.uppercase(java.util.Locale.US),
+                accent = accent,
+                onClose = onClose,
+            )
+            val damagedCount = planet.slots.count { it.integrity < 100 || it.damaged }
+            VisorText(
+                buildString {
+                    append("${planet.slots.size} СЛОТОВ")
+                    if (damagedCount > 0) append(" · ПОВРЕЖДЕНО $damagedCount")
+                },
+                style = VisorType.micro,
+                color = if (damagedCount > 0) VisorColors.Warning else VisorColors.TextDim,
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 236.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                items(planet.slots, key = { it.slotId }) { slot ->
+                    ColonySlotRegistryItem(
+                        slot = slot,
+                        accent = accent,
+                        now = now,
+                        onClick = { onPickSlot(slot.slotId) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColonySlotRegistryItem(
+    slot: BuildingSlot,
+    accent: Color,
+    now: Long,
+    onClick: () -> Unit,
+) {
+    val completesAt = slot.upgradeCompletesAt
+    val isEmptySlot = slot.type == null
+    VisorPressableBox(
+        onClick = onClick,
+        accent = accent,
+        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 36.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorIcon(
+                imageVector = slot.type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
+                tint = if (isEmptySlot) VisorColors.TextDim else accent,
+                size = 15.dp,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                VisorText(
+                    slot.type?.displayName ?: "Пустой слот",
+                    style = VisorType.micro,
+                    color = if (isEmptySlot) VisorColors.TextSecondary else VisorColors.TextPrimary,
+                    maxLines = 1,
+                )
+                if (!isEmptySlot || slot.damaged || completesAt != null) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!isEmptySlot) {
+                            VisorText("УР. ${slot.level}", style = VisorType.micro, color = VisorColors.TextDim)
+                        }
+                        if (slot.damaged) {
+                            VisorText("ВПОЛСИЛЫ", style = VisorType.micro, color = VisorColors.ProgressAttack)
+                        }
+                        if (completesAt != null) {
+                            VisorText(
+                                "↻ ${formatDuration(completesAt - now)}",
+                                style = VisorType.micro,
+                                color = VisorColors.VesperaAccent,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+            if (slot.integrity < 100) {
+                VisorBadge(
+                    text = "${slot.integrity}%",
+                    color = if (slot.integrity < BuildingSlot.DAMAGED_INTEGRITY_THRESHOLD) {
+                        VisorColors.Danger
+                    } else {
+                        VisorColors.Warning
+                    },
+                )
+            }
+        }
     }
 }
