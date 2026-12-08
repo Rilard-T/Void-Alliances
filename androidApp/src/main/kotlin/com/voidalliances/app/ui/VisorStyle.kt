@@ -1,6 +1,10 @@
 package com.voidalliances.app.ui
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +39,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,8 +48,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -479,7 +488,7 @@ fun VisorModalHeader(
         if (trailingExtra != null) {
             trailingExtra()
         }
-        VisorButton(
+        VisorSecondaryButton(
             label = "[ X ]",
             accent = accent,
             onClick = onClose,
@@ -955,7 +964,7 @@ fun StartProfileDialog(
                         }
                     }
                 }
-                VisorButton(
+                VisorPrimaryButton(
                     label = "НАЧАТЬ СЛУЖБУ",
                     accent = accent,
                     enabled = canStart,
@@ -1073,6 +1082,399 @@ fun CosmeticRow(
     }
 }
 
+/**
+ * Базовый интерактивный слой дизайн-системы Starlight.
+ *
+ * Каждый кликабельный примитив HUD (кнопка, чип, вкладка) собирается здесь,
+ * чтобы живой отклик на нажатие был одинаковым по всему приложению:
+ * сжатие до `0.96f`, кратковременная акцентная подсветка рамки/фона,
+ * `ripple` строго по контуру (`clip(shape)`), лёгкий haptic-отклик и
+ * явное приглушённое состояние `enabled = false` без анимации и вибрации.
+ */
+@Composable
+private fun VisorPressSurface(
+    enabled: Boolean,
+    shape: Shape,
+    fill: Color,
+    pressedFill: Color,
+    border: Color,
+    pressedBorder: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable () -> Unit,
+) {
+    // Всегда держим актуальную лямбду: иначе при неизменном `enabled` вызывается
+    // устаревшее замыкание (ломало `-`/`+` в ActionDrawer и залипание скорости).
+    val currentOnClick by rememberUpdatedState(onClick)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val haptics = LocalHapticFeedback.current
+    val active = enabled && pressed
+    val scale by animateFloatAsState(
+        targetValue = if (active) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "visorPressScale",
+    )
+    LaunchedEffect(pressed, enabled) {
+        if (pressed && enabled) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .alpha(if (enabled) 1f else 0.35f)
+            .clip(shape)
+            .background(if (active) pressedFill else fill, shape)
+            .border(
+                1.dp,
+                when {
+                    !enabled -> VisorColors.BorderSubtle.copy(alpha = 0.6f)
+                    pressed -> pressedBorder
+                    else -> border
+                },
+                shape,
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = if (enabled) LocalIndication.current else null,
+                enabled = enabled,
+                onClick = { currentOnClick() },
+            )
+            .padding(contentPadding),
+        contentAlignment = contentAlignment,
+    ) {
+        content()
+    }
+}
+
+/** Акцентная CTA-кнопка панели: заливка `AccentPrimary`, контрастная тёмная подпись. */
+@Composable
+fun VisorPrimaryButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    accent: Color = VisorColors.AccentPrimary,
+    leading: (@Composable () -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+    style: TextStyle = VisorType.micro,
+) {
+    val shape = remember { RoundedCornerShape(2.dp) }
+    VisorPressSurface(
+        enabled = enabled,
+        shape = shape,
+        fill = accent.copy(alpha = 0.92f),
+        pressedFill = VisorColors.AccentHighlight,
+        border = VisorColors.AccentHighlight.copy(alpha = 0.90f),
+        pressedBorder = VisorColors.AccentHighlight,
+        onClick = onClick,
+        modifier = modifier,
+        contentPadding = contentPadding,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            leading?.invoke()
+            VisorText(
+                label.uppercase(Locale.US),
+                style = style,
+                color = VisorColors.BgDeep,
+            )
+        }
+    }
+}
+
+/** Второстепенное действие: тёмная заливка `SurfaceElevated` и чёткая рамка `1.dp`. */
+@Composable
+fun VisorSecondaryButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    accent: Color = VisorColors.AccentPrimary,
+    leading: (@Composable () -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+    style: TextStyle = VisorType.micro,
+) {
+    val shape = remember { RoundedCornerShape(2.dp) }
+    VisorPressSurface(
+        enabled = enabled,
+        shape = shape,
+        fill = VisorColors.SurfaceElevated,
+        pressedFill = VisorColors.AccentSoftFill,
+        border = VisorColors.BorderSubtle,
+        pressedBorder = accent,
+        onClick = onClick,
+        modifier = modifier,
+        contentPadding = contentPadding,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            leading?.invoke()
+            VisorText(
+                label.uppercase(Locale.US),
+                style = style,
+                color = VisorColors.TextPrimary,
+            )
+        }
+    }
+}
+
+/** Деструктивное действие: приглушённая тёмно-красная заливка с рамкой `Danger`. */
+@Composable
+fun VisorDangerButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+    style: TextStyle = VisorType.micro,
+) {
+    val shape = remember { RoundedCornerShape(2.dp) }
+    VisorPressSurface(
+        enabled = enabled,
+        shape = shape,
+        fill = VisorColors.Danger.copy(alpha = 0.16f),
+        pressedFill = VisorColors.Danger.copy(alpha = 0.30f),
+        border = VisorColors.Danger.copy(alpha = 0.85f),
+        pressedBorder = VisorColors.Danger,
+        onClick = onClick,
+        modifier = modifier,
+        contentPadding = contentPadding,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            leading?.invoke()
+            VisorText(
+                label.uppercase(Locale.US),
+                style = style,
+                color = VisorColors.TextPrimary,
+            )
+        }
+    }
+}
+
+/**
+ * Селектор колонии/фильтра: `selected = true` — циановая подсветка,
+ * акцентная рамка и полоса, `selected = false` — спокойный тёмный чип.
+ */
+@Composable
+fun VisorChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    accent: Color = VisorColors.AccentPrimary,
+    leading: (@Composable () -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+    style: TextStyle = VisorType.micro,
+) {
+    val shape = remember { RoundedCornerShape(2.dp) }
+    val itemAccent = if (selected) VisorColors.AccentHighlight else accent
+    VisorPressSurface(
+        enabled = enabled,
+        shape = shape,
+        fill = if (selected) VisorColors.AccentSoftFill else VisorColors.Surface.copy(alpha = 0.72f),
+        pressedFill = if (selected) VisorColors.AccentSoftFill else itemAccent.copy(alpha = 0.22f),
+        border = if (selected) itemAccent else VisorColors.BorderSubtle,
+        pressedBorder = itemAccent,
+        onClick = onClick,
+        modifier = modifier,
+        contentPadding = PaddingValues(0.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(contentPadding),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selected) {
+                Box(
+                    Modifier
+                        .width(3.dp)
+                        .height(11.dp)
+                        .background(VisorColors.AccentHighlight, RoundedCornerShape(1.dp)),
+                )
+            }
+            leading?.invoke()
+            VisorText(
+                label.uppercase(Locale.US),
+                style = style,
+                color = when {
+                    !enabled -> VisorColors.TextSecondary
+                    selected -> VisorColors.AccentHighlight
+                    else -> VisorColors.TextPrimary
+                },
+            )
+        }
+    }
+}
+
+/** Селектор вкладок: то же поведение и визуал, что и у [VisorChip]. */
+@Composable
+fun VisorTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    accent: Color = VisorColors.AccentPrimary,
+    leading: (@Composable () -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+    style: TextStyle = VisorType.micro,
+) {
+    VisorChip(
+        label = label,
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        accent = accent,
+        leading = leading,
+        contentPadding = contentPadding,
+        style = style,
+    )
+}
+
+/**
+ * Figma-корпус панели: полупрозрачный `#0B1422`, контур `BorderSubtle`
+ * и тонкая верхняя/боковая циановая акцентная линия.
+ */
+@Composable
+fun VisorPanelShell(
+    modifier: Modifier = Modifier,
+    accent: Color = VisorColors.AccentPrimary,
+    containerAlpha: Float = 0.95f,
+    contentPadding: PaddingValues = PaddingValues(10.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = remember { TacticalChamferShape(6.dp) }
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(VisorColors.Surface.copy(alpha = containerAlpha.coerceIn(0f, 1f)), shape)
+            .border(1.dp, VisorColors.BorderSubtle, shape)
+            .drawBehind {
+                val stroke = 1.4.dp.toPx()
+                val y = 1.dp.toPx()
+                drawLine(accent.copy(alpha = 0.80f), Offset(7.dp.toPx(), y), Offset(size.width * 0.40f, y), stroke)
+                drawLine(
+                    accent.copy(alpha = 0.80f),
+                    Offset(size.width - 7.dp.toPx(), y),
+                    Offset(size.width * 0.74f, y),
+                    stroke,
+                )
+                drawLine(
+                    accent.copy(alpha = 0.55f),
+                    Offset(1.dp.toPx(), size.height * 0.45f),
+                    Offset(1.dp.toPx(), (size.height - 5.dp.toPx()).coerceAtLeast(size.height * 0.45f + 1f)),
+                    1.2.dp.toPx(),
+                )
+            }
+            .padding(contentPadding),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        content = content,
+    )
+}
+
+/** Углублённый тёмный блок `#060B14` под статы, ресурсы и счётчики. */
+@Composable
+fun VisorStatWell(
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+    content: @Composable RowScope.() -> Unit,
+) {
+    val shape = remember { RoundedCornerShape(2.dp) }
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(VisorColors.BgDeep, shape)
+            .border(1.dp, VisorColors.BorderSubtle, shape)
+            .padding(contentPadding),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/** Видимая шкала прогресса: тёмная дорожка с рамкой и циановая заливка. */
+@Composable
+fun VisorProgressBar(
+    fraction: Float,
+    modifier: Modifier = Modifier,
+    fillColor: Color = VisorColors.AccentHighlight,
+    height: Dp = 5.dp,
+) {
+    val clamped = fraction.coerceIn(0f, 1f)
+    val shape = remember { RoundedCornerShape(1.dp) }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(shape)
+            .background(VisorColors.BgDeep, shape)
+            .border(1.dp, VisorColors.BorderSubtle, shape),
+    ) {
+        if (clamped > 0.001f) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(clamped)
+                    .background(fillColor, shape),
+            )
+        }
+    }
+}
+
+/**
+ * Капсула-тост ошибок и предупреждений: тёмная подложка, цветная рамка.
+ * Заменяет сырой красный текст, висящий поверх космоса.
+ */
+@Composable
+fun VisorToast(
+    message: String,
+    modifier: Modifier = Modifier,
+    tone: Color = VisorColors.Danger,
+    prefix: String = "ERR",
+) {
+    val shape = remember { RoundedCornerShape(4.dp) }
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(VisorColors.BgDeep.copy(alpha = 0.96f), shape)
+            .border(1.dp, tone.copy(alpha = 0.90f), shape)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .width(3.dp)
+                .height(12.dp)
+                .background(tone, RoundedCornerShape(1.dp)),
+        )
+        VisorText(
+            "$prefix // $message",
+            style = VisorType.micro,
+            color = tone,
+            maxLines = 2,
+            modifier = Modifier.widthIn(max = 340.dp),
+        )
+    }
+}
+
 @Composable
 fun VisorButton(
     label: String,
@@ -1081,40 +1483,17 @@ fun VisorButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Всегда держим актуальную лямбду: иначе `pointerInput(enabled)` при
-    // неизменном `enabled = true` вызывает устаревшее замыкание (ломало `-`/`+`
-    // в ActionDrawer и заставляло кнопку скорости залипать на `5x`).
-    val currentOnClick by rememberUpdatedState(onClick)
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(2.dp))
-            .background(
-                when {
-                    !enabled -> VisorColors.ButtonDisabled
-                    pressed -> VisorColors.AccentSoftFill
-                    else -> VisorColors.SurfaceElevated.copy(alpha = 0.92f)
-                },
-                RoundedCornerShape(2.dp),
-            )
-            .border(
-                1.dp,
-                when {
-                    !enabled -> VisorColors.BorderSubtle
-                    pressed -> VisorColors.AccentHighlight
-                    else -> accent.copy(alpha = 0.65f)
-                },
-                RoundedCornerShape(2.dp),
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = enabled,
-                onClick = { currentOnClick() },
-            )
-            .padding(horizontal = 2.dp),
-        contentAlignment = Alignment.Center,
+    val shape = remember { RoundedCornerShape(2.dp) }
+    VisorPressSurface(
+        enabled = enabled,
+        shape = shape,
+        fill = if (enabled) VisorColors.SurfaceElevated.copy(alpha = 0.92f) else VisorColors.ButtonDisabled,
+        pressedFill = VisorColors.AccentSoftFill,
+        border = accent.copy(alpha = 0.65f),
+        pressedBorder = VisorColors.AccentHighlight,
+        onClick = onClick,
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 2.dp),
     ) {
         VisorText(
             label.uppercase(Locale.US),
@@ -1167,6 +1546,7 @@ fun VisorTabStrip(
     val currentOnSelect by rememberUpdatedState(onSelect)
     val shape = remember { TacticalChamferShape(6.dp) }
     val interactions = remember(tabs.size) { List(tabs.size) { MutableInteractionSource() } }
+    val haptics = LocalHapticFeedback.current
     // При системном шрифте 1.3×+ подписи вкладок уменьшаются до micro и теряют
     // разрядку: иначе «GALAXY»/«ДИПЛОМАТИЯ» уходят в многоточие.
     val fontScale = LocalDensity.current.fontScale
@@ -1189,6 +1569,14 @@ fun VisorTabStrip(
             val itemAccent = badgeTint ?: accent
             val itemMod = if (fillWidth) Modifier.weight(1f) else Modifier
             val pressed by interactions[index].collectIsPressedAsState()
+            val segScale by animateFloatAsState(
+                targetValue = if (pressed) 0.96f else 1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                label = "visorTabPressScale",
+            )
+            LaunchedEffect(pressed) {
+                if (pressed) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
             if (index > 0) {
                 Box(
                     Modifier
@@ -1201,24 +1589,39 @@ fun VisorTabStrip(
             Box(
                 modifier = itemMod
                     .fillMaxHeight()
+                    .graphicsLayer {
+                        scaleX = segScale
+                        scaleY = segScale
+                    }
+                    .clip(RoundedCornerShape(2.dp))
                     .background(
                         when {
                             selected -> VisorColors.AccentSoftFill
-                            pressed -> itemAccent.copy(alpha = 0.18f)
+                            pressed -> itemAccent.copy(alpha = 0.24f)
                             else -> Color.Transparent
                         },
                     )
                     .then(
-                        if (selected) Modifier.border(1.dp, itemAccent) else Modifier,
+                        if (selected) Modifier.border(1.dp, itemAccent, RoundedCornerShape(2.dp)) else Modifier,
                     )
                     .clickable(
                         interactionSource = interactions[index],
-                        indication = null,
+                        indication = LocalIndication.current,
                         onClick = { currentOnSelect(index) },
                     )
                     .padding(horizontal = resolvedPadding),
                 contentAlignment = Alignment.Center,
             ) {
+                // Выбранная вкладка всегда отмечена акцентной полосой под подписью.
+                if (selected) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth(0.7f)
+                            .height(2.dp)
+                            .background(VisorColors.AccentHighlight, RoundedCornerShape(1.dp)),
+                    )
+                }
                 VisorText(
                     label.uppercase(Locale.US),
                     style = resolvedStyle,

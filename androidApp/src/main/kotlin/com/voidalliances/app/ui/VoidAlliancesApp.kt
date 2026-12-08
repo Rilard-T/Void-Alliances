@@ -26,6 +26,10 @@ import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.net.RaidAnomalyRequest
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RookieShield
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -126,7 +130,10 @@ fun VoidAlliancesApp(
     var selectedAnomalyId by remember { mutableStateOf<String?>(null) }
     var selectedMissionId by remember { mutableStateOf<String?>(null) }
     var selectedStationedFleetPlanetId by remember { mutableStateOf<String?>(null) }
-    var showOfflineSummary by remember { mutableStateOf(game.offlineElapsedMs >= 5 * 60 * 1000L) }
+    // Сводка «ПОКА ВАС НЕ БЫЛО» сначала только взводится: показываем её
+    // позже, когда стейт игры и OTA-загрузка полностью готовы (HUD-05).
+    var offlineSummaryArmed by remember { mutableStateOf(game.offlineElapsedMs >= 5 * 60 * 1000L) }
+    var showOfflineSummary by remember { mutableStateOf(false) }
     var debugPlanetId by remember { mutableStateOf<String?>(null) }
     var debugBiomeOverride by remember { mutableStateOf<Biome?>(null) }
     var planetPanelOpen by remember { mutableStateOf(false) }
@@ -261,6 +268,15 @@ fun VoidAlliancesApp(
         activeReplay != null || showEmpireLog || showAlliance || showFleetTroops || showContracts || showTech ||
         showDebugLog || showAdminPanel || showOfflineSummary || showOtaOverlay || !state.profileInitialized
     val overlayOpen = modalOpen || drawerOpen
+    // Сводка офлайна ждёт полной готовности стейта и загрузки: никогда не
+    // появляется поверх «ЗАГРУЗКА ДАННЫХ» с нулями `+0 M · +0 G · +0 C`.
+    val gameStateReady = state.serverTimestamp > 0L && state.systems.isNotEmpty() && !showOtaOverlay
+    LaunchedEffect(gameStateReady, offlineSummaryArmed) {
+        if (gameStateReady && offlineSummaryArmed) {
+            showOfflineSummary = true
+            offlineSummaryArmed = false
+        }
+    }
     // Пролог-обучение: отметки по осмотру карты и склада своей планеты.
     LaunchedEffect(scale, state.profileInitialized) {
         if (scale != MapScale.BASE && state.profileInitialized) {
@@ -500,7 +516,9 @@ fun VoidAlliancesApp(
                                 accent = accent,
                                 projection = projection,
                                 backdrop = false,
-                                showCallouts = visorVisible && !modalOpen,
+                                // 3D-выноски слотов скрываются, пока открыт дровер
+                                // или модалка, чтобы их не резал левый край панели.
+                                showCallouts = visorVisible && !modalOpen && !drawerOpen,
                                 showInfoButton = false,
                                 drawerOpen = drawerOpen,
                                 labelInsets = safeInsets,
@@ -733,14 +751,6 @@ fun VoidAlliancesApp(
                             }
                         }
                     }
-                    error?.let { message ->
-                        VisorText(
-                            "ERR // $message",
-                            style = VisorType.micro,
-                            color = VisorColors.ProgressAttack,
-                            maxLines = 2,
-                        )
-                    }
                 },
                 rightContent = { _ ->
                     if (!overlayOpen && highestHq < balanceConfig.capture.minimumHqLevel) {
@@ -809,6 +819,21 @@ fun VoidAlliancesApp(
                 },
             )
 
+            // --- Тосты ошибок: капсула с подложкой вне зоны «ОПЕРАЦИИ» -------
+            AnimatedVisibility(
+                visible = error != null,
+                enter = fadeIn(tween(140)),
+                exit = fadeOut(tween(200)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 54.dp)
+                    .zIndex(16f),
+            ) {
+                error?.let { message ->
+                    VisorToast(message = message, tone = VisorColors.Danger)
+                }
+            }
+
             // --- 3. Выдвижная шторка действий (zIndex 14f..15f) ---
             if (visorVisible && ownPlanet != null) {
                 BoxWithConstraints(
@@ -850,15 +875,11 @@ fun VoidAlliancesApp(
                         headerTitle = if (isCompactOwnPlanetDrawer) ownPlanet.name.uppercase(java.util.Locale.US) else null,
                         headerBadge = if (isCompactOwnPlanetDrawer && ownPlanetDamagedCount > 0) "! 50% · $ownPlanetDamagedCount" else null,
                         headerIcon = if (isCompactOwnPlanetDrawer) VisorIcons.factionEmblem(state.player.faction) else null,
+                        // Дровер зажат в безопасной зоне МЕЖДУ верхним HUD-баром
+                        // (MTL/GAS/CRY/VC + меню) и нижней навигацией.
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .then(
-                                if (isCompactSystemFocusDrawer) {
-                                    Modifier.padding(top = 42.dp, bottom = 36.dp, end = 6.dp)
-                                } else {
-                                    Modifier
-                                },
-                            )
+                            .padding(top = 52.dp, bottom = 38.dp, end = 6.dp)
                             .zIndex(15f),
                     ) {
                         when {
@@ -1482,9 +1503,9 @@ fun VoidAlliancesApp(
                                                     VisorText("ДОБЫЧА", style = VisorType.label, color = accent)
                                                     if (hasGains) {
                                                         VisorText(
-                                                            "М ${formatAmount(summary.metalGained)} · " +
-                                                                "Г ${formatAmount(summary.gasGained)} · " +
-                                                                "К ${formatAmount(summary.crystalsGained)}",
+                                                            "MTL ${formatAmount(summary.metalGained)} · " +
+                                                                "GAS ${formatAmount(summary.gasGained)} · " +
+                                                                "CRY ${formatAmount(summary.crystalsGained)}",
                                                             style = VisorType.micro,
                                                             color = VisorColors.TextPrimary,
                                                             maxLines = 2,
@@ -1542,9 +1563,9 @@ fun VoidAlliancesApp(
                                                         summary.gasLost > 0.0 || summary.crystalsLost > 0.0
                                                     if (lost) {
                                                         VisorText(
-                                                            "ПОТЕРИ СКЛАДА: М ${formatAmount(summary.metalLost)} · " +
-                                                                "Г ${formatAmount(summary.gasLost)} · " +
-                                                                "К ${formatAmount(summary.crystalsLost)}",
+                                                            "ПОТЕРИ СКЛАДА: MTL ${formatAmount(summary.metalLost)} · " +
+                                                                "GAS ${formatAmount(summary.gasLost)} · " +
+                                                                "CRY ${formatAmount(summary.crystalsLost)}",
                                                             style = VisorType.micro,
                                                             color = VisorColors.Danger,
                                                             maxLines = 2,

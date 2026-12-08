@@ -2,7 +2,27 @@
 
 История прежних проходов вынесена в [docs/HISTORY.md](docs/HISTORY.md). Здесь только актуальное состояние, один блок текущего прохода и открытый бэклог.
 
-## Текущий проход: UI-fix — отступы в журнале событий и сводке профиля (`VoidAlliancesApp.kt`, `VisorStyle.kt`)
+## Текущий проход: Проход 1 — фундамент дизайн-системы, каркас HUD/ActionDrawer и критические баги карты
+
+- **Дизайн-система и тактильный отклик (`VisorStyle.kt`, `VisorIcons.kt`) [DS-01..DS-03]:**
+  - Добавлен общий слой `VisorPressSurface`: `MutableInteractionSource` + `collectIsPressedAsState()` → сжатие `0.96f` (`animateFloatAsState`/`spring`), кратковременная циановая подсветка рамки/фона, `ripple` строго по контуру (`clip(shape)` + `LocalIndication`), лёгкий haptic (`LocalHapticFeedback`, `LongPress`) и явное `enabled = false` (~35% alpha, приглушённая рамка, без анимации и вибрации).
+  - На его базе собраны переиспользуемые компоненты: `VisorPrimaryButton` (`AccentPrimary`/`AccentHighlight`, тёмная контрастная подпись), `VisorSecondaryButton` (`SurfaceElevated` + рамка `1.dp`), `VisorChip` / `VisorTab` (резкое отличие `selected` — `AccentSoftFill` + акцентная рамка и полоса), `VisorDangerButton` (тёмно-красная заливка + рамка `Danger`), а также Figma-примитивы панелей `VisorPanelShell`, `VisorStatWell`, `VisorProgressBar` и капсула тоста `VisorToast`.
+  - `VisorButton` переведён на тот же слой отклика (лёгкая тактильность и ripple по контуру для всех существующих кнопок HUD и дровера), `VisorTabStrip` — на сегменты с ripple, haptic, сжатием и акцентным подчёркиванием выбранной вкладки.
+  - В `VisorIcons` добавлен значок `ShieldDefense` (щит + турель) для ПВО.
+- **Каркас HUD, границы `ActionDrawer`, загрузка и тосты (`VoidAlliancesApp.kt`, `AdaptiveHudScaffold.kt`, `ActiveOperationsHud.kt`, `ActionDrawer.kt`) [HUD-01..HUD-06]:**
+  - [HUD-01] Дровер зажат в безопасной вертикальной зоне `padding(top = 52.dp, bottom = 38.dp)` между верхним HUD-баром (`MTL/GAS/CRY/VC` + кнопки меню) и нижней навигацией — больше не режет ресурсы и не закрывает низ.
+  - [HUD-02] `ActionDrawer` рендерит панель только в открытом состоянии: на анимации закрытия не остаётся пустой чёрной рамки.
+  - [HUD-03] 3D-выноски слотов базы скрываются при открытом дровере (`showCallouts = visorVisible && !modalOpen && !drawerOpen`).
+  - [HUD-04] Центральный слот нижней панели получил фиксированную ширину (`width(centerReserve)` вместо `widthIn`): `ГАЛАКТИКА / СИСТЕМА / БАЗА` не дёргается, когда открывается дровер/`ИНФО`/окно вылета.
+  - [HUD-05] «ПОКА ВАС НЕ БЫЛО» сначала только взводится (`offlineSummaryArmed`) и показывается лишь при готовом стейте (`serverTimestamp > 0`, есть системы, OTA-загрузка завершена) — больше не всплывает поверх «ЗАГРУЗКА ДАННЫХ» с нулями. Внутри сводки `М/Г/К` заменены на `MTL / GAS / CRY` (и в добыче, и в потерях склада).
+  - [HUD-06] Красный текст ошибки убран из левой колонки (больше не сталкивается с «ОПЕРАЦИИ»): ошибки показываются капсулой `VisorToast` (тёмная подложка, рамка `Danger`, `zIndex(16f)`) по центру над нижней навигацией. Заголовок `ACTIVE OPS` и чип `OPS · N` переименованы в `ОПЕРАЦИИ`.
+  - Кнопки нижнего HUD (`ФЛОТ И ДЕСАНТ`, `КОНТРАКТЫ`, `ТЕХНОЛОГИИ`, `ИНФО`, переключатель колонии) переведены на `VisorSecondaryButton` / `VisorChip`; кнопка закрытия модалок — на `VisorSecondaryButton`, стартовая CTA — на `VisorPrimaryButton`.
+- **Критические баги карты (`MapLayers.kt`, `ActionDrawer.kt`) [MAP-01, MAP-02]:**
+  - [MAP-01] Источник бирюзового прицела найден: `SystemMapLayer` рисовал у каждой своей колонии `Canvas` из двух окружностей и четырёх рисок-перекрестия поверх подписи (`isOwn`), а он накладывался на планеты и лейблы при зуме — блок удалён, осталась компактная подпись колонии и бейдж налёта. Круглый прицел `⊕` у ПВО на виде базы (маркер `slot.isOrbitalSlot` = круг + точка) и в плашке `ORB L1` заменён на иконку щита-турели `VisorIcons.ShieldDefense`.
+  - [MAP-02] Причина красного транспорта: в `SystemMapLayer` цвет бейджа миссии падал в `else -> VisorColors.ProgressAttack` для любой не-ATTACK миссии, поэтому свой `ТРАНСПОРТ MK1` (`ShipClass.CARGO`) в полёте красился как вражеский налёт, а в карточке флота (`MissionFocusContent`) и на маршрутах галактики — по типу миссии. Теперь цвет определяется `state.isHostileOwner` / `state.isFriendlyOwner`: свои и союзные флоты (включая `CARGO`) стабильно в спокойной дружественной окраске на всех фазах, `Дангер` (красный) — только у врагов и пиратов (`SpaceAnomaly.PIRATE_OWNER_ID`).
+- **Проверки:** `bash .agents/skills/starlight-verify-and-push/scripts/verify.sh` — `gradle clean test --offline` `BUILD SUCCESSFUL` (`292 PASSED`, `0 FAILED`) и `gradle -p androidApp compileDebugKotlin --offline` `BUILD SUCCESSFUL` (APK локально не собирался).
+
+## Предыдущий проход: UI-fix — отступы в журнале событий и сводке профиля (`VoidAlliancesApp.kt`, `VisorStyle.kt`)
 
 - **Журнал событий (`VoidAlliancesApp.kt`):** увеличены вертикальные отступы карточек событий (`vertical = 9.dp`, `spacedBy(5.dp)`) в `showEmpireLog`, чтобы нижняя строка не подрезалась.
 - **Сводка профиля (`VisorStyle.kt`):** в `ProfileDialog` и `BonusRow` добавлены вертикальные интервалы (`spacedBy(6.dp)`, `padding(vertical = 4.dp)`, `spacedBy(2.dp)`), чтобы строки показателей не слипались при `fontScale = 1.3f`.

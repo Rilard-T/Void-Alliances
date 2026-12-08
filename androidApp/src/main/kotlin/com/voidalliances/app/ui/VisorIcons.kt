@@ -605,6 +605,44 @@ object VisorIcons {
         }
     }
 
+    /**
+     * Щит ПВО: вместо круга-прицела этот значок отмечает орбитальную оборону
+     * на виде базы и в строке «ORB L1».
+     */
+    val ShieldDefense: ImageVector by lazy {
+        icon("ShieldDefense") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(12f, 2.2f)
+                lineTo(20.4f, 5.6f)
+                lineTo(19.4f, 14.4f)
+                lineTo(12f, 21.8f)
+                lineTo(4.6f, 14.4f)
+                lineTo(3.6f, 5.6f)
+                close()
+                moveTo(12f, 5.4f)
+                lineTo(6.4f, 7.7f)
+                lineTo(7.2f, 13.6f)
+                lineTo(12f, 18.4f)
+                lineTo(16.8f, 13.6f)
+                lineTo(17.6f, 7.7f)
+                close()
+            }
+            // Турельный ствол и опорная площадка внутри щита.
+            path(fill = SolidColor(Color.White)) {
+                moveTo(11.2f, 8.2f)
+                lineTo(12.8f, 8.2f)
+                lineTo(12.8f, 14.2f)
+                lineTo(11.2f, 14.2f)
+                close()
+                moveTo(8.4f, 14.4f)
+                lineTo(15.6f, 14.4f)
+                lineTo(15.6f, 16f)
+                lineTo(8.4f, 16f)
+                close()
+            }
+        }
+    }
+
     // --- Служебные тактические иконки ---
 
     val Wrench: ImageVector by lazy {

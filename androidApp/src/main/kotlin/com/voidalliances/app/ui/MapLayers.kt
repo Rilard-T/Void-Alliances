@@ -223,43 +223,48 @@ fun PlanetBaseScreen(
                             Modifier.padding(top = 6.dp).size(20.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Canvas(Modifier.fillMaxSize()) {
-                                val c = Offset(size.width / 2f, size.height / 2f)
-                                val r = size.width / 2f
-                                if (selectedSlotId == slot.slotId) {
-                                    drawCircle(color = markerColor.copy(alpha = 0.22f), radius = r * 1.55f)
-                                    drawCircle(color = markerColor, radius = r, style = Stroke(1.3.dp.toPx()))
-                                }
-                                if (slot.isOrbitalSlot) {
-                                    drawCircle(color = markerColor.copy(alpha = 0.20f), radius = r * 0.9f)
-                                    drawCircle(color = markerColor, radius = r * 0.9f, style = Stroke(1.2.dp.toPx()))
-                                    drawCircle(color = Color.White, radius = 2.dp.toPx(), center = c)
-                                } else if (isBuilt) {
-                                    val d = r * 0.68f
-                                    val diamond = Path().apply {
-                                        moveTo(c.x, c.y - d)
-                                        lineTo(c.x + d, c.y)
-                                        lineTo(c.x, c.y + d)
-                                        lineTo(c.x - d, c.y)
-                                        close()
+                            if (slot.isOrbitalSlot) {
+                                // ПВО на виде базы — щит, а не круглый прицел.
+                                VisorIcon(
+                                    imageVector = VisorIcons.ShieldDefense,
+                                    tint = markerColor,
+                                    size = if (selectedSlotId == slot.slotId) 20.dp else 17.dp,
+                                )
+                            } else {
+                                Canvas(Modifier.fillMaxSize()) {
+                                    val c = Offset(size.width / 2f, size.height / 2f)
+                                    val r = size.width / 2f
+                                    if (selectedSlotId == slot.slotId) {
+                                        drawCircle(color = markerColor.copy(alpha = 0.22f), radius = r * 1.55f)
+                                        drawCircle(color = markerColor, radius = r, style = Stroke(1.3.dp.toPx()))
                                     }
-                                    drawPath(diamond, color = markerColor.copy(alpha = 0.24f))
-                                    drawPath(diamond, color = markerColor, style = Stroke(1.3.dp.toPx()))
-                                    drawCircle(color = Color.White, radius = 2.dp.toPx(), center = c)
-                                } else {
-                                    drawLine(
-                                        color = accent.copy(alpha = 0.85f),
-                                        start = Offset(c.x - r * 0.55f, c.y),
-                                        end = Offset(c.x + r * 0.55f, c.y),
-                                        strokeWidth = 1.dp.toPx(),
-                                    )
-                                    drawLine(
-                                        color = accent.copy(alpha = 0.85f),
-                                        start = Offset(c.x, c.y - r * 0.55f),
-                                        end = Offset(c.x, c.y + r * 0.55f),
-                                        strokeWidth = 1.dp.toPx(),
-                                    )
-                                    drawCircle(color = accent, radius = 1.5f, center = c)
+                                    if (isBuilt) {
+                                        val d = r * 0.68f
+                                        val diamond = Path().apply {
+                                            moveTo(c.x, c.y - d)
+                                            lineTo(c.x + d, c.y)
+                                            lineTo(c.x, c.y + d)
+                                            lineTo(c.x - d, c.y)
+                                            close()
+                                        }
+                                        drawPath(diamond, color = markerColor.copy(alpha = 0.24f))
+                                        drawPath(diamond, color = markerColor, style = Stroke(1.3.dp.toPx()))
+                                        drawCircle(color = Color.White, radius = 2.dp.toPx(), center = c)
+                                    } else {
+                                        drawLine(
+                                            color = accent.copy(alpha = 0.85f),
+                                            start = Offset(c.x - r * 0.55f, c.y),
+                                            end = Offset(c.x + r * 0.55f, c.y),
+                                            strokeWidth = 1.dp.toPx(),
+                                        )
+                                        drawLine(
+                                            color = accent.copy(alpha = 0.85f),
+                                            start = Offset(c.x, c.y - r * 0.55f),
+                                            end = Offset(c.x, c.y + r * 0.55f),
+                                            strokeWidth = 1.dp.toPx(),
+                                        )
+                                        drawCircle(color = accent, radius = 1.5f, center = c)
+                                    }
                                 }
                             }
                         }
@@ -274,7 +279,7 @@ fun PlanetBaseScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 VisorIcon(
-                                    imageVector = VisorIcons.BuildingOrbitalDefense,
+                                    imageVector = VisorIcons.ShieldDefense,
                                     tint = markerColor,
                                     size = 9.dp,
                                 )
@@ -533,30 +538,12 @@ fun SystemMapLayer(
                             )
                         }
                     }
-                    Canvas(Modifier.padding(top = topOffset).size(36.dp)) {
-                        val r = size.width / 2f
-                        val c = Offset(r, r)
-                        drawCircle(color = ringColor.copy(alpha = 0.14f), radius = r, center = c)
-                        drawCircle(color = ringColor.copy(alpha = 0.85f), radius = r, center = c, style = Stroke(1.1.dp.toPx()))
-                        if (incomingRaid != null) {
-                            drawCircle(
-                                color = VisorColors.PirateRaid.copy(alpha = 0.65f),
-                                radius = r + 4.dp.toPx(),
-                                center = c,
-                                style = Stroke(1.2.dp.toPx()),
-                            )
-                        }
-                        if (isOwn) {
-                            val tick = 4.dp.toPx()
-                            drawLine(ringColor, Offset(c.x - r - tick, c.y), Offset(c.x - r + 2.dp.toPx(), c.y), 1.3.dp.toPx())
-                            drawLine(ringColor, Offset(c.x + r - 2.dp.toPx(), c.y), Offset(c.x + r + tick, c.y), 1.3.dp.toPx())
-                            drawLine(ringColor, Offset(c.x, c.y - r - tick), Offset(c.x, c.y - r + 2.dp.toPx()), 1.3.dp.toPx())
-                            drawLine(ringColor, Offset(c.x, c.y + r - 2.dp.toPx()), Offset(c.x, c.y + r + tick), 1.3.dp.toPx())
-                        }
-                    }
+                    // Ошибочный бирюзовый прицел-перекрестие над своими колониями убран:
+                    // он растягивался с зумом и наезжал на планеты/лейблы. Осталась
+                    // только компактная подпись колонии и бейдж налёта.
                     Column(
                         Modifier
-                            .padding(top = topOffset + 38.dp)
+                            .padding(top = topOffset)
                             .background(VisorColors.Panel.copy(alpha = 0.84f), RoundedCornerShape(2.dp))
                             .border(
                                 1.dp,
@@ -679,12 +666,23 @@ fun SystemMapLayer(
                         else -> VisorColors.TextPrimary
                     }
                 }
+                // Свой, союзный и нейтральный флот всегда в спокойной окраске на всех
+                // фазах полёта (включая ТРАНСПОРТ MK1 / CARGO); тревожный красный
+                // разрешён только враждебным и пиратским флотам.
+                val hostile = state.isHostileOwner(mission.ownerId)
+                val friendlyColor = when {
+                    mission.ownerId == state.player.id -> accent
+                    state.isFriendlyOwner(mission.ownerId) -> VisorColors.RivalAccent
+                    isReturning -> accent
+                    else -> VisorColors.TextPrimary
+                }
                 val badgeColor = when {
                     warpColor != null -> warpColor
+                    hostile -> VisorColors.ProgressAttack
                     isArrived -> VisorColors.AegisAccent
                     isReturning -> accent
                     mission.targetAnomalyId != null -> VisorColors.VesperaAccent
-                    else -> VisorColors.ProgressAttack
+                    else -> friendlyColor
                 }
                 val prefix = when {
                     warpIndication != null -> WarpJumpWindow.countdownLabel(
@@ -1039,9 +1037,12 @@ fun GalaxyMapLayer(
                     moveTo(a.x, a.y)
                     quadraticTo(ctrl.x, ctrl.y, b.x, b.y)
                 }
+                // Маршрут окрашивается по враждебности владельца, а не по типу миссии:
+                // свой транспорт/атака не мигают красным цветом вражеского налёта.
                 val color = when {
+                    state.isHostileOwner(mission.ownerId) -> VisorColors.ProgressAttack
                     isReturning -> accent
-                    mission.missionType.name == "ATTACK" -> VisorColors.ProgressAttack
+                    mission.missionType.name == "ATTACK" -> VisorColors.AegisAccent
                     else -> VisorColors.VesperaAccent
                 }
                 drawPath(routePath, color = color.copy(alpha = 0.72f), style = Stroke(width = 1.6.dp.toPx()))
@@ -1177,9 +1178,10 @@ fun GalaxyMapLayer(
                 val mx = with(density) { mxPx.toDp() }
                 val my = with(density) { myPx.toDp() }
                 val badgeColor = when {
+                    state.isHostileOwner(mission.ownerId) -> VisorColors.ProgressAttack
                     mission.status == MissionStatus.ARRIVED -> VisorColors.AegisAccent
                     isReturning -> accent
-                    mission.missionType.name == "ATTACK" -> VisorColors.ProgressAttack
+                    mission.missionType.name == "ATTACK" -> VisorColors.AegisAccent
                     else -> VisorColors.VesperaAccent
                 }
                 val orbitLeft = mission.orbitRemainingSeconds(now) * 1000L

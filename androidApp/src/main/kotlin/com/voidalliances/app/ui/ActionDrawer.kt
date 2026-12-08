@@ -93,6 +93,9 @@ fun ActionDrawer(
         exit = slideOutHorizontally(animationSpec = tween(180), targetOffsetX = { it }) + fadeOut(tween(140)),
         modifier = modifier,
     ) {
+        // Контент рендерится только в открытом состоянии: при закрытии не
+        // остаётся пустой чёрной рамки, которая мелькала на анимации.
+        if (!visible) return@AnimatedVisibility
         VisorPanel(
             accent = accent,
             containerAlpha = 0.97f,
@@ -2061,11 +2064,20 @@ fun MissionFocusContent(
         isReturning -> "ВОЗВРАТ"
         else -> mission.missionType.name
     }
+    // Свой и союзный флот (включая ТРАНСПОРТ MK1) всегда в спокойной окраске:
+    // тревожный красный — только у врагов и пиратов.
+    val hostileMission = state.isHostileOwner(mission.ownerId)
+    val friendlyMissionColor = when {
+        mission.ownerId == state.player.id -> accent
+        state.isFriendlyOwner(mission.ownerId) -> VisorColors.RivalAccent
+        else -> VisorColors.TextPrimary
+    }
     val statusColor = when {
+        hostileMission -> VisorColors.ProgressAttack
         isArrived -> VisorColors.AegisAccent
         isReturning -> accent
         mission.targetAnomalyId != null -> VisorColors.VesperaAccent
-        else -> VisorColors.ProgressAttack
+        else -> friendlyMissionColor
     }
     val remainingMs = if (isArrived) {
         mission.orbitRemainingSeconds(now) * 1000L

@@ -194,47 +194,31 @@ fun AdaptiveBottomHudBar(
                 // Ступень разведки налёта: на базовом сканере виден только факт
                 // угрозы, точный отсчёт — со среднего ([RaidIntel]).
                 val raidScannerLevel = ownedPlanets.maxOfOrNull { it.scannerLevel } ?: 0
-                val dropdownShape = remember { TacticalChamferShape(5.dp) }
-                val currentDropdownOpen by rememberUpdatedState(colonyDropdownOpen)
                 Box {
-                    Row(
+                    VisorChip(
+                        label = buildString {
+                            append("${shortLabel(currentColony.name, if (tightText) 7 else 9)} · HQ${currentColony.hqLevel}")
+                            if (chipRaid != null) {
+                                append(" ⚠ ${RaidIntel.report(chipRaid, raidScannerLevel, now).threatLabel}")
+                            }
+                            if (currentDamaged) append(" !")
+                            append(if (colonyDropdownOpen) " ▴" else " ▾")
+                        },
+                        selected = colonyDropdownOpen,
+                        onClick = { colonyDropdownOpen = !colonyDropdownOpen },
+                        accent = when {
+                            chipRaid != null -> VisorColors.PirateRaid
+                            currentDamaged -> VisorColors.ProgressAttack
+                            else -> accent
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier
-                            .widthIn(min = if (tightText) 88.dp else 104.dp, max = if (tightText) 152.dp else 192.dp)
-                            .height(24.dp)
-                            .clip(dropdownShape)
-                            .background(VisorColors.Panel.copy(alpha = 0.90f), dropdownShape)
-                            .border(
-                                1.dp,
-                                when {
-                                    chipRaid != null -> VisorColors.PirateRaid.copy(alpha = 0.85f)
-                                    currentDamaged -> VisorColors.ProgressAttack.copy(alpha = 0.7f)
-                                    else -> accent.copy(alpha = 0.50f)
-                                },
-                                dropdownShape,
+                            .widthIn(
+                                min = if (tightText) 88.dp else 104.dp,
+                                max = if (tightText) 152.dp else 192.dp,
                             )
-                            .pointerInput(Unit) { detectTapGestures { colonyDropdownOpen = !currentDropdownOpen } }
-                            .padding(horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        VisorText(
-                            "${shortLabel(currentColony.name, if (tightText) 7 else 9)} · HQ${currentColony.hqLevel}",
-                            style = VisorType.micro,
-                            color = VisorColors.TextPrimary,
-                        )
-                        if (chipRaid != null) {
-                            val raidIntel = RaidIntel.report(chipRaid, raidScannerLevel, now)
-                            VisorText(
-                                "⚠ ${raidIntel.threatLabel}",
-                                style = VisorType.micro,
-                                color = VisorColors.PirateRaid,
-                            )
-                        }
-                        if (currentDamaged) {
-                            VisorText("!", style = VisorType.micro, color = VisorColors.ProgressAttack)
-                        }
-                        VisorText(if (colonyDropdownOpen) "▴" else "▾", style = VisorType.micro, color = accent)
-                    }
+                            .height(24.dp),
+                    )
                     if (colonyDropdownOpen) {
                         Popup(
                             alignment = Alignment.BottomStart,
@@ -292,7 +276,7 @@ fun AdaptiveBottomHudBar(
                 }
             }
             if (!overlayOpen && showInfoButton) {
-                VisorButton(
+                VisorSecondaryButton(
                     label = "ИНФО",
                     accent = accent,
                     onClick = onInfoClick,
@@ -301,10 +285,13 @@ fun AdaptiveBottomHudBar(
             }
         }
 
+        // Жёстко зафиксированная ширина центрального слота: переходник
+        // ГАЛАКТИКА / СИСТЕМА / БАЗА всегда в одном и том же тире и позиции,
+        // независимо от появления/скрытия боковых кнопок или открытия дровера.
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
-                .widthIn(max = centerReserve),
+                .width(centerReserve),
             contentAlignment = Alignment.Center,
         ) {
             BottomScaleNavBar(
@@ -324,74 +311,38 @@ fun AdaptiveBottomHudBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onOpenFleetTroops != null) {
-                    val currentOnFleet by rememberUpdatedState(onOpenFleetTroops)
-                    val fleetShape = remember { TacticalChamferShape(5.dp) }
-                    Row(
-                        modifier = Modifier
-                            .height(24.dp)
-                            .clip(fleetShape)
-                            .background(VisorColors.Panel.copy(alpha = 0.90f), fleetShape)
-                            .border(1.dp, accent.copy(alpha = 0.55f), fleetShape)
-                            .pointerInput(Unit) { detectTapGestures { currentOnFleet() } }
-                            .padding(horizontal = 7.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        VisorIcon(VisorIcons.ShipCarrier, tint = accent, size = 11.dp)
-                        VisorText(
-                            if (compactSideLabels) "ФЛОТ" else "ФЛОТ И ДЕСАНТ",
-                            style = VisorType.micro,
-                            color = VisorColors.TextPrimary,
-                        )
-                    }
+                    VisorSecondaryButton(
+                        label = if (compactSideLabels) "ФЛОТ" else "ФЛОТ И ДЕСАНТ",
+                        onClick = onOpenFleetTroops,
+                        accent = accent,
+                        leading = { VisorIcon(VisorIcons.ShipCarrier, tint = accent, size = 11.dp) },
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                        modifier = Modifier.height(24.dp),
+                    )
                 }
                 if (onOpenContracts != null) {
-                    val currentOnContracts by rememberUpdatedState(onOpenContracts)
-                    val contractsShape = remember { TacticalChamferShape(5.dp) }
-                    Row(
-                        modifier = Modifier
-                            .height(24.dp)
-                            .clip(contractsShape)
-                            .background(VisorColors.Panel.copy(alpha = 0.90f), contractsShape)
-                            .border(1.dp, accent.copy(alpha = 0.45f), contractsShape)
-                            .pointerInput(Unit) { detectTapGestures { currentOnContracts() } }
-                            .padding(horizontal = 7.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        VisorIcon(VisorIcons.BuildingTradeHub, tint = VisorColors.VoidCores, size = 11.dp)
-                        VisorText(
-                            if (compactSideLabels) "КОНТР." else "КОНТРАКТЫ",
-                            style = VisorType.micro,
-                            color = VisorColors.TextPrimary,
-                        )
-                    }
+                    VisorSecondaryButton(
+                        label = if (compactSideLabels) "КОНТР." else "КОНТРАКТЫ",
+                        onClick = onOpenContracts,
+                        accent = accent,
+                        leading = { VisorIcon(VisorIcons.BuildingTradeHub, tint = VisorColors.VoidCores, size = 11.dp) },
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                        modifier = Modifier.height(24.dp),
+                    )
                 }
 
                 if (onOpenTech != null) {
-                    val currentOnTech by rememberUpdatedState(onOpenTech)
-                    val techShape = remember { TacticalChamferShape(5.dp) }
-                    Row(
-                        modifier = Modifier
-                            .height(24.dp)
-                            .clip(techShape)
-                            .background(VisorColors.Panel.copy(alpha = 0.90f), techShape)
-                            .border(1.dp, accent.copy(alpha = 0.45f), techShape)
-                            .pointerInput(Unit) { detectTapGestures { currentOnTech() } }
-                            .padding(horizontal = 7.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        VisorIcon(VisorIcons.BuildingTechLab, tint = accent, size = 11.dp)
-                        VisorText(
-                            if (compactSideLabels) "ТЕХ" else "ТЕХНОЛОГИИ",
-                            style = VisorType.micro,
-                            color = VisorColors.TextPrimary,
-                        )
-                    }
+                    VisorSecondaryButton(
+                        label = if (compactSideLabels) "ТЕХ" else "ТЕХНОЛОГИИ",
+                        onClick = onOpenTech,
+                        accent = accent,
+                        leading = { VisorIcon(VisorIcons.BuildingTechLab, tint = accent, size = 11.dp) },
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                        modifier = Modifier.height(24.dp),
+                    )
                 }
                 if (onOpenDebugLog != null) {
-                    VisorButton(
+                    VisorSecondaryButton(
                         label = "LOG",
                         accent = VisorColors.TextSecondary,
                         onClick = onOpenDebugLog,

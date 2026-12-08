@@ -97,42 +97,30 @@ fun ActiveOperationsHud(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.Start,
     ) {
-        val chipShape = remember { TacticalChamferShape(5.dp) }
-        val currentExpanded by rememberUpdatedState(expanded)
         val hasThreat = pendingRaids.isNotEmpty()
-        Row(
+        val currentExpanded by rememberUpdatedState(expanded)
+        VisorChip(
+            label = if (expanded) "ОПЕРАЦИИ · $totalOps ▴" else "ОПЕРАЦИИ · $totalOps ▾",
+            selected = expanded,
+            onClick = { expanded = !currentExpanded },
+            accent = if (hasThreat) VisorColors.PirateRaid else accent,
+            enabled = true,
+            leading = if (totalOps > 0) {
+                {
+                    Box(
+                        Modifier
+                            .size(5.dp)
+                            .background(if (hasThreat) VisorColors.PirateRaid else accent, CircleShape),
+                    )
+                }
+            } else {
+                null
+            },
+            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
             modifier = Modifier
-                .widthIn(min = 104.dp, max = 148.dp)
-                .height(24.dp)
-                .clip(chipShape)
-                .background(VisorColors.Panel.copy(alpha = 0.90f), chipShape)
-                .border(
-                    1.dp,
-                    when {
-                        hasThreat -> VisorColors.PirateRaid.copy(alpha = 0.85f)
-                        totalOps > 0 || expanded -> accent.copy(alpha = 0.65f)
-                        else -> VisorColors.Hairline
-                    },
-                    chipShape,
-                )
-                .pointerInput(Unit) { detectTapGestures { expanded = !currentExpanded } }
-                .padding(horizontal = 9.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (totalOps > 0) {
-                Box(
-                    Modifier
-                        .size(5.dp)
-                        .background(if (hasThreat) VisorColors.PirateRaid else accent, CircleShape),
-                )
-            }
-            VisorText(
-                if (expanded) "OPS · $totalOps ▴" else "OPS · $totalOps ▾",
-                style = VisorType.micro,
-                color = if (totalOps > 0 || expanded) VisorColors.TextPrimary else VisorColors.TextDim,
-            )
-        }
+                .widthIn(min = 104.dp, max = 168.dp)
+                .height(24.dp),
+        )
 
         AnimatedVisibility(visible = expanded && !forceCollapse) {
             VisorPanel(
@@ -149,7 +137,7 @@ fun ActiveOperationsHud(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     VisorText(
-                        "ACTIVE OPS [$totalOps]",
+                        "ОПЕРАЦИИ [$totalOps]",
                         style = VisorType.micro,
                         color = if (totalOps > 0) accent else VisorColors.TextDim,
                     )
