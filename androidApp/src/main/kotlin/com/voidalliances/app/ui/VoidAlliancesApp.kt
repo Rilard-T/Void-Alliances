@@ -14,6 +14,7 @@ import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.DiplomaticStatus
 import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FlagshipNames
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
 import com.voidalliances.core.model.Resources
@@ -949,6 +950,36 @@ fun VoidAlliancesApp(
                                     systemName = stationedSystemName,
                                     flagship = stationedFlagship,
                                     accent = accent,
+                                    flagshipName = stationedFlagship?.let {
+                                        FlagshipNames.nameOf(
+                                            state.player,
+                                            selectedStationedPlanet.id,
+                                            it,
+                                        )
+                                    }.orEmpty(),
+                                    onRenameFlagship = { name ->
+                                        if (stationedFlagship != null) {
+                                            run {
+                                                game.renameFlagship(
+                                                    FlagshipNames.key(
+                                                        selectedStationedPlanet.id,
+                                                        stationedFlagship,
+                                                    ),
+                                                    name,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onUpgradeFlagship = {
+                                        if (stationedFlagship != null) {
+                                            run {
+                                                game.upgradeFlagship(
+                                                    selectedStationedPlanet.id,
+                                                    stationedFlagship,
+                                                )
+                                            }
+                                        }
+                                    },
                                     onOpenFleetTroops = {
                                         clearSelection()
                                         showFleetTroops = true
@@ -1302,17 +1333,24 @@ fun VoidAlliancesApp(
                             accent = accent,
                             plans = troopPlans,
                             onPlansChange = { troopPlans = it },
-                            flagships = flagshipPlans,
-                            onFlagshipsChange = { flagshipPlans = it },
                             flagshipLimit = flagshipLimit,
                             now = now,
                             initialTransportTargetId = cargoRunTargetId,
-                            onRenameFlagship = { name -> run { game.renameFlagship(name) } },
+                            onRenameFlagship = { flagshipId, name ->
+                                run { game.renameFlagship(flagshipId, name) }
+                            },
                             onUpgradeFlagship = { planetId, flagship ->
                                 run { game.upgradeFlagship(planetId, flagship) }
                             },
                             onRelocateFlagship = { originId, targetId, flagship, ships, troops ->
                                 run {
+                                    // Личное имя носителя кочует на ключ планеты назначения:
+                                    // иначе после переброски флагман потерял бы своё название.
+                                    val relocateName = FlagshipNames.nameOf(state.player, originId, flagship)
+                                    game.renameFlagship(
+                                        FlagshipNames.key(targetId, flagship),
+                                        relocateName,
+                                    )
                                     // Ангар физически лежит в flagshipLoads, а launchFleet
                                     // списывает корабли с орбиты: перед переброской
                                     // возвращаем эскорт на планету, иначе сервер его не найдёт.

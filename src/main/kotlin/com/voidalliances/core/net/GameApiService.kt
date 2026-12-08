@@ -162,6 +162,13 @@ interface GameApiService {
     suspend fun renameFlagship(name: String): GameState = getPlayerState()
 
     /**
+     * Переименовать КОНКРЕТНЫЙ флагман по его `flagshipId`
+     * (см. [com.voidalliances.core.model.FlagshipNames.key]): имя одного
+     * носителя не меняет имена остальных флагманов империи.
+     */
+    suspend fun renameFlagship(flagshipId: String, name: String): GameState = getPlayerState()
+
+    /**
      * Апгрейд существующего флагмана до следующего тира (MK2/MK3).
      *
      * Второй флагман не создаётся — лимит флагманов не меняется. Цена —

@@ -55,6 +55,15 @@ data class PlayerProfile(
      * потому что хранится в профиле, а не в привязке к планете.
      */
     val flagshipName: String = "",
+    /**
+     * Индивидуальные имена конкретных флагманов по их `flagshipId`
+     * (`planetId:ShipType.id`, см. [FlagshipNames]).
+     *
+     * Карта нужна, чтобы переименование одного носителя не переименовывало
+     * все флагманы империи. Пустая карта — безопасный дефолт для старых сейвов:
+     * UI тогда показывает [flagshipName] или «ФЛАГМАН».
+     */
+    val flagshipNames: Map<String, String> = emptyMap(),
     val allianceTag: String? = null,
     val faction: Faction,
     val createdAt: Long = 0L,

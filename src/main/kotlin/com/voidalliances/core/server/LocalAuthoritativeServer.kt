@@ -52,6 +52,7 @@ import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.ShipyardRules
 import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.FlagshipLoad
+import com.voidalliances.core.model.FlagshipNames
 import com.voidalliances.core.model.FlagshipUpgrade
 import com.voidalliances.core.model.FleetPreset
 import com.voidalliances.core.model.SpaceAnomaly
@@ -775,6 +776,30 @@ class LocalAuthoritativeServer(
     }
 
     /**
+     * Переименование конкретного флагмана по его `flagshipId`
+     * (`planetId:ShipType.id`, см. [FlagshipNames.key]).
+     *
+     * Сервер проверяет, что планета из ключа принадлежит игроку, и хранит имя
+     * только для этого носителя: остальные флагманы империи сохраняют
+     * собственные имена (или общее имя профиля как дефолт).
+     */
+    override suspend fun renameFlagship(flagshipId: String, name: String): GameState = mutate { current, _ ->
+        val clean = FlagshipNames.normalize(name)
+            ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Имя флагмана должно быть не короче 2 символов")
+        val planetId = FlagshipNames.planetIdOf(flagshipId)
+            ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Некорректный идентификатор флагмана")
+        if (current.planet(planetId)?.ownerId != current.player.id) {
+            throw GameException(GameErrorCode.NOT_FOUND, "Планета остановки флагмана не принадлежит игроку")
+        }
+        current.copy(
+            player = current.player.copy(
+                flagshipNames = current.player.flagshipNames + (flagshipId to clean),
+                flagshipName = current.player.flagshipName.ifBlank { clean },
+            ),
+        )
+    }
+
+    /**
      * Ручной налёт из DEV-меню: тот же [RaidResolver], что и автоматический.
      *
      * Бьёт только по внешним колониям (родная система неприкосновенна),
@@ -1390,7 +1415,15 @@ class LocalAuthoritativeServer(
             fleet[ship] = (fleet[ship] ?: 0) + count
         }
         val upgradedLoad = load?.let { FlagshipLoad(planetId, newType, kept, now) }
+        // Личное имя носителя переезжает на ключ нового тира: MK1 -> MK2 -> MK3
+        // не должны терять пользовательское название.
+        val renamedFlagships = FlagshipNames.migrated(
+            names = current.player.flagshipNames,
+            fromKey = FlagshipNames.key(planetId, oldType),
+            toKey = FlagshipNames.key(planetId, newType),
+        )
         current.copy(
+            player = current.player.copy(flagshipNames = renamedFlagships),
             planets = current.planets.map {
                 if (it.id == planetId) {
                     it.copy(

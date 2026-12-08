@@ -10,6 +10,8 @@ import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FlagshipNames
+import com.voidalliances.core.model.FlagshipUpgrade
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionStatus
@@ -51,6 +53,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.voidalliances.app.render.PlanetLightSettings
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
@@ -2190,7 +2194,15 @@ fun StationedFleetFocusContent(
     onOpenFleetTroops: () -> Unit,
     onOpenPlanet: () -> Unit,
     onReturnToSystem: () -> Unit,
+    /** Личное имя конкретного флагмана по его `flagshipId` (см. [FlagshipNames]). */
+    flagshipName: String = "",
+    /** Переименование выбранного флагмана на орбите (null-имя отсекает сервер). */
+    onRenameFlagship: (String) -> Unit = {},
+    /** Апгрейд MK1 → MK2 → MK3 на планете остановки. */
+    onUpgradeFlagship: () -> Unit = {},
 ) {
+    var renaming by remember(planet.id, flagship?.id) { mutableStateOf(false) }
+    var draft by remember(flagshipName) { mutableStateOf(flagshipName) }
     val activeShips = FleetLoadout.combatShips(planet.stationedFleet)
     val totalShips = activeShips.values.sum()
     val hasCarrier = activeShips.keys.any { it.hull == ShipClass.CARRIER }
@@ -2226,10 +2238,105 @@ fun StationedFleetFocusContent(
     )
     if (flagship != null) {
         VisorText(
-            "ФЛАГМАН: ${flagship.hull.displayName.uppercase(Locale.US)} ${flagship.tier.name}",
+            "ФЛАГМАН: ${flagship.hull.displayName.uppercase(Locale.US)} ${flagship.tier.name} · " +
+                "ИМЯ: ${flagshipName.ifBlank { FlagshipNames.DEFAULT }.uppercase(Locale.US)}",
             style = VisorType.micro,
             color = VisorColors.VoidCores,
+            maxLines = 2,
         )
+        // Апгрейд тира прямо с орбитальной карточки: цена — разница тиров и
+        // списание со склада этой же планеты остановки.
+        val nextTier = FlagshipUpgrade.nextTier(flagship.tier)
+        val upgradeCost = nextTier?.let { FlagshipUpgrade.cost(flagship, it) }
+        if (nextTier != null && upgradeCost != null) {
+            val affordable = planet.resources.covers(upgradeCost)
+            VisorText(
+                "УЛУЧШЕНИЕ ДО ${nextTier.name}: MTL ${upgradeCost.metal.toLong()} · " +
+                    "GAS ${upgradeCost.gas.toLong()} · CRY ${upgradeCost.crystals.toLong()}",
+                style = VisorType.micro,
+                color = if (affordable) VisorColors.TextSecondary else VisorColors.Warning,
+                maxLines = 2,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                VisorSecondaryButton(
+                    label = if (renaming) "ОТМЕНА" else "НАЗВАТЬ",
+                    accent = accent,
+                    onClick = {
+                        renaming = !renaming
+                        if (!renaming) draft = flagshipName
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                VisorSecondaryButton(
+                    label = "УЛУЧШИТЬ ДО ${nextTier.name}",
+                    accent = VisorColors.VoidCores,
+                    enabled = affordable,
+                    onClick = onUpgradeFlagship,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (!affordable) {
+                VisorText(
+                    "НЕ ХВАТАЕТ РЕСУРСОВ НА СКЛАДЕ ${planet.name.uppercase(Locale.US)}",
+                    style = VisorType.micro,
+                    color = VisorColors.Warning,
+                    maxLines = 2,
+                )
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                VisorSecondaryButton(
+                    label = if (renaming) "ОТМЕНА" else "НАЗВАТЬ",
+                    accent = accent,
+                    onClick = {
+                        renaming = !renaming
+                        if (!renaming) draft = flagshipName
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                VisorText(
+                    "МАКС. ТИР (MK3)",
+                    style = VisorType.micro,
+                    color = VisorColors.VoidCores,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        if (renaming) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = draft,
+                    onValueChange = { draft = it.take(24) },
+                    singleLine = true,
+                    cursorBrush = SolidColor(accent),
+                    textStyle = VisorType.body.copy(color = VisorColors.TextPrimary),
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(VisorColors.Void, RoundedCornerShape(2.dp))
+                        .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+                        .padding(horizontal = 7.dp, vertical = 6.dp),
+                    decorationBox = { inner ->
+                        if (draft.isBlank()) {
+                            VisorText("ИМЯ ФЛАГМАНА", style = VisorType.micro, color = VisorColors.TextDim)
+                        }
+                        inner()
+                    },
+                )
+                VisorPrimaryButton(
+                    label = "СОХРАНИТЬ",
+                    accent = accent,
+                    enabled = FlagshipNames.normalize(draft) != null,
+                    onClick = {
+                        onRenameFlagship(draft)
+                        renaming = false
+                    },
+                )
+            }
+        }
     }
 
     Column(

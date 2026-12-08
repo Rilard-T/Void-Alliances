@@ -132,6 +132,55 @@ object FlagshipUpgrade {
 }
 
 /**
+ * Индивидуальные имена флагманов: один конкретный носитель = один `flagshipId`.
+ *
+ * `flagshipId` строится из планеты остановки и типа корабля
+ * (`$planetId:CARRIER_MK1`): именно так уже адресуется [FlagshipLoad.id],
+ * поэтому переименование в одном окне не трогает остальные флагманы империи.
+ * Апгрейд тира переносит имя на новый ключ ([migrated]), так что имя
+ * переживает `MK1 -> MK2 -> MK3`. Всё детерминировано, без случайных значений.
+ */
+object FlagshipNames {
+
+    /** Имя по умолчанию, если игрок ещё не назвал носитель. */
+    const val DEFAULT: String = "ФЛАГМАН"
+
+    /** Идентификатор конкретного флагмана на орбите планеты остановки. */
+    fun key(planetId: String, ship: ShipType): String = "$planetId:${ship.blueprint.id}"
+
+    /** Планета остановки, зашитая в [flagshipId], или null для чужого ключа. */
+    fun planetIdOf(flagshipId: String): String? =
+        flagshipId.substringBefore(':', "").takeIf { it.isNotBlank() && flagshipId.contains(':') }
+
+    /** Очищенное имя или null, если после обрезки оно слишком короткое. */
+    fun normalize(raw: String): String? = raw
+        .trim()
+        .replace('\n', ' ')
+        .replace(Regex("\\s+"), " ")
+        .take(24)
+        .takeIf { it.length >= 2 }
+
+    /** Имя конкретного флагмана: личное, затем общее из профиля, затем дефолт. */
+    fun nameOf(profile: PlayerProfile, planetId: String, ship: ShipType): String =
+        profile.flagshipNames[key(planetId, ship)]?.takeIf { it.isNotBlank() }
+            ?: profile.flagshipName.takeIf { it.isNotBlank() }
+            ?: DEFAULT
+
+    /** Тот же профиль с новым именем конкретного флагмана (null — имя невалидно). */
+    fun renamed(profile: PlayerProfile, flagshipId: String, name: String): PlayerProfile? =
+        normalize(name)?.let { clean ->
+            profile.copy(flagshipNames = profile.flagshipNames + (flagshipId to clean))
+        }
+
+    /** Перенос имени на новый ключ (апгрейд тира не должен терять имя). */
+    fun migrated(names: Map<String, String>, fromKey: String, toKey: String): Map<String, String> {
+        if (fromKey == toKey) return names
+        val name = names[fromKey] ?: return names
+        return (names - fromKey) + (toKey to name)
+    }
+}
+
+/**
  * Готовый флот для быстрой отправки: флагман + его ангар.
  *
  * Пресеты хранятся в [GameState.fleetPresets] и позволяют отправлять 2 и более
