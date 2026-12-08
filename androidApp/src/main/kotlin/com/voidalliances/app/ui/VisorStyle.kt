@@ -263,15 +263,20 @@ fun formatDuration(ms: Long): String {
 /** Целое значение ресурса без дробей для статов и сводок. */
 fun formatWhole(value: Double): String = value.roundToLong().toString()
 
-/** Единая подпись кнопок ускорения и ФОРСАЖ по динамической цене в VC. */
+/**
+ * Единая подпись кнопок ускорения и ФОРСАЖ по динамической цене в VC.
+ * [V11-06] Бесплатное дожимание (`<= 60 с`, `cost == 0`) всегда читается
+ * одинаково — «ЗАВЕРШИТЬ (0 VC)» — во всех очередях и миссиях.
+ */
 fun formatSpeedupLabel(
     cost: Long,
     isMission: Boolean = false,
     compact: Boolean = false,
 ): String = when {
-    cost <= 0L -> if (compact) "ЗАВЕРШИТЬ" else "ЗАВЕРШИТЬ (0 VC)"
+    cost <= 0L -> "ЗАВЕРШИТЬ (0 VC)"
     isMission -> "ФОРСАЖ · $cost VC"
-    else -> "УСКОР. · $cost VC"
+    compact -> "УСКОР. · $cost VC"
+    else -> "УСКОРИТЬ · $cost VC"
 }
 
 /**
@@ -1396,9 +1401,11 @@ fun VisorPrimaryButton(
         onClick = onClick,
         modifier = modifier,
         contentPadding = contentPadding,
-        disabledAlpha = 0.88f,
+        // [V11-08] Заблокированная CTA (уровень Штаба/цена) остаётся читаемой:
+        // светлее рамка и почти полный текст вместо прежних 76%.
+        disabledAlpha = 0.95f,
         disabledFill = VisorColors.SurfaceElevated,
-        disabledBorder = VisorColors.BorderSubtle.copy(alpha = 0.92f),
+        disabledBorder = VisorColors.TextSecondary.copy(alpha = 0.60f),
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1408,7 +1415,7 @@ fun VisorPrimaryButton(
             VisorText(
                 label.uppercase(Locale.US),
                 style = style,
-                color = if (enabled) VisorColors.BgDeep else VisorColors.TextPrimary.copy(alpha = 0.76f),
+                color = if (enabled) VisorColors.BgDeep else VisorColors.TextPrimary.copy(alpha = 0.95f),
             )
         }
     }
@@ -1437,9 +1444,9 @@ fun VisorSecondaryButton(
         onClick = onClick,
         modifier = modifier,
         contentPadding = contentPadding,
-        disabledAlpha = 0.85f,
+        disabledAlpha = 0.92f,
         disabledFill = VisorColors.Surface,
-        disabledBorder = VisorColors.BorderSubtle.copy(alpha = 0.90f),
+        disabledBorder = VisorColors.TextSecondary.copy(alpha = 0.45f),
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1449,7 +1456,7 @@ fun VisorSecondaryButton(
             VisorText(
                 label.uppercase(Locale.US),
                 style = style,
-                color = if (enabled) VisorColors.TextPrimary else VisorColors.TextPrimary.copy(alpha = 0.70f),
+                color = if (enabled) VisorColors.TextPrimary else VisorColors.TextPrimary.copy(alpha = 0.85f),
             )
         }
     }
@@ -1709,7 +1716,7 @@ fun VisorButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     /** Цвет текста в заблокированном состоянии: по умолчанию приглушённый. */
-    disabledLabelColor: Color = VisorColors.TextDim,
+    disabledLabelColor: Color = VisorColors.TextSecondary,
 ) {
     val shape = remember { RoundedCornerShape(2.dp) }
     VisorPressSurface(
@@ -1722,6 +1729,8 @@ fun VisorButton(
         onClick = onClick,
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = 2.dp),
+        /* [V11-08] Было 0.45 — заблокированные кнопки читались как «мёртвые». */
+        disabledAlpha = 0.72f,
     ) {
         VisorText(
             label.uppercase(Locale.US),

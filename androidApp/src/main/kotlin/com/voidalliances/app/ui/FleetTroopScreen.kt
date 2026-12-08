@@ -857,6 +857,9 @@ private fun TroopExchangeSection(
     onPlanChange: (Map<TroopType, Int>) -> Unit,
 ) {
     val used = FleetLoadout.loadWeight(plan).toDouble()
+    // [V11-08] Пустые счётчики `− / + / ВСЁ` не нужны: если и на планете, и на
+    // борту ноль войск — одна подсказка про найм.
+    val hasAnyTroops = (garrison.values + plan.values).any { it > 0 }
     VisorText("ПЛАНЕТА ⇄ ФЛАГМАН", style = VisorType.label, color = accent)
     VisorText(
         "НА БОРТУ: ${FleetLoadout.formatCapacity(used)} / ${FleetLoadout.formatCapacity(capacity)}",
@@ -869,7 +872,7 @@ private fun TroopExchangeSection(
     )
 
     when {
-        garrison.isEmpty() && plan.isEmpty() -> VisorText(
+        !hasAnyTroops -> VisorText(
             "ДЕСАНТА НЕТ — НАЙМИТЕ В КАЗАРМЕ",
             style = VisorType.micro,
             color = VisorColors.TextSecondary,

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -387,7 +388,9 @@ fun ActiveOperationsHud(
 
         if (expanded && !forceCollapse) {
             VisorPanel(
-                modifier = Modifier.widthIn(min = 224.dp, max = 256.dp),
+                // [V11-06] Шире панель: в 256 dp колонии и аномалии обрезались
+                // до «HELIOS PRI...», «АСТЕРОИДНЫЙ ТАЙ...».
+                modifier = Modifier.widthIn(min = 240.dp, max = 320.dp),
                 accent = accent,
                 containerAlpha = 0.96f,
                 chamfer = 6.dp,
@@ -493,7 +496,8 @@ private fun OperationRow(
                 title,
                 style = VisorType.micro,
                 color = VisorColors.TextPrimary,
-                maxLines = 1,
+                // [V11-06] Название колонии/аномалии переносится, а не режется.
+                maxLines = 2,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -510,15 +514,16 @@ private fun OperationRow(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // [V11-06] Компактный таймер слева, кнопки у правого края:
+            // раньше таймер забирал `weight(1f)` и резал название колонии.
             VisorText(
                 status,
                 style = VisorType.micro,
                 color = if (status.startsWith("НА ОРБИТЕ")) tagColor else VisorColors.TextDim,
                 maxLines = 1,
-                modifier = Modifier
-                    .widthIn(min = 54.dp)
-                    .weight(1f),
+                modifier = Modifier.widthIn(min = 46.dp),
             )
+            Spacer(Modifier.weight(1f))
             if (recallLabel != null) {
                 VisorButton(
                     label = recallLabel,
@@ -545,7 +550,7 @@ private fun OperationRow(
                     },
                     onClick = onAction,
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                    modifier = Modifier.widthIn(min = 64.dp).heightIn(min = 20.dp),
+                    modifier = Modifier.widthIn(min = 78.dp).heightIn(min = 20.dp),
                 )
             }
         }

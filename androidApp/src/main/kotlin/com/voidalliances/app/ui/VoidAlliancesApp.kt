@@ -950,8 +950,10 @@ fun VoidAlliancesApp(
                         // [QA-08] Заголовок слота постройки (или ПВО) закреплён
                         // в шапке дровера вместе с `[ X ]` снаружи прокрутки.
                         headerTitle = when {
+                            // [V11-07] Один заголовок: тип постройки или ПУСТОЙ
+                            // СЛОТ · #N (номер слота больше не отдельной строкой).
                             slot != null -> slot.type?.displayName?.uppercase(java.util.Locale.US)
-                                ?: if (slot.isOrbitalSlot) "ПУСТОЙ ОРБИТАЛЬНЫЙ СЛОТ" else "ПУСТОЙ СЛОТ"
+                                ?: "${if (slot.isOrbitalSlot) "ПУСТОЙ ОРБИТАЛЬНЫЙ СЛОТ" else "ПУСТОЙ СЛОТ"} · #${slot.slotId}"
                             planetPanelOwnsScroll -> ownPlanet.name.uppercase(java.util.Locale.US)
                             else -> null
                         },

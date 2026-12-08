@@ -130,67 +130,80 @@ fun ContractsScreen(
                     height = 24.dp,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                // [V11-05] Две непересекающиеся зоны: слева прокручиваемые чипы
+                // колоний-складов, справа закреплённые остатки выбранного склада.
+                // Раньше остатки стояли в том же scroll-ряду и наезжали на чипы
+                // при шрифте 1.3×.
+                val targetContracts = expandedId
+                    ?.let { id -> offers.firstOrNull { it.id == id }?.let(::listOf) }
+                    ?: offers.ifEmpty { listOfNotNull(activeContract) }
                 Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    VisorText(
-                        if (activeContract != null) {
-                            "АКТИВ: " + shortLabel(
-                                activeContract.title.ifBlank { activeContract.kind.displayName },
-                                18,
-                            )
-                        } else {
-                            "АКТИВ: НЕТ"
-                        },
-                        style = VisorType.micro,
-                        color = if (activeContract != null) brokerColor(activeContract.broker) else VisorColors.TextDim,
-                    )
-                    VisorText(
-                        "РЕП ${standing.reputation} · ДОВ ${standing.trustTier}/5" +
-                            standingCooldownSuffix(standing, now),
-                        style = VisorType.micro,
-                        color = if (standing.cooldownUntil > now) {
-                            VisorColors.VesperaSecondary
-                        } else {
-                            VisorColors.TextDim
-                        },
-                    )
-                    VisorText("СКЛАД", style = VisorType.micro, color = VisorColors.TextDim)
-                    val targetContracts = expandedId
-                        ?.let { id -> offers.firstOrNull { it.id == id }?.let(::listOf) }
-                        ?: offers.ifEmpty { listOfNotNull(activeContract) }
-                    ownedPlanets.forEach { planet ->
-                        val hasEnough = targetContracts.any { contract ->
-                            contract.remainingAmount > 0 &&
-                                planet.resources.amountOf(contract.resource) >= contract.remainingAmount
-                        }
-                        VisorChip(
-                            label = planet.name.uppercase(Locale.US),
-                            selected = planet.id == selectedPlanet?.id,
-                            accent = accent,
-                            leading = {
-                                Box(
-                                    Modifier
-                                        .size(6.dp)
-                                        .background(
-                                            if (hasEnough) VisorColors.Gas else VisorColors.TextDim.copy(alpha = 0.45f),
-                                            CircleShape,
-                                        ),
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorText(
+                            if (activeContract != null) {
+                                "АКТИВ: " + shortLabel(
+                                    activeContract.title.ifBlank { activeContract.kind.displayName },
+                                    18,
                                 )
+                            } else {
+                                "АКТИВ: НЕТ"
                             },
-                            onClick = { planetId = planet.id },
-                            modifier = Modifier.heightIn(min = 24.dp),
+                            style = VisorType.micro,
+                            color = if (activeContract != null) brokerColor(activeContract.broker) else VisorColors.TextDim,
+                            maxLines = 1,
                         )
+                        VisorText(
+                            "РЕП ${standing.reputation} · ДОВ ${standing.trustTier}/5" +
+                                standingCooldownSuffix(standing, now),
+                            style = VisorType.micro,
+                            color = if (standing.cooldownUntil > now) {
+                                VisorColors.VesperaSecondary
+                            } else {
+                                VisorColors.TextDim
+                            },
+                            maxLines = 1,
+                        )
+                        ownedPlanets.forEach { planet ->
+                            val hasEnough = targetContracts.any { contract ->
+                                contract.remainingAmount > 0 &&
+                                    planet.resources.amountOf(contract.resource) >= contract.remainingAmount
+                            }
+                            VisorChip(
+                                label = planet.name.uppercase(Locale.US),
+                                selected = planet.id == selectedPlanet?.id,
+                                accent = accent,
+                                leading = {
+                                    Box(
+                                        Modifier
+                                            .size(6.dp)
+                                            .background(
+                                                if (hasEnough) VisorColors.Gas else VisorColors.TextDim.copy(alpha = 0.45f),
+                                                CircleShape,
+                                            ),
+                                    )
+                                },
+                                onClick = { planetId = planet.id },
+                                modifier = Modifier.heightIn(min = 24.dp),
+                            )
+                        }
                     }
                     if (selectedPlanet != null) {
                         VisorText(
-                            formatResources(selectedPlanet.resources),
+                            "СКЛАД " + formatResources(selectedPlanet.resources),
                             style = VisorType.micro,
                             color = VisorColors.TextDim,
+                            maxLines = 1,
+                            modifier = Modifier.widthIn(max = 190.dp),
                         )
                     }
                 }

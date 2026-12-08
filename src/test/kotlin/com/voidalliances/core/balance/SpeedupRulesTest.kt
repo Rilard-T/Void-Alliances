@@ -33,9 +33,13 @@ class SpeedupRulesTest {
         assertEquals(0L, rules.costForSeconds(30L))
         assertEquals(0L, rules.costForSeconds(60L))
         assertEquals(0L, rules.costForMs(60_000L))
+        // [V11-06] Цена идёт от целых секунд, как таймер в HUD: 60.001..60.999 с
+        // показываются как «01:00» и тоже бесплатны.
+        assertEquals(0L, rules.costForMs(60_001L))
+        assertEquals(0L, rules.costForMs(60_999L))
         // 61..300 сек -> 1 VC
         assertEquals(1L, rules.costForSeconds(61L))
-        assertEquals(1L, rules.costForMs(60_001L))
+        assertEquals(1L, rules.costForMs(61_000L))
         assertEquals(1L, rules.costForSeconds(180L))
         assertEquals(1L, rules.costForSeconds(300L))
         // 301..900 сек -> 2 VC

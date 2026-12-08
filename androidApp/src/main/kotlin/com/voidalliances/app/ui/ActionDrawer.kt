@@ -214,14 +214,10 @@ fun SlotActionContent(
     /** Состояние дерева технологий для расчёта скорости стройки и производства. */
     techTree: TechTreeState = TechTreeState(),
 ) {
-    // [QA-08] Заголовок постройки с `[ X ]` закреплён в шапке `ActionDrawer`
-    // снаружи прокручиваемого тела: здесь остаётся только номер слота.
-    VisorText(
-        if (slot.isOrbitalSlot) "ОРБИТАЛЬНЫЙ СЛОТ" else "СЛОТ ${"%02d".format(slot.slotId)}",
-        style = VisorType.micro,
-        color = VisorColors.TextDim,
-    )
-    PlanetStock(localResources, accent)
+    // [V11-07] Заголовок слота (с номером) и `[ X ]` закреплены в шапке
+    // `ActionDrawer` снаружи прокрутки, а склад планеты виден в верхнем HUD.
+    // Две дублирующие строки убраны — предпросмотр и кнопка ПОСТРОИТЬ влезают
+    // на 800×360 без прокрутки.
     Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
     // Лаборатория и потолки уровней одинаковы для стройки и апгрейда этого слота.
     val slotTechLabLevel = planet.slots
@@ -418,7 +414,7 @@ fun SlotActionContent(
                 it != BuildingType.ORBITAL_DEFENSE && (it != BuildingType.HQ || planet.hqLevel == 0)
             }
         }
-        // [V9-08] Компактные низкие чипы выбора построек (30 dp), чтобы
+        // [V9-08] Компактные низкие чипы выбора построек (26 dp), чтобы
         // карточка предпросмотра и кнопка ПОСТРОИТЬ помещались без скролла.
         var selectedBuildType by remember(slot.slotId, planet.id) {
             mutableStateOf<BuildingType?>(types.firstOrNull())
@@ -434,7 +430,7 @@ fun SlotActionContent(
                             accent = accent,
                             onClick = { selectedBuildType = type },
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                            modifier = Modifier.weight(1f).height(30.dp),
+                            modifier = Modifier.weight(1f).height(26.dp),
                         )
                     }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -2341,8 +2337,15 @@ fun AnomalyActionContent(
                 }
             }
             if (Economy.revealsAnomalyDetails(scannerLevel)) {
+                // [V11-05] Только ненулевые части награды — как в карточках контрактов.
+                val rewardParts = buildList {
+                    if (anomaly.rewardResources.metal > 0.5) add("${formatAmount(anomaly.rewardResources.metal)} MTL")
+                    if (anomaly.rewardResources.gas > 0.5) add("${formatAmount(anomaly.rewardResources.gas)} GAS")
+                    if (anomaly.rewardResources.crystals > 0.5) add("${formatAmount(anomaly.rewardResources.crystals)} CRY")
+                    if (anomaly.guaranteedVoidCores > 0L) add("${anomaly.guaranteedVoidCores} VC")
+                }
                 VisorText(
-                    "НАГРАДА: ${formatAmount(anomaly.rewardResources.metal)} MTL · ${formatAmount(anomaly.rewardResources.gas)} GAS · ${formatAmount(anomaly.rewardResources.crystals)} CRY · ${anomaly.guaranteedVoidCores} VC",
+                    "НАГРАДА: " + if (rewardParts.isEmpty()) "—" else rewardParts.joinToString(" · "),
                     style = VisorType.micro,
                     color = VisorColors.TextPrimary,
                     maxLines = 2,

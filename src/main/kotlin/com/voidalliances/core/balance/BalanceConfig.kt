@@ -304,7 +304,10 @@ data class BalanceConfig(
 
         fun costForMs(remainingMs: Long, kind: SpeedupKind = SpeedupKind.STANDARD): Long {
             if (remainingMs <= 0L) return 0L
-            val remainingSec = (remainingMs + 999L) / 1000L
+            // [V11-06] Таймер в HUD показывает целые секунды с отбрасыванием
+            // дробной части, поэтому цена считается от того же числа: иначе
+            // «01:00» на экране стоила 1 VC (округление вверх до 61 с).
+            val remainingSec = remainingMs / 1000L
             return costForSeconds(remainingSec, kind)
         }
     }
