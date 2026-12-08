@@ -151,11 +151,13 @@ fun BattleReplayHud(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                VisorPrimaryButton(
-                    label = if (paused) "ПУСК" else "ПАУЗА",
+                // [QA-10] Пуск/пауза — векторные иконки `▶ / ⏸` вместо текста.
+                VisorBadgeIconButton(
+                    icon = if (paused) VisorIcons.ReplayPlay else VisorIcons.ReplayPause,
+                    contentDescription = if (paused) "Пуск" else "Пауза",
                     onClick = onPauseToggle,
                     accent = accent,
-                    modifier = Modifier.widthIn(min = 74.dp).heightIn(min = 24.dp),
+                    size = 26.dp,
                 )
                 listOf(1, 2).forEach { value ->
                     VisorTab(

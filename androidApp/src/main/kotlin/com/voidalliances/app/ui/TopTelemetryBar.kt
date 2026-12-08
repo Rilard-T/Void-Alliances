@@ -105,10 +105,6 @@ fun TopTelemetryBar(
         val forceCompact = compact || density.fontScale > 1.15f
         val avatarSize = if (compact) 20.dp else 22.dp
 
-        val resourceText =
-            "М${formatAmount(resources.metal)}·Г${formatAmount(resources.gas)}" +
-                "·К${formatAmount(resources.crystals)}·VC$voidCores"
-        val denseResourceStyle = VisorType.micro.copy(fontSize = 6.sp, letterSpacing = 0.1.sp)
         val currentOnProfileClick by rememberUpdatedState(onProfileClick)
         val currentOnSettingsClick by rememberUpdatedState(onSettingsClick)
 
@@ -162,16 +158,16 @@ fun TopTelemetryBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (tier == TopBarTier.LONG) {
-                    ResourceReadout("MTL", resources.metal, VisorColors.Metal)
-                    ResourceReadout("GAS", resources.gas, VisorColors.Gas)
-                    ResourceReadout("CRY", resources.crystals, VisorColors.Crystals)
-                    ResourceReadout("VC", voidCores.toDouble(), VisorColors.VoidCores)
+                    HudResourceReadout(VisorIcons.ResourceMetal, resources.metal, VisorColors.Metal, 12.dp)
+                    HudResourceReadout(VisorIcons.ResourceGas, resources.gas, VisorColors.Gas, 12.dp)
+                    HudResourceReadout(VisorIcons.ResourceCrystal, resources.crystals, VisorColors.Crystals, 12.dp)
+                    HudResourceReadout(VisorIcons.ResourceVoidCores, voidCores.toDouble(), VisorColors.VoidCores, 12.dp)
                 } else {
-                    VisorText(
-                        resourceText,
-                        style = if (tier == TopBarTier.DENSE) denseResourceStyle else VisorType.micro,
-                        color = VisorColors.TextPrimary,
-                    )
+                    val iconSize = if (tier == TopBarTier.DENSE) 10.dp else 11.dp
+                    HudResourceReadout(VisorIcons.ResourceMetal, resources.metal, VisorColors.Metal, iconSize)
+                    HudResourceReadout(VisorIcons.ResourceGas, resources.gas, VisorColors.Gas, iconSize)
+                    HudResourceReadout(VisorIcons.ResourceCrystal, resources.crystals, VisorColors.Crystals, iconSize)
+                    HudResourceReadout(VisorIcons.ResourceVoidCores, voidCores.toDouble(), VisorColors.VoidCores, iconSize)
                 }
             }
         }
@@ -364,6 +360,36 @@ fun FactionTag(faction: Faction, iconOnly: Boolean = false) {
         if (!iconOnly) {
             VisorText(faction.shortTag(), style = VisorType.micro, color = faction.visorAccent())
         }
+    }
+}
+
+/**
+ * [QA-08] Ресурс верхнего HUD: векторная иконка (`MTL/GAS/CRY/VC`) и целое
+ * число. Текстовые префиксы больше не нужны — тип читается по иконке.
+ */
+@Composable
+fun HudResourceReadout(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    value: Double,
+    color: Color,
+    iconSize: androidx.compose.ui.unit.Dp,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VisorIcon(imageVector = icon, tint = color, size = iconSize)
+        VisorText(resourceWhole(value), style = VisorType.micro, color = VisorColors.TextPrimary)
+    }
+}
+
+/** Целое число ресурса без дробей: тысячи и миллионы — компактно. */
+private fun resourceWhole(value: Double): String {
+    val whole = value.coerceAtLeast(0.0).toLong()
+    return when {
+        whole >= 1_000_000L -> "${whole / 1_000_000L}М"
+        whole >= 10_000L -> "${whole / 1000L}К"
+        else -> whole.toString()
     }
 }
 

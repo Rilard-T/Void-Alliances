@@ -101,9 +101,11 @@ fun TechScreen(
                     accent = accent,
                 )
 
-                // [CT-02] Шапка склада закреплена снаружи LazyColumn: чипы колоний
-                // с горизонтальным скроллом не обрезаются и не уезжают при прокрутке.
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // [QA-08] Подпись «СКЛАД СПИСАНИЯ» вынесена на отдельную строку:
+                // в общем horizontalScroll она наезжала на первый чип колонии
+                // и на длинные имена вроде HELIOS PRIME.
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            VisorText("СКЛАД СПИСАНИЯ", style = VisorType.micro, color = VisorColors.TextDim)
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -111,7 +113,6 @@ fun TechScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                VisorText("СКЛАД СПИСАНИЯ", style = VisorType.micro, color = VisorColors.TextDim)
                                 ownedPlanets.forEach { planet ->
                                     VisorChip(
                                         label = planet.name.uppercase(Locale.US),
@@ -139,6 +140,8 @@ fun TechScreen(
                                 )
                             }
                 }
+                // Тонкий разделитель отделяет шапку склада от каталога.
+                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
 
                 LazyColumn(
                     Modifier.fillMaxWidth().weight(1f),
@@ -176,6 +179,21 @@ fun TechScreen(
                         } else {
                             null
                         }
+                        // [QA-08] ЗАНЯТО — только из-за чужого активного исследования:
+                        // требования, лаборатория и фракция остаются «ЗАКРЫТО».
+                        val requirementsBlocked = if (!isCompleted && !isInProgress) {
+                            TechTree.researchBlockReason(
+                                tree.copy(research = null),
+                                tech.id,
+                                techLabLevel,
+                                state.player.faction,
+                            )
+                        } else {
+                            null
+                        }
+                        val busyWithOtherResearch = activeResearch != null &&
+                            inProgressId != tech.id &&
+                            requirementsBlocked == null
                         val missingResources = if (!isCompleted && !isInProgress && selectedPlanet != null) {
                             TechTree.missingResourcesLabel(tech.cost, selectedPlanet.resources)
                         } else {
@@ -193,6 +211,7 @@ fun TechScreen(
                             completed = isCompleted,
                             inProgress = isInProgress,
                             techBlockReason = techBlockReason,
+                            busyWithOtherResearch = busyWithOtherResearch,
                             missingResources = missingResources,
                             missingCores = missingCores,
                             onStart = {
@@ -294,6 +313,8 @@ private fun TechCard(
     completed: Boolean,
     inProgress: Boolean,
     techBlockReason: String?,
+    /** Другое исследование уже идёт, а требования этой технологии выполнены. */
+    busyWithOtherResearch: Boolean = false,
     missingResources: String?,
     missingCores: Long,
     onStart: () -> Unit,
@@ -306,6 +327,7 @@ private fun TechCard(
     val (badgeText, badgeColor) = when {
         completed -> "ИЗУЧЕНО" to VisorColors.ProgressDefender
         inProgress -> "В РАБОТЕ" to accent
+        busyWithOtherResearch -> "ЗАНЯТО" to VisorColors.VesperaSecondary
         techBlockReason != null -> "ЗАКРЫТО" to VisorColors.TextDim
         !hasResources -> "НЕХВАТКА" to VisorColors.ProgressAttack
         else -> "ДОСТУПНО" to accent
@@ -398,9 +420,13 @@ private fun TechCard(
                 maxLines = 2,
             )
             VisorButton(
+                // [QA-08/10] Занятая другим исследованием технология честно
+                // пишет ЗАНЯТО, а трата VC всегда видна прямо на кнопке.
                 label = when {
+                    busyWithOtherResearch -> "ЗАНЯТО"
                     techBlockReason != null -> "НЕДОСТУПНО"
                     !hasResources -> "НЕ ХВАТАЕТ РЕСУРСОВ"
+                    tech.vcCost > 0L -> "ИССЛЕДОВАТЬ · ${tech.vcCost} VC"
                     else -> "ИССЛЕДОВАТЬ"
                 },
                 accent = if (canStart) accent else VisorColors.TextDim,

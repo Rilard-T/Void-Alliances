@@ -213,34 +213,13 @@ fun SlotActionContent(
     /** Состояние дерева технологий для расчёта скорости стройки и производства. */
     techTree: TechTreeState = TechTreeState(),
 ) {
+    // [QA-08] Заголовок постройки с `[ X ]` закреплён в шапке `ActionDrawer`
+    // снаружи прокручиваемого тела: здесь остаётся только номер слота.
     VisorText(
         if (slot.isOrbitalSlot) "ОРБИТАЛЬНЫЙ СЛОТ" else "СЛОТ ${"%02d".format(slot.slotId)}",
         style = VisorType.micro,
         color = VisorColors.TextDim,
     )
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        slot.type?.let { type ->
-            VisorIcon(
-                imageVector = VisorIcons.buildingIcon(type),
-                tint = if (slot.damaged) VisorColors.ProgressAttack else accent,
-                size = 15.dp,
-            )
-        }
-        VisorText(
-            slot.type?.displayName?.uppercase(Locale.US)
-                ?: if (slot.isOrbitalSlot) "ПУСТОЙ ОРБИТАЛЬНЫЙ СЛОТ" else "ПУСТОЙ СЛОТ",
-            style = VisorType.label,
-            color = VisorColors.TextPrimary,
-            modifier = Modifier.weight(1f),
-        )
-        if (slot.damaged) {
-            VisorBadge(text = "ПОВРЕЖДЕНО", color = VisorColors.ProgressAttack)
-        }
-    }
     PlanetStock(localResources, accent)
     Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
     // Лаборатория и потолки уровней одинаковы для стройки и апгрейда этого слота.
@@ -412,6 +391,8 @@ fun SlotActionContent(
                 enabled = false,
                 onClick = {},
                 modifier = Modifier.fillMaxWidth().height(24.dp),
+                // [QA-08] Заблокированная кнопка потолка остаётся читаемой.
+                disabledLabelColor = VisorColors.TextSecondary,
             )
         }
     } else {
@@ -653,15 +634,23 @@ fun SlotActionContent(
                 }
                 // [QA-12] У носителя только десант: ресурсный трюм есть у транспорта.
                 val capacityText = when (hull) {
-                    ShipClass.CARRIER -> " · ДЕСАНТ ${formatAmount(shipType.stats.troopCapacity)}"
-                    ShipClass.CARGO -> " · ТРЮМ ${formatAmount(shipType.stats.cargoCapacity)}"
+                    ShipClass.CARRIER -> "ДЕСАНТ ${formatAmount(shipType.stats.troopCapacity)}"
+                    ShipClass.CARGO -> "ТРЮМ ${formatAmount(shipType.stats.cargoCapacity)}"
                     else -> ""
                 }
-                VisorText(
-                    "$roleSummary · HP ${formatAmount(shipType.stats.hp)} · DMG ${formatAmount(shipType.stats.damage)} · SPD ${formatAmount(shipType.stats.speed)}$capacityText",
-                    style = VisorType.micro,
-                    color = VisorColors.TextDim,
-                )
+                // [QA-10] Статы — векторные иконки и целые числа.
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(roleSummary, style = VisorType.micro, color = VisorColors.TextDim)
+                    VisorStatReadout(VisorIcons.StatHull, shipType.stats.hp)
+                    VisorStatReadout(VisorIcons.StatDamage, shipType.stats.damage)
+                    VisorStatReadout(VisorIcons.StatSpeed, shipType.stats.speed)
+                    if (capacityText.isNotEmpty()) {
+                        VisorText(capacityText, style = VisorType.micro, color = VisorColors.TextDim)
+                    }
+                }
             }
         }
 
@@ -1507,6 +1496,13 @@ fun RemotePlanetActionContent(
 
     val strikeSection: @Composable () -> Unit = {
         VisorText("БОЕВОЙ СТРОЙ · ШТУРМ", style = VisorType.label, color = accent)
+        // [QA-10] Страховка перед необратимым штурмом.
+        VisorText(
+            "При поражении флагман уйдёт в аварийный варп на ремонт и не погибнет",
+            style = VisorType.micro,
+            color = VisorColors.TextSecondary,
+            maxLines = 2,
+        )
         if (availableShips.isEmpty()) {
             VisorText(
                 "НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}",
@@ -1529,7 +1525,7 @@ fun RemotePlanetActionContent(
                         maxCount = maxCount,
                         isFlagship = ship == flagship,
                         accent = accent,
-                        subtitle = null,
+                        stats = emptyList(),
                         onUpdateCount = { next ->
                             selectedShips = if (next == 0) selectedShips - ship else selectedShips + (ship to next)
                         },
@@ -1587,7 +1583,7 @@ fun RemotePlanetActionContent(
                     maxCount = maxCount,
                     isFlagship = false,
                     accent = accent,
-                    subtitle = "SPD ${formatAmount(ship.stats.speed)}",
+                    stats = listOf(VisorIcons.StatSpeed to ship.stats.speed),
                     onUpdateCount = { next ->
                         selectedShips = if (next == 0) selectedShips - ship else selectedShips + (ship to next)
                     },
@@ -1628,7 +1624,10 @@ fun RemotePlanetActionContent(
                     maxCount = maxCount,
                     isFlagship = false,
                     accent = VisorColors.VesperaSecondary,
-                    subtitle = "ТРЮМ ${formatAmount(ship.stats.cargoCapacity)} · SPD ${formatAmount(ship.stats.speed)}",
+                    stats = listOf(
+                        VisorIcons.CargoContainer to ship.stats.cargoCapacity,
+                        VisorIcons.StatSpeed to ship.stats.speed,
+                    ),
                     onUpdateCount = { next ->
                         selectedShips = if (next == 0) selectedShips - ship else selectedShips + (ship to next)
                     },
@@ -1724,7 +1723,7 @@ fun RemotePlanetActionContent(
                     maxCount = maxCount,
                     isFlagship = false,
                     accent = accent,
-                    subtitle = null,
+                    stats = emptyList(),
                     onUpdateCount = { next ->
                         selectedShips = if (next == 0) selectedShips - ship else selectedShips + (ship to next)
                     },
@@ -2187,6 +2186,15 @@ fun AnomalyActionContent(
                         color = VisorColors.KryosAccent,
                         maxLines = 2,
                     )
+                    if (peaceful) {
+                        // [QA-10] Страховка мирного сигнала.
+                        VisorText(
+                            "Без флагмана подходят только Перехватчики — флот вернётся с добычей",
+                            style = VisorType.micro,
+                            color = VisorColors.TextSecondary,
+                            maxLines = 2,
+                        )
+                    }
                 } else {
                     // [QA-02] Флагман закреплён в шапке ядра флота: его нельзя
                     // выкрутить минусом в 0/1, счётчики ниже — только эскорт.
@@ -2235,14 +2243,14 @@ fun AnomalyActionContent(
                         isFlagship = false,
                         accent = accent,
                         controlsEnabled = escortEnabled,
-                        subtitle = "HP ${formatAmount(ship.stats.hp)} · DMG ${formatAmount(ship.stats.damage)} · SPD ${formatAmount(ship.stats.speed)}",
+                        stats = shipStatReadouts(ship),
                         onUpdateCount = { next ->
                             selectedShips = if (next == 0) selectedShips - ship else selectedShips + (ship to next)
                         },
                     )
                 }
                 VisorButton(
-                    label = "МИНИМАЛЬНЫЙ НАРЯД",
+                    label = "АВТОПОДБОР",
                     accent = accent,
                     enabled = displayShips.isNotEmpty(),
                     onClick = {
@@ -2284,6 +2292,13 @@ fun AnomalyActionContent(
     }
 }
 
+/** [QA-10] Статы корабля иконками: корпус, урон, скорость. */
+private fun shipStatReadouts(ship: ShipType): List<Pair<ImageVector, Double>> = listOf(
+    VisorIcons.StatHull to ship.stats.hp,
+    VisorIcons.StatDamage to ship.stats.damage,
+    VisorIcons.StatSpeed to ship.stats.speed,
+)
+
 @Composable
 private fun FleetShipSelectorRow(
     ship: ShipType,
@@ -2291,7 +2306,8 @@ private fun FleetShipSelectorRow(
     maxCount: Int,
     isFlagship: Boolean,
     accent: Color,
-    subtitle: String?,
+    /** Иконки статов корабля: корпус / урон / скорость / груз. */
+    stats: List<Pair<ImageVector, Double>> = emptyList(),
     /** Без носителя на орбите счётчики эскорта неактивны. */
     controlsEnabled: Boolean = true,
     onUpdateCount: (Int) -> Unit,
@@ -2324,8 +2340,15 @@ private fun FleetShipSelectorRow(
                 style = VisorType.micro,
                 color = if (isFlagship) VisorColors.TextPrimary else VisorColors.TextDim,
             )
-            if (subtitle != null) {
-                VisorText(subtitle, style = VisorType.micro, color = VisorColors.TextDim)
+            if (stats.isNotEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    stats.forEach { (icon, value) ->
+                        VisorStatReadout(icon, value, VisorColors.TextDim)
+                    }
+                }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

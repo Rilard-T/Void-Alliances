@@ -283,8 +283,9 @@ fun PlanetBaseScreen(
                                     tint = markerColor,
                                     size = 9.dp,
                                 )
+                                // [QA-10] Компактная выноска: иконка + уровень.
                                 VisorText(
-                                    if (isBuilt) "ORB L${slot.level}" else "+ ORB-DEF",
+                                    if (isBuilt) "L${slot.level}" else "+",
                                     style = VisorType.micro,
                                     color = VisorColors.TextPrimary,
                                 )
@@ -308,14 +309,29 @@ fun PlanetBaseScreen(
                                     tint = markerColor,
                                     size = 9.dp,
                                 )
+                                // [QA-10] Вместо `ГАЗ L4 / ШТАБ L8` — иконка
+                                // постройки (уже слева) и цифра уровня.
                                 VisorText(
-                                    "${shortName(slotType)} L${slot.level}",
+                                    "L${slot.level}",
                                     style = VisorType.micro,
                                     color = VisorColors.TextPrimary,
                                 )
                                 if (slot.damaged) {
                                     VisorText("! 50%", style = VisorType.micro, color = VisorColors.ProgressAttack)
                                 }
+                            }
+                        } else {
+                            // [QA-10] Пустой слот — только компактный `[+]`.
+                            Row(
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .background(VisorColors.Panel.copy(alpha = 0.86f), RoundedCornerShape(2.dp))
+                                    .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VisorText("+", style = VisorType.micro, color = VisorColors.TextPrimary)
                             }
                         }
                     }
@@ -653,6 +669,34 @@ fun SystemMapLayer(
                 }
             }
 
+            // [QA-09] Фиксированная боковая дуга вокруг планеты-якоря: иконки
+            // орбитальных флотов и бейджи миссий выносятся ниже подписи
+            // планеты и никогда не перекрывают её (HELIOS PRIME, HORIZON GATE,
+            // BELLONA 2/5). Ряды на каждой стороне идут сверху вниз с шагом 24dp.
+            val arcRowsLeft = mutableMapOf<Int, Int>()
+            val arcRowsRight = mutableMapOf<Int, Int>()
+            fun arcMarkerPos(anchorX: Dp, anchorY: Dp): Pair<Dp, Dp> {
+                val rightSide = anchorX >= maxW * 0.5f
+                val rows = if (rightSide) arcRowsRight else arcRowsLeft
+                val key = anchorX.value.toInt()
+                val row = rows[key] ?: 0
+                rows[key] = row + 1
+                val x = (anchorX + if (rightSide) 96.dp else -96.dp)
+                    .coerceIn(76.dp, (maxW - 76.dp).coerceAtLeast(76.dp))
+                val y = (anchorY + 34.dp + (row * 24).dp)
+                    .coerceIn(44.dp, (maxH - 26.dp).coerceAtLeast(44.dp))
+                return x to y
+            }
+            fun planetAnchor(planetId: String?, fallbackX: Dp, fallbackY: Dp): Pair<Dp, Dp> {
+                val index = planets.indexOfFirst { it.id == planetId }
+                if (index < 0 || projection == null || frame.size < index * 3 + 3) {
+                    return fallbackX to fallbackY
+                }
+                return with(density) {
+                    frame[index * 3].toDp() to frame[index * 3 + 1].toDp()
+                }
+            }
+
             missions.forEachIndexed { mIdx, mission ->
                 val projIdx = planets.size + anomalies.size + mIdx
                 val hasProjection = projection != null && frame.size >= projIdx * 3 + 3
@@ -722,9 +766,15 @@ fun SystemMapLayer(
                 val isSelected = selectedMissionId == mission.missionId
                 val currentMission by rememberUpdatedState(mission)
                 val currentOnMission by rememberUpdatedState(onMission)
+                val (anchorX, anchorY) = planetAnchor(
+                    mission.targetPlanetId ?: mission.originPlanetId,
+                    posX,
+                    posY,
+                )
+                val (markerX, markerY) = arcMarkerPos(anchorX, anchorY)
                 Box(
                     Modifier
-                        .offset(x = posX - 72.dp, y = posY - 26.dp)
+                        .offset(x = markerX - 72.dp, y = markerY)
                         .width(144.dp)
                         .pointerInput(mission.missionId) {
                             detectTapGestures { currentOnMission(currentMission) }
@@ -777,9 +827,12 @@ fun SystemMapLayer(
                 val isSelected = selectedStationedFleetPlanetId == planet.id
                 val currentPlanet by rememberUpdatedState(planet)
                 val currentOnStationed by rememberUpdatedState(onStationedFleet)
+                // [QA-09] Флот на орбите — тоже на дуге, а не поверх подписи.
+                val (fleetAnchorX, fleetAnchorY) = planetAnchor(planet.id, posX, posY)
+                val (fleetMarkerX, fleetMarkerY) = arcMarkerPos(fleetAnchorX, fleetAnchorY)
                 Box(
                     Modifier
-                        .offset(x = posX - 24.dp, y = posY - 26.dp)
+                        .offset(x = fleetMarkerX - 24.dp, y = fleetMarkerY)
                         .width(48.dp)
                         .pointerInput(planet.id) {
                             detectTapGestures { currentOnStationed(currentPlanet) }
@@ -1128,8 +1181,8 @@ fun GalaxyMapLayer(
             val currentOnSystem by rememberUpdatedState(onSystem)
             Box(
                 Modifier
-                    .offset(x = posXDp - 58.dp, y = posYDp - 22.dp)
-                    .width(116.dp)
+                    .offset(x = posXDp - 70.dp, y = posYDp - 22.dp)
+                    .width(140.dp)
                     .pointerInput(s.id) { detectTapGestures { currentOnSystem(currentSystem) } },
                 contentAlignment = Alignment.Center,
             ) {
@@ -1150,16 +1203,17 @@ fun GalaxyMapLayer(
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        // [QA-09] Имя системы больше не уходит в `…`:
+                        // две строки и широкая плашка вместо одной строки.
                         VisorText(
                             s.name.uppercase(Locale.US),
                             style = VisorType.micro,
                             color = if (isSelected) sysColor else VisorColors.TextPrimary,
+                            maxLines = 2,
                         )
+                        // Компактный формат `4 пл · 1 анм` без лишних хвостов.
                         VisorText(
-                            buildString {
-                                append("$planetCount ПЛ · $anomalyCount АНМ")
-                                if (hasOwn) append(" · СВОЙ")
-                            },
+                            "$planetCount пл · $anomalyCount анм",
                             style = VisorType.micro,
                             color = if (hasOwn) sysColor else VisorColors.TextDim,
                         )

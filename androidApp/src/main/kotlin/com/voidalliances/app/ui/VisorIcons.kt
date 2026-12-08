@@ -1294,6 +1294,202 @@ object VisorIcons {
         }
     }
 
+    // --- [QA-08] Ресурсы в полосе верхнего HUD: слиток, баллон, кристалл, ромб ---
+
+    /** `MTL`: металлический слиток со скошенными гранями. */
+    val ResourceMetal: ImageVector by lazy {
+        icon("ResourceMetal") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(4.4f, 8.6f)
+                lineTo(19.6f, 8.6f)
+                lineTo(21.4f, 12.4f)
+                lineTo(21.4f, 17.2f)
+                lineTo(2.6f, 17.2f)
+                lineTo(2.6f, 12.4f)
+                close()
+                moveTo(6.6f, 10.4f)
+                lineTo(17.4f, 10.4f)
+                lineTo(18.6f, 12.9f)
+                lineTo(18.6f, 15.4f)
+                lineTo(5.4f, 15.4f)
+                lineTo(5.4f, 12.9f)
+                close()
+            }
+        }
+    }
+
+    /** `GAS`: газовый баллон с вентилем. */
+    val ResourceGas: ImageVector by lazy {
+        icon("ResourceGas") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(10.4f, 3.2f)
+                lineTo(13.6f, 3.2f)
+                lineTo(13.6f, 5.4f)
+                lineTo(16.2f, 8.4f)
+                lineTo(16.2f, 18.4f)
+                lineTo(14.2f, 20.8f)
+                lineTo(9.8f, 20.8f)
+                lineTo(7.8f, 18.4f)
+                lineTo(7.8f, 8.4f)
+                lineTo(10.4f, 5.4f)
+                close()
+                moveTo(9.8f, 9.4f)
+                lineTo(9.8f, 17.9f)
+                lineTo(11.0f, 19.0f)
+                lineTo(13.0f, 19.0f)
+                lineTo(14.2f, 17.9f)
+                lineTo(14.2f, 9.4f)
+                close()
+            }
+        }
+    }
+
+    /** `CRY`: огранённый кристалл. */
+    val ResourceCrystal: ImageVector by lazy {
+        icon("ResourceCrystal") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(12f, 2.4f)
+                lineTo(16.4f, 7.4f)
+                lineTo(18.6f, 13.6f)
+                lineTo(12f, 21.6f)
+                lineTo(5.4f, 13.6f)
+                lineTo(7.6f, 7.4f)
+                close()
+                moveTo(12f, 5.6f)
+                lineTo(9.6f, 8.6f)
+                lineTo(8.2f, 12.9f)
+                lineTo(12f, 18.2f)
+                lineTo(15.8f, 12.9f)
+                lineTo(14.4f, 8.6f)
+                close()
+            }
+        }
+    }
+
+    /** `VC`: ромб войд-ядер с внутренним огранённым ядром. */
+    val ResourceVoidCores: ImageVector by lazy {
+        icon("ResourceVoidCores") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(12f, 2.2f)
+                lineTo(21.4f, 12f)
+                lineTo(12f, 21.8f)
+                lineTo(2.6f, 12f)
+                close()
+                moveTo(12f, 5.8f)
+                lineTo(6.2f, 12f)
+                lineTo(12f, 18.2f)
+                lineTo(17.8f, 12f)
+                close()
+            }
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 9.2f)
+                lineTo(14.6f, 12f)
+                lineTo(12f, 14.8f)
+                lineTo(9.4f, 12f)
+                close()
+            }
+        }
+    }
+
+    // --- [QA-10] Статы кораблей иконками: корпус / урон / скорость ---
+
+    /** `HP`: корпус-щит. */
+    val StatHull: ImageVector by lazy {
+        icon("StatHull") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(12f, 2.2f)
+                lineTo(20.4f, 5.4f)
+                lineTo(20.4f, 12.2f)
+                lineTo(12f, 21.8f)
+                lineTo(3.6f, 12.2f)
+                lineTo(3.6f, 5.4f)
+                close()
+                moveTo(12f, 5.4f)
+                lineTo(6.0f, 7.6f)
+                lineTo(6.0f, 11.4f)
+                lineTo(12f, 18.0f)
+                lineTo(18.0f, 11.4f)
+                lineTo(18.0f, 7.6f)
+                close()
+            }
+        }
+    }
+
+    /** `DMG`: звездообразный удар. */
+    val StatDamage: ImageVector by lazy {
+        icon("StatDamage") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 2f)
+                lineTo(14.2f, 8.2f)
+                lineTo(20.6f, 5.8f)
+                lineTo(16.4f, 11.4f)
+                lineTo(22f, 15f)
+                lineTo(15f, 15.4f)
+                lineTo(16.6f, 22f)
+                lineTo(12f, 17.2f)
+                lineTo(7.4f, 22f)
+                lineTo(9f, 15.4f)
+                lineTo(2f, 15f)
+                lineTo(7.6f, 11.4f)
+                lineTo(3.4f, 5.8f)
+                lineTo(9.8f, 8.2f)
+                close()
+            }
+        }
+    }
+
+    /** `SPD`: двойной шеврон скорости. */
+    val StatSpeed: ImageVector by lazy {
+        icon("StatSpeed") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(2.6f, 3.8f)
+                lineTo(12f, 10.4f)
+                lineTo(21.4f, 3.8f)
+                lineTo(21.4f, 8.2f)
+                lineTo(12f, 14.8f)
+                lineTo(2.6f, 8.2f)
+                close()
+                moveTo(2.6f, 10.4f)
+                lineTo(12f, 17f)
+                lineTo(21.4f, 10.4f)
+                lineTo(21.4f, 14.8f)
+                lineTo(12f, 21.4f)
+                lineTo(2.6f, 14.8f)
+                close()
+            }
+        }
+    }
+
+    /** Реплей: пуск. */
+    val ReplayPlay: ImageVector by lazy {
+        icon("ReplayPlay") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(6.6f, 3.6f)
+                lineTo(20.4f, 12f)
+                lineTo(6.6f, 20.4f)
+                close()
+            }
+        }
+    }
+
+    /** Реплей: пауза. */
+    val ReplayPause: ImageVector by lazy {
+        icon("ReplayPause") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(6.6f, 3.8f)
+                lineTo(10.4f, 3.8f)
+                lineTo(10.4f, 20.2f)
+                lineTo(6.6f, 20.2f)
+                close()
+                moveTo(13.6f, 3.8f)
+                lineTo(17.4f, 3.8f)
+                lineTo(17.4f, 20.2f)
+                lineTo(13.6f, 20.2f)
+                close()
+            }
+        }
+    }
+
     fun factionEmblem(faction: Faction): ImageVector = when (faction) {
         Faction.AEGIS -> FactionAegis
         Faction.KRYOS -> FactionKryos

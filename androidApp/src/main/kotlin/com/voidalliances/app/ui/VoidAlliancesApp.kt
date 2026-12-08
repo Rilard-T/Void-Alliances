@@ -412,7 +412,8 @@ fun VoidAlliancesApp(
                             scale = MapScale.SYSTEM
                         },
                         onViewportCoordsChange = { gx, gy, zoom ->
-                            galaxyCoordsText = String.format(Locale.US, "%+.1f / %+.1f · %.1fX", gx, gy, zoom)
+                            // [QA-09] Компактные координаты без обрезки в `…`.
+                            galaxyCoordsText = String.format(Locale.US, "%+.0f / %+.0f · %.1fX", gx, gy, zoom)
                         },
                         showLabels = visorVisible && !overlayOpen,
                         now = now,
@@ -913,9 +914,24 @@ fun VoidAlliancesApp(
                         widthFraction = if (isCompactSystemFocusDrawer) spec.ownPlanetDrawerFraction else spec.drawerMaxWidthFraction,
                         minWidth = if (isCompactSystemFocusDrawer) 220.dp else 260.dp,
                         maxWidth = if (isCompactSystemFocusDrawer) 420.dp else 640.dp,
-                        headerTitle = if (isCompactOwnPlanetDrawer) ownPlanet.name.uppercase(java.util.Locale.US) else null,
-                        headerBadge = if (isCompactOwnPlanetDrawer && ownPlanetDamagedCount > 0) "! 50% · $ownPlanetDamagedCount" else null,
-                        headerIcon = if (isCompactOwnPlanetDrawer) VisorIcons.factionEmblem(state.player.faction) else null,
+                        // [QA-08] Заголовок слота постройки (или ПВО) закреплён
+                        // в шапке дровера вместе с `[ X ]` снаружи прокрутки.
+                        headerTitle = when {
+                            slot != null -> slot.type?.displayName?.uppercase(java.util.Locale.US)
+                                ?: if (slot.isOrbitalSlot) "ПУСТОЙ ОРБИТАЛЬНЫЙ СЛОТ" else "ПУСТОЙ СЛОТ"
+                            isCompactOwnPlanetDrawer -> ownPlanet.name.uppercase(java.util.Locale.US)
+                            else -> null
+                        },
+                        headerBadge = when {
+                            slot != null && slot.damaged -> "ПОВРЕЖДЕНО"
+                            isCompactOwnPlanetDrawer && ownPlanetDamagedCount > 0 -> "! 50% · $ownPlanetDamagedCount"
+                            else -> null
+                        },
+                        headerIcon = when {
+                            slot != null -> slot.type?.let { VisorIcons.buildingIcon(it) }
+                            isCompactOwnPlanetDrawer -> VisorIcons.factionEmblem(state.player.faction)
+                            else -> null
+                        },
                         // Дровер зажат в безопасной зоне МЕЖДУ верхним HUD-баром
                         // (MTL/GAS/CRY/VC + меню) и нижней навигацией.
                         modifier = Modifier

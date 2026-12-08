@@ -302,7 +302,10 @@ fun AdaptiveBottomHudBar(
             )
         }
 
-        if (!overlayOpen && (onOpenFleetTroops != null || onOpenContracts != null || onOpenTech != null || onOpenDebugLog != null)) {
+        // [QA-08] Флот / Контракты / Технологии живут в верхнем HUD на
+        // векторных иконках с бейджами: дублирующие текстовые кнопки снизу
+        // убраны, низ экрана освобождён под навигацию и ЛОГ.
+        if (!overlayOpen && onOpenDebugLog != null) {
             Row(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
@@ -311,45 +314,12 @@ fun AdaptiveBottomHudBar(
                 horizontalArrangement = Arrangement.spacedBy(rowSpacing),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (onOpenFleetTroops != null) {
-                    VisorSecondaryButton(
-                        label = if (compactSideLabels) "ФЛОТ" else "ФЛОТ И ДЕСАНТ",
-                        onClick = onOpenFleetTroops,
-                        accent = accent,
-                        leading = { VisorIcon(VisorIcons.ShipCarrier, tint = accent, size = 11.dp) },
-                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
-                        modifier = Modifier.height(24.dp),
-                    )
-                }
-                if (onOpenContracts != null) {
-                    VisorSecondaryButton(
-                        label = if (compactSideLabels) "КОНТР." else "КОНТРАКТЫ",
-                        onClick = onOpenContracts,
-                        accent = accent,
-                        leading = { VisorIcon(VisorIcons.BuildingTradeHub, tint = VisorColors.VoidCores, size = 11.dp) },
-                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
-                        modifier = Modifier.height(24.dp),
-                    )
-                }
-
-                if (onOpenTech != null) {
-                    VisorSecondaryButton(
-                        label = if (compactSideLabels) "ТЕХ" else "ТЕХНОЛОГИИ",
-                        onClick = onOpenTech,
-                        accent = accent,
-                        leading = { VisorIcon(VisorIcons.BuildingTechLab, tint = accent, size = 11.dp) },
-                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
-                        modifier = Modifier.height(24.dp),
-                    )
-                }
-                if (onOpenDebugLog != null) {
-                    VisorSecondaryButton(
-                        label = "ЛОГ",
-                        accent = VisorColors.TextSecondary,
-                        onClick = onOpenDebugLog,
-                        modifier = Modifier.width(38.dp).height(24.dp),
-                    )
-                }
+                VisorSecondaryButton(
+                    label = "ЛОГ",
+                    accent = VisorColors.TextSecondary,
+                    onClick = onOpenDebugLog,
+                    modifier = Modifier.width(38.dp).height(24.dp),
+                )
             }
         }
     }

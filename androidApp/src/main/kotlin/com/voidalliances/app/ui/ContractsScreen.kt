@@ -116,18 +116,10 @@ fun ContractsScreen(
                 val activeContract = board.offers.firstOrNull {
                     it.status == com.voidalliances.core.contracts.ContractStatus.ACTIVE
                 }
-                VisorText(
-                    if (activeContract != null) {
-                        "АКТИВ: ${activeContract.title.ifBlank { activeContract.kind.displayName }}"
-                    } else {
-                        "АКТИВ: НЕТ АКТИВНОГО КОНТРАКТА"
-                    },
-                    style = VisorType.micro,
-                    color = if (activeContract != null) brokerColor(activeContract.broker) else VisorColors.TextDim,
-                    maxLines = 1,
-                )
-
-                // Три связных: переключение вида и его профиль/репутация.
+                // [QA-08] Шапка сжата до двух строк, чтобы первая карточка
+                // контракта и её кнопки ПРИНЯТЬ / ЗАМЕНИТЬ / ОТКАЗАТЬСЯ влезали
+                // на 800×360 при шрифте 1.3× без прокрутки: строка вкладок
+                // связных + одна строка сводки (актив, репутация, склад).
                 VisorTabStrip(
                     tabs = NpcBroker.ordered().map { it.displayName to brokerColor(it) },
                     selectedIndex = brokerIndex,
@@ -136,36 +128,50 @@ fun ContractsScreen(
                     height = 24.dp,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                // [CT-02] Шапка склада закреплена снаружи LazyColumn: чипы колоний
-                // с горизонтальным скроллом не обрезаются и не уезжают при прокрутке.
-                Column(
-                    Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        VisorText("СКЛАД", style = VisorType.micro, color = VisorColors.TextDim)
-                        ownedPlanets.forEach { planet ->
-                            VisorChip(
-                                label = planet.name.uppercase(Locale.US),
-                                selected = planet.id == selectedPlanet?.id,
-                                accent = accent,
-                                onClick = { planetId = planet.id },
-                                modifier = Modifier.heightIn(min = 24.dp),
+                    VisorText(
+                        if (activeContract != null) {
+                            "АКТИВ: " + shortLabel(
+                                activeContract.title.ifBlank { activeContract.kind.displayName },
+                                18,
                             )
-                        }
+                        } else {
+                            "АКТИВ: НЕТ"
+                        },
+                        style = VisorType.micro,
+                        color = if (activeContract != null) brokerColor(activeContract.broker) else VisorColors.TextDim,
+                    )
+                    VisorText(
+                        "РЕП ${standing.reputation} · ДОВ ${standing.trustTier}/5" +
+                            standingCooldownSuffix(standing, now),
+                        style = VisorType.micro,
+                        color = if (standing.cooldownUntil > now) {
+                            VisorColors.VesperaSecondary
+                        } else {
+                            VisorColors.TextDim
+                        },
+                    )
+                    VisorText("СКЛАД", style = VisorType.micro, color = VisorColors.TextDim)
+                    ownedPlanets.forEach { planet ->
+                        VisorChip(
+                            label = planet.name.uppercase(Locale.US),
+                            selected = planet.id == selectedPlanet?.id,
+                            accent = accent,
+                            onClick = { planetId = planet.id },
+                            modifier = Modifier.heightIn(min = 24.dp),
+                        )
                     }
                     if (selectedPlanet != null) {
                         VisorText(
-                            "НА СКЛАДЕ: ${formatResources(selectedPlanet.resources)}",
+                            formatResources(selectedPlanet.resources),
                             style = VisorType.micro,
                             color = VisorColors.TextDim,
-                            maxLines = 2,
                         )
                     }
                 }
@@ -178,42 +184,6 @@ fun ContractsScreen(
                         .weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    item(key = "broker") {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            VisorIcon(
-                                imageVector = VisorIcons.factionEmblem(brokerFaction(broker)),
-                                tint = brokerColor,
-                                size = 13.dp,
-                            )
-                            VisorText(
-                                "${broker.geneLine} · ${broker.focus}",
-                                style = VisorType.micro,
-                                color = brokerColor,
-                                maxLines = 3,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-
-                    item(key = "standing") {
-                        VisorText(
-                            "РЕПУТАЦИЯ ${standing.reputation} · ДОВЕРИЕ ${standing.trustTier}/5 · " +
-                                "СДАНО ${standing.completed} · ОТКАЗОВ ${standing.declined}" +
-                                standingCooldownSuffix(standing, now),
-                            style = VisorType.micro,
-                            color = if (standing.cooldownUntil > now) {
-                                VisorColors.VesperaSecondary
-                            } else {
-                                VisorColors.TextDim
-                            },
-                            maxLines = 3,
-                        )
-                    }
-
                     item(key = "refresh") {
                         RefreshRow(
                             board = board,
@@ -228,11 +198,17 @@ fun ContractsScreen(
 
                     if (offers.isEmpty()) {
                         item(key = "empty") {
+                            // [QA-08] Пустой список при живом таймере сразу
+                            // показывает, когда придут новые контракты, рядом
+                            // с ручным обновлением за VC.
+                            val refreshRemaining = Contracts.refreshRemainingMs(board, now)
                             VisorText(
-                                if (standing.cooldownUntil > now) {
-                                    "СЛОТ СВОБОДЕН: СВЯЗНОЙ НА КУЛДАУНЕ ДО ${timeLabel(standing.cooldownUntil, now)}"
-                                } else {
-                                    "НЕТ ПРЕДЛОЖЕНИЙ: ОБНОВИТЕ ОКНО ЗА VC"
+                                when {
+                                    refreshRemaining > 0L ->
+                                        "НОВЫЕ КОНТРАКТЫ ЧЕРЕЗ ${durationLabel(refreshRemaining)} · ИЛИ ОБНОВИТЬ ОКНО ЗА ${Contracts.refreshCost(board)} VC"
+                                    standing.cooldownUntil > now ->
+                                        "СЛОТ СВОБОДЕН: СВЯЗНОЙ НА КУЛДАУНЕ ДО ${timeLabel(standing.cooldownUntil, now)}"
+                                    else -> "НЕТ ПРЕДЛОЖЕНИЙ: ОБНОВИТЕ ОКНО ЗА VC"
                                 },
                                 style = VisorType.micro,
                                 color = VisorColors.TextDim,

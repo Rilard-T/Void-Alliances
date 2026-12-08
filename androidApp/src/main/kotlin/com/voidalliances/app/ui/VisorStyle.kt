@@ -251,11 +251,14 @@ fun formatDuration(ms: Long): String {
     val m = (totalSec % 3600) / 60
     val s = totalSec % 60
     return when {
-        h > 0 -> String.format(Locale.US, "%dh %02dm", h, m)
+        h > 0 -> String.format(Locale.US, "%dч %02dм", h, m)
         m > 0 -> String.format(Locale.US, "%02d:%02d", m, s)
         else -> String.format(Locale.US, "00:%02d", s)
     }
 }
+
+/** Целое значение стата для иконок `HP / DMG / SPD` без сокращений и дробей. */
+fun formatWhole(value: Double): String = value.roundToLong().toString()
 
 /**
  * Аккуратное сокращение подписи для кнопок и чипов HUD.
@@ -1603,6 +1606,8 @@ fun VisorButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Цвет текста в заблокированном состоянии: по умолчанию приглушённый. */
+    disabledLabelColor: Color = VisorColors.TextDim,
 ) {
     val shape = remember { RoundedCornerShape(2.dp) }
     VisorPressSurface(
@@ -1619,8 +1624,29 @@ fun VisorButton(
         VisorText(
             label.uppercase(Locale.US),
             style = VisorType.micro,
-            color = if (enabled) VisorColors.TextPrimary else VisorColors.TextDim,
+            color = if (enabled) VisorColors.TextPrimary else disabledLabelColor,
         )
+    }
+}
+
+/**
+ * Компактный стат корабля: векторная иконка + целое число.
+ * Единая замена текстовым `HP / DMG / SPD` во всех панелях.
+ */
+@Composable
+fun VisorStatReadout(
+    icon: ImageVector,
+    value: Double,
+    color: Color = VisorColors.TextDim,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VisorIcon(imageVector = icon, tint = color, size = 10.dp)
+        VisorText(formatWhole(value), style = VisorType.micro, color = color)
     }
 }
 
