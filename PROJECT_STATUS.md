@@ -4,14 +4,14 @@
 
 ## Текущий этап и состояние
 
-- **Этап:** Проход 9 (`V9-01..V9-15`) — полировка 3D-рендера, орбит, масштаба системы, защиты своих колоний и HUD по итогам видео-теста APK `67f6a93`.
-- **База:** `67f6a93` (ветка `tmp/pass9-3d-orbits-hud-polish`, fast-forward в `origin/main`).
+- **Этап:** Проход 10 (`V10-01`) — подтверждение выхода по системной кнопке «Назад» на корневом уровне; предыдущий проход 9 (`V9-01..V9-15`) — полировка 3D-рендера, орбит и HUD.
+- **База:** `9fc7f7f` (ветка `tmp/pass10-exit-confirm`, fast-forward в `origin/main`).
 - **Проверки:**
-  - `gradle clean test --offline` — `BUILD SUCCESSFUL` (`325` из `325` пройдено, `0` ошибок, `0` пропущено).
-  - `gradle -p androidApp compileDebugKotlin --offline` — `BUILD SUCCESSFUL` (без локального `assembleDebug`).
+  - `bash .agents/skills/starlight-verify-and-push/scripts/verify.sh` — `BUILD SUCCESSFUL` (`gradle test --offline` + `gradle -p androidApp compileDebugKotlin --offline`, без `assembleDebug`).
 
 ## Последние коммиты в `main`
 
+- `33a602b` — `ui(hud): pass 10 — confirm exit on root Back press`
 - `790be53` — `fix(ui): add missing verticalScroll import in FleetTroopScreen` (хотфикс красной сборки APK)
 - `ccb2322` — `Temporary`
 - `4b94479` — `Fix UI tail`
@@ -36,6 +36,12 @@
   - `gradle -p androidApp assembleRelease` — `BUILD SUCCESSFUL` (локальное воспроизведение шага CI, включая `minifyReleaseWithR8` и `lintVitalRelease`; APK собирался только для проверки хотфикса и в репозиторий не попадает).
 - **Коммит в `main`:** `790be53`.
 
+## Проход 10 — подтверждение выхода (V10-01)
+
+- **Где:** `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt` — состояние `showExitConfirm`, корневой `BackHandler` и диалог `ExitConfirmDialog` (`VisorPanelShell` + `VisorModalHeader`, кнопки `ОСТАТЬСЯ` / `ВЫЙТИ`) в верхнем модальном слое (`zIndex(40f)`); `@Preview` на `800×360` при `1.0f` и `1.3f`.
+- **Поведение «Назад»:** пока открыт модальный слой, `ActionDrawer`, стартовый профиль или OTA-оверлей (`overlayOpen`), перехват выключен и «Назад» закрывает эти слои штатным путём; на корневом уровне он открывает подтверждение, а `ВЫЙТИ` завершает текущую `Activity`.
+- **Коммит в `main`:** `33a602b`.
+
 ## Открытый фокус следующего шага
 
-- Сборка APK Прохода 9 в GitHub Actions и повторный видео-тест на устройстве/эмуляторе.
+- Сборка APK Прохода 10 в GitHub Actions и проверка подтверждения выхода на устройстве/эмуляторе.
