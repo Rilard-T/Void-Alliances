@@ -5,7 +5,7 @@
 ## Текущий этап и состояние
 
 - **Этап:** Проход 15 (`V12-01c`: дюзы без квадратной границы, проверка `.obj`-модели и `Σ` вне планеты). Предыдущий — проход 14 (`V12-02`, полоса ресурсов по центру и суммарный склад).
-- **База:** `32c6e3f`; код прохода — `9d32dc2` + `fix(render): billboard basis` (ветка `tmp/fix-v12-01-glow-uv`).
+- **База:** `32c6e3f`; код прохода — `9d32dc2` и `fe47571` (ветка `tmp/fix-v12-01-glow-uv`), CI run `212` зелёный.
 - **Проверки:** JDK 17 + Gradle 8.10.2 + Android SDK 35 из `/tmp/tools`; `gradle test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; `assembleDebug` не запускался. Кэш плагинов в этой VM был пуст (новая VM, `/tmp/tools` пустой), поэтому сделан один прогрев `gradle test` и `compileDebugKotlin` без `--offline`, после него оба шага повторены строго оффлайн.
 - **Границы:** `core/`, `MapLayers.kt`, UI/модалки, `.agents/skills/` и `.obj`-модели не изменялись; `Math.random()` не добавлялся.
 
