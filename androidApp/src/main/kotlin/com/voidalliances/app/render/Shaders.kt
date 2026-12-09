@@ -345,12 +345,15 @@ uniform vec3 uCameraUp;
 uniform float uSize;
 uniform float uStretch;
 
-out vec2 vUv;
+out vec2 vLocal;
 
 void main() {
     vec3 offset = uCameraRight * aPos.x * uSize
                 + uCameraUp * aPos.y * uSize * uStretch;
-    vUv = aPos.xy * 0.5 + 0.5;
+    // Локальные координаты квада (±1) идут во фрагмент напрямую. Радиус
+    // считается из них, а не из UV, поэтому ошибка в пересчёте UV не может
+    // вернуть квадратную границу: на краю квада всегда r >= 1.0.
+    vLocal = aPos.xy;
     gl_Position = uViewProj * vec4(uCenter + offset, 1.0);
 }
 """
@@ -358,7 +361,7 @@ void main() {
     const val GLOW_FRAG = """#version 300 es
 precision highp float;
 
-in vec2 vUv;
+in vec2 vLocal;
 
 uniform vec3 uColor;
 uniform float uIntensity;
@@ -367,15 +370,16 @@ uniform float uFalloff;
 out vec4 fragColor;
 
 void main() {
-    vec2 d = vUv * 2.0 - 1.0;
-    float r = length(d);
-    // Мягкое радиальное затухание: и альфа, и цвет доходят до нуля на краю
-    // квада, поэтому граница прямоугольника не видна даже при аддитивном
-    // смешивании. smoothstep даёт плавные ступени, текстуры у спрайта нет.
-    float core = 1.0 - smoothstep(0.0, 1.0, r);
-    float alpha = pow(core, uFalloff) * uIntensity;
+    // r = 1.0 ровно на середине стороны квада, углы дают ~1.414. Ядро срезано
+    // по 2.5-й степени, поэтому и цвет, и альфа уходят в ноль задолго до края.
+    float r = length(vLocal);
+    float core = pow(clamp(1.0 - r, 0.0, 1.0), 2.5);
+    // Дополнительный жёсткий ноль за 0.86 радиуса: при аддитивном смешивании
+    // (GL_SRC_ALPHA, GL_ONE) ни один пиксель границы квада не даёт вклада.
+    float edge = 1.0 - smoothstep(0.86, 1.0, r);
+    float alpha = pow(core, uFalloff) * uIntensity * edge;
     vec3 color = mix(uColor, vec3(1.0), pow(core, 6.0) * 0.8) * (0.8 + core * 1.6);
-    fragColor = vec4(color * core, alpha);
+    fragColor = vec4(color * core * edge, alpha);
 }
 """
 

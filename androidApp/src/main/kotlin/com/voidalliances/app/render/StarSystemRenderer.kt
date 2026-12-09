@@ -373,6 +373,9 @@ class StarSystemRenderer(
         meshCache.get(MeshKeys.STAR).draw()
 
         // Star glow billboard (уменьшенная корона, чтобы не засвечивать треть экрана).
+        // GL_BLEND включается явно: иначе аддитивный билборд пишется сплошным
+        // квадратом, если предыдущий слой его выключил.
+        GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glDepthMask(false)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
         val starMat = materialProvider.star()
@@ -534,6 +537,7 @@ class StarSystemRenderer(
             shipProgram.setFloat("uEmissive", 0.4f)
             meshCache.get(MeshKeys.OCTAHEDRON).draw()
 
+            GLES30.glEnable(GLES30.GL_BLEND)
             GLES30.glDepthMask(false)
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
             drawGlowBillboard(
@@ -579,6 +583,7 @@ class StarSystemRenderer(
             val warpTint = if (alarm) Rgba(1f, 0.42f, 0.34f) else Rgba(0.35f, 0.85f, 1f)
             val edge = edgePoint(leg.edgeAngleRad)
             val pulse = 0.55f + 0.45f * ((remaining % 1_000L) / 1_000f)
+            GLES30.glEnable(GLES30.GL_BLEND)
             GLES30.glDepthMask(false)
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
             drawGlowBillboard(
@@ -974,6 +979,9 @@ class StarSystemRenderer(
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glDepthMask(false)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+        // Полигональный сдвиг включён для корпуса: на билбордах дюз он сдвигал
+        // бы глубину и мог срезать свечение. На время дюз выключаем его.
+        GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
         // Компактная дюза на орбите, чуть крупнее в полёте (факел тянет drawBeam).
         val glowScale = if (pose.flying) 1.2f else 0.7f
         nozzles.forEach { nozzle ->
@@ -1006,6 +1014,7 @@ class StarSystemRenderer(
                 )
             }
         }
+        GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
         GLES30.glDepthMask(true)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         GLES30.glDisable(GLES30.GL_BLEND)
