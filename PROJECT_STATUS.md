@@ -11,7 +11,7 @@
 
 ## Проход 14 — шаблоны предзагрузки, защита дома, щит и эвакуация (`V14-01`)
 
-- **Этап:** Проход 14 (`V14-01`). База — `4127de1`, ветка `tmp/pass14-templates-home-shield`.
+- **Этап:** Проход 14 (`V14-01`). База — `4127de1`, коммит прохода — `2c0b0f3` (`main`), ветка разработки `tmp/pass14-templates-home-shield`.
 - **[V14-01a] Шаблоны предзагрузки:** новый `core/model/FlagshipTemplates.kt` (`FlagshipLoadoutTemplate`: `id`, `name`, десант `troops`, эскорт `escorts`, безопасные дефолты). В `PlayerProfile` добавлены `flagshipTemplates: List<FlagshipLoadoutTemplate> = emptyList()` и `flagshipReserve: List<FlagshipReserveEntry> = emptyList()` — старые JSON-сейвы читаются без ошибок.
 - **[V14-01a] Лимит:** в `BalanceConfig` добавлен `FlagshipTemplateRules`: база `3` шаблона на профиль, `+1` при ШТАБ >= 4, `+1` при ШТАБ >= 7, потолок `5`; `limitFor(maxHqLevel)` — единая точка расчёта.
 - **[V14-01a] Сервер и транспорт:** `FlagshipTemplateOps` (`core/fleet/`) — сохранение (по имени: обновление или новый), переименование, удаление и применение шаблона к носителю на орбите колонии в один тап: эскорт догружается с орбиты в пределах слотов ангара, лишний выгружается обратно, десант пишется в новое поле `FlagshipLoad.troops` в пределах гарнизона и вместимости. `GameApiService` получил 4 метода с безопасными no-op дефолтами, `LocalServerTransport` и `LocalAuthoritativeServer` их реализуют.
@@ -23,6 +23,7 @@
 - **Тесты:** новый `Pass14GameplayTest` (11 тестов) — сохранение/переименование/применение шаблона, обновление по имени, лимит 3/4/5 и отказ сверх лимита, запрет налёта на домашнюю систему, ограниченный грабёж дома, буфер склада от Склада/ШТАБА, эскалация щита `4 → 8 → 12 ч`, эвакуация повреждённого носителя в ремонте на другую колонию, уход в резерв при `0` колоний и возврат из резерва, no-op при сохранении владельца, дефолты модели.
 - **Проверки:** `gradle test --offline` — 350 тестов, 0 падений; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL (только существующее предупреждение `VoidAlliancesApp.kt:914 Condition is always 'true'`). `assembleDebug` не запускался. Кэш плагинов в этой VM был пуст: сделан один прогрев `test` и `compileDebugKotlin` без `--offline`, затем оба шага повторены строго оффлайн.
 - **Границы:** 3D-рендер, `MapLayers.kt`, `TopTelemetryBar.kt` и `.agents/skills/` не тронуты; `Math.random()` не добавлялся.
+- **CI:** GitHub Actions `Build & Sign APK` на `2c0b0f3` — **success** (run 48244416496).
 
 ## Проход 13 — фундамент флагманов (`V13-01`)
 
