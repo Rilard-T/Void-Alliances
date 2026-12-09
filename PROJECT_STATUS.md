@@ -4,10 +4,21 @@
 
 ## Текущий этап и состояние
 
-- **Этап:** Проход 12 (`V11-10`, переименование Kryos → Xylar Hive, индикация двигателей 3D-кораблей). Предыдущий — проход 11C (просветы корпуса, ПВО, звезда, метка флота).
-- **База:** `9ee646e`; код прохода — `5b38333` (ветка `tmp/pass12-xylar-start-engines`).
-- **Проверки:** `verify.sh` в этой VM прошёл после JDK 17 + Gradle 8.10.2 + Android SDK 35 из `/tmp/tools` (`gradle test --offline` — 326 тестов PASSED, `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL, `assembleDebug` не запускался). Сам скрипт падал только на записи своего лога `/tmp/starlight-verify-test.log` (файл принадлежит другой сессии VM), поэтому те же два шага прогнаны его копией с логом в рабочей папке — «All Starlight offline checks PASSED».
-- **Границы:** `.agents/skills/`, `Shaders.kt` и `.obj`-модели не изменялись; шейдеры двигателей не понадобились.
+- **Этап:** Проход 13 (`V12-01`: удалено процедурное ядро корпуса, компактное мягкое свечение дюз). Предыдущий — проход 12 (`V11-10`, Xylar Hive, первые дюзы).
+- **База:** `cc28dce`; код прохода — `c607d09` (ветка `tmp/fix-ship-hull-and-engines`).
+- **Проверки:** JDK 17 + Gradle 8.10.2 + Android SDK 35 из `/tmp/tools`; `gradle test --offline` — 326 тестов, 0 падений; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; `assembleDebug` не запускался. Кэш плагинов в этой VM был пуст, поэтому один прогрев `gradle test` / `compileDebugKotlin` сделан без `--offline`, после него оба шага повторены строго оффлайн. `verify.sh` по-прежнему падает только на записи `/tmp/starlight-verify-test.log` (чужой файл), поэтому оба шага прогнаны вручную.
+- **Границы:** `core/`, UI/модалки, `.agents/skills/` и `.obj`-модели не изменялись.
+
+## Проход 13 — чистые `.obj`-корпуса, дюзы (`V12-01`)
+
+- **[V12-01a] Удалено ядро `hullCore`:** `ObjParser.parse` больше не добавляет к каждой модели процедурную эллиптическую трубу на `CORE_INSET = 0.88` габарита срезов. Труба перекрывала тонкие и рельефные панели `.obj` и на экране давала гладкий тёмный брусок вместо корабля. Удалены вызов, `CoreMesh`, `hullCore`, константы `CORE_SLICES` / `CORE_SEGMENTS` / `CORE_INSET` и импорты `cos` / `sin`.
+- **[V12-01a] Сохранено:** двусторонний рендер без `GL_CULL_FACE` и дедупликация копланарных треугольников с допуском `WELD_EPS = 1e-4` работают как раньше. Просветы между панелями снова возможны — это принято как меньшая проблема, чем скрытые модели.
+- **[V12-01b] Причина квадрата:** `drawShipModel` выключает `GL_BLEND` для непрозрачного корпуса, а `drawEngines` включал только `glDepthMask(false)` и `glBlendFunc`. Без `GL_BLEND` аддитивное смешивание не работало, и весь квад билборда писал сплошной цвет с резкой прямоугольной границей.
+- **[V12-01b] Смешивание:** `drawEngines` теперь включает `GL_BLEND` (`GL_SRC_ALPHA`, `GL_ONE`), держит `glDepthMask(false)` и возвращает `GL_SRC_ALPHA` / `GL_ONE_MINUS_SRC_ALPHA` + `glDisable(GL_BLEND)` в конце, как ожидает `drawShipModel`.
+- **[V12-01b] Размер:** масштаб билборда снижен с `radius * shipScale * 2.6` до `0.7` на орбите (в 3.7 раза компактнее) и `1.2` в полёт (в 2.2 раза); шлейф сокращён с `2.2` до `1.4` длины корпуса.
+- **[V12-01b] Затухание:** `GLOW_FRAG` считает `core = 1.0 - smoothstep(0.0, 1.0, r)` и отдаёт `color * core` с `alpha = pow(core, uFalloff) * uIntensity` — к краю квада и цвет, и альфа равны нулю, поэтому границы прямоугольника нет. Текстуры у спрайта нет, фильтрация `GL_LINEAR` из `TextureProvider` действует только на карты корпуса и планет.
+- **[V12-01b] Факел в полёте:** `BEAM_FRAG` получил продольное затухание `smoothstep` по `vUv.y`, поэтому у шлейфа нет прямоугольных торцов; на `ORBIT` шлейф не рисуется, только компактное тление дюз.
+- **Проверки:** `gradle test --offline` — 326 тестов, 0 падений; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL (единственное предупреждение — существующее `VoidAlliancesApp.kt:904 Condition is always 'true'`). `Math.random()` не добавлялся, `assembleDebug` не запускался.
 
 ## Проход 12 — старт Xylar, переименование, двигатели (`V11-10`)
 
@@ -24,7 +35,7 @@
 ## Проход 11C — корпус флагмана, ПВО, звезда, метка флота (`V11-03`, `V11-11`, `V11-12`, `V11-13`)
 
 - **[V11-03] Причина просветов:** меши `assets/models/<faction>_<class>.obj` — не замкнутая оболочка, а набор панелей (у `xylar_carrier.obj` 6000 треугольников и **11098 граничных рёбер** при 0 немногообразных; у `aegis_carrier` — 9860, у истребителей 3.9–4.9 тыс.). Код и шейдер чистые: индексы грузятся как `GL_UNSIGNED_INT` (`MeshProvider.kt`), дедупликация `ObjParser` убирает только точные копии треугольников, в `SHIP_FRAG` нет `discard`, альфа всегда `1.0`. Значит фон/звезда/планета видны через реальные щели между панелями.
-- **[V11-03] Исправление:** в `ObjParser.parse` (`ObjMesh.kt`) к каждой модели добавляется замкнутое **внутреннее ядро** `hullCore`: трубчатая оболочка по 24 срезам вдоль оси носа (+X), сечение — эллипс габарита среза на `CORE_INSET = 0.88`, 12 сегментов, торцы закрыты веером. Ядро лежит внутри обшивки и перекрывает щели, поэтому сквозь корпус больше не просвечивает сцена.
+- **[V11-03] Исправление (отменено в проходе 13):** в `ObjParser.parse` (`ObjMesh.kt`) к каждой модели добавлялось замкнутое **внутреннее ядро** `hullCore` (труба по 24 срезам, эллипс на `CORE_INSET = 0.88`). В `V12-01a` оно удалено: труба скрывала реальные `.obj`-панели.
 - **[V11-11] Площадка ПВО на сфере:** `drawSurfaceBuildings` (`PlanetRenderer.kt`) больше не пропускает орбитальный слот: ПВО рисуется на том же якоре `GEOSTATIONARY_LOCAL_DIR`, что и его выноска (поверхность шара, вдавливание `0.985`), мешем `MeshKeys.TURRET`, цветом `(0.66, 0.74, 0.86)` и общим масштабом слота (`0.08f + (level-1)*0.005f`). Цикл идёт по всем слотам (11-й слот раньше отрезался `slotFractions.size`).
 - **[V11-12] Радиус звезды:** `STAR_RENDER_RADIUS` 0.42f → **0.55f** (+31%). Корона не тронута (`glowSize = 1.75f`, интенсивность `0.65`). Зазор до первой орбиты `OrbitalMotion.radius(1) = 1.4f` — 0.85f до поверхности звезды, 0.51f до поверхности планеты (`PLANET_RENDER_RADIUS = 0.34f`), наезда нет.
 - **[V11-13] Метка флота на корабле:** `stationedFleetPlanets` в `MapLayers.kt` использует кадр проекции самой stationed-позы корабля (`planets + anomalies + missions + i`, публикуется в `StarSystemRenderer`), а не `compactOrbitArcPos(planetScreenRadiusPx + 14dp)`. Фиксированное смещение и пустой круг под бейджем удалены; зона тапа следует за бейджем (`posX/posY`). Дуга `compactOrbitArcPos` осталась только для прибывших миссий.
@@ -40,6 +51,7 @@
 
 ## Последние коммиты в `main`
 
+- `c607d09` — `fix(render): pass 13 — drop procedural hull core, compact soft engine glow`
 - `5b38333` — `fix(core,render)!: pass 12 — Xylar start planet, full Kryos→Xylar rename, engine glow`
 - `4cfe91e` — `fix(render): pass 11C build — || instead of commas in subject-less when`
 - `5300895` — `fix(render): pass 11C — closed hull core, surface AA site, bigger star, ship-bound fleet badge`
