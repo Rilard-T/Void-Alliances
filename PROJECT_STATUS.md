@@ -5,8 +5,8 @@
 ## Текущий этап и состояние
 
 - **Этап:** Проход 11C (`V11-03`, `V11-11`, `V11-12`, `V11-13`) — диагностика просветов корпуса 3D-флагмана, площадка ПВО на сфере, радиус звезды, привязка метки орбитального флота к кораблю. Предыдущий — проход 11B (UI-полировка).
-- **База:** `e14ad76`; код прохода — `5300895` (ветка `tmp/pass11c-3d-star-ship-badge`).
-- **Проверки:** `verify.sh` в этой VM прошёл после установки JDK 17 + Gradle 8.10.2 + Android SDK 35 в `/tmp` (`Core unit tests` и `compileDebugKotlin --offline` — BUILD SUCCESSFUL, `assembleDebug` не запускался). Первый CI-прогон (`Build & Sign APK` #204) упал на `compileDebugKotlin`: Kotlin 2.1 запрещает запятые в условиях `when` без субъекта — исправлено на `||`, повторный прогон — CI #205.
+- **База:** `e14ad76`; код прохода — `5300895` + фикс сборки `4cfe91e` (ветка `tmp/pass11c-3d-star-ship-badge`).
+- **Проверки:** `verify.sh` в этой VM прошёл после установки JDK 17 + Gradle 8.10.2 + Android SDK 35 в `/tmp` (`Core unit tests` и `compileDebugKotlin --offline` — BUILD SUCCESSFUL, `assembleDebug` не запускался). Первый CI-прогон (`Build & Sign APK` #204) упал на `compileDebugKotlin`: Kotlin 2.1 запрещает запятые в условиях `when` без субъекта — исправлено на `||`. После фикса `Build & Sign APK` на `4cfe91e`: зелёный (`build` + `publish-ota` — SUCCESS).
 - **Границы:** `core/`, экраны модалок/меню, `Shaders.kt`, `ScreenProjection.kt`, `MeshProvider.kt` и `.agents/skills/` не тронуты.
 
 ## Проход 11C — корпус флагмана, ПВО, звезда, метка флота (`V11-03`, `V11-11`, `V11-12`, `V11-13`)
@@ -28,6 +28,8 @@
 
 ## Последние коммиты в `main`
 
+- `4cfe91e` — `fix(render): pass 11C build — || instead of commas in subject-less when`
+- `5300895` — `fix(render): pass 11C — closed hull core, surface AA site, bigger star, ship-bound fleet badge`
 - `e14ad76` — `docs(status): record pass 11B UI polish and CI run 202`
 - `d47057a` — `ui(hud): pass 11B — contracts header, free speedup label, ops rows, empty slot, disabled contrast`
 - `cd2cecf` — `docs(status): record pass 11A render fixes and CI run 200`
