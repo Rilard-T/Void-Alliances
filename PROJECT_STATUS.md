@@ -5,7 +5,7 @@
 ## Текущий этап и состояние
 
 - **Этап:** Проход 15 (`V15-01`: авто-маршруты грузовых транспортов между своими колониями). Предыдущий — проход 14 (`V14-01`, шаблоны предзагрузки, защита дома, щит, эвакуация).
-- **База:** `78c6f05`; код прохода — ветка `tmp/pass15-cargo-auto-routes`, CI — GitHub Actions `Build & Sign APK`.
+- **База:** `78c6f05`; коммит прохода — `94279d7` (`main`), ветка разработки `tmp/pass15-cargo-auto-routes`; CI — GitHub Actions `Build & Sign APK` — success (run 48252348054).
 - **Проверки:** JDK 17 + Gradle 8.10.2 + Android SDK 35 из `/tmp/tools`; `gradle test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; `assembleDebug` не запускался. Кэш плагинов в этой VM был пуст (новая VM, `/tmp/tools` пустой), поэтому сделан один прогрев `gradle test` и `compileDebugKotlin` без `--offline`, после него оба шага повторены строго оффлайн.
 - **Границы:** `core/`, `MapLayers.kt`, UI/модалки, `.agents/skills/` и `.obj`-модели не изменялись; `Math.random()` не добавлялся.
 
@@ -22,6 +22,7 @@
 - **Тесты:** новый `Pass15CargoRoutesTest` (11 тестов) — создание/переключение/удаление, лимит `CargoRouteRules` по ШТАБУ и технологии, отказ при нулевом грузе / своей же планете / чужой колонии, авто-запуск `CARGO`, доставка и пустой возврат, пауза без транспорта / при нехватке ресурсов / при потере колонии, отсутствие дублирующих миссий при повторных тиках, дефолт старого сейва.
 - **Проверки:** `gradle test --offline` — 361 тест, 0 падений; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL (только существующее предупреждение `VoidAlliancesApp.kt:914 Condition is always 'true'`). `assembleDebug` не запускался. Кэш плагинов в этой VM был пуст: сделан один прогрев `test` и `compileDebugKotlin` без `--offline`, затем оба шага повторены строго оффлайн.
 - **Границы:** 3D-рендер, `MapLayers.kt`, `TopTelemetryBar.kt` и `.agents/skills/` не тронуты; `Math.random()` не добавлен; ресурсы только `MTL / GAS / CRY`.
+- **CI:** GitHub Actions `Build & Sign APK` на `94279d7` — **success** (run 48252348054).
 
 ## Проход 14 — шаблоны предзагрузки, защита дома, щит и эвакуация (`V14-01`)
 
