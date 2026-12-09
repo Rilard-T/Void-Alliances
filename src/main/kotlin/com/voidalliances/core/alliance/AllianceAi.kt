@@ -49,9 +49,9 @@ object AllianceAi {
         Persona("ai_brann", "Brann Holt", Faction.AEGIS),
         Persona("ai_iris", "Iris Vale", Faction.AEGIS),
         Persona("ai_galen", "Galen Rook", Faction.AEGIS),
-        Persona("ai_krios", "Krios Dain", Faction.KRYOS),
-        Persona("ai_mimir", "Mimir Ash", Faction.KRYOS),
-        Persona("ai_erebus", "Erebus Thorn", Faction.KRYOS)
+        Persona("ai_krios", "Krios Dain", Faction.XYLAR),
+        Persona("ai_mimir", "Mimir Ash", Faction.XYLAR),
+        Persona("ai_erebus", "Erebus Thorn", Faction.XYLAR)
     )
 
     private val CHAT_LINES: Map<Faction, List<String>> = mapOf(
@@ -65,7 +65,7 @@ object AllianceAi {
             "Щиты и броня крепче — меняемся флотом на защиту.",
             "Гарнизон пополнен, колония под контролем."
         ),
-        Faction.KRYOS to listOf(
+        Faction.XYLAR to listOf(
             "Флот уходит к сигналу, охрана слабая.",
             "Урон решает бой, не тяните с атакой.",
             "Аномалия рядом — забираем награду."

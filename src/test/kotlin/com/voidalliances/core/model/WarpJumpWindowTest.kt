@@ -160,7 +160,7 @@ class WarpJumpWindowTest {
                     faction = Faction.AEGIS,
                     role = AllianceRole.LEADER,
                 ),
-                AllianceMember(playerId = "p_ally", nickname = "Ally", faction = Faction.KRYOS),
+                AllianceMember(playerId = "p_ally", nickname = "Ally", faction = Faction.XYLAR),
             ),
             // У союзника нет ни профиля, ни записи в diplomacy: только членство.
             diplomacy = mapOf("p_enemy" to DiplomaticStatus.ENEMY),

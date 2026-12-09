@@ -159,7 +159,7 @@ class GroundAssaultTest {
                     cosmetics = CosmeticLoadout(),
                 ),
                 defenderPlayerId = "defender",
-                defenderFaction = Faction.KRYOS,
+                defenderFaction = Faction.XYLAR,
                 seed = 1234L,
                 damageRules = rules,
             )

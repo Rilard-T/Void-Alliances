@@ -215,7 +215,7 @@ class FlagshipNamesTest {
         assertTrue(restored.flagshipNames.isEmpty())
         assertTrue(restored.flagshipConditions.isEmpty())
         assertEquals("Аврора", FlagshipNames.nameOf(restored, "pl_1", carrier))
-        assertEquals(FlagshipNames.DEFAULT, FlagshipNames.nameOf(PlayerProfile("p2", "X", faction = Faction.KRYOS), "pl_1", carrier))
+        assertEquals(FlagshipNames.DEFAULT, FlagshipNames.nameOf(PlayerProfile("p2", "X", faction = Faction.XYLAR), "pl_1", carrier))
     }
 
     private fun assertNear(actual: Double, expected: Double) {

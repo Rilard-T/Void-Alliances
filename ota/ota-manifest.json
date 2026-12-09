@@ -138,20 +138,20 @@
       "archivePath": "textures/planets/planet_ice_colonized_emissive.png"
     },
     {
-      "path": "textures/planets/planet_kryos_emissive.png",
+      "path": "textures/planets/planet_xylar_emissive.png",
       "url": "",
       "size": 2670177,
       "sha256": "e64b82c7f43771c22d5196e615f1c5942ccc9a8a5d491614810186b6ff873d3c",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_kryos_emissive.png"
+      "archivePath": "textures/planets/planet_xylar_emissive.png"
     },
     {
-      "path": "textures/planets/planet_kryos_homeworld.png",
+      "path": "textures/planets/planet_xylar_homeworld.png",
       "url": "",
       "size": 3693351,
       "sha256": "b783182365027f5863fefe75b3147abd4b8cabc63a25f202808c9bc20777792b",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_kryos_homeworld.png"
+      "archivePath": "textures/planets/planet_xylar_homeworld.png"
     },
     {
       "path": "textures/planets/planet_terran.png",

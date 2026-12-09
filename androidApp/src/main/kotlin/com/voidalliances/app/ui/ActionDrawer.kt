@@ -1771,7 +1771,7 @@ fun RemotePlanetActionContent(
         VisorText(
             "НОСИТЕЛЬ НЕ ТРЕБУЕТСЯ · ДОСТАТОЧНО ОДНОГО КОРАБЛЯ",
             style = VisorType.micro,
-            color = VisorColors.KryosAccent,
+            color = VisorColors.XylarAccent,
             maxLines = 2,
         )
         if (escortAvailable.isEmpty()) {
@@ -2253,7 +2253,7 @@ fun AnomalyActionContent(
             ) {
                 VisorIcon(
                     imageVector = if (peaceful) VisorIcons.BuildingScanner else VisorIcons.FactionPirates,
-                    tint = if (peaceful) VisorColors.KryosAccent else VisorColors.PirateRaid,
+                    tint = if (peaceful) VisorColors.XylarAccent else VisorColors.PirateRaid,
                     size = 14.dp,
                 )
                 VisorText(anomaly.type.displayName.uppercase(Locale.US), style = VisorType.label, color = VisorColors.VesperaAccent)
@@ -2261,7 +2261,7 @@ fun AnomalyActionContent(
             VisorText(
                 "ИСТЕКАЕТ: ${formatDuration(anomaly.expiresAt - now)} · ${if (peaceful) "МИРНЫЙ СИГНАЛ" else "РИСК ${anomaly.riskLevel} · ЭТАПОВ ${anomaly.stages}"}",
                 style = VisorType.micro,
-                color = if (peaceful) VisorColors.KryosAccent else VisorColors.TextDim,
+                color = if (peaceful) VisorColors.XylarAccent else VisorColors.TextDim,
             )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
@@ -2322,7 +2322,7 @@ fun AnomalyActionContent(
             }
             val scannerLevel = selectedOrigin.scannerLevel
             if (peaceful) {
-                VisorText("МИРНЫЙ СИГНАЛ: ОХРАНЫ НЕТ", style = VisorType.micro, color = VisorColors.KryosAccent)
+                VisorText("МИРНЫЙ СИГНАЛ: ОХРАНЫ НЕТ", style = VisorType.micro, color = VisorColors.XylarAccent)
             } else {
                 VisorText("ОХРАНА (${anomaly.guardFaction.displayName}): ${anomaly.guardFleet.values.sum()} КОР.", style = VisorType.micro, color = VisorColors.ProgressAttack)
                 if (Economy.revealsFleetComposition(scannerLevel)) {
@@ -2383,7 +2383,7 @@ fun AnomalyActionContent(
                         VisorChip(
                             label = "ПЕРЕХВАТЧИКИ",
                             selected = !peacefulCombatFleet,
-                            accent = VisorColors.KryosAccent,
+                            accent = VisorColors.XylarAccent,
                             onClick = { peacefulCombatFleet = false },
                             modifier = Modifier.weight(1f),
                         )
@@ -2403,7 +2403,7 @@ fun AnomalyActionContent(
                             "ОТРЯД ПЕРЕХВАТЧИКОВ · НОСИТЕЛЬ НЕ ТРЕБУЕТСЯ"
                         },
                         style = VisorType.micro,
-                        color = VisorColors.KryosAccent,
+                        color = VisorColors.XylarAccent,
                         maxLines = 2,
                     )
                     if (peaceful) {
@@ -2504,7 +2504,7 @@ fun AnomalyActionContent(
         }
         VisorButton(
             label = if (peaceful) "СБОР / ИССЛЕДОВАНИЕ" else "БОЕВОЙ ВЫЛЕТ (PvE)",
-            accent = if (peaceful) VisorColors.KryosAccent else accent,
+            accent = if (peaceful) VisorColors.XylarAccent else accent,
             enabled = canLaunch && !missingRequired && (peacefulWithoutFlagship || (hasFlagship && hasCombatShip)),
             onClick = { onRaid(selectedOrigin, selectedFleet) },
             modifier = Modifier.fillMaxWidth().height(26.dp),

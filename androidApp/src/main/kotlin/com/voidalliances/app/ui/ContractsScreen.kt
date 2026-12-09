@@ -50,7 +50,7 @@ import java.util.Locale
 
 /**
  * Панель «КОНТРАКТЫ»: три NPC-связных (Aegis Union, Vespera Pact,
- * Kryos Dominion), их репутация, слоты предложений и поставки со склада
+ * Xylar Hive), их репутация, слоты предложений и поставки со склада
  * выбранной колонии.
  *
  * Экран компактный: вкладки видов, одна строка окна обновления, узкие
@@ -702,13 +702,13 @@ private fun brokerColor(broker: NpcBroker): Color = VisorColors.AccentPrimary
 private fun brokerTabLabel(broker: NpcBroker): String = when (broker) {
     NpcBroker.AEGIS_UNION -> "Союз Эгиды"
     NpcBroker.VESPERA_PACT -> "Пакт Весперы"
-    NpcBroker.KRYOS_DOMINION -> "Доминион Криоса"
+    NpcBroker.XYLAR_HIVE -> "Улей Ксилар"
 }
 
 private fun brokerFaction(broker: NpcBroker): Faction = when (broker) {
     NpcBroker.AEGIS_UNION -> Faction.AEGIS
     NpcBroker.VESPERA_PACT -> Faction.VESPERA
-    NpcBroker.KRYOS_DOMINION -> Faction.KRYOS
+    NpcBroker.XYLAR_HIVE -> Faction.XYLAR
 }
 
 private fun BrokerStanding.cooldownActive(now: Long): Boolean = cooldownUntil > now

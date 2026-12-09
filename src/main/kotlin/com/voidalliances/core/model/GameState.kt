@@ -96,7 +96,7 @@ data class GameState(
     val balanceConfig: BalanceConfig = BalanceConfig(),
     /**
      * Контракты NPC-связных трёх генетических видов (Aegis Union, Vespera Pact,
-     * Kryos Dominion): предложения, репутация, окно обновления и кулдауны.
+     * Xylar Hive): предложения, репутация, окно обновления и кулдауны.
      * Пустая доска у старых сейвов — сервер достраивает её первым тиком.
      */
     val contracts: NpcContractBoard = NpcContractBoard(),

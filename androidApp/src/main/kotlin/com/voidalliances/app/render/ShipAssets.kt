@@ -19,6 +19,58 @@ data class ShipAsset(
 )
 
 /**
+ * Engine bell in unit-cube local space: nose is +X, so the rear sits near
+ * `x = -0.5`. [radius] is the half-size of the flame in the same units.
+ */
+data class EngineNozzle(val x: Float, val y: Float, val z: Float, val radius: Float)
+
+/**
+ * Nozzle layout and plasma tint per ship class and faction.
+ *
+ * The `.obj` meshes are not edited: the bells are placed by this config, so a
+ * replacement model only needs the same class layouts.
+ */
+object EngineGlowCatalog {
+
+    private val CARRIER = listOf(
+        EngineNozzle(-0.40f, 0f, -0.20f, 0.09f),
+        EngineNozzle(-0.40f, 0f, 0.20f, 0.09f),
+        EngineNozzle(-0.42f, 0f, 0.0f, 0.11f),
+    )
+
+    fun nozzlesOf(type: CombatantType): List<EngineNozzle> = when (type) {
+        CombatantType.CARRIER -> CARRIER
+        CombatantType.FIGHTER -> listOf(
+            EngineNozzle(-0.42f, 0f, -0.13f, 0.05f),
+            EngineNozzle(-0.42f, 0f, 0.13f, 0.05f),
+        )
+        CombatantType.INTERCEPTOR -> listOf(
+            EngineNozzle(-0.42f, 0f, -0.10f, 0.045f),
+            EngineNozzle(-0.42f, 0f, 0.10f, 0.045f),
+        )
+        CombatantType.BOMBER -> listOf(
+            EngineNozzle(-0.40f, 0f, -0.17f, 0.065f),
+            EngineNozzle(-0.40f, 0f, 0.17f, 0.065f),
+        )
+        CombatantType.CARGO -> listOf(
+            EngineNozzle(-0.42f, 0f, -0.15f, 0.06f),
+            EngineNozzle(-0.42f, 0f, 0.15f, 0.06f),
+        )
+        // Орбитальная турель — стационарная платформа без двигателей.
+        CombatantType.ORBITAL_DEFENSE,
+        CombatantType.INFANTRY, CombatantType.MECH, CombatantType.SIEGE_TANK -> emptyList()
+    }
+
+    /** Цвет плазмы по фракции: циан, янтарь, изумрудная био-плазма. */
+    fun plasmaColor(faction: Faction): Rgba = when (faction) {
+        Faction.AEGIS -> Rgba(0.55f, 0.92f, 1.0f)
+        Faction.VESPERA -> Rgba(1.0f, 0.72f, 0.32f)
+        Faction.XYLAR -> Rgba(0.30f, 1.0f, 0.62f)
+        Faction.PIRATES -> Rgba(1.0f, 0.55f, 0.30f)
+    }
+}
+
+/**
  * Binding between `(Faction, CombatantType)` and the files under
  * `assets/models`.
  *
@@ -48,9 +100,9 @@ object ShipAssetCatalog {
     /** `Faction` → file prefix of the model set. */
     fun factionPrefix(faction: Faction): String = when (faction) {
         Faction.AEGIS -> "aegis"
-        Faction.KRYOS -> "kryos"
+        Faction.XYLAR -> "xylar"
         Faction.VESPERA -> "vespera"
-        Faction.PIRATES -> "kryos"
+        Faction.PIRATES -> "xylar"
     }
 
     /** `CombatantType` → file hull name, null for units without a mesh. */

@@ -7,6 +7,7 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ProfileSessionFixTest {
@@ -28,11 +29,28 @@ class ProfileSessionFixTest {
     }
 
     @Test
+    fun `new save binds start capital to the chosen faction`() = runTest {
+        for (faction in listOf(Faction.AEGIS, Faction.VESPERA, Faction.XYLAR)) {
+            val state = server().initializeProfile("Commander", faction)
+            assertEquals(faction, state.player.faction)
+            val capital = state.planets.firstOrNull {
+                it.ownerId == state.player.id && it.capitalFaction != null
+            }
+            assertNotNull(capital, "у нового сейва должна быть домашняя столица")
+            // V11-10: столица, её вид и биом/текстура следуют выбору игрока,
+            // а не стартовой VESPERA из сида.
+            assertEquals(faction, capital.capitalFaction)
+            assertEquals(faction.startBiome, capital.biome)
+            assertEquals(capital.systemId, state.homeSystemIdOf(state.player.id))
+        }
+    }
+
+    @Test
     fun `resetSession returns to clean start and reopens profile selection`() = runTest {
         val dir = Files.createTempDirectory("void-alliances-reset").toFile()
         val file = File(dir, "void_alliances_save.json")
         val game = server(file)
-        game.initializeProfile("Commander", Faction.KRYOS)
+        game.initializeProfile("Commander", Faction.XYLAR)
         assertTrue(game.getPlayerState().profileInitialized)
 
         game.resetSession()

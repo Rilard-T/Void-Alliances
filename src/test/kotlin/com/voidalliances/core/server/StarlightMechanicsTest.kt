@@ -174,7 +174,7 @@ class StarlightMechanicsTest {
                     ships = mapOf(fighter to 2, carrier to 1)
                 ),
                 defenderPlayerId = "player_rival",
-                defenderFaction = Faction.KRYOS,
+                defenderFaction = Faction.XYLAR,
                 seed = 7L
             )
         )
@@ -206,7 +206,7 @@ class StarlightMechanicsTest {
                     ships = mapOf(fighter to 2)
                 ),
                 defenderPlayerId = "player_rival",
-                defenderFaction = Faction.KRYOS,
+                defenderFaction = Faction.XYLAR,
                 seed = 4242L
             )
         )
@@ -239,7 +239,7 @@ class StarlightMechanicsTest {
                     ships = mapOf(fighter to 4, carrier to 1)
                 ),
                 defenderPlayerId = "player_rival",
-                defenderFaction = Faction.KRYOS,
+                defenderFaction = Faction.XYLAR,
                 seed = 4242L
             )
         )
@@ -506,7 +506,7 @@ class StarlightMechanicsTest {
                     troops = mapOf(TroopType.INFANTRY to 20)
                 ),
                 defenderPlayerId = "player_rival",
-                defenderFaction = Faction.KRYOS,
+                defenderFaction = Faction.XYLAR,
                 seed = 9L
             )
         )

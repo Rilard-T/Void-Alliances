@@ -4,7 +4,7 @@
 
 ## Обзор
 - Два Gradle-модуля: `core` (чистая игровая логика, модели, экономика, технологии, контракты, сервер и транспорт) и `androidApp` (Android-клиент на Jetpack Compose, тактический 2D/голографический HUD в `sensorLandscape` и 3D-рендеринг планет, звёзд и кораблей без 3D-боя и кокпитов).
-- Канонические фракции: **Aegis Union** (`AEGIS`), **Vespera Pact** (`VESPERA`), **Kryos Dominion** (`KRYOS`).
+- Канонические фракции: **Aegis Union** (`AEGIS`), **Vespera Pact** (`VESPERA`), **Xylar Hive** (`XYLAR`).
 - Экономика и рамки: ресурсы строго `MTL`, `GAS`, `CRY` и премиум-валюта `VC` (без `PWR` и без условий победы / финала партии); хранение ресурсов на локальных складах конкретных планет.
 - Контракты: `ServerTransport` / `GameServer` / `LocalAuthoritativeServer` / `GameApiService` — не разрывать.
 - Все поля `@Serializable` моделей обязаны иметь безопасные дефолты для обратной совместимости сейвов.

@@ -54,7 +54,7 @@ data class SpaceAnomaly(
     val type: AnomalyType,
     val expiresAt: Long,
     val guardFleet: Map<ShipType, Int> = emptyMap(),
-    val guardFaction: Faction = Faction.KRYOS,
+    val guardFaction: Faction = Faction.XYLAR,
     val rewardResources: Resources = Resources(),
     val guaranteedVoidCores: Long = 0L,
     val cosmeticDropChance: Double = 0.0,

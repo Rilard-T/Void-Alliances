@@ -191,9 +191,9 @@ object GameStateSeed {
                 memberIds = listOf("ai_brann", "ai_iris")
             ),
             seedAiAlliance(
-                id = "alliance_kryos",
-                name = "Kryos Vanguard",
-                tag = "KRYO",
+                id = "alliance_xylar",
+                name = "Xylar Vanguard",
+                tag = "XYLR",
                 createdAt = now - 20 * MINUTE_MS,
                 leaderId = "ai_krios",
                 memberIds = listOf("ai_krios", "ai_mimir")
@@ -230,7 +230,7 @@ object GameStateSeed {
                     type = AnomalyType.DERELICT_CRUISER,
                     expiresAt = now + 8 * HOUR_MS,
                     guardFleet = mapOf(ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 1),
-                    guardFaction = Faction.KRYOS,
+                    guardFaction = Faction.XYLAR,
                     rewardResources = Resources(metal = 650.0, gas = 300.0, crystals = 75.0),
                     guaranteedVoidCores = 5L
                 ),
@@ -241,7 +241,7 @@ object GameStateSeed {
                     type = AnomalyType.PIRATE_AMBUSH,
                     expiresAt = now + 6 * HOUR_MS,
                     guardFleet = mapOf(ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 3),
-                    guardFaction = Faction.KRYOS,
+                    guardFaction = Faction.XYLAR,
                     rewardResources = Resources(metal = 1_800.0, gas = 800.0, crystals = 180.0),
                     guaranteedVoidCores = 15L
                 ),

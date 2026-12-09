@@ -48,7 +48,7 @@
 * **Фракционные акценты (рамки, скобки, сетка, подсветка активных чипов):**
   * **Aegis Union:** `#38BDF8` (тактический циан) + `#94A3B8` (сталь).
   * **Vespera Pact:** `#2DD4BF` (изумруд) + `#F59E0B` (янтарь).
-  * **Kryos Dominion:** `#818CF8` (крио-индиго) + `#E0F2FE` (ледяной белый).
+  * **Xylar Hive:** `#818CF8` (крио-индиго) + `#E0F2FE` (ледяной белый).
 * **Семантика (единая для всех фракций):**
   * `MTL`: `#CBD5E1` · `GAS`: `#34D399` · `CRY`: `#A78BFA` · `VC`: `#FBBF24`
   * Угроза / Атака / `PIRATE_RAID`: `#FB7185`
@@ -238,7 +238,7 @@ Box(modifier = Modifier.fillMaxSize()) {
    * `1280×800dp` (планшет).
 
 ### Этап 2. Единый стиль `VisorStyle` и доводка UI
-5. Внедрить `VisorPanel` + `TacticalChamferShape` в `VisorStyle.kt` с привязкой акцентов к фракциям (`Aegis Union`, `Vespera Pact`, `Kryos Dominion`).
+5. Внедрить `VisorPanel` + `TacticalChamferShape` в `VisorStyle.kt` с привязкой акцентов к фракциям (`Aegis Union`, `Vespera Pact`, `Xylar Hive`).
 6. Перевести на `VisorPanel` ключевые блоки: `ActiveOperationsHud`, `ActionDrawer`, `FleetTroopScreen`, `BattleSummaryDialog`, `Empire Log` и диалог альянса.
 7. В `ActionDrawer` и `FleetTroopScreen` добавить:
    * сегментированную полосу вместимости десанта/груза,

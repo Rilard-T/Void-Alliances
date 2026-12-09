@@ -10,7 +10,7 @@ import kotlin.random.Random
  *
  * Вид задаёт тематику контрактов и «профильный» ресурс, который связной
  * закупает: Aegis Union — металл для обороны и укреплений, Vespera Pact —
- * кристаллы для сканеров и разведки, Kryos Dominion — газ для добычи и
+ * кристаллы для сканеров и разведки, Xylar Hive — газ для добычи и
  * логистики. Механика у всех одна (поставка на склад), поэтому модель
  * остаётся простой и полностью детерминированной.
  */
@@ -33,8 +33,8 @@ enum class NpcBroker(
         focus = "РАЗВЕДКА · СКАНИРОВАНИЕ · CRY",
         resource = ContractResource.CRYSTALS,
     ),
-    KRYOS_DOMINION(
-        displayName = "KRYOS DOMINION",
+    XYLAR_HIVE(
+        displayName = "XYLAR HIVE",
         geneLine = "ГЕНЕТИЧЕСКАЯ ЛИНИЯ ДОБЫЧИ",
         focus = "ГАЗ · ЛОГИСТИКА · ПИРАТЫ",
         resource = ContractResource.GAS,
@@ -182,7 +182,7 @@ object Contracts {
 
     private val AEGIS_TITLES = listOf("ЩИТ ДЛЯ АВАНПОСТА", "УКРЕПЛЕНИЕ СЕКТОРА", "ПАРТИЯ БРОНИ")
     private val VESPERA_TITLES = listOf("ПЕЛЕНГ ТИШИНЫ", "СКАНИРОВАНИЕ РАЗЛОМА", "КРИСТАЛЛЫ ДЛЯ РЕЗОНАТОРА")
-    private val KRYOS_TITLES = listOf("ГАЗОВЫЙ КОНВОЙ", "ЛОГИСТИЧЕСКОЕ ПЛЕЧО", "ПОДАВЛЕНИЕ ПИРАТОВ")
+    private val XYLAR_TITLES = listOf("ГАЗОВЫЙ КОНВОЙ", "ЛОГИСТИЧЕСКОЕ ПЛЕЧО", "ПОДАВЛЕНИЕ ПИРАТОВ")
 
     /** Стабильный seed доски для мира: поле доски важнее seed мира. */
     fun boardSeed(board: NpcContractBoard, worldSeed: Long): Long =
@@ -418,7 +418,7 @@ object Contracts {
                 }
             }
         }
-        // Стабильный порядок слотов: Aegis, Vespera, Kryos.
+        // Стабильный порядок слотов: Aegis, Vespera, Xylar.
         return next.copy(offers = next.offers.sortedBy { it.broker.ordinal })
     }
 
@@ -437,12 +437,12 @@ object Contracts {
         val kind = when (broker) {
             NpcBroker.AEGIS_UNION -> ContractKind.DEFENSE
             NpcBroker.VESPERA_PACT -> ContractKind.RECON
-            NpcBroker.KRYOS_DOMINION -> ContractKind.LOGISTICS
+            NpcBroker.XYLAR_HIVE -> ContractKind.LOGISTICS
         }
         val titles = when (broker) {
             NpcBroker.AEGIS_UNION -> AEGIS_TITLES
             NpcBroker.VESPERA_PACT -> VESPERA_TITLES
-            NpcBroker.KRYOS_DOMINION -> KRYOS_TITLES
+            NpcBroker.XYLAR_HIVE -> XYLAR_TITLES
         }
         val title = titles[rng.nextInt(titles.size)]
         val rewardAmount = (required * (0.45 + rng.nextInt(0, 26) / 100.0)).roundToInt().coerceAtLeast(1)

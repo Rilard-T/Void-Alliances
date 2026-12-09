@@ -789,7 +789,7 @@ fun SystemMapLayer(
                     posY = maxH * (0.25f + index * 0.15f)
                 }
                 val selected = selectedAnomalyId == a.id
-                val anomalyColor = if (a.isPeaceful) VisorColors.KryosAccent else VisorColors.VesperaAccent
+                val anomalyColor = if (a.isPeaceful) VisorColors.XylarAccent else VisorColors.VesperaAccent
                 val currentAnomaly by rememberUpdatedState(a)
                 val currentOnAnomaly by rememberUpdatedState(onAnomaly)
                 Box(

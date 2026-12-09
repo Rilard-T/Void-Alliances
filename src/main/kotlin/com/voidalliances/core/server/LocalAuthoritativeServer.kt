@@ -791,8 +791,25 @@ class LocalAuthoritativeServer(
         if (clean.length < 2) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Имя командира должно быть не короче 2 символов")
         }
+        // V11-10: столица игрока должна принадлежать выбранному виду. Сид
+        // создаёт её под VESPERA, поэтому новый сейв с XYLAR/AEGIS получал
+        // чужую фракцию, биом и текстуру домашней планеты.
+        val capital = current.planets.firstOrNull {
+            it.ownerId == current.player.id && it.capitalFaction != null
+        }
         current.copy(
             player = current.player.copy(nickname = clean, faction = faction),
+            planets = if (capital == null) {
+                current.planets
+            } else {
+                current.planets.map {
+                    if (it.id == capital.id) {
+                        it.copy(capitalFaction = faction, biome = faction.startBiome)
+                    } else {
+                        it
+                    }
+                }
+            },
             profileInitialized = true
         )
     }
@@ -1509,7 +1526,7 @@ class LocalAuthoritativeServer(
     }
 
     // ---------------------------------------------------------------------
-    // Контракты NPC-связных (Aegis Union, Vespera Pact, Kryos Dominion)
+    // Контракты NPC-связных (Aegis Union, Vespera Pact, Xylar Hive)
     // ---------------------------------------------------------------------
 
     override suspend fun acceptContract(contractId: String, planetId: String): GameState = mutate { current, now ->
@@ -1809,7 +1826,7 @@ class LocalAuthoritativeServer(
             type = type,
             expiresAt = now + balanceConfig.events.ttlMs,
             guardFleet = guard,
-            guardFaction = Faction.KRYOS,
+            guardFaction = Faction.XYLAR,
             rewardResources = reward,
             guaranteedVoidCores = cores,
             cosmeticDropChance = if (type == AnomalyType.DERELICT_CRUISER) 0.35 else 0.0,

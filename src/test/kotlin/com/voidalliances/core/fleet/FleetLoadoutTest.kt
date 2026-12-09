@@ -242,7 +242,7 @@ class FleetLoadoutTest {
 
     @Test
     fun `overview excludes missions launched by other players`() {
-        val player = PlayerProfile(id = "p1", nickname = "Cmdr", faction = Faction.KRYOS)
+        val player = PlayerProfile(id = "p1", nickname = "Cmdr", faction = Faction.XYLAR)
         val planet = Planet(
             id = "home",
             systemId = "sol",

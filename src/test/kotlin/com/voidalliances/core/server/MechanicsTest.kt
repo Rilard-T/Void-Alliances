@@ -443,7 +443,7 @@ class MechanicsTest {
                     ships = mapOf(fighter to 6, carrier to 1)
                 ),
                 defenderPlayerId = "player_rival",
-                defenderFaction = Faction.KRYOS,
+                defenderFaction = Faction.XYLAR,
                 seed = 777L
             )
         )

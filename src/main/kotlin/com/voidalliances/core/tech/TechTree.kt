@@ -136,12 +136,12 @@ object TechTree {
             effect = TechEffect.SCANNER_RANGE
         ),
         Technology(
-            id = "KRYOS_PROPULSION",
-            name = "Двигатели Kryos",
-            description = "Фракционная пассивка Kryos Dominion.",
+            id = "XYLAR_PROPULSION",
+            name = "Двигатели Xylar",
+            description = "Фракционная пассивка Xylar Hive.",
             cost = Resources(metal = 200.0, gas = 150.0),
             requiredTechLabLevel = 2,
-            faction = Faction.KRYOS,
+            faction = Faction.XYLAR,
             researchTimeMs = 60_000L,
             effect = TechEffect.FLIGHT_SPEED
         )

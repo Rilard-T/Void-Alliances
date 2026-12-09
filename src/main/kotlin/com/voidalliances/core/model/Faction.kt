@@ -9,18 +9,18 @@ import kotlinx.serialization.Serializable
  * они одинаковы для всех игроков одной фракции и никогда не продаются за валюту.
  */
 @Serializable
-enum class Faction(val displayName: String) {
+enum class Faction(val displayName: String, val startBiome: Biome) {
     /** Щиты и броня (корпус) крепче. */
-    AEGIS("Aegis Union"),
+    AEGIS("Aegis Union", Biome.TERRAN),
 
     /** Выше урон оружия. */
-    KRYOS("Kryos Dominion"),
+    XYLAR("Xylar Hive", Biome.TOXIC),
 
     /** Быстрее добыча ресурсов и полёты флотов. */
-    VESPERA("Vespera Pact"),
+    VESPERA("Vespera Pact", Biome.TERRAN),
 
     /** Пираты / NPC-мародёры: враждебная сущность для PvE-сигналов. */
-    PIRATES("Pirates")
+    PIRATES("Pirates", Biome.BARREN)
 }
 
 /**
@@ -39,7 +39,7 @@ enum class Faction(val displayName: String) {
 object FactionBonus {
     const val AEGIS_SHIELD_MULTIPLIER = 1.15
     const val AEGIS_ARMOUR_MULTIPLIER = 1.15
-    const val KRYOS_DAMAGE_MULTIPLIER = 1.15
+    const val XYLAR_DAMAGE_MULTIPLIER = 1.15
     const val VESPERA_PRODUCTION_MULTIPLIER = 1.15
     const val VESPERA_SPEED_MULTIPLIER = 1.15
 
@@ -50,7 +50,7 @@ object FactionBonus {
         if (faction == Faction.AEGIS) AEGIS_ARMOUR_MULTIPLIER else 1.0
 
     fun damageMultiplier(faction: Faction): Double =
-        if (faction == Faction.KRYOS) KRYOS_DAMAGE_MULTIPLIER else 1.0
+        if (faction == Faction.XYLAR) XYLAR_DAMAGE_MULTIPLIER else 1.0
 
     fun productionMultiplier(faction: Faction): Double =
         if (faction == Faction.VESPERA) VESPERA_PRODUCTION_MULTIPLIER else 1.0

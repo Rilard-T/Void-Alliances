@@ -337,7 +337,7 @@ class ProceduralMeshProvider : MeshProvider {
  * Reads Wavefront `.obj` models from `assets/<directory>/` and falls back to
  * [procedural] when that file is absent.
  *
- * Keys come from [ShipAssetCatalog] (`aegis_carrier`, `kryos_fighter`, ...), so
+ * Keys come from [ShipAssetCatalog] (`aegis_carrier`, `xylar_fighter`, ...), so
  * the renderer only ever asks for a pair that exists in the catalog. Parsing is
  * lazy: the first frame that draws a key triggers one decode, and the result is
  * cached for the lifetime of the GL context. A missing download never blanks a

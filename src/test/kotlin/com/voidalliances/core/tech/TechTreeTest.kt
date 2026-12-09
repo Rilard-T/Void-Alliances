@@ -132,7 +132,7 @@ class TechTreeTest {
     @Test
     fun factionLockedTech() {
         val state = TechTree.initial(42L, now)
-        assertFalse(TechTree.canResearch(state, "AEGIS_SHIELDS", 2, Faction.KRYOS))
+        assertFalse(TechTree.canResearch(state, "AEGIS_SHIELDS", 2, Faction.XYLAR))
         assertTrue(TechTree.canResearch(state, "AEGIS_SHIELDS", 2, Faction.AEGIS))
     }
 
@@ -280,11 +280,11 @@ class TechTreeTest {
     fun flightSpeedTechEffectShortensTravelAndStacksWithFactionTech() = runTest {
         val ships = mapOf(ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 2)
         val plasmaTree = TechTreeState(seed = 1L, completed = setOf("PLASMA_DRIVES"))
-        val kryosDoubleTree = TechTreeState(seed = 1L, completed = setOf("PLASMA_DRIVES", "KRYOS_PROPULSION"))
+        val xylarDoubleTree = TechTreeState(seed = 1L, completed = setOf("PLASMA_DRIVES", "XYLAR_PROPULSION"))
 
-        val baseSec = Economy.travelSeconds(120.0, ships, Faction.KRYOS, BalanceConfig.default(), TechTreeState())
-        val plasmaSec = Economy.travelSeconds(120.0, ships, Faction.KRYOS, BalanceConfig.default(), plasmaTree)
-        val stackedSec = Economy.travelSeconds(120.0, ships, Faction.KRYOS, BalanceConfig.default(), kryosDoubleTree)
+        val baseSec = Economy.travelSeconds(120.0, ships, Faction.XYLAR, BalanceConfig.default(), TechTreeState())
+        val plasmaSec = Economy.travelSeconds(120.0, ships, Faction.XYLAR, BalanceConfig.default(), plasmaTree)
+        val stackedSec = Economy.travelSeconds(120.0, ships, Faction.XYLAR, BalanceConfig.default(), xylarDoubleTree)
         assertTrue(plasmaSec < baseSec)
         assertTrue(stackedSec < plasmaSec)
 
@@ -365,7 +365,7 @@ class TechTreeTest {
                     defenseMultiplier = 1.0,
                 ),
                 defenderPlayerId = "enemy",
-                defenderFaction = Faction.KRYOS,
+                defenderFaction = Faction.XYLAR,
                 seed = 12345L,
             )
         )
@@ -379,7 +379,7 @@ class TechTreeTest {
                     defenseMultiplier = TechTree.defenseMultiplier(stackedTree),
                 ),
                 defenderPlayerId = "enemy",
-                defenderFaction = Faction.KRYOS,
+                defenderFaction = Faction.XYLAR,
                 seed = 12345L,
             )
         )

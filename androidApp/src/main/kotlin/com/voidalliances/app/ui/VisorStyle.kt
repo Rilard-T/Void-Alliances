@@ -116,8 +116,8 @@ object VisorColors {
 
     val AegisAccent = AccentPrimary
     val AegisSecondary = TextSecondary
-    val KryosAccent = RivalAccent
-    val KryosSecondary = TextPrimary
+    val XylarAccent = RivalAccent
+    val XylarSecondary = TextPrimary
     val VesperaAccent = AccentHighlight
     val VesperaSecondary = Warning
 
@@ -199,7 +199,7 @@ val StarlightVisorPalette = FactionPalette(
 
 fun Faction.visorPalette(): FactionPalette = when (this) {
     Faction.AEGIS -> StarlightVisorPalette.copy(title = "Aegis Union")
-    Faction.KRYOS -> StarlightVisorPalette.copy(title = "Kryos Dominion")
+    Faction.XYLAR -> StarlightVisorPalette.copy(title = "Xylar Hive")
     Faction.VESPERA -> StarlightVisorPalette.copy(title = "Vespera Pact")
     Faction.PIRATES -> FactionPalette(
         title = "PIRATE_RAID",
@@ -218,14 +218,14 @@ enum class UiThemeMode(val label: String) {
     BY_SPECIES("ПО ВИДУ"),
     AEGIS("AEGIS"),
     VESPERA("VESPERA"),
-    KRYOS("KRYOS"),
+    XYLAR("XYLAR"),
     ;
 
     fun resolveFaction(playerFaction: Faction): Faction = when (this) {
         BY_SPECIES -> playerFaction
         AEGIS -> Faction.AEGIS
         VESPERA -> Faction.VESPERA
-        KRYOS -> Faction.KRYOS
+        XYLAR -> Faction.XYLAR
     }
 
     companion object {
@@ -591,7 +591,7 @@ fun VisorSegmentedBar(
 
 fun Faction.shortTag(): String = when (this) {
     Faction.AEGIS -> "Эгида"
-    Faction.KRYOS -> "Криос"
+    Faction.XYLAR -> "Ксилар"
     Faction.VESPERA -> "Веспера"
     Faction.PIRATES -> "Пираты"
 }
@@ -1002,7 +1002,7 @@ fun StartProfileDialog(
                 }
                 VisorText("СОЮЗ", style = VisorType.micro, color = VisorColors.TextDim)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(Faction.AEGIS, Faction.KRYOS, Faction.VESPERA).forEach { option ->
+                    listOf(Faction.AEGIS, Faction.XYLAR, Faction.VESPERA).forEach { option ->
                         val selected = option == faction
                         VisorPressableBox(
                             onClick = { faction = option },

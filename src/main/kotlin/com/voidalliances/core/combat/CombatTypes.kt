@@ -98,7 +98,7 @@ data class CombatStats(
 ) {
     /**
      * AEGIS: +15% к пулу брони и щитов.
-     * KRYOS: +15% к урону.
+     * XYLAR: +15% к урону.
      * VESPERA в статы не входит — у него уклонение и инициатива (см. CombatRules).
      */
     fun withFaction(faction: Faction): CombatStats = copy(
@@ -178,7 +178,7 @@ object CombatRules {
      *
      * damage = unitCount * damagePerUnit * counterMultiplier
      *
-     * Фракционный бонус KRYOS уже учтён в [CombatStats.withFaction], поэтому
+     * Фракционный бонус XYLAR уже учтён в [CombatStats.withFaction], поэтому
      * здесь повторно не применяется.
      */
     fun volleyDamage(

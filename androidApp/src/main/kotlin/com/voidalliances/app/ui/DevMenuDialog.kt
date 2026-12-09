@@ -332,7 +332,7 @@ private fun DevFactionTab(
         VisorText("РАСА (ТЕКУЩАЯ: ${state.player.faction.shortTag()})", style = VisorType.micro, color = VisorColors.TextDim)
         listOf(
             Faction.AEGIS,
-            Faction.KRYOS,
+            Faction.XYLAR,
             Faction.VESPERA,
         ).forEach { factionOption ->
             val selected = factionOption == state.player.faction

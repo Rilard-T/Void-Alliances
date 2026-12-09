@@ -68,7 +68,7 @@ fun CosmeticLoadout.equippedWith(item: CosmeticItem): CosmeticLoadout = when (it
 object CosmeticCatalog {
     val items: List<CosmeticItem> = listOf(
         CosmeticItem("skin_concordat_pearl", CosmeticCategory.SHIP_SKIN, "Жемчужина Эгиды", CosmeticRarity.RARE, 450, "skins/concordat_pearl"),
-        CosmeticItem("skin_vossk_ember", CosmeticCategory.SHIP_SKIN, "Тлеющий Криос", CosmeticRarity.EPIC, 900, "skins/vossk_ember"),
+        CosmeticItem("skin_vossk_ember", CosmeticCategory.SHIP_SKIN, "Тлеющий Ксилар", CosmeticRarity.EPIC, 900, "skins/vossk_ember"),
         CosmeticItem("trail_ion_blue", CosmeticCategory.TRAIL_VFX, "Ионный след", CosmeticRarity.COMMON, 200, "vfx/trail_ion_blue"),
         CosmeticItem("trail_void_ribbon", CosmeticCategory.TRAIL_VFX, "Лента пустоты", CosmeticRarity.LEGENDARY, 1800, "vfx/trail_void_ribbon"),
         CosmeticItem("shield_hex_amber", CosmeticCategory.SHIELD_VFX, "Янтарные соты", CosmeticRarity.RARE, 500, "vfx/shield_hex_amber"),
@@ -78,7 +78,7 @@ object CosmeticCatalog {
         // Planet atmospheres
         CosmeticItem("atmo_aegis_cyan", CosmeticCategory.PLANET_ATMOSPHERE, "Аэросфера Эгиды", CosmeticRarity.RARE, 600, "planets/atmo_aegis_cyan"),
         CosmeticItem("atmo_vespera_violet", CosmeticCategory.PLANET_ATMOSPHERE, "Фиолетовый купол Весперы", CosmeticRarity.EPIC, 900, "planets/atmo_vespera_violet"),
-        CosmeticItem("atmo_kryos_amber", CosmeticCategory.PLANET_ATMOSPHERE, "Янтарный туман Криоса", CosmeticRarity.EPIC, 1100, "planets/atmo_kryos_amber"),
+        CosmeticItem("atmo_xylar_amber", CosmeticCategory.PLANET_ATMOSPHERE, "Янтарный туман Ксилара", CosmeticRarity.EPIC, 1100, "planets/atmo_xylar_amber"),
         // Planet night lights
         CosmeticItem("night_auriga_glow", CosmeticCategory.PLANET_NIGHT_LIGHTS, "Сияние Авриги", CosmeticRarity.RARE, 500, "planets/night_auriga_glow"),
         CosmeticItem("night_void_cities", CosmeticCategory.PLANET_NIGHT_LIGHTS, "Пустотные мегаполисы", CosmeticRarity.LEGENDARY, 2000, "planets/night_void_cities"),

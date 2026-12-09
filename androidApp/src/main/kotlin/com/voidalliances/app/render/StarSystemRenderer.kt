@@ -552,12 +552,12 @@ class StarSystemRenderer(
         // Moving 3D fleet ships (missions + stationed orbital patrol) + screen projection for labels.
         missionPoses.forEach { pose ->
             if (pose != null) {
-                drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ)
+                drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ, now)
             }
         }
         stationedPoses.forEach { pose ->
             if (pose != null) {
-                drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ)
+                drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ, now)
             }
         }
 
@@ -645,6 +645,8 @@ class StarSystemRenderer(
         val fwd: FloatArray,
         val color: Rgba,
         val combatant: CombatantType,
+        /** Полёт (TRANSIT / RETURNING): яркий факел и шлейф; иначе тление дюз. */
+        val flying: Boolean = false,
     )
 
     private fun computeMissionPose(
@@ -738,6 +740,7 @@ class StarSystemRenderer(
                 fwd = floatArrayOf(patrol.forwardX, patrol.forwardY, patrol.forwardZ),
                 color = arcColor,
                 combatant = combatant,
+                flying = false,
             )
         }
 
@@ -809,6 +812,7 @@ class StarSystemRenderer(
             fwd = fwd,
             color = arcColor,
             combatant = combatant,
+            flying = true,
         )
     }
 
@@ -851,6 +855,7 @@ class StarSystemRenderer(
         eyeX: Float,
         eyeY: Float,
         eyeZ: Float,
+        nowMs: Long,
     ) {
         val fwd = pose.fwd
         val worldUp = if (kotlin.math.abs(fwd[1]) > 0.98f) {
@@ -887,7 +892,7 @@ class StarSystemRenderer(
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         GLES30.glDepthMask(true)
         // Двусторонний рендер: нормали в OBJ ненадёжны, а отсечение по ним
-        // вырезало внешние бронеплиты Kryos (сквозь корпус была видна планета).
+        // вырезало внешние бронеплиты Xylar (сквозь корпус была видна планета).
         // Зеркальную нормаль разворачивает SHIP_FRAG по gl_FrontFacing, а от
         // Z-fighting дубли панелей убраны на этапе ObjParser.
         GLES30.glDisable(GLES30.GL_CULL_FACE)
@@ -926,6 +931,8 @@ class StarSystemRenderer(
         }
         meshCache.get(shipKey).draw()
 
+        drawEngines(pose, sm, shipScale, nowMs, eyeX, eyeY, eyeZ)
+
         GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         // Снимаем текстуры корабля с текстурных юнитов, чтобы следующая сцена
@@ -934,6 +941,66 @@ class StarSystemRenderer(
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glDepthMask(true)
         GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+    }
+
+    /**
+     * Двигатели корабля: тление дюз на орбите и факел со шлейфом в полёте.
+     *
+     * Положение дюз берётся из [EngineGlowCatalog] в локальных координатах
+     * юнит-куба и переводится в мир той же матрицей [sm], что и корпус.
+     */
+    private fun drawEngines(
+        pose: ShipPose,
+        sm: FloatArray,
+        shipScale: Float,
+        nowMs: Long,
+        eyeX: Float,
+        eyeY: Float,
+        eyeZ: Float,
+    ) {
+        val nozzles = EngineGlowCatalog.nozzlesOf(pose.combatant)
+        if (nozzles.isEmpty()) return
+        val plasma = EngineGlowCatalog.plasmaColor(playerFaction)
+        // Детерминированная пульсация от игрового времени и позиции корабля.
+        val phase = (nowMs % 2400L) / 2400f * 6.2831855f + pose.pos[0] * 3.1f + pose.pos[2] * 1.7f
+        val pulse = 0.85f + 0.15f * sin(phase)
+        val intensity = (if (pose.flying) 0.95f else 0.4f) * pulse
+        val fwd = pose.fwd
+
+        GLES30.glDepthMask(false)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+        nozzles.forEach { nozzle ->
+            val cx = sm[0] * nozzle.x + sm[4] * nozzle.y + sm[8] * nozzle.z + sm[12]
+            val cy = sm[1] * nozzle.x + sm[5] * nozzle.y + sm[9] * nozzle.z + sm[13]
+            val cz = sm[2] * nozzle.x + sm[6] * nozzle.y + sm[10] * nozzle.z + sm[14]
+            drawGlowBillboard(
+                center = floatArrayOf(cx, cy, cz),
+                size = nozzle.radius * shipScale * 2.6f,
+                color = plasma,
+                intensity = intensity,
+                falloff = 2.2f,
+                viewProj = vpMatrix,
+                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+            )
+            if (pose.flying) {
+                // Тонкий полупрозрачный шлейф позади сопла.
+                val plume = shipScale * 2.2f
+                drawBeam(
+                    start = floatArrayOf(cx, cy, cz),
+                    end = floatArrayOf(
+                        cx - fwd[0] * plume,
+                        cy - fwd[1] * plume,
+                        cz - fwd[2] * plume,
+                    ),
+                    width = nozzle.radius * shipScale * 0.9f,
+                    color = plasma,
+                    intensity = 0.22f * pulse,
+                    viewProj = vpMatrix,
+                )
+            }
+        }
+        GLES30.glDepthMask(true)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
     }
 

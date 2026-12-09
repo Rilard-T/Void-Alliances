@@ -70,7 +70,7 @@ class CombatEngineTest {
 
         val attacker = BattleForce(
             playerId = "attacker",
-            faction = Faction.KRYOS,
+            faction = Faction.XYLAR,
             ships = mapOf(
                 ShipType(ShipClass.BOMBER, ShipTier.MK3) to 10,
                 ShipType(ShipClass.CARRIER, ShipTier.MK3) to 2
@@ -123,7 +123,7 @@ class CombatEngineTest {
                 planet = planet,
                 attacker = BattleForce(
                     playerId = "attacker",
-                    faction = Faction.KRYOS,
+                    faction = Faction.XYLAR,
                     ships = mapOf(ShipType(ShipClass.FIGHTER, ShipTier.MK3) to 12),
                     troops = emptyMap(),
                     cosmetics = attackerCosmetics
@@ -200,7 +200,7 @@ class CombatEngineTest {
                 planet = planet,
                 attacker = attacker,
                 defenderPlayerId = "defender",
-                defenderFaction = Faction.KRYOS,
+                defenderFaction = Faction.XYLAR,
                 seed = 42L,
             )
         )
@@ -242,7 +242,7 @@ class CombatEngineTest {
                 planet = planet,
                 attacker = attacker,
                 defenderPlayerId = "defender",
-                defenderFaction = Faction.KRYOS,
+                defenderFaction = Faction.XYLAR,
                 seed = 42L,
             )
         )

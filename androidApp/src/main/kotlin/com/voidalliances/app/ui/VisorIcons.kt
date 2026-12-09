@@ -59,8 +59,8 @@ object VisorIcons {
         }
     }
 
-    val FactionKryos: ImageVector by lazy {
-        icon("FactionKryos") {
+    val FactionXylar: ImageVector by lazy {
+        icon("FactionXylar") {
             // Острый крио-ромб со сдвоенными клинками.
             path(fill = SolidColor(Color.White)) {
                 moveTo(12f, 1.8f)
@@ -1545,7 +1545,7 @@ object VisorIcons {
 
     fun factionEmblem(faction: Faction): ImageVector = when (faction) {
         Faction.AEGIS -> FactionAegis
-        Faction.KRYOS -> FactionKryos
+        Faction.XYLAR -> FactionXylar
         Faction.VESPERA -> FactionVespera
         Faction.PIRATES -> FactionPirates
     }

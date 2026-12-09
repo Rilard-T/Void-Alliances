@@ -54,7 +54,7 @@ class AllianceApplicationsTest {
         id = id,
         playerId = candidateId,
         nickname = "Krios Dain",
-        faction = Faction.KRYOS,
+        faction = Faction.XYLAR,
         appliedAt = appliedAt,
         ai = true
     )
@@ -92,7 +92,7 @@ class AllianceApplicationsTest {
         val joined = alliance.member("ai_krios")
         assertTrue(joined != null)
         assertTrue(joined.ai)
-        assertEquals(Faction.KRYOS, joined.faction)
+        assertEquals(Faction.XYLAR, joined.faction)
         assertEquals(AllianceRole.MEMBER, joined.role)
         assertEquals(now, joined.joinedAt)
         assertTrue(alliance.pendingApplications.isEmpty())

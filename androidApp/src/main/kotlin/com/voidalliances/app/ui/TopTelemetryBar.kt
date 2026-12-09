@@ -598,7 +598,7 @@ fun SettingsDialog(
                 if (ota.cacheEmpty) "КЭШ: встроенные ассеты APK"
                 else "КЭШ: ревизия ${ota.version} · ${ota.storedAssets}/${ota.declaredAssets} файлов · ${formatCacheSize(ota.storedBytes)}",
                 style = VisorType.micro,
-                color = if (ota.cacheEmpty) VisorColors.TextDim else VisorColors.KryosAccent,
+                color = if (ota.cacheEmpty) VisorColors.TextDim else VisorColors.XylarAccent,
                 maxLines = 2,
             )
             VisorText(
