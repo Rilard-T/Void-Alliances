@@ -605,9 +605,16 @@ fun VoidAlliancesApp(
                 topBar = { spec ->
                     TopTelemetryBar(
                         player = state.player,
-                        // Локальный склад: вверху показываем ресурсы выбранной
-                        // планеты — именно с них списывается стоимость.
-                        resources = ownPlanet?.resources ?: Resources.ZERO,
+                        // [V12-02] На БАЗЕ — локальный склад выбранной планеты
+                        // (с него списывается стоимость), в СИСТЕМЕ и ГАЛАКТИКЕ —
+                        // суммарный склад всех колоний с пометкой `Σ`.
+                        resources = if (scale == MapScale.BASE) {
+                            ownPlanet?.resources ?: Resources.ZERO
+                        } else {
+                            state.empireResources()
+                        },
+                        empireStock = scale != MapScale.BASE,
+                        onResourcesClick = { showEmpireOverview = true },
                         voidCores = state.player.voidCores,
                         onProfileClick = { showProfile = true },
                         onSettingsClick = { showSettings = true },

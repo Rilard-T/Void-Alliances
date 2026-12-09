@@ -85,6 +85,10 @@ fun TopTelemetryBar(
     onCycleSpeed: () -> Unit = {},
     onDevClick: () -> Unit = {},
     actionsVisible: Boolean = true,
+    /** Вне планеты полоса показывает суммарный склад всех колоний, а не выбранной. */
+    empireStock: Boolean = false,
+    /** Тап по капсуле склада открывает сводку «Империя». */
+    onResourcesClick: (() -> Unit)? = null,
     themeAccent: Color = player.faction.visorAccent(),
     themeSecondary: Color = player.faction.visorSecondary(),
     modifier: Modifier = Modifier,
@@ -136,35 +140,37 @@ fun TopTelemetryBar(
                 FactionTag(player.faction, iconOnly = tier == TopBarTier.DENSE)
             }
         }
+        // [V12-02] Капсула склада кликабельна: тап в любом режиме открывает
+        // сводку «Империя». Вне планеты слева стоит `Σ` — это суммарный склад
+        // всех колоний, а не склад выбранной планеты.
         val resourcesCluster: @Composable (TopBarTier) -> Unit = { tier ->
-            Row(
-                modifier = Modifier
-                    .background(VisorColors.Void.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
-                    .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
-                    .padding(
-                        horizontal = when (tier) {
-                            TopBarTier.LONG -> 7.dp
-                            TopBarTier.SHORT -> 5.dp
-                            TopBarTier.DENSE -> 3.dp
-                        },
-                        vertical = 2.dp,
-                    ),
-                horizontalArrangement = Arrangement.spacedBy(
-                    when (tier) {
-                        TopBarTier.LONG -> 8.dp
+            VisorPressableBox(
+                onClick = { onResourcesClick?.invoke() },
+                enabled = onResourcesClick != null,
+                accent = accent,
+                contentPadding = PaddingValues(
+                    horizontal = when (tier) {
+                        TopBarTier.LONG -> 7.dp
                         TopBarTier.SHORT -> 5.dp
                         TopBarTier.DENSE -> 3.dp
                     },
+                    vertical = 2.dp,
                 ),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (tier == TopBarTier.LONG) {
-                    HudResourceReadout(VisorIcons.ResourceMetal, resources.metal, VisorColors.Metal, 12.dp)
-                    HudResourceReadout(VisorIcons.ResourceGas, resources.gas, VisorColors.Gas, 12.dp)
-                    HudResourceReadout(VisorIcons.ResourceCrystal, resources.crystals, VisorColors.Crystals, 12.dp)
-                    HudResourceReadout(VisorIcons.ResourceVoidCores, voidCores.toDouble(), VisorColors.VoidCores, 12.dp)
-                } else {
-                    val iconSize = if (tier == TopBarTier.DENSE) 10.dp else 11.dp
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(
+                        when (tier) {
+                            TopBarTier.LONG -> 8.dp
+                            TopBarTier.SHORT -> 5.dp
+                            TopBarTier.DENSE -> 3.dp
+                        },
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (empireStock) {
+                        VisorText("Σ", style = VisorType.micro, color = accent)
+                    }
+                    val iconSize = if (tier == TopBarTier.LONG) 12.dp else if (tier == TopBarTier.DENSE) 10.dp else 11.dp
                     HudResourceReadout(VisorIcons.ResourceMetal, resources.metal, VisorColors.Metal, iconSize)
                     HudResourceReadout(VisorIcons.ResourceGas, resources.gas, VisorColors.Gas, iconSize)
                     HudResourceReadout(VisorIcons.ResourceCrystal, resources.crystals, VisorColors.Crystals, iconSize)
@@ -332,11 +338,14 @@ fun TopTelemetryBar(
             val total = clusters.sumOf { it.width } + gap * 2
             val width = if (constraints.hasBoundedWidth) constraints.maxWidth else total
             val height = maxOf(clusters[0].height, clusters[1].height, clusters[2].height)
-            val free = (width - total).coerceAtLeast(0)
             layout(width, height) {
                 val (left, middle, right) = clusters
+                // [V12-02] Склад зафиксирован строго по центру бара: его позиция
+                // не зависит от ширины ника и иконок меню, поэтому при переходе
+                // БАЗА/СИСТЕМА/ГАЛАКТИКА полоса не смещается.
+                val centerX = (width - middle.width) / 2
                 left.placeRelative(0, (height - left.height) / 2)
-                middle.placeRelative(left.width + free / 2, (height - middle.height) / 2)
+                middle.placeRelative(centerX, (height - middle.height) / 2)
                 right.placeRelative(width - right.width, (height - right.height) / 2)
             }
         }
@@ -380,7 +389,13 @@ fun HudResourceReadout(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         VisorIcon(imageVector = icon, tint = color, size = iconSize)
-        VisorText(resourceWhole(value), style = VisorType.micro, color = VisorColors.TextPrimary)
+        VisorText(
+            resourceWhole(value),
+            style = VisorType.micro.copy(fontFeatureSettings = "tnum"),
+            color = VisorColors.TextPrimary,
+            // Минимальная ширина слота: при тике добычи иконки соседей не дрожат.
+            modifier = Modifier.widthIn(min = if (iconSize >= 12.dp) 26.dp else 24.dp),
+        )
     }
 }
 
