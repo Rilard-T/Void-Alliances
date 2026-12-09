@@ -390,8 +390,7 @@ class PlanetRenderer(
     private fun drawSurfaceBuildings(shipProg: GlProgram, planetModel: FloatArray) {
         val currentSlots = slots
         if (currentSlots.isEmpty()) return
-        val maxSlots = SceneLayout.slotFractions.size
-        val count = currentSlots.size.coerceAtMost(maxSlots)
+        val count = currentSlots.size
         shipProg.use()
         shipProg.setInt("uHasTexture", 0)
         shipProg.setVec3("uAccent", accent.r, accent.g, accent.b)
@@ -402,11 +401,12 @@ class PlanetRenderer(
         val bMvp = FloatArray(16)
         for (i in 0 until count) {
             val slot = currentSlots[i]
-            if (slot.isOrbitalSlot) continue
             val type = slot.type ?: continue
             if (slot.level <= 0 && !slot.isUpgrading) continue
 
-            val dir = SceneLayout.slotDirection(i)
+            // [V11-11] ПВО стоит на поверхности: тот же якорь, что у его выноски
+            // (GEOSTATIONARY_LOCAL_DIR), а не пустой космос на орбите.
+            val dir = if (slot.isOrbitalSlot) GEOSTATIONARY_LOCAL_DIR else SceneLayout.slotDirection(i)
             System.arraycopy(planetModel, 0, bModel, 0, 16)
             // Embed base slightly (0.985) into the unit sphere so structures never hover.
             Matrix.translateM(bModel, 0, dir[0] * 0.985f, dir[1] * 0.985f, dir[2] * 0.985f)
@@ -425,20 +425,20 @@ class PlanetRenderer(
             Matrix.scaleM(bModel, 0, levelScale, levelScale, levelScale)
             Matrix.multiplyMM(bMvp, 0, vpMatrix, 0, bModel, 0)
 
-            val meshKey = when (type) {
-                BuildingType.HQ -> MeshKeys.BUILDING_HQ
-                BuildingType.METAL_MINE,
-                BuildingType.GAS_EXTRACTOR,
-                BuildingType.CRYSTAL_SYNTHESIZER,
-                BuildingType.STORAGE -> MeshKeys.BUILDING_MINE
-                BuildingType.SHIPYARD,
-                BuildingType.BARRACKS,
-                BuildingType.ORBITAL_DEFENSE -> MeshKeys.BUILDING_YARD
-                BuildingType.TECH_LAB,
-                BuildingType.SCANNER,
-                BuildingType.TRADE_HUB -> MeshKeys.BUILDING_TECH
+            val meshKey = when {
+                slot.isOrbitalSlot -> MeshKeys.TURRET
+                type == BuildingType.HQ -> MeshKeys.BUILDING_HQ
+                type == BuildingType.METAL_MINE,
+                type == BuildingType.GAS_EXTRACTOR,
+                type == BuildingType.CRYSTAL_SYNTHESIZER,
+                type == BuildingType.STORAGE -> MeshKeys.BUILDING_MINE
+                type == BuildingType.SHIPYARD,
+                type == BuildingType.BARRACKS,
+                type == BuildingType.ORBITAL_DEFENSE -> MeshKeys.BUILDING_YARD
+                else -> MeshKeys.BUILDING_TECH
             }
             val (cr, cg, cb) = when (meshKey) {
+                MeshKeys.TURRET -> Triple(0.66f, 0.74f, 0.86f)
                 MeshKeys.BUILDING_HQ -> Triple(0.62f, 0.72f, 0.85f)
                 MeshKeys.BUILDING_MINE -> Triple(0.74f, 0.58f, 0.40f)
                 MeshKeys.BUILDING_YARD -> Triple(0.56f, 0.66f, 0.76f)

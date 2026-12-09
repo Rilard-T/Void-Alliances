@@ -1151,8 +1151,12 @@ class StarSystemRenderer(
         /** Максимальная дистанция обзорного зума. */
         const val MAX_ZOOM_DISTANCE = 18.0f
 
-        /** Визуальный радиус 3D-звезды в центре системы. */
-        const val STAR_RENDER_RADIUS = 0.42f
+        /**
+         * Визуальный радиус 3D-звезды в центре системы (+31% к 0.42f):
+         * заметно крупнее планет (0.34f), но зазор до первой орбиты (1.4f)
+         * остаётся ~0.5f на поверхности планеты.
+         */
+        const val STAR_RENDER_RADIUS = 0.55f
 
         /** Безопасный орбитальный радиус выхода/подлёта кораблей (`planetRadius * 1.85f`). */
         const val SAFE_ORBIT_RADIUS = PLANET_RENDER_RADIUS * 1.85f

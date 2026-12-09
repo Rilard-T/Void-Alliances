@@ -999,10 +999,11 @@ fun SystemMapLayer(
                 val isSelected = selectedStationedFleetPlanetId == planet.id
                 val currentPlanet by rememberUpdatedState(planet)
                 val currentOnStationed by rememberUpdatedState(onStationedFleet)
-                // [V9-05] Флот на орбите привязан к компактной дуге вокруг планеты-якоря.
-                // [V11-04] Якорь вне экрана — маркеры не прилипают к краю, а скрываются.
-                val anchor = planetAnchor(planet.id, posX, posY) ?: return@forEachIndexed
-                val (fleetMarkerX, fleetMarkerY) = compactOrbitArcPos(planet.id, anchor.first, anchor.second)
+                // [V11-13] Метка и зона тапа привязаны к проекции самого
+                // 3D-корабля на орбите (индекс stationed-поз в кадре), а не к
+                // диску планеты с фиксированным смещением.
+                val fleetMarkerX = posX
+                val fleetMarkerY = posY
                 Box(
                     Modifier
                         .offset(x = fleetMarkerX - 24.dp, y = fleetMarkerY - 14.dp)
@@ -1037,18 +1038,6 @@ fun SystemMapLayer(
                                 color = fleetColor,
                             )
                         }
-                    }
-                    Canvas(Modifier.padding(top = 16.dp).size(24.dp)) {
-                        val r = size.width / 2f
-                        drawCircle(
-                            color = fleetColor.copy(alpha = if (isSelected) 0.28f else 0.12f),
-                            radius = r,
-                        )
-                        drawCircle(
-                            color = fleetColor.copy(alpha = if (isSelected) 0.95f else 0.60f),
-                            radius = r,
-                            style = Stroke(1.dp.toPx()),
-                        )
                     }
                 }
             }
