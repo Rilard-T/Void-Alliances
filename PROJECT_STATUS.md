@@ -5,7 +5,7 @@
 ## Текущий этап и состояние
 
 - **Этап:** Проход 16 (`V16-01`: варп-маяки звёздных систем и временные пиратские цитадели в межзвёздном пространстве). Предыдущий — проход 15 (`V15-01`, авто-маршруты грузовых транспортов).
-- **База:** `6900d64`; коммит прохода — `PENDING_HASH` (`main`), ветка разработки `tmp/pass16-warp-beacons-citadels`; CI — GitHub Actions `Build & Sign APK` — см. ниже.
+- **База:** `6900d64`; коммит прохода — `eac11da` (`main`), ветка разработки `tmp/pass16-warp-beacons-citadels`; CI — GitHub Actions `Build & Sign APK` — см. ниже.
 - **Проверки:** JDK 17 + Gradle 8.10.2 + Android SDK 35 из `/tmp/tools`; `gradle test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; `assembleDebug` не запускался. Кэш плагинов в этой VM был пуст (новая VM, `/tmp/tools` пустой), поэтому сделан один прогрев `gradle test` и `compileDebugKotlin` без `--offline`, после него оба шага повторены строго оффлайн.
 - **Границы:** `core/`, `MapLayers.kt`, UI/модалки, `.agents/skills/` и `.obj`-модели не изменялись; `Math.random()` не добавлялся.
 
