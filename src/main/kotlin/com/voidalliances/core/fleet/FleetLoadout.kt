@@ -12,6 +12,8 @@ import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopType
+import com.voidalliances.core.tech.TechEffect
+import com.voidalliances.core.tech.TechTree
 
 /**
  * Правила загрузки десанта на корабли — единый источник истины для экрана
@@ -483,9 +485,27 @@ object FleetLoadout {
         return onOrbits + inQueues + inFleets
     }
 
-    /** Лимит флагманов для текущего числа колоний игрока. */
+    /** Лимит флагманов для текущего числа колоний игрока (старое правило). */
     fun flagshipLimit(state: GameState, rules: BalanceConfig.FlagshipRules = state.balanceConfig.flagship): Int =
         rules.maxFlagshipsForEmpire(state.ownedPlanets().size)
+
+    /** Максимальный уровень ШТАБА среди колоний игрока (0 — колоний нет). */
+    fun highestHqLevel(state: GameState): Int =
+        state.ownedPlanets().maxOfOrNull { it.hqLevel } ?: 0
+
+    /**
+     * Глобальный лимит носителей на профиль: ШТАБ колоний плюс технология флота.
+     *
+     * Технологией командования считается любая исследованная технология с
+     * эффектом `FLIGHT_SPEED` (ускорение флотов). Она даёт +1 носитель.
+     */
+    fun empireFlagshipLimit(
+        state: GameState,
+        rules: BalanceConfig.FlagshipLimitRules = state.balanceConfig.flagshipLimit
+    ): Int {
+        val commandTech = TechTree.effectCount(state.techTree, TechEffect.FLIGHT_SPEED) > 0
+        return rules.limitFor(highestHqLevel(state), commandTech)
+    }
 
     /** Сколько ещё флагманов можно построить до достижения лимита. */
     fun remainingFlagshipSlots(state: GameState, rules: BalanceConfig.FlagshipRules = state.balanceConfig.flagship): Int =

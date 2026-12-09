@@ -40,6 +40,7 @@ import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.fleet.FleetTroopOverview
 import com.voidalliances.core.fleet.FleetTroopSummary
 import com.voidalliances.core.fleet.FleetTroopTotals
+import com.voidalliances.core.fleet.FlagshipVeterancy
 import com.voidalliances.core.fleet.TransportRunTimings
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.Faction
@@ -615,6 +616,10 @@ private fun FlagshipEntryCard(
                         maxLines = 1,
                     )
                     VisorBadge(text = entry.ship.tier.name, color = VisorColors.VoidCores)
+                    VisorBadge(
+                        text = FlagshipVeterancy.badgeText(condition.veteranXp),
+                        color = VisorColors.VoidCores,
+                    )
                     if (condition.damaged) {
                         VisorBadge(text = "РЕМОНТ", color = VisorColors.Warning)
                     }
@@ -625,6 +630,20 @@ private fun FlagshipEntryCard(
                     style = VisorType.micro,
                     color = VisorColors.TextSecondary,
                     maxLines = 1,
+                )
+                // Прогресс до следующего ветеранского ранга и активные бонусы.
+                if (FlagshipVeterancy.nextRankXp(condition.veteranXp) != null) {
+                    VisorProgressBar(
+                        fraction = FlagshipVeterancy.progress(condition.veteranXp),
+                        fillColor = VisorColors.VoidCores,
+                        height = 3.dp,
+                    )
+                }
+                VisorText(
+                    FlagshipVeterancy.bonusLine(condition.veteranXp),
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 2,
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),

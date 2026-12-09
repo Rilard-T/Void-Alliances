@@ -119,8 +119,8 @@ class FlagshipEmergencyTest {
                     FlagshipNames.key("pl_home", carrier) to FlagshipCondition(
                         flagshipId = FlagshipNames.key("pl_home", carrier),
                         tier = ShipTier.MK1,
-                        veteranRank = 4,
-                        veteranXp = 880
+                        veteranRank = 3,
+                        veteranXp = 650
                     )
                 )
             )
@@ -153,7 +153,7 @@ class FlagshipEmergencyTest {
         val condition = warp.state.player.flagshipConditions[newKey]
         assertNotNull(condition)
         assertEquals(ShipTier.MK1, condition.tier)
-        assertEquals(4, condition.veteranRank)
+        assertEquals(3, condition.veteranRank)
         assertTrue(condition.damaged)
         assertTrue(!condition.isCombatReady(now))
 
@@ -317,8 +317,8 @@ class FlagshipEmergencyTest {
                     key to FlagshipCondition(
                         flagshipId = key,
                         tier = ShipTier.MK1,
-                        veteranRank = 4,
-                        veteranXp = 880
+                        veteranRank = 3,
+                        veteranXp = 650
                     )
                 )
             )
@@ -348,8 +348,8 @@ class FlagshipEmergencyTest {
         val condition = warp.state.player.flagshipConditions[newKey]
         assertNotNull(condition)
         assertEquals(ShipTier.MK1, condition.tier)
-        assertEquals(4, condition.veteranRank)
-        assertEquals(880, condition.veteranXp)
+        assertEquals(3, condition.veteranRank)
+        assertEquals(650, condition.veteranXp)
         assertTrue(condition.damaged)
         assertTrue(!condition.isCombatReady(now))
 
@@ -376,7 +376,7 @@ class FlagshipEmergencyTest {
         assertEquals("Аврора", warp.state.player.flagshipNames[key])
         val condition = warp.state.player.flagshipConditions[key]
         assertNotNull(condition)
-        assertEquals(4, condition.veteranRank)
+        assertEquals(3, condition.veteranRank)
         assertTrue(condition.damaged)
         assertTrue(!FlagshipConditions.isCombatReady(warp.state.player, "pl_home", carrier, now))
 
@@ -406,7 +406,7 @@ class FlagshipEmergencyTest {
         val condition = warp.state.player.flagshipConditions[key]
         assertNotNull(condition)
         assertTrue(condition.damaged)
-        assertEquals(4, condition.veteranRank)
+        assertEquals(3, condition.veteranRank)
         assertTrue(warp.report.flagshipFate.contains("повреждён"))
     }
 
@@ -437,7 +437,7 @@ class FlagshipEmergencyTest {
         val newKey = FlagshipNames.key("pl_near", carrier)
         assertEquals("Аврора", after.player.flagshipNames[newKey])
         assertNull(after.player.flagshipNames[oldKey])
-        assertEquals(4, after.player.flagshipConditions[newKey]?.veteranRank)
+        assertEquals(3, after.player.flagshipConditions[newKey]?.veteranRank)
         assertNull(after.player.flagshipConditions[oldKey])
         assertEquals(1, after.planet("pl_near")!!.stationedFleet[carrier])
     }

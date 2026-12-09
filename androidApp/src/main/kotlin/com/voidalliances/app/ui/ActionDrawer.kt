@@ -5,6 +5,7 @@ import com.voidalliances.core.balance.SpeedupKind
 import com.voidalliances.core.economy.BuildingEffects
 import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.fleet.FleetLoadout
+import com.voidalliances.core.fleet.FlagshipVeterancy
 import com.voidalliances.core.economy.DropStepper
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.MissionRules
@@ -559,7 +560,7 @@ fun SlotActionContent(
         val tierUnlocked = maxYardLevel >= reqYardLevel && techLabLevel >= reqLabLevel
         val flagshipCapReached = empireFlagshipCount >= flagshipLimit
         VisorText(
-            "ЛИМИТ ФЛАГМАНОВ: $empireFlagshipCount / $flagshipLimit" +
+            "ФЛАГМАНЫ: $empireFlagshipCount / $flagshipLimit" +
                 if (flagshipCapReached) " · ЛИМИТ ДОСТИГНУТ" else "",
             style = VisorType.micro,
             color = if (flagshipCapReached) VisorColors.VesperaSecondary else VisorColors.TextDim,
@@ -626,7 +627,7 @@ fun SlotActionContent(
                 val shipBlockReason = when {
                     maxYardLevel < reqYardLevel -> "НУЖНА ВЕРФЬ УР. $reqYardLevel (ЕСТЬ $maxYardLevel)"
                     techLabLevel < reqLabLevel -> "НУЖНА ЛАБОРАТОРИЯ УР. $reqLabLevel (ЕСТЬ $techLabLevel)"
-                    blockedByFlagshipCap -> "ЛИМИТ ФЛАГМАНОВ ($empireFlagshipCount / $flagshipLimit) — ОСНУЙТЕ КОЛОНИЮ"
+                    blockedByFlagshipCap -> "ДОСТИГНУТ ЛИМИТ ФЛАГМАНОВ ($empireFlagshipCount / $flagshipLimit) — ПОДНИМИТЕ ШТАБ ИЛИ ИССЛЕДУЙТЕ ТЕХНОЛОГИЮ ФЛОТА"
                     !canAfford -> buildString {
                         append("НЕ ХВАТАЕТ: ")
                         val missing = buildList {
@@ -2839,6 +2840,25 @@ fun StationedFleetFocusContent(
                 "ИМЯ: ${flagshipName.ifBlank { FlagshipNames.DEFAULT }.uppercase(Locale.US)}",
             style = VisorType.micro,
             color = VisorColors.VoidCores,
+            maxLines = 2,
+        )
+        // Ветеранский ранг: бейдж, прогресс до следующего ранга и бонусы.
+        val veteranXp = flagshipCondition?.veteranXp ?: 0
+        VisorBadge(
+            text = FlagshipVeterancy.badgeText(veteranXp),
+            color = VisorColors.VoidCores,
+        )
+        if (FlagshipVeterancy.nextRankXp(veteranXp) != null) {
+            VisorProgressBar(
+                fraction = FlagshipVeterancy.progress(veteranXp),
+                fillColor = VisorColors.VoidCores,
+                height = 3.dp,
+            )
+        }
+        VisorText(
+            FlagshipVeterancy.bonusLine(veteranXp),
+            style = VisorType.micro,
+            color = VisorColors.TextSecondary,
             maxLines = 2,
         )
         // [BTL-03] Повреждённый флагман: ремонт и блокировка боевых вылетов.

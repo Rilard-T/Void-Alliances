@@ -55,6 +55,8 @@ data class BalanceConfig(
     val biomes: BiomeModifiers = BiomeModifiers(),
     val missions: MissionRulesConfig = MissionRulesConfig(),
     val flagship: FlagshipRules = FlagshipRules(),
+    val flagshipLimit: FlagshipLimitRules = FlagshipLimitRules(),
+    val flagshipVeteran: FlagshipVeteranRules = FlagshipVeteranRules(),
     val flagshipRepair: FlagshipRepairRules = FlagshipRepairRules(),
     val speedup: SpeedupRules = SpeedupRules(),
     val battleDamage: BattleDamageRules = BattleDamageRules(),
@@ -199,6 +201,73 @@ data class BalanceConfig(
             val absMax = maxFlagshipsAbsolute.coerceAtLeast(base)
             return (base + (colonyCount - 1) * extra).coerceIn(1, absMax)
         }
+    }
+
+    /**
+     * Глобальный лимит носителей на империю (один профиль).
+     *
+     * Лимит зависит не от числа колоний, а от максимального уровня ШТАБА
+     * среди колоний игрока: 1–2 → 1, 3–4 → 2, 5–6 → 3, 7+ → 4. Исследованная
+     * технология флота ([TechEffect.FLIGHT_SPEED]) даёт +1 к лимиту, но не
+     * больше [absoluteMax]. Все поля имеют безопасные дефолты.
+     */
+    @Serializable
+    data class FlagshipLimitRules(
+        val hq1To2: Int = 1,
+        val hq3To4: Int = 2,
+        val hq5To6: Int = 3,
+        val hq7Plus: Int = 4,
+        /** Бонус за исследованную технологию командования/флота. */
+        val commandTechBonus: Int = 1,
+        /** Жёсткий потолок носителей на империю. */
+        val absoluteMax: Int = 5
+    ) {
+        /** Базовый лимит по максимальному уровню ШТАБА среди колоний. */
+        fun baseLimit(maxHqLevel: Int): Int = when {
+            maxHqLevel >= 7 -> hq7Plus
+            maxHqLevel >= 5 -> hq5To6
+            maxHqLevel >= 3 -> hq3To4
+            else -> hq1To2
+        }.coerceAtLeast(1)
+
+        /** Итоговый лимит с бонусом технологии, не выше [absoluteMax]. */
+        fun limitFor(maxHqLevel: Int, hasCommandTech: Boolean): Int {
+            val base = baseLimit(maxHqLevel)
+            val bonus = if (hasCommandTech) commandTechBonus.coerceAtLeast(0) else 0
+            return (base + bonus).coerceAtMost(absoluteMax.coerceAtLeast(base))
+        }
+    }
+
+    /**
+     * Утилитарное ветеранство флагмана: 4 ранга по накопленному опыту.
+     *
+     * Бонусы только прикладные (ремонт, варп, лут, потери эскорта). Прямых
+     * бафов HP или урона нет. Пороги опыта и проценты можно менять на живом
+     * сервере; все поля имеют безопасные дефолты.
+     */
+    @Serializable
+    data class FlagshipVeteranRules(
+        val rank0Xp: Int = 0,
+        val rank1Xp: Int = 100,
+        val rank2Xp: Int = 300,
+        val rank3Xp: Int = 650,
+        val rank1RepairBonus: Double = 0.10,
+        val rank2RepairBonus: Double = 0.20,
+        val rank3RepairBonus: Double = 0.30,
+        val rank1WarpBonus: Double = 0.10,
+        val rank2WarpBonus: Double = 0.18,
+        val rank3WarpBonus: Double = 0.25,
+        val rank1LootBonus: Double = 0.15,
+        val rank2LootBonus: Double = 0.30,
+        val rank3LootBonus: Double = 0.45,
+        val rank2EscortSave: Double = 0.15,
+        val rank3EscortSave: Double = 0.25,
+        val xpBattleWin: Int = 35,
+        val xpPlanetCapture: Int = 60,
+        val xpEmergencyWarp: Int = 15
+    ) {
+        /** Порог опыта каждого ранга (индекс — ранг 0..3). */
+        fun thresholds(): List<Int> = listOf(rank0Xp, rank1Xp, rank2Xp, rank3Xp)
     }
 
     /**

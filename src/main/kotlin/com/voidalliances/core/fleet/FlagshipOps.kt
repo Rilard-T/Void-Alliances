@@ -5,6 +5,7 @@ import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.model.FlagshipCondition
 import com.voidalliances.core.model.FlagshipConditions
 import com.voidalliances.core.model.FlagshipNames
+import com.voidalliances.core.model.FlagshipUids
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
 import com.voidalliances.core.model.GameState
@@ -82,7 +83,8 @@ object FlagshipOps {
         originPlanetId: String,
         battleSystemId: String,
         committedShips: Map<ShipType, Int>,
-        rules: BalanceConfig.FlagshipRepairRules = BalanceConfig.FlagshipRepairRules()
+        rules: BalanceConfig.FlagshipRepairRules = BalanceConfig.FlagshipRepairRules(),
+        veteran: BalanceConfig.FlagshipVeteranRules = BalanceConfig.FlagshipVeteranRules()
     ): EmergencyWarpResult {
         if (report.winnerId == report.attackerPlayerId) {
             return EmergencyWarpResult(state, report, null, "")
@@ -101,15 +103,36 @@ object FlagshipOps {
         // не унаследовал чужое имя.
         val names = FlagshipNames.migrated(state.player.flagshipNames, oldKey, newKey) - oldKey
         val previous = state.player.flagshipConditions[oldKey]
+        // Отступление даёт опыт: носитель не теряется и возвращается с боем.
+        val veteranXp = (previous?.veteranXp ?: 0).coerceAtLeast(0) + veteran.xpEmergencyWarp.coerceAtLeast(0)
         val condition = (previous ?: FlagshipCondition(flagshipId = oldKey, tier = carrier.tier))
             .warpedCopy(newKey, carrier.tier)
-            .copy(damagePercent = rules.emergencyDamagePercent.coerceIn(1, 100))
+            .copy(
+                damagePercent = rules.emergencyDamagePercent.coerceIn(1, 100),
+                flagshipUid = previous?.flagshipUid?.ifBlank {
+                    FlagshipUids.uid(state.player.id, originPlanetId, carrier)
+                } ?: FlagshipUids.uid(state.player.id, originPlanetId, carrier),
+                veteranXp = veteranXp,
+                veteranRank = FlagshipVeterancy.rankFor(veteranXp, veteran)
+            )
         val conditions = state.player.flagshipConditions - oldKey + (newKey to condition)
 
+        // Ранг 2/3 сохраняет часть эскорта при отступлении: детерминированно,
+        // по доле от потерянных кораблей, без случайных значений.
+        val escortSave = FlagshipVeterancy.bonusesForXp(veteranXp, veteran).escortSave
         val survivorsWithoutCarrier = report.survivingAttackerShips
             .mapValues { (_, count) -> count }
             .toMutableMap()
             .also { map ->
+                if (escortSave > 0.0) {
+                    committedShips.forEach { (ship, committed) ->
+                        if (ship.hull == ShipClass.CARRIER || committed <= 0) return@forEach
+                        val survived = map[ship] ?: 0
+                        val lost = (committed - survived).coerceAtLeast(0)
+                        val saved = (lost * escortSave).toInt()
+                        if (saved > 0) map[ship] = survived + saved.coerceAtMost(lost)
+                    }
+                }
                 val left = (map[carrier] ?: 0) - 1
                 if (left > 0) map[carrier] = left else map.remove(carrier)
             }
@@ -292,6 +315,10 @@ object FlagshipOps {
                 "Ремонт флагмана на планете ${planet.name} уже идёт"
             )
         }
+        // Ветеранский ранг сокращает время ремонта (но не цену).
+        val repairFactor = FlagshipVeterancy
+            .bonusesForXp(condition.veteranXp, state.balanceConfig.flagshipVeteran)
+            .repairFactor
         val cost = rules.cost(ship.tier)
         if (!planet.resources.covers(cost)) {
             throw GameException(
@@ -304,7 +331,8 @@ object FlagshipOps {
             flagshipId = key,
             tier = ship.tier,
             repairStartedAt = now,
-            repairCompletesAt = now + rules.durationMs(ship.tier)
+            repairCompletesAt = now +
+                (rules.durationMs(ship.tier) * repairFactor).toLong().coerceAtLeast(1_000L)
         )
         return state
             .copy(player = FlagshipConditions.with(state.player, started))

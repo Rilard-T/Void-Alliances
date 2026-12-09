@@ -198,6 +198,15 @@ object FlagshipNames {
 @Serializable
 data class FlagshipCondition(
     val flagshipId: String = "",
+    /**
+     * Стабильный уникальный идентификатор конкретного носителя.
+     *
+     * Не зависит от планеты и тира: имя, опыт и ранг привязаны к нему, поэтому
+     * перебазирование, апгрейд и аварийный варп не теряют личность флагмана.
+     * Пустая строка — безопасный дефолт для старых сейвов (uid выдаётся при
+     * первом обращении через [FlagshipUids]).
+     */
+    val flagshipUid: String = "",
     val tier: ShipTier = ShipTier.MK1,
     /** Остаточный урон в процентах: 0 — исправен, 100 — тяжёлое повреждение. */
     val damagePercent: Int = 0,
@@ -231,6 +240,15 @@ data class FlagshipCondition(
         return ((now - repairStartedAt).toFloat() / total.toFloat()).coerceIn(0f, 1f)
     }
 
+    /**
+     * Тот же носитель на новом месте: ключ и тир меняются, uid, имя и
+     * ветеранство остаются.
+     */
+    fun relocatedCopy(newFlagshipId: String, newTier: ShipTier): FlagshipCondition = copy(
+        flagshipId = newFlagshipId,
+        tier = newTier
+    )
+
     /** Тот же носитель после ремонта: урон и таймеры сброшены, ветеранство сохранено. */
     fun repairedCopy(now: Long): FlagshipCondition = copy(
         damagePercent = 0,
@@ -254,12 +272,53 @@ data class FlagshipCondition(
 }
 
 /**
- * Доступ к состоянию носителей по `flagshipId`
+ * Детерминированные уникальные идентификаторы носителей.
+ *
+ * Uid строится из id профиля, планеты, типа корабля и порядкового номера
+ * копии, поэтому два носителя одного типа на одной планете получают разные
+ * uid. Никаких случайных чисел: результат воспроизводим от сейва.
+ */
+object FlagshipUids {
+
+    /** Стабильный uid конкретного носителя (slot 0 — первый на планете). */
+    fun uid(profileId: String, planetId: String, ship: ShipType, slot: Int = 0): String {
+        val raw = "$profileId|$planetId|${ship.id}|${slot.coerceAtLeast(0)}"
+        var hash = 0xcbf29ce484222325uL
+        raw.forEach { ch ->
+            hash = hash xor ch.code.toULong()
+            hash *= 0x100000001b3uL
+        }
+        return "fs_" + hash.toString(16).padStart(16, '0')
+    }
+}
+
+/**
+ * Доступ к состоянию носителей по ключу `flagshipId`
  * (`planetId:ShipType.id`, см. [FlagshipNames]).
+ *
+ * Второй и следующие носители того же типа на одной планете получают ключ
+ * с суффиксом `#2`, `#3` и т. д. ([keyFor]), поэтому метаданные разных
+ * кораблей не перетирают друг друга.
  */
 object FlagshipConditions {
 
     fun key(planetId: String, ship: ShipType): String = FlagshipNames.key(planetId, ship)
+
+    /** Ключ носителя с порядковым номером: 0 — базовый, 1+ — суффикс `#N`. */
+    fun keyFor(planetId: String, ship: ShipType, slot: Int): String {
+        val base = key(planetId, ship)
+        return if (slot <= 0) base else "$base#${slot + 1}"
+    }
+
+    /** Состояние носителя по порядковому номеру на орбите планеты. */
+    fun ofSlot(profile: PlayerProfile, planetId: String, ship: ShipType, slot: Int): FlagshipCondition {
+        val key = keyFor(planetId, ship, slot)
+        return profile.flagshipConditions[key] ?: FlagshipCondition(
+            flagshipId = key,
+            flagshipUid = FlagshipUids.uid(profile.id, planetId, ship, slot),
+            tier = ship.tier
+        )
+    }
 
     /** Состояние носителя: сохранённое или «цел» для старых сейвов. */
     fun of(profile: PlayerProfile, planetId: String, ship: ShipType): FlagshipCondition {

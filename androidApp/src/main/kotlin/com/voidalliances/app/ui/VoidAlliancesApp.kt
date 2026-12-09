@@ -342,7 +342,10 @@ fun VoidAlliancesApp(
         .maxOfOrNull { it.hqLevel } ?: 0
     val flagshipRules = balanceConfig.flagship
     val empireFlagshipCount = remember(state) { FleetLoadout.empireFlagshipCount(state) }
-    val flagshipLimit = remember(state, flagshipRules) { FleetLoadout.flagshipLimit(state, flagshipRules) }
+    // Глобальный лимит носителей на профиль: по ШТАБУ и технологии флота.
+    val flagshipLimit = remember(state, balanceConfig.flagshipLimit) {
+        FleetLoadout.empireFlagshipLimit(state, balanceConfig.flagshipLimit)
+    }
     // Тумблер щита новичка в профиле: доступен, пока щит ещё может
     // действовать, и показывает ручное снятие из PlayerProfile.
     val rookieShield = RookieShield.toggleState(

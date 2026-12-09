@@ -17,6 +17,7 @@ import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.economy.EventSpawnRules
 import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.fleet.FlagshipOps
+import com.voidalliances.core.fleet.FlagshipVeterancy
 import com.voidalliances.core.model.OrbitalMotion
 import com.voidalliances.core.model.Alliance
 import com.voidalliances.core.model.AllianceMember
@@ -499,12 +500,14 @@ class LocalAuthoritativeServer(
         // Косметика не должна дробить склад на разные стопки одинаковых кораблей.
         val blueprint = shipType.blueprint
         if (blueprint.hull == ShipClass.CARRIER) {
+            // Глобальный лимит на профиль: орбиты + миссии + очереди верфей.
             val currentFlagships = FleetLoadout.empireFlagshipCount(current)
-            val flagshipLimit = FleetLoadout.flagshipLimit(current, balanceConfig.flagship)
+            val flagshipLimit = FleetLoadout.empireFlagshipLimit(current, balanceConfig.flagshipLimit)
             if (currentFlagships + count > flagshipLimit) {
                 throw GameException(
                     GameErrorCode.INVALID_REQUEST,
-                    "Достигнут лимит флагманов: $currentFlagships / $flagshipLimit (расширьте империю новыми колониями)"
+                    "Достигнут лимит флагманов империи ($currentFlagships/$flagshipLimit): " +
+                        "поднимите ШТАБ колонии или исследуйте технологию флота"
                 )
             }
         }
@@ -1474,8 +1477,22 @@ class LocalAuthoritativeServer(
             fromKey = FlagshipNames.key(planetId, oldType),
             toKey = FlagshipNames.key(planetId, newType),
         )
+        // Состояние носителя тоже переезжает на ключ нового тира: uid, опыт
+        // и ранг ветеранства не теряются при MK1 -> MK2 -> MK3.
+        val oldKey = FlagshipNames.key(planetId, oldType)
+        val newKey = FlagshipNames.key(planetId, newType)
+        val storedCondition = current.player.flagshipConditions[oldKey]
+        val migratedConditions = if (storedCondition != null) {
+            current.player.flagshipConditions - oldKey +
+                (newKey to storedCondition.relocatedCopy(newKey, nextTier))
+        } else {
+            current.player.flagshipConditions
+        }
         current.copy(
-            player = current.player.copy(flagshipNames = renamedFlagships),
+            player = current.player.copy(
+                flagshipNames = renamedFlagships,
+                flagshipConditions = migratedConditions
+            ),
             planets = current.planets.map {
                 if (it.id == planetId) {
                     it.copy(
@@ -2145,12 +2162,20 @@ class LocalAuthoritativeServer(
                 Economy.distanceUnits(from, originCoords, to, targetCoords)
             }
         } ?: Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
-        val travelSeconds = if (targetAnomaly != null || request.missionType == MissionType.SPY) {
+        val baseTravelSeconds = if (targetAnomaly != null || request.missionType == MissionType.SPY) {
             // Разведка и PvE-сигналы используют ускоренный маршрут из BalanceConfig.
             Economy.anomalyTravelSeconds(dist, ships, current.player.faction, balanceConfig, current.techTree)
         } else {
             Economy.travelSeconds(dist, ships, current.player.faction, balanceConfig, current.techTree)
         }
+        // Ветеранский ранг флагмана ускоряет перелёт (только прикладной бонус).
+        val travelSeconds = FlagshipVeterancy.travelSecondsFor(
+            state = current,
+            originPlanetId = origin.id,
+            ships = ships,
+            baseSeconds = baseTravelSeconds,
+            rules = balanceConfig.flagshipVeteran
+        )
         val arrivalTime = now + travelSeconds * 1000L
 
         val remainingFleet = availableShips.mapValues { (ship, total) -> total - (ships[ship] ?: 0) }
@@ -2414,9 +2439,18 @@ class LocalAuthoritativeServer(
 
                     // Мирный сигнал (без охраны): без боя, сразу награда/сбор.
                     if (targetAnomaly.isPeaceful) {
+                        val peacefulLoot = FlagshipVeterancy.lootResources(
+                            targetAnomaly.rewardResources,
+                            FlagshipVeterancy.lootMultiplier(
+                                state,
+                                orbitMission.originPlanetId,
+                                orbitMission.ships,
+                                balanceConfig.flagshipVeteran
+                            )
+                        )
                         planets[orbitMission.originPlanetId]?.let { origin ->
                             planets[origin.id] = origin.copy(
-                                resources = origin.resources + targetAnomaly.rewardResources
+                                resources = origin.resources + peacefulLoot
                             )
                         }
                         player = player.copy(voidCores = player.voidCores + targetAnomaly.guaranteedVoidCores)
@@ -2426,7 +2460,7 @@ class LocalAuthoritativeServer(
                             timestamp = now,
                             kind = EmpireEventKind.ANOMALY_SCOUTED,
                             title = "РАЗВЕДКА: ${targetAnomaly.type.displayName.uppercase()}",
-                            detail = "+${targetAnomaly.rewardResources.metal.toInt()} MTL · +${targetAnomaly.rewardResources.gas.toInt()} GAS · +${targetAnomaly.rewardResources.crystals.toInt()} CRY · +${targetAnomaly.guaranteedVoidCores} VC",
+                            detail = "+${peacefulLoot.metal.toInt()} MTL · +${peacefulLoot.gas.toInt()} GAS · +${peacefulLoot.crystals.toInt()} CRY · +${targetAnomaly.guaranteedVoidCores} VC",
                             planetId = orbitMission.originPlanetId,
                             anomalyId = targetAnomaly.id
                         )
@@ -2486,7 +2520,8 @@ class LocalAuthoritativeServer(
                             originPlanetId = orbitMission.originPlanetId,
                             battleSystemId = targetAnomaly.systemId,
                             committedShips = orbitMission.ships,
-                            rules = balanceConfig.flagshipRepair
+                            rules = balanceConfig.flagshipRepair,
+                            veteran = balanceConfig.flagshipVeteran
                         )
                         warp.destination?.let { refuge ->
                             report = warp.report
@@ -2508,12 +2543,30 @@ class LocalAuthoritativeServer(
                     if (wonAnomaly) {
                         // Награда начисляется сразу на планету-источник, чтобы её
                         // нельзя было потерять вместе с флотом на обратном пути.
+                        // Ветеранский ранг флагмана повышает лут с аномалии.
+                        val combatLoot = FlagshipVeterancy.lootResources(
+                            targetAnomaly.rewardResources,
+                            FlagshipVeterancy.lootMultiplier(
+                                state,
+                                orbitMission.originPlanetId,
+                                orbitMission.ships,
+                                balanceConfig.flagshipVeteran
+                            )
+                        )
                         planets[orbitMission.originPlanetId]?.let { origin ->
                             planets[origin.id] = origin.copy(
-                                resources = origin.resources + targetAnomaly.rewardResources
+                                resources = origin.resources + combatLoot
                             )
                         }
                         player = player.copy(voidCores = player.voidCores + targetAnomaly.guaranteedVoidCores)
+                        // Опыт за победу над боевой аномалией.
+                        player = FlagshipVeterancy.award(
+                            state = state.copy(player = player),
+                            planetId = orbitMission.originPlanetId,
+                            ships = orbitMission.ships,
+                            xp = balanceConfig.flagshipVeteran.xpBattleWin,
+                            rules = balanceConfig.flagshipVeteran
+                        ).player
                         // Успешный рейд «закрывает» точку: она одноразовая.
                         anomalies.remove(targetAnomaly.id)
                         rollCosmeticDrop(targetAnomaly, seed)?.let { ownedCosmetics += it }
@@ -2522,7 +2575,7 @@ class LocalAuthoritativeServer(
                             timestamp = now,
                             kind = EmpireEventKind.ANOMALY_RAIDED,
                             title = "РЕЙД: ${targetAnomaly.type.displayName.uppercase()}",
-                            detail = "ПОБЕДА · +${targetAnomaly.rewardResources.metal.toInt()} MTL · +${targetAnomaly.guaranteedVoidCores} VC",
+                            detail = "ПОБЕДА · +${combatLoot.metal.toInt()} MTL · +${targetAnomaly.guaranteedVoidCores} VC",
                             planetId = orbitMission.originPlanetId,
                             battleId = report.battleId,
                             anomalyId = targetAnomaly.id
@@ -2577,14 +2630,21 @@ class LocalAuthoritativeServer(
                         val relocatedCarrier = FlagshipOps.carrierOf(orbitMission.ships)
                         if (relocatedCarrier != null) {
                             val fromKey = FlagshipNames.key(orbitMission.originPlanetId, relocatedCarrier)
-                            val toKey = FlagshipNames.key(targetPlanet.id, relocatedCarrier)
-                            val destinationFree =
-                                (targetPlanet.stationedFleet[relocatedCarrier] ?: 0) <= 0
+                            // Свободный слот на планете-цели: второй носитель того же
+                            // типа получает ключ с суффиксом `#2`, поэтому метаданные
+                            // двух носителей на одной планете не перетираются.
+                            val destSlot =
+                                (targetPlanet.stationedFleet[relocatedCarrier] ?: 0).coerceAtLeast(0)
+                            val toKey = FlagshipConditions.keyFor(
+                                targetPlanet.id,
+                                relocatedCarrier,
+                                destSlot
+                            )
                             val movedNames = FlagshipNames.migrated(player.flagshipNames, fromKey, toKey) - fromKey
                             val storedCondition = player.flagshipConditions[fromKey]
-                            val movedConditions = if (destinationFree && storedCondition != null) {
+                            val movedConditions = if (storedCondition != null) {
                                 player.flagshipConditions - fromKey +
-                                    (toKey to storedCondition.copy(flagshipId = toKey, tier = relocatedCarrier.tier))
+                                    (toKey to storedCondition.relocatedCopy(toKey, relocatedCarrier.tier))
                             } else {
                                 player.flagshipConditions - fromKey
                             }
@@ -2776,7 +2836,8 @@ class LocalAuthoritativeServer(
                             originPlanetId = orbitMission.originPlanetId,
                             battleSystemId = targetPlanet.systemId,
                             committedShips = orbitMission.ships,
-                            rules = balanceConfig.flagshipRepair
+                            rules = balanceConfig.flagshipRepair,
+                            veteran = balanceConfig.flagshipVeteran
                         )
                         warp.destination?.let { refuge ->
                             report = warp.report
@@ -2794,6 +2855,20 @@ class LocalAuthoritativeServer(
                         }
                     }
                     reports += report
+                    // Опыт флагмана: захват планеты весит больше простой победы.
+                    if (report.winnerId == state.player.id) {
+                        player = FlagshipVeterancy.award(
+                            state = state.copy(player = player),
+                            planetId = orbitMission.originPlanetId,
+                            ships = orbitMission.ships,
+                            xp = if (report.isPlanetCaptured) {
+                                balanceConfig.flagshipVeteran.xpPlanetCapture
+                            } else {
+                                balanceConfig.flagshipVeteran.xpBattleWin
+                            },
+                            rules = balanceConfig.flagshipVeteran
+                        ).player
+                    }
                     empireEventsToAdd += EmpireEvent(
                         id = "evt_${UUID.randomUUID()}",
                         timestamp = now,
