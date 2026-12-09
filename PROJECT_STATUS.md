@@ -4,10 +4,19 @@
 
 ## Текущий этап и состояние
 
-- **Этап:** Проход 14 (`V12-02`: фиксированная по центру полоса ресурсов и режим суммарного склада империи вне планеты). Предыдущий — проход 13 (`V12-01`, чистые `.obj`-корпуса и дюзы).
-- **База:** `9bbc4dc`; код прохода — `eb6c65a` (ветка `tmp/fix-v12-02-resource-bar`), CI run `209` зелёный.
-- **Проверки:** JDK 17 + Gradle 8.10.2 + Android SDK 35 из `/tmp/tools`; `gradle test --offline` — 326 тестов, 0 падений; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; `assembleDebug` не запускался. Кэш плагинов в этой VM был пуст, поэтому один прогрев `gradle test` / `compileDebugKotlin` сделан без `--offline`, после него оба шага повторены строго оффлайн. `verify.sh` по-прежнему падает только на записи `/tmp/starlight-verify-test.log` (чужой файл), поэтому оба шага прогнаны вручную.
-- **Границы:** `core/`, UI/модалки, `.agents/skills/` и `.obj`-модели не изменялись.
+- **Этап:** Проход 15 (`V12-01c`: дюзы без квадратной границы, проверка `.obj`-модели и `Σ` вне планеты). Предыдущий — проход 14 (`V12-02`, полоса ресурсов по центру и суммарный склад).
+- **База:** `32c6e3f`; код прохода — `9d32dc2` (ветка `tmp/fix-v12-01-glow-uv`).
+- **Проверки:** JDK 17 + Gradle 8.10.2 + Android SDK 35 из `/tmp/tools`; `gradle test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; `assembleDebug` не запускался. Кэш плагинов в этой VM был пуст (новая VM, `/tmp/tools` пустой), поэтому сделан один прогрев `gradle test` и `compileDebugKotlin` без `--offline`, после него оба шага повторены строго оффлайн.
+- **Границы:** `core/`, `MapLayers.kt`, UI/модалки, `.agents/skills/` и `.obj`-модели не изменялись; `Math.random()` не добавлялся.
+
+## Проход 15 — дюзы без квадрата, `.obj`-корпус, `Σ` (`V12-01c`)
+
+- **[V12-01c] Причина квадрата у дюзы:** `GLOW_VERT` передавал во фрагмент `vUv = aPos.xy * 0.5 + 0.5`, а радиус считался из `vUv * 2.0 - 1.0`. Затухание уходило в ноль только при `r = 1.0`, то есть радиус зависел от упаковки UV: при любом расхождении (меш не `±1`, другой пересчёт UV) `r` почти не меняется по кваду, и весь билборд пишется сплошным цветом с резкой границей. Теперь во фрагмент идут сырые локальные координаты квада: `vLocal = aPos.xy`, `r = length(vLocal)` — ровно `1.0` на середине стороны и `~1.414` в углу. Ядро: `core = pow(clamp(1.0 - r, 0.0, 1.0), 2.5)`, плюс жёсткий срез `edge = 1.0 - smoothstep(0.86, 1.0, r)`. За `0.86` радиуса и альфа, и цвет равны нулю, поэтому при `GL_SRC_ALPHA, GL_ONE` граница квада не даёт вклада ни в одном пикселе.
+- **[V12-01c] GL-состояние дюз:** `drawEngines` сам включает `GL_BLEND`, ставит `glDepthMask(false)` и `glBlendFunc(GL_SRC_ALPHA, GL_ONE)` до первого `glDrawElements`, а на время билбордов выключает `GL_POLYGON_OFFSET_FILL` (он нужен корпусу и сдвигал глубину свечения) и восстанавливает его после. Билборд звезды, свечение аномалий и варп-маркер на границе системы теперь тоже вызывают `glEnable(GL_BLEND)` явно: раньше они ставили только `glBlendFunc` и зависели от состояния предыдущего слоя.
+- **[V12-01d] Масштаб дюзы:** координаты сопел и радиус остаются в `EngineGlowCatalog` (корма `x ≈ -0.40…-0.42` юнит-куба), на орбите `glowScale = 0.7`, в полёте `1.2`. Квад компактный относительно кормы: `size = radius * shipScale * glowScale`.
+- **[V12-01e] Модель корабля:** `drawShipModel` берёт `ShipAssetCatalog.forCombatant(faction, type)` и ключ `<faction>_<class>`, а `StarSystem3DView` передаёт в рендер `ObjAssetMeshProvider(context.assets)` и `AssetTextureProvider(context.assets)` — значит рисуется загруженный `.obj` и его карты, а не процедурный фоллбэк (фоллбэк остаётся только для наземных юнитов без меша). `uHasTexture = 1`, diffuse в юнит `0`, emissive в юнит `1`, `uEmissiveBoost = 1.15`; освещение полусферическое (`AMBIENT_SKY`/`AMBIENT_GROUND`) плюс half-Lambert, теневая сторона не проваливается в чёрный. Правок не потребовалось.
+- **[V12-01f] Пометка `Σ`:** `TopTelemetryBar` рисует `Σ` при `empireStock`, `VoidAlliancesApp` передаёт `empireStock = scale != MapScale.BASE` и `state.empireResources()`. Орбитальный фокус — это `SystemCameraFocus`, а не `MapScale`, поэтому в `СИСТЕМА` и `ГАЛАКТИКА` пометка слева от `MTL` есть, на `БАЗА` вместо неё локальный склад планеты. Проверено чтением, правок не потребовалось.
+- **Проверки:** `gradle test --offline` — BUILD SUCCESSFUL, `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; `assembleDebug` не запускался.
 
 ## Проход 14 — полоса ресурсов по центру, суммарный склад (`V12-02`)
 
