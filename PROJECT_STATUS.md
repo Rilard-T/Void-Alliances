@@ -5,7 +5,7 @@
 ## Текущий этап и состояние
 
 - **Этап:** Проход 14 (`V12-02`: фиксированная по центру полоса ресурсов и режим суммарного склада империи вне планеты). Предыдущий — проход 13 (`V12-01`, чистые `.obj`-корпуса и дюзы).
-- **База:** `9bbc4dc`; код прохода — `tmp/fix-v12-02-resource-bar`.
+- **База:** `9bbc4dc`; код прохода — `eb6c65a` (ветка `tmp/fix-v12-02-resource-bar`), CI run `209` зелёный.
 - **Проверки:** JDK 17 + Gradle 8.10.2 + Android SDK 35 из `/tmp/tools`; `gradle test --offline` — 326 тестов, 0 падений; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; `assembleDebug` не запускался. Кэш плагинов в этой VM был пуст, поэтому один прогрев `gradle test` / `compileDebugKotlin` сделан без `--offline`, после него оба шага повторены строго оффлайн. `verify.sh` по-прежнему падает только на записи `/tmp/starlight-verify-test.log` (чужой файл), поэтому оба шага прогнаны вручную.
 - **Границы:** `core/`, UI/модалки, `.agents/skills/` и `.obj`-модели не изменялись.
 
@@ -60,6 +60,8 @@
 
 ## Последние коммиты в `main`
 
+- `eb6c65a` — `ui(hud): pass 14 V12-02 — centered resource capsule, empire stock off-base, tap opens Empire`
+- `9bbc4dc` — `docs(status): record pass 13 hull-core removal and engine glow fix`
 - `c607d09` — `fix(render): pass 13 — drop procedural hull core, compact soft engine glow`
 - `5b38333` — `fix(core,render)!: pass 12 — Xylar start planet, full Kryos→Xylar rename, engine glow`
 - `4cfe91e` — `fix(render): pass 11C build — || instead of commas in subject-less when`
