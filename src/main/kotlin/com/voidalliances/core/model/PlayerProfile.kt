@@ -80,6 +80,11 @@ data class PlayerProfile(
      * у игрока не осталось ни одной колонии. Пустой список — безопасный дефолт.
      */
     val flagshipReserve: List<FlagshipReserveEntry> = emptyList(),
+    /**
+     * Авто-маршруты грузовых транспортов между своими колониями.
+     * Пустой список — безопасный дефолт для старых сейвов.
+     */
+    val cargoAutoRoutes: List<CargoAutoRoute> = emptyList(),
     val allianceTag: String? = null,
     val faction: Faction,
     val createdAt: Long = 0L,

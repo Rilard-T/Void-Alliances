@@ -4,10 +4,24 @@
 
 ## Текущий этап и состояние
 
-- **Этап:** Проход 13 (`V13-01`: фундамент флагманов — уникальный `flagshipUid`, глобальный лимит носителей на профиль, утилитарное ветеранство 4 рангов). Предыдущий — проход 15 (`V12-01c`, дюзы и `.obj`-корпус).
-- **База:** `ec96368`; код прохода — ветка `tmp/pass13-flagship-limit-veterancy`, CI — GitHub Actions `Build & Sign APK`.
+- **Этап:** Проход 15 (`V15-01`: авто-маршруты грузовых транспортов между своими колониями). Предыдущий — проход 14 (`V14-01`, шаблоны предзагрузки, защита дома, щит, эвакуация).
+- **База:** `78c6f05`; код прохода — ветка `tmp/pass15-cargo-auto-routes`, CI — GitHub Actions `Build & Sign APK`.
 - **Проверки:** JDK 17 + Gradle 8.10.2 + Android SDK 35 из `/tmp/tools`; `gradle test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; `assembleDebug` не запускался. Кэш плагинов в этой VM был пуст (новая VM, `/tmp/tools` пустой), поэтому сделан один прогрев `gradle test` и `compileDebugKotlin` без `--offline`, после него оба шага повторены строго оффлайн.
 - **Границы:** `core/`, `MapLayers.kt`, UI/модалки, `.agents/skills/` и `.obj`-модели не изменялись; `Math.random()` не добавлялся.
+
+## Проход 15 — авто-маршруты грузовых транспортов (`V15-01`)
+
+- **Этап:** Проход 15 (`V15-01`). База — `78c6f05`, ветка разработки `tmp/pass15-cargo-auto-routes`.
+- **[V15-01a] Модель:** новый `core/model/CargoRoutes.kt` — `@Serializable CargoAutoRoute` (`id`, `fromPlanetId`, `toPlanetId`, `metalAmount` / `gasAmount` / `crystalAmount`, резервы `keepReserveMetal` / `keepReserveGas` / `keepReserveCrystal`, `enabled`, `pausedReason`, `lastRunAtMs`, `activeMissionId`). Все поля с безопасными дефолтами. В `PlayerProfile` добавлен `cargoAutoRoutes: List<CargoAutoRoute> = emptyList()` — старые сейвы читаются без ошибок.
+- **[V15-01a] Лимит:** в `BalanceConfig` добавлен `CargoRouteRules` (`cargoRoutes`): база `2`, `+1` при ШТАБ >= 3, `+1` при ШТАБ >= 5, `+1` при ШТАБ >= 7, `+1` при исследованной логистической технологии (`PLASMA_DRIVES` / `XYLAR_PROPULSION`), потолок `6`; `limitFor(maxHqLevel, hasLogisticsTech)` — единая точка расчёта. `minIntervalMs` (5 мин) ограничивает повторные запуски одного маршрута.
+- **[V15-01b] Сервер и тик:** новый `core/fleet/CargoRoutes.kt` (`CargoRouteOps`): создание (обе колонии свои и различаются, лимит, ненулевой груз), переключение, удаление, детерминированный выбор транспортов по `id`, груз сверх резерва в пределах трюма и тик. `LocalAuthoritativeServer` после обработки миссий запускает рейс через тот же `launchFleetLocked`, что и ручной транспорт, и пишет `activeMissionId` / `lastRunAtMs`. Повторные тики не создают вторую миссию.
+- **[V15-01b] Челнок:** в ветке `MissionType.TRANSPORT` на своей колонии авто-маршрут выгружает груз и сразу отправляет транспорты порожняком домой (`cargoReturn = Resources.ZERO`). Ручной рейс по-прежнему остаётся на планете назначения.
+- **[V15-01b] Мягкая пауза:** нет `CARGO` — «Нет свободного транспорта»; склад не даёт груз сверх резерва — «Недостаточно ресурсов на складе»; колония потеряна — «Колония потеряна». Исключения наружу не летят.
+- **[V15-01c] Серверный контракт:** `GameApiService` получил `createCargoAutoRoute`, `toggleCargoAutoRoute`, `deleteCargoAutoRoute` с безопасными no-op дефолтами; `LocalServerTransport` и `LocalAuthoritativeServer` их реализуют. `ServerTransport` не менялся.
+- **[V15-01c] UI:** во вкладке `ТРАНСПОРТ` (`FleetTroopScreen`) добавлен сворачиваемый блок «АВТО-МАРШРУТЫ · N / M»: `Откуда → Куда`, состав `MTL / GAS / CRY`, статус `АКТИВЕН` / `В ПУТИ` / `ПАУЗА · причина`, кнопки `ПАУЗА/ПУСК` и `УДАЛИТЬ`. В карточке колонии та же выбранная цель и груз создают маршрут кнопкой «СДЕЛАТЬ АВТО-МАРШРУТОМ» — списки не дублируются. Тексты на русском, компоненты `VisorStyle` / `VisorIcons`, размеры под `800×360` при `fontScale` `1.0` и `1.3`.
+- **Тесты:** новый `Pass15CargoRoutesTest` (11 тестов) — создание/переключение/удаление, лимит `CargoRouteRules` по ШТАБУ и технологии, отказ при нулевом грузе / своей же планете / чужой колонии, авто-запуск `CARGO`, доставка и пустой возврат, пауза без транспорта / при нехватке ресурсов / при потере колонии, отсутствие дублирующих миссий при повторных тиках, дефолт старого сейва.
+- **Проверки:** `gradle test --offline` — 361 тест, 0 падений; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL (только существующее предупреждение `VoidAlliancesApp.kt:914 Condition is always 'true'`). `assembleDebug` не запускался. Кэш плагинов в этой VM был пуст: сделан один прогрев `test` и `compileDebugKotlin` без `--offline`, затем оба шага повторены строго оффлайн.
+- **Границы:** 3D-рендер, `MapLayers.kt`, `TopTelemetryBar.kt` и `.agents/skills/` не тронуты; `Math.random()` не добавлен; ресурсы только `MTL / GAS / CRY`.
 
 ## Проход 14 — шаблоны предзагрузки, защита дома, щит и эвакуация (`V14-01`)
 

@@ -67,7 +67,8 @@ data class BalanceConfig(
     val offline: OfflineRules = OfflineRules(),
     val allianceAi: AllianceAiRules = AllianceAiRules(),
     val flagshipTemplates: FlagshipTemplateRules = FlagshipTemplateRules(),
-    val homeDefense: HomeDefenseRules = HomeDefenseRules()
+    val homeDefense: HomeDefenseRules = HomeDefenseRules(),
+    val cargoRoutes: CargoRouteRules = CargoRouteRules()
 ) {
     @Serializable
     data class ResourceCaps(
@@ -439,6 +440,37 @@ data class BalanceConfig(
         val raidShieldMaxDurationMs: Long = 12L * 3_600_000L,
         val raidShieldRepeatWindowMs: Long = 24L * 3_600_000L
     )
+
+    /**
+     * Лимит авто-маршрутов грузовых транспортов на профиль.
+     *
+     * База — [baseRoutes]. ШТАБ от 3 уровня даёт [hq3Bonus], от 5 — [hq5Bonus],
+     * от 7 — [hq7Bonus]. Исследованная логистическая или торговая технология
+     * ([logisticsTechIds]) добавляет [techBonus]. Итог не выше [absoluteMax].
+     * [minIntervalMs] задаёт минимальный интервал между повторными запусками
+     * одного маршрута, чтобы тик не спамил миссиями.
+     */
+    @Serializable
+    data class CargoRouteRules(
+        val baseRoutes: Int = 2,
+        val hq3Bonus: Int = 1,
+        val hq5Bonus: Int = 1,
+        val hq7Bonus: Int = 1,
+        val techBonus: Int = 1,
+        val absoluteMax: Int = 6,
+        val minIntervalMs: Long = 5L * 60_000L,
+        val logisticsTechIds: List<String> = listOf("PLASMA_DRIVES", "XYLAR_PROPULSION")
+    ) {
+        /** Лимит маршрутов по максимальному ШТАБУ и наличию логистической технологии. */
+        fun limitFor(maxHqLevel: Int, hasLogisticsTech: Boolean): Int {
+            var limit = baseRoutes.coerceAtLeast(1)
+            if (maxHqLevel >= 3) limit += hq3Bonus.coerceAtLeast(0)
+            if (maxHqLevel >= 5) limit += hq5Bonus.coerceAtLeast(0)
+            if (maxHqLevel >= 7) limit += hq7Bonus.coerceAtLeast(0)
+            if (hasLogisticsTech) limit += techBonus.coerceAtLeast(0)
+            return limit.coerceAtMost(absoluteMax.coerceAtLeast(1))
+        }
+    }
 
     /** Пассивная генерация событий и активный поиск сканером. */
     @Serializable

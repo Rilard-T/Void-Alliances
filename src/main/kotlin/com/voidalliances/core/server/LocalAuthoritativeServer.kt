@@ -15,6 +15,7 @@ import com.voidalliances.core.contracts.Contracts
 import com.voidalliances.core.contracts.NpcContract
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.economy.EventSpawnRules
+import com.voidalliances.core.fleet.CargoRouteOps
 import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.fleet.FlagshipOps
 import com.voidalliances.core.fleet.FlagshipTemplateOps
@@ -872,6 +873,39 @@ class LocalAuthoritativeServer(
     /** Удалить шаблон предзагрузки. */
     override suspend fun deleteFlagshipTemplate(templateId: String): GameState =
         mutate { current, _ -> FlagshipTemplateOps.delete(current, templateId) }
+
+    /** Создать авто-маршрут грузового транспорта между своими колониями. */
+    override suspend fun createCargoAutoRoute(
+        fromPlanetId: String,
+        toPlanetId: String,
+        metalAmount: Double,
+        gasAmount: Double,
+        crystalsAmount: Double,
+        keepReserveMetal: Double,
+        keepReserveGas: Double,
+        keepReserveCrystals: Double,
+    ): GameState = mutate { current, now ->
+        CargoRouteOps.create(
+            state = current,
+            fromPlanetId = fromPlanetId,
+            toPlanetId = toPlanetId,
+            metalAmount = metalAmount,
+            gasAmount = gasAmount,
+            crystalsAmount = crystalsAmount,
+            keepReserveMetal = keepReserveMetal,
+            keepReserveGas = keepReserveGas,
+            keepReserveCrystals = keepReserveCrystals,
+            now = now
+        )
+    }
+
+    /** Включить или приостановить авто-маршрут. */
+    override suspend fun toggleCargoAutoRoute(routeId: String, enabled: Boolean): GameState =
+        mutate { current, _ -> CargoRouteOps.toggle(current, routeId, enabled) }
+
+    /** Удалить авто-маршрут. */
+    override suspend fun deleteCargoAutoRoute(routeId: String): GameState =
+        mutate { current, _ -> CargoRouteOps.delete(current, routeId) }
 
     /** Применить шаблон к флагману на орбите колонии за один тап. */
     override suspend fun applyFlagshipTemplate(
@@ -2788,11 +2822,22 @@ class LocalAuthoritativeServer(
                 orbitMission.missionType == MissionType.TRANSPORT -> {
                     val ownTarget = targetPlanet.ownerId == state.player.id
                     if (ownTarget) {
-                        planets[targetPlanet.id] = targetPlanet.copy(
-                            stationedFleet = mergeShips(targetPlanet.stationedFleet, orbitMission.ships),
+                        // Авто-маршрут работает челноком: груз выгружается, а
+                        // транспорты сразу идут порожняком домой. Ручной рейс
+                        // по-прежнему остаётся на планете назначения.
+                        val autoRoute = player.cargoAutoRoutes.any {
+                            it.activeMissionId == orbitMission.missionId
+                        }
+                        val delivered = targetPlanet.copy(
+                            stationedFleet = if (autoRoute) {
+                                targetPlanet.stationedFleet
+                            } else {
+                                mergeShips(targetPlanet.stationedFleet, orbitMission.ships)
+                            },
                             garrison = mergeTroops(targetPlanet.garrison, orbitMission.troops),
                             resources = targetPlanet.resources + orbitMission.cargo
                         )
+                        planets[targetPlanet.id] = delivered
                         val tradeHubLevel = targetPlanet.slots
                             .filter { it.type == BuildingType.TRADE_HUB }
                             .maxOfOrNull { it.level } ?: 0
@@ -2805,6 +2850,16 @@ class LocalAuthoritativeServer(
                             detail = "+${80L + 40L * tradeHubLevel} SC",
                             planetId = targetPlanet.id
                         )
+                        if (autoRoute) {
+                            scheduleReturn(
+                                orbitMission,
+                                orbitMission.ships,
+                                emptyMap(),
+                                targetPlanet.systemId,
+                                targetPlanet.orbit,
+                                cargoReturn = Resources.ZERO
+                            )
+                        }
                     } else {
                         scheduleReturn(
                             orbitMission,
@@ -3075,14 +3130,20 @@ class LocalAuthoritativeServer(
             // Дерево технологий: завершение текущего исследования при догоне.
             techTree = com.voidalliances.core.tech.TechTree.advance(state.techTree, now, state.worldSeed)
         )
+        // Авто-маршруты грузовых транспортов: детерминированный тик после
+        // обработки миссий, чтобы челнок сначала вернулся домой, а уже потом
+        // запускался следующий рейс.
+        val withCargoRoutes = CargoRouteOps.tick(advanced, now) { snapshot, request ->
+            launchFleetLocked(snapshot, now, request)
+        }
         // Лёгкие ИИ-альянсы: заявки, общий чат и поддержка союзников —
         // только по детерминированному расписанию, без тяжёлой симуляции.
-        val withAlliances = AllianceAi.tick(advanced, now, balanceConfig.allianceAi)
+        val withAlliances = AllianceAi.tick(withCargoRoutes, now, balanceConfig.allianceAi)
         // Пролог-обучение: шаги закрываются по фактическим изменениям
         // состояния (стройка, верфь, миссия, сигнал, альянс), в любом порядке.
         return applyPrologue(
             withAlliances,
-            Prologue.detect(state, advanced) + Prologue.detect(advanced, withAlliances),
+            Prologue.detect(state, advanced) + Prologue.detect(withCargoRoutes, withAlliances),
             now
         )
     }

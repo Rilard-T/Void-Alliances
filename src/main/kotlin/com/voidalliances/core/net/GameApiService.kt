@@ -196,6 +196,28 @@ interface GameApiService {
     ): GameState = getPlayerState()
 
     /**
+     * Создать авто-маршрут грузового транспорта между своими колониями.
+     * Сервер проверяет владение, различие планет, лимит и ненулевой груз.
+     * Удалённый транспорт по умолчанию ничего не меняет.
+     */
+    suspend fun createCargoAutoRoute(
+        fromPlanetId: String,
+        toPlanetId: String,
+        metalAmount: Double,
+        gasAmount: Double,
+        crystalsAmount: Double,
+        keepReserveMetal: Double = 0.0,
+        keepReserveGas: Double = 0.0,
+        keepReserveCrystals: Double = 0.0
+    ): GameState = getPlayerState()
+
+    /** Включить или приостановить авто-маршрут грузового транспорта. */
+    suspend fun toggleCargoAutoRoute(routeId: String, enabled: Boolean): GameState = getPlayerState()
+
+    /** Удалить авто-маршрут грузового транспорта. */
+    suspend fun deleteCargoAutoRoute(routeId: String): GameState = getPlayerState()
+
+    /**
      * Апгрейд существующего флагмана до следующего тира (MK2/MK3).
      *
      * Второй флагман не создаётся — лимит флагманов не меняется. Цена —

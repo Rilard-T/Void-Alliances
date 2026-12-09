@@ -1567,6 +1567,28 @@ fun VoidAlliancesApp(
                             onSaveTemplate = { name, troops, escorts ->
                                 run { game.saveFlagshipTemplate(name, troops, escorts) }
                             },
+                            cargoRoutes = state.player.cargoAutoRoutes,
+                            cargoRouteLimit = com.voidalliances.core.fleet.CargoRouteOps.limitFor(state),
+                            onCreateCargoRoute = { route ->
+                                run {
+                                    game.createCargoAutoRoute(
+                                        fromPlanetId = route.fromPlanetId,
+                                        toPlanetId = route.toPlanetId,
+                                        metalAmount = route.metalAmount,
+                                        gasAmount = route.gasAmount,
+                                        crystalsAmount = route.crystalAmount,
+                                        keepReserveMetal = route.keepReserveMetal,
+                                        keepReserveGas = route.keepReserveGas,
+                                        keepReserveCrystals = route.keepReserveCrystal,
+                                    )
+                                }
+                            },
+                            onToggleCargoRoute = { routeId, enabled ->
+                                run { game.toggleCargoAutoRoute(routeId, enabled) }
+                            },
+                            onDeleteCargoRoute = { routeId ->
+                                run { game.deleteCargoAutoRoute(routeId) }
+                            },
                             onRelocateFlagship = { originId, targetId, flagship, ships, troops ->
                                 run {
                                     // Личное имя носителя кочует на ключ планеты назначения:

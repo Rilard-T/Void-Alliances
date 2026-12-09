@@ -133,6 +133,32 @@ class LocalServerTransport(
         flagship: com.voidalliances.core.model.ShipType,
     ): GameState = server.applyFlagshipTemplate(templateId, planetId, flagship)
 
+    override suspend fun createCargoAutoRoute(
+        fromPlanetId: String,
+        toPlanetId: String,
+        metalAmount: Double,
+        gasAmount: Double,
+        crystalsAmount: Double,
+        keepReserveMetal: Double,
+        keepReserveGas: Double,
+        keepReserveCrystals: Double,
+    ): GameState = server.createCargoAutoRoute(
+        fromPlanetId = fromPlanetId,
+        toPlanetId = toPlanetId,
+        metalAmount = metalAmount,
+        gasAmount = gasAmount,
+        crystalsAmount = crystalsAmount,
+        keepReserveMetal = keepReserveMetal,
+        keepReserveGas = keepReserveGas,
+        keepReserveCrystals = keepReserveCrystals
+    )
+
+    override suspend fun toggleCargoAutoRoute(routeId: String, enabled: Boolean): GameState =
+        server.toggleCargoAutoRoute(routeId, enabled)
+
+    override suspend fun deleteCargoAutoRoute(routeId: String): GameState =
+        server.deleteCargoAutoRoute(routeId)
+
     override suspend fun upgradeFlagship(
         planetId: String,
         flagship: com.voidalliances.core.model.ShipType,

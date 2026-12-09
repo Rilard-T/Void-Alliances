@@ -43,6 +43,7 @@ import com.voidalliances.core.fleet.FleetTroopTotals
 import com.voidalliances.core.fleet.FlagshipVeterancy
 import com.voidalliances.core.fleet.TransportRunTimings
 import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.CargoAutoRoute
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FlagshipLoadoutTemplate
 import com.voidalliances.core.model.FlagshipNames
@@ -111,6 +112,12 @@ fun FleetTroopScreen(
         { _, _, _ -> },
     /** Сохранить текущий состав как названный шаблон. */
     onSaveTemplate: (String, Map<TroopType, Int>, Map<ShipType, Int>) -> Unit = { _, _, _ -> },
+    /** Авто-маршруты грузовых транспортов между своими колониями. */
+    cargoRoutes: List<CargoAutoRoute> = emptyList(),
+    cargoRouteLimit: Int = 0,
+    onCreateCargoRoute: (CargoAutoRoute) -> Unit = {},
+    onToggleCargoRoute: (routeId: String, enabled: Boolean) -> Unit = { _, _ -> },
+    onDeleteCargoRoute: (routeId: String) -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -337,8 +344,8 @@ fun FleetTroopScreen(
                         LaunchedEffect(transportOriginId, transportSummaries) {
                             if (transportOriginId != null) {
                                 val index = transportSummaries.indexOfFirst { it.planetId == transportOriginId }
-                                // Строка 0 — активные рейсы, дальше карточки колоний.
-                                if (index >= 0) transportListState.scrollToItem(index + 1)
+                                // Строки 0–1 — авто-маршруты и активные рейсы, дальше карточки колоний.
+                                if (index >= 0) transportListState.scrollToItem(index + 2)
                             }
                         }
                         LazyColumn(
@@ -349,6 +356,16 @@ fun FleetTroopScreen(
                             contentPadding = PaddingValues(bottom = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
+                            item(key = "cargo-auto-routes") {
+                                CargoAutoRoutesBlock(
+                                    routes = cargoRoutes,
+                                    limit = cargoRouteLimit,
+                                    state = state,
+                                    accent = accent,
+                                    onToggle = onToggleCargoRoute,
+                                    onDelete = onDeleteCargoRoute,
+                                )
+                            }
                             item(key = "cargo-runs") {
                                 ActiveTransportRuns(
                                     missions = transportMissions,
@@ -390,6 +407,17 @@ fun FleetTroopScreen(
                                             }
                                         },
                                         onLaunchTransport = onLaunchTransport,
+                                        onCreateAutoRoute = { targetId, cargo ->
+                                            onCreateCargoRoute(
+                                                CargoAutoRoute(
+                                                    fromPlanetId = summary.planetId,
+                                                    toPlanetId = targetId,
+                                                    metalAmount = cargo.metal,
+                                                    gasAmount = cargo.gas,
+                                                    crystalAmount = cargo.crystals,
+                                                )
+                                            )
+                                        },
                                     )
                                 }
                             }
@@ -1094,6 +1122,114 @@ private fun GarrisonWithoutFlagship(
 // ТРАНСПОРТ
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Компактный аккордеон авто-маршрутов: счётчик, список рейсов и управление.
+ * Форма создания живёт в карточке колонии, поэтому списки планет и объёмы
+ * груза здесь не дублируются.
+ */
+@Composable
+private fun CargoAutoRoutesBlock(
+    routes: List<CargoAutoRoute>,
+    limit: Int,
+    state: GameState,
+    accent: Color,
+    onToggle: (routeId: String, enabled: Boolean) -> Unit,
+    onDelete: (routeId: String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val active = routes.count { route ->
+        route.activeMissionId?.let { id -> state.fleets.any { it.missionId == id } } == true
+    }
+    VisorStatWell(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            VisorSecondaryButton(
+                label = "АВТО-МАРШРУТЫ · ${routes.size} / $limit" +
+                    if (active > 0) " · В ПУТИ $active" else "",
+                onClick = { expanded = !expanded },
+                accent = accent,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+            )
+            if (!expanded) return@VisorStatWell
+            if (routes.isEmpty()) {
+                VisorText(
+                    "НЕТ АВТО-МАРШРУТОВ · ВЫБЕРИТЕ КОЛОНИЮ, ЦЕЛЬ И ГРУЗ, ЗАТЕМ «СДЕЛАТЬ АВТО-МАРШРУТОМ»",
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 2,
+                )
+            } else {
+                routes.forEach { route ->
+                    val fromName = state.planet(route.fromPlanetId)?.name ?: "КОЛОНИЯ ПОТЕРЯНА"
+                    val toName = state.planet(route.toPlanetId)?.name ?: "КОЛОНИЯ ПОТЕРЯНА"
+                    val inFlight = route.activeMissionId?.let { id ->
+                        state.fleets.any { it.missionId == id }
+                    } == true
+                    val status = when {
+                        inFlight -> "В ПУТИ"
+                        !route.enabled -> "ПАУЗА" + (route.pausedReason?.let { " · $it" } ?: "")
+                        route.pausedReason != null -> "ПАУЗА · ${route.pausedReason}"
+                        else -> "АКТИВЕН"
+                    }
+                    val statusColor = when {
+                        inFlight -> accent
+                        route.pausedReason != null || !route.enabled -> VisorColors.Warning
+                        else -> VisorColors.TextSecondary
+                    }
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        VisorText(
+                            "${fromName.uppercase(Locale.US)} → ${toName.uppercase(Locale.US)}",
+                            style = VisorType.label,
+                            color = VisorColors.TextPrimary,
+                            maxLines = 1,
+                        )
+                        VisorText(
+                            cargoRouteLine(route),
+                            style = VisorType.micro,
+                            color = VisorColors.TextSecondary,
+                            maxLines = 1,
+                        )
+                        VisorText(
+                            status,
+                            style = VisorType.micro,
+                            color = statusColor,
+                            maxLines = 2,
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            VisorSecondaryButton(
+                                label = if (route.enabled) "ПАУЗА" else "ПУСК",
+                                onClick = { onToggle(route.id, !route.enabled) },
+                                accent = accent,
+                                modifier = Modifier.heightIn(min = 24.dp),
+                            )
+                            VisorDangerButton(
+                                label = "УДАЛИТЬ",
+                                onClick = { onDelete(route.id) },
+                                modifier = Modifier.heightIn(min = 24.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Состав груза авто-маршрута: только ненулевые ресурсы MTL / GAS / CRY. */
+private fun cargoRouteLine(route: CargoAutoRoute): String {
+    val parts = buildList {
+        if (route.metalAmount > 0.0) add("MTL ${wholeAmount(route.metalAmount)}")
+        if (route.gasAmount > 0.0) add("GAS ${wholeAmount(route.gasAmount)}")
+        if (route.crystalAmount > 0.0) add("CRY ${wholeAmount(route.crystalAmount)}")
+    }
+    return if (parts.isEmpty()) "ГРУЗ ПУСТОЙ" else parts.joinToString(" · ")
+}
+
 /** [FL-07] Активные рейсы: откуда → куда, груз или пустой перегон, таймер. */
 @Composable
 private fun ActiveTransportRuns(
@@ -1148,6 +1284,7 @@ private fun TransportColonyCard(
     expanded: Boolean = false,
     onToggleExpanded: () -> Unit = {},
     onLaunchTransport: (String, String, Map<ShipType, Int>, Resources) -> Unit,
+    onCreateAutoRoute: (targetPlanetId: String, cargo: Resources) -> Unit = { _, _ -> },
 ) {
     val cargoShips = FleetLoadout.transportShips(summary.ships)
     val resources = state.planet(summary.planetId)?.resources ?: Resources.ZERO
@@ -1363,6 +1500,20 @@ private fun TransportColonyCard(
             },
             modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
         )
+        // Тот же выбранный маршрут и груз превращаются в повторяемый рейс:
+        // отдельные списки планет и объёмов не дублируются.
+        if (!emptyRun && blocked == null && selected != null) {
+            VisorSecondaryButton(
+                label = "СДЕЛАТЬ АВТО-МАРШРУТОМ",
+                enabled = true,
+                accent = accent,
+                onClick = {
+                    onCreateAutoRoute(selected, cargo)
+                    resetDraft()
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+            )
+        }
     }
 }
 
