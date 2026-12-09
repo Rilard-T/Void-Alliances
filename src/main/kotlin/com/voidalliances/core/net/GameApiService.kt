@@ -169,6 +169,33 @@ interface GameApiService {
     suspend fun renameFlagship(flagshipId: String, name: String): GameState = getPlayerState()
 
     /**
+     * Сохранить шаблон предзагрузки флагмана (десант + эскорт) из текущего
+     * состава. Лимит шаблонов проверяет локальный сервер.
+     */
+    suspend fun saveFlagshipTemplate(
+        name: String,
+        troops: Map<TroopType, Int>,
+        escorts: Map<ShipType, Int>
+    ): GameState = getPlayerState()
+
+    /** Переименовать сохранённый шаблон предзагрузки. */
+    suspend fun renameFlagshipTemplate(templateId: String, name: String): GameState = getPlayerState()
+
+    /** Удалить шаблон предзагрузки. */
+    suspend fun deleteFlagshipTemplate(templateId: String): GameState = getPlayerState()
+
+    /**
+     * Применить шаблон к выбранному флагману на орбите колонии за один тап:
+     * догрузить недостающее и выгрузить лишнее. Удалённый транспорт ничего
+     * не меняет.
+     */
+    suspend fun applyFlagshipTemplate(
+        templateId: String,
+        planetId: String,
+        flagship: ShipType
+    ): GameState = getPlayerState()
+
+    /**
      * Апгрейд существующего флагмана до следующего тира (MK2/MK3).
      *
      * Второй флагман не создаётся — лимит флагманов не меняется. Цена —

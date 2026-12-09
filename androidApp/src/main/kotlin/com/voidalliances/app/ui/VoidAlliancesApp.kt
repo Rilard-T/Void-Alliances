@@ -1162,6 +1162,13 @@ fun VoidAlliancesApp(
                                             flagshipPlans = flagshipPlans + (planetId to ship)
                                         }
                                     },
+                                    templates = state.player.flagshipTemplates,
+                                    onApplyTemplate = { planetId, flagship, template ->
+                                        run { game.applyFlagshipTemplate(template.id, planetId, flagship) }
+                                    },
+                                    onSaveTemplate = { name, troops ->
+                                        run { game.saveFlagshipTemplate(name, troops, emptyMap()) }
+                                    },
                                     onLaunchMission = { origin, missionType, ships, troops, cargo ->
                                         run {
                                             game.launchFleet(
@@ -1552,6 +1559,13 @@ fun VoidAlliancesApp(
                             },
                             onRepairFlagship = { planetId, flagship ->
                                 run { game.repairFlagship(planetId, flagship) }
+                            },
+                            templates = state.player.flagshipTemplates,
+                            onApplyTemplate = { planetId, flagship, template ->
+                                run { game.applyFlagshipTemplate(template.id, planetId, flagship) }
+                            },
+                            onSaveTemplate = { name, troops, escorts ->
+                                run { game.saveFlagshipTemplate(name, troops, escorts) }
                             },
                             onRelocateFlagship = { originId, targetId, flagship, ships, troops ->
                                 run {

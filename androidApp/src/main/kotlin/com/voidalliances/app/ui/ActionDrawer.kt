@@ -13,6 +13,7 @@ import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FlagshipLoadoutTemplate
 import com.voidalliances.core.model.FlagshipNames
 import com.voidalliances.core.model.FlagshipUpgrade
 import com.voidalliances.core.model.FleetMission
@@ -1322,6 +1323,11 @@ fun RemotePlanetActionContent(
     // Выбранный флагман по планетам-источникам: id планеты -> носитель.
     flagships: Map<String, ShipType> = emptyMap(),
     onFlagshipChange: (String, ShipType) -> Unit = { _, _ -> },
+    /** Шаблоны предзагрузки флагмана: тап в окне штурма применяет состав. */
+    templates: List<FlagshipLoadoutTemplate> = emptyList(),
+    onApplyTemplate: (planetId: String, flagship: ShipType, template: FlagshipLoadoutTemplate) -> Unit =
+        { _, _, _ -> },
+    onSaveTemplate: (String, Map<TroopType, Int>) -> Unit = { _, _ -> },
     onLaunchMission: (Planet, MissionType, Map<ShipType, Int>, Map<TroopType, Int>, Resources) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -1593,6 +1599,34 @@ fun RemotePlanetActionContent(
                         modifier = Modifier.weight(1f),
                     )
                     VisorBadge(text = "$usedWeight / $capacityUnits", color = VisorColors.Gas)
+                }
+                // Шаблоны предзагрузки: тап подставляет десант шаблона в один тап.
+                val selectedFlagship = FleetLoadout.resolveFlagship(selectedShips, flagships[selectedOrigin.id])
+                if (templates.isNotEmpty() && selectedFlagship != null) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        templates.forEach { template ->
+                            VisorChip(
+                                label = template.name,
+                                selected = false,
+                                onClick = {
+                                    updateTroops(template.troops)
+                                    onApplyTemplate(selectedOrigin.id, selectedFlagship, template)
+                                },
+                                accent = VisorColors.Gas,
+                            )
+                        }
+                        VisorSecondaryButton(
+                            label = "СОХР. ШАБЛОН",
+                            accent = VisorColors.Gas,
+                            onClick = { onSaveTemplate("ДЕСАНТ ${templates.size + 1}", selectedTroops) },
+                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                            modifier = Modifier.heightIn(min = 22.dp),
+                        )
+                    }
                 }
                 if (totalOnboard == 0 && totalGarrison == 0) {
                     VisorText(

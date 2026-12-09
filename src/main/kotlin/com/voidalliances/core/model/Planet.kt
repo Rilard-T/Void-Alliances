@@ -102,7 +102,16 @@ data class Planet(
     val troopBuildQueue: List<TroopBuildOrder> = emptyList(),
     val orbitalDefenseBuildQueue: List<OrbitalDefenseBuildOrder> = emptyList(),
     /** Фракция, столицей которой является планета; null для колоний и диких миров. */
-    val capitalFaction: Faction? = null
+    val capitalFaction: Faction? = null,
+    /**
+     * До какого момента действует защитный щит после налёта (UTC-мс).
+     * `0` — щита нет; безопасный дефолт для старых сейвов.
+     */
+    val raidShieldUntilMs: Long = 0L,
+    /** Время последнего завершённого налёта (UTC-мс); `0` — налётов не было. */
+    val lastRaidAtMs: Long = 0L,
+    /** Число налётов подряд в окне [`BalanceConfig.HomeDefenseRules`]. */
+    val raidsInWindow: Int = 0
 ) {
     /** Уровень HQ на планете; 0, если HQ ещё не построен. */
     val hqLevel: Int

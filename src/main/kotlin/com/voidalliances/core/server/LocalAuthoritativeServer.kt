@@ -17,6 +17,7 @@ import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.economy.EventSpawnRules
 import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.fleet.FlagshipOps
+import com.voidalliances.core.fleet.FlagshipTemplateOps
 import com.voidalliances.core.fleet.FlagshipVeterancy
 import com.voidalliances.core.model.OrbitalMotion
 import com.voidalliances.core.model.Alliance
@@ -48,6 +49,7 @@ import com.voidalliances.core.tech.TechTree
 import com.voidalliances.core.tech.TechTreeState
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RaidResolver
+import com.voidalliances.core.raid.RaidShield
 import com.voidalliances.core.raid.RookieShield
 import com.voidalliances.core.model.ShipBuildOrder
 import com.voidalliances.core.model.ShipClass
@@ -854,6 +856,32 @@ class LocalAuthoritativeServer(
         )
     }
 
+    /** Сохранить шаблон предзагрузки флагмана из текущего состава. */
+    override suspend fun saveFlagshipTemplate(
+        name: String,
+        troops: Map<TroopType, Int>,
+        escorts: Map<ShipType, Int>,
+    ): GameState = mutate { current, now ->
+        FlagshipTemplateOps.save(current, name, troops, escorts, now)
+    }
+
+    /** Переименовать сохранённый шаблон предзагрузки. */
+    override suspend fun renameFlagshipTemplate(templateId: String, name: String): GameState =
+        mutate { current, now -> FlagshipTemplateOps.rename(current, templateId, name, now) }
+
+    /** Удалить шаблон предзагрузки. */
+    override suspend fun deleteFlagshipTemplate(templateId: String): GameState =
+        mutate { current, _ -> FlagshipTemplateOps.delete(current, templateId) }
+
+    /** Применить шаблон к флагману на орбите колонии за один тап. */
+    override suspend fun applyFlagshipTemplate(
+        templateId: String,
+        planetId: String,
+        flagship: ShipType,
+    ): GameState = mutate { current, now ->
+        FlagshipTemplateOps.apply(current, templateId, planetId, flagship, now)
+    }
+
     /**
      * Ручной налёт из DEV-меню: тот же [RaidResolver], что и автоматический.
      *
@@ -883,6 +911,13 @@ class LocalAuthoritativeServer(
                 .filter { it.ownerId == current.player.id && (homeSystemId == null || it.systemId != homeSystemId) }
                 .maxByOrNull { it.resources.totalUnits }
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Нет внешней колонии для налёта")
+        if (RaidShield.isActive(colony, now)) {
+            val minutes = ((colony.raidShieldUntilMs - now) / 60_000L).coerceAtLeast(1L)
+            throw GameException(
+                GameErrorCode.INVALID_REQUEST,
+                "Щит после налёта активен ещё $minutes мин: повторный налёт невозможен"
+            )
+        }
         val allyBonus = rules.allyBonusPerMember * current.allyCount()
         val outcome = RaidResolver.resolve(
             colony = colony,
@@ -893,7 +928,8 @@ class LocalAuthoritativeServer(
             allyBonus = allyBonus,
             techTree = current.techTree
         ) ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Родная система неприкосновенна")
-        current.replacePlanet(outcome.colony).copy(
+        // Щит после налёта: 4 ч, повторный — 8 ч, дальше — 12 ч.
+        current.replacePlanet(RaidShield.afterRaid(outcome.colony, now, balanceConfig.homeDefense)).copy(
             empireEvents = current.empireEvents + raidEvent(now, outcome)
         )
     }
@@ -2815,6 +2851,10 @@ class LocalAuthoritativeServer(
                     val homeProtected = targetPlanet.ownerId
                         ?.let { owner -> state.homeSystemIdOf(owner) == targetPlanet.systemId } ?: false
                     var report = if (rawReport.isPlanetCaptured && homeProtected) {
+                        // Домашняя система защищена от полного захвата: владелец
+                        // не меняется, трофеи штурма не начисляются. Ограниченный
+                        // грабёж домашней планеты даёт только налёт
+                        // (`RaidResolver.homeLootOf`).
                         rawReport.copy(
                             isPlanetCaptured = false,
                             lootedResources = Resources(),
@@ -2897,6 +2937,17 @@ class LocalAuthoritativeServer(
                     )
 
                     if (report.isPlanetCaptured) {
+                        // Хук смены владельца: носители прежнего хозяина
+                        // эвакуируются в резерв или на соседнюю колонию профиля.
+                        val evacuated = FlagshipOps.evacuateFlagshipsOnOwnershipChange(
+                            state = state.copy(planets = planets.values.toList(), player = player),
+                            planetId = targetPlanet.id,
+                            newOwnerId = state.player.id,
+                            now = now,
+                            rules = balanceConfig.flagshipRepair
+                        )
+                        player = evacuated.state.player
+                        evacuated.state.planets.forEach { planets[it.id] = it }
                         // Движок уже переписал ownerId, гарнизон и орбитальный флот.
                         val capturedPlanet = resolution.planet.copy(
                             // Груз, привезённый десантом, выгружается на захваченной планете.
@@ -2913,6 +2964,14 @@ class LocalAuthoritativeServer(
                                 resources = origin.resources + report.lootedResources
                             )
                         }
+                        // Новая колония: носители из орбитального резерва
+                        // возвращаются повреждёнными, с именами и опытом.
+                        val restored = FlagshipOps.restoreReserve(
+                            state.copy(planets = planets.values.toList(), player = player),
+                            targetPlanet.id
+                        )
+                        player = restored.player
+                        restored.planets.forEach { planets[it.id] = it }
                     } else {
                         // Планета осталась за защитником: сохраняем его потери
                         // и отправляем выживший флот атакующего домой.
@@ -3119,12 +3178,19 @@ class LocalAuthoritativeServer(
         //    по текущему состоянию колонии, поэтому игрок успевает среагировать.
         state.activeRaids.forEach { raid ->
             val colony = planets[raid.targetPlanetId]
-            if (raid.arrivesAt > now) {
-                pending += raid
-            } else if (colony != null && colony.ownerId == state.player.id) {
-                val outcome = RaidResolver.resolveArrival(colony, raid.raidPower, rules, allyBonus, state.techTree)
-                planets[colony.id] = outcome.colony
-                events += raidEvent(raid.arrivesAt, outcome)
+            when {
+                // Щит после налёта блокирует повторные налёты до его конца.
+                raid.arrivesAt > now -> pending += raid
+                colony != null && RaidShield.isActive(colony, now) -> Unit
+                colony != null && colony.ownerId == state.player.id -> {
+                    val outcome = RaidResolver.resolveArrival(colony, raid.raidPower, rules, allyBonus, state.techTree)
+                    planets[colony.id] = RaidShield.afterRaid(
+                        outcome.colony,
+                        raid.arrivesAt,
+                        balanceConfig.homeDefense
+                    )
+                    events += raidEvent(raid.arrivesAt, outcome)
+                }
             }
         }
 
@@ -3141,6 +3207,7 @@ class LocalAuthoritativeServer(
             val homeSystemId = state.homeSystemIdOf(state.player.id)
             val colonies = planets.values
                 .filter { it.ownerId == state.player.id && (homeSystemId == null || it.systemId != homeSystemId) }
+                .filter { !RaidShield.isActive(it, now) }
                 .sortedBy { it.id }
             var interval = RaidResolver.nextInterval(last, now, rules)
             while (interval != null && raids < rules.maxPerOfflineSession) {
@@ -3162,7 +3229,12 @@ class LocalAuthoritativeServer(
                                 allyBonus = allyBonus,
                                 techTree = state.techTree
                             )
-                            planets[colony.id] = outcome.colony
+                            val shielded = RaidShield.afterRaid(
+                                outcome.colony,
+                                planned.arrivesAt,
+                                balanceConfig.homeDefense
+                            )
+                            planets[colony.id] = shielded
                             events += raidEvent(planned.arrivesAt, outcome)
                         } else {
                             pending += planned

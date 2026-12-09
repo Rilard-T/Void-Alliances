@@ -419,7 +419,12 @@ data class FlagshipLoad(
     val planetId: String,
     val flagship: ShipType = ShipType(ShipClass.CARRIER, ShipTier.MK1),
     val escorts: Map<ShipType, Int> = emptyMap(),
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
+    /**
+     * Десант, загруженный по применённому шаблону предзагрузки.
+     * Пустая карта — безопасный дефолт для старых сейвов.
+     */
+    val troops: Map<TroopType, Int> = emptyMap()
 ) {
     val id: String get() = "$planetId:${flagship.id}"
     val usedSlots: Int get() = FlagshipHangar.usedSlots(escorts)

@@ -44,6 +44,7 @@ import com.voidalliances.core.fleet.FlagshipVeterancy
 import com.voidalliances.core.fleet.TransportRunTimings
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FlagshipLoadoutTemplate
 import com.voidalliances.core.model.FlagshipNames
 import com.voidalliances.core.model.FlagshipUpgrade
 import com.voidalliances.core.model.FleetMission
@@ -103,6 +104,13 @@ fun FleetTroopScreen(
     onUpgradeFlagship: (planetId: String, flagship: ShipType) -> Unit = { _, _ -> },
     /** Ремонт повреждённого аварийным варпом флагмана со склада планеты. */
     onRepairFlagship: (planetId: String, flagship: ShipType) -> Unit = { _, _ -> },
+    /** Сохранённые шаблоны предзагрузки флагмана (десант + эскорт). */
+    templates: List<FlagshipLoadoutTemplate> = emptyList(),
+    /** Применить шаблон к носителю на орбите планеты за один тап. */
+    onApplyTemplate: (planetId: String, flagship: ShipType, template: FlagshipLoadoutTemplate) -> Unit =
+        { _, _, _ -> },
+    /** Сохранить текущий состав как названный шаблон. */
+    onSaveTemplate: (String, Map<TroopType, Int>, Map<ShipType, Int>) -> Unit = { _, _, _ -> },
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -280,6 +288,16 @@ fun FleetTroopScreen(
                                             title = "ПЕРЕИМЕНОВАТЬ ФЛАГМАН",
                                             name = FlagshipNames.nameOf(state.player, entry.planetId, entry.ship),
                                         )
+                                    },
+                                    templates = templates,
+                                    onApplyTemplate = { template ->
+                                        // Один тап: сервер догружает/выгружает состав, а
+                                        // локальный план сразу показывает новый десант.
+                                        onApplyTemplate(entry.planetId, entry.ship, template)
+                                        onPlansChange(plans + (entry.planetId to template.troops))
+                                    },
+                                    onSaveTemplate = { name ->
+                                        onSaveTemplate(name, entry.plan, entry.escort)
                                     },
                                     onUpgrade = { onUpgradeFlagship(entry.planetId, entry.ship) },
                                     onRelocate = { targetId ->
@@ -586,6 +604,9 @@ private fun FlagshipEntryCard(
         com.voidalliances.core.model.FlagshipCondition(),
     repairCost: Resources = Resources(),
     onRepair: () -> Unit = {},
+    templates: List<FlagshipLoadoutTemplate> = emptyList(),
+    onApplyTemplate: (FlagshipLoadoutTemplate) -> Unit = {},
+    onSaveTemplate: (String) -> Unit = {},
 ) {
     var moving by remember(entry.planetId, entry.ship.id) { mutableStateOf(false) }
     var targetId by remember(entry.planetId, entry.ship.id) { mutableStateOf<String?>(null) }
@@ -759,6 +780,30 @@ private fun FlagshipEntryCard(
                 capacity = entry.troopCapacity,
                 accent = accent,
                 onPlanChange = onPlanChange,
+            )
+        }
+
+        // Шаблоны предзагрузки: тап применяет состав в один тап, кнопка
+        // сохраняет текущий десант и эскорт под новым именем.
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            templates.forEach { template ->
+                VisorChip(
+                    label = template.name,
+                    selected = false,
+                    onClick = { onApplyTemplate(template) },
+                    accent = VisorColors.Gas,
+                )
+            }
+            VisorSecondaryButton(
+                label = "СОХР. ШАБЛОН",
+                accent = VisorColors.Gas,
+                onClick = { onSaveTemplate("ШАБЛОН ${templates.size + 1}") },
+                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                modifier = Modifier.heightIn(min = 22.dp),
             )
         }
 

@@ -65,7 +65,9 @@ data class BalanceConfig(
     val raids: RaidRules = RaidRules(),
     val rookie: RookieShieldRules = RookieShieldRules(),
     val offline: OfflineRules = OfflineRules(),
-    val allianceAi: AllianceAiRules = AllianceAiRules()
+    val allianceAi: AllianceAiRules = AllianceAiRules(),
+    val flagshipTemplates: FlagshipTemplateRules = FlagshipTemplateRules(),
+    val homeDefense: HomeDefenseRules = HomeDefenseRules()
 ) {
     @Serializable
     data class ResourceCaps(
@@ -381,6 +383,63 @@ data class BalanceConfig(
         }
     }
 
+    /**
+     * Лимит сохранённых шаблонов предзагрузки флагмана на профиль.
+     *
+     * База — [baseTemplates] шаблона. ШТАБ от 4 уровня добавляет [hq4Bonus],
+     * ШТАБ от 7 уровня — ещё [hq7Bonus]. Итог не выше [absoluteMax].
+     * Все поля имеют безопасные дефолты для старых JSON-пресетов.
+     */
+    @Serializable
+    data class FlagshipTemplateRules(
+        val baseTemplates: Int = 3,
+        val hq4Bonus: Int = 1,
+        val hq7Bonus: Int = 1,
+        val absoluteMax: Int = 5,
+        /** Потолок длины имени шаблона. */
+        val maxNameLength: Int = 24
+    ) {
+        /** Лимит шаблонов по максимальному уровню ШТАБА среди колоний игрока. */
+        fun limitFor(maxHqLevel: Int): Int {
+            var limit = baseTemplates.coerceAtLeast(1)
+            if (maxHqLevel >= 4) limit += hq4Bonus.coerceAtLeast(0)
+            if (maxHqLevel >= 7) limit += hq7Bonus.coerceAtLeast(0)
+            return limit.coerceAtMost(absoluteMax.coerceAtLeast(1))
+        }
+    }
+
+    /**
+     * Защита домашней системы, несгораемый буфер склада и щит после налёта.
+     *
+     * Домашняя (стартовая) система игрока не теряет колонии: при штурме
+     * владелец не меняется, разрешён только ограниченный грабёж склада
+     * ([homeLootShare]) и лёгкий урон постройкам ([homeStructureDamagePercent]).
+     *
+     * Буфер склада защищает часть ресурсов от любого налёта: доля растёт от
+     * уровня Склада ([stockBufferPerStorageLevel]) и ШТАБА ([stockBufferPerHqLevel])
+     * и не выше [maxStockBufferShare]. Поэтому склад никогда не обнуляется.
+     *
+     * После успешного налёта на планете включается защитный щит
+     * (`Planet.raidShieldUntilMs`): первый налёт — [raidShieldDurationMs],
+     * повторный в окне [raidShieldRepeatWindowMs] — [raidShieldRepeatDurationMs],
+     * дальше — [raidShieldMaxDurationMs].
+     */
+    @Serializable
+    data class HomeDefenseRules(
+        val homeSystemProtected: Boolean = true,
+        /** Доля доступных излишков склада, которую можно вывезти из домашней системы. */
+        val homeLootShare: Double = 0.10,
+        /** Лёгкий урон постройкам домашней планеты, проценты. */
+        val homeStructureDamagePercent: Int = 5,
+        val stockBufferPerStorageLevel: Double = 0.02,
+        val stockBufferPerHqLevel: Double = 0.01,
+        val maxStockBufferShare: Double = 0.30,
+        val raidShieldDurationMs: Long = 4L * 3_600_000L,
+        val raidShieldRepeatDurationMs: Long = 8L * 3_600_000L,
+        val raidShieldMaxDurationMs: Long = 12L * 3_600_000L,
+        val raidShieldRepeatWindowMs: Long = 24L * 3_600_000L
+    )
+
     /** Пассивная генерация событий и активный поиск сканером. */
     @Serializable
     data class EventRules(
@@ -639,6 +698,33 @@ data class BalanceConfig(
                 supportTroops = allianceAi.supportTroops.coerceIn(0, 500),
                 maxSupportPerRaid = allianceAi.maxSupportPerRaid.coerceIn(0, 8),
                 supportCooldownMs = nonNegativeMs(allianceAi.supportCooldownMs)
+            ),
+            flagshipTemplates = flagshipTemplates.copy(
+                baseTemplates = flagshipTemplates.baseTemplates.coerceIn(1, 20),
+                hq4Bonus = flagshipTemplates.hq4Bonus.coerceIn(0, 4),
+                hq7Bonus = flagshipTemplates.hq7Bonus.coerceIn(0, 4),
+                absoluteMax = flagshipTemplates.absoluteMax.coerceIn(1, 20),
+                maxNameLength = flagshipTemplates.maxNameLength.coerceIn(4, 48)
+            ),
+            homeDefense = homeDefense.copy(
+                homeLootShare = homeDefense.homeLootShare.coerceIn(0.0, 1.0),
+                homeStructureDamagePercent = homeDefense.homeStructureDamagePercent.coerceIn(0, 40),
+                stockBufferPerStorageLevel = homeDefense.stockBufferPerStorageLevel.coerceIn(0.0, 0.5),
+                stockBufferPerHqLevel = homeDefense.stockBufferPerHqLevel.coerceIn(0.0, 0.5),
+                maxStockBufferShare = homeDefense.maxStockBufferShare.coerceIn(0.0, 0.9),
+                raidShieldDurationMs = positive(homeDefense.raidShieldDurationMs, d.homeDefense.raidShieldDurationMs),
+                raidShieldRepeatDurationMs = positive(
+                    homeDefense.raidShieldRepeatDurationMs,
+                    d.homeDefense.raidShieldRepeatDurationMs
+                ),
+                raidShieldMaxDurationMs = positive(
+                    homeDefense.raidShieldMaxDurationMs,
+                    d.homeDefense.raidShieldMaxDurationMs
+                ),
+                raidShieldRepeatWindowMs = positive(
+                    homeDefense.raidShieldRepeatWindowMs,
+                    d.homeDefense.raidShieldRepeatWindowMs
+                )
             )
         )
     }

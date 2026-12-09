@@ -5,6 +5,7 @@ import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.model.FlagshipCondition
 import com.voidalliances.core.model.FlagshipConditions
 import com.voidalliances.core.model.FlagshipNames
+import com.voidalliances.core.model.FlagshipReserveEntry
 import com.voidalliances.core.model.FlagshipUids
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
@@ -259,6 +260,157 @@ object FlagshipOps {
             report = report.copy(survivingDefenderShips = survivors, flagshipFate = message),
             destination = null,
             message = message
+        )
+    }
+
+    /** Итог эвакуации носителей при смене владельца колонии. */
+    data class EvacuationResult(
+        val state: GameState,
+        /** Имена эвакуированных носителей. */
+        val moved: List<String> = emptyList(),
+        /** Носители ушли в орбитальный резерв профиля. */
+        val toReserve: Boolean = false,
+    )
+
+    /**
+     * Эвакуация носителей при смене владельца колонии.
+     *
+     * Срабатывает даже если повреждённый или ремонтируемый флагман не
+     * участвовал в бою:
+     *  - ремонт прерывается, статус остаётся повреждённым
+     *    (`damagePercent` не сбрасывается), uid/имя/тир/опыт сохраняются;
+     *  - при наличии другой своей колонии носитель переходит аварийным варпом
+     *    на ближайшую из них (свободный слот `#N` без коллизий);
+     *  - если у игрока не осталось колоний, носитель уходит в орбитальный
+     *    резерв профиля ([com.voidalliances.core.model.PlayerProfile.flagshipReserve])
+     *    и не достаётся врагу.
+     *
+     * Считается детерминированно от состояния, без `Random`.
+     */
+    fun evacuateFlagshipsOnOwnershipChange(
+        state: GameState,
+        planetId: String,
+        newOwnerId: String? = null,
+        now: Long = 0L,
+        rules: BalanceConfig.FlagshipRepairRules = BalanceConfig.FlagshipRepairRules(),
+    ): EvacuationResult {
+        val planet = state.planets.firstOrNull { it.id == planetId }
+            ?: return EvacuationResult(state)
+        if (planet.ownerId != state.player.id) return EvacuationResult(state)
+        if (newOwnerId == state.player.id) return EvacuationResult(state)
+        val carriers = planet.stationedFleet
+            .filter { (ship, count) -> ship.hull == ShipClass.CARRIER && count > 0 }
+            .keys
+            .sortedBy { it.id }
+        if (carriers.isEmpty()) return EvacuationResult(state)
+
+        val refuge = nearestColony(state, planet.systemId, excludePlanetId = planetId)
+        var names = state.player.flagshipNames
+        var conditions = state.player.flagshipConditions
+        var reserve = state.player.flagshipReserve
+        val planets = state.planets.associateBy { it.id }.toMutableMap()
+        val moved = mutableListOf<String>()
+
+        // Планета-цель теряет носителей сразу: иначе они остались бы врагу.
+        val strippedFleet = planet.stationedFleet.toMutableMap()
+        carriers.forEach { ship -> strippedFleet.remove(ship) }
+        planets[planetId] = planet.copy(stationedFleet = strippedFleet)
+
+        carriers.forEach { carrier ->
+            val oldKey = FlagshipNames.key(planetId, carrier)
+            val name = FlagshipNames.nameOf(state.player, planetId, carrier)
+            val previous = conditions[oldKey]
+                ?: FlagshipCondition(flagshipId = oldKey, tier = carrier.tier)
+            // Ремонт прерывается, но повреждение не снимается: носитель
+            // ждёт ремонта на новом месте.
+            val damaged = previous.damagePercent.coerceIn(0, 100)
+            conditions = conditions - oldKey
+            moved += name
+
+            if (refuge != null) {
+                val destination = planets[refuge.id] ?: refuge
+                val current = destination.stationedFleet[carrier] ?: 0
+                val newKey = FlagshipConditions.keyFor(destination.id, carrier, current)
+                names = FlagshipNames.migrated(names, oldKey, newKey)
+                conditions = conditions + (newKey to previous.copy(
+                    flagshipId = newKey,
+                    tier = carrier.tier,
+                    damagePercent = damaged,
+                    repairStartedAt = 0L,
+                    repairCompletesAt = 0L
+                ))
+                planets[destination.id] = destination.copy(
+                    stationedFleet = destination.stationedFleet.toMutableMap().also { fleet ->
+                        fleet[carrier] = current + 1
+                    }
+                )
+            } else {
+                names = names - oldKey
+                reserve = reserve + FlagshipReserveEntry(
+                    flagshipUid = previous.flagshipUid.ifBlank {
+                        FlagshipUids.uid(state.player.id, planetId, carrier)
+                    },
+                    name = name,
+                    ship = carrier,
+                    veteranXp = previous.veteranXp.coerceAtLeast(0),
+                    veteranRank = previous.veteranRank.coerceAtLeast(0),
+                    damagePercent = damaged,
+                    addedAt = now
+                )
+            }
+        }
+
+        return EvacuationResult(
+            state = state.copy(
+                player = state.player.copy(
+                    flagshipNames = names,
+                    flagshipConditions = conditions,
+                    flagshipReserve = reserve
+                ),
+                planets = planets.values.toList()
+            ),
+            moved = moved,
+            toReserve = refuge == null
+        )
+    }
+
+    /**
+     * Восстановление носителей из орбитального резерва на новой колонии.
+     *
+     * Вызывается, когда у игрока снова появляется колония: носители
+     * возвращаются повреждёнными, с сохранёнными uid, именем, тиром и опытом.
+     */
+    fun restoreReserve(state: GameState, planetId: String): GameState {
+        val reserve = state.player.flagshipReserve
+        if (reserve.isEmpty()) return state
+        val planet = state.planets.firstOrNull { it.id == planetId } ?: return state
+        if (planet.ownerId != state.player.id) return state
+        var names = state.player.flagshipNames
+        var conditions = state.player.flagshipConditions
+        var fleet = planet.stationedFleet.toMutableMap()
+        reserve.forEach { entry ->
+            val slot = fleet[entry.ship] ?: 0
+            val key = FlagshipConditions.keyFor(planetId, entry.ship, slot)
+            names = if (entry.name.isBlank()) names else names + (key to entry.name)
+            conditions = conditions + (key to FlagshipCondition(
+                flagshipId = key,
+                flagshipUid = entry.flagshipUid,
+                tier = entry.ship.tier,
+                damagePercent = entry.damagePercent.coerceIn(1, 100),
+                veteranXp = entry.veteranXp.coerceAtLeast(0),
+                veteranRank = entry.veteranRank.coerceAtLeast(0)
+            ))
+            fleet[entry.ship] = slot + 1
+        }
+        return state.copy(
+            player = state.player.copy(
+                flagshipNames = names,
+                flagshipConditions = conditions,
+                flagshipReserve = emptyList()
+            ),
+            planets = state.planets.map {
+                if (it.id == planetId) it.copy(stationedFleet = fleet) else it
+            }
         )
     }
 

@@ -70,6 +70,16 @@ data class PlayerProfile(
      * все носители считаются боеготовыми.
      */
     val flagshipConditions: Map<String, FlagshipCondition> = emptyMap(),
+    /**
+     * Именованные шаблоны предзагрузки флагмана (десант + эскорт).
+     * Пустой список — безопасный дефолт для старых сейвов.
+     */
+    val flagshipTemplates: List<FlagshipLoadoutTemplate> = emptyList(),
+    /**
+     * Флагманы в орбитальном резерве профиля: носитель попадает сюда, когда
+     * у игрока не осталось ни одной колонии. Пустой список — безопасный дефолт.
+     */
+    val flagshipReserve: List<FlagshipReserveEntry> = emptyList(),
     val allianceTag: String? = null,
     val faction: Faction,
     val createdAt: Long = 0L,

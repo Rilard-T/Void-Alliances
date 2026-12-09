@@ -43,6 +43,12 @@ object RaidResolver {
         val maxPerOfflineSession: Int = 2,
         val catchUpWindowMs: Long = 48 * 3_600_000L,
         val allyBonusPerMember: Int = 4,
+        /** Несгораемый буфер склада: доля за каждый уровень Склада. */
+        val stockBufferPerStorageLevel: Double = 0.0,
+        /** Несгораемый буфер склада: доля за каждый уровень ШТАБА. */
+        val stockBufferPerHqLevel: Double = 0.0,
+        /** Потолок буфера склада независимо от уровней построек. */
+        val maxStockBufferShare: Double = 0.30,
     ) {
         companion object {
             fun from(config: BalanceConfig.RaidRules): Rules = Rules(
@@ -58,7 +64,11 @@ object RaidResolver {
                 catchUpWindowMs = config.catchUpWindowMs,
             )
 
-            fun from(config: BalanceConfig): Rules = from(config.raids)
+            fun from(config: BalanceConfig): Rules = from(config.raids).copy(
+                stockBufferPerStorageLevel = config.homeDefense.stockBufferPerStorageLevel,
+                stockBufferPerHqLevel = config.homeDefense.stockBufferPerHqLevel,
+                maxStockBufferShare = config.homeDefense.maxStockBufferShare,
+            )
         }
     }
 
@@ -154,11 +164,30 @@ object RaidResolver {
     }
 
     /**
+     * Доля склада, защищённая от грабежа.
+     *
+     * База — [Rules.protectedStockShare]; Склад и ШТАБ добавляют по
+     * [Rules.stockBufferPerStorageLevel] / [Rules.stockBufferPerHqLevel] за
+     * уровень. Итог не выше [Rules.maxStockBufferShare], поэтому склад никогда
+     * не обнуляется налётом.
+     */
+    fun protectedShare(colony: Planet, rules: Rules = Rules()): Double {
+        val storage = colony.slots
+            .filter { it.type == BuildingType.STORAGE }
+            .maxOfOrNull { it.effectiveLevel } ?: 0
+        val hq = colony.hqLevel
+        val buffer = rules.protectedStockShare +
+            storage * rules.stockBufferPerStorageLevel + hq * rules.stockBufferPerHqLevel
+        val cap = maxOf(rules.maxStockBufferShare, rules.protectedStockShare)
+        return buffer.coerceIn(0.0, cap.coerceAtMost(0.95))
+    }
+
+    /**
      * Сколько ресурсов забирает налёт.
      *
-     * Несгораемый остаток — [Rules.protectedStockShare] от текущего запаса
-     * каждого ресурса; грабёж считается только от доступных излишков, поэтому
-     * доля вывоза никогда не трогает защищённую часть склада.
+     * Несгораемый остаток — [protectedShare] от текущего запаса каждого
+     * ресурса; грабёж считается только от доступных излишков, поэтому доля
+     * вывоза никогда не трогает защищённую часть склада.
      */
     fun lootOf(
         colony: Planet,
@@ -167,8 +196,9 @@ object RaidResolver {
         rules: Rules = Rules(),
     ): Resources {
         val share = lootShare(broken, turretLevel, rules)
+        val protected = protectedShare(colony, rules)
         fun take(amount: Double): Double =
-            (amount * (1.0 - rules.protectedStockShare) * share)
+            (amount * (1.0 - protected) * share)
                 .coerceIn(0.0, amount)
         val loot = Resources(
             metal = take(colony.resources.metal),
@@ -177,6 +207,34 @@ object RaidResolver {
             serverTimestamp = colony.resources.serverTimestamp
         )
         // Округляем вниз до целых единиц: игрок не платит дробные ресурсы.
+        return loot.copy(
+            metal = Math.floor(loot.metal),
+            gas = Math.floor(loot.gas),
+            crystals = Math.floor(loot.crystals)
+        )
+    }
+
+    /**
+     * Грабёж домашней системы: владелец не меняется, вывозится только
+     * ограниченная доля излишков ([BalanceConfig.HomeDefenseRules.homeLootShare]).
+     *
+     * Постройки не сносятся: урон остаётся лёгким и считается отдельно
+     * ([BalanceConfig.HomeDefenseRules.homeStructureDamagePercent]).
+     */
+    fun homeLootOf(
+        colony: Planet,
+        rules: Rules = Rules(),
+        homeShare: Double = 0.10,
+    ): Resources {
+        val protected = maxOf(protectedShare(colony, rules), 1.0 - homeShare.coerceIn(0.0, 1.0))
+        fun take(amount: Double): Double =
+            (amount * (1.0 - protected)).coerceAtLeast(0.0).coerceAtMost(amount)
+        val loot = Resources(
+            metal = take(colony.resources.metal),
+            gas = take(colony.resources.gas),
+            crystals = take(colony.resources.crystals),
+            serverTimestamp = colony.resources.serverTimestamp
+        )
         return loot.copy(
             metal = Math.floor(loot.metal),
             gas = Math.floor(loot.gas),

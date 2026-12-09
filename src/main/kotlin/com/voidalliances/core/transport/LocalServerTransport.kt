@@ -115,6 +115,24 @@ class LocalServerTransport(
     override suspend fun renameFlagship(flagshipId: String, name: String): GameState =
         server.renameFlagship(flagshipId, name)
 
+    override suspend fun saveFlagshipTemplate(
+        name: String,
+        troops: Map<com.voidalliances.core.model.TroopType, Int>,
+        escorts: Map<com.voidalliances.core.model.ShipType, Int>,
+    ): GameState = server.saveFlagshipTemplate(name, troops, escorts)
+
+    override suspend fun renameFlagshipTemplate(templateId: String, name: String): GameState =
+        server.renameFlagshipTemplate(templateId, name)
+
+    override suspend fun deleteFlagshipTemplate(templateId: String): GameState =
+        server.deleteFlagshipTemplate(templateId)
+
+    override suspend fun applyFlagshipTemplate(
+        templateId: String,
+        planetId: String,
+        flagship: com.voidalliances.core.model.ShipType,
+    ): GameState = server.applyFlagshipTemplate(templateId, planetId, flagship)
+
     override suspend fun upgradeFlagship(
         planetId: String,
         flagship: com.voidalliances.core.model.ShipType,
