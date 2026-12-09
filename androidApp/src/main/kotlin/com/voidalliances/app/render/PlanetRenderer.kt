@@ -428,13 +428,13 @@ class PlanetRenderer(
             val meshKey = when {
                 slot.isOrbitalSlot -> MeshKeys.TURRET
                 type == BuildingType.HQ -> MeshKeys.BUILDING_HQ
-                type == BuildingType.METAL_MINE,
-                type == BuildingType.GAS_EXTRACTOR,
-                type == BuildingType.CRYSTAL_SYNTHESIZER,
-                type == BuildingType.STORAGE -> MeshKeys.BUILDING_MINE
-                type == BuildingType.SHIPYARD,
-                type == BuildingType.BARRACKS,
-                type == BuildingType.ORBITAL_DEFENSE -> MeshKeys.BUILDING_YARD
+                type == BuildingType.METAL_MINE ||
+                    type == BuildingType.GAS_EXTRACTOR ||
+                    type == BuildingType.CRYSTAL_SYNTHESIZER ||
+                    type == BuildingType.STORAGE -> MeshKeys.BUILDING_MINE
+                type == BuildingType.SHIPYARD ||
+                    type == BuildingType.BARRACKS ||
+                    type == BuildingType.ORBITAL_DEFENSE -> MeshKeys.BUILDING_YARD
                 else -> MeshKeys.BUILDING_TECH
             }
             val (cr, cg, cb) = when (meshKey) {

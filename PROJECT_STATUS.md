@@ -6,7 +6,7 @@
 
 - **Этап:** Проход 11C (`V11-03`, `V11-11`, `V11-12`, `V11-13`) — диагностика просветов корпуса 3D-флагмана, площадка ПВО на сфере, радиус звезды, привязка метки орбитального флота к кораблю. Предыдущий — проход 11B (UI-полировка).
 - **База:** `e14ad76`; код прохода — `5300895` (ветка `tmp/pass11c-3d-star-ship-badge`).
-- **Проверки:** `verify.sh` в облачной VM локально не запускается (нет JDK/Gradle/Android SDK и нет root). Проверка — `Build & Sign APK` в GitHub Actions на `5300895`.
+- **Проверки:** `verify.sh` в этой VM прошёл после установки JDK 17 + Gradle 8.10.2 + Android SDK 35 в `/tmp` (`Core unit tests` и `compileDebugKotlin --offline` — BUILD SUCCESSFUL, `assembleDebug` не запускался). Первый CI-прогон (`Build & Sign APK` #204) упал на `compileDebugKotlin`: Kotlin 2.1 запрещает запятые в условиях `when` без субъекта — исправлено на `||`, повторный прогон — CI #205.
 - **Границы:** `core/`, экраны модалок/меню, `Shaders.kt`, `ScreenProjection.kt`, `MeshProvider.kt` и `.agents/skills/` не тронуты.
 
 ## Проход 11C — корпус флагмана, ПВО, звезда, метка флота (`V11-03`, `V11-11`, `V11-12`, `V11-13`)
@@ -16,6 +16,7 @@
 - **[V11-11] Площадка ПВО на сфере:** `drawSurfaceBuildings` (`PlanetRenderer.kt`) больше не пропускает орбитальный слот: ПВО рисуется на том же якоре `GEOSTATIONARY_LOCAL_DIR`, что и его выноска (поверхность шара, вдавливание `0.985`), мешем `MeshKeys.TURRET`, цветом `(0.66, 0.74, 0.86)` и общим масштабом слота (`0.08f + (level-1)*0.005f`). Цикл идёт по всем слотам (11-й слот раньше отрезался `slotFractions.size`).
 - **[V11-12] Радиус звезды:** `STAR_RENDER_RADIUS` 0.42f → **0.55f** (+31%). Корона не тронута (`glowSize = 1.75f`, интенсивность `0.65`). Зазор до первой орбиты `OrbitalMotion.radius(1) = 1.4f` — 0.85f до поверхности звезды, 0.51f до поверхности планеты (`PLANET_RENDER_RADIUS = 0.34f`), наезда нет.
 - **[V11-13] Метка флота на корабле:** `stationedFleetPlanets` в `MapLayers.kt` использует кадр проекции самой stationed-позы корабля (`planets + anomalies + missions + i`, публикуется в `StarSystemRenderer`), а не `compactOrbitArcPos(planetScreenRadiusPx + 14dp)`. Фиксированное смещение и пустой круг под бейджем удалены; зона тапа следует за бейджем (`posX/posY`). Дуга `compactOrbitArcPos` осталась только для прибывших миссий.
+- **Сборка:** `PlanetRenderer` переведён на `when` без субъекта с `||` вместо запятых (Kotlin 2.1, ошибка `Use '||' instead of commas in conditions of 'when' without a subject`).
 
 ## Проход 11B — UI-полировка (`V11-05..V11-08`)
 
