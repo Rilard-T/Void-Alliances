@@ -1101,8 +1101,12 @@ class StarSystemRenderer(
         eyeX: Float, eyeY: Float, eyeZ: Float,
     ) {
         val glowProgram = programs?.glow ?: return
-        val right = floatArrayOf(viewMatrix[0], viewMatrix[4], viewMatrix[8])
-        val up = floatArrayOf(viewMatrix[1], viewMatrix[5], viewMatrix[9])
+        // Камера в мировом пространстве — это СТОЛБЦЫ view-матрицы (Matrix
+        // хранит их по 4 float). Раньше брались строки (то есть обратный
+        // поворот), и квад разворачивался в глубь экрана: билборд выходил
+        // сдвинутым и искажённым по перспективе вместо круга перед камерой.
+        val right = floatArrayOf(viewMatrix[0], viewMatrix[1], viewMatrix[2])
+        val up = floatArrayOf(viewMatrix[4], viewMatrix[5], viewMatrix[6])
         glowProgram.use()
         glowProgram.setMat4("uViewProj", viewProj)
         glowProgram.setVec3("uCenter", center[0], center[1], center[2])
