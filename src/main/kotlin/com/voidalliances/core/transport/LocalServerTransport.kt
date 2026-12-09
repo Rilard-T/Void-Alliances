@@ -215,6 +215,22 @@ class LocalServerTransport(
     override suspend fun scanForEvent(systemId: String): GameState =
         server.scanForEvent(systemId)
 
+    override suspend fun buildWarpBeacon(planetId: String): GameState =
+        server.buildWarpBeacon(planetId)
+
+    override suspend fun repairWarpBeacon(planetId: String): GameState =
+        server.repairWarpBeacon(planetId)
+
+    override suspend fun scanDeepSpace(planetId: String): GameState =
+        server.scanDeepSpace(planetId)
+
+    override suspend fun attackPirateCitadel(
+        originPlanetId: String,
+        citadelId: String,
+        ships: Map<com.voidalliances.core.model.ShipType, Int>,
+        troops: Map<com.voidalliances.core.model.TroopType, Int>,
+    ): GameState = server.attackPirateCitadel(originPlanetId, citadelId, ships, troops)
+
     override suspend fun applyBalance(json: String): GameState =
         server.applyBalance(json)
 

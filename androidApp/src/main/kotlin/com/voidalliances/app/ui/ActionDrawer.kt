@@ -6,6 +6,7 @@ import com.voidalliances.core.economy.BuildingEffects
 import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.fleet.FlagshipVeterancy
+import com.voidalliances.core.fleet.WarpBeaconOps
 import com.voidalliances.core.economy.DropStepper
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.MissionRules
@@ -20,6 +21,7 @@ import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.PirateCitadel
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
@@ -29,6 +31,7 @@ import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.model.TroopCatalog
+import com.voidalliances.core.model.WarpBeaconState
 import com.voidalliances.core.raid.ActiveRaid
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.tech.TechTreeState
@@ -215,6 +218,12 @@ fun SlotActionContent(
     balanceConfig: BalanceConfig = BalanceConfig.default(),
     /** Состояние дерева технологий для расчёта скорости стройки и производства. */
     techTree: TechTreeState = TechTreeState(),
+    /** Глубокое сканирование межзвёздья (только для построенного Сканера). */
+    onScanDeepSpace: (() -> Unit)? = null,
+    /** Когда снова готов Сканер глубокого сканирования (UTC-мс). */
+    deepScanReadyAt: Long = 0L,
+    /** Сколько пиратских цитаделей уже раскрыто. */
+    revealedCitadelCount: Int = 0,
 ) {
     // [V11-07] Заголовок слота (с номером) и `[ X ]` закреплены в шапке
     // `ActionDrawer` снаружи прокрутки, а склад планеты виден в верхнем HUD.
@@ -296,6 +305,49 @@ fun SlotActionContent(
             style = VisorType.body,
             color = if (slotNeedsRepair) VisorColors.ProgressAttack else VisorColors.TextPrimary,
         )
+        // Сканер умеет разово раскрывать пиратскую цитадель в межзвёздье.
+        if (slot.type == BuildingType.SCANNER && slot.effectiveLevel > 0 && onScanDeepSpace != null) {
+            val scanReady = now >= deepScanReadyAt
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(VisorColors.AccentSoftFill.copy(alpha = 0.5f), RoundedCornerShape(2.dp))
+                    .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorIcon(VisorIcons.BuildingScanner, tint = VisorColors.AccentHighlight, size = 12.dp)
+                    VisorText(
+                        "ГЛУБОКИЙ СКАНЕР",
+                        style = VisorType.micro,
+                        color = VisorColors.AccentHighlight,
+                        modifier = Modifier.weight(1f),
+                    )
+                    VisorBadge(
+                        text = "РАСКРЫТО: $revealedCitadelCount",
+                        color = if (revealedCitadelCount > 0) VisorColors.PirateRaid else VisorColors.TextDim,
+                    )
+                }
+                VisorText(
+                    if (scanReady) "Сканер готов раскрыть ближайшую цель в межзвёздье"
+                    else "ПЕРЕЗАРЯДКА · ${formatDuration((deepScanReadyAt - now).coerceAtLeast(0L))}",
+                    style = VisorType.micro,
+                    color = if (scanReady) VisorColors.TextDim else VisorColors.Warning,
+                    maxLines = 2,
+                )
+                VisorPrimaryButton(
+                    label = "СКАНИРОВАТЬ МЕЖЗВЁЗДЬЕ",
+                    accent = VisorColors.AccentHighlight,
+                    enabled = scanReady,
+                    onClick = onScanDeepSpace,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                )
+            }
+        }
         if (slotNeedsRepair) {
             val repairCost = CaptureDamage.repairCostOf(slot)
             if (repairCost != null) {
@@ -970,6 +1022,14 @@ fun PlanetActionContent(
     raidScannerLevel: Int = 0,
     /** Состояние дерева технологий для актуального расчёта добычи. */
     techTree: TechTreeState = TechTreeState(),
+    /** Варп-маяк системы этой колонии (если он построен). */
+    warpBeacon: WarpBeaconState? = null,
+    /** Текущие правила варп-маяков из живого баланса сервера. */
+    warpBeaconRules: BalanceConfig.WarpBeaconRules = BalanceConfig.default().warpBeacons,
+    /** Построить варп-маяк со склада этой колонии. */
+    onBuildWarpBeacon: (() -> Unit)? = null,
+    /** Отремонтировать повреждённый варп-маяк со склада этой колонии. */
+    onRepairWarpBeacon: (() -> Unit)? = null,
 ) {
     val damagedSlots = planet.slots.filter { CaptureDamage.needsRepair(it) }
     val damagedCount = damagedSlots.size
@@ -1083,6 +1143,86 @@ fun PlanetActionContent(
                 style = VisorType.micro,
                 color = if (orbitalDefenseLevel > 0) VisorColors.TextPrimary else VisorColors.TextDim,
             )
+        }
+    }
+    // Варп-маяк системы: статус, цена постройки или ремонта со склада колонии.
+    run {
+        val beaconCost = WarpBeaconOps.buildCost(warpBeaconRules)
+        val beaconRepairCost = WarpBeaconOps.repairCost(warpBeaconRules)
+        val status = WarpBeaconOps.statusLabel(warpBeacon, warpBeaconRules)
+        val statusColor = when {
+            warpBeacon == null -> VisorColors.TextDim
+            warpBeacon.isOperational(warpBeaconRules.operationalIntegrityFloor) -> VisorColors.AccentHighlight
+            else -> VisorColors.Warning
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(VisorColors.Void.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+                .padding(7.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorIcon(VisorIcons.BuildingOrbitalDefense, tint = statusColor, size = 12.dp)
+                VisorText(
+                    "ВАРП-МАЯК СИСТЕМЫ",
+                    style = VisorType.micro,
+                    color = accent,
+                    modifier = Modifier.weight(1f),
+                )
+                VisorBadge(text = status, color = statusColor)
+            }
+            when {
+                warpBeacon == null -> {
+                    VisorText(
+                        "Нужен ШТАБ ур. ${warpBeaconRules.requiredHqLevel} и ${formatAmount(beaconCost.metal)} MTL · " +
+                            "${formatAmount(beaconCost.gas)} GAS · ${formatAmount(beaconCost.crystals)} CRY",
+                        style = VisorType.micro,
+                        color = if (localResources.covers(beaconCost)) VisorColors.TextDim else VisorColors.Danger,
+                        maxLines = 2,
+                    )
+                    if (onBuildWarpBeacon != null) {
+                        VisorPrimaryButton(
+                            label = "ПОСТРОИТЬ МАЯК",
+                            accent = accent,
+                            enabled = localResources.covers(beaconCost) && planet.hqLevel >= warpBeaconRules.requiredHqLevel,
+                            onClick = onBuildWarpBeacon,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                        )
+                    }
+                }
+                warpBeacon.integrity < warpBeaconRules.maxIntegrity -> {
+                    VisorText(
+                        "Ремонт: ${formatAmount(beaconRepairCost.metal)} MTL · " +
+                            "${formatAmount(beaconRepairCost.gas)} GAS · ${formatAmount(beaconRepairCost.crystals)} CRY",
+                        style = VisorType.micro,
+                        color = if (localResources.covers(beaconRepairCost)) VisorColors.TextDim else VisorColors.Danger,
+                        maxLines = 2,
+                    )
+                    if (onRepairWarpBeacon != null) {
+                        VisorPrimaryButton(
+                            label = "РЕМОНТ МАЯКА",
+                            accent = VisorColors.Warning,
+                            enabled = localResources.covers(beaconRepairCost),
+                            onClick = onRepairWarpBeacon,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                        )
+                    }
+                }
+                else -> {
+                    VisorText(
+                        "Ускоряет межсистемный перелёт при маяках в обеих системах",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                        maxLines = 2,
+                    )
+                }
+            }
         }
     }
     // [UX-05] Целостность построек: спокойный статус при 100%, иначе список повреждений с ремонтом.
@@ -3194,5 +3334,122 @@ private fun PreviewDrawerPlanetInfo800x360() {
                 onRepairAll = {},
             )
         }
+    }
+}
+
+/**
+ * [P16] Карточка раскрытой пиратской цитадели в межзвёздном пространстве.
+ *
+ * Показывает силу охраны, трофеи и таймер исчезновения. Кнопка отправляет
+ * боевой флот с флагманом с выбранной колонии: состав — носитель и все
+ * боевые корабли на орбите (транспорт в штурме не участвует).
+ */
+@Composable
+fun CitadelActionContent(
+    state: GameState,
+    citadel: PirateCitadel,
+    now: Long,
+    accent: Color,
+    onAttack: (Planet) -> Unit,
+    onClose: () -> Unit = {},
+) {
+    val candidates = state.planets.filter { planet ->
+        planet.ownerId == state.player.id &&
+            planet.stationedFleet.any { (ship, count) -> count > 0 && ship.hull == ShipClass.CARRIER }
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        VisorText(
+            "МЕЖЗВЁЗДЬЕ · СИЛА ОХРАНЫ ${citadel.powerTier} · ДО ИСЧЕЗНОВЕНИЯ ${formatDuration((citadel.expiresAtMs - now).coerceAtLeast(0L))}",
+            style = VisorType.micro,
+            color = VisorColors.PirateRaid,
+            maxLines = 2,
+        )
+        LazyColumn(
+            Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            item {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(VisorColors.PirateRaid.copy(alpha = 0.10f), RoundedCornerShape(2.dp))
+                        .border(1.dp, VisorColors.PirateRaid.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                        .padding(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(VisorIcons.FactionPirates, tint = VisorColors.PirateRaid, size = 13.dp)
+                        VisorText(
+                            citadel.name.uppercase(Locale.US),
+                            style = VisorType.label,
+                            color = VisorColors.TextPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    VisorStatWell(modifier = Modifier.fillMaxWidth()) {
+                        HudResourceReadout(VisorIcons.ResourceMetal, citadel.rewardMetal, VisorColors.Metal, 11.dp)
+                        HudResourceReadout(VisorIcons.ResourceGas, citadel.rewardGas, VisorColors.Gas, 11.dp)
+                        HudResourceReadout(VisorIcons.ResourceCrystal, citadel.rewardCrystal, VisorColors.Crystals, 11.dp)
+                    }
+                    VisorText(
+                        "ТРОФЕИ · +${citadel.rewardVc} VC · +${citadel.bonusFlagshipXp} XP ФЛАГМАНА",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                    )
+                    VisorText(
+                        "Нужен флагман. Охрана сильнее обычной аномалии.",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                        maxLines = 2,
+                    )
+                }
+            }
+            if (candidates.isEmpty()) {
+                item {
+                    VisorText(
+                        "Нет готового флагмана на орбите колонии",
+                        style = VisorType.micro,
+                        color = VisorColors.Danger,
+                        maxLines = 2,
+                    )
+                }
+            }
+            items(candidates.size) { index ->
+                val planet = candidates[index]
+                val ships = planet.stationedFleet.filterKeys { it.hull != ShipClass.CARGO }
+                val shipCount = ships.values.sum()
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(VisorColors.BgDeep.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
+                        .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    VisorText(
+                        "${planet.name.uppercase(Locale.US)} · $shipCount КОР.",
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                        maxLines = 1,
+                    )
+                    VisorPrimaryButton(
+                        label = "ШТУРМОВАТЬ ЦИТАДЕЛЬ",
+                        accent = VisorColors.PirateRaid,
+                        enabled = shipCount > 0,
+                        onClick = { onAttack(planet) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                    )
+                }
+            }
+        }
+        VisorSecondaryButton(
+            label = "ЗАКРЫТЬ",
+            accent = accent,
+            onClick = onClose,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+        )
     }
 }

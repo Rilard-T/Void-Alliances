@@ -20,6 +20,7 @@ import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.fleet.FlagshipOps
 import com.voidalliances.core.fleet.FlagshipTemplateOps
 import com.voidalliances.core.fleet.FlagshipVeterancy
+import com.voidalliances.core.fleet.WarpBeaconOps
 import com.voidalliances.core.model.OrbitalMotion
 import com.voidalliances.core.model.Alliance
 import com.voidalliances.core.model.AllianceMember
@@ -42,12 +43,14 @@ import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.PirateCitadel
 import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.offline.OfflineProgress
 import com.voidalliances.core.raid.ActiveRaid
 import com.voidalliances.core.tech.TechTree
 import com.voidalliances.core.tech.TechTreeState
+import com.voidalliances.core.raid.PirateCitadelOps
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RaidResolver
 import com.voidalliances.core.raid.RaidShield
@@ -963,7 +966,14 @@ class LocalAuthoritativeServer(
             techTree = current.techTree
         ) ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Родная система неприкосновенна")
         // Щит после налёта: 4 ч, повторный — 8 ч, дальше — 12 ч.
-        current.replacePlanet(RaidShield.afterRaid(outcome.colony, now, balanceConfig.homeDefense)).copy(
+        val raided = current.replacePlanet(
+            RaidShield.afterRaid(outcome.colony, now, balanceConfig.homeDefense)
+        )
+        // Прорыв обороны повреждает варп-маяк системы (если он есть).
+        val damaged = if (outcome.repelled) raided else WarpBeaconOps.damage(
+            raided, colony.systemId, balanceConfig.warpBeacons
+        )
+        damaged.copy(
             empireEvents = current.empireEvents + raidEvent(now, outcome)
         )
     }
@@ -1361,6 +1371,147 @@ class LocalAuthoritativeServer(
             anomalies = current.anomalies + anomaly,
             eventScanCooldowns = current.eventScanCooldowns + (systemId to now + balanceConfig.events.scannerCooldownMs)
         )
+    }
+
+    /** Построить варп-маяк в системе колонии со склада этой колонии. */
+    override suspend fun buildWarpBeacon(planetId: String): GameState = mutate { current, now ->
+        WarpBeaconOps.build(current, planetId, now, balanceConfig.warpBeacons)
+    }
+
+    /** Отремонтировать повреждённый варп-маяк системы со склада колонии. */
+    override suspend fun repairWarpBeacon(planetId: String): GameState = mutate { current, _ ->
+        WarpBeaconOps.repair(current, planetId, balanceConfig.warpBeacons)
+    }
+
+    /**
+     * Глубокое сканирование межзвёздья Сканером колонии.
+     * Раскрывает ближайшую скрытую пиратскую цитадель; кулдаун по планете.
+     */
+    override suspend fun scanDeepSpace(planetId: String): GameState = mutate { current, now ->
+        val state = if (current.pirateCitadels.isEmpty()) {
+            PirateCitadelOps.refresh(current, now, balanceConfig.pirateCitadels)
+        } else {
+            current
+        }
+        PirateCitadelOps.scan(state, planetId, now, balanceConfig.pirateCitadels)
+    }
+
+    /** Отправить боевой флот с флагманом на штурм раскрытой цитадели. */
+    override suspend fun attackPirateCitadel(
+        originPlanetId: String,
+        citadelId: String,
+        ships: Map<ShipType, Int>,
+        troops: Map<TroopType, Int>
+    ): GameState = mutate { current, now ->
+        launchCitadelAssaultLocked(current, now, originPlanetId, citadelId, ships, troops)
+    }
+
+    /**
+     * Штурм пиратской цитадели: та же миссия ATTACK, что и рейд на аномалию,
+     * но целью служит `targetCitadelId` в межзвёздном пространстве.
+     */
+    private fun launchCitadelAssaultLocked(
+        current: GameState,
+        now: Long,
+        originPlanetId: String,
+        citadelId: String,
+        requestShips: Map<ShipType, Int>,
+        requestTroops: Map<TroopType, Int>
+    ): GameState {
+        val origin = current.requireOwnedPlanet(originPlanetId)
+        val citadel = PirateCitadelOps.revealed(current, citadelId, now)
+            ?: throw GameException(
+                GameErrorCode.NOT_FOUND,
+                "Цитадель не раскрыта или уже исчезла"
+            )
+        if (requestShips.isEmpty() || requestShips.values.all { it <= 0 }) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Флот должен содержать хотя бы один корабль")
+        }
+        val ships = normalizeFleet(requestShips)
+        val availableShips = normalizeFleet(origin.stationedFleet)
+        ships.forEach { (ship, count) ->
+            val available = availableShips[ship] ?: 0
+            if (available < count) {
+                throw GameException(
+                    GameErrorCode.FLEET_UNAVAILABLE,
+                    "На планете только $available ${ship.id}, запрошено $count"
+                )
+            }
+        }
+        if (!MissionRules.hasFlagship(ships)) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Для штурма цитадели нужен флагман-авианосец")
+        }
+        if (ships.any { it.key.hull == ShipClass.CARGO }) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Транспорт не участвует в штурме цитадели")
+        }
+        run {
+            val damagedCarrier = FlagshipOps.blockedCombatCarrier(current, origin.id, ships, now) ?: return@run
+            val condition = FlagshipConditions.of(current.player, origin.id, damagedCarrier)
+            throw GameException(
+                GameErrorCode.FLAGSHIP_DAMAGED,
+                "Флагман повреждён (${condition.damagePercent}%) и не может вылетать"
+            )
+        }
+        val troops = requestTroops.filterValues { it > 0 }
+        troops.forEach { (troop, count) ->
+            val available = origin.garrison[troop] ?: 0
+            if (available < count) {
+                throw GameException(
+                    GameErrorCode.FLEET_UNAVAILABLE,
+                    "В гарнизоне только $available ${troop.name}, запрошено $count"
+                )
+            }
+        }
+        val originSystem = current.system(origin.systemId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Система колонии не найдена")
+        val distance = PirateCitadelOps.distanceFrom(originSystem, citadel)
+        val baseSeconds = Economy.anomalyTravelSeconds(
+            distance, ships, current.player.faction, balanceConfig, current.techTree
+        )
+        val travelSeconds = FlagshipVeterancy.travelSecondsFor(
+            state = current,
+            originPlanetId = origin.id,
+            ships = ships,
+            baseSeconds = baseSeconds,
+            rules = balanceConfig.flagshipVeteran
+        )
+        val remainingFleet = availableShips.mapValues { (ship, total) -> total - (ships[ship] ?: 0) }
+            .filterValues { it > 0 }
+        val remainingGarrison = origin.garrison.mapValues { (troop, total) ->
+            total - (troops[troop] ?: 0)
+        }.filterValues { it > 0 }
+        val mission = FleetMission(
+            missionId = missionIdFactory(),
+            ownerId = current.player.id,
+            originPlanetId = origin.id,
+            missionType = MissionType.ATTACK,
+            ships = ships,
+            troops = troops,
+            cargo = Resources(),
+            departureTime = now,
+            arrivalTime = now + travelSeconds * 1000L,
+            status = MissionStatus.IN_TRANSIT,
+            targetName = citadel.name,
+            targetCitadelId = citadel.id
+        )
+        return current
+            .replacePlanet(
+                origin.copy(
+                    stationedFleet = remainingFleet,
+                    garrison = remainingGarrison
+                )
+            )
+            .copy(
+                fleets = current.fleets + mission,
+                empireEvents = (current.empireEvents + EmpireEvent(
+                    id = "evt_${UUID.randomUUID()}",
+                    timestamp = now,
+                    kind = EmpireEventKind.FLEET_LAUNCHED,
+                    title = "ШТУРМ ЦИТАДЕЛИ: ${citadel.name.uppercase()}",
+                    detail = "ИЗ ${origin.name.uppercase()} · ${ships.values.sum()} КОР. · ${travelSeconds}С",
+                    planetId = origin.id
+                )).takeLast(80)
+            )
     }
 
     /** Применить JSON-пресет баланса на живом сервере (без перезапуска матча). */
@@ -2239,13 +2390,27 @@ class LocalAuthoritativeServer(
             Economy.travelSeconds(dist, ships, current.player.faction, balanceConfig, current.techTree)
         }
         // Ветеранский ранг флагмана ускоряет перелёт (только прикладной бонус).
-        val travelSeconds = FlagshipVeterancy.travelSecondsFor(
+        val veteranSeconds = FlagshipVeterancy.travelSecondsFor(
             state = current,
             originPlanetId = origin.id,
             ships = ships,
             baseSeconds = baseTravelSeconds,
             rules = balanceConfig.flagshipVeteran
         )
+        // Варп-маяки в ОБЕИХ системах дают короткий коридор (−38%).
+        // Один маяк или повреждённый маяк ускорения не дают.
+        val beaconFactor = WarpBeaconOps.travelTimeFactor(
+            state = current,
+            fromSystemId = origin.systemId,
+            toSystemId = targetSystemId,
+            rules = balanceConfig.warpBeacons
+        )
+        val travelSeconds = if (beaconFactor < 1.0) {
+            (veteranSeconds * beaconFactor).toLong()
+                .coerceAtLeast(balanceConfig.missions.minTravelSeconds.coerceAtLeast(1L))
+        } else {
+            veteranSeconds
+        }
         val arrivalTime = now + travelSeconds * 1000L
 
         val remainingFleet = availableShips.mapValues { (ship, total) -> total - (ships[ship] ?: 0) }
@@ -2364,6 +2529,8 @@ class LocalAuthoritativeServer(
         val spyReportsToAdd = mutableMapOf<String, SpyReport>()
         // Новые записи журнала событий империи за этот тик.
         val empireEventsToAdd = mutableListOf<EmpireEvent>()
+        // Цитадели, зачищенные в этом тике: удаляются одним проходом в конце.
+        val clearedCitadels = mutableSetOf<String>()
 
         /** Отправляет выживших обратно на планету-источник (или закрывает миссию). */
         fun scheduleReturn(
@@ -2493,6 +2660,112 @@ class LocalAuthoritativeServer(
             val targetPlanet = orbitMission.targetPlanetId?.let { planets[it] }
 
             when {
+                // --- Штурм пиратской цитадели в межзвёздном пространстве ---
+                orbitMission.targetCitadelId != null -> {
+                    val citadel = state.pirateCitadels
+                        .firstOrNull { it.id == orbitMission.targetCitadelId }
+                    if (citadel == null || !citadel.isActiveAt(now)) {
+                        // Цитадель исчезла, пока флот летел: возвращаемся без награды.
+                        scheduleReturn(orbitMission, orbitMission.ships, orbitMission.troops, null, targetOrbit = 0)
+                        continue
+                    }
+                    val guard = PirateCitadelOps.guardFleet(citadel)
+                    val seed = battleSeed(orbitMission)
+                    val resolution = combatEngine.resolve(
+                        BattleSetup(
+                            planet = citadel.asBattlePlanet(guard),
+                            attacker = BattleForce(
+                                playerId = state.player.id,
+                                faction = state.player.faction,
+                                ships = orbitMission.ships,
+                                troops = orbitMission.troops,
+                                cosmetics = state.player.cosmetics,
+                                defenseMultiplier = TechTree.defenseMultiplier(state.techTree)
+                            ),
+                            defenderPlayerId = SpaceAnomaly.PIRATE_OWNER_ID,
+                            defenderFaction = Faction.PIRATES,
+                            seed = seed,
+                            damageRules = balanceConfig.battleDamage,
+                            operationKind = BattleOperationKind.PIRATE_RAID
+                        )
+                    )
+                    var report = resolution.report
+                    val wonCitadel = report.winnerId == state.player.id
+                    if (wonCitadel) {
+                        val rawLoot = citadel.rewardResources
+                        report = report.copy(
+                            lootedResources = rawLoot,
+                            rewardVoidCores = citadel.rewardVc.coerceAtLeast(0L)
+                        )
+                        // Трофеи идут на планету-источник сразу: их нельзя
+                        // потерять на обратном пути.
+                        planets[orbitMission.originPlanetId]?.let { origin ->
+                            planets[origin.id] = origin.copy(resources = origin.resources + rawLoot)
+                        }
+                        player = player.copy(voidCores = player.voidCores + citadel.rewardVc.coerceAtLeast(0L))
+                        player = FlagshipVeterancy.award(
+                            state = state.copy(player = player),
+                            planetId = orbitMission.originPlanetId,
+                            ships = orbitMission.ships,
+                            xp = citadel.bonusFlagshipXp.coerceAtLeast(0),
+                            rules = balanceConfig.flagshipVeteran
+                        ).player
+                        clearedCitadels += citadel.id
+                        empireEventsToAdd += EmpireEvent(
+                            id = "evt_${UUID.randomUUID()}",
+                            timestamp = now,
+                            kind = EmpireEventKind.ANOMALY_RAIDED,
+                            title = "ЦИТАДЕЛЬ ВЗЯТА: ${citadel.name.uppercase()}",
+                            detail = "ПОБЕДА · +${rawLoot.metal.toInt()} MTL · +${rawLoot.crystals.toInt()} CRY · +${citadel.rewardVc} VC · +${citadel.bonusFlagshipXp} XP",
+                            planetId = orbitMission.originPlanetId,
+                            battleId = report.battleId
+                        )
+                    } else {
+                        // Поражение: флагман уходит аварийным варпом, цитадель остаётся.
+                        val battleSnapshot = state.copy(planets = planets.values.toList(), player = player)
+                        val warp = FlagshipOps.applyEmergencyWarp(
+                            state = battleSnapshot,
+                            report = report,
+                            originPlanetId = orbitMission.originPlanetId,
+                            battleSystemId = PirateCitadel.DEEP_SPACE_SYSTEM_ID,
+                            committedShips = orbitMission.ships,
+                            rules = balanceConfig.flagshipRepair,
+                            veteran = balanceConfig.flagshipVeteran
+                        )
+                        warp.destination?.let { refuge ->
+                            report = warp.report
+                            player = warp.state.player
+                            warp.state.planets.firstOrNull { it.id == refuge.id }?.let { planets[refuge.id] = it }
+                            empireEventsToAdd += EmpireEvent(
+                                id = "evt_${UUID.randomUUID()}",
+                                timestamp = now,
+                                kind = EmpireEventKind.BATTLE_LOST,
+                                title = "АВАРИЙНЫЙ ВАРП: ${refuge.name.uppercase()}",
+                                detail = warp.message.uppercase(),
+                                planetId = refuge.id,
+                                battleId = report.battleId
+                            )
+                        }
+                        empireEventsToAdd += EmpireEvent(
+                            id = "evt_${UUID.randomUUID()}",
+                            timestamp = now,
+                            kind = EmpireEventKind.ANOMALY_FAILED,
+                            title = "ШТУРМ ПРОВАЛЕН: ${citadel.name.uppercase()}",
+                            detail = "ОТСТУПЛЕНИЕ",
+                            planetId = orbitMission.originPlanetId,
+                            battleId = report.battleId
+                        )
+                    }
+                    reports += report
+                    scheduleReturn(
+                        orbitMission,
+                        report.survivingAttackerShips,
+                        report.survivingAttackerTroops,
+                        null,
+                        targetOrbit = 0
+                    )
+                }
+
                 // --- PvE: рейд на аномалию ---
                 orbitMission.targetAnomalyId != null -> {
                     if (targetAnomaly == null) {
@@ -3104,8 +3377,18 @@ class LocalAuthoritativeServer(
         // вероятностью и лимитом активных событий на систему.
         val lastPassiveEventAt = maybeSpawnPassiveEvent(state, anomalies, planets, now)
 
+        // Системы, где налёт прорвал оборону: маяк там получает повреждение.
+        val beaconDamagedSystems = mutableSetOf<String>()
         val (lastPirateRaidAt, pirateRaidCount, activeRaids) =
-            maybePirateRaid(state, planets, now, empireEventsToAdd)
+            maybePirateRaid(state, planets, now, empireEventsToAdd, beaconDamagedSystems)
+        var warpBeacons = state.warpBeacons
+        beaconDamagedSystems.forEach { systemId ->
+            warpBeacons = WarpBeaconOps.damage(
+                state.copy(warpBeacons = warpBeacons),
+                systemId,
+                balanceConfig.warpBeacons
+            ).warpBeacons
+        }
 
         val advanced = state.copy(
             player = player,
@@ -3128,7 +3411,11 @@ class LocalAuthoritativeServer(
             // обновления догоняются здесь же — без задних начислений.
             contracts = Contracts.advance(state.contracts, now, state.worldSeed),
             // Дерево технологий: завершение текущего исследования при догоне.
-            techTree = com.voidalliances.core.tech.TechTree.advance(state.techTree, now, state.worldSeed)
+            techTree = com.voidalliances.core.tech.TechTree.advance(state.techTree, now, state.worldSeed),
+            // Зачищенные цитадели уходят из мира и больше не спавнятся.
+            pirateCitadels = state.pirateCitadels.filterNot { it.id in clearedCitadels },
+            clearedCitadelIds = state.clearedCitadelIds + clearedCitadels,
+            warpBeacons = warpBeacons
         )
         // Авто-маршруты грузовых транспортов: детерминированный тик после
         // обработки миссий, чтобы челнок сначала вернулся домой, а уже потом
@@ -3136,14 +3423,17 @@ class LocalAuthoritativeServer(
         val withCargoRoutes = CargoRouteOps.tick(advanced, now) { snapshot, request ->
             launchFleetLocked(snapshot, now, request)
         }
+        // Детерминированный спавн/истечение временных пиратских цитаделей
+        // в межзвёздном пространстве (seed + номер временного окна).
+        val withCitadels = PirateCitadelOps.refresh(withCargoRoutes, now, balanceConfig.pirateCitadels)
         // Лёгкие ИИ-альянсы: заявки, общий чат и поддержка союзников —
         // только по детерминированному расписанию, без тяжёлой симуляции.
-        val withAlliances = AllianceAi.tick(withCargoRoutes, now, balanceConfig.allianceAi)
+        val withAlliances = AllianceAi.tick(withCitadels, now, balanceConfig.allianceAi)
         // Пролог-обучение: шаги закрываются по фактическим изменениям
         // состояния (стройка, верфь, миссия, сигнал, альянс), в любом порядке.
         return applyPrologue(
             withAlliances,
-            Prologue.detect(state, advanced) + Prologue.detect(withCargoRoutes, withAlliances),
+            Prologue.detect(state, advanced) + Prologue.detect(withCitadels, withAlliances),
             now
         )
     }
@@ -3204,7 +3494,8 @@ class LocalAuthoritativeServer(
         state: GameState,
         planets: MutableMap<String, Planet>,
         now: Long,
-        events: MutableList<EmpireEvent>
+        events: MutableList<EmpireEvent>,
+        damagedSystems: MutableSet<String> = mutableSetOf()
     ): Triple<Long, Int, List<ActiveRaid>> {
         val rules = RaidResolver.Rules.from(balanceConfig)
         // Щит новичка: пока он действует, автоматические налёты не планируются и
@@ -3250,6 +3541,7 @@ class LocalAuthoritativeServer(
                         raid.arrivesAt,
                         balanceConfig.homeDefense
                     )
+                    if (!outcome.repelled) damagedSystems += colony.systemId
                     events += raidEvent(raid.arrivesAt, outcome)
                 }
             }
@@ -3296,6 +3588,7 @@ class LocalAuthoritativeServer(
                                 balanceConfig.homeDefense
                             )
                             planets[colony.id] = shielded
+                            if (!outcome.repelled) damagedSystems += colony.systemId
                             events += raidEvent(planned.arrivesAt, outcome)
                         } else {
                             pending += planned
@@ -3769,10 +4062,22 @@ class LocalAuthoritativeServer(
         } else {
             Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
         }
-        return if (accelerated) {
+        val seconds = if (accelerated) {
             Economy.anomalyTravelSeconds(distance, ships, player.faction, balanceConfig, techTree)
         } else {
             Economy.travelSeconds(distance, ships, player.faction, balanceConfig, techTree)
+        }
+        // Возврат тоже идёт коротким коридором, если маяки есть в обеих системах.
+        val factor = WarpBeaconOps.travelTimeFactor(
+            state = this,
+            fromSystemId = fromSystem?.id,
+            toSystemId = toSystem?.id,
+            rules = balanceConfig.warpBeacons
+        )
+        return if (factor < 1.0) {
+            (seconds * factor).toLong().coerceAtLeast(balanceConfig.missions.minTravelSeconds.coerceAtLeast(1L))
+        } else {
+            seconds
         }
     }
 

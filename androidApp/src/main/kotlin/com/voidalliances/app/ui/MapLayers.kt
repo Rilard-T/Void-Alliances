@@ -12,10 +12,12 @@ import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.OrbitalMotion
+import com.voidalliances.core.model.PirateCitadel
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.StarSystem
+import com.voidalliances.core.model.WarpBeaconState
 import com.voidalliances.core.model.WarpJumpWindow
 import com.voidalliances.core.raid.RaidIntel
 import androidx.activity.compose.BackHandler
@@ -1062,6 +1064,8 @@ fun GalaxyMapLayer(
     modifier: Modifier = Modifier,
     selectedSystemId: String? = null,
     onSystem: (StarSystem) -> Unit = {},
+    /** Тап по раскрытой пиратской цитадели в межзвёздном пространстве. */
+    onCitadel: (PirateCitadel) -> Unit = {},
     onViewportCoordsChange: ((gx: Double, gy: Double, zoom: Float) -> Unit)? = null,
     showLabels: Boolean = true,
     showHeaderLabel: Boolean = false,
@@ -1159,6 +1163,20 @@ fun GalaxyMapLayer(
             }
             s.id to color
         }
+    }
+
+    /** Экранная позиция точки межзвёздья (та же проекция, что и у систем). */
+    fun galaxyScreenPos(gx: Double, gy: Double, w: Float, h: Float): Offset {
+        val nx = ((gx - bounds[0]) / (bounds[1] - bounds[0]).coerceAtLeast(1e-3)).coerceIn(0.0, 1.0)
+        val ny = ((gy - bounds[2]) / (bounds[3] - bounds[2]).coerceAtLeast(1e-3)).coerceIn(0.0, 1.0)
+        val baseX = (0.14 + nx * 0.72) * w
+        val baseY = (0.26 + ny * 0.48) * h
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        return Offset(
+            x = cx + (baseX.toFloat() - cx) * zoomScale + panOffset.x,
+            y = cy + (baseY.toFloat() - cy) * zoomScale + panOffset.y,
+        )
     }
 
     fun systemScreenPos(s: StarSystem, w: Float, h: Float): Offset {
@@ -1326,6 +1344,48 @@ fun GalaxyMapLayer(
                     center = center,
                 )
             }
+
+            // Маленький индикатор варп-маяка рядом с системой, где маяк активен.
+            state.systems.forEach { s ->
+                val beacon = state.warpBeacons[s.id] ?: return@forEach
+                if (!beacon.isOperational(WarpBeaconState.DEFAULT_INTEGRITY_FLOOR)) return@forEach
+                val c = systemScreenPos(s, size.width, size.height)
+                val p = Offset(c.x + 12f, c.y - 12f)
+                val path = Path().apply {
+                    moveTo(p.x, p.y - 4f)
+                    lineTo(p.x + 4f, p.y)
+                    lineTo(p.x, p.y + 4f)
+                    lineTo(p.x - 4f, p.y)
+                    close()
+                }
+                drawPath(path, color = VisorColors.AccentHighlight.copy(alpha = 0.9f))
+            }
+
+            // Раскрытые пиратские цитадели в межзвёздном пространстве.
+            state.pirateCitadels
+                .filter { it.discoveredByPlayer && it.isActiveAt(now) }
+                .forEach { citadel ->
+                    val p = galaxyScreenPos(citadel.gx, citadel.gy, size.width, size.height)
+                    drawCircle(
+                        color = VisorColors.PirateRaid.copy(alpha = 0.22f),
+                        radius = 13f,
+                        center = p,
+                    )
+                    drawCircle(
+                        color = VisorColors.PirateRaid.copy(alpha = 0.85f),
+                        radius = 13f,
+                        center = p,
+                        style = Stroke(1.2.dp.toPx()),
+                    )
+                    val path = Path().apply {
+                        moveTo(p.x, p.y - 6f)
+                        lineTo(p.x + 6f, p.y)
+                        lineTo(p.x, p.y + 6f)
+                        lineTo(p.x - 6f, p.y)
+                        close()
+                    }
+                    drawPath(path, color = VisorColors.PirateRaid)
+                }
         }
         state.systems.forEach { s ->
             val pos = systemScreenPos(s, maxWPx, maxHPx)
@@ -1442,6 +1502,37 @@ fun GalaxyMapLayer(
                 }
             }
         }
+
+        // Кликабельные маркеры раскрытых цитаделей: таймер исчезновения
+        // и переход в карточку с отправкой флота на штурм.
+        val currentOnCitadel by rememberUpdatedState(onCitadel)
+        state.pirateCitadels
+            .filter { it.discoveredByPlayer && it.isActiveAt(now) }
+            .forEach { citadel ->
+                val p = galaxyScreenPos(citadel.gx, citadel.gy, maxWPx, maxHPx)
+                val px = with(density) { p.x.toDp() }
+                val py = with(density) { p.y.toDp() }
+                val currentCitadel by rememberUpdatedState(citadel)
+                Box(
+                    Modifier
+                        .offset(x = px - 44.dp, y = py + 14.dp)
+                        .width(88.dp)
+                        .pointerInput(citadel.id) {
+                            detectTapGestures { currentOnCitadel(currentCitadel) }
+                        }
+                        .background(VisorColors.Panel.copy(alpha = 0.84f), RoundedCornerShape(2.dp))
+                        .border(1.dp, VisorColors.PirateRaid.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    VisorText(
+                        "ЦИТ · ${formatDuration((citadel.expiresAtMs - now).coerceAtLeast(0L))}",
+                        style = VisorType.micro,
+                        color = VisorColors.PirateRaid,
+                        maxLines = 1,
+                    )
+                }
+            }
     }
 }
 

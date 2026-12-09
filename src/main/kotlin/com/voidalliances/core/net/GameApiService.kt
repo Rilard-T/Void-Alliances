@@ -306,6 +306,30 @@ interface GameApiService {
     /** Активный поиск событий сканером в системе (кулдаун и лимит проверяет сервер). */
     suspend fun scanForEvent(systemId: String): GameState = getPlayerState()
 
+    /**
+     * Построить варп-маяк в системе колонии со склада этой колонии.
+     * Лимит — один маяк на систему; нужен ШТАБ нужного уровня. Удалённый
+     * транспорт по умолчанию ничего не меняет.
+     */
+    suspend fun buildWarpBeacon(planetId: String): GameState = getPlayerState()
+
+    /** Отремонтировать повреждённый варп-маяк системы со склада колонии. */
+    suspend fun repairWarpBeacon(planetId: String): GameState = getPlayerState()
+
+    /**
+     * Глубокое сканирование межзвёздья Сканером колонии: раскрывает ближайшую
+     * скрытую пиратскую цитадель. Требует Сканер и уважает кулдаун.
+     */
+    suspend fun scanDeepSpace(planetId: String): GameState = getPlayerState()
+
+    /** Отправить боевой флот с флагманом на штурм раскрытой пиратской цитадели. */
+    suspend fun attackPirateCitadel(
+        originPlanetId: String,
+        citadelId: String,
+        ships: Map<ShipType, Int>,
+        troops: Map<TroopType, Int> = emptyMap()
+    ): GameState = getPlayerState()
+
     /** Применить JSON-пресет баланса на живом сервере. */
     suspend fun applyBalance(json: String): GameState = getPlayerState()
 

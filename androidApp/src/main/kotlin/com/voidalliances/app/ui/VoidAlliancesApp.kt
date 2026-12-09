@@ -137,6 +137,8 @@ fun VoidAlliancesApp(
     var selectedSlotId by remember { mutableStateOf<Int?>(null) }
     var selectedRemotePlanetId by remember { mutableStateOf<String?>(null) }
     var selectedAnomalyId by remember { mutableStateOf<String?>(null) }
+    // Раскрытая пиратская цитадель в межзвёздном пространстве.
+    var selectedCitadelId by remember { mutableStateOf<String?>(null) }
     var selectedMissionId by remember { mutableStateOf<String?>(null) }
     var selectedStationedFleetPlanetId by remember { mutableStateOf<String?>(null) }
     // Сводка «ПОКА ВАС НЕ БЫЛО» сначала только взводится: показываем её
@@ -281,6 +283,7 @@ fun VoidAlliancesApp(
             planetPanelOpen ||
             selectedRemotePlanetId != null ||
             selectedAnomalyId != null ||
+            selectedCitadelId != null ||
             selectedMissionId != null ||
             selectedStationedFleetPlanetId != null
         )
@@ -438,6 +441,12 @@ fun VoidAlliancesApp(
                             selectedSystemId = system.id
                             clearSelection()
                             scale = MapScale.SYSTEM
+                        },
+                        onCitadel = { citadel ->
+                            // Тап по маркеру открывает карточку цитадели
+                            // с кнопкой отправки флота на штурм.
+                            clearSelection()
+                            selectedCitadelId = citadel.id
                         },
                         onViewportCoordsChange = { gx, gy, zoom ->
                             // [QA-09] Компактные координаты без обрезки в `…`.
@@ -922,6 +931,9 @@ fun VoidAlliancesApp(
                     val slot = selectedSlotId?.let { ownPlanet.slot(it) }
                     val remotePlanet = selectedRemotePlanetId?.let { state.planet(it) }
                     val selectedAnomaly = selectedAnomalyId?.let { state.anomaly(it) }
+                    val selectedCitadel = selectedCitadelId?.let { id ->
+                        state.pirateCitadels.firstOrNull { it.id == id }
+                    }
                     val selectedMission = selectedMissionId?.let { mid -> uiState.fleets.firstOrNull { it.missionId == mid } }
                     val selectedStationedPlanet = selectedStationedFleetPlanetId
                         ?.let { pid -> uiState.planet(pid) }
@@ -953,7 +965,7 @@ fun VoidAlliancesApp(
                         visible = drawerOpen,
                         accent = accent,
                         onClose = { clearSelection() },
-                        scrollable = drawerOpen && !planetPanelOwnsScroll && remotePlanet == null && selectedAnomaly == null,
+                        scrollable = drawerOpen && !planetPanelOwnsScroll && remotePlanet == null && selectedAnomaly == null && selectedCitadel == null,
                         widthFraction = if (isCompactSystemFocusDrawer) spec.ownPlanetDrawerFraction else spec.drawerMaxWidthFraction,
                         minWidth = if (isCompactSystemFocusDrawer) 220.dp else 260.dp,
                         maxWidth = 350.dp,
@@ -1035,6 +1047,13 @@ fun VoidAlliancesApp(
                                     flagshipLimit = flagshipLimit,
                                     balanceConfig = balanceConfig,
                                     techTree = state.techTree,
+                                    onScanDeepSpace = {
+                                        run { game.scanDeepSpace(ownPlanet.id) }
+                                    },
+                                    deepScanReadyAt = state.deepScanCooldowns[ownPlanet.id] ?: 0L,
+                                    revealedCitadelCount = state.pirateCitadels.count {
+                                        it.discoveredByPlayer && it.isActiveAt(now)
+                                    },
                                 )
                             }
                             selectedMission != null -> {
@@ -1216,6 +1235,29 @@ fun VoidAlliancesApp(
                                     onClose = { selectedAnomalyId = null },
                                 )
                             }
+                            selectedCitadel != null -> {
+                                CitadelActionContent(
+                                    state = state,
+                                    citadel = selectedCitadel,
+                                    now = now,
+                                    accent = accent,
+                                    onAttack = { planet ->
+                                        val ships = planet.stationedFleet
+                                            .filterKeys { it.hull != com.voidalliances.core.model.ShipClass.CARGO }
+                                        if (ships.isNotEmpty()) {
+                                            run {
+                                                game.attackPirateCitadel(
+                                                    originPlanetId = planet.id,
+                                                    citadelId = selectedCitadel.id,
+                                                    ships = ships,
+                                                )
+                                            }
+                                            selectedCitadelId = null
+                                        }
+                                    },
+                                    onClose = { selectedCitadelId = null },
+                                )
+                            }
                             planetPanelOpen -> {
                                 val lastBattle = state.battleReports.lastOrNull()
                                 val planetRaid = state.activeRaids
@@ -1276,6 +1318,14 @@ fun VoidAlliancesApp(
                                     incomingRaid = planetRaid,
                                     raidScannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id),
                                     techTree = state.techTree,
+                                    warpBeacon = state.warpBeacons[ownPlanet.systemId],
+                                    warpBeaconRules = balanceConfig.warpBeacons,
+                                    onBuildWarpBeacon = {
+                                        run { game.buildWarpBeacon(ownPlanet.id) }
+                                    },
+                                    onRepairWarpBeacon = {
+                                        run { game.repairWarpBeacon(ownPlanet.id) }
+                                    },
                                 )
                             }
                         }

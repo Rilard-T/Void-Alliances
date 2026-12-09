@@ -128,7 +128,13 @@ data class FleetMission(
      * ID целевой системы миссии (сохраняется на момент старта, чтобы обратный
      * межсистемный маршрут после зачистки аномалии входил через границу системы).
      */
-    val targetSystemId: String? = null
+    val targetSystemId: String? = null,
+    /**
+     * Пиратская цитадель в межзвёздном пространстве (штурм). Заполнено ровно
+     * одно из полей цели: планета, аномалия или цитадель. `null` — безопасный
+     * дефолт для старых сейвов и обычных миссий.
+     */
+    val targetCitadelId: String? = null
 ) {
     /** Оставшееся время полёта в секундах (0, если уже прибыл). */
     fun remainingSeconds(now: Long): Long =
@@ -150,9 +156,10 @@ data class FleetMission(
     }
 
     val targetKind: MissionTargetKind
-        get() = if (targetAnomalyId != null) MissionTargetKind.ANOMALY else MissionTargetKind.PLANET
+        get() = if (targetAnomalyId != null || targetCitadelId != null) MissionTargetKind.ANOMALY
+            else MissionTargetKind.PLANET
 
     /** id цели без привязки к её типу — для логов и UI. */
     val targetId: String
-        get() = targetAnomalyId ?: targetPlanetId.orEmpty()
+        get() = targetAnomalyId ?: targetCitadelId ?: targetPlanetId.orEmpty()
 }

@@ -68,7 +68,9 @@ data class BalanceConfig(
     val allianceAi: AllianceAiRules = AllianceAiRules(),
     val flagshipTemplates: FlagshipTemplateRules = FlagshipTemplateRules(),
     val homeDefense: HomeDefenseRules = HomeDefenseRules(),
-    val cargoRoutes: CargoRouteRules = CargoRouteRules()
+    val cargoRoutes: CargoRouteRules = CargoRouteRules(),
+    val warpBeacons: WarpBeaconRules = WarpBeaconRules(),
+    val pirateCitadels: PirateCitadelRules = PirateCitadelRules()
 ) {
     @Serializable
     data class ResourceCaps(
@@ -471,6 +473,62 @@ data class BalanceConfig(
             return limit.coerceAtMost(absoluteMax.coerceAtLeast(1))
         }
     }
+
+    /**
+     * Варп-маяки звёздных систем.
+     *
+     * Один маяк на систему. Маяк строит игрок со склада колонии в этой системе
+     * при ШТАБЕ не ниже [requiredHqLevel]. Ускорение межсистемного перелёта
+     * ([travelTimeFactor], 0.62 = −38%) работает строго тогда, когда рабочие
+     * маяки есть в ОБЕИХ системах — отправления и назначения. Это не
+     * мгновенные врата, а короткий варп-коридор.
+     *
+     * При прорыве обороны налётом маяк получает [raidDamage] целостности и
+     * перестаёт работать ниже [operationalIntegrityFloor]. Ремонт возвращает
+     * [repairIntegrity] и стоит [repairCostShare] от базовой цены.
+     */
+    @Serializable
+    data class WarpBeaconRules(
+        val maxPerSystem: Int = 1,
+        val requiredHqLevel: Int = 4,
+        val costMetal: Double = 12_000.0,
+        val costGas: Double = 8_000.0,
+        val costCrystals: Double = 2_400.0,
+        val travelTimeFactor: Double = 0.62,
+        val operationalIntegrityFloor: Int = 50,
+        val maxIntegrity: Int = 100,
+        val raidDamage: Int = 35,
+        val repairIntegrity: Int = 50,
+        val repairCostShare: Double = 0.35
+    )
+
+    /**
+     * Временные пиратские цитадели в межзвёздном пространстве.
+     *
+     * Цитадели рождаются детерминированно от seed и временного окна
+     * [spawnWindowMs]: одновременно живут [minActive]..[maxActive] целей с
+     * таймером жизни [ttlMinMs]..[ttlMaxMs]. Раскрывает цель Сканер колонии
+     * ([requiredScannerLevel]) с кулдауном [scanCooldownMs].
+     *
+     * Награда при штурме — богатые трофеи CRY, немного VC в рамках суточного
+     * баланса и повышенный опыт флагмана ([flagshipXpBonus]).
+     */
+    @Serializable
+    data class PirateCitadelRules(
+        val minActive: Int = 2,
+        val maxActive: Int = 3,
+        val spawnWindowMs: Long = 6L * 3_600_000L,
+        val ttlMinMs: Long = 6L * 3_600_000L,
+        val ttlMaxMs: Long = 12L * 3_600_000L,
+        val scanCooldownMs: Long = 180_000L,
+        val requiredScannerLevel: Int = 1,
+        val rewardMetalBase: Double = 9_000.0,
+        val rewardGasBase: Double = 7_500.0,
+        val rewardCrystalBase: Double = 3_600.0,
+        val rewardVcBase: Long = 4L,
+        val rewardVcCap: Long = 12L,
+        val flagshipXpBonus: Int = 60
+    )
 
     /** Пассивная генерация событий и активный поиск сканером. */
     @Serializable
