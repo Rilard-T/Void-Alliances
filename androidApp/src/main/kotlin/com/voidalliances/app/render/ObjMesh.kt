@@ -1,8 +1,6 @@
 package com.voidalliances.app.render
 
 import java.io.InputStream
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -142,16 +140,10 @@ object ObjParser {
         }
         normalise(meshNormals)
 
-        // [V11-03] Оболочка моделей из `assets/models` не замкнута (тысячи
-        // граничных рёбер), поэтому сквозь просветы между панелями видно фон.
-        // Замкнутое ядро внутри корпуса перекрывает просветы и само скрыто
-        // обшивкой.
-        val core = hullCore(meshPositions)
-        return dropDuplicateTriangles(
-            meshPositions + core.positions,
-            meshNormals + core.normals,
-            outUvs.toFloatArray() + core.uvs,
-        )
+        // [V11-03-реверс] Процедурное ядро корпуса удалено: труба на 88% габарита
+        // срезов перекрывала тонкие панели `.obj` и рисовала гладкий брусок
+        // вместо корабля. Рисуем только исходный меш, просветы допустимы.
+        return dropDuplicateTriangles(meshPositions, meshNormals, outUvs.toFloatArray())
     }
 
     // --------------------------------------------------------------- internals
@@ -270,91 +262,6 @@ object ObjParser {
         )
     }
 
-    private class CoreMesh(val positions: FloatArray, val normals: FloatArray, val uvs: FloatArray)
-
-    /**
-     * Замкнутое «ядро» внутри корпуса: трубчатая оболочка по срезам вдоль оси X
-     * (нос), сечение — эллипс габарита среза, вписанный на [CORE_INSET] габарита.
-     * Ядро целиком лежит внутри обшивки, но закрывает её просветы.
-     */
-    private fun hullCore(positions: FloatArray): CoreMesh {
-        var minX = Float.MAX_VALUE
-        var maxX = -Float.MAX_VALUE
-        var i = 0
-        while (i < positions.size) {
-            if (positions[i] < minX) minX = positions[i]
-            if (positions[i] > maxX) maxX = positions[i]
-            i += 3
-        }
-        val span = (maxX - minX).coerceAtLeast(1e-3f)
-        val ay = FloatArray(CORE_SLICES)
-        val az = FloatArray(CORE_SLICES)
-        i = 0
-        while (i < positions.size) {
-            val s = (((positions[i] - minX) / span) * CORE_SLICES).toInt().coerceIn(0, CORE_SLICES - 1)
-            if (kotlin.math.abs(positions[i + 1]) > ay[s]) ay[s] = kotlin.math.abs(positions[i + 1])
-            if (kotlin.math.abs(positions[i + 2]) > az[s]) az[s] = kotlin.math.abs(positions[i + 2])
-            i += 3
-        }
-        // Пустой срез наследует соседний, иначе кольцо схлопнется в точку.
-        for (s in 1 until CORE_SLICES) {
-            if (ay[s] < 1e-5f) { ay[s] = ay[s - 1]; az[s] = az[s - 1] }
-        }
-
-        fun ringPoint(s: Int, k: Int): FloatArray {
-            val a = k * 6.2831853f / CORE_SEGMENTS
-            return floatArrayOf(
-                minX + span * (s + 0.5f) / CORE_SLICES,
-                ay[s] * CORE_INSET * cos(a),
-                az[s] * CORE_INSET * sin(a),
-            )
-        }
-
-        val outPos = ArrayList<Float>()
-        val outNrm = ArrayList<Float>()
-        val outUv = ArrayList<Float>()
-
-        fun emit(p: FloatArray, n: FloatArray) {
-            outPos.add(p[0]); outPos.add(p[1]); outPos.add(p[2])
-            outNrm.add(n[0]); outNrm.add(n[1]); outNrm.add(n[2])
-            outUv.add(0.5f); outUv.add(0.5f)
-        }
-
-        fun radialNormal(p: FloatArray): FloatArray {
-            val len = sqrt(p[1] * p[1] + p[2] * p[2]).coerceAtLeast(1e-6f)
-            return floatArrayOf(0f, p[1] / len, p[2] / len)
-        }
-
-        fun quad(a: FloatArray, b: FloatArray, c: FloatArray, d: FloatArray) {
-            emit(a, radialNormal(a)); emit(b, radialNormal(b)); emit(d, radialNormal(d))
-            emit(a, radialNormal(a)); emit(d, radialNormal(d)); emit(c, radialNormal(c))
-        }
-
-        for (s in 0 until CORE_SLICES - 1) {
-            for (k in 0 until CORE_SEGMENTS) {
-                val nk = (k + 1) % CORE_SEGMENTS
-                quad(ringPoint(s, k), ringPoint(s, nk), ringPoint(s + 1, k), ringPoint(s + 1, nk))
-            }
-        }
-
-        // Заглушки торцов: без них ядро снова открыто с носа и кормы.
-        val startCenter = floatArrayOf(ringPoint(0, 0)[0], 0f, 0f)
-        val endCenter = floatArrayOf(ringPoint(CORE_SLICES - 1, 0)[0], 0f, 0f)
-        val backNormal = floatArrayOf(-1f, 0f, 0f)
-        val frontNormal = floatArrayOf(1f, 0f, 0f)
-        for (k in 0 until CORE_SEGMENTS) {
-            val nk = (k + 1) % CORE_SEGMENTS
-            emit(startCenter, backNormal)
-            emit(ringPoint(0, nk), backNormal)
-            emit(ringPoint(0, k), backNormal)
-            emit(endCenter, frontNormal)
-            emit(ringPoint(CORE_SLICES - 1, k), frontNormal)
-            emit(ringPoint(CORE_SLICES - 1, nk), frontNormal)
-        }
-
-        return CoreMesh(outPos.toFloatArray(), outNrm.toFloatArray(), outUv.toFloatArray())
-    }
-
     /** Три вершины треугольника, отсортированные для сравнения без учёта обхода. */
     private data class VertexTriple(val a: Long, val b: Long, val c: Long) {
         companion object {
@@ -424,10 +331,4 @@ object ObjParser {
     /** Допуск сварки вершин для дедупликации (доли единичного габарита модели). */
     private const val WELD_EPS = 1e-4f
 
-    /** Срезы и сегменты внутреннего ядра корпуса ([hullCore]). */
-    private const val CORE_SLICES = 24
-    private const val CORE_SEGMENTS = 12
-
-    /** Отступ ядра внутрь от габарита модели, чтобы оно не выходило из обшивки. */
-    private const val CORE_INSET = 0.88f
 }

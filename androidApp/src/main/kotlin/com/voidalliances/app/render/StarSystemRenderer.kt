@@ -968,15 +968,21 @@ class StarSystemRenderer(
         val intensity = (if (pose.flying) 0.95f else 0.4f) * pulse
         val fwd = pose.fwd
 
+        // Аддитивное свечение требует включённого GL_BLEND: drawShipModel
+        // выключает его для непрозрачного корпуса, и без этого квадрат
+        // билборда писался сплошным цветом с резкими краями.
+        GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glDepthMask(false)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+        // Компактная дюза на орбите, чуть крупнее в полёте (факел тянет drawBeam).
+        val glowScale = if (pose.flying) 1.2f else 0.7f
         nozzles.forEach { nozzle ->
             val cx = sm[0] * nozzle.x + sm[4] * nozzle.y + sm[8] * nozzle.z + sm[12]
             val cy = sm[1] * nozzle.x + sm[5] * nozzle.y + sm[9] * nozzle.z + sm[13]
             val cz = sm[2] * nozzle.x + sm[6] * nozzle.y + sm[10] * nozzle.z + sm[14]
             drawGlowBillboard(
                 center = floatArrayOf(cx, cy, cz),
-                size = nozzle.radius * shipScale * 2.6f,
+                size = nozzle.radius * shipScale * glowScale,
                 color = plasma,
                 intensity = intensity,
                 falloff = 2.2f,
@@ -984,8 +990,8 @@ class StarSystemRenderer(
                 eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
             )
             if (pose.flying) {
-                // Тонкий полупрозрачный шлейф позади сопла.
-                val plume = shipScale * 2.2f
+                // Мягкий факел позади сопла (затухает в BEAM_FRAG).
+                val plume = shipScale * 1.4f
                 drawBeam(
                     start = floatArrayOf(cx, cy, cz),
                     end = floatArrayOf(
@@ -1002,6 +1008,7 @@ class StarSystemRenderer(
         }
         GLES30.glDepthMask(true)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDisable(GLES30.GL_BLEND)
     }
 
     /** Точка на условной границе системы в направлении [angleRad]. */

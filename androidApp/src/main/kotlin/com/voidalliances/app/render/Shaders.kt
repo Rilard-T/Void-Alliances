@@ -369,10 +369,13 @@ out vec4 fragColor;
 void main() {
     vec2 d = vUv * 2.0 - 1.0;
     float r = length(d);
-    float core = smoothstep(1.0, 0.0, r);
+    // Мягкое радиальное затухание: и альфа, и цвет доходят до нуля на краю
+    // квада, поэтому граница прямоугольника не видна даже при аддитивном
+    // смешивании. smoothstep даёт плавные ступени, текстуры у спрайта нет.
+    float core = 1.0 - smoothstep(0.0, 1.0, r);
     float alpha = pow(core, uFalloff) * uIntensity;
-    vec3 color = mix(uColor, vec3(1.0), pow(core, 6.0) * 0.8);
-    fragColor = vec4(color * (0.8 + core * 1.6), alpha);
+    vec3 color = mix(uColor, vec3(1.0), pow(core, 6.0) * 0.8) * (0.8 + core * 1.6);
+    fragColor = vec4(color * core, alpha);
 }
 """
 
@@ -509,9 +512,11 @@ void main() {
     float across = abs(vUv.x * 2.0 - 1.0);
     float edge = pow(1.0 - across, 1.6);
     float core = pow(1.0 - across, 7.0);
+    // Плавное затухание вдоль факела: без него у шлейфа видны торцы-прямоугольники.
+    float along = smoothstep(0.0, 0.15, vUv.y) * smoothstep(1.0, 0.55, vUv.y);
     float flicker = 0.88 + 0.12 * sin(uTime * 43.0 + vUv.y * 18.0);
-    vec3 color = uColor * (0.55 + core * 2.4) * flicker;
-    float alpha = edge * uIntensity;
+    vec3 color = uColor * (0.55 + core * 2.4) * flicker * along;
+    float alpha = edge * along * uIntensity;
     fragColor = vec4(color, alpha);
 }
 """
