@@ -4,10 +4,21 @@
 
 ## Текущий этап и состояние
 
-- **Этап:** Проход 18 (`V18`: фикс CI-компиляции и ассеты приложения — иконка и сплэш Key Art). Предыдущий — проход 17c (чистка HUD и типографики).
-- **База:** `de333c6` (исходные Key Art и иконка); коммит прохода — `43f668a` (`main`), ветка разработки `feat/fix-ci-and-app-assets`; CI — GitHub Actions `Build & Sign APK` — см. ниже.
-- **Проверки:** в этой VM нет JDK/Gradle/Android SDK (`/tmp/tools` и `.tools/` отсутствуют), поэтому `verify.sh`, `gradle test` и `compileDebugKotlin` не запускались; выполнена ручная проверка импортов, баланса скобок/пар (скрипт по изменённым `.kt`) и XML-парсинга всех изменённых ресурсов. Компиляция ожидает CI (`Build & Sign APK`).
-- **Границы:** `core/`, симуляция, протокол, 3D-рендер, `.agents/skills/` и ресурсы `MTL`/`GAS`/`CRY`/`VC` не изменялись; `Math.random()` не добавлялся; `.chunks` не создавались.
+- **Этап:** Проход 19 (`V19`: OTA полного APK из rolling release и нижняя OTA-строка на сплэше). Предыдущий — проход 18 (фикс CI-компиляции и ассеты приложения).
+- **База:** `cc77240`; коммит прохода — `5cf19a0` (`main`), ветка `feat/ota-apk-and-splash-bar`; CI — GitHub Actions `Build & Sign APK`.
+- **Проверки:** JDK 17, Gradle 8.9 и Android SDK 35 развёрнуты в `/tmp/tools` VM; `gradle test` — `BUILD SUCCESSFUL`, `FAILED` — 0; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`.
+- **Границы:** `core/`, симуляция, протокол, 3D-рендер, `.agents/skills/` и ресурсы `MTL`/`GAS`/`CRY`/`VC` не изменялись; `Math.random()` не добавлялся; `.chunks` не создавались; `assembleDebug` локально не запускался.
+
+## Проход 19 — OTA полного APK и нижняя строка на сплэше (`V19`)
+
+- **Почему раньше качались только ассеты:** `OtaAssets`/`OtaDownloader` работали только с `ota-manifest.json` и файлами `textures/`, `bridges/`, `content/`; `versionCode` установленного APK ни с чем не сравнивался, а `publish-ota` публиковал лишь манифест и `ota-pack.zip`. Новый код игры доставить было нечем.
+- **[19-1] Метаданные версии (`publish-ota`):** джоба скачивает подписанный APK из rolling release (`gh release download latest --pattern void-alliances-starlight.apk`), считает его `sha256`/`size` и пишет `ota/version.json` (`versionCode` = `github.run_number`, `versionName` из `androidApp/build.gradle.kts`, `commit`, `apkUrl`, `sha256`, `size`). `version.json` публикуется в тот же release вместе с `ota-manifest.json` и `ota-pack.zip`. Ассет-OTA остаётся быстрым hot-patch, но при смене `versionCode` приоритет — полный APK.
+- **[19-2] Клиент (`OtaUpdater.kt`):** сравнивает `BuildConfig.VERSION_CODE` с `versionCode` из `version.json` (URL — `BuildConfig.OTA_VERSION_URL`, дефолт `releases/latest/download/version.json`). Проверка ограничена жёстким бюджетом 2.8 с (connect/read 2.5 с), поэтому офлайн-старт не тормозит. При новой версии APK стримится в `filesDir/ota_update/`, прогресс считается по реальным байтам, затем проверяется размер и `SHA-256` (`core/ota/Sha256`).
+- **[19-3] Установка:** `Intent.ACTION_VIEW` + `FileProvider.getUriForFile(..., "<package>.fileprovider")`, MIME `application/vnd.android.package-archive`, `FLAG_GRANT_READ_URI_PERMISSION`. Если установка из этого источника ещё не разрешена, открывается `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES` и готовый APK сохраняется для повторного тапа.
+- **[19-4] `AndroidManifest.xml` / `file_paths.xml`:** добавлены `REQUEST_INSTALL_PACKAGES`, `<provider androidx.core.content.FileProvider>` с authority `${applicationId}.fileprovider` и `res/xml/file_paths.xml` (`files-path ota_update/`).
+- **[19-5] UI сплэша (`VoidAlliancesApp.kt`):** отдельное модальное окно `OtaLoadingOverlay.kt` удалено. `KeyArtSplashOverlay` показывает нижнюю строку на градиенте `Scrim → BgDeep` с `navigationBarsPadding()` и палитрой `VisorStyle`: `ПРОВЕРКА ОБНОВЛЕНИЙ…` с неопределённым циановым индикатором, `ДОСТУПНА ВЕРСИЯ X.Y` + `ОБНОВИТЬ`/`ПОЗЖЕ`, `ЗАГРУЗКА ОБНОВЛЕНИЯ · N%` + тонкий прогресс и `СКРЫТЬ`, `ОБНОВЛЕНИЕ ЗАГРУЖЕНО` + `УСТАНОВИТЬ`. При `NONE`/`ERROR` сплэш гаснет через 1.6 с или по тапу; во время выбора и загрузки тап по фону заблокирован.
+- **Проверки:** `gradle test` — `BUILD SUCCESSFUL`, 0 `FAILED`; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`; ручная проверка изменённых `.kt`/`.xml`/манифеста (импорты, `FileProvider`, `BuildConfig`, баланс скобок).
+- **Границы:** только `androidApp/`, `.github/workflows/` и этот журнал; игровая логика `core/` не менялась.
 
 ## Проход 18 — фикс CI и ассеты приложения (`V18`)
 
