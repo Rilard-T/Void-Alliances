@@ -1578,6 +1578,58 @@ object VisorIcons {
         BuildingType.ORBITAL_DEFENSE -> BuildingOrbitalDefense
     }
 
+    // --- Навигация по карте галактики ---
+
+    /** Дом: возврат к домашней системе и своим колониям. */
+    val Home: ImageVector by lazy {
+        icon("Home") {
+            strokePath {
+                moveTo(3.5f, 11f)
+                lineTo(12f, 3.5f)
+                lineTo(20.5f, 11f)
+                moveTo(6f, 10.5f)
+                lineTo(6f, 20f)
+                lineTo(18f, 20f)
+                lineTo(18f, 10.5f)
+                moveTo(10f, 20f)
+                lineTo(10f, 14f)
+                lineTo(14f, 14f)
+                lineTo(14f, 20f)
+            }
+        }
+    }
+
+    /** Поиск систем и координат. */
+    val Search: ImageVector by lazy {
+        icon("Search") {
+            strokePath {
+                moveTo(16.4f, 10.6f)
+                arcTo(6.2f, 6.2f, 0f, true, true, 16.3f, 10.7f)
+                moveTo(15.2f, 15.2f)
+                lineTo(20.5f, 20.5f)
+            }
+        }
+    }
+
+    /** Закладка/избранная система. */
+    val Star: ImageVector by lazy {
+        icon("Star") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(12f, 2.6f)
+                lineTo(14.9f, 9.1f)
+                lineTo(21.4f, 9.9f)
+                lineTo(16.6f, 14.2f)
+                lineTo(18f, 20.6f)
+                lineTo(12f, 17.1f)
+                lineTo(6f, 20.6f)
+                lineTo(7.4f, 14.2f)
+                lineTo(2.6f, 9.9f)
+                lineTo(9.1f, 9.1f)
+                close()
+            }
+        }
+    }
+
     /** Контурная обводка иконки: 1.6dp в системе координат 24x24. */
     private fun ImageVector.Builder.strokePath(
         block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit,
