@@ -5,7 +5,7 @@
 ## Текущий этап и состояние
 
 - **Этап:** Проход 24 (`GALAXY-LOD`: карта большой галактики на 100–300+ систем — параллакс-фон и туманности секторов, спектральные звёзды, LOD по зуму, viewport culling, навигация `ДОМ` / поиск / закладки и слои `КОСМОС / АЛЬЯНСЫ / АКТИВНОСТЬ`). Предыдущий — проход 23 (переход «система → управление планетой» по тапу на своей колонии).
-- **База:** проход 24 — ветка `feat/galaxy-map-lod`, fast-forward в `main`; предыдущий — `2d60ae7`; CI — GitHub Actions `Build & Sign APK`.
+- **База:** проход 24 — `1514c77` в `main` (ветка `feat/galaxy-map-lod`, fast-forward); предыдущий — `2d60ae7`; CI — GitHub Actions `Build & Sign APK`.
 - **Проверки:** JDK 17, Gradle 8.9 и Android SDK 35 в VM; `gradle test --offline` и `gradle -p androidApp compileDebugKotlin --offline` — `BUILD SUCCESSFUL`, `FAILED` — 0.
 - **Границы:** менялись только `androidApp/` и этот журнал; `core/` не тронут; `Math.random()` не добавлялся; `.chunks` не создавались; `assembleDebug` локально не запускался.
 
