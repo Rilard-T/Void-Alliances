@@ -33,6 +33,8 @@ class PlanetRenderer(
     private val ownerId: String? = null,
     private val capitalFaction: Faction? = null,
     initialSlots: List<BuildingSlot> = emptyList(),
+    // [V23-02] Длительность подлёта задаётся до первого кадра.
+    approachDurationMs: Long = APPROACH_DURATION_MS,
 ) : android.opengl.GLSurfaceView.Renderer {
 
     private val meshCache = MeshCache(meshProvider)
@@ -60,6 +62,12 @@ class PlanetRenderer(
     // [V20-07] Окно подлёта камеры (мс, uptimeMillis). 0 = анимации нет.
     @Volatile private var approachStartMs: Long = 0L
     @Volatile private var approachEndMs: Long = 0L
+
+    // [V23-02] Подлёт стартует сразу при создании рендерера: первый кадр
+    // уже рисуется со стартовой дистанции, а не прыгает на 4.2.
+    init {
+        beginApproach(approachDurationMs)
+    }
 
     private var width: Int = 1
     private var height: Int = 1

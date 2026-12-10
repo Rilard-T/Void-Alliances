@@ -50,7 +50,7 @@ fun Planet3DView(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val renderer = remember(planet.id, planet.biome, planet.ownerId, planet.capitalFaction, faction, projection) {
+    val renderer = remember(planet.id, planet.biome, planet.ownerId, planet.capitalFaction, faction, projection, approachDurationMs) {
         projection?.reset()
         PlanetRenderer(
             biome = planet.biome,
@@ -62,6 +62,7 @@ fun Planet3DView(
             ownerId = planet.ownerId,
             capitalFaction = planet.capitalFaction,
             initialSlots = planet.slots,
+            approachDurationMs = approachDurationMs,
         )
     }
     LaunchedEffect(planet.id, projection) {
