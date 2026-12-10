@@ -149,7 +149,7 @@ class PlanetGlSurfaceView(context: Context, private val renderer: PlanetRenderer
 
     @Volatile private var activeUntilMs = 0L
 
-    val loop = AdaptiveRenderLoop(this, isActive = { SystemClock.uptimeMillis() < activeUntilMs })
+    internal val loop = AdaptiveRenderLoop(this, isActive = { SystemClock.uptimeMillis() < activeUntilMs })
 
     private fun markActive() {
         activeUntilMs = SystemClock.uptimeMillis() + ACTIVE_TAIL_MS

@@ -176,7 +176,7 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
             if (value) loop.stop() else if (isAttachedToWindow) loop.start()
         }
 
-    val loop = AdaptiveRenderLoop(this, isActive = { renderer.isCameraActive() })
+    internal val loop = AdaptiveRenderLoop(this, isActive = { renderer.isCameraActive() })
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
