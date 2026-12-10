@@ -220,9 +220,15 @@ object OtaUpdater {
             val code = connection.responseCode
             if (code !in 200..299) error("HTTP $code")
             connection.inputStream.use { input ->
-                val bytes = input.readNBytes(MAX_METADATA_BYTES.toInt())
-                if (bytes.isEmpty()) error("пустые метаданные")
-                return bytes.decodeToString()
+                val buffer = ByteArray(8 * 1024)
+                val out = java.io.ByteArrayOutputStream()
+                while (out.size() < MAX_METADATA_BYTES) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    out.write(buffer, 0, read)
+                }
+                if (out.size() == 0) error("пустые метаданные")
+                return out.toString(Charsets.UTF_8.name())
             }
         } finally {
             runCatching { connection.disconnect() }
