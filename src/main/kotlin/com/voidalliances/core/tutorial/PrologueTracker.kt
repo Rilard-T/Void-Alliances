@@ -87,7 +87,9 @@ object PrologueTracker {
             } && troopUnits(state) >= 5
             "first_ship" -> shipUnits(state) > STARTING_FLEET_UNITS
             "research_started" -> state.techTree.research != null || state.techTree.completed.isNotEmpty()
-            "expedition_sent" -> state.fleets.isNotEmpty()
+            // Шаг 6 не откатывается после возврата флота: хватает флота в полёте
+            // ИЛИ отметки сервера, что игрок уже отправлял хотя бы один вылет.
+            "expedition_sent" -> state.fleets.isNotEmpty() || state.player.hasDispatchedFleet
             "hq_upgrade" -> owned.any { it.hqLevel >= 2 } ||
                 state.contracts.standings.any { it.completed > 0 }
             else -> false

@@ -132,6 +132,24 @@ class PrologueTrackerTest {
     }
 
     @Test
+    fun expeditionStepStaysDoneAfterFleetReturns() {
+        // Флот уже вернулся на базу: в полёте никого нет.
+        val returned = state(
+            planets = listOf(
+                planet(stationedFleet = mapOf(ShipType(ShipClass.CARRIER, ShipTier.MK1) to 1))
+            ),
+            fleets = emptyList()
+        )
+        assertFalse(PrologueTracker.stepDone(returned, "expedition_sent"))
+
+        // Сервер отметил прошлый вылет: шаг 6 остаётся выполненным.
+        val afterFlight = returned.copy(
+            player = returned.player.copy(hasDispatchedFleet = true)
+        )
+        assertTrue(PrologueTracker.stepDone(afterFlight, "expedition_sent"))
+    }
+
+    @Test
     fun claimingRewardAddsResourcesAndCredits() = runTest {
         val seed = state(
             planets = listOf(
@@ -205,6 +223,7 @@ class PrologueTrackerTest {
         )
         assertTrue(profile.claimedPrologueSteps.isEmpty())
         assertFalse(profile.prologueDismissed)
+        assertFalse(profile.hasDispatchedFleet)
     }
 
     @Test

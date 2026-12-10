@@ -5,7 +5,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import com.voidalliances.app.BuildConfig
 import com.voidalliances.app.debug.DevLog
+import com.voidalliances.app.ota.ApkOtaPhase
+import com.voidalliances.app.ota.ApkOtaState
 import com.voidalliances.app.ota.OtaAssets
+import com.voidalliances.app.ota.OtaUpdater
 import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.ota.OtaPhase
 import com.voidalliances.core.model.Faction
@@ -145,8 +148,8 @@ fun TopTelemetryBar(
                         },
                     ),
                 )
-                Spacer(Modifier.width(3.dp))
-                FactionTag(player.faction, iconOnly = tier == TopBarTier.DENSE)
+                // Одна точка входа в профиль/империю: плашка с аватаром и ником.
+                // Дублирующая иконка фракции справа от плашки убрана.
             }
         }
         // [V12-02] Капсула склада кликабельна: тап в любом режиме открывает
@@ -462,6 +465,7 @@ fun SettingsDialog(
     val context = LocalContext.current
     val otaScope = rememberCoroutineScope()
     val ota by OtaAssets.state.collectAsState()
+    val fullOta by OtaUpdater.state.collectAsState()
     var lightPreset by remember { mutableStateOf(PlanetLightSettings.preset) }
     var emissive by remember { mutableStateOf(PlanetLightSettings.emissive) }
     var markers by remember { mutableStateOf(PlanetLightSettings.showMarkers) }
@@ -748,6 +752,58 @@ fun SettingsDialog(
                 modifier = Modifier.fillMaxWidth().height(26.dp),
             )
             Spacer(Modifier.height(10.dp))
+            // Ручная проверка полного APK: нужна, если на сплэше нажали «ПОЗЖЕ»
+            // или проверка не прошла без сети.
+            VisorText("ОБНОВЛЕНИЕ ИГРЫ", style = VisorType.micro, color = VisorColors.TextDim)
+            Spacer(Modifier.height(4.dp))
+            VisorText(
+                fullOtaStatus(fullOta),
+                style = VisorType.micro,
+                color = when (fullOta.phase) {
+                    ApkOtaPhase.AVAILABLE, ApkOtaPhase.DOWNLOADED -> VisorColors.AccentHighlight
+                    ApkOtaPhase.ERROR -> VisorColors.Warning
+                    else -> VisorColors.TextSecondary
+                },
+                maxLines = 2,
+            )
+            Spacer(Modifier.height(4.dp))
+            VisorButton(
+                label = if (fullOta.phase == ApkOtaPhase.CHECKING) {
+                    "ПРОВЕРКА…"
+                } else {
+                    "ПРОВЕРИТЬ ОБНОВЛЕНИЕ ИГРЫ"
+                },
+                accent = accent,
+                enabled = fullOta.phase != ApkOtaPhase.CHECKING &&
+                    fullOta.phase != ApkOtaPhase.DOWNLOADING,
+                onClick = {
+                    OtaUpdater.initialize(context)
+                    OtaUpdater.checkForUpdates(otaScope)
+                },
+                modifier = Modifier.fillMaxWidth().height(26.dp),
+            )
+            when (fullOta.phase) {
+                ApkOtaPhase.AVAILABLE -> {
+                    Spacer(Modifier.height(4.dp))
+                    VisorPrimaryButton(
+                        label = "ОБНОВИТЬ",
+                        accent = accent,
+                        onClick = { OtaUpdater.startDownload(otaScope) },
+                        modifier = Modifier.fillMaxWidth().height(26.dp),
+                    )
+                }
+                ApkOtaPhase.DOWNLOADED -> {
+                    Spacer(Modifier.height(4.dp))
+                    VisorPrimaryButton(
+                        label = "УСТАНОВИТЬ",
+                        accent = accent,
+                        onClick = { OtaUpdater.install(context) },
+                        modifier = Modifier.fillMaxWidth().height(26.dp),
+                    )
+                }
+                else -> Unit
+            }
+            Spacer(Modifier.height(10.dp))
             // [T4] Блок диагностики: лог в буфер и перенос сейва файлом.
             VisorText("ДИАГНОСТИКА", style = VisorType.micro, color = VisorColors.TextDim)
             Spacer(Modifier.height(4.dp))
@@ -825,6 +881,16 @@ fun SettingsDialog(
             }
         }
     }
+}
+
+private fun fullOtaStatus(state: ApkOtaState): String = when (state.phase) {
+    ApkOtaPhase.IDLE -> "ПРОВЕРКА ЕЩЁ НЕ ЗАПУСКАЛАСЬ"
+    ApkOtaPhase.CHECKING -> "ПРОВЕРКА ОБНОВЛЕНИЙ…"
+    ApkOtaPhase.AVAILABLE -> "ДОСТУПНА ВЕРСИЯ ${state.versionName}"
+    ApkOtaPhase.DOWNLOADING -> "ЗАГРУЗКА · ${(state.progress.coerceIn(0f, 1f) * 100f).toInt()}%"
+    ApkOtaPhase.DOWNLOADED -> "ОБНОВЛЕНИЕ ЗАГРУЖЕНО"
+    ApkOtaPhase.NONE -> "ВЕРСИЯ АКТУАЛЬНА"
+    ApkOtaPhase.ERROR -> state.detail?.let { "ОШИБКА: $it" } ?: "НЕТ СЕТИ"
 }
 
 private fun formatCacheSize(bytes: Long): String = when {

@@ -1392,6 +1392,8 @@ fun VisorPrimaryButton(
     leading: (@Composable () -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
     style: TextStyle = VisorType.micro,
+    /** Переопределение цвета подписи: тёмный текст на светлой заливке обязателен. */
+    labelColor: Color? = null,
 ) {
     val shape = remember { RoundedCornerShape(2.dp) }
     VisorPressSurface(
@@ -1418,7 +1420,11 @@ fun VisorPrimaryButton(
             VisorText(
                 label.uppercase(Locale.US),
                 style = style,
-                color = if (enabled) VisorColors.BgDeep else VisorColors.TextPrimary.copy(alpha = 0.95f),
+                color = labelColor ?: if (enabled) {
+                    VisorColors.BgDeep
+                } else {
+                    VisorColors.TextPrimary.copy(alpha = 0.95f)
+                },
             )
         }
     }

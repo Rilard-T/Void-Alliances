@@ -4,10 +4,20 @@
 
 ## Текущий этап и состояние
 
-- **Этап:** Проход 19 (`V19`: OTA полного APK из rolling release и нижняя OTA-строка на сплэше). Предыдущий — проход 18 (фикс CI-компиляции и ассеты приложения).
-- **База:** `cc77240`; коммит прохода — `5cf19a0` (`main`), ветка `feat/ota-apk-and-splash-bar`; CI — GitHub Actions `Build & Sign APK`.
+- **Этап:** Проход 20 (`V20`: фикс-проход по итогам полевого теста APK на S23 — UI, OTA-сплэш, пролог). Предыдущий — проход 19 (OTA полного APK и нижняя OTA-строка на сплэше).
+- **База:** `f7cd080`; коммит прохода — `8f56e6f` (`main`), ветка `feat/field-test-fixes-1`; CI — GitHub Actions `Build & Sign APK`.
 - **Проверки:** JDK 17, Gradle 8.9 и Android SDK 35 развёрнуты в `/tmp/tools` VM; `gradle test` — `BUILD SUCCESSFUL`, `FAILED` — 0; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`.
-- **Границы:** `core/`, симуляция, протокол, 3D-рендер, `.agents/skills/` и ресурсы `MTL`/`GAS`/`CRY`/`VC` не изменялись; `Math.random()` не добавлялся; `.chunks` не создавались; `assembleDebug` локально не запускался.
+- **Границы:** 3D-рендер и шейдеры не изменялись; `Math.random()` не добавлялся; `.chunks` не создавались; `assembleDebug` локально не запускался; ресурсы `MTL`/`GAS`/`CRY`/`VC` не менялись.
+
+## Проход 20 — фиксы полевого теста S23 (`V20`)
+
+- **[20-1] Сплэш и OTA-строка (`VoidAlliancesApp.kt`):** `splash_key_art` теперь на `ContentScale.Fit` (лого `VOID ALLIANCES · STARLIGHT` виден целиком на 20:9) на фоне `#080D16` с мягкой горизонтальной виньеткой по бокам. Нижняя строка `OtaSplashStatusBar` видна с первого кадра: `IDLE` показывается как `ПРОВЕРКА ОБНОВЛЕНИЙ…`, затем `ВЕРСИЯ АКТУАЛЬНА` / `ДОСТУПНА ВЕРСИЯ X.Y` / прогресс / `ОБНОВЛЕНИЕ ЗАГРУЖЕНО` / `НЕТ СЕТИ · ВЕРСИЯ АКТУАЛЬНА`; строка стоит над `navigationBars`.
+- **[20-2] Ручная проверка OTA (`TopTelemetryBar.kt`):** в `SettingsDialog` добавлен блок `ОБНОВЛЕНИЕ ИГРЫ` — кнопка `ПРОВЕРИТЬ ОБНОВЛЕНИЕ ИГРЫ` (перезапуск `OtaUpdater.checkForUpdates`), строка статуса и кнопки `ОБНОВИТЬ` / `УСТАНОВИТЬ` для фаз `AVAILABLE` / `DOWNLOADED`.
+- **[20-3] Шаг 6 пролога (`PrologueTracker.kt`, `PlayerProfile.kt`, `LocalAuthoritativeServer.kt`):** в `PlayerProfile` добавлен `hasDispatchedFleet: Boolean = false` (безопасный `@Serializable`-дефолт). Сервер ставит флаг при отправке флота (миссия и штурм цитадели). Условие шага: флот в полёте **ИЛИ** флаг прошлого вылета, поэтому шаг не откатывается после возврата на базу. `PrologueTrackerTest.expeditionStepStaysDoneAfterFleetReturns` проверяет это.
+- **[20-4] Одна точка входа в профиль (`TopTelemetryBar.kt`):** дублирующая иконка фракции справа от плашки профиля убрана; вход остался один — аватар и ник (профиль/империя).
+- **[20-5] Кнопка `ВЫЙТИ` (`VisorStyle.kt`, `VoidAlliancesApp.kt`):** у `VisorPrimaryButton` появился параметр `labelColor`; в диалоге выхода задан контрастный тёмный текст `#080D16` на циановой заливке.
+- **[20-6] Подписи планет на карте системы (`MapLayers.kt`):** контейнер подписи расширен с `108.dp` до `160.dp` (смещение `posX - 80.dp`), имя `shortLabel(..., 18)` без прежнего сжатия; шаг проверки пересечения подписей — `158.dp`.
+- **Проверки:** `gradle test` — `BUILD SUCCESSFUL`, 0 `FAILED`; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`.
 
 ## Проход 19 — OTA полного APK и нижняя строка на сплэше (`V19`)
 

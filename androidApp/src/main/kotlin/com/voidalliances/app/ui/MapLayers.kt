@@ -727,7 +727,7 @@ fun SystemMapLayer(
                     placedLabelSpots.any { (spotX, spotY) ->
                         // Ширина подписи — 108 dp: пересечение ловим по ней,
                         // а не только по центру, иначе строки слипаются в одну.
-                        kotlin.math.abs((spotX - posX).value) < 106f &&
+                        kotlin.math.abs((spotX - posX).value) < 158f &&
                             kotlin.math.abs((spotY - labelTop).value) < 22f
                     }
                 ) {
@@ -738,8 +738,9 @@ fun SystemMapLayer(
                 placedLabelSpots += posX to clampedTop
                 Box(
                     Modifier
-                        .offset(x = posX - 54.dp, y = clampedTop)
-                        .width(108.dp)
+                        .offset(x = posX - 80.dp, y = clampedTop)
+                        // Ширина контейнера больше подписи: имя не сжимается и не рвётся.
+                        .width(160.dp)
                         .heightIn(min = 28.dp)
                         .pointerInput(p.id) { detectTapGestures { currentOnPlanet(currentPlanet) } },
                     contentAlignment = Alignment.TopCenter,
@@ -766,7 +767,7 @@ fun SystemMapLayer(
                             )
                         }
                         VisorText(
-                            shortLabel(p.name, 13).uppercase(Locale.US),
+                            shortLabel(p.name, 18).uppercase(Locale.US),
                             style = VisorType.micro,
                             color = when {
                                 incomingRaid != null -> VisorColors.PirateRaid

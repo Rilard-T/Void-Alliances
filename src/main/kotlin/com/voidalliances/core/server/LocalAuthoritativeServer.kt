@@ -1539,6 +1539,8 @@ class LocalAuthoritativeServer(
             )
             .copy(
                 fleets = current.fleets + mission,
+                // Отметка для пролога: шаг «разведка» не откатывается после возврата.
+                player = current.player.copy(hasDispatchedFleet = true),
                 empireEvents = (current.empireEvents + EmpireEvent(
                     id = "evt_${UUID.randomUUID()}",
                     timestamp = now,
@@ -2483,6 +2485,8 @@ class LocalAuthoritativeServer(
             )
             .copy(
                 fleets = current.fleets + mission,
+                // Отметка для пролога: шаг «разведка» не откатывается после возврата.
+                player = current.player.copy(hasDispatchedFleet = true),
                 empireEvents = (current.empireEvents + EmpireEvent(
                     id = "evt_${UUID.randomUUID()}",
                     timestamp = now,

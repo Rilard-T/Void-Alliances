@@ -2212,11 +2212,25 @@ private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
             Image(
                 painter = painterResource(R.drawable.splash_key_art),
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
+                // `Fit` вместо `Crop`: на 20:9 логотип STARLIGHT виден целиком.
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
                     // Случайный тап не должен прерывать выбор/загрузку обновления.
                     .clickable(enabled = quiet) { visible = false },
+            )
+            // Мягкая виньетка по бокам: поля `Fit` переходят в фон `#080D16`.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to VisorColors.BgDeep,
+                            0.10f to Color.Transparent,
+                            0.90f to Color.Transparent,
+                            1f to VisorColors.BgDeep,
+                        ),
+                    ),
             )
             OtaSplashStatusBar(
                 state = otaState,
@@ -2240,15 +2254,8 @@ private fun OtaSplashStatusBar(
     onInstall: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (state.phase !in setOf(
-            ApkOtaPhase.CHECKING,
-            ApkOtaPhase.AVAILABLE,
-            ApkOtaPhase.DOWNLOADING,
-            ApkOtaPhase.DOWNLOADED,
-        )
-    ) {
-        return
-    }
+    // Строка видна с первого кадра: `IDLE` до первого отчёта показываем как проверку.
+    val phase = if (state.phase == ApkOtaPhase.IDLE) ApkOtaPhase.CHECKING else state.phase
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -2270,7 +2277,7 @@ private fun OtaSplashStatusBar(
             style = VisorType.micro,
             color = VisorColors.TextSecondary,
         )
-        when (state.phase) {
+        when (phase) {
             ApkOtaPhase.CHECKING -> {
                 VisorText(
                     "ПРОВЕРКА ОБНОВЛЕНИЙ…",
@@ -2341,6 +2348,18 @@ private fun OtaSplashStatusBar(
                     )
                 }
             }
+
+            ApkOtaPhase.NONE -> VisorText(
+                "ВЕРСИЯ АКТУАЛЬНА",
+                style = VisorType.telemetry,
+                color = VisorColors.TextPrimary,
+            )
+
+            ApkOtaPhase.ERROR -> VisorText(
+                "НЕТ СЕТИ · ВЕРСИЯ АКТУАЛЬНА",
+                style = VisorType.telemetry,
+                color = VisorColors.TextSecondary,
+            )
 
             ApkOtaPhase.DOWNLOADED -> Row(
                 Modifier.fillMaxWidth(),
@@ -2606,10 +2625,12 @@ private fun ExitConfirmDialog(
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f).heightIn(min = 30.dp),
                 )
+                // Контрастная тёмная подпись `#080D16` на светлой циановой заливке.
                 VisorPrimaryButton(
                     label = "ВЫЙТИ",
                     accent = accent,
                     onClick = onExit,
+                    labelColor = Color(0xFF080D16),
                     modifier = Modifier.weight(1f).heightIn(min = 30.dp),
                 )
             }

@@ -98,5 +98,11 @@ data class PlayerProfile(
      */
     val claimedPrologueSteps: Set<String> = emptySet(),
     /** Игрок скрыл трекер пролога; `false` — безопасный дефолт для старых сейвов. */
-    val prologueDismissed: Boolean = false
+    val prologueDismissed: Boolean = false,
+    /**
+     * Был ли хотя бы один вылет флота за всю империю. Сервер ставит `true` при
+     * отправке любой миссии. Нужен прологу: шаг «разведка» остаётся выполненным
+     * и после возврата флота на базу. `false` — безопасный дефолт старых сейвов.
+     */
+    val hasDispatchedFleet: Boolean = false
 )
