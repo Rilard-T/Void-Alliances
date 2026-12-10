@@ -4,10 +4,23 @@
 
 ## Текущий этап и состояние
 
-- **Этап:** Проход 17c (`V17c`: чистка HUD и типографики интерфейса в `androidApp/`). Предыдущие — проход 17a (Split-экран базы), T5 (пролог-трекер) и T4/T6 (диагностика и флаг DEV-меню).
-- **База:** `2576521`; коммиты прохода — `d64a20f` и `7899659` (`main`), ветка разработки `feat/pass-17c-hud-cleanup`; CI — GitHub Actions `Build & Sign APK` — см. ниже.
-- **Проверки:** в этой VM нет JDK/Gradle/Android SDK (`/tmp/tools` и `.tools/` отсутствуют), поэтому `verify.sh`, `gradle test` и `compileDebugKotlin` не запускались; выполнена ручная проверка импортов, баланса скобок (скрипт по всем 13 изменённым файлам) и строковых шаблонов. Компиляция ожидает CI (`Build & Sign APK`).
+- **Этап:** Проход 18 (`V18`: фикс CI-компиляции и ассеты приложения — иконка и сплэш Key Art). Предыдущий — проход 17c (чистка HUD и типографики).
+- **База:** `de333c6` (исходные Key Art и иконка); коммит прохода — `43f668a` (`main`), ветка разработки `feat/fix-ci-and-app-assets`; CI — GitHub Actions `Build & Sign APK` — см. ниже.
+- **Проверки:** в этой VM нет JDK/Gradle/Android SDK (`/tmp/tools` и `.tools/` отсутствуют), поэтому `verify.sh`, `gradle test` и `compileDebugKotlin` не запускались; выполнена ручная проверка импортов, баланса скобок/пар (скрипт по изменённым `.kt`) и XML-парсинга всех изменённых ресурсов. Компиляция ожидает CI (`Build & Sign APK`).
 - **Границы:** `core/`, симуляция, протокол, 3D-рендер, `.agents/skills/` и ресурсы `MTL`/`GAS`/`CRY`/`VC` не изменялись; `Math.random()` не добавлялся; `.chunks` не создавались.
+
+## Проход 18 — фикс CI и ассеты приложения (`V18`)
+
+- **Этап:** 18 — устранение ошибки `:compileReleaseKotlin` в `PrologueDialog.kt` и подключение иконки приложения и сплэш-экрана. База — `de333c6`, коммит — `43f668a`, ветка `feat/fix-ci-and-app-assets`.
+- **[18-1] Компиляция `PrologueDialog.kt`:** `PrologueStepCard` принимает `onClaim: () -> Unit`, а вызов передавал лямбду с параметром `stepId` (`Argument type mismatch` на строке 114 CI). Теперь лямбда без параметров вызывает `onClaim(item.step.id)`.
+- **[18-2] `VisorText` (`VisorStyle.kt`):** добавлен параметр `overflow: TextOverflow = TextOverflow.Ellipsis` и прокинут в `BasicText`. После 17c `VisorText` вызывался с `overflow = ...` в `PrologueDialog`, `TechScreen`, `ContractsScreen`, `ActionDrawerPlanet` и `ActionDrawerBuildingSlots`, но параметра не имел — это была скрытая вторая ошибка компиляции.
+- **[18-3] Иконка:** `ic_launcher_source.webp` (512×512) подключён как adaptive icon — `mipmap-anydpi-v26/ic_launcher.xml` и `ic_launcher_round.xml` (фон `#080D16`, `foreground` с `@drawable/ic_launcher_source` внутри `<inset>` 13%). Legacy-набор `ic_launcher.webp` / `ic_launcher_round.webp` нарезан через Pillow в `mipmap-mdpi…xxxhdpi` (48/72/96/144/192 px; круглая версия — с круглой маской). В `AndroidManifest.xml` добавлены `android:icon` и `android:roundIcon`.
+- **[18-4] Системный сплэш без белой вспышки:** новый `values/themes.xml` — `Theme.VoidAlliances` (parent `@android:style/Theme.Black.NoTitleBar.Fullscreen`) с `android:windowBackground = @color/void_bg_deep` (`#080D16`); `values-v31/themes.xml` добавляет `android:windowSplashScreenBackground`. Манифест ссылается на новую тему.
+- **[18-5] Игровой сплэш (`VoidAlliancesApp.kt`):** `KeyArtSplashOverlay` — `Image(painterResource(R.drawable.splash_key_art), ContentScale.Crop)` на фоне `#080D16`, `zIndex(90f)` поверх HUD; держится 1.6 с, затем `AnimatedVisibility(fadeOut(tween(450)))`, тап пропускает сразу.
+- **[18-6] Имена ресурсов:** оба файла из `de333c6` лежали с префиксом U+200B (ZERO WIDTH SPACE) перед именем, что делает имя ресурса невалидным; переименованы в `ic_launcher_source.webp` и `splash_key_art.webp`.
+- **Тесты:** без изменений логики `core/`; новых тестов нет.
+- **Границы:** только `androidApp/` — `core/`, протокол, 3D-рендер и `.agents/skills/` не изменялись.
+- **Проверки:** в VM нет JDK/Gradle/Android SDK, поэтому `verify.sh` не запускался; выполнена ручная проверка импортов, баланса скобок/пар и XML-парсинга изменённых файлов. Компиляция ожидает CI (`Build & Sign APK`).
 
 ## Проход 17c — чистота HUD и типографика (`V17c`)
 
