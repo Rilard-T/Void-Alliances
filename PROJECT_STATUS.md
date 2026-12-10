@@ -5,7 +5,7 @@
 ## Текущий этап и состояние
 
 - **Этап:** Проход 25 (`GALAXY-DEMO`: демо-галактика на 300 систем и порядок подписей на карте — приоритет своих, отсечение пересечений, границы экрана и учёт `fontScale`). Предыдущий — проход 24 (`GALAXY-LOD`: карта большой галактики — параллакс-фон, спектральные звёзды, LOD, `ДОМ` / поиск / закладки, слои).
-- **База:** проход 24 — `16534e2` в `main` (ветка `feat/galaxy-map-lod`, fast-forward); предыдущий — `2d60ae7`; CI — GitHub Actions `Build & Sign APK`.
+- **База:** проход 25 — `eeab195` в `main`; предыдущий — `16534e2`; CI — GitHub Actions `Build & Sign APK`.
 - **Проверки:** JDK 17, Gradle 8.9 и Android SDK 35 в VM; `gradle test --offline` и `gradle -p androidApp compileDebugKotlin --offline` — `BUILD SUCCESSFUL`, `FAILED` — 0.
 - **Границы:** менялись только `androidApp/` и этот журнал; `core/` не тронут; `Math.random()` не добавлялся; `.chunks` не создавались; `assembleDebug` локально не запускался.
 
