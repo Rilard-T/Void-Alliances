@@ -9,6 +9,14 @@
 - **Проверки:** JDK 17 + Gradle 8.10.2 + Android SDK 35 из `/tmp/tools`; `gradle test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; `assembleDebug` не запускался. Кэш плагинов в этой VM был пуст (новая VM, `/tmp/tools` пустой), поэтому сделан один прогрев `gradle test` и `compileDebugKotlin` без `--offline`, после него оба шага повторены строго оффлайн.
 - **Границы:** `core/`, `MapLayers.kt`, UI/модалки, `.agents/skills/` и `.obj`-модели не изменялись; `Math.random()` не добавлялся.
 
+## Проход T1 — адаптивный 3D-рендер (`T1`)
+
+- **Этап:** T1 — устранение нагрева (Galaxy S23) и чёрного кадра при возврате в `СИСТЕМА`. База — `923e878`, ветка `fix/t1-adaptive-render`.
+- **[T1a] Управляемый цикл:** `StarSystem3DView.kt` и `Planet3DView.kt` переведены на `RENDERMODE_WHEN_DIRTY`; кадры перерисовывает `AdaptiveRenderLoop` (`Choreographer` + `requestRender()`). Жест/переход камеры — 60 FPS + хвост `1.2 с` (`StarSystemRenderer.markActive`), спокойный обзор — 30 FPS.
+- **[T1b] Настройка:** `PlanetLightSettings.renderProfile` в `va_settings`: «ПЛАВНЫЙ» (60/30) и «ЭКОНОМ» (30/20) — `VisorChip` в `SettingsDialog` (`TopTelemetryBar.kt`).
+- **[T1c] Пауза `0 FPS`:** при открытой модалке (`modalOpen`) тик останавливается, `GLSurfaceView` и EGL-контекст не пересоздаются; при выходе из паузы и возврате на `СИСТЕМА`/`БАЗА` сразу вызывается `requestRender()`. `ГАЛАКТИКА` рендерится без 3D-вью, поэтому 3D-сцена там не тикает.
+- **Границы:** `core/`, `LocalAuthoritativeServer.kt`, `ActionDrawer.kt`, `MapLayers.kt` не тронуты; `Math.random()` не добавлен; `assembleDebug` не запускался.
+
 ## Проход 16 — варп-маяки и пиратские цитадели (`V16-01`)
 
 - **Этап:** Проход 16 (`V16-01`). База — `6900d64`, ветка разработки `tmp/pass16-warp-beacons-citadels`.

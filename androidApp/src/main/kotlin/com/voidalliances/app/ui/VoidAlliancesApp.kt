@@ -474,6 +474,8 @@ fun VoidAlliancesApp(
                             cameraFocus = systemCameraFocus,
                             now = now,
                             onBackgroundTap = { clearSelection() },
+                            // [T1] Модалка поверх сцены — полная пауза 3D-отрисовки.
+                            renderPaused = modalOpen,
                             modifier = Modifier.fillMaxSize().zIndex(0f),
                         )
                         SystemMapLayer(
@@ -540,6 +542,8 @@ fun VoidAlliancesApp(
                                 projection = projection,
                                 faction = state.player.faction,
                                 onBackgroundTap = { clearSelection() },
+                                // [T1] Модалка поверх сцены — полная пауза 3D-отрисовки.
+                                renderPaused = modalOpen,
                                 modifier = Modifier.fillMaxSize().zIndex(0f),
                             )
                             PlanetBaseScreen(

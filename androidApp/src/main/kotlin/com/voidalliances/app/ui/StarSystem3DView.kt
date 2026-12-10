@@ -2,6 +2,7 @@ package com.voidalliances.app.ui
 
 import com.voidalliances.app.render.AssetTextureProvider
 import com.voidalliances.app.render.ObjAssetMeshProvider
+import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.render.Rgba
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.CrossSystemLeg
@@ -12,6 +13,7 @@ import com.voidalliances.core.model.GameState
 import android.content.Context
 import android.graphics.PixelFormat
 import android.opengl.GLSurfaceView
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.VelocityTracker
@@ -45,6 +47,8 @@ fun StarSystem3DView(
     cameraFocus: SystemCameraFocus? = focusPlanetId?.let(SystemCameraFocus::PlanetFocus),
     now: Long = state.serverTimestamp,
     onBackgroundTap: () -> Unit = {},
+    // [T1] Полная пауза отрисовки: открыта полноэкранная модалка поверх сцены.
+    renderPaused: Boolean = false,
 ) {
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
     val activeSystemId = systemId ?: ownPlanet?.systemId
@@ -94,8 +98,15 @@ fun StarSystem3DView(
         if (view == null) return@DisposableEffect onDispose { }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> view.onPause()
-                Lifecycle.Event.ON_RESUME -> view.onResume()
+                Lifecycle.Event.ON_PAUSE -> {
+                    view.loop.stop()
+                    view.onPause()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    view.onResume()
+                    // [T1] Сразу перерисовываем сохранённый буфер, без чёрного кадра.
+                    if (!view.renderPaused) view.loop.start()
+                }
                 else -> Unit
             }
         }
@@ -108,8 +119,8 @@ fun StarSystem3DView(
 
     key(renderer) {
         AndroidView(
-            factory = { StarSystemGlSurfaceView(context, renderer).also { glView = it; it.onBackgroundTap = onBackgroundTap } },
-            update = { it.onBackgroundTap = onBackgroundTap },
+            factory = { StarSystemGlSurfaceView(context, renderer).also { glView = it; it.onBackgroundTap = onBackgroundTap; it.renderPaused = renderPaused } },
+            update = { it.onBackgroundTap = onBackgroundTap; it.renderPaused = renderPaused },
             modifier = modifier,
         )
     }
@@ -153,10 +164,33 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
         holder.setFormat(PixelFormat.TRANSLUCENT)
         setZOrderOnTop(false)
         setRenderer(renderer)
-        renderMode = RENDERMODE_CONTINUOUSLY
+        // [T1] Кадры рисует только управляемый цикл (жест/переход/спокойный обзор).
+        renderMode = RENDERMODE_WHEN_DIRTY
+    }
+
+    /** [T1] 0 FPS: тик останавливается, EGL-контекст и буфер кадра сохраняются. */
+    var renderPaused: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) loop.stop() else if (isAttachedToWindow) loop.start()
+        }
+
+    val loop = AdaptiveRenderLoop(this, isActive = { renderer.isCameraActive() })
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // Первый кадр сразу: возврат из ГАЛАКТИКИ/паузы не мигает чёрным.
+        if (!renderPaused) loop.start()
+    }
+
+    override fun onDetachedFromWindow() {
+        loop.stop()
+        super.onDetachedFromWindow()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        renderer.markActive()
         scaleDetector.onTouchEvent(event)
         if (scaleDetector.isInProgress) {
             moved = true
@@ -226,6 +260,52 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
             }
         }
         return super.onTouchEvent(event)
+    }
+}
+
+/**
+ * [T1] Управляемый цикл отрисовки для `RENDERMODE_WHEN_DIRTY`:
+ * высокий FPS на жестах/переходах, спокойный FPS в обзоре и полная
+ * остановка тика при паузе (буфер кадра и EGL-контекст не сбрасываются).
+ */
+internal class AdaptiveRenderLoop(
+    private val view: GLSurfaceView,
+    private val isActive: () -> Boolean,
+) {
+    private val choreographer = Choreographer.getInstance()
+    private var scheduled = false
+    private var lastRenderMs = 0L
+
+    private val callback = Choreographer.FrameCallback { frameTimeNanos -> tick(frameTimeNanos) }
+
+    fun start() {
+        if (scheduled) return
+        scheduled = true
+        lastRenderMs = 0L
+        // Первый кадр — синхронно, чтобы не показывать пустую поверхность.
+        view.requestRender()
+        choreographer.postFrameCallback(callback)
+    }
+
+    fun stop() {
+        scheduled = false
+        choreographer.removeFrameCallback(callback)
+    }
+
+    private fun tick(frameTimeNanos: Long) {
+        if (!scheduled) return
+        val nowMs = frameTimeNanos / 1_000_000L
+        val active = isActive()
+        val targetFps = when (PlanetLightSettings.renderProfile) {
+            PlanetLightSettings.RENDER_PROFILE_ECONOMY -> if (active) 30 else 20
+            else -> if (active) 60 else 30
+        }
+        // Допуск на джиттер vsync: 60 FPS — каждый кадр, 30 — каждый второй.
+        if (lastRenderMs == 0L || nowMs - lastRenderMs >= 1000L / targetFps - 4L) {
+            lastRenderMs = nowMs
+            view.requestRender()
+        }
+        choreographer.postFrameCallback(callback)
     }
 }
 

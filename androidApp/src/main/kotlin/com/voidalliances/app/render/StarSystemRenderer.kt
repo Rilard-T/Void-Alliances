@@ -126,6 +126,18 @@ class StarSystemRenderer(
     private var currentShiftNdc: Float = FOCUS_SCREEN_SHIFT_NDC
     private var lastFrameNanos: Long = 0L
 
+    // [T1] Управляемый цикл отрисовки: пока камера движется (жест, фокус,
+    // догон зума, инерция), GLSurfaceView держит высокий FPS, затем спокойный.
+    @Volatile private var activeUntilMs: Long = 0L
+
+    /** Продлевает окно активной отрисовки на [ACTIVE_TAIL_MS] после жеста или перехода. */
+    fun markActive() {
+        activeUntilMs = android.os.SystemClock.uptimeMillis() + ACTIVE_TAIL_MS
+    }
+
+    fun isCameraActive(nowMs: Long = android.os.SystemClock.uptimeMillis()): Boolean =
+        nowMs < activeUntilMs
+
     private var width: Int = 1
     private var height: Int = 1
     @Volatile var isReleased: Boolean = false
@@ -137,6 +149,7 @@ class StarSystemRenderer(
     private val tmp = FloatArray(4)
 
     fun applyDrag(dx: Float, dy: Float) {
+        markActive()
         val s = 0.0022f
         yaw -= dx * s
         pitch = (pitch + dy * s).coerceIn(0.15f, 1.2f)
@@ -147,6 +160,7 @@ class StarSystemRenderer(
     }
 
     fun fling(vx: Float, vy: Float) {
+        markActive()
         yawVel = 0f
         pitchVel = 0f
     }
@@ -158,6 +172,7 @@ class StarSystemRenderer(
     }
 
     fun applyZoom(scaleFactor: Float) {
+        markActive()
         // Масштаб меняет только желаемую дистанцию; фактическая дистанция
         // догоняет её плавно в onDrawFrame, поэтому после отпускания жеста
         // камера не «откатывается» и не прыгает. Ручной pinch отменяет автооткат.
@@ -179,6 +194,7 @@ class StarSystemRenderer(
      * патрульному флоту у планеты с сохранением слежения и бокового сдвига под карточку.
      */
     fun setCameraFocus(focus: SystemCameraFocus?) {
+        markActive()
         val previous = cameraFocus
         cameraFocus = focus
         focusPlanetId = (focus as? SystemCameraFocus.PlanetFocus)?.planetId
@@ -337,6 +353,16 @@ class StarSystemRenderer(
         currentShiftNdc += (targetShiftNdc - currentShiftNdc) * targetK
         val zoomK = 1f - kotlin.math.exp(-8f * dtSec)
         distance += (desiredDistance - distance) * zoomK
+
+        // Пока камера догоняет цель, цикл остаётся в режиме высокого FPS.
+        val settling = kotlin.math.abs(desiredDistance - distance) > 0.002f ||
+            kotlin.math.abs(focusTarget - focusBlend) > 0.002f ||
+            kotlin.math.abs(targetShiftNdc - currentShiftNdc) > 0.002f ||
+            kotlin.math.abs(yawVel) > 0f || kotlin.math.abs(pitchVel) > 0f ||
+            (hasFocusTarget && (
+                kotlin.math.abs(focusPos[0] - camTargetX) + kotlin.math.abs(focusPos[2] - camTargetZ)
+                ) > 0.01f)
+        if (settling) markActive()
 
         yaw += yawVel
         pitch = (pitch + pitchVel).coerceIn(0.15f, 1.2f)
@@ -1257,6 +1283,9 @@ class StarSystemRenderer(
          * плоскость срезает край сферы.
          */
         const val FOCUS_ZOOM_DISTANCE = PLANET_RENDER_RADIUS * 6f
+
+        /** [T1] Хвост высокого FPS после окончания жеста/перехода камеры. */
+        const val ACTIVE_TAIL_MS = 1_200L
 
         /** Дистанция плавного зума при фокусировке камеры на 3D-корабле или патрульном флоте. */
         const val SHIP_FOCUS_ZOOM_DISTANCE = PLANET_RENDER_RADIUS * 5f

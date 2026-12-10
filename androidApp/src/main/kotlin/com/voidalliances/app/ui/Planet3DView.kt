@@ -10,6 +10,7 @@ import com.voidalliances.core.model.Planet
 import android.content.Context
 import android.graphics.PixelFormat
 import android.opengl.GLSurfaceView
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.VelocityTracker
@@ -40,6 +41,8 @@ fun Planet3DView(
     modifier: Modifier = Modifier,
     faction: Faction = Faction.AEGIS,
     onBackgroundTap: () -> Unit = {},
+    // [T1] Полная пауза отрисовки: открыта полноэкранная модалка поверх сцены.
+    renderPaused: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -70,8 +73,15 @@ fun Planet3DView(
         if (view == null) return@DisposableEffect onDispose { }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> view.onPause()
-                Lifecycle.Event.ON_RESUME -> view.onResume()
+                Lifecycle.Event.ON_PAUSE -> {
+                    view.loop.stop()
+                    view.onPause()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    view.onResume()
+                    // [T1] Сразу перерисовываем сохранённый буфер, без чёрного кадра.
+                    if (!view.renderPaused) view.loop.start()
+                }
                 else -> Unit
             }
         }
@@ -83,8 +93,8 @@ fun Planet3DView(
     }
     key(renderer) {
         AndroidView(
-            factory = { PlanetGlSurfaceView(context, renderer).also { glView = it; it.onBackgroundTap = onBackgroundTap } },
-            update = { it.onBackgroundTap = onBackgroundTap },
+            factory = { PlanetGlSurfaceView(context, renderer).also { glView = it; it.onBackgroundTap = onBackgroundTap; it.renderPaused = renderPaused } },
+            update = { it.onBackgroundTap = onBackgroundTap; it.renderPaused = renderPaused },
             modifier = modifier,
         )
     }
@@ -125,10 +135,38 @@ class PlanetGlSurfaceView(context: Context, private val renderer: PlanetRenderer
         holder.setFormat(PixelFormat.TRANSLUCENT)
         setZOrderOnTop(false)
         setRenderer(renderer)
-        renderMode = RENDERMODE_CONTINUOUSLY
+        // [T1] Кадры рисует только управляемый цикл (жест/переход/спокойный обзор).
+        renderMode = RENDERMODE_WHEN_DIRTY
+    }
+
+    /** [T1] 0 FPS: тик останавливается, EGL-контекст и буфер кадра сохраняются. */
+    var renderPaused: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) loop.stop() else if (isAttachedToWindow) loop.start()
+        }
+
+    @Volatile private var activeUntilMs = 0L
+
+    val loop = AdaptiveRenderLoop(this, isActive = { SystemClock.uptimeMillis() < activeUntilMs })
+
+    private fun markActive() {
+        activeUntilMs = SystemClock.uptimeMillis() + ACTIVE_TAIL_MS
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!renderPaused) loop.start()
+    }
+
+    override fun onDetachedFromWindow() {
+        loop.stop()
+        super.onDetachedFromWindow()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        markActive()
         scaleDetector.onTouchEvent(event)
         if (scaleDetector.isInProgress) {
             moved = true
@@ -199,5 +237,8 @@ class PlanetGlSurfaceView(context: Context, private val renderer: PlanetRenderer
         return super.onTouchEvent(event)
     }
 }
+
+/** [T1] Хвост высокого FPS после окончания жеста (совпадает с картой системы). */
+private const val ACTIVE_TAIL_MS = 1_200L
 
 private fun Color.toRgba(): Rgba = Rgba(red, green, blue, alpha)

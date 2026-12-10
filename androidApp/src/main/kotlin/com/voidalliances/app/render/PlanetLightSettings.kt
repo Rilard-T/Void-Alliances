@@ -27,6 +27,11 @@ object PlanetLightSettings {
     @Volatile var soundEnabled: Boolean = true
     @Volatile var vibrationEnabled: Boolean = true
 
+    // [T1] Профиль производительности 3D-рендера: «Плавный» (60/30) или «Эконом» (30/20).
+    const val RENDER_PROFILE_SMOOTH = 0
+    const val RENDER_PROFILE_ECONOMY = 1
+    @Volatile var renderProfile: Int = RENDER_PROFILE_SMOOTH
+
     const val KEY_UI_THEME = "ui_theme"
     const val DEFAULT_UI_THEME = "BY_SPECIES"
     private val _uiThemeFlow = MutableStateFlow(DEFAULT_UI_THEME)
@@ -37,6 +42,7 @@ object PlanetLightSettings {
     private const val KEY_PRESET = "light_preset"
     private const val KEY_EMISSIVE = "emissive"
     private const val KEY_GFX = "gfx_quality"
+    private const val KEY_RENDER_PROFILE = "render_profile"
     const val KEY_MARKERS = "show_markers"
     const val KEY_EFFECTS = "effects"
     const val KEY_SOUND = "sound"
@@ -48,6 +54,7 @@ object PlanetLightSettings {
             .getOrDefault(Preset.SIDE)
         emissive = p.getFloat(KEY_EMISSIVE, 1.0f)
         graphicsQuality = p.getInt(KEY_GFX, 1)
+        renderProfile = p.getInt(KEY_RENDER_PROFILE, RENDER_PROFILE_SMOOTH).coerceIn(0, 1)
         showMarkers = p.getBoolean(KEY_MARKERS, true)
         effectsEnabled = p.getBoolean(KEY_EFFECTS, true)
         soundEnabled = p.getBoolean(KEY_SOUND, true)
@@ -82,6 +89,11 @@ object PlanetLightSettings {
             KEY_VIBRO -> vibrationEnabled = value
         }
         prefs(context).edit().putBoolean(key, value).apply()
+    }
+
+    fun saveRenderProfile(context: Context, value: Int) {
+        renderProfile = value.coerceIn(0, 1)
+        prefs(context).edit().putInt(KEY_RENDER_PROFILE, renderProfile).apply()
     }
 
     fun saveGraphicsQuality(context: Context, value: Int) {

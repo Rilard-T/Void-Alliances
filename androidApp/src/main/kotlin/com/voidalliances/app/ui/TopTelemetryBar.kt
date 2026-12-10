@@ -457,6 +457,7 @@ fun SettingsDialog(
     var sound by remember { mutableStateOf(PlanetLightSettings.soundEnabled) }
     var vibro by remember { mutableStateOf(PlanetLightSettings.vibrationEnabled) }
     var gfx by remember { mutableStateOf(PlanetLightSettings.graphicsQuality) }
+    var renderProfile by remember { mutableStateOf(PlanetLightSettings.renderProfile) }
     var sessionDetail by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         PlanetLightSettings.load(context)
@@ -469,6 +470,7 @@ fun SettingsDialog(
         sound = PlanetLightSettings.soundEnabled
         vibro = PlanetLightSettings.vibrationEnabled
         gfx = PlanetLightSettings.graphicsQuality
+        renderProfile = PlanetLightSettings.renderProfile
     }
     BackHandler(onBack = onDismiss)
     VisorModalBackdrop(
@@ -558,6 +560,27 @@ fun SettingsDialog(
                             PlanetLightSettings.saveGraphicsQuality(context, v)
                         },
                         modifier = Modifier.weight(1f).height(22.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            // [T1] Профиль 3D-рендера: баланс плавности и нагрева устройства.
+            VisorText("3D-РЕНДЕР", style = VisorType.micro, color = VisorColors.TextDim)
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(
+                    "ПЛАВНЫЙ" to PlanetLightSettings.RENDER_PROFILE_SMOOTH,
+                    "ЭКОНОМ" to PlanetLightSettings.RENDER_PROFILE_ECONOMY,
+                ).forEach { (label, v) ->
+                    VisorChip(
+                        label = label,
+                        selected = renderProfile == v,
+                        accent = accent,
+                        onClick = {
+                            renderProfile = v
+                            PlanetLightSettings.saveRenderProfile(context, v)
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 24.dp),
                     )
                 }
             }
