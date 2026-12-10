@@ -640,7 +640,6 @@ fun VoidAlliancesApp(
                             state.empireResources()
                         },
                         empireStock = scale != MapScale.BASE,
-                        onResourcesClick = { showEmpireOverview = true },
                         voidCores = state.player.voidCores,
                         onProfileClick = { showProfile = true },
                         onSettingsClick = { showSettings = true },

@@ -99,8 +99,6 @@ fun TopTelemetryBar(
     actionsVisible: Boolean = true,
     /** Вне планеты полоса показывает суммарный склад всех колоний, а не выбранной. */
     empireStock: Boolean = false,
-    /** Тап по капсуле склада открывает сводку «Империя». */
-    onResourcesClick: (() -> Unit)? = null,
     themeAccent: Color = player.faction.visorAccent(),
     themeSecondary: Color = player.faction.visorSecondary(),
     modifier: Modifier = Modifier,
@@ -148,46 +146,46 @@ fun TopTelemetryBar(
                         },
                     ),
                 )
-                // Одна точка входа в профиль/империю: плашка с аватаром и ником.
-                // Дублирующая иконка фракции справа от плашки убрана.
+                // Значок фракции — часть той же плашки: отдельного входа
+                // в профиль/империю он не создаёт.
+                Spacer(Modifier.width(3.dp))
+                FactionTag(player.faction, iconOnly = tier == TopBarTier.DENSE)
             }
         }
-        // [V12-02] Капсула склада кликабельна: тап в любом режиме открывает
-        // сводку «Империя». Вне планеты слева стоит `Σ` — это суммарный склад
-        // всех колоний, а не склад выбранной планеты.
+        // Единственный вход в сводку «Империя» — чип колонии в нижнем HUD.
+        // Капсула склада здесь только показывает ресурсы и не кликабельна.
+        // Вне планеты слева стоит `Σ` — это суммарный склад всех колоний,
+        // а не склад выбранной планеты.
         val resourcesCluster: @Composable (TopBarTier) -> Unit = { tier ->
-            VisorPressableBox(
-                onClick = { onResourcesClick?.invoke() },
-                enabled = onResourcesClick != null,
-                accent = accent,
-                contentPadding = PaddingValues(
-                    horizontal = when (tier) {
-                        TopBarTier.LONG -> 7.dp
-                        TopBarTier.SHORT -> 5.dp
-                        TopBarTier.DENSE -> 3.dp
-                    },
-                    vertical = 2.dp,
-                ),
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(
-                        when (tier) {
-                            TopBarTier.LONG -> 8.dp
+            Row(
+                modifier = Modifier
+                    .background(VisorColors.Void.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
+                    .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+                    .padding(
+                        horizontal = when (tier) {
+                            TopBarTier.LONG -> 7.dp
                             TopBarTier.SHORT -> 5.dp
                             TopBarTier.DENSE -> 3.dp
                         },
+                        vertical = 2.dp,
                     ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (empireStock) {
-                        VisorText("Σ", style = VisorType.micro, color = accent)
-                    }
-                    val iconSize = if (tier == TopBarTier.LONG) 12.dp else if (tier == TopBarTier.DENSE) 10.dp else 11.dp
-                    HudResourceReadout(VisorIcons.ResourceMetal, resources.metal, VisorColors.Metal, iconSize)
-                    HudResourceReadout(VisorIcons.ResourceGas, resources.gas, VisorColors.Gas, iconSize)
-                    HudResourceReadout(VisorIcons.ResourceCrystal, resources.crystals, VisorColors.Crystals, iconSize)
-                    HudResourceReadout(VisorIcons.ResourceVoidCores, voidCores.toDouble(), VisorColors.VoidCores, iconSize)
+                horizontalArrangement = Arrangement.spacedBy(
+                    when (tier) {
+                        TopBarTier.LONG -> 8.dp
+                        TopBarTier.SHORT -> 5.dp
+                        TopBarTier.DENSE -> 3.dp
+                    },
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (empireStock) {
+                    VisorText("Σ", style = VisorType.micro, color = accent)
                 }
+                val iconSize = if (tier == TopBarTier.LONG) 12.dp else if (tier == TopBarTier.DENSE) 10.dp else 11.dp
+                HudResourceReadout(VisorIcons.ResourceMetal, resources.metal, VisorColors.Metal, iconSize)
+                HudResourceReadout(VisorIcons.ResourceGas, resources.gas, VisorColors.Gas, iconSize)
+                HudResourceReadout(VisorIcons.ResourceCrystal, resources.crystals, VisorColors.Crystals, iconSize)
+                HudResourceReadout(VisorIcons.ResourceVoidCores, voidCores.toDouble(), VisorColors.VoidCores, iconSize)
             }
         }
         // [QA-08] Разделы верхнего HUD — чистые векторные иконки с бейджами:
