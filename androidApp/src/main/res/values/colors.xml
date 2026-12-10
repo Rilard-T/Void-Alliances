@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Тёмный фон окна, иконки и системного сплэша: без белой вспышки на старте. -->
+    <color name="void_bg_deep">#080D16</color>
+    <color name="ic_launcher_background">#080D16</color>
+</resources>

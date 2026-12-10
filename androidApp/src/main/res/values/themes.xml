@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Тёмное окно приложения: первый кадр до Compose не вспыхивает белым. -->
+    <style name="Theme.VoidAlliances" parent="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+        <item name="android:windowBackground">@color/void_bg_deep</item>
+    </style>
+</resources>

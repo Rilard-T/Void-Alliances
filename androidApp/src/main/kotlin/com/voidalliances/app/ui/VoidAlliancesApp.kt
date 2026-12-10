@@ -2,6 +2,7 @@ package com.voidalliances.app.ui
 
 import android.app.Activity
 import com.voidalliances.app.BuildConfig
+import com.voidalliances.app.R
 import com.voidalliances.app.debug.DevLog
 import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.render.ScreenProjection
@@ -39,6 +40,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -90,8 +92,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -427,6 +431,8 @@ fun VoidAlliancesApp(
 
     CompositionLocalProvider(LocalVisorPalette provides activePalette) {
     Box(modifier.fillMaxSize().background(VisorColors.Void)) {
+        // --- 0. Холодный запуск: Key Art поверх всего (zIndex 90f) ---
+        KeyArtSplashOverlay(modifier = Modifier.zIndex(90f))
         // --- 1. Слой OpenGL-сцены и карты (zIndex 0f..2f) ---
             when (scale) {
                 MapScale.GALAXY -> {
@@ -2179,6 +2185,36 @@ fun VoidAlliancesApp(
                 }
             }
     }
+    }
+}
+
+/**
+ * Лёгкий сплэш-оверлей холодного запуска: Key Art на фоне `#080D16`.
+ *
+ * Держится 1.6 c, затем гаснет за 450 мс; тап по экрану пропускает сразу.
+ */
+@Composable
+private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
+    var visible by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        delay(1_600L)
+        visible = false
+    }
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(120)),
+        exit = fadeOut(tween(450)),
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Image(
+            painter = painterResource(R.drawable.splash_key_art),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(VisorColors.BgDeep)
+                .clickable { visible = false },
+        )
     }
 }
 

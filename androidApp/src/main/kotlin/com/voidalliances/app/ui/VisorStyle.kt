@@ -603,13 +603,14 @@ fun VisorText(
     style: TextStyle = VisorType.label,
     color: Color = VisorColors.TextPrimary,
     maxLines: Int = 1,
+    overflow: TextOverflow = TextOverflow.Ellipsis,
 ) {
     BasicText(
         text = text,
         modifier = modifier,
         style = style.copy(color = color),
         maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
+        overflow = overflow,
     )
 }
 

@@ -8,7 +8,9 @@
 
     <application
         android:label="Void Alliances"
-        android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@style/Theme.VoidAlliances">
 
         <activity
             android:name=".ui.MainActivity"

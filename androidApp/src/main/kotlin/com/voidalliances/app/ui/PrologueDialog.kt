@@ -111,8 +111,8 @@ fun PrologueDialog(
                     PrologueStepCard(
                         item = item,
                         accent = accent,
-                        onClaim = { stepId ->
-                            onClaim(stepId)
+                        onClaim = {
+                            onClaim(item.step.id)
                             toast = "Награда получена · ${sentenceCase(item.step.title)}"
                         },
                     )

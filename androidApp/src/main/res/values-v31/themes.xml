@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+: системный сплэш на том же тёмном фоне, что и Key Art. -->
+    <style name="Theme.VoidAlliances" parent="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+        <item name="android:windowBackground">@color/void_bg_deep</item>
+        <item name="android:windowSplashScreenBackground">@color/void_bg_deep</item>
+    </style>
+</resources>
