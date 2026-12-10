@@ -26,6 +26,19 @@ android {
             ?: System.getenv("OTA_MANIFEST_URL")?.takeIf { it.isNotBlank() }
             ?: "https://github.com/Rilard-T/Void-Alliances/releases/latest/download/ota-manifest.json"
         buildConfigField("String", "OTA_MANIFEST_URL", "\"$otaManifestUrl\"")
+
+        // [T6] DEV-меню включено в тестовых сборках и выключается для публичного
+        // релиза одним флагом: gradle ... -PenableDevMenu=false
+        val enableDevMenu = (project.findProperty("enableDevMenu") as String?)
+            ?.toBooleanStrictOrNull()
+            ?: true
+        buildConfigField("boolean", "ENABLE_DEV_MENU", "$enableDevMenu")
+
+        // [T4] Диагностика тестеров: номер сборки и короткий SHA из CI.
+        val gitSha = System.getenv("GIT_SHA")?.takeIf { it.isNotBlank() } ?: "local"
+        val buildRun = System.getenv("GITHUB_RUN_NUMBER")?.takeIf { it.isNotBlank() } ?: "local"
+        buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
+        buildConfigField("String", "BUILD_RUN", "\"$buildRun\"")
     }
 
     // Release signing comes from the environment so the keystore never lives in

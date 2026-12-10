@@ -198,11 +198,14 @@ fun ContractsScreen(
                         }
                     }
                     if (selectedPlanet != null) {
+                        // [T6] Остатки склада не упираются в правый край `…`:
+                        // переносим на вторую строку вместо обрезки, в том числе
+                        // при fontScale 1.3× на 800×360.
                         VisorText(
                             "СКЛАД " + formatResources(selectedPlanet.resources),
                             style = VisorType.micro,
                             color = VisorColors.TextDim,
-                            maxLines = 1,
+                            maxLines = 2,
                             modifier = Modifier.widthIn(max = 190.dp),
                         )
                     }

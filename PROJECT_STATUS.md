@@ -9,6 +9,19 @@
 - **Проверки:** JDK 17 + Gradle 8.10.2 + Android SDK 35 из `/tmp/tools`; `gradle test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; `assembleDebug` не запускался. Кэш плагинов в этой VM был пуст (новая VM, `/tmp/tools` пустой), поэтому сделан один прогрев `gradle test` и `compileDebugKotlin` без `--offline`, после него оба шага повторены строго оффлайн.
 - **Границы:** `core/`, `MapLayers.kt`, UI/модалки, `.agents/skills/` и `.obj`-модели не изменялись; `Math.random()` не добавлялся.
 
+## Проход T4+T6 — диагностика тестеров и флаг DEV-меню
+
+- **Этап:** T4 (диагностика) + T6 (флаг DEV-меню) + 5 точечных фиксов по видео-тесту APK `923e878`. База — `7503824`, ветка `feat/t4-t6-test-fixes`.
+- **[T6] Флаг:** `androidApp/build.gradle.kts` — `buildConfigField("boolean", "ENABLE_DEV_MENU", ...)`, дефолт `true`, отключение через `-PenableDevMenu=false`; `buildConfig = true` уже включён. Кнопка `ОТЛ` в `TopTelemetryBar` и `DevMenuDialog` в `VoidAlliancesApp` доступны только при `BuildConfig.ENABLE_DEV_MENU`.
+- **[T4] Версия и диагностика (`TopTelemetryBar.kt` / `SettingsDialog`):** в `BuildConfig` добавлены `GIT_SHA` и `BUILD_RUN` (из env, дефолт `local`); внизу окна — строка `СБОРКА <VERSION_NAME> (<VERSION_CODE>) · <sha> · RUN <run>`. Блок `ДИАГНОСТИКА`: `СКОПИРОВАТЬ ЛОГ` (`DebugLog/DevLog` → `ClipboardManager`), `ЭКСПОРТ СЕЙВА` (`CreateDocument`) и `ИМПОРТ СЕЙВА` (`OpenDocument`) с проверкой JSON (`player`/`planets`) перед перезаписью `void_alliances_save.json`, затем `Activity.recreate()` для чтения сейва новым сервером; статус — `VisorToast`.
+- **[FIX] `ФЛОТ`:** в свёрнутой шапке карточки флагмана — кнопка `ПЕРЕБРОСИТЬ` при наличии другой колонии и исправном носителе; использует существующий `onRelocateFlagship` и раскрывает выбор цели.
+- **[FIX] `СИСТЕМА` — варп-маяк:** кликабельный `VisorChip` `ВАРП-МАЯК · АКТИВЕН / ПОВРЕЖДЁН N%` в левом нижнем углу карты; тап открывает карточку колонии системы.
+- **[FIX] `ОРБИТА` — читаемость `HOLO-TABLE`:** высота холста 118→156 dp, силуэты 5→8 dp, крупнее ромб носителя, трассеры 2 dp с свечением, добавлены расширяющиеся кольца щитовых попаданий.
+- **[FIX] `СИСТЕМА` — подписи планет:** порог коллизии 78→106 dp и 18→22 dp, сдвиг 18 dp до 8 попыток; на дальнем зуме второстепенные подписи скрываются (свои колонии остаются).
+- **[FIX] `КОНТРАКТЫ`:** остатки склада в шапке — `maxLines = 2` вместо обрезки `…` при `fontScale 1.3f`.
+- **Границы:** `core`, `LocalAuthoritativeServer.kt`, Split-экран 17a и адаптивный рендер T1 не тронуты; новые контролы — только `Visor*`-примитивы; `assembleDebug` не запускался.
+- **Проверки:** в этой VM нет JDK/Gradle/Android SDK, поэтому `verify.sh` не запускался; выполнена ручная проверка импортов, `BuildConfig`-полей, видимости и баланса скобок всех изменённых файлов. Компиляция ожидает CI (`Build & Sign APK`).
+
 ## Проход T3 — разбиение `ActionDrawer.kt` (`T3`)
 
 - **Этап:** T3 — структурное разбиение монолита `ActionDrawer.kt` (~3455 строк) перед проходом 17a. База — `c24921d`, ветка `refactor/t3-split-action-drawer`; коммиты — `ab40232` (хотфикс T1) и `820f1a2` (разбиение) в `main`.

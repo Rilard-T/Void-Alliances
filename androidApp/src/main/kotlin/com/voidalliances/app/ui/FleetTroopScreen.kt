@@ -714,6 +714,21 @@ private fun FlagshipEntryCard(
                     )
                 }
             }
+            // [FL-04] Явная переброска в свёрнутой шапке: видна без раскрытия
+            // карточки, когда есть хотя бы одна другая своя колония и носитель
+            // не на ремонте.
+            if (targets.isNotEmpty() && !condition.damaged) {
+                VisorSecondaryButton(
+                    label = "ПЕРЕБРОСИТЬ",
+                    accent = accent,
+                    onClick = {
+                        if (!expanded) onToggleExpanded()
+                        moving = true
+                    },
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                    modifier = Modifier.heightIn(min = 22.dp),
+                )
+            }
             VisorIconButton(
                 icon = VisorIcons.Edit,
                 contentDescription = "ПЕРЕИМЕНОВАТЬ ФЛАГМАН",

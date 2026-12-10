@@ -246,7 +246,9 @@ private fun OrbitalPhaseTab(
             accent = accent,
             attackerFaction = attackerFaction,
             balance = balance,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 118.dp),
+            // [T6] Голограмма `ОРБИТА` выше: силуэты и трассеры читаются на
+            // тёмном фоне так же, как `ШТУРМ ПОВЕРХНОСТИ`.
+            modifier = Modifier.fillMaxWidth().heightIn(min = 156.dp),
         )
 
         // Эшелоны сторон: читаемые силуэты классов, без абстрактных точек.
@@ -377,8 +379,8 @@ private fun HoloTable(
 
             // Центральная зона обмена залпами.
             drawCircle(
-                VisorColors.AccentHighlight.copy(alpha = 0.10f),
-                radius = (h * 0.22f).coerceAtLeast(12.dp.toPx()),
+                VisorColors.AccentHighlight.copy(alpha = 0.18f),
+                radius = (h * 0.24f).coerceAtLeast(16.dp.toPx()),
                 center = Offset(w * 0.5f, midY),
             )
 
@@ -395,12 +397,35 @@ private fun HoloTable(
                     if (target?.side?.name == "DEFENDER") rightX - w * 0.05f else leftX + w * 0.05f,
                     midY - h * 0.10f + flankOffset(shot.targetSquadId, h)
                 )
+                val tracerColor = if (attackerSide) VisorColors.AccentPrimary
+                else VisorColors.Warning
+                // Свечение под трассером + яркая линия: залп виден на голограмме.
                 drawLine(
-                    color = if (attackerSide) VisorColors.AccentPrimary.copy(alpha = 0.72f)
-                    else VisorColors.Warning.copy(alpha = 0.72f),
+                    color = tracerColor.copy(alpha = 0.22f),
                     start = fromOffset,
                     end = toOffset,
-                    strokeWidth = 1.dp.toPx(),
+                    strokeWidth = 4.dp.toPx(),
+                )
+                drawLine(
+                    color = tracerColor.copy(alpha = 0.95f),
+                    start = fromOffset,
+                    end = toOffset,
+                    strokeWidth = 2.dp.toPx(),
+                )
+            }
+
+            // Щитовые вспышки: расширяющееся кольцо в точке попадания.
+            impacts.forEach { impact ->
+                val defenderSide = impact.targetSquadId.startsWith("defender")
+                val impactX = if (defenderSide) rightX - w * 0.05f else leftX + w * 0.05f
+                val impactY = midY - h * 0.10f + flankOffset(impact.targetSquadId, h)
+                val age = ((playbackMs - impact.timestampMs).toFloat() / 900f).coerceIn(0f, 1f)
+                val ringRadius = (10.dp.toPx() + 16.dp.toPx() * age)
+                drawCircle(
+                    color = VisorColors.AccentHighlight.copy(alpha = 0.75f * (1f - age)),
+                    radius = ringRadius,
+                    center = Offset(impactX, impactY),
+                    style = Stroke(2.dp.toPx()),
                 )
             }
         }
@@ -444,29 +469,36 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFlank(
         val shipId = "${if (attackSide) "attacker" else "defender"}_${ship.id}"
         val isHit = hitSquads.any { it == shipId }
         drawCircle(
-            color = if (isHit) VisorColors.Danger.copy(alpha = 0.85f) else color.copy(alpha = 0.22f),
-            radius = 5.dp.toPx(),
+            color = if (isHit) VisorColors.Danger.copy(alpha = 0.90f) else color.copy(alpha = 0.42f),
+            radius = 8.dp.toPx(),
             center = Offset(x, y),
         )
-        // Носитель — крупный ромб, остальные — короткие штрихи силуэта.
+        drawCircle(
+            color = color.copy(alpha = 0.95f),
+            radius = 8.dp.toPx(),
+            center = Offset(x, y),
+            style = Stroke(1.4.dp.toPx()),
+        )
+        // Носитель — крупный ромб, остальные — штрихи силуэта.
         if (ship.hull == com.voidalliances.core.model.ShipClass.CARRIER) {
-            val r = 6.dp.toPx()
-            drawLine(color, Offset(x - r, y), Offset(x, y - r), 1.4.dp.toPx())
-            drawLine(color, Offset(x, y - r), Offset(x + r, y), 1.4.dp.toPx())
-            drawLine(color, Offset(x + r, y), Offset(x, y + r), 1.4.dp.toPx())
-            drawLine(color, Offset(x, y + r), Offset(x - r, y), 1.4.dp.toPx())
+            val r = 9.dp.toPx()
+            val carrierStroke = 2.dp.toPx()
+            drawLine(color, Offset(x - r, y), Offset(x, y - r), carrierStroke)
+            drawLine(color, Offset(x, y - r), Offset(x + r, y), carrierStroke)
+            drawLine(color, Offset(x + r, y), Offset(x, y + r), carrierStroke)
+            drawLine(color, Offset(x, y + r), Offset(x - r, y), carrierStroke)
         } else {
             drawLine(
                 color,
-                Offset(x - 5.dp.toPx(), y + 2.dp.toPx()),
-                Offset(x + (if (attackSide) 6 else -6).dp.toPx(), y - 2.dp.toPx()),
-                2.dp.toPx(),
+                Offset(x - 8.dp.toPx(), y + 3.dp.toPx()),
+                Offset(x + (if (attackSide) 10 else -10).dp.toPx(), y - 3.dp.toPx()),
+                2.6.dp.toPx(),
             )
         }
         drawRect(
-            color = color.copy(alpha = 0.35f),
-            topLeft = Offset(x - 1.5.dp.toPx(), y + 6.dp.toPx()),
-            size = Size(3.dp.toPx(), (rowHeight * 0.35f * (count.coerceAtLeast(1))).coerceAtMost(rowHeight * 0.5f)),
+            color = color.copy(alpha = 0.55f),
+            topLeft = Offset(x - 2.5.dp.toPx(), y + 9.dp.toPx()),
+            size = Size(5.dp.toPx(), (rowHeight * 0.35f * (count.coerceAtLeast(1))).coerceAtMost(rowHeight * 0.5f)),
         )
     }
 }

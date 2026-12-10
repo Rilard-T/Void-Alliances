@@ -1,6 +1,7 @@
 package com.voidalliances.app.ui
 
 import android.app.Activity
+import com.voidalliances.app.BuildConfig
 import com.voidalliances.app.debug.DevLog
 import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.render.ScreenProjection
@@ -684,7 +685,10 @@ fun VoidAlliancesApp(
                                 }
                             }
                         },
-                        onDevClick = { showAdminPanel = !showAdminPanel },
+                        // [T6] В публичном релизе DEV-меню не открывается.
+                        onDevClick = {
+                            if (BuildConfig.ENABLE_DEV_MENU) showAdminPanel = !showAdminPanel
+                        },
                         actionsVisible = !overlayOpen,
                         themeAccent = accent,
                         themeSecondary = activePalette.secondary,
@@ -1616,7 +1620,7 @@ fun VoidAlliancesApp(
                             },
                         )
                     }
-                    if (showAdminPanel) {
+                    if (showAdminPanel && BuildConfig.ENABLE_DEV_MENU) {
                         DevMenuDialog(
                             game = game,
                             state = state,

@@ -678,6 +678,12 @@ fun SystemMapLayer(
         if (showLabels) {
             // [MAP-03] Подписи планет в плотных системах не должны наезжать друг
             // на друга: занятые места сдвигают следующие подписи вверх.
+            // [T6] На максимальном зуме-ауте диски планет крошечные, поэтому
+            // второстепенные подписи скрываем и оставляем только свои колонии.
+            val farOut = projection?.let { pr ->
+                planets.isNotEmpty() && (0 until planets.size).all { pr.radiusPx(it) < 14f }
+            } ?: false
+            val anyOwnPlanetInSystem = planets.any { it.ownerId == state.player.id }
             val placedLabelSpots = mutableListOf<Pair<Dp, Dp>>()
             planets.forEachIndexed { index, p ->
                 val hasProjection = projection != null && frame.size >= index * 3 + 3
@@ -692,6 +698,11 @@ fun SystemMapLayer(
                     posY = maxH * (0.35f + (index / 3) * 0.3f)
                 }
                 val isOwn = p.ownerId == state.player.id
+                if (farOut) {
+                    // Нет своих колоний в системе — оставляем две подписи.
+                    if (anyOwnPlanetInSystem && !isOwn) return@forEachIndexed
+                    if (!anyOwnPlanetInSystem && index >= 2) return@forEachIndexed
+                }
                 val incomingRaid = state.activeRaids
                     .filter { it.targetPlanetId == p.id && it.arrivesAt > now }
                     .minByOrNull { it.arrivesAt }
@@ -712,13 +723,15 @@ fun SystemMapLayer(
                 var labelTop = baseLabelTop
                 var labelAttempts = 0
                 while (
-                    labelAttempts < 5 &&
+                    labelAttempts < 8 &&
                     placedLabelSpots.any { (spotX, spotY) ->
-                        kotlin.math.abs((spotX - posX).value) < 78f &&
-                            kotlin.math.abs((spotY - labelTop).value) < 18f
+                        // Ширина подписи — 108 dp: пересечение ловим по ней,
+                        // а не только по центру, иначе строки слипаются в одну.
+                        kotlin.math.abs((spotX - posX).value) < 106f &&
+                            kotlin.math.abs((spotY - labelTop).value) < 22f
                     }
                 ) {
-                    labelTop -= 16.dp
+                    labelTop -= 18.dp
                     labelAttempts++
                 }
                 val clampedTop = labelTop.coerceIn(42.dp, (maxH - 44.dp).coerceAtLeast(42.dp))
@@ -1042,6 +1055,46 @@ fun SystemMapLayer(
                         }
                     }
                 }
+            }
+
+            // [T6] Варп-маяк системы: заметный кликабельный маркер на карте
+            // `СИСТЕМА`, а не только строка в карточке колонии. Тап открывает
+            // карточку колонии (там же постройка и ремонт маяка).
+            val systemBeacon = activeSystemId?.let { state.warpBeacons[it] }
+            if (systemBeacon != null) {
+                val operational = systemBeacon.isOperational(WarpBeaconState.DEFAULT_INTEGRITY_FLOOR)
+                val beaconColor = if (operational) VisorColors.AccentHighlight else VisorColors.Warning
+                val beaconLabel = if (operational) {
+                    "ВАРП-МАЯК · АКТИВЕН"
+                } else {
+                    "ВАРП-МАЯК · ПОВРЕЖДЁН ${systemBeacon.integrity}%"
+                }
+                val anchorPlanet = planets.firstOrNull { it.ownerId == state.player.id }
+                    ?: planets.firstOrNull()
+                val currentAnchor by rememberUpdatedState(anchorPlanet)
+                val currentOnPlanet by rememberUpdatedState(onPlanet)
+                VisorChip(
+                    label = beaconLabel,
+                    selected = operational,
+                    accent = beaconColor,
+                    leading = {
+                        Canvas(Modifier.size(9.dp)) {
+                            val diamond = Path().apply {
+                                moveTo(size.width / 2f, 0f)
+                                lineTo(size.width, size.height / 2f)
+                                lineTo(size.width / 2f, size.height)
+                                lineTo(0f, size.height / 2f)
+                                close()
+                            }
+                            drawPath(diamond, color = beaconColor)
+                        }
+                    },
+                    onClick = { currentAnchor?.let { currentOnPlanet(it) } },
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .windowInsetsPadding(labelInsets)
+                        .padding(start = 14.dp, bottom = 46.dp),
+                )
             }
 
             if (showHeaderLabel) {

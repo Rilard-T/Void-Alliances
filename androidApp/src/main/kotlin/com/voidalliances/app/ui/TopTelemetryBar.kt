@@ -1,5 +1,10 @@
 package com.voidalliances.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import com.voidalliances.app.BuildConfig
+import com.voidalliances.app.debug.DevLog
 import com.voidalliances.app.ota.OtaAssets
 import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.ota.OtaPhase
@@ -48,10 +53,14 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 private enum class TopBarTier { LONG, SHORT, DENSE }
 
@@ -282,12 +291,15 @@ fun TopTelemetryBar(
                             size = iconSize,
                         )
                     }
-                    VisorButton(
-                        label = "ОТЛ",
-                        accent = VisorColors.TextDim,
-                        onClick = onDevClick,
-                        modifier = Modifier.widthIn(min = 28.dp).height(20.dp),
-                    )
+                    // [T6] В публичном релизе кнопки DEV нет совсем.
+                    if (BuildConfig.ENABLE_DEV_MENU) {
+                        VisorButton(
+                            label = "ОТЛ",
+                            accent = VisorColors.TextDim,
+                            onClick = onDevClick,
+                            modifier = Modifier.widthIn(min = 28.dp).height(20.dp),
+                        )
+                    }
                 }
                 if (settingsVisible) {
                     VisorBadgeIconButton(
@@ -459,6 +471,60 @@ fun SettingsDialog(
     var gfx by remember { mutableStateOf(PlanetLightSettings.graphicsQuality) }
     var renderProfile by remember { mutableStateOf(PlanetLightSettings.renderProfile) }
     var sessionDetail by remember { mutableStateOf<String?>(null) }
+    // [T4] Диагностика тестеров: лог и перенос сейва файлом.
+    var diagStatus by remember { mutableStateOf<String?>(null) }
+    var diagIsError by remember { mutableStateOf(false) }
+    val saveFile = remember(context) {
+        java.io.File(context.filesDir, "void_alliances_save.json")
+    }
+    fun reportDiagnostics(message: String, isError: Boolean = false) {
+        diagIsError = isError
+        diagStatus = message
+    }
+    val exportSaveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val text = saveFile.readText()
+                context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+                    ?: error("нет доступа к файлу")
+            }.onSuccess {
+                reportDiagnostics("СЕЙВ ЭКСПОРТИРОВАН")
+            }.onFailure {
+                reportDiagnostics("ОШИБКА ЭКСПОРТА: ${it.message ?: "файл недоступен"}", true)
+            }
+        }
+    }
+    val importSaveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val parsed = runCatching {
+                val text = context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader()
+                    ?.use { it.readText() }
+                    ?: error("нет доступа к файлу")
+                // Проверка перед перезаписью: это JSON-объект состояния игры.
+                val root = Json.parseToJsonElement(text).jsonObject
+                require(root.containsKey("player") && root.containsKey("planets")) {
+                    "в файле нет player/planets"
+                }
+                text
+            }
+            parsed.onSuccess { text ->
+                runCatching { saveFile.writeText(text) }.onSuccess {
+                    reportDiagnostics("СЕЙВ ИМПОРТИРОВАН · ПЕРЕЗАГРУЗКА")
+                    // Новый сервер читает сейв при создании экрана.
+                    (context as? android.app.Activity)?.recreate()
+                }.onFailure {
+                    reportDiagnostics("ОШИБКА ЗАПИСИ: ${it.message ?: "нет доступа"}", true)
+                }
+            }.onFailure {
+                reportDiagnostics("НЕВЕРНЫЙ СЕЙВ: ${it.message ?: "JSON"}", true)
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         PlanetLightSettings.load(context)
         OtaAssets.initialize(context)
@@ -682,6 +748,54 @@ fun SettingsDialog(
                 modifier = Modifier.fillMaxWidth().height(26.dp),
             )
             Spacer(Modifier.height(10.dp))
+            // [T4] Блок диагностики: лог в буфер и перенос сейва файлом.
+            VisorText("ДИАГНОСТИКА", style = VisorType.micro, color = VisorColors.TextDim)
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                VisorSecondaryButton(
+                    label = "СКОПИРОВАТЬ ЛОГ",
+                    accent = accent,
+                    onClick = {
+                        val entries = DevLog.entries.value
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(
+                            ClipData.newPlainText("Void Alliances log", entries.joinToString("\n")),
+                        )
+                        reportDiagnostics("ЛОГ СКОПИРОВАН · ${entries.size} СТРОК")
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                VisorSecondaryButton(
+                    label = "ЭКСПОРТ СЕЙВА",
+                    accent = accent,
+                    onClick = {
+                        if (saveFile.exists()) {
+                            exportSaveLauncher.launch("void_alliances_save.json")
+                        } else {
+                            reportDiagnostics("СЕЙВ ЕЩЁ НЕ СОЗДАН", true)
+                        }
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                )
+                VisorSecondaryButton(
+                    label = "ИМПОРТ СЕЙВА",
+                    accent = accent,
+                    onClick = { importSaveLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                )
+            }
+            diagStatus?.let { message ->
+                Spacer(Modifier.height(4.dp))
+                VisorToast(
+                    message = message,
+                    tone = if (diagIsError) VisorColors.Danger else VisorColors.AccentHighlight,
+                    prefix = if (diagIsError) "ERR" else "OK",
+                )
+            }
+            Spacer(Modifier.height(10.dp))
             VisorText("СЕССИЯ", style = VisorType.micro, color = VisorColors.TextDim)
             Spacer(Modifier.height(4.dp))
             VisorButton(
@@ -698,6 +812,16 @@ fun SettingsDialog(
                 Spacer(Modifier.height(2.dp))
                 VisorText(d, style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
             }
+            Spacer(Modifier.height(8.dp))
+            // [T4] Компактная строка версии для баг-репортов тестеров.
+            VisorText(
+                "СБОРКА ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · " +
+                    (if (BuildConfig.GIT_SHA == "local") "local" else BuildConfig.GIT_SHA.take(7)) +
+                    " · RUN ${BuildConfig.BUILD_RUN}",
+                style = VisorType.micro,
+                color = VisorColors.TextDim.copy(alpha = 0.75f),
+                maxLines = 1,
+            )
             }
         }
     }
