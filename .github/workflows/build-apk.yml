@@ -13,6 +13,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      # `true` only when the release APK really carries the project release key.
+      signed: ${{ steps.signing.outputs.signed }}
 
     steps:
       - name: Checkout
@@ -40,21 +43,27 @@ jobs:
         run: gradle test
 
       - name: Decode signing keystore
+        id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
             echo "KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "Keystore ready: APK will be signed with the project release key."
           else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
             echo "::warning::KEYSTORE_BASE64 secret is missing, the APK falls back to debug signing."
           fi
 
       - name: Build release APK
         working-directory: androidApp
         env:
+          # versionCode = run number (strictly grows), versionName = 0.1.<run>-<sha7>.
           VERSION_CODE: ${{ github.run_number }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          GIT_SHA: ${{ github.sha }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -64,6 +73,10 @@ jobs:
         run: |
           APK=$(ls androidApp/build/outputs/apk/release/*.apk | head -n 1)
           "$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "$APK"
+          # versionCode/versionName as they really are inside the signed APK.
+          # publish-ota reuses these values, so version.json cannot drift.
+          "$ANDROID_HOME"/build-tools/35.0.0/aapt2 dump badging "$APK" | head -n 1 > apk-version.txt
+          cat apk-version.txt
           cp "$APK" void-alliances-starlight.apk
           ls -la void-alliances-starlight.apk
 
@@ -74,12 +87,19 @@ jobs:
           path: void-alliances-starlight.apk
           if-no-files-found: error
 
+      - name: Upload APK version info artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-version-info
+          path: apk-version.txt
+          if-no-files-found: error
+
       # Rolling release: keeps one stable download URL that always serves the
       # newest signed APK, so nobody has to unpack an artifact zip.
       # Only publish when the APK really carries the project release key: a
       # debug-signed fallback must never reach the download link.
       - name: Publish APK to rolling release
-        if: github.event_name != 'pull_request' && env.KEYSTORE_FILE != ''
+        if: github.event_name != 'pull_request' && steps.signing.outputs.signed == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
@@ -95,55 +115,79 @@ jobs:
   publish-ota:
     needs: build
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request'
+    # Never publish version.json for an APK that did not reach the `latest`
+    # release: the client would download an old file with a new versionCode.
+    if: github.event_name != 'pull_request' && needs.build.outputs.signed == 'true'
 
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
-      # The signed APK is the source of truth for the full-game update.
-      - name: Download signed APK from rolling release
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          mkdir -p dist
-          gh release download latest \
-            --pattern void-alliances-starlight.apk \
-            --dir dist \
-            --clobber
+      # The signed APK from THIS run is the source of truth for the full-game
+      # update. Downloading `latest` from the release could pick the previous
+      # build, so the artifact is used instead.
+      - name: Download APK built in this run
+        uses: actions/download-artifact@v4
+        with:
+          name: void-alliances-starlight
+          path: dist
+
+      - name: Download APK version info
+        uses: actions/download-artifact@v4
+        with:
+          name: apk-version-info
+          path: version-info
 
       - name: Generate OTA manifest
         run: python3 tools/generate_ota_manifest.py --assets-dir ota-assets
 
-      # version.json lets the client compare the installed versionCode and
-      # download the exact signed APK with a verified SHA-256.
+      # version.json lets the client compare the installed versionCode/commit
+      # and download the exact signed APK with a verified SHA-256.
       - name: Write full-APK OTA metadata
         env:
-          VERSION_CODE: ${{ github.run_number }}
           GIT_SHA: ${{ github.sha }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           python3 - <<'PY'
-          import hashlib, json, os, pathlib, re
+          import hashlib, json, os, pathlib, re, sys
+
           apk = pathlib.Path("dist/void-alliances-starlight.apk")
-          gradle = pathlib.Path("androidApp/build.gradle.kts").read_text()
-          match = re.search(r'versionName\s*=\s*"([^"]+)"', gradle)
-          version_name = match.group(1) if match else ""
+          if not apk.is_file():
+              sys.exit("missing dist/void-alliances-starlight.apk")
+
+          # versionCode/versionName come from the APK itself (aapt2 output from
+          # the build job), so metadata and binary can never disagree.
+          badging = pathlib.Path("version-info/apk-version.txt").read_text()
+          code = re.search(r"versionCode='(\d+)'", badging)
+          name = re.search(r"versionName='([^']*)'", badging)
+          if not code or not name:
+              sys.exit(f"cannot read version from: {badging.strip()}")
+
+          version_code = int(code.group(1))
+          version_name = name.group(1)
+          run_number = int(os.environ["RUN_NUMBER"])
+          if version_code != run_number:
+              sys.exit(f"versionCode {version_code} != run number {run_number}")
+
           meta = {
-              "versionCode": int(os.environ["VERSION_CODE"]),
+              "versionCode": version_code,
               "versionName": version_name,
               "commit": os.environ["GIT_SHA"],
               "apkUrl": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/void-alliances-starlight.apk",
               "sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
               "size": apk.stat().st_size,
           }
-          pathlib.Path("ota/version.json").write_text(json.dumps(meta, indent=2) + "\n")
-          print(f"wrote ota/version.json for versionCode {meta['versionCode']}")
+          target = pathlib.Path("ota/version.json")
+          target.parent.mkdir(parents=True, exist_ok=True)
+          target.write_text(json.dumps(meta, indent=2) + "\n")
+          print(f"wrote {target} for versionCode {version_code} ({version_name})")
           PY
 
       - name: Publish OTA assets and version metadata to rolling release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          cat ota/version.json
           gh release upload latest \
             ota/ota-manifest.json \
             ota/ota-pack.zip \

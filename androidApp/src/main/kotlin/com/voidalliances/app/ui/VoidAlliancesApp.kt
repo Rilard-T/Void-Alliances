@@ -2348,17 +2348,28 @@ private fun OtaSplashStatusBar(
                 }
             }
 
-            ApkOtaPhase.NONE -> VisorText(
-                "ВЕРСИЯ АКТУАЛЬНА",
-                style = VisorType.telemetry,
-                color = VisorColors.TextPrimary,
-            )
+            ApkOtaPhase.NONE -> Column {
+                VisorText(
+                    "ВЕРСИЯ АКТУАЛЬНА · ${BuildConfig.VERSION_NAME}",
+                    style = VisorType.telemetry,
+                    color = VisorColors.TextPrimary,
+                )
+                state.detail?.let {
+                    VisorText(it, style = VisorType.micro, color = VisorColors.TextDim)
+                }
+            }
 
-            ApkOtaPhase.ERROR -> VisorText(
-                "НЕТ СЕТИ · ВЕРСИЯ АКТУАЛЬНА",
-                style = VisorType.telemetry,
-                color = VisorColors.TextSecondary,
-            )
+            ApkOtaPhase.ERROR -> Column {
+                VisorText(
+                    "ОБНОВЛЕНИЕ НЕ ПРОВЕРЕНО",
+                    style = VisorType.telemetry,
+                    color = VisorColors.TextSecondary,
+                )
+                // Причина видна сразу: таймаут, HTTP-код или разбор version.json.
+                state.detail?.let {
+                    VisorText(it, style = VisorType.micro, color = VisorColors.Warning)
+                }
+            }
 
             ApkOtaPhase.DOWNLOADED -> Row(
                 Modifier.fillMaxWidth(),

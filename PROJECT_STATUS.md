@@ -4,10 +4,23 @@
 
 ## Текущий этап и состояние
 
-- **Этап:** Проход 20 (`V20`: фикс-проход по итогам полевого теста APK на S23 — UI, OTA-сплэш, пролог). Предыдущий — проход 19 (OTA полного APK и нижняя OTA-строка на сплэше).
+- **Этап:** Проход 21 (`V21`: сквозной аудит APK-OTA — версии, URL, редиректы, причина сбоя в Настройках). Предыдущий — проход 20 (фикс-проход по итогам полевого теста APK на S23).
 - **База:** `f7cd080`; коммиты прохода — `edbfc9e` и `0f0757f` (`main`), ветка `feat/field-test-fixes-1`; CI — GitHub Actions `Build & Sign APK`.
 - **Проверки:** JDK 17, Gradle 8.9 и Android SDK 35 развёрнуты в `/tmp/tools` VM; `gradle test` — `BUILD SUCCESSFUL`, `FAILED` — 0; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`.
 - **Границы:** 3D-рендер и шейдеры не изменялись; `Math.random()` не добавлялся; `.chunks` не создавались; `assembleDebug` локально не запускался; ресурсы `MTL`/`GAS`/`CRY`/`VC` не менялись.
+
+## Проход 21 — сквозной аудит APK-OTA (`V21`)
+
+- **Симптом:** после выхода новой сборки игра подтягивала только ассеты (`ota-pack.zip`), APK не обновлялся, качать приходилось вручную.
+- **[21-1] Сеть в главном потоке (`OtaUpdater.kt`, корневая причина):** `check()` запускался из `rememberCoroutineScope()` на `Dispatchers.Main`, а `fetchManifest()` читал сокет в том же потоке. Android бросал `NetworkOnMainThreadException`, `runCatching` превращал его в `null` → показывалось «Нет сети», и полный APK-апдейт не предлагался никогда. Теперь и проверка, и загрузка идут через `withContext(Dispatchers.IO)`; `CancellationException` пробрасывается, реальная причина сохраняется в `detail`.
+- **[21-2] `versionCode`/`versionName` (`androidApp/build.gradle.kts`, `build-apk.yml`):** `versionCode = GITHUB_RUN_NUMBER` (fallback `VERSION_CODE`, затем `1` для локальной сборки) — только растёт. `versionName = 0.1.<run>-<sha7>` в CI и `0.1.0-local` локально, поэтому смена версии видна на сплэше и в Настройках. Шаг `Build release APK` теперь получает `GIT_SHA` — раньше `BuildConfig.GIT_SHA` в CI всегда был `local`, и сравнение по коммиту было невозможно.
+- **[21-3] Единый URL (`build.gradle.kts`, `OtaUpdater.kt`, `build-apk.yml`):** все OTA-ссылки привязаны к тегу rolling release: `https://github.com/Rilard-T/Void-Alliances/releases/download/latest/{version.json,ota-manifest.json,void-alliances-starlight.apk}`. Раньше клиент читал `releases/latest/download/version.json`, а `apkUrl` в `version.json` вёл на `releases/download/latest/...` — расхождение убрано.
+- **[21-4] `publish-ota` берёт APK текущей джобы (`build-apk.yml`):** подписанный APK и вывод `aapt2 dump badging` загружаются артефактами (`void-alliances-starlight`, `apk-version-info`) и скачиваются в `publish-ota`. `versionCode`/`versionName` в `version.json` читаются из самого APK, `versionCode` сверяется с `github.run_number`, а `sha256`/`size` считаются по этому же файлу — старый APK из release в метаданные попасть больше не может. Джоба запускается только при `needs.build.outputs.signed == 'true'`, поэтому debug-подписанный fallback не публикует `version.json`.
+- **[21-5] Рекурсивные редиректы и таймауты (`OtaUpdater.kt`):** `openFollowingRedirects` вручную проходит до 5 хопов (GitHub отдаёт 302 на `objects.githubusercontent.com`) и сообщает `HTTP <код>` или «HTTP <код> без Location». Бюджет проверки — 5 с, connect/read — 4 с (было 2.8/2.5/2.5). Ошибки размечены: таймаут, DNS, `version.json не разобран`, пустой `apkUrl`, нет `sha256`, несовпадение размера и `SHA-256` (с первыми 12 символами обоих хэшей).
+- **[21-6] Сравнение версий (`OtaUpdater.kt`):** обновление предлагается при `remote.versionCode > BuildConfig.VERSION_CODE` **или** при равном `versionCode` и другом `commit` (перезапуск CI сохраняет `run_number`, но меняет SHA). При равенстве обеих величин в `detail` пишется точная причина: `Совпадение версии: versionCode N = N · commit abc1234 = abc1234`.
+- **[21-7] Настройки и сплэш (`TopTelemetryBar.kt`, `VoidAlliancesApp.kt`):** блок `ОБНОВЛЕНИЕ ИГРЫ` показывает строку `УСТАНОВЛЕНО: <versionName> (<versionCode>) · <sha7>` и статус с причиной (3 строки). На сплэше вместо «НЕТ СЕТИ» — `ОБНОВЛЕНИЕ НЕ ПРОВЕРЕНО` плюс причина, при `NONE` — `ВЕРСИЯ АКТУАЛЬНА · <versionName>`.
+- **Проверки:** `gradle test` — `BUILD SUCCESSFUL`, `FAILED` — 0; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`.
+- **Границы:** только `androidApp/`, `.github/workflows/` и этот журнал; `core/`, 3D-рендер и `.agents/skills/` не менялись, локальный `assembleDebug` не запускался.
 
 ## Проход 20 — фиксы полевого теста S23 (`V20`)
 

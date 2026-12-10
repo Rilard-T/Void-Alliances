@@ -754,6 +754,16 @@ fun SettingsDialog(
             // или проверка не прошла без сети.
             VisorText("ОБНОВЛЕНИЕ ИГРЫ", style = VisorType.micro, color = VisorColors.TextDim)
             Spacer(Modifier.height(4.dp))
+            // Установленная сборка: по этой строке видно, сменился ли вообще APK.
+            VisorText(
+                "УСТАНОВЛЕНО: ${OtaUpdater.localBuildLabel()}",
+                style = VisorType.micro,
+                color = VisorColors.TextPrimary,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(2.dp))
+            // Ручная проверка показывает точную причину: HTTP-код, таймаут,
+            // несовпадение SHA-256 или равенство versionCode.
             VisorText(
                 fullOtaStatus(fullOta),
                 style = VisorType.micro,
@@ -762,7 +772,7 @@ fun SettingsDialog(
                     ApkOtaPhase.ERROR -> VisorColors.Warning
                     else -> VisorColors.TextSecondary
                 },
-                maxLines = 2,
+                maxLines = 3,
             )
             Spacer(Modifier.height(4.dp))
             VisorButton(
@@ -884,11 +894,13 @@ fun SettingsDialog(
 private fun fullOtaStatus(state: ApkOtaState): String = when (state.phase) {
     ApkOtaPhase.IDLE -> "ПРОВЕРКА ЕЩЁ НЕ ЗАПУСКАЛАСЬ"
     ApkOtaPhase.CHECKING -> "ПРОВЕРКА ОБНОВЛЕНИЙ…"
-    ApkOtaPhase.AVAILABLE -> "ДОСТУПНА ВЕРСИЯ ${state.versionName}"
+    ApkOtaPhase.AVAILABLE -> state.detail?.let { "ДОСТУПНА ВЕРСИЯ ${state.versionName} · $it" }
+        ?: "ДОСТУПНА ВЕРСИЯ ${state.versionName}"
     ApkOtaPhase.DOWNLOADING -> "ЗАГРУЗКА · ${(state.progress.coerceIn(0f, 1f) * 100f).toInt()}%"
-    ApkOtaPhase.DOWNLOADED -> "ОБНОВЛЕНИЕ ЗАГРУЖЕНО"
-    ApkOtaPhase.NONE -> "ВЕРСИЯ АКТУАЛЬНА"
-    ApkOtaPhase.ERROR -> state.detail?.let { "ОШИБКА: $it" } ?: "НЕТ СЕТИ"
+    ApkOtaPhase.DOWNLOADED -> state.detail?.let { "ОБНОВЛЕНИЕ ЗАГРУЖЕНО · $it" }
+        ?: "ОБНОВЛЕНИЕ ЗАГРУЖЕНО"
+    ApkOtaPhase.NONE -> state.detail?.let { "ВЕРСИЯ АКТУАЛЬНА · $it" } ?: "ВЕРСИЯ АКТУАЛЬНА"
+    ApkOtaPhase.ERROR -> state.detail?.let { "ОШИБКА ПРОВЕРКИ: $it" } ?: "ОШИБКА ПРОВЕРКИ: причина неизвестна"
 }
 
 private fun formatCacheSize(bytes: Long): String = when {

@@ -14,24 +14,35 @@ android {
         applicationId = "com.voidalliances.app"
         minSdk = 26
         targetSdk = 35
-        // CI bumps this with the workflow run number so every uploaded APK has a
-        // higher versionCode and installs as an update over the previous one.
-        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = "0.1.0"
+        // Every CI build gets a strictly higher versionCode: the workflow run
+        // number only grows, so the APK always installs as an update over the
+        // previous one. Local builds without CI fall back to 1.
+        val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        val versionCodeValue = ciRunNumber
+            ?: System.getenv("VERSION_CODE")?.toIntOrNull()
+            ?: 1
+        versionCode = versionCodeValue
+
+        // The visible name carries the build number and the short commit so the
+        // splash and Settings show a real change between builds.
+        val gitSha = System.getenv("GIT_SHA")?.trim()?.takeIf { it.isNotEmpty() } ?: "local"
+        val shortSha = if (gitSha == "local") "" else "-${gitSha.take(7)}"
+        versionName = if (ciRunNumber != null) "0.1.$versionCodeValue$shortSha" else "0.1.0-local"
 
         // Where the app looks for the OTA asset manifest. Override per build with
         // -PotaManifestUrl=... or OTA_MANIFEST_URL, no code change required.
         val otaManifestUrl = (project.findProperty("otaManifestUrl") as String?)
             ?.takeIf { it.isNotBlank() }
             ?: System.getenv("OTA_MANIFEST_URL")?.takeIf { it.isNotBlank() }
-            ?: "https://github.com/Rilard-T/Void-Alliances/releases/latest/download/ota-manifest.json"
+            ?: "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-manifest.json"
         buildConfigField("String", "OTA_MANIFEST_URL", "\"$otaManifestUrl\"")
 
         // Full-APK OTA metadata (versionCode/versionName/sha256/apkUrl).
         val otaVersionUrl = (project.findProperty("otaVersionUrl") as String?)
             ?.takeIf { it.isNotBlank() }
             ?: System.getenv("OTA_VERSION_URL")?.takeIf { it.isNotBlank() }
-            ?: "https://github.com/Rilard-T/Void-Alliances/releases/latest/download/version.json"
+            // Pinned tag `latest`: the same release the workflow uploads to.
+            ?: "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/version.json"
         buildConfigField("String", "OTA_VERSION_URL", "\"$otaVersionUrl\"")
 
         // [T6] DEV-меню включено в тестовых сборках и выключается для публичного
@@ -42,8 +53,9 @@ android {
         buildConfigField("boolean", "ENABLE_DEV_MENU", "$enableDevMenu")
 
         // [T4] Диагностика тестеров: номер сборки и короткий SHA из CI.
-        val gitSha = System.getenv("GIT_SHA")?.takeIf { it.isNotBlank() } ?: "local"
-        val buildRun = System.getenv("GITHUB_RUN_NUMBER")?.takeIf { it.isNotBlank() } ?: "local"
+        val buildRun = System.getenv("GITHUB_RUN_NUMBER")?.takeIf { it.isNotBlank() }
+            ?: System.getenv("VERSION_CODE")?.takeIf { it.isNotBlank() }
+            ?: "local"
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         buildConfigField("String", "BUILD_RUN", "\"$buildRun\"")
     }

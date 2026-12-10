@@ -8,6 +8,7 @@ import androidx.core.content.FileProvider
 import com.voidalliances.app.BuildConfig
 import com.voidalliances.app.debug.DevLog
 import com.voidalliances.core.ota.Sha256
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,7 +24,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 
 /** Full-APK OTA phase shown on the cold-start splash bar. */
 enum class ApkOtaPhase { IDLE, CHECKING, AVAILABLE, DOWNLOADING, DOWNLOADED, NONE, ERROR }
@@ -48,10 +51,14 @@ data class ApkOtaManifest(
     val size: Long = -1,
 )
 
+/** A check or download failure with a reason that is safe to show on screen. */
+private class OtaFailure(message: String) : Exception(message)
+
 /**
- * Full game update: compares the installed `versionCode` with the rolling
- * release metadata, streams the signed APK with byte progress, verifies its
- * SHA-256 and hands it to the system installer through [FileProvider].
+ * Full game update: compares the installed `versionCode` (and the commit hash
+ * when both sides expose one) with the rolling release metadata, streams the
+ * signed APK with byte progress, verifies its SHA-256 and hands it to the system
+ * installer through [FileProvider].
  *
  * Asset hot-patching stays in [OtaAssets]; this object only ships new code.
  * Every failure leaves the running APK untouched.
@@ -59,19 +66,28 @@ data class ApkOtaManifest(
 object OtaUpdater {
 
     private const val TAG = "OtaUpdater"
-    private const val CHECK_TIMEOUT_MS = 2_800L
-    private const val CONNECT_TIMEOUT_MS = 2_500
-    private const val READ_TIMEOUT_MS = 2_500
-    private const val DOWNLOAD_CONNECT_TIMEOUT_MS = 10_000
+
+    /**
+     * Budget for one metadata check. GitHub answers through a 302 redirect to
+     * `objects.githubusercontent.com`, so the mobile network needs more than the
+     * old 2.8 s: 5 s total with 4 s connect/read.
+     */
+    private const val CHECK_TIMEOUT_MS = 5_000L
+    private const val CONNECT_TIMEOUT_MS = 4_000
+    private const val READ_TIMEOUT_MS = 4_000
+    private const val DOWNLOAD_CONNECT_TIMEOUT_MS = 15_000
     private const val DOWNLOAD_READ_TIMEOUT_MS = 60_000
+    private const val MAX_REDIRECTS = 5
     private const val MAX_METADATA_BYTES = 64L * 1024
     private const val MAX_APK_BYTES = 300L * 1024 * 1024
     private const val APK_MIME = "application/vnd.android.package-archive"
     private const val UPDATE_DIR = "ota_update"
     private const val APK_NAME = "void-alliances-starlight.apk"
+    private const val USER_AGENT = "VoidAlliances-OTA/2"
 
+    /** Pinned to the rolling release tag: same URL the workflow uploads to. */
     const val DEFAULT_VERSION_URL: String =
-        "https://github.com/Rilard-T/Void-Alliances/releases/latest/download/version.json"
+        "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/version.json"
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -93,31 +109,54 @@ object OtaUpdater {
         return built.ifBlank { DEFAULT_VERSION_URL }
     }
 
-    /** Fire-and-forget check used by the splash; a hard 2.8 s budget. */
+    /** Short commit of this build, or null for a local build without a SHA. */
+    fun localCommit(): String? =
+        runCatching { BuildConfig.GIT_SHA }
+            .getOrNull()
+            ?.trim()
+            ?.lowercase()
+            ?.takeIf { it.isNotEmpty() && it != "local" }
+            ?.take(7)
+
+    /** One-line build label for the Settings diagnostics block. */
+    fun localBuildLabel(): String {
+        val code = runCatching { BuildConfig.VERSION_CODE }.getOrDefault(0)
+        val name = runCatching { BuildConfig.VERSION_NAME }.getOrDefault("?")
+        val commit = localCommit() ?: "local"
+        return "$name ($code) · $commit"
+    }
+
+    /** Fire-and-forget check used by the splash; a hard [CHECK_TIMEOUT_MS] budget. */
     fun checkForUpdates(scope: CoroutineScope) {
         scope.launch { check() }
     }
 
     suspend fun check(): ApkOtaState = mutex.withLock {
-        if (appContext == null) return ApkOtaState(phase = ApkOtaPhase.ERROR, detail = "OTA не инициализирован")
-        _state.update { it.copy(phase = ApkOtaPhase.CHECKING, progress = 0f, detail = null) }
-
-        val remote = withTimeoutOrNull(CHECK_TIMEOUT_MS) { runCatching { fetchManifest() }.getOrNull() }
-        val result = when {
-            remote == null -> ApkOtaState(phase = ApkOtaPhase.ERROR, detail = "Нет сети")
-            remote.versionCode > BuildConfig.VERSION_CODE && remote.apkUrl.isNotBlank() -> {
-                manifest = remote
-                ApkOtaState(
-                    phase = ApkOtaPhase.AVAILABLE,
-                    versionName = remote.versionName.ifBlank { remote.versionCode.toString() },
-                    versionCode = remote.versionCode,
-                )
-            }
-            else -> ApkOtaState(phase = ApkOtaPhase.NONE, versionCode = remote.versionCode)
+        if (appContext == null) {
+            return@withLock publish(ApkOtaState(phase = ApkOtaPhase.ERROR, detail = "OTA не инициализирован"))
         }
-        _state.value = result
-        DevLog.info(TAG, "APK OTA check: ${result.phase} remote=${remote?.versionCode ?: -1} local=${BuildConfig.VERSION_CODE}")
-        result
+        _state.value = ApkOtaState(phase = ApkOtaPhase.CHECKING, detail = versionUrl())
+
+        val result = try {
+            // Network must leave the main thread: the splash scope runs on Main,
+            // and a blocking socket there throws NetworkOnMainThreadException.
+            val remote = withContext(Dispatchers.IO) {
+                withTimeoutOrNull(CHECK_TIMEOUT_MS) { fetchManifest() }
+                    ?: throw OtaFailure("таймаут проверки (${CHECK_TIMEOUT_MS / 1000} с)")
+            }
+            decide(remote)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            val reason = describe(error)
+            DevLog.warn(TAG, "APK OTA check failed: $reason")
+            ApkOtaState(phase = ApkOtaPhase.ERROR, detail = reason)
+        }
+        DevLog.info(
+            TAG,
+            "APK OTA check: ${result.phase} remote=${result.versionCode} local=${BuildConfig.VERSION_CODE} (${result.detail ?: "-"})",
+        )
+        publish(result)
     }
 
     fun startDownload(scope: CoroutineScope) {
@@ -125,40 +164,40 @@ object OtaUpdater {
     }
 
     suspend fun download(): ApkOtaState = mutex.withLock {
-        val context = appContext ?: return ApkOtaState(phase = ApkOtaPhase.ERROR, detail = "OTA не инициализирован")
-        val remote = manifest ?: return ApkOtaState(phase = ApkOtaPhase.ERROR, detail = "Нет данных о версии")
+        val context = appContext
+            ?: return@withLock publish(ApkOtaState(phase = ApkOtaPhase.ERROR, detail = "OTA не инициализирован"))
+        val remote = manifest
+            ?: return@withLock publish(ApkOtaState(phase = ApkOtaPhase.ERROR, detail = "Нет данных о версии"))
         _state.update {
             it.copy(phase = ApkOtaPhase.DOWNLOADING, progress = 0f, detail = "Подключение…")
         }
 
         val target = File(File(context.filesDir, UPDATE_DIR), APK_NAME)
-        val result = withContext(Dispatchers.IO) {
-            runCatching { downloadApk(remote, target) }
+        val result = try {
+            withContext(Dispatchers.IO) { downloadApk(remote, target) }
+            downloadedApk = target
+            ApkOtaState(
+                phase = ApkOtaPhase.DOWNLOADED,
+                versionName = remote.versionName.ifBlank { remote.versionCode.toString() },
+                versionCode = remote.versionCode,
+                progress = 1f,
+                detail = "SHA-256 подтверждён",
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            runCatching { if (target.exists()) target.delete() }
+            val reason = describe(error)
+            DevLog.warn(TAG, "APK OTA download failed: $reason")
+            ApkOtaState(
+                phase = ApkOtaPhase.ERROR,
+                versionName = remote.versionName,
+                versionCode = remote.versionCode,
+                progress = 0f,
+                detail = reason,
+            )
         }
-        val state = result.fold(
-            onSuccess = {
-                downloadedApk = target
-                ApkOtaState(
-                    phase = ApkOtaPhase.DOWNLOADED,
-                    versionName = remote.versionName.ifBlank { remote.versionCode.toString() },
-                    versionCode = remote.versionCode,
-                    progress = 1f,
-                )
-            },
-            onFailure = { error ->
-                runCatching { if (target.exists()) target.delete() }
-                DevLog.warn(TAG, "APK OTA download failed: $error")
-                ApkOtaState(
-                    phase = ApkOtaPhase.ERROR,
-                    versionName = remote.versionName,
-                    versionCode = remote.versionCode,
-                    progress = 0f,
-                    detail = error.message ?: "Ошибка загрузки",
-                )
-            },
-        )
-        _state.value = state
-        state
+        publish(result)
     }
 
     /**
@@ -199,26 +238,66 @@ object OtaUpdater {
             }
     }
 
-    private fun fetchManifest(): ApkOtaManifest {
-        val url = versionUrl()
-        val text = readText(url)
-        val remote = json.decodeFromString(ApkOtaManifest.serializer(), text)
-        if (remote.versionCode <= 0) error("некорректный versionCode")
-        return remote
+    private fun publish(state: ApkOtaState): ApkOtaState {
+        _state.value = state
+        return state
     }
 
-    private fun readText(url: String): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            instanceFollowRedirects = true
-            setRequestProperty("Accept-Encoding", "identity")
-            setRequestProperty("User-Agent", "VoidAlliances-OTA/2")
+    /**
+     * A newer build is either a higher `versionCode` or the same `versionCode`
+     * with a different commit (a CI re-run keeps the run number but changes the
+     * SHA, so the old build would never see the new one otherwise).
+     */
+    private fun decide(remote: ApkOtaManifest): ApkOtaState {
+        val remoteName = remote.versionName.ifBlank { remote.versionCode.toString() }
+        val localCode = BuildConfig.VERSION_CODE
+        val localCommit = localCommit()
+        val remoteCommit = remote.commit.trim().lowercase().take(7)
+        val higherCode = remote.versionCode > localCode
+        val sameCodeOtherCommit = remote.versionCode == localCode &&
+            localCommit != null &&
+            remoteCommit.isNotBlank() &&
+            remoteCommit != localCommit
+
+        if (!higherCode && !sameCodeOtherCommit) {
+            manifest = null
+            val why = when {
+                remote.versionCode < localCode ->
+                    "удалённая сборка старше: local $localCode > remote ${remote.versionCode}"
+                localCommit == null ->
+                    "versionCode $localCode = ${remote.versionCode}, commit локальной сборки неизвестен"
+                remoteCommit.isBlank() ->
+                    "versionCode $localCode = ${remote.versionCode}, в version.json нет commit"
+                else ->
+                    "versionCode $localCode = ${remote.versionCode} · commit ${localCommit} = $remoteCommit"
+            }
+            return ApkOtaState(
+                phase = ApkOtaPhase.NONE,
+                versionName = remoteName,
+                versionCode = remote.versionCode,
+                detail = "Совпадение версии: $why",
+            )
         }
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) error("HTTP $code")
+        if (remote.apkUrl.isBlank()) throw OtaFailure("в version.json пустой apkUrl")
+        if (Sha256.normalize(remote.sha256) == null) throw OtaFailure("в version.json нет корректного sha256")
+        manifest = remote
+        val why = if (higherCode) {
+            "versionCode $localCode → ${remote.versionCode}"
+        } else {
+            "тот же versionCode ${remote.versionCode}, новый commit $remoteCommit"
+        }
+        return ApkOtaState(
+            phase = ApkOtaPhase.AVAILABLE,
+            versionName = remoteName,
+            versionCode = remote.versionCode,
+            detail = "Новая сборка: $why",
+        )
+    }
+
+    private fun fetchManifest(): ApkOtaManifest {
+        val url = versionUrl()
+        val connection = openFollowingRedirects(url, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, "version.json")
+        val text = try {
             connection.inputStream.use { input ->
                 val buffer = ByteArray(8 * 1024)
                 val out = java.io.ByteArrayOutputStream()
@@ -227,29 +306,32 @@ object OtaUpdater {
                     if (read <= 0) break
                     out.write(buffer, 0, read)
                 }
-                if (out.size() == 0) error("пустые метаданные")
-                return out.toString(Charsets.UTF_8.name())
+                if (out.size() == 0) throw OtaFailure("version.json пустой")
+                out.toString(Charsets.UTF_8.name())
             }
         } finally {
             runCatching { connection.disconnect() }
         }
+        val remote = try {
+            json.decodeFromString(ApkOtaManifest.serializer(), text)
+        } catch (error: Exception) {
+            throw OtaFailure("version.json не разобран: ${error.message ?: "ошибка JSON"}")
+        }
+        if (remote.versionCode <= 0) throw OtaFailure("в version.json некорректный versionCode")
+        return remote
     }
 
     private fun downloadApk(remote: ApkOtaManifest, target: File) {
         target.parentFile?.mkdirs()
-        val connection = (URL(remote.apkUrl).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = DOWNLOAD_CONNECT_TIMEOUT_MS
-            readTimeout = DOWNLOAD_READ_TIMEOUT_MS
-            instanceFollowRedirects = true
-            setRequestProperty("Accept-Encoding", "identity")
-            setRequestProperty("User-Agent", "VoidAlliances-OTA/2")
-        }
+        val connection = openFollowingRedirects(
+            remote.apkUrl,
+            DOWNLOAD_CONNECT_TIMEOUT_MS,
+            DOWNLOAD_READ_TIMEOUT_MS,
+            "APK",
+        )
         try {
-            val code = connection.responseCode
-            if (code !in 200..299) error("APK: HTTP $code")
             val declared = connection.contentLengthLong.takeIf { it > 0 } ?: remote.size
-            if (declared > MAX_APK_BYTES) error("APK больше лимита")
+            if (declared > MAX_APK_BYTES) throw OtaFailure("APK больше лимита (${declared} Б)")
             var total = 0L
             connection.inputStream.use { input ->
                 target.outputStream().use { output ->
@@ -258,7 +340,7 @@ object OtaUpdater {
                         val read = input.read(buffer)
                         if (read <= 0) break
                         total += read
-                        if (total > MAX_APK_BYTES) error("APK больше лимита")
+                        if (total > MAX_APK_BYTES) throw OtaFailure("APK больше лимита")
                         output.write(buffer, 0, read)
                         val fraction = if (declared > 0) (total.toFloat() / declared).coerceIn(0f, 1f) else 0f
                         _state.update {
@@ -269,15 +351,83 @@ object OtaUpdater {
                     output.flush()
                 }
             }
-            if (declared > 0 && total != declared) error("получено $total байт из $declared")
-            val expected = Sha256.normalize(remote.sha256)
-            if (expected != null) {
-                val actual = Sha256.of(target) ?: error("не удалось вычислить SHA-256")
-                if (actual != expected) error("SHA-256 не совпадает")
+            if (declared > 0 && total != declared) {
+                throw OtaFailure("размер APK не совпадает: получено $total Б из $declared Б")
             }
-            DevLog.info(TAG, "APK downloaded: bytes=$total, sha256=${remote.sha256}")
+            val expected = Sha256.normalize(remote.sha256)
+                ?: throw OtaFailure("в version.json нет корректного sha256")
+            val actual = Sha256.of(target) ?: throw OtaFailure("не удалось вычислить SHA-256")
+            if (actual != expected) {
+                throw OtaFailure(
+                    "SHA-256 не совпадает: ожидалось ${expected.take(12)}…, получено ${actual.take(12)}…",
+                )
+            }
+            DevLog.info(TAG, "APK downloaded: bytes=$total, sha256=$expected")
+        } catch (error: java.io.IOException) {
+            throw OtaFailure(describe(error).let { "загрузка APK: $it" })
         } finally {
             runCatching { connection.disconnect() }
         }
+    }
+
+    /**
+     * Opens [url] and follows HTTP redirects by hand (GitHub Releases answers with
+     * a 302 to `objects.githubusercontent.com`). Manual hops also let us report
+     * the real status code and a missing `Location` header.
+     */
+    private fun openFollowingRedirects(
+        url: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        purpose: String,
+    ): HttpURLConnection {
+        var current = try {
+            URL(url)
+        } catch (error: Exception) {
+            throw OtaFailure("$purpose: некорректный URL")
+        }
+        repeat(MAX_REDIRECTS) {
+            val connection = (current.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                // Follow every hop ourselves so a cross-host redirect cannot fail.
+                instanceFollowRedirects = false
+                setRequestProperty("Accept-Encoding", "identity")
+                setRequestProperty("User-Agent", USER_AGENT)
+            }
+            val code = try {
+                connection.responseCode
+            } catch (error: Throwable) {
+                runCatching { connection.disconnect() }
+                throw error
+            }
+            if (code in 200..299) return connection
+            if (code in 300..399) {
+                val location = connection.getHeaderField("Location")
+                runCatching { connection.disconnect() }
+                if (location.isNullOrBlank()) throw OtaFailure("$purpose: HTTP $code без Location")
+                current = try {
+                    URL(current, location)
+                } catch (error: Exception) {
+                    throw OtaFailure("$purpose: некорректный редирект")
+                }
+                return@repeat
+            }
+            runCatching { connection.errorStream?.close() }
+            runCatching { connection.disconnect() }
+            throw OtaFailure("$purpose: HTTP $code")
+        }
+        throw OtaFailure("$purpose: больше $MAX_REDIRECTS редиректов")
+    }
+
+    /** Turns an exception into a short reason for the Settings dialog. */
+    private fun describe(error: Throwable): String = when (error) {
+        is OtaFailure -> error.message ?: "ошибка"
+        is SocketTimeoutException -> "таймаут сети (${READ_TIMEOUT_MS / 1000} с)"
+        is UnknownHostException -> "нет сети: DNS не отвечает"
+        is SecurityException -> "нет разрешения INTERNET"
+        is java.io.IOException -> "сеть: ${error.message ?: error::class.simpleName}"
+        else -> error.message ?: error::class.simpleName ?: "неизвестная ошибка"
     }
 }
