@@ -1212,6 +1212,15 @@ private data class GalaxyAllianceZone(
     val own: Boolean,
 )
 
+/** Подпись фона (сектор, зона альянса): ставится последней и только на свободное место. */
+private data class GalaxyBackdropLabel(
+    val text: String,
+    val x: Float,
+    val y: Float,
+    val style: TextStyle,
+    val color: Color,
+)
+
 private const val GALAXY_SECTOR_COLS = 4
 private const val GALAXY_SECTOR_ROWS = 3
 
@@ -1445,6 +1454,22 @@ fun GalaxyMapLayer(
     }
     val homeTargets = remember(homeSystemId, ownSystemIds) {
         (listOfNotNull(homeSystemId) + ownSystemIds).distinct()
+    }
+
+    // Порядок подписей: важные системы ставятся первыми, чтобы в плотном
+    // кластере их не вытеснили случайные соседи.
+    val labelOrder = remember(state.systems, ownSystemIds, homeSystemId, selectedSystemId, bookmarks) {
+        state.systems.sortedWith(
+            compareBy<StarSystem> {
+                when {
+                    it.id == selectedSystemId -> 0
+                    it.id == homeSystemId -> 1
+                    it.id in ownSystemIds -> 2
+                    it.id in bookmarks -> 3
+                    else -> 4
+                }
+            }.thenBy { it.id },
+        )
     }
 
     // Детерминированный пространственный граф гиперлиний (Prim MST + 2 ближайших соседа).
@@ -1754,8 +1779,20 @@ fun GalaxyMapLayer(
 
             // Прямоугольники уже нарисованных подписей: без каши на 300+ системах.
             val placedLabels = mutableListOf<Rect>()
+            // Подписи фона (сектора, зоны альянсов) ставим последними и только
+            // там, где они не наезжают на имена систем.
+            val backdropLabels = mutableListOf<GalaxyBackdropLabel>()
 
-            /** Подпись с плотной подложкой: измеряется только для видимых систем. */
+            val labelPad = 3.dp.toPx()
+            val screenPad = 4.dp.toPx()
+            val topLimit = 52.dp.toPx()
+            val bottomLimit = (h - 44.dp.toPx()).coerceAtLeast(topLimit + 1f)
+
+            /**
+             * Ставит подпись у [topY]: держит её в границах экрана и, если место
+             * занято, сдвигает вниз до [attempts] раз. Возвращает занятый
+             * прямоугольник или null, если свободного места нет.
+             */
             fun drawLabel(
                 text: String,
                 centerX: Float,
@@ -1763,9 +1800,9 @@ fun GalaxyMapLayer(
                 style: TextStyle,
                 color: Color,
                 pill: Boolean = true,
-                force: Boolean = false,
-            ) {
-                if (text.isEmpty()) return
+                attempts: Int = 1,
+            ): Rect? {
+                if (text.isEmpty()) return null
                 val layout = textMeasurer.measure(
                     text = text,
                     style = style.copy(color = color),
@@ -1774,20 +1811,57 @@ fun GalaxyMapLayer(
                 )
                 val tw = layout.size.width.toFloat()
                 val th = layout.size.height.toFloat()
-                val left = centerX - tw / 2f
-                val pad = 3.dp.toPx()
-                val rect = Rect(left - pad, topY, left + tw + pad, topY + th)
+                val left = (centerX - tw / 2f)
+                    .coerceAtLeast(screenPad)
+                    .coerceAtMost((w - tw - screenPad).coerceAtLeast(screenPad))
+                val top = topY
+                    .coerceAtLeast(topLimit)
+                    .coerceAtMost((bottomLimit - th).coerceAtLeast(topLimit))
+                var placed: Rect? = null
+                for (attempt in 0 until attempts.coerceIn(1, 6)) {
+                    val candidate = Rect(
+                        left - labelPad,
+                        top + attempt * th,
+                        left + tw + labelPad,
+                        top + (attempt + 1) * th,
+                    )
+                    if (placedLabels.none { it.overlaps(candidate) }) {
+                        placed = candidate
+                        break
+                    }
+                }
+                val rect = placed ?: return null
+                placedLabels.add(rect)
                 if (pill) {
-                    if (!force && placedLabels.any { it.overlaps(rect) }) return
-                    placedLabels.add(rect)
                     drawRoundRect(
                         color = VisorColors.Panel.copy(alpha = 0.72f),
-                        topLeft = Offset(left - pad, topY),
-                        size = Size(tw + pad * 2f, th),
+                        topLeft = Offset(rect.left, rect.top),
+                        size = Size(rect.width, rect.height),
                         cornerRadius = CornerRadius(2.dp.toPx()),
                     )
                 }
-                drawText(layout, topLeft = Offset(left, topY))
+                drawText(layout, topLeft = Offset(left, rect.top))
+                return rect
+            }
+
+            /** Подпись фона: без плашки и без сдвига, только на свободное место. */
+            fun drawBackdropLabel(label: GalaxyBackdropLabel) {
+                val layout = textMeasurer.measure(
+                    text = label.text,
+                    style = label.style.copy(color = label.color),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                val tw = layout.size.width.toFloat()
+                val th = layout.size.height.toFloat()
+                val left = (label.x - tw / 2f)
+                    .coerceAtLeast(screenPad)
+                    .coerceAtMost((w - tw - screenPad).coerceAtLeast(screenPad))
+                val top = label.y.coerceIn(topLimit, (bottomLimit - th).coerceAtLeast(topLimit))
+                val rect = Rect(left - labelPad, top, left + tw + labelPad, top + th)
+                if (placedLabels.any { it.overlaps(rect) }) return
+                placedLabels.add(rect)
+                drawText(layout, topLeft = Offset(left, top))
             }
 
             // --- 0. Глубокий фон ---
@@ -1837,13 +1911,14 @@ fun GalaxyMapLayer(
                     sectors.forEach { sector ->
                         val p = projectPoint(sector.gx, sector.gy, w, h, 0.65f + 0.35f * zoom, Offset(pan.x * 0.55f, pan.y * 0.55f))
                         if (!p.isOnScreen(w, h, 40.dp.toPx())) return@forEach
-                        drawLabel(
-                            text = sector.label,
-                            centerX = p.x,
-                            topY = p.y - 9.dp.toPx(),
-                            style = VisorType.micro.copy(fontSize = 7.sp, letterSpacing = 1.6.sp),
-                            color = VisorColors.TextDim.copy(alpha = 0.75f),
-                            pill = false,
+                        backdropLabels.add(
+                            GalaxyBackdropLabel(
+                                text = sector.label,
+                                x = p.x,
+                                y = p.y - 9.dp.toPx(),
+                                style = VisorType.micro.copy(fontSize = 7.sp, letterSpacing = 1.6.sp),
+                                color = VisorColors.TextDim.copy(alpha = 0.75f),
+                            ),
                         )
                     }
                 }
@@ -1891,13 +1966,14 @@ fun GalaxyMapLayer(
                         style = Stroke(1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 9f))),
                     )
                     if (showLabels && lod != GalaxyLod.NEAR) {
-                        drawLabel(
-                            text = "◆ ${zone.tag.uppercase(Locale.US)}",
-                            centerX = p.x,
-                            topY = p.y - r - 5.dp.toPx(),
-                            style = VisorType.micro.copy(fontSize = 7.sp),
-                            color = color.copy(alpha = 0.9f),
-                            pill = false,
+                        backdropLabels.add(
+                            GalaxyBackdropLabel(
+                                text = "◆ ${zone.tag.uppercase(Locale.US)}",
+                                x = p.x,
+                                y = p.y - r - 5.dp.toPx(),
+                                style = VisorType.micro.copy(fontSize = 7.sp),
+                                color = color.copy(alpha = 0.9f),
+                            ),
                         )
                     }
                 }
@@ -2041,6 +2117,7 @@ fun GalaxyMapLayer(
                                 topY = p.y + r + 2.dp.toPx(),
                                 style = VisorType.micro.copy(fontSize = if (lod == GalaxyLod.NEAR) 9.sp else 7.sp),
                                 color = VisorColors.PirateRaid,
+                                attempts = 2,
                             )
                         }
                     }
@@ -2058,7 +2135,10 @@ fun GalaxyMapLayer(
                     GalaxyLod.MID -> VisorType.micro.copy(fontSize = 7.sp, lineHeight = 9.sp)
                     GalaxyLod.NEAR -> VisorType.micro.copy(fontSize = 8.5.sp, lineHeight = 11.sp)
                 }
-                state.systems.forEach { system ->
+                // Бюджет подписей на дальнем зуме: даже 300 систем дают спокойный экран.
+                var farLabelsPlaced = 0
+                val farLabelBudget = 18
+                labelOrder.forEach { system ->
                     val p = projectSystem(system, w, h, zoom, pan)
                     if (!p.isOnScreen(w, h, margin)) return@forEach
                     val starClass = starClasses[system.id] ?: GalaxyStarClass.G
@@ -2088,7 +2168,11 @@ fun GalaxyMapLayer(
                     }
 
                     if (showName) {
-                        drawLabel(
+                        if (lod == GalaxyLod.FAR && farLabelsPlaced >= farLabelBudget) return@forEach
+                        val important = isSelected || isHome || own
+                        // Свои системы и ДОМ двигаются вниз при занятом месте,
+                        // чужие ищут одно свободное место и иначе пропускаются.
+                        val nameRect = drawLabel(
                             text = system.name.uppercase(Locale.US),
                             centerX = p.x,
                             topY = labelTop,
@@ -2098,8 +2182,9 @@ fun GalaxyMapLayer(
                                 raidsBySystem[system.id]?.any { it.arrivesAt > now } == true -> VisorColors.PirateRaid
                                 else -> VisorColors.TextPrimary
                             },
-                            force = isSelected || isHome || own,
-                        )
+                            attempts = if (important) 4 else 1,
+                        ) ?: return@forEach
+                        if (lod == GalaxyLod.FAR) farLabelsPlaced++
                         if (lod != GalaxyLod.FAR) {
                             val subParts = buildList {
                                 if (!tag.isNullOrBlank()) add("@${tag.uppercase(Locale.US)}")
@@ -2109,10 +2194,12 @@ fun GalaxyMapLayer(
                                 }
                             }
                             if (subParts.isNotEmpty()) {
+                                // Отступ считается от измеренной высоты имени:
+                                // при fontScale 1.3 строки не слипаются.
                                 drawLabel(
                                     text = subParts.joinToString(" · "),
                                     centerX = p.x,
-                                    topY = labelTop + (if (lod == GalaxyLod.NEAR) 14 else 11).dp.toPx(),
+                                    topY = nameRect.bottom + 1.dp.toPx(),
                                     style = subStyle,
                                     color = if (own) ownerColor else VisorColors.TextSecondary,
                                     pill = false,
@@ -2123,6 +2210,8 @@ fun GalaxyMapLayer(
                 }
             }
 
+            // --- 12. Подписи фона: секторы и зоны альянсов — только на свободном месте ---
+            backdropLabels.forEach { drawBackdropLabel(it) }
         }
 
         // --- HUD: слои карты ---
