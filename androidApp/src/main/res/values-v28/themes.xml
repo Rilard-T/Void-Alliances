@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      [V24-18] API 28+: рисуем в зону выреза камеры (sensorLandscape на S23).
+      Фон и 3D-космос тянутся от края до края, а HUD отступает от выреза через
+      WindowInsets.displayCutout в Compose.
+    -->
+    <style name="Theme.VoidAlliances" parent="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+        <item name="android:windowBackground">@color/void_bg_deep</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>

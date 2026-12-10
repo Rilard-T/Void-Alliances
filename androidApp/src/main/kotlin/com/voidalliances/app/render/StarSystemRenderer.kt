@@ -61,6 +61,8 @@ class StarSystemScene {
     @Volatile var crossSystemLegs: Map<String, CrossSystemLeg> = emptyMap()
     /** Враждебные/пиратские миссии: только им нужна тревожная варп-индикация. */
     @Volatile var hostileMissionIds: Set<String> = emptySet()
+    /** [V24-16] Планеты, где на орбите стоит флагман-носитель (`ShipClass.CARRIER`). */
+    @Volatile var flagshipPlanetIds: Set<String> = emptySet()
 
     /**
      * Непрерывное игровое время для рендера.
@@ -76,11 +78,13 @@ class StarSystemScene {
 
 class StarSystemRenderer(
     @Volatile var accent: Rgba,
-    private val projection: ScreenProjection?,
+    // [V24-01] Рендерер живёт дольше одного экрана: буфер проекции можно
+    // заменить при смене системы без пересоздания GL-контекста.
+    @Volatile var projection: ScreenProjection?,
     private val scene: StarSystemScene,
     meshProvider: MeshProvider = ProceduralMeshProvider(),
     private val textureProvider: TextureProvider = NoTextureProvider,
-    private val playerFaction: Faction = Faction.AEGIS,
+    @Volatile var playerFaction: Faction = Faction.AEGIS,
 ) : android.opengl.GLSurfaceView.Renderer {
 
     private val meshCache = MeshCache(meshProvider)
@@ -150,6 +154,77 @@ class StarSystemRenderer(
     private val modelMatrix = FloatArray(16)
     private val tmp = FloatArray(4)
 
+    // [V24-02] Горячий путь `onDrawFrame` не создаёт ни одного FloatArray на
+    // кадр: матрицы, буферы и позы переиспользуются между кадрами. Кадровые
+    // аллокации в десятки массивов на планете/корабле давали заметный разброс
+    // FPS на карте системы.
+    private val starMvp = FloatArray(16)
+    private val planetMvp = FloatArray(16)
+    private val planetModel = FloatArray(16)
+    private val atmosphereModel = FloatArray(16)
+    private val atmosphereMvp = FloatArray(16)
+    private val anomalyMvp = FloatArray(16)
+    private val shipModel = FloatArray(16)
+    private val shipMvp = FloatArray(16)
+    private val beamModel = FloatArray(16)
+    private val beamMvp = FloatArray(16)
+    private val ringModel = FloatArray(16)
+    private val ringMvp = FloatArray(16)
+    private val glowRight = FloatArray(3)
+    private val glowUp = FloatArray(3)
+    private val glowCenter = FloatArray(3)
+    private val viewportBuf = IntArray(4)
+    private val planetPositionsBuf = ArrayList<FloatArray>(8)
+    private val missionPosesBuf = ArrayList<ShipPose?>(8)
+    private val stationedPosesBuf = ArrayList<ShipPose?>(8)
+    private val nozzleWorld = FloatArray(EngineGlowCatalog.MAX_NOZZLES * 3)
+    private val beamStart = FloatArray(3)
+    private val beamEnd = FloatArray(3)
+    private val planetTexturesById = HashMap<String, Pair<Long, PlanetTextures>>()
+    @Volatile var renderedFrames: Long = 0L
+        private set
+
+    /**
+     * [V24-07] Планета под точкой тапа (px) с комфортным запасом по экранному
+     * радиусу диска. Читает только опубликованный кадр, поэтому попадание
+     * совпадает с последним нарисованным кадром.
+     */
+    fun findPlanetAtTap(x: Float, y: Float, comfortPx: Float): Planet? {
+        val proj = projection ?: return null
+        val snap = proj.snapshot()
+        val planets = scene.planets
+        var best: Planet? = null
+        var bestScore = Float.MAX_VALUE
+        planets.forEachIndexed { index, planet ->
+            val base = index * 3
+            if (base + 2 >= snap.size || snap[base + 2] <= 0.5f) return@forEachIndexed
+            val radius = maxOf(proj.radiusPx(index), comfortPx)
+            val dx = x - snap[base]
+            val dy = y - snap[base + 1]
+            val dist = sqrt(dx * dx + dy * dy)
+            if (dist <= radius) {
+                val score = dist / radius
+                if (score < bestScore) {
+                    bestScore = score
+                    best = planet
+                }
+            }
+        }
+        return best
+    }
+
+    /** [V24-02] Текстуры планеты кэшируются по id: каталог не строится каждый кадр. */
+    private fun texturesFor(planet: Planet): PlanetTextures {
+        val signature = (planet.biome.ordinal.toLong() shl 40) xor
+            ((planet.capitalFaction?.ordinal ?: -1).toLong() shl 32) xor
+            (if (planet.ownerId != null) 1L else 0L)
+        val cached = planetTexturesById[planet.id]
+        if (cached != null && cached.first == signature) return cached.second
+        val fresh = PlanetTextureCatalog.forPlanet(planet)
+        planetTexturesById[planet.id] = signature to fresh
+        return fresh
+    }
+
     fun applyDrag(dx: Float, dy: Float) {
         markActive()
         val s = 0.0022f
@@ -180,6 +255,27 @@ class StarSystemRenderer(
         // камера не «откатывается» и не прыгает. Ручной pinch отменяет автооткат.
         preFocusDistance = null
         desiredDistance = (desiredDistance / scaleFactor).coerceIn(MIN_ZOOM_DISTANCE, MAX_ZOOM_DISTANCE)
+    }
+
+    /**
+     * [V24-01] Мгновенный сброс камеры в обзор системы при смене системы.
+     * Рендерер и его GL-контекст при этом не пересоздаются.
+     */
+    fun resetToOverview() {
+        markActive()
+        cameraFocus = null
+        focusPlanetId = null
+        preFocusDistance = null
+        pullBackPlanetId = null
+        distance = OVERVIEW_DISTANCE
+        desiredDistance = OVERVIEW_DISTANCE
+        camTargetX = 0f
+        camTargetY = 0f
+        camTargetZ = 0f
+        focusBlend = 0f
+        currentShiftNdc = FOCUS_SCREEN_SHIFT_NDC
+        yawVel = 0f
+        pitchVel = 0f
     }
 
     /**
@@ -277,7 +373,7 @@ class StarSystemRenderer(
             }
             return
         }
-        val viewport = IntArray(4)
+        val viewport = viewportBuf
         GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, viewport, 0)
         if (viewport[2] > 0 && viewport[3] > 0 && (viewport[2] != width || viewport[3] != height)) {
             onSurfaceChanged(gl, viewport[2], viewport[3])
@@ -315,22 +411,29 @@ class StarSystemRenderer(
 
         val now = nowMs
         val planets = scene.planets
-        val anomalies = scene.anomalies.filter { it.isActiveAt(now) }
+        // [V24-15] Индексы проекции обязаны совпадать с индексами Compose-слоя:
+        // список аномалий уже отфильтрован по активному времени в `StarSystem3DView`,
+        // второй фильтр здесь сдвигал индексы и рассинхронивал 2D-метки с 3D.
+        val anomalies = scene.anomalies
         val missions = scene.missions
         val stationedPlanets = scene.stationedFleetPlanets
         val currentAccent = accent
 
-        val planetPositions = ArrayList<FloatArray>(planets.size)
+        val planetPositions = planetPositionsBuf
+        planetPositions.clear()
         planets.forEachIndexed { index, planet ->
-            planetPositions += planetWorldPos(planet, index)
+            while (planetPositions.size <= index) planetPositions.add(FloatArray(3))
+            planetWorldPosInto(planet, index, planetPositions[index])
         }
 
-        val missionPoses = ArrayList<ShipPose?>(missions.size)
+        val missionPoses = missionPosesBuf
+        missionPoses.clear()
         missions.forEach { mission ->
             missionPoses += computeMissionPose(mission, planets, planetPositions, anomalies, now)
         }
 
-        val stationedPoses = ArrayList<ShipPose?>(stationedPlanets.size)
+        val stationedPoses = stationedPosesBuf
+        stationedPoses.clear()
         stationedPlanets.forEach { planet ->
             val pIdx = planets.indexOfFirst { it.id == planet.id }
             val pPos = planetPositions.getOrNull(pIdx)
@@ -422,7 +525,6 @@ class StarSystemRenderer(
         // Star.
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.scaleM(modelMatrix, 0, STAR_RENDER_RADIUS, STAR_RENDER_RADIUS, STAR_RENDER_RADIUS)
-        val starMvp = FloatArray(16)
         Matrix.multiplyMM(starMvp, 0, vpMatrix, 0, modelMatrix, 0)
         starProgram.use()
         starProgram.setMat4("uMvp", starMvp)
@@ -477,7 +579,6 @@ class StarSystemRenderer(
             Matrix.rotateM(modelMatrix, 0, tiltDeg, 1f, 0f, 0f)
             Matrix.rotateM(modelMatrix, 0, spinDeg, 0f, 1f, 0f)
             Matrix.scaleM(modelMatrix, 0, PLANET_RENDER_RADIUS, PLANET_RENDER_RADIUS, PLANET_RENDER_RADIUS)
-            val planetMvp = FloatArray(16)
             Matrix.multiplyMM(planetMvp, 0, vpMatrix, 0, modelMatrix, 0)
             planetProgram.use()
             planetProgram.setMat4("uMvp", planetMvp)
@@ -492,7 +593,7 @@ class StarSystemRenderer(
             planetProgram.setVec3("uLightDir", -px / ln, -py / ln, -pz / ln)
             planetProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
             planetProgram.setVec3("uAtmosphere", currentAccent.r, currentAccent.g, currentAccent.b)
-            val textures = PlanetTextureCatalog.forPlanet(planet)
+            val textures = texturesFor(planet)
             val dayMap = textureProvider.texture(textures.dayMap)
             val emissiveMap = textures.emissiveMap?.let(textureProvider::texture)
             planetProgram.setInt("uHasTexture", if (dayMap != null) 1 else 0)
@@ -536,17 +637,15 @@ class StarSystemRenderer(
             if (planet.ownerId != null) {
                 GLES30.glDepthMask(false)
                 GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
-                val planetModel = FloatArray(16)
                 Matrix.setIdentityM(planetModel, 0)
                 Matrix.translateM(planetModel, 0, px, py, pz)
                 Matrix.scaleM(planetModel, 0, PLANET_RENDER_RADIUS, PLANET_RENDER_RADIUS, PLANET_RENDER_RADIUS)
-                val atmModel = planetModel.copyOf()
-                Matrix.scaleM(atmModel, 0, 1.08f, 1.08f, 1.08f)
-                val atmMvp = FloatArray(16)
-                Matrix.multiplyMM(atmMvp, 0, vpMatrix, 0, atmModel, 0)
+                System.arraycopy(planetModel, 0, atmosphereModel, 0, 16)
+                Matrix.scaleM(atmosphereModel, 0, 1.08f, 1.08f, 1.08f)
+                Matrix.multiplyMM(atmosphereMvp, 0, vpMatrix, 0, atmosphereModel, 0)
                 atmosphereProgram.use()
-                atmosphereProgram.setMat4("uMvp", atmMvp)
-                atmosphereProgram.setMat4("uModel", atmModel)
+                atmosphereProgram.setMat4("uMvp", atmosphereMvp)
+                atmosphereProgram.setMat4("uModel", atmosphereModel)
                 atmosphereProgram.setVec3("uColor", currentAccent.r, currentAccent.g, currentAccent.b)
                 atmosphereProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
                 atmosphereProgram.setFloat("uIntensity", 0.5f)
@@ -582,10 +681,9 @@ class StarSystemRenderer(
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, ax, ay, az)
             Matrix.scaleM(modelMatrix, 0, markerScale, markerScale, markerScale)
-            val amvp = FloatArray(16)
-            Matrix.multiplyMM(amvp, 0, vpMatrix, 0, modelMatrix, 0)
+            Matrix.multiplyMM(anomalyMvp, 0, vpMatrix, 0, modelMatrix, 0)
             shipProgram.use()
-            shipProgram.setMat4("uMvp", amvp)
+            shipProgram.setMat4("uMvp", anomalyMvp)
             shipProgram.setMat4("uModel", modelMatrix)
             shipProgram.setInt("uHasTexture", 0)
             shipProgram.setVec3("uColor", 1f, 0.78f, 0.28f)
@@ -702,6 +800,7 @@ class StarSystemRenderer(
             }
         }
         projection?.commit()
+        renderedFrames++
     }
 
     private data class ShipPose(
@@ -889,8 +988,11 @@ class StarSystemRenderer(
         val activeShips = planet.stationedFleet.filter { (ship, count) ->
             count > 0 && ship.hull != ShipClass.CARGO
         }
-        if (activeShips.isEmpty()) return null
-        val combatant = stationedCombatantFor(activeShips)
+        if (activeShips.isEmpty() && !scene.flagshipPlanetIds.contains(planet.id)) return null
+        // [V24-16] Флагман-носитель в гарнизоне/ангаре планеты показывается
+        // моделью Носителя, даже если на орбите стоят только истребители.
+        val flagshipCarrier = scene.flagshipPlanetIds.contains(planet.id)
+        val combatant = if (flagshipCarrier) CombatantType.CARRIER else stationedCombatantFor(activeShips)
         val patrol = OrbitalMotion.patrolPose(
             centerX = planetPos[0],
             centerY = planetPos[1],
@@ -944,14 +1046,14 @@ class StarSystemRenderer(
         val shipEmissive = shipAsset?.emissivePath?.let(textureProvider::texture)
         val shipScale = systemShipScale(pose.combatant)
 
-        val sm = FloatArray(16)
+        val sm = shipModel
         sm[0] = fwd[0] * shipScale; sm[1] = fwd[1] * shipScale; sm[2] = fwd[2] * shipScale; sm[3] = 0f
         sm[4] = ux * shipScale; sm[5] = uy * shipScale; sm[6] = uz * shipScale; sm[7] = 0f
         sm[8] = rx * shipScale; sm[9] = ry * shipScale; sm[10] = rz * shipScale; sm[11] = 0f
         sm[12] = pose.pos[0]; sm[13] = pose.pos[1]; sm[14] = pose.pos[2]; sm[15] = 1f
 
-        val mmvp = FloatArray(16)
-        Matrix.multiplyMM(mmvp, 0, vpMatrix, 0, sm, 0)
+        Matrix.multiplyMM(shipMvp, 0, vpMatrix, 0, sm, 0)
+        val mmvp = shipMvp
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         GLES30.glDepthMask(true)
@@ -1046,12 +1148,26 @@ class StarSystemRenderer(
         GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
         // Компактная дюза на орбите, чуть крупнее в полёте (факел тянет drawBeam).
         val glowScale = if (pose.flying) 1.45f else 0.7f
-        nozzles.forEach { nozzle ->
-            val cx = sm[0] * nozzle.x + sm[4] * nozzle.y + sm[8] * nozzle.z + sm[12]
-            val cy = sm[1] * nozzle.x + sm[5] * nozzle.y + sm[9] * nozzle.z + sm[13]
-            val cz = sm[2] * nozzle.x + sm[6] * nozzle.y + sm[10] * nozzle.z + sm[14]
+        // [V24-02] Дюзы группируются по шейдеру: сначала все билборды одного
+        // корабля одним проходом GLOW, затем шлейфы BEAM. Раньше на каждое
+        // сопло приходилось три переключения программы, а позиции дюз
+        // собирались в свежие `floatArrayOf` каждый кадр.
+        val nozzleCount = minOf(nozzles.size, EngineGlowCatalog.MAX_NOZZLES)
+        for (i in 0 until nozzleCount) {
+            val nozzle = nozzles[i]
+            val base = i * 3
+            nozzleWorld[base] = sm[0] * nozzle.x + sm[4] * nozzle.y + sm[8] * nozzle.z + sm[12]
+            nozzleWorld[base + 1] = sm[1] * nozzle.x + sm[5] * nozzle.y + sm[9] * nozzle.z + sm[13]
+            nozzleWorld[base + 2] = sm[2] * nozzle.x + sm[6] * nozzle.y + sm[10] * nozzle.z + sm[14]
+        }
+        for (i in 0 until nozzleCount) {
+            val nozzle = nozzles[i]
+            val base = i * 3
+            glowCenter[0] = nozzleWorld[base]
+            glowCenter[1] = nozzleWorld[base + 1]
+            glowCenter[2] = nozzleWorld[base + 2]
             drawGlowBillboard(
-                center = floatArrayOf(cx, cy, cz),
+                center = glowCenter,
                 size = nozzle.radius * shipScale * glowScale,
                 color = plasma,
                 intensity = intensity,
@@ -1059,32 +1175,38 @@ class StarSystemRenderer(
                 viewProj = vpMatrix,
                 eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
             )
-            if (pose.flying) {
+        }
+        if (pose.flying) {
+            val plume = shipScale * 2.1f
+            val trail = shipScale * 3.2f
+            for (i in 0 until nozzleCount) {
+                val nozzle = nozzles[i]
+                val base = i * 3
+                val cx = nozzleWorld[base]
+                val cy = nozzleWorld[base + 1]
+                val cz = nozzleWorld[base + 2]
                 // [V20-09] Двухслойный ионный шлейф: плотное ядро у сопла и
                 // широкий мягкий хвост в цвете плазмы фракции. Затухание
                 // радиальное (BEAM_FRAG) и продольное (`along`), поэтому
                 // квадратных артефактов у кормы нет ни под каким углом.
-                val plume = shipScale * 2.1f
+                beamStart[0] = cx; beamStart[1] = cy; beamStart[2] = cz
+                beamEnd[0] = cx - fwd[0] * plume
+                beamEnd[1] = cy - fwd[1] * plume
+                beamEnd[2] = cz - fwd[2] * plume
                 drawBeam(
-                    start = floatArrayOf(cx, cy, cz),
-                    end = floatArrayOf(
-                        cx - fwd[0] * plume,
-                        cy - fwd[1] * plume,
-                        cz - fwd[2] * plume,
-                    ),
+                    start = beamStart,
+                    end = beamEnd,
                     width = nozzle.radius * shipScale * 1.05f,
                     color = plasma,
                     intensity = 0.30f * pulse,
                     viewProj = vpMatrix,
                 )
-                val trail = shipScale * 3.2f
+                beamEnd[0] = cx - fwd[0] * trail
+                beamEnd[1] = cy - fwd[1] * trail
+                beamEnd[2] = cz - fwd[2] * trail
                 drawBeam(
-                    start = floatArrayOf(cx, cy, cz),
-                    end = floatArrayOf(
-                        cx - fwd[0] * trail,
-                        cy - fwd[1] * trail,
-                        cz - fwd[2] * trail,
-                    ),
+                    start = beamStart,
+                    end = beamEnd,
                     width = nozzle.radius * shipScale * 2.3f,
                     color = plasma,
                     intensity = 0.12f * pulse,
@@ -1183,8 +1305,10 @@ class StarSystemRenderer(
         // хранит их по 4 float). Раньше брались строки (то есть обратный
         // поворот), и квад разворачивался в глубь экрана: билборд выходил
         // сдвинутым и искажённым по перспективе вместо круга перед камерой.
-        val right = floatArrayOf(viewMatrix[0], viewMatrix[1], viewMatrix[2])
-        val up = floatArrayOf(viewMatrix[4], viewMatrix[5], viewMatrix[6])
+        val right = glowRight
+        right[0] = viewMatrix[0]; right[1] = viewMatrix[1]; right[2] = viewMatrix[2]
+        val up = glowUp
+        up[0] = viewMatrix[4]; up[1] = viewMatrix[5]; up[2] = viewMatrix[6]
         glowProgram.use()
         glowProgram.setMat4("uViewProj", viewProj)
         glowProgram.setVec3("uCenter", center[0], center[1], center[2])
@@ -1221,14 +1345,13 @@ class StarSystemRenderer(
         val yy = zz * xx - zx * xz
         val yz = zx * xy - zy * xx
 
-        val m = FloatArray(16)
+        val m = beamModel
         m[0] = xx * width; m[1] = xy * width; m[2] = xz * width; m[3] = 0f
         m[4] = yx * width; m[5] = yy * width; m[6] = yz * width; m[7] = 0f
         m[8] = zx * length; m[9] = zy * length; m[10] = zz * length; m[11] = 0f
         m[12] = start[0]; m[13] = start[1]; m[14] = start[2]; m[15] = 1f
 
         val beamProgram = programs?.beam ?: return
-        val beamMvp = FloatArray(16)
         Matrix.multiplyMM(beamMvp, 0, viewProj, 0, m, 0)
         beamProgram.use()
         beamProgram.setMat4("uMvp", beamMvp)
@@ -1263,14 +1386,12 @@ class StarSystemRenderer(
         OrbitalMotion.staticAngleRad(index, planet.id)
 
     /** Позиция планеты в 3D-пространстве системы (статичный орбитальный угол). */
-    private fun planetWorldPos(planet: Planet, index: Int): FloatArray {
+    private fun planetWorldPosInto(planet: Planet, index: Int, out: FloatArray) {
         val radius = OrbitalMotion.radius(planet.orbit)
         val angle = orbitAngle(planet, index)
-        return floatArrayOf(
-            (cos(angle) * radius).toFloat(),
-            (0.15 * sin(angle * 0.7 + index)).toFloat(),
-            (sin(angle) * radius).toFloat(),
-        )
+        out[0] = (cos(angle) * radius).toFloat()
+        out[1] = (0.15 * sin(angle * 0.7 + index)).toFloat()
+        out[2] = (sin(angle) * radius).toFloat()
     }
 
     /** Статичная 3D-позиция сигнала/аномалии (без орбитального движения). */
@@ -1286,11 +1407,11 @@ class StarSystemRenderer(
      */
     private fun drawOrbitRing(radius: Float, alpha: Float = 0.32f, dash: Float = 0f) {
         val ringProgram = programs?.ring ?: return
-        val m = FloatArray(16)
+        val m = ringModel
         Matrix.setIdentityM(m, 0)
         // Кольцо лежит в плоскости орбит (y = 0) и совпадает с центром планеты.
         Matrix.scaleM(m, 0, radius, 1f, radius)
-        val mvp = FloatArray(16)
+        val mvp = ringMvp
         Matrix.multiplyMM(mvp, 0, vpMatrix, 0, m, 0)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthMask(false)

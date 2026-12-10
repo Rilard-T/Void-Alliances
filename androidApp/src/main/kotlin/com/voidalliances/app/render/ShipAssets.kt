@@ -32,6 +32,9 @@ data class EngineNozzle(val x: Float, val y: Float, val z: Float, val radius: Fl
  */
 object EngineGlowCatalog {
 
+    /** [V24-02] Верхняя граница сопел на модель для переиспользуемого буфера мира. */
+    const val MAX_NOZZLES = 8
+
     private val CARRIER = listOf(
         EngineNozzle(-0.40f, 0f, -0.20f, 0.09f),
         EngineNozzle(-0.40f, 0f, 0.20f, 0.09f),

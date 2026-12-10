@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
@@ -47,6 +48,9 @@ fun Planet3DView(
     approachToken: Int = 0,
     // [V23-01] Длительность финального подлёта на БАЗЕ (хвост подлёта в системе).
     approachDurationMs: Long = 620L,
+    // [V24-01] Первый реальный кадр сферы отрисован: до этого момента живая
+    // 3D-сцена системы остаётся под Split-экраном, поэтому пустого кадра нет.
+    onFirstFrame: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -73,11 +77,14 @@ fun Planet3DView(
         if (approachToken > 0) renderer.beginApproach(approachDurationMs)
     }
     var glView by remember { mutableStateOf<PlanetGlSurfaceView?>(null) }
+    val currentOnBackgroundTap by rememberUpdatedState(onBackgroundTap)
+    val currentOnFirstFrame by rememberUpdatedState(onFirstFrame)
     SideEffect {
         renderer.slots = planet.slots
         renderer.accent = accent.toRgba()
     }
-    DisposableEffect(renderer, glView) {
+    // [V24-01] Освобождаем ровно тот рендерер, который принадлежит этому view.
+    DisposableEffect(glView) {
         val view = glView
         if (view == null) return@DisposableEffect onDispose { }
         val observer = LifecycleEventObserver { _, event ->
@@ -96,14 +103,25 @@ fun Planet3DView(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
-            view.queueEvent { renderer.release() }
+            view.queueEvent { view.rendererRef.release() }
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
     key(renderer) {
         AndroidView(
-            factory = { PlanetGlSurfaceView(context, renderer).also { glView = it; it.onBackgroundTap = onBackgroundTap; it.renderPaused = renderPaused } },
-            update = { it.onBackgroundTap = onBackgroundTap; it.renderPaused = renderPaused },
+            factory = {
+                PlanetGlSurfaceView(context, renderer).also {
+                    glView = it
+                    it.onBackgroundTap = { currentOnBackgroundTap() }
+                    it.onFirstFrame = { currentOnFirstFrame() }
+                    it.renderPaused = renderPaused
+                }
+            },
+            update = {
+                it.onBackgroundTap = { currentOnBackgroundTap() }
+                it.onFirstFrame = { currentOnFirstFrame() }
+                it.renderPaused = renderPaused
+            },
             modifier = modifier,
         )
     }
@@ -112,7 +130,11 @@ fun Planet3DView(
 class PlanetGlSurfaceView(context: Context, private val renderer: PlanetRenderer) :
     GLSurfaceView(context) {
 
+    /** [V24-01] Рендерер, которым владеет именно этот view (для корректного release). */
+    internal val rendererRef: PlanetRenderer get() = renderer
+
     var onBackgroundTap: () -> Unit = {}
+    var onFirstFrame: () -> Unit = {}
 
     private var velocityTracker: VelocityTracker? = null
     private var lastX: Float = 0f
@@ -142,10 +164,13 @@ class PlanetGlSurfaceView(context: Context, private val renderer: PlanetRenderer
         preserveEGLContextOnPause = true
         setEGLConfigChooser(8, 8, 8, 8, 16, 0)
         holder.setFormat(PixelFormat.TRANSLUCENT)
+        // [V24-01] Тот же z-order, что у сцены системы: сфера создаётся позже
+        // и ложится поверх неё, а до первого кадра сферы видна сцена системы.
         setZOrderOnTop(false)
         setRenderer(renderer)
         // [T1] Кадры рисует только управляемый цикл (жест/переход/спокойный обзор).
         renderMode = RENDERMODE_WHEN_DIRTY
+        renderer.onFirstFrameRendered = { post { onFirstFrame() } }
     }
 
     /** [T1] 0 FPS: тик останавливается, EGL-контекст и буфер кадра сохраняются. */
@@ -153,7 +178,13 @@ class PlanetGlSurfaceView(context: Context, private val renderer: PlanetRenderer
         set(value) {
             if (field == value) return
             field = value
-            if (value) loop.stop() else if (isAttachedToWindow) loop.start()
+            if (value) {
+                loop.stop()
+            } else if (isAttachedToWindow) {
+                // [V24-11] После закрытия модалки сфера сразу продолжает рисоваться.
+                markActive()
+                loop.start()
+            }
         }
 
     @Volatile private var activeUntilMs = 0L

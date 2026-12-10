@@ -167,6 +167,9 @@ fun VoidAlliancesApp(
     // видимость правой панели и токен подлёта для 3D-сферы.
     var approachPlanetId by remember { mutableStateOf<String?>(null) }
     var basePanelVisible by remember { mutableStateOf(false) }
+    // [V24-01] Первый реальный кадр сферы планеты отрисован: только после него
+    // 3D-сцена системы уходит в паузу под Split-экраном.
+    var base3dReady by remember { mutableStateOf(false) }
     var baseApproachToken by remember { mutableIntStateOf(0) }
     var systemPullBackToken by remember { mutableIntStateOf(0) }
     // [17a] Активная вкладка закреплённой панели БАЗЫ (Split-экран).
@@ -331,10 +334,6 @@ fun VoidAlliancesApp(
         showPrologue || showBaseSlots || showEmpireOverview || orbitFlagshipRenameTarget != null ||
         showExitConfirm || !state.profileInitialized
     val overlayOpen = modalOpen || drawerOpen
-    // «Назад» не выходит из приложения молча: открытые слои закрываются штатно,
-    // а на корневом уровне спрашиваем подтверждение (V10-01).
-    BackHandler(enabled = showExitConfirm) { showExitConfirm = false }
-    BackHandler(enabled = !overlayOpen) { showExitConfirm = true }
     // Сводка офлайна ждёт полной готовности стейта и загрузки: никогда не
     // появляется поверх «ЗАГРУЗКА ДАННЫХ» с нулями `+0 M · +0 G · +0 C`.
     val gameStateReady = state.serverTimestamp > 0L && state.systems.isNotEmpty()
@@ -434,6 +433,7 @@ fun VoidAlliancesApp(
         selectedPlanetId = target.id
         selectedSystemId = target.systemId
         clearSelection()
+        base3dReady = false
         if (scale == MapScale.SYSTEM) {
             approachPlanetId = target.id
             scope.launch {
@@ -459,6 +459,7 @@ fun VoidAlliancesApp(
         if (scale != MapScale.BASE) return
         approachPlanetId = null
         basePanelVisible = false
+        base3dReady = false
         scope.launch {
             delay(BASE_EXIT_MS)
             if (scale == MapScale.BASE) {
@@ -468,10 +469,83 @@ fun VoidAlliancesApp(
         }
     }
 
-    // [V23-01] «Назад» на БАЗЕ возвращает в систему плавным отлётом камеры,
-    // а не спрашивает выход из приложения.
-    BackHandler(enabled = !overlayOpen && scale == MapScale.BASE) {
-        leaveBaseForSystem()
+    /** [V24-07] Тап по планете на карте системы: диск 3D-сцены или подпись. */
+    fun onPlanetFromMap(planet: Planet) {
+        selectedSystemId = planet.systemId
+        val isOwnColony = planet.id in ownedPlanetIds ||
+            state.planet(planet.id)?.ownerId == state.player.id
+        if (isOwnColony) {
+            openBaseFor(planet.id)
+        } else {
+            clearSelection()
+            selectedRemotePlanetId = planet.id
+        }
+    }
+
+    /**
+     * [V24-08] Единая лестница системной кнопки «Назад».
+     * Возвращает `true`, если событие уже обработано.
+     */
+    fun dismissTopLayer(): Boolean {
+        // 1) Любой диалог / модалка — закрыть верхний слой.
+        if (showExitConfirm) {
+            showExitConfirm = false
+            return true
+        }
+        if (activeReplay != null) {
+            val replay = activeReplay
+            activeReplay = null
+            battleSummaryReport = replay?.report
+            return true
+        }
+        if (battleSummaryReport != null) {
+            val report = battleSummaryReport
+            if (report != null) {
+                seenReportIds += report.battleId
+                if (report.battleId !in dismissedReportIds) {
+                    dismissedReportIds = dismissedReportIds + report.battleId
+                }
+                if (battleBannerReport?.battleId == report.battleId) battleBannerReport = null
+            }
+            battleSummaryReport = null
+            return true
+        }
+        if (showAdminPanel) { showAdminPanel = false; return true }
+        // Профиль нового мира закрыть нельзя: без него игра не начинается.
+        if (!state.profileInitialized) return true
+        if (showProfile) { showProfile = false; return true }
+        if (showCosmetics) { showCosmetics = false; return true }
+        if (showSettings) { showSettings = false; return true }
+        if (showAlliance) { showAlliance = false; return true }
+        if (showContracts) { showContracts = false; return true }
+        if (showTech) { showTech = false; return true }
+        if (showFleetTroops) { showFleetTroops = false; cargoRunTargetId = null; return true }
+        if (showDebugLog) { showDebugLog = false; return true }
+        if (showEmpireLog) { showEmpireLog = false; return true }
+        if (showOfflineSummary) { showOfflineSummary = false; return true }
+        if (showPrologue) { showPrologue = false; return true }
+        if (showBaseSlots) { showBaseSlots = false; return true }
+        if (showEmpireOverview) { showEmpireOverview = false; return true }
+        if (orbitFlagshipRenameTarget != null) { orbitFlagshipRenameTarget = null; return true }
+        // 2) Шторка действий или фокус объекта.
+        if (drawerOpen) { clearSelection(); return true }
+        return false
+    }
+
+    // [V24-08] Один обработчик вместо трёх конкурирующих `BackHandler`:
+    // модалка → шторка → БАЗА → СИСТЕМА → ГАЛАКТИКА → подтверждение выхода.
+    // Вложенные модалки со своим `BackHandler` по-прежнему закрываются первыми.
+    BackHandler(enabled = true) {
+        if (dismissTopLayer()) return@BackHandler
+        when (scale) {
+            MapScale.BASE -> leaveBaseForSystem()
+            MapScale.SYSTEM -> {
+                approachPlanetId = null
+                clearSelection()
+                scale = MapScale.GALAXY
+            }
+            MapScale.GALAXY -> showExitConfirm = true
+        }
     }
 
     fun collectMissionSafely(missionId: String) {
@@ -506,6 +580,9 @@ fun VoidAlliancesApp(
     }
 
     val systemCameraFocus = when {
+        // [V24-01] На БАЗЕ камера системы остаётся на планете: замороженный кадр
+        // под сферой совпадает по масштабу, а возврат в систему не даёт рывка.
+        scale == MapScale.BASE -> ownPlanet?.let { SystemCameraFocus.PlanetFocus(it.id) }
         scale != MapScale.SYSTEM -> null
         approachPlanetId != null -> SystemCameraFocus.PlanetFocus(approachPlanetId!!)
         selectedMissionId != null -> SystemCameraFocus.MissionFocus(selectedMissionId!!)
@@ -549,7 +626,7 @@ fun VoidAlliancesApp(
                             .zIndex(2f),
                     )
                 }
-                MapScale.SYSTEM -> {
+                MapScale.SYSTEM, MapScale.BASE -> {
                     // Fixed capacity prevents recreating ScreenProjection mid-flight when fleets launch/arrive.
                     val projection = remember(activeSystemId) {
                         ScreenProjection(96)
@@ -558,6 +635,10 @@ fun VoidAlliancesApp(
                         // [V20-11] Звёздная подложка под GL-поверхностью: первый
                         // кадр после смены панели не даёт пустого фона.
                         StarfieldBackdrop(Modifier.fillMaxSize().zIndex(-1f))
+                        // [V24-01] Одна живая 3D-сцена системы на оба экрана: на
+                        // БАЗЕ она остаётся под сферой планеты, поэтому переход
+                        // СИСТЕМА ↔ БАЗА не даёт пустого кадра, а возврат в
+                        // систему не пересоздаёт GL-контекст и текстуры.
                         StarSystem3DView(
                             state = uiState,
                             accent = accent,
@@ -570,133 +651,123 @@ fun VoidAlliancesApp(
                                 approachPlanetId = null
                                 clearSelection()
                             },
+                            // [V24-07] Тап по диску планеты (с запасом) выбирает её.
+                            onPlanetTap = { planet -> onPlanetFromMap(planet) },
                             // [T1] Модалка поверх сцены — полная пауза 3D-отрисовки.
-                            renderPaused = modalOpen,
+                            // [V24-01] На БАЗЕ сцена замирает только после первого
+                            // реального кадра сферы планеты.
+                            renderPaused = modalOpen || (scale == MapScale.BASE && base3dReady),
                             // [V20-07] Возврат с планеты в обзор системы.
                             pullBackToken = systemPullBackToken,
                             pullBackPlanetId = ownPlanet?.id,
                             modifier = Modifier.fillMaxSize().zIndex(0f),
                         )
-                        SystemMapLayer(
-                            state = uiState,
-                            accent = accent,
-                            systemId = activeSystemId,
-                            onPlanet = { planet ->
-                                selectedSystemId = planet.systemId
-                                val isOwnColony = planet.id in ownedPlanetIds ||
-                                    state.planet(planet.id)?.ownerId == state.player.id
-                                if (isOwnColony) {
-                                    // [V23-01] Своя колония сразу входит в управление планетой:
-                                    // камера плавно летит к ней, затем открывается Split-экран
-                                    // БАЗЫ с постройками и панелью колонии. Инфо-карточка
-                                    // больше не задерживает игрока.
-                                    openBaseFor(planet.id)
-                                } else {
+                        if (scale == MapScale.SYSTEM) {
+                            SystemMapLayer(
+                                state = uiState,
+                                accent = accent,
+                                systemId = activeSystemId,
+                                onPlanet = { planet -> onPlanetFromMap(planet) },
+                                onAnomaly = { anomaly ->
                                     clearSelection()
-                                    selectedRemotePlanetId = planet.id
-                                }
-                            },
-                            onAnomaly = { anomaly ->
-                                clearSelection()
-                                selectedAnomalyId = anomaly.id
-                            },
-                            onMission = { mission ->
-                                clearSelection()
-                                selectedMissionId = mission.missionId
-                            },
-                            onStationedFleet = { planet ->
-                                clearSelection()
-                                selectedStationedFleetPlanetId = planet.id
-                            },
-                            projection = projection,
-                            backdrop = false,
-                            selectedAnomalyId = selectedAnomalyId,
-                            selectedMissionId = selectedMissionId,
-                            selectedStationedFleetPlanetId = selectedStationedFleetPlanetId,
-                            showLabels = visorVisible && !overlayOpen && systemCameraFocus == null && selectedSlotId == null && selectedAnomalyId == null,
-                            labelInsets = safeInsets,
-                            now = now,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .zIndex(2f),
-                        )
-                    }
-                }
-                MapScale.BASE -> {
-                    val planet = ownPlanet
-                    if (planet != null) {
-                        val projection = remember(planet.id) {
-                            ScreenProjection(32)
-                        }
-                        // [17a] Split-экран БАЗЫ: слева открытая 3D-сфера планеты
-                        // (вращение пальцем, выноски слотов), справа — закреплённая
-                        // тактическая панель колонии.
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .pointerInput(planet.id) {
-                                    detectTapGestures { clearSelection() }
+                                    selectedAnomalyId = anomaly.id
                                 },
-                        ) {
-                            Box(
-                                Modifier
-                                    .fillMaxHeight()
-                                    .fillMaxWidth(BASE_SPLIT_3D_FRACTION)
-                                    .zIndex(0f),
-                            ) {
-                                // [V20-11] Звёздная подложка под сферой.
-                                StarfieldBackdrop(Modifier.fillMaxSize())
-                                Planet3DView(
-                                    planet = debugViewPlanet ?: planet,
-                                    accent = accent,
-                                    projection = projection,
-                                    faction = state.player.faction,
-                                    onBackgroundTap = { clearSelection() },
-                                    // [V20-07] Плавный подлёт камеры к поверхности.
-                                    approachToken = baseApproachToken,
-                                    approachDurationMs = BASE_APPROACH_MS,
-                                    // [T1] Модалка поверх сцены — полная пауза 3D-отрисовки.
-                                    renderPaused = modalOpen,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                                PlanetBaseScreen(
-                                    planet = planet,
-                                    selectedSlotId = selectedSlotId,
-                                    onSlotSelected = { slotId ->
-                                        // Выноска на сфере открывает слот в правой панели.
-                                        baseTab = BasePlanetTab.BUILDINGS
-                                        selectedSlotId = slotId
-                                        planetPanelOpen = false
-                                        selectedRemotePlanetId = null
-                                        selectedAnomalyId = null
-                                    },
-                                    onPlanetSelected = {
-                                        selectedSlotId = null
-                                        selectedRemotePlanetId = null
-                                        selectedAnomalyId = null
-                                        planetPanelOpen = true
-                                        // Тап по самой сфере — экономика колонии.
-                                        baseTab = BasePlanetTab.INFO
-                                    },
-                                    now = now,
-                                    accent = accent,
-                                    projection = projection,
-                                    backdrop = false,
-                                    // Панель справа не перекрывает сферу: выноски остаются.
-                                    // [V20-07] Маркеры проявляются только после
-                                    // выезда Split-панели — в одном кадре с ней.
-                                    showCallouts = visorVisible && !modalOpen && basePanelVisible,
-                                    showInfoButton = false,
-                                    drawerOpen = drawerOpen,
-                                    labelInsets = safeInsets,
-                                    modifier = Modifier
+                                onMission = { mission ->
+                                    clearSelection()
+                                    selectedMissionId = mission.missionId
+                                },
+                                onStationedFleet = { planet ->
+                                    clearSelection()
+                                    selectedStationedFleetPlanetId = planet.id
+                                },
+                                projection = projection,
+                                backdrop = false,
+                                selectedAnomalyId = selectedAnomalyId,
+                                selectedMissionId = selectedMissionId,
+                                selectedStationedFleetPlanetId = selectedStationedFleetPlanetId,
+                                showLabels = visorVisible && !overlayOpen && systemCameraFocus == null && selectedSlotId == null && selectedAnomalyId == null,
+                                labelInsets = safeInsets,
+                                now = now,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .zIndex(2f),
+                            )
+                        } else {
+                            val planet = ownPlanet
+                            if (planet != null) {
+                                val baseProjection = remember(planet.id) {
+                                    ScreenProjection(32)
+                                }
+                                // [17a] Split-экран БАЗЫ: слева открытая 3D-сфера планеты
+                                // (вращение пальцем, выноски слотов), справа — закреплённая
+                                // тактическая панель колонии.
+                                Box(
+                                    Modifier
                                         .fillMaxSize()
-                                        .zIndex(2f),
-                                )
+                                        .pointerInput(planet.id) {
+                                            detectTapGestures { clearSelection() }
+                                        },
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxHeight()
+                                            .fillMaxWidth(BASE_SPLIT_3D_FRACTION)
+                                            .zIndex(1f),
+                                    ) {
+                                        Planet3DView(
+                                            planet = debugViewPlanet ?: planet,
+                                            accent = accent,
+                                            projection = baseProjection,
+                                            faction = state.player.faction,
+                                            onBackgroundTap = { clearSelection() },
+                                            // [V20-07] Плавный подлёт камеры к поверхности.
+                                            approachToken = baseApproachToken,
+                                            approachDurationMs = BASE_APPROACH_MS,
+                                            // [T1] Модалка поверх сцены — полная пауза 3D-отрисовки.
+                                            renderPaused = modalOpen,
+                                            // [V24-01] Первый кадр сферы — только после
+                                            // него сцена системы уходит в паузу.
+                                            onFirstFrame = { base3dReady = true },
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                        PlanetBaseScreen(
+                                            planet = planet,
+                                            selectedSlotId = selectedSlotId,
+                                            onSlotSelected = { slotId ->
+                                                // Выноска на сфере открывает слот в правой панели.
+                                                baseTab = BasePlanetTab.BUILDINGS
+                                                selectedSlotId = slotId
+                                                planetPanelOpen = false
+                                                selectedRemotePlanetId = null
+                                                selectedAnomalyId = null
+                                            },
+                                            onPlanetSelected = {
+                                                selectedSlotId = null
+                                                selectedRemotePlanetId = null
+                                                selectedAnomalyId = null
+                                                planetPanelOpen = true
+                                                // Тап по самой сфере — экономика колонии.
+                                                baseTab = BasePlanetTab.INFO
+                                            },
+                                            now = now,
+                                            accent = accent,
+                                            projection = baseProjection,
+                                            backdrop = false,
+                                            // Панель справа не перекрывает сферу: выноски остаются.
+                                            // [V20-07] Маркеры проявляются только после
+                                            // выезда Split-панели — в одном кадре с ней.
+                                            showCallouts = visorVisible && !modalOpen && basePanelVisible,
+                                            showInfoButton = false,
+                                            drawerOpen = drawerOpen,
+                                            labelInsets = safeInsets,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .zIndex(2f),
+                                        )
+                                    }
+                                }
                             }
                         }
-                    } else {
-                        StarfieldBackdrop(Modifier.fillMaxSize().zIndex(0f))
                     }
                 }
             }

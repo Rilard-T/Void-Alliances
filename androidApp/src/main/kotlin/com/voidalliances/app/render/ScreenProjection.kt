@@ -25,6 +25,16 @@ class ScreenProjection(val count: Int) {
     @Volatile
     private var publishedRadii = FloatArray(count)
 
+    /**
+     * [V24-02] Номер опубликованного кадра. Compose перерисовывает HUD только
+     * когда он изменился, а не на каждый display-frame: сцена в спокойном
+     * режиме идёт на 30 FPS, и повторный `setState` с тем же массивом был
+     * лишней работой всего дерева карты системы.
+     */
+    @Volatile
+    var revision: Long = 0L
+        private set
+
     fun begin() {
         for (i in 0 until count) {
             working[i * 3 + 2] = 0f
@@ -50,6 +60,7 @@ class ScreenProjection(val count: Int) {
     fun commit() {
         published = working.copyOf()
         publishedRadii = workingRadii.copyOf()
+        revision++
     }
 
     fun reset() {
@@ -59,14 +70,16 @@ class ScreenProjection(val count: Int) {
         published = FloatArray(count * 3)
         workingRadii.fill(0f)
         publishedRadii = FloatArray(count)
+        revision++
     }
 
     fun snapshot(): FloatArray = published
 }
 
 /**
- * Republished every display frame, so nodes, callout lines and hit zones follow
- * the rotating 3D scene without a Compose animation lag.
+ * Republished once per rendered 3D frame (not on every display frame), so
+ * nodes, callout lines and hit zones follow the rotating 3D scene without
+ * recomposing the whole map HUD twice as often as the scene changes.
  */
 @Composable
 fun rememberProjectionFrame(projection: ScreenProjection?): FloatArray {
@@ -75,8 +88,13 @@ fun rememberProjectionFrame(projection: ScreenProjection?): FloatArray {
         key1 = projection,
     ) {
         val active = projection ?: return@produceState
+        var seenRevision = -1L
         while (true) {
-            value = active.snapshot()
+            val revision = active.revision
+            if (revision != seenRevision) {
+                seenRevision = revision
+                value = active.snapshot()
+            }
             withFrameNanos { }
         }
     }

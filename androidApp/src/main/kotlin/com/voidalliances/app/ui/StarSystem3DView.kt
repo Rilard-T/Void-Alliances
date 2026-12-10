@@ -10,6 +10,8 @@ import com.voidalliances.app.render.StarSystemRenderer
 import com.voidalliances.app.render.StarSystemScene
 import com.voidalliances.app.render.SystemCameraFocus
 import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.ShipClass
 import android.content.Context
 import android.graphics.PixelFormat
 import android.opengl.GLSurfaceView
@@ -26,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
@@ -47,6 +50,8 @@ fun StarSystem3DView(
     cameraFocus: SystemCameraFocus? = focusPlanetId?.let(SystemCameraFocus::PlanetFocus),
     now: Long = state.serverTimestamp,
     onBackgroundTap: () -> Unit = {},
+    // [V24-07] Тап по диску планеты (с запасом по экранному радиусу) выбирает её.
+    onPlanetTap: (Planet) -> Unit = {},
     // [T1] Полная пауза отрисовки: открыта полноэкранная модалка поверх сцены.
     renderPaused: Boolean = false,
     // [V20-07] Ненулевое значение запускает плавный отлёт камеры в обзор
@@ -59,10 +64,13 @@ fun StarSystem3DView(
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
     val activeSystemId = systemId ?: ownPlanet?.systemId
 
-    val scene = remember(activeSystemId) { StarSystemScene() }
+    // [V24-01] Сцена и рендерер живут всё время работы экрана: смена системы
+    // больше не уничтожает GL-контекст, поэтому 3D-сцена не пропадает и не
+    // пересоздаёт текстуры при переключении звёздных систем.
+    val scene = remember { StarSystemScene() }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val renderer = remember(activeSystemId, scene, state.player.faction) {
+    val renderer = remember {
         StarSystemRenderer(
             accent = accent.toRgba(),
             projection = projection,
@@ -86,10 +94,19 @@ fun StarSystem3DView(
             .filter { state.isHostileOwner(it.ownerId) }
             .map { it.missionId }
             .toSet()
+        // [V24-16] Флагман-носитель в гарнизоне планеты: приоритет модели Носителя.
+        scene.flagshipPlanetIds = state.flagshipLoads
+            .filter { it.flagship.hull == ShipClass.CARRIER }
+            .map { it.planetId }
+            .toSet()
         scene.simTimeMs = state.serverTimestamp
         scene.timeScale = state.timeScale
         scene.snapshotRealtimeMs = android.os.SystemClock.elapsedRealtime()
         renderer.accent = accent.toRgba()
+        renderer.playerFaction = state.player.faction
+        // [V24-01] Смена системы создаёт новый буфер проекции: рендерер
+        // переключается на него без пересоздания GL-контекста.
+        renderer.projection = projection
     }
     // [UX-03] Укрупнённый «настольный» масштаб карты системы: обзорная камера
     // стартует на 28% ближе, поэтому планеты читаются крупнее, а орбитальные
@@ -97,12 +114,19 @@ fun StarSystem3DView(
     // Дистанция остаётся в штатных пределах рендерера (1.0..18.0), pinch
     // игрока работает поверх этого стартового масштаба.
     LaunchedEffect(renderer) { renderer.applyZoom(MAP_OVERVIEW_ZOOM_BOOST) }
+    // [V24-01] Смена системы: камера возвращается в обзор, GL-контекст остаётся.
+    LaunchedEffect(activeSystemId) { renderer.resetToOverview() }
     LaunchedEffect(cameraFocus) { renderer.setCameraFocus(cameraFocus) }
     LaunchedEffect(renderer, pullBackToken) {
         if (pullBackToken > 0) renderer.beginPullBack(pullBackPlanetId)
     }
     var glView by remember { mutableStateOf<StarSystemGlSurfaceView?>(null) }
-    DisposableEffect(renderer, glView) {
+    val currentOnBackgroundTap by rememberUpdatedState(onBackgroundTap)
+    val currentOnPlanetTap by rememberUpdatedState(onPlanetTap)
+    // [V24-01] Освобождаем ровно тот рендерер, который принадлежит этому view.
+    // Раньше эффект перезапускался на смене `glView` и мог освободить уже новый
+    // рендерер через старый view — GL-программы удалялись, и сцена пропадала.
+    DisposableEffect(glView) {
         val view = glView
         if (view == null) return@DisposableEffect onDispose { }
         val observer = LifecycleEventObserver { _, event ->
@@ -121,15 +145,26 @@ fun StarSystem3DView(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
-            view.queueEvent { renderer.release() }
+            view.queueEvent { view.rendererRef.release() }
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
     key(renderer) {
         AndroidView(
-            factory = { StarSystemGlSurfaceView(context, renderer).also { glView = it; it.onBackgroundTap = onBackgroundTap; it.renderPaused = renderPaused } },
-            update = { it.onBackgroundTap = onBackgroundTap; it.renderPaused = renderPaused },
+            factory = {
+                StarSystemGlSurfaceView(context, renderer).also {
+                    glView = it
+                    it.onBackgroundTap = { currentOnBackgroundTap() }
+                    it.onPlanetTap = { planet -> currentOnPlanetTap(planet) }
+                    it.renderPaused = renderPaused
+                }
+            },
+            update = {
+                it.onBackgroundTap = { currentOnBackgroundTap() }
+                it.onPlanetTap = { planet -> currentOnPlanetTap(planet) }
+                it.renderPaused = renderPaused
+            },
             modifier = modifier,
         )
     }
@@ -138,7 +173,14 @@ fun StarSystem3DView(
 class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystemRenderer) :
     GLSurfaceView(context) {
 
+    /** [V24-01] Рендерер, которым владеет именно этот view (для корректного release). */
+    internal val rendererRef: StarSystemRenderer get() = renderer
+
     var onBackgroundTap: () -> Unit = {}
+    var onPlanetTap: (Planet) -> Unit = {}
+
+    /** [V24-07] Комфортный запас тапа вокруг диска планеты, px. */
+    private val comfortTapPx = 14f * resources.displayMetrics.density
 
     // Пиковый жест (pinch) не должен превращаться во флинг камеры: иначе после
     // отпускания пальцев система «прокручивается» и планеты уезжают с экрана.
@@ -182,7 +224,13 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
         set(value) {
             if (field == value) return
             field = value
-            if (value) loop.stop() else if (isAttachedToWindow) loop.start()
+            if (value) {
+                loop.stop()
+            } else if (isAttachedToWindow) {
+                // [V24-11] После закрытия модалки сцена сразу продолжает рисоваться.
+                renderer.markActive()
+                loop.start()
+            }
         }
 
     internal val loop = AdaptiveRenderLoop(this, isActive = { renderer.isCameraActive() })
@@ -257,7 +305,9 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
                     val vx = velocityTracker?.xVelocity ?: 0f
                     val vy = velocityTracker?.yVelocity ?: 0f
                     if (event.actionMasked == MotionEvent.ACTION_UP && !moved) {
-                        onBackgroundTap()
+                        // [V24-07] Сначала диск планеты (с запасом), затем космос.
+                        val planet = renderer.findPlanetAtTap(event.x, event.y, comfortTapPx)
+                        if (planet != null) onPlanetTap(planet) else onBackgroundTap()
                     } else {
                         renderer.fling(vx, vy)
                     }

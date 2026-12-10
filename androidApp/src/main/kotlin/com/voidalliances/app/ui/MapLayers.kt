@@ -104,10 +104,19 @@ import kotlin.math.roundToInt
 
 fun GameState.stationedFleetPlanetsInSystem(systemId: String?): List<Planet> {
     if (systemId == null) return emptyList()
+    // [V24-16] Флагман-носитель живёт в `flagshipLoads`, а не в `stationedFleet`:
+    // планета с одним флагманом тоже должна показывать 3D-модель Носителя.
+    val flagshipPlanetIds = flagshipLoads
+        .filter { it.flagship.hull == ShipClass.CARRIER }
+        .map { it.planetId }
+        .toSet()
     return planets.filter {
         it.systemId == systemId &&
             it.ownerId == player.id &&
-            it.stationedFleet.any { (ship, count) -> count > 0 && ship.hull != ShipClass.CARGO }
+            (
+                it.stationedFleet.any { (ship, count) -> count > 0 && ship.hull != ShipClass.CARGO } ||
+                    it.id in flagshipPlanetIds
+                )
     }
 }
 
@@ -768,14 +777,18 @@ fun SystemMapLayer(
                     Modifier
                         .offset(x = posX - 80.dp, y = clampedTop)
                         // Ширина контейнера больше подписи: имя не сжимается и не рвётся.
+                        // [V24-07] Контейнер не перехватывает жесты: тап и перетаскивание
+                        // камеры ловит только сама плашка подписи, поэтому вокруг планет
+                        // больше нет мёртвых зон шириной 160 dp.
                         .width(160.dp)
-                        .heightIn(min = 28.dp)
-                        .pointerInput(p.id) { detectTapGestures { currentOnPlanet(currentPlanet) } },
+                        .heightIn(min = 28.dp),
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     Row(
                         Modifier
                             .wrapContentWidth()
+                            .heightIn(min = 22.dp)
+                            .pointerInput(p.id) { detectTapGestures { currentOnPlanet(currentPlanet) } }
                             .background(VisorColors.BgDeep.copy(alpha = 0.68f), RoundedCornerShape(3.dp))
                             .padding(horizontal = 5.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -875,41 +888,6 @@ fun SystemMapLayer(
                 }
             }
 
-            // [V9-05] Компактная орбитальная дуга непосредственно вокруг экранных координат
-            // (planetScreenX, planetScreenY) планеты-якоря, без улёта маркеров на края экрана.
-            val orbitArcIndexByPlanet = mutableMapOf<String, Int>()
-            val arcAnglesDeg = floatArrayOf(35f, 145f, 70f, 110f, 10f, 170f)
-            fun planetRadiusDp(planetId: String?): Dp {
-                val index = planets.indexOfFirst { it.id == planetId }
-                if (index < 0 || projection == null) return 0.dp
-                return with(density) { projection.radiusPx(index).toDp() }
-            }
-            fun compactOrbitArcPos(planetId: String?, anchorX: Dp, anchorY: Dp): Pair<Dp, Dp> {
-                val key = planetId ?: "${anchorX.value.toInt()}_${anchorY.value.toInt()}"
-                val slotIdx = orbitArcIndexByPlanet[key] ?: 0
-                orbitArcIndexByPlanet[key] = slotIdx + 1
-                val ring = slotIdx / arcAnglesDeg.size
-                val deg = arcAnglesDeg[slotIdx % arcAnglesDeg.size]
-                val rad = Math.toRadians(deg.toDouble())
-                // [V11-04] Строго за пределами диска планеты: экранный радиус +
-                // 14 dp, внешние кольца — чуть шире. Без прижима к краям экрана.
-                val radiusDp = planetRadiusDp(planetId) + 14.dp + (ring * 26f).dp
-                val rawX = anchorX + (kotlin.math.cos(rad) * radiusDp.value).toFloat().dp
-                val rawY = anchorY + (kotlin.math.sin(rad) * radiusDp.value).toFloat().dp
-                return rawX to rawY
-            }
-            /** null — планета-якорь за камерой или вне экрана: маркеры скрываем. */
-            fun planetAnchor(planetId: String?, fallbackX: Dp, fallbackY: Dp): Pair<Dp, Dp>? {
-                val index = planets.indexOfFirst { it.id == planetId }
-                if (index < 0 || projection == null || frame.size < index * 3 + 3) {
-                    return fallbackX to fallbackY
-                }
-                if (frame[index * 3 + 2] <= 0.5f) return null
-                return with(density) {
-                    frame[index * 3].toDp() to frame[index * 3 + 1].toDp()
-                }
-            }
-
             missions.forEachIndexed { mIdx, mission ->
                 val projIdx = planets.size + anomalies.size + mIdx
                 val hasProjection = projection != null && frame.size >= projIdx * 3 + 3
@@ -979,14 +957,11 @@ fun SystemMapLayer(
                 val isSelected = selectedMissionId == mission.missionId
                 val currentMission by rememberUpdatedState(mission)
                 val currentOnMission by rememberUpdatedState(onMission)
-                val (markerX, markerY) = if (isArrived && mission.targetPlanetId != null) {
-                    val anchor = planetAnchor(mission.targetPlanetId, posX, posY)
-                        ?: return@forEachIndexed
-                    compactOrbitArcPos(mission.targetPlanetId, anchor.first, anchor.second)
-                } else {
-                    posX.coerceIn(36.dp, (maxW - 36.dp).coerceAtLeast(36.dp)) to
-                        (posY - 22.dp).coerceIn(42.dp, (maxH - 42.dp).coerceAtLeast(42.dp))
-                }
+                // [V24-15] Метка флота стоит ровно на проекции 3D-корабля из
+                // текущего кадра (орбита или полёт): угол и радиус совпадают с
+                // моделью, а не считаются отдельной дугой вокруг планеты.
+                val markerX = posX.coerceIn(36.dp, (maxW - 36.dp).coerceAtLeast(36.dp))
+                val markerY = (posY - 18.dp).coerceIn(42.dp, (maxH - 42.dp).coerceAtLeast(42.dp))
                 Box(
                     Modifier
                         .offset(x = markerX - 44.dp, y = markerY - 12.dp)
@@ -1038,7 +1013,8 @@ fun SystemMapLayer(
                 val shipCount = planet.stationedFleet.entries
                     .filter { it.key.hull != ShipClass.CARGO && it.value > 0 }
                     .sumOf { it.value }
-                val hasCarrier = planet.stationedFleet.any { it.key.hull == ShipClass.CARRIER && it.value > 0 }
+                val hasCarrier = planet.stationedFleet.any { it.key.hull == ShipClass.CARRIER && it.value > 0 } ||
+                    state.flagshipLoads.any { it.planetId == planet.id && it.flagship.hull == ShipClass.CARRIER }
                 val fleetColor = if (hasCarrier) VisorColors.AccentPrimary else accent
                 val isSelected = selectedStationedFleetPlanetId == planet.id
                 val currentPlanet by rememberUpdatedState(planet)

@@ -59,6 +59,15 @@ class PlanetRenderer(
     @Volatile var slots: List<BuildingSlot> = initialSlots
     @Volatile var isReleased: Boolean = false
 
+    /**
+     * [V24-01] Обратный вызов первого реального кадра. `VoidAlliancesApp` держит
+     * живую 3D-сцену системы под Split-экраном, пока планета не отрисовалась,
+     * поэтому перехода СИСТЕМА ↔ БАЗА нет пустого кадра.
+     */
+    @Volatile var onFirstFrameRendered: (() -> Unit)? = null
+    @Volatile var firstFrameRendered: Boolean = false
+        private set
+
     // [V20-07] Окно подлёта камеры (мс, uptimeMillis). 0 = анимации нет.
     @Volatile private var approachStartMs: Long = 0L
     @Volatile private var approachEndMs: Long = 0L
@@ -77,6 +86,11 @@ class PlanetRenderer(
     private val vpMatrix = FloatArray(16)
     private val modelMatrix = FloatArray(16)
     private val tmp = FloatArray(4)
+    // [V24-02] Переиспользуемые матрицы: кадр базы не создаёт FloatArray на слот/атмосферу.
+    private val atmosphereModel = FloatArray(16)
+    private val atmosphereMvp = FloatArray(16)
+    private val planetMvp = FloatArray(16)
+    private val viewportBuf = IntArray(4)
 
     private var starfieldMesh: GpuMesh? = null
 
@@ -192,7 +206,7 @@ class PlanetRenderer(
             }
             return
         }
-        val viewport = IntArray(4)
+        val viewport = viewportBuf
         GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, viewport, 0)
         if (viewport[2] > 0 && viewport[3] > 0 && (viewport[2] != width || viewport[3] != height)) {
             onSurfaceChanged(gl, viewport[2], viewport[3])
@@ -264,12 +278,11 @@ class PlanetRenderer(
         Matrix.rotateM(modelMatrix, 0, Math.toDegrees(pitch.toDouble()).toFloat(), 1f, 0f, 0f)
         Matrix.scaleM(modelMatrix, 0, 1.15f, 1.15f, 1.15f)
 
-        val mvp = FloatArray(16)
-        Matrix.multiplyMM(mvp, 0, vpMatrix, 0, modelMatrix, 0)
+        Matrix.multiplyMM(planetMvp, 0, vpMatrix, 0, modelMatrix, 0)
 
         GLES30.glDisable(GLES30.GL_BLEND)
         planetProg.use()
-        planetProg.setMat4("uMvp", mvp)
+        planetProg.setMat4("uMvp", planetMvp)
         planetProg.setMat4("uModel", modelMatrix)
         planetProg.setInt("uBiome", SceneLayout.biomeIndex(biome))
         planetProg.setFloat("uTime", (System.currentTimeMillis() % 100000) / 1000f)
@@ -287,9 +300,8 @@ class PlanetRenderer(
         GLES30.glCullFace(GLES30.GL_FRONT)
         GLES30.glDepthMask(false)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
-        val atmosphereModel = modelMatrix.copyOf()
+        System.arraycopy(modelMatrix, 0, atmosphereModel, 0, 16)
         Matrix.scaleM(atmosphereModel, 0, 1.06f, 1.06f, 1.06f)
-        val atmosphereMvp = FloatArray(16)
         Matrix.multiplyMM(atmosphereMvp, 0, vpMatrix, 0, atmosphereModel, 0)
         atmosphereProg.use()
         atmosphereProg.setMat4("uMvp", atmosphereMvp)
@@ -344,6 +356,12 @@ class PlanetRenderer(
             projection?.publish(i, sx, sy, visible)
         }
         projection?.commit()
+        if (!firstFrameRendered) {
+            firstFrameRendered = true
+            val callback = onFirstFrameRendered
+            onFirstFrameRendered = null
+            runCatching { callback?.invoke() }
+        }
     }
 
     /** Binds the day/night pair for this planet and toggles the shader texture path. */
@@ -507,6 +525,8 @@ class PlanetRenderer(
     fun release() {
         if (isReleased) return
         isReleased = true
+        firstFrameRendered = false
+        onFirstFrameRendered = null
         meshCache.release()
         textureProvider.release()
         starfieldMesh = null
