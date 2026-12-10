@@ -5,7 +5,7 @@
 ## Текущий этап и состояние
 
 - **Этап:** Проход 22 (`V20-07..V20-11`: плавный 3D-подлёт к планете, субпиксельные маркеры слотов, свечение двигателей, полировка реплея и карты системы). Предыдущий — проход 21 (сквозной аудит APK-OTA).
-- **База:** `f9729a1`; проход 22 — ветка `feat/3d-zoom-and-polish`; CI — GitHub Actions `Build & Sign APK`.
+- **База:** `b273cef`; проход 22 — коммит `b273cef` (`main`), ветка `feat/3d-zoom-and-polish`; предыдущий — `f9729a1`; CI — GitHub Actions `Build & Sign APK`.
 - **Проверки:** JDK 17, Gradle 8.9 и Android SDK 35 в `/tmp/tools` VM; `gradle test --offline` и `gradle -p androidApp compileDebugKotlin --offline` — `BUILD SUCCESSFUL`, `FAILED` — 0.
 - **Границы:** менялись только `androidApp/` и этот журнал; `core/` не тронут; `Math.random()` не добавлялся; `.chunks` не создавались; `assembleDebug` локально не запускался.
 
