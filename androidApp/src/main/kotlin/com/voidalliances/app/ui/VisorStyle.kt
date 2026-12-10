@@ -1679,14 +1679,15 @@ fun VisorProgressBar(
  */
 fun sentenceCase(text: String): String {
     if (text.isBlank()) return text
-    val lowered = text.lowercase()
-    val out = StringBuilder(lowered.length)
-    var capitalizeNext = true
-    lowered.forEach { ch ->
-        out.append(if (capitalizeNext && ch.isLetter()) ch.uppercaseChar() else ch)
-        capitalizeNext = ch in charArrayOf('.', '!', '?', ':', '\n')
+    // Длинные слова из одних кириллических заглавных опускаем в нижний регистр;
+    // короткие аббревиатуры (`ПВО`, `ШТАБ`), латиница (`Aegis`, `MTL`) и цифры
+    // остаются как есть, чтобы не портить имена и коды ресурсов.
+    val fixed = text.split(' ').joinToString(" ") { word ->
+        val core = word.trim(',', '.', ':', ';', '!', '?', '«', '»', '(', ')', '—', '·', '"')
+        val isLongCyrillicCaps = core.length > 3 && core.all { it in 'А'..'Я' || it == 'Ё' }
+        if (isLongCyrillicCaps) word.lowercase() else word
     }
-    return out.toString()
+    return fixed.replaceFirstChar { if (it.isLowerCase()) it.uppercaseChar() else it }
 }
 
 /**
