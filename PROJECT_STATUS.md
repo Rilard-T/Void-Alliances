@@ -5,7 +5,7 @@
 ## Текущий этап и состояние
 
 - **Этап:** Проход 23 (`V23-01..V23-03`: переход «система → управление планетой» по тапу на своей колонии, старт подлёта без рывка и дочистка проверки обновлений / связи). Предыдущий — проход 22 (плавный подлёт, маркеры, свечение двигателей).
-- **База:** проход 23 — ветка `fix/planet-transition-and-ota` (fast-forward в `main`); предыдущий — `bee513a`; CI — GitHub Actions `Build & Sign APK`.
+- **База:** проход 23 — `2d60ae7` в `main` (ветка `fix/planet-transition-and-ota`, fast-forward); предыдущий — `bee513a`; CI — GitHub Actions `Build & Sign APK`.
 - **Проверки:** JDK 17, Gradle 8.9 и Android SDK 35 в `/tmp/tools` VM; `gradle test --offline` и `gradle -p androidApp compileDebugKotlin --offline` — `BUILD SUCCESSFUL`, `FAILED` — 0.
 - **Границы:** менялись только `androidApp/` и этот журнал; `core/` не тронут; `Math.random()` не добавлялся; `.chunks` не создавались; `assembleDebug` локально не запускался.
 
