@@ -49,6 +49,9 @@ fun StarSystem3DView(
     onBackgroundTap: () -> Unit = {},
     // [T1] Полная пауза отрисовки: открыта полноэкранная модалка поверх сцены.
     renderPaused: Boolean = false,
+    // [V20-07] Ненулевое значение запускает плавный отлёт камеры в обзор
+    // системы (возврат с планеты / Split-экрана колонии).
+    pullBackToken: Int = 0,
 ) {
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
     val activeSystemId = systemId ?: ownPlanet?.systemId
@@ -92,6 +95,9 @@ fun StarSystem3DView(
     // игрока работает поверх этого стартового масштаба.
     LaunchedEffect(renderer) { renderer.applyZoom(MAP_OVERVIEW_ZOOM_BOOST) }
     LaunchedEffect(cameraFocus) { renderer.setCameraFocus(cameraFocus) }
+    LaunchedEffect(renderer, pullBackToken) {
+        if (pullBackToken > 0) renderer.beginPullBack()
+    }
     var glView by remember { mutableStateOf<StarSystemGlSurfaceView?>(null) }
     DisposableEffect(renderer, glView) {
         val view = glView

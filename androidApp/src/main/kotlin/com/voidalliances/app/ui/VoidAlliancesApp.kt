@@ -39,11 +39,14 @@ import com.voidalliances.core.raid.RookieShield
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,6 +90,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -97,6 +101,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
@@ -116,6 +121,15 @@ import java.util.Locale
 
 /** [17a] Доля ширины экрана под открытую 3D-сферу планеты на Split-экране БАЗЫ. */
 private const val BASE_SPLIT_3D_FRACTION = 0.44f
+
+/** [V20-07] Подлёт камеры системы к планете перед открытием Split-экрана, мс. */
+private const val BASE_FLY_IN_MS = 620L
+
+/** [V20-07] Задержка выезда правой панели — хвост подлёта камеры, мс. */
+private const val BASE_PANEL_DELAY_MS = 300L
+
+/** [V20-07] Уезд панели и гашение маркеров при возврате в систему, мс. */
+private const val BASE_EXIT_MS = 240L
 
 /**
  * Корневой экран Void Alliances.
@@ -146,6 +160,12 @@ fun VoidAlliancesApp(
         mutableStateOf(state.planets.firstOrNull { it.ownerId == state.player.id }?.systemId ?: state.systems.firstOrNull()?.id)
     }
     var selectedSlotId by remember { mutableStateOf<Int?>(null) }
+    // [V20-07] Плавный подлёт СИСТЕМА → БАЗА: планета, к которой летит камера,
+    // видимость правой панели и токен подлёта для 3D-сферы.
+    var approachPlanetId by remember { mutableStateOf<String?>(null) }
+    var basePanelVisible by remember { mutableStateOf(false) }
+    var baseApproachToken by remember { mutableIntStateOf(0) }
+    var systemPullBackToken by remember { mutableIntStateOf(0) }
     // [17a] Активная вкладка закреплённой панели БАЗЫ (Split-экран).
     var baseTab by remember { mutableStateOf(BasePlanetTab.BUILDINGS) }
     // [17a] Стартовая вкладка карточки своей колонии (0 переброска / 1 транспорт).
@@ -252,6 +272,8 @@ fun VoidAlliancesApp(
                     planetPanelOpen = false
                     selectedRemotePlanetId = null
                     selectedAnomalyId = null
+                    // [V20-07] База открывается с плавным подлётом камеры.
+                    baseApproachToken++
                     scale = MapScale.BASE
                 }
             }
@@ -397,6 +419,52 @@ fun VoidAlliancesApp(
         }
     }
 
+    /**
+     * [V20-07] Открыть Split-экран колонии с плавным 3D-подлётом.
+     *
+     * Из режима СИСТЕМА камера сначала летит к планете ([BASE_FLY_IN_MS]), и
+     * только на хвосте подлёта открывается база, где сфера продолжает
+     * приближение, а маркеры и правая панель выезжают внахлёст.
+     */
+    fun openBaseFor(planetId: String) {
+        val target = state.planet(planetId) ?: return
+        selectedPlanetId = target.id
+        selectedSystemId = target.systemId
+        clearSelection()
+        if (scale == MapScale.SYSTEM) {
+            approachPlanetId = target.id
+            scope.launch {
+                delay(BASE_FLY_IN_MS)
+                // Переход прерываем: если игрок за это время ушёл из системы
+                // (ГАЛАКТИКА, карточка объекта), Split-экран не открывается.
+                if (scale != MapScale.SYSTEM) return@launch
+                if (approachPlanetId == target.id) approachPlanetId = null
+                baseApproachToken++
+                scale = MapScale.BASE
+            }
+        } else {
+            baseApproachToken++
+            scale = MapScale.BASE
+        }
+    }
+
+    /**
+     * [V20-07] Возврат с базы в систему: панель уезжает вправо, маркеры гаснут,
+     * затем камера системы плавно отходит к обзору звезды.
+     */
+    fun leaveBaseForSystem() {
+        if (scale != MapScale.BASE) return
+        approachPlanetId = null
+        basePanelVisible = false
+        scope.launch {
+            delay(BASE_EXIT_MS)
+            if (scale == MapScale.BASE) {
+                scale = MapScale.SYSTEM
+                systemPullBackToken++
+            }
+        }
+    }
+
     fun collectMissionSafely(missionId: String) {
         scope.launch {
             runCatching { game.collectMission(missionId) }
@@ -414,8 +482,21 @@ fun VoidAlliancesApp(
         }
     }
 
+    // [V20-07] Подлёт к планете перед открытием базы: панели ещё нет,
+    // камера ведёт планету в левую половину экрана.
+    LaunchedEffect(scale, baseApproachToken) {
+        if (scale == MapScale.BASE) {
+            basePanelVisible = false
+            delay(BASE_PANEL_DELAY_MS)
+            basePanelVisible = true
+        } else {
+            basePanelVisible = false
+        }
+    }
+
     val systemCameraFocus = when {
         scale != MapScale.SYSTEM -> null
+        approachPlanetId != null -> SystemCameraFocus.PlanetFocus(approachPlanetId!!)
         selectedMissionId != null -> SystemCameraFocus.MissionFocus(selectedMissionId!!)
         selectedStationedFleetPlanetId != null -> SystemCameraFocus.StationedFleetFocus(selectedStationedFleetPlanetId!!)
         selectedRemotePlanetId != null -> SystemCameraFocus.PlanetFocus(selectedRemotePlanetId!!)
@@ -463,6 +544,9 @@ fun VoidAlliancesApp(
                         ScreenProjection(96)
                     }
                     Box(Modifier.fillMaxSize()) {
+                        // [V20-11] Звёздная подложка под GL-поверхностью: первый
+                        // кадр после смены панели не даёт пустого фона.
+                        StarfieldBackdrop(Modifier.fillMaxSize().zIndex(-1f))
                         StarSystem3DView(
                             state = uiState,
                             accent = accent,
@@ -473,6 +557,8 @@ fun VoidAlliancesApp(
                             onBackgroundTap = { clearSelection() },
                             // [T1] Модалка поверх сцены — полная пауза 3D-отрисовки.
                             renderPaused = modalOpen,
+                            // [V20-07] Возврат с планеты в обзор системы.
+                            pullBackToken = systemPullBackToken,
                             modifier = Modifier.fillMaxSize().zIndex(0f),
                         )
                         SystemMapLayer(
@@ -542,12 +628,16 @@ fun VoidAlliancesApp(
                                     .fillMaxWidth(BASE_SPLIT_3D_FRACTION)
                                     .zIndex(0f),
                             ) {
+                                // [V20-11] Звёздная подложка под сферой.
+                                StarfieldBackdrop(Modifier.fillMaxSize())
                                 Planet3DView(
                                     planet = debugViewPlanet ?: planet,
                                     accent = accent,
                                     projection = projection,
                                     faction = state.player.faction,
                                     onBackgroundTap = { clearSelection() },
+                                    // [V20-07] Плавный подлёт камеры к поверхности.
+                                    approachToken = baseApproachToken,
                                     // [T1] Модалка поверх сцены — полная пауза 3D-отрисовки.
                                     renderPaused = modalOpen,
                                     modifier = Modifier.fillMaxSize(),
@@ -576,7 +666,9 @@ fun VoidAlliancesApp(
                                     projection = projection,
                                     backdrop = false,
                                     // Панель справа не перекрывает сферу: выноски остаются.
-                                    showCallouts = visorVisible && !modalOpen,
+                                    // [V20-07] Маркеры проявляются только после
+                                    // выезда Split-панели — в одном кадре с ней.
+                                    showCallouts = visorVisible && !modalOpen && basePanelVisible,
                                     showInfoButton = false,
                                     drawerOpen = drawerOpen,
                                     labelInsets = safeInsets,
@@ -685,7 +777,15 @@ fun VoidAlliancesApp(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        VisorText(scaleHeaderLabel, style = VisorType.micro, color = VisorColors.TextDim)
+                        // [V20-11] Длинный заголовок не уходит вправо под 3D-звезду:
+                        // одна строка и жёсткий предел ширины левого чипа.
+                        VisorText(
+                            scaleHeaderLabel,
+                            style = VisorType.micro,
+                            color = VisorColors.TextDim,
+                            maxLines = 1,
+                            modifier = Modifier.widthIn(max = 150.dp),
+                        )
                     }
                     if (scale == MapScale.SYSTEM && systemCameraFocus != null) {
                         VisorButton(
@@ -839,20 +939,20 @@ fun VoidAlliancesApp(
                         onOpenBaseSlots = { showBaseSlots = true },
                         onOpenEmpireOverview = { showEmpireOverview = true },
                         onSelectColony = { colony ->
-                            selectedPlanetId = colony.id
-                            selectedSystemId = colony.systemId
-                            clearSelection()
-                            scale = MapScale.BASE
+                            openBaseFor(colony.id)
                         },
                         onSelectScale = { nextScale ->
-                            scale = nextScale
-                            // [QA-03] Тап по БАЗЕ из галактики возвращает на
-                            // последнюю выбранную (или родную) колонию игрока.
+                            // [V20-07] Переход СИСТЕМА ↔ БАЗА идёт через плавный
+                            // 3D-подлёт/отлёт камеры, а не прыжком экрана.
                             if (nextScale == MapScale.BASE && ownPlanet != null) {
-                                selectedPlanetId = ownPlanet.id
-                                selectedSystemId = ownPlanet.systemId
+                                openBaseFor(ownPlanet.id)
+                            } else if (nextScale == MapScale.SYSTEM && scale == MapScale.BASE) {
+                                clearSelection()
+                                leaveBaseForSystem()
+                            } else {
+                                scale = nextScale
+                                clearSelection()
                             }
-                            clearSelection()
                         },
                         onToggleVisor = { visorVisible = !visorVisible },
                         onOpenFleetTroops = { showFleetTroops = true },
@@ -877,13 +977,17 @@ fun VoidAlliancesApp(
                             selected = scale,
                             accent = accent,
                             onSelect = { nextScale ->
-                                scale = nextScale
-                                // [QA-03] БАЗА из галактики возвращает на колонию игрока.
+                                // [V20-07] Тот же плавный подлёт/отлёт, что и в
+                                // основном нижнем баре.
                                 if (nextScale == MapScale.BASE && ownPlanet != null) {
-                                    selectedPlanetId = ownPlanet.id
-                                    selectedSystemId = ownPlanet.systemId
+                                    openBaseFor(ownPlanet.id)
+                                } else if (nextScale == MapScale.SYSTEM && scale == MapScale.BASE) {
+                                    clearSelection()
+                                    leaveBaseForSystem()
+                                } else {
+                                    scale = nextScale
+                                    clearSelection()
                                 }
-                                clearSelection()
                                 visorVisible = true
                             },
                             modifier = Modifier.align(Alignment.Center),
@@ -1268,11 +1372,7 @@ fun VoidAlliancesApp(
                                     },
                                     localResources = ownPlanet.resources,
                                     onOpenBase = if (scale == MapScale.SYSTEM) {
-                                        {
-                                            selectedSystemId = ownPlanet.systemId
-                                            clearSelection()
-                                            scale = MapScale.BASE
-                                        }
+                                        { openBaseFor(ownPlanet.id) }
                                     } else {
                                         null
                                     },
@@ -1324,6 +1424,13 @@ fun VoidAlliancesApp(
                         flagshipPlans[ownPlanet.id],
                     )
                     val splitSystemName = state.system(ownPlanet.systemId)?.name ?: ownPlanet.systemId
+                    // [V20-07] Панель выезжает слева→вправо 0 = на месте,
+                    // 1 = полностью за правым краем. Анимация та же при уходе.
+                    val basePanelShift by animateFloatAsState(
+                        targetValue = if (basePanelVisible) 0f else 1f,
+                        animationSpec = tween(durationMillis = if (basePanelVisible) 300 else 200),
+                        label = "baseSplitPanelShift",
+                    )
                     PlanetBaseSplitPanel(
                         planet = ownPlanet,
                         faction = state.player.faction,
@@ -1339,6 +1446,7 @@ fun VoidAlliancesApp(
                             .fillMaxHeight()
                             .fillMaxWidth(1f - BASE_SPLIT_3D_FRACTION)
                             .padding(top = 52.dp, bottom = 38.dp, end = 6.dp)
+                            .graphicsLayer { translationX = basePanelShift * size.width }
                             .zIndex(15f),
                         fleetContent = {
                             StationedFleetFocusContent(
@@ -1353,7 +1461,7 @@ fun VoidAlliancesApp(
                                 onOpenPlanet = { baseTab = BasePlanetTab.INFO },
                                 onReturnToSystem = {
                                     clearSelection()
-                                    scale = MapScale.SYSTEM
+                                    leaveBaseForSystem()
                                 },
                                 flagshipName = splitFlagship?.let {
                                     FlagshipNames.nameOf(state.player, ownPlanet.id, it)
@@ -1614,10 +1722,7 @@ fun VoidAlliancesApp(
                             onSelectPlanet = { planetId ->
                                 val target = state.planet(planetId)
                                 if (target != null && target.ownerId == state.player.id) {
-                                    selectedPlanetId = target.id
-                                    selectedSystemId = target.systemId
-                                    clearSelection()
-                                    scale = MapScale.BASE
+                                    openBaseFor(target.id)
                                 }
                                 showProfile = false
                             },
@@ -1794,10 +1899,7 @@ fun VoidAlliancesApp(
                             now = now,
                             onSelectColony = { colony ->
                                 showEmpireOverview = false
-                                selectedPlanetId = colony.id
-                                selectedSystemId = colony.systemId
-                                clearSelection()
-                                scale = MapScale.BASE
+                                openBaseFor(colony.id)
                             },
                             onClose = { showEmpireOverview = false },
                         )

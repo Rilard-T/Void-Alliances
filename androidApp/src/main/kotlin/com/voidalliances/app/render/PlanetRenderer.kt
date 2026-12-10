@@ -53,9 +53,13 @@ class PlanetRenderer(
     @Volatile var pitch: Float = 0.35f
     @Volatile var yawVel: Float = 0f
     /** Дистанция камеры до планеты: zум меняет её, а не масштаб модели. */
-    @Volatile var cameraDistance: Float = 4.2f
+    @Volatile var cameraDistance: Float = DEFAULT_CAMERA_DISTANCE
     @Volatile var slots: List<BuildingSlot> = initialSlots
     @Volatile var isReleased: Boolean = false
+
+    // [V20-07] Окно подлёта камеры (мс, uptimeMillis). 0 = анимации нет.
+    @Volatile private var approachStartMs: Long = 0L
+    @Volatile private var approachEndMs: Long = 0L
 
     private var width: Int = 1
     private var height: Int = 1
@@ -89,8 +93,28 @@ class PlanetRenderer(
 
     /** Зум базы: меняет только дистанцию камеры, поворот планеты не трогает. */
     fun applyZoom(scaleFactor: Float) {
+        // [V20-07] Ручной зум прерывает подлёт: игрок всегда главнее анимации.
+        approachStartMs = 0L
+        approachEndMs = 0L
         cameraDistance = (cameraDistance / scaleFactor).coerceIn(2.8f, 7.0f)
     }
+
+    /**
+     * [V20-07] Плавный подлёт камеры к поверхности при входе на Split-экран
+     * колонии: дистанция сокращается от [APPROACH_START_DISTANCE] до
+     * [DEFAULT_CAMERA_DISTANCE] по кривой `cubicOut` за [durationMs].
+     * Пока анимация идёт, [isAnimating] держит цикл отрисовки на 60 FPS.
+     */
+    fun beginApproach(durationMs: Long = APPROACH_DURATION_MS) {
+        val startedAt = android.os.SystemClock.uptimeMillis()
+        approachStartMs = startedAt
+        approachEndMs = startedAt + durationMs.coerceAtLeast(1L)
+        cameraDistance = APPROACH_START_DISTANCE
+    }
+
+    /** `true`, пока идёт подлёт камеры (переходный кадр требует 60 FPS). */
+    fun isAnimating(nowMs: Long = android.os.SystemClock.uptimeMillis()): Boolean =
+        approachEndMs > 0L && nowMs < approachEndMs
 
     override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
         GLES30.glClearColor(0f, 0f, 0f, 0f)
@@ -181,6 +205,25 @@ class PlanetRenderer(
         val starfieldProg = starfieldProgram ?: return
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+
+        // [V20-07] Подлёт камеры: дистанция идёт от обзора к поверхности
+        // по `cubicOut`. Завершение фиксируется точно на базовой дистанции,
+        // поэтому после анимации шар не «доигрывает» рывком.
+        if (approachEndMs > 0L) {
+            val nowUptime = android.os.SystemClock.uptimeMillis()
+            if (nowUptime < approachEndMs) {
+                val raw = ((nowUptime - approachStartMs).toFloat() /
+                    (approachEndMs - approachStartMs).toFloat()).coerceIn(0f, 1f)
+                val inv = 1f - raw
+                val eased = 1f - inv * inv * inv
+                cameraDistance = APPROACH_START_DISTANCE +
+                    (DEFAULT_CAMERA_DISTANCE - APPROACH_START_DISTANCE) * eased
+            } else {
+                cameraDistance = DEFAULT_CAMERA_DISTANCE
+                approachStartMs = 0L
+                approachEndMs = 0L
+            }
+        }
 
         // Плавное медленное вращение планеты вокруг своей оси (BASE).
         yaw += yawVel + 0.0008f
@@ -466,6 +509,15 @@ class PlanetRenderer(
     }
 
     companion object {
+        /** [V20-07] Спокойная дистанция камеры на Split-экране колонии. */
+        private const val DEFAULT_CAMERA_DISTANCE = 4.2f
+
+        /** [V20-07] Старт подлёта: планета мелкая, как в обзоре системы. */
+        private const val APPROACH_START_DISTANCE = 6.8f
+
+        /** [V20-07] Длительность подлёта, мс (в пределах 0.55–0.70 с). */
+        private const val APPROACH_DURATION_MS = 620L
+
         private const val GEOSTATIONARY_ORBIT_RADIUS = 1.78f
         private val GEOSTATIONARY_LOCAL_DIR = run {
             val x = 0.84f; val y = 0.34f; val z = 0.42f

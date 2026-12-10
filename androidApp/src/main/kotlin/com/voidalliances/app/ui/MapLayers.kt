@@ -21,6 +21,8 @@ import com.voidalliances.core.model.WarpBeaconState
 import com.voidalliances.core.model.WarpJumpWindow
 import com.voidalliances.core.raid.RaidIntel
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -68,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
@@ -145,6 +148,13 @@ fun PlanetBaseScreen(
     val density = LocalDensity.current
     val frame = rememberProjectionFrame(projection)
     val currentOnSlotSelected by rememberUpdatedState(onSlotSelected)
+    // [V20-07] Маркеры слотов проявляются коротким `fadeIn` на хвосте подлёта
+    // камеры и гаснут при возврате в систему, а не появляются рывком.
+    val calloutAlpha by animateFloatAsState(
+        targetValue = if (showCallouts) 1f else 0f,
+        animationSpec = tween(durationMillis = if (showCallouts) 280 else 160),
+        label = "baseSlotMarkerAlpha",
+    )
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val maxW = maxWidth
@@ -207,7 +217,7 @@ fun PlanetBaseScreen(
             return frame[index * 3 + 2] > 0.5f
         }
 
-        if (showCallouts) {
+        if (calloutAlpha > 0.01f) {
             val halfSlotBoxPx = remember(density) { with(density) { 48.dp.roundToPx() } }
             val reticleCenterYPx = remember(density) { with(density) { 16.dp.roundToPx() } }
             // slot nodes
@@ -219,11 +229,14 @@ fun PlanetBaseScreen(
                     val markerColor = slotCategoryColor(slot, accent)
                     Column(
                         Modifier
-                            .offset {
-                                IntOffset(
-                                    x = posXPx.roundToInt() - halfSlotBoxPx,
-                                    y = posYPx.roundToInt() - reticleCenterYPx,
-                                )
+                            // [V20-08] Субпиксельное позиционирование: `graphicsLayer`
+                            // вместо целочисленного `IntOffset`. Округление до целых
+                            // пикселей на каждом кадре давало микрорывок маркеров
+                            // при вращении сферы.
+                            .graphicsLayer {
+                                alpha = calloutAlpha
+                                translationX = posXPx - halfSlotBoxPx
+                                translationY = posYPx - reticleCenterYPx
                             }
                             .width(96.dp)
                             .pointerInput(planet.id, slot.slotId) {

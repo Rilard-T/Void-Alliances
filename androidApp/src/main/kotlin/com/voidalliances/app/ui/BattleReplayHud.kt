@@ -108,13 +108,15 @@ fun BattleReplayHud(
     val tabs = remember(isAnomalyBattle) {
         if (isAnomalyBattle) listOf(ReplayTab.ORBIT, ReplayTab.SUMMARY) else ReplayTab.entries
     }
-    var selectedTab by remember(report.battleId) { mutableStateOf(ReplayTab.ORBIT) }
+    // [V20-10] По умолчанию открыта `СВОДКА`: пока нет нового 2D-тактического
+    // радара, вкладка `ОРБИТА` начиналась почти пустым чёрным полем.
+    var selectedTab by remember(report.battleId) { mutableStateOf(ReplayTab.SUMMARY) }
     LaunchedEffect(report.battleId, isAnomalyBattle) {
         if (selectedTab !in tabs) {
-            selectedTab = ReplayTab.ORBIT
+            selectedTab = ReplayTab.SUMMARY
         }
     }
-    val activeTab = if (selectedTab in tabs) selectedTab else ReplayTab.ORBIT
+    val activeTab = if (selectedTab in tabs) selectedTab else ReplayTab.SUMMARY
     val tabIndex = tabs.indexOf(activeTab).coerceAtLeast(0)
     val balance = remember(replay, playbackMs / 120L) { forceBalanceAt(report, playbackMs) }
     val outcome = outcomeLabel(report, localPlayerId)

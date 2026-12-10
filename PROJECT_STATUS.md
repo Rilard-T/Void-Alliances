@@ -4,10 +4,20 @@
 
 ## Текущий этап и состояние
 
-- **Этап:** Проход 21 (`V21`: сквозной аудит APK-OTA — версии, URL, редиректы, причина сбоя в Настройках). Предыдущий — проход 20 (фикс-проход по итогам полевого теста APK на S23).
-- **База:** `d3469f4`; проход 21 — коммит `26a30f2` (`main`), ветка `fix/ota-apk-e2e`; предыдущий проход 20 — `edbfc9e` и `0f0757f`; CI — GitHub Actions `Build & Sign APK`.
-- **Проверки:** JDK 17, Gradle 8.9 и Android SDK 35 развёрнуты в `/tmp/tools` VM; `gradle test` — `BUILD SUCCESSFUL`, `FAILED` — 0; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`.
-- **Границы:** 3D-рендер и шейдеры не изменялись; `Math.random()` не добавлялся; `.chunks` не создавались; `assembleDebug` локально не запускался; ресурсы `MTL`/`GAS`/`CRY`/`VC` не менялись.
+- **Этап:** Проход 22 (`V20-07..V20-11`: плавный 3D-подлёт к планете, субпиксельные маркеры слотов, свечение двигателей, полировка реплея и карты системы). Предыдущий — проход 21 (сквозной аудит APK-OTA).
+- **База:** `f9729a1`; проход 22 — ветка `feat/3d-zoom-and-polish`; CI — GitHub Actions `Build & Sign APK`.
+- **Проверки:** JDK 17, Gradle 8.9 и Android SDK 35 в `/tmp/tools` VM; `gradle test --offline` и `gradle -p androidApp compileDebugKotlin --offline` — `BUILD SUCCESSFUL`, `FAILED` — 0.
+- **Границы:** менялись только `androidApp/` и этот журнал; `core/` не тронут; `Math.random()` не добавлялся; `.chunks` не создавались; `assembleDebug` локально не запускался.
+
+## Проход 22 — 3D-зум и точечная полировка по итогам S23 (`V20`)
+
+- **[V20-07] Плавный подлёт камеры (`VoidAlliancesApp.kt`, `PlanetRenderer.kt`, `StarSystem3DView.kt`):** переход СИСТЕМА → БАЗА больше не прыжок экрана. Из системы камера 620 мс летит к выбранной планете (`approachPlanetId` → `PlanetFocus`), затем на хвосте подлёта открывается Split-экран, где сфера продолжает приближение от дистанции `6.8` к `4.2` по `cubicOut` (`PlanetRenderer.beginApproach`). Правая панель выезжает через `300 мс` (`graphicsLayer.translationX`), маркеры слотов проявляются `fadeIn` в том же окне.
+- **[V20-07] Обратный отлёт и терморежим:** `returnToSystem`/навигация «СИСТЕМА» гасят маркеры, уводят панель вправо за `240 мс` и только потом меняют режим, а `StarSystemRenderer.beginPullBack()` плавно поднимает камеру от планеты к обзору звезды (`OVERVIEW_DISTANCE`). На время перехода цикл отрисовки держит 60 FPS (`PlanetRenderer.isAnimating()` + `settling` в `StarSystemRenderer`), после — спокойные 30 FPS. Переход прерываем: ручной зум и нажатие «Назад» работают сразу.
+- **[V20-08] Субпиксельные маркеры слотов (`MapLayers.kt`):** `Modifier.offset { IntOffset(roundToInt()) }` заменён на `Modifier.graphicsLayer { translationX/translationY }` с `Float`-координатами проекции. Округление до целых пикселей на каждом кадре убрано — маркеры сидят на сфере без микрорывка. Проекция слотов по-прежнему считается в одном кадре с матрицей вращения (`PlanetRenderer`, `modelMatrix` → `projection.publish` → `commit`).
+- **[V20-09] Свечение двигателей (`StarSystemRenderer.kt`, `Shaders.kt`):** `uEmissiveBoost` 1.15 → 1.65, тление дюз в полёте ярче (0.95 → 1.25, размер 1.2 → 1.45), корпус получил надбавку `uGlow`/`uEmissive`. Шлейф двухслойный: плотное ядро (2.1 корпуса) и широкий ионный хвост (3.2) в цвете плазмы фракции. В `BEAM_FRAG` усилено радиальное затухание (`edge`/`core`/`halo`) и продольное `along` (`smoothstep`) — квадратные артефакты у кормы не возвращаются; в `SHIP_FRAG` к карте emissive добавлен мягкий ореол.
+- **[V20-10] Реплей (`BattleReplayHud.kt`):** вкладка `СВОДКА` открывается по умолчанию вместо почти пустого чёрного поля `ОРБИТА`; fallback смены вкладки тоже ведёт в `СВОДКА`.
+- **[V20-11] Карта системы и смена панели (`VoidAlliancesApp.kt`, `StarSystemRenderer.kt`):** сдвиг камеры при фокусе уменьшен (`FOCUS_SCREEN_SHIFT_NDC` 0.40 → 0.34, корабль 0.36 → 0.32), заголовок левого чипа ограничен одной строкой и `150 dp` — звезда при открытой карточке чужой планеты больше не уходит под чипы `ОБЗОР СИСТЕМЫ / ПРОЛОГ`. Под GL-поверхностью базы и системы добавлена звёздная подложка `StarfieldBackdrop`, поэтому смена панели не даёт кадра пустого чёрного фона.
+- **Проверки:** `gradle test --offline` — `BUILD SUCCESSFUL`, `FAILED` — 0; `gradle -p androidApp compileDebugKotlin --offline` — `BUILD SUCCESSFUL`.
 
 ## Проход 21 — сквозной аудит APK-OTA (`V21`)
 

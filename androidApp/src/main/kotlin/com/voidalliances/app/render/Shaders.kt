@@ -473,7 +473,11 @@ void main() {
     if (uHasTexture == 1) {
         // Additive engine glow: the emissive map only covers thruster bells and
         // running lights, so adding it reads as light instead of paint.
-        color += texture(uEmissiveMap, vUv).rgb * uEmissiveBoost;
+        // [V20-09] Ореол вокруг ярких участков карты: свет сопла не обрывается
+        // на границе текстуры и корабль в полёте читается на фоне космоса.
+        vec3 emissive = texture(uEmissiveMap, vUv).rgb;
+        color += emissive * uEmissiveBoost;
+        color += emissive * emissive * uEmissiveBoost * 0.55;
     } else {
         color += uAccent * (uGlow + uEmissive);
     }
@@ -517,12 +521,17 @@ out vec4 fragColor;
 
 void main() {
     float across = abs(vUv.x * 2.0 - 1.0);
-    float edge = pow(1.0 - across, 1.6);
-    float core = pow(1.0 - across, 7.0);
+    // Радиальное затухание: `edge` доходит до нуля на краю квада, поэтому
+    // граница факела никогда не даёт квадратного или пиксельного следа.
+    float edge = pow(clamp(1.0 - across, 0.0, 1.0), 1.5);
+    float core = pow(clamp(1.0 - across, 0.0, 1.0), 7.0);
+    // [V20-09] Широкий ионный ореол вокруг ядра: шлейф читается на фоне
+    // космоса, а у кормы остаётся мягкий, а не выжженный край.
+    float halo = pow(clamp(1.0 - across, 0.0, 1.0), 2.2);
     // Плавное затухание вдоль факела: без него у шлейфа видны торцы-прямоугольники.
-    float along = smoothstep(0.0, 0.15, vUv.y) * smoothstep(1.0, 0.55, vUv.y);
+    float along = smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.45, vUv.y);
     float flicker = 0.88 + 0.12 * sin(uTime * 43.0 + vUv.y * 18.0);
-    vec3 color = uColor * (0.55 + core * 2.4) * flicker * along;
+    vec3 color = uColor * (0.60 + core * 3.0 + halo * 0.55) * flicker * along;
     float alpha = edge * along * uIntensity;
     fragColor = vec4(color, alpha);
 }

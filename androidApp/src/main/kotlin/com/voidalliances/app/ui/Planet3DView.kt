@@ -43,6 +43,8 @@ fun Planet3DView(
     onBackgroundTap: () -> Unit = {},
     // [T1] Полная пауза отрисовки: открыта полноэкранная модалка поверх сцены.
     renderPaused: Boolean = false,
+    // [V20-07] Ненулевое значение запускает плавный подлёт камеры к планете.
+    approachToken: Int = 0,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -62,6 +64,10 @@ fun Planet3DView(
     }
     LaunchedEffect(planet.id, projection) {
         projection?.reset()
+    }
+    // [V20-07] Вход на Split-экран колонии: камера плавно подлетает к шару.
+    LaunchedEffect(renderer, approachToken) {
+        if (approachToken > 0) renderer.beginApproach()
     }
     var glView by remember { mutableStateOf<PlanetGlSurfaceView?>(null) }
     SideEffect {
@@ -149,7 +155,12 @@ class PlanetGlSurfaceView(context: Context, private val renderer: PlanetRenderer
 
     @Volatile private var activeUntilMs = 0L
 
-    internal val loop = AdaptiveRenderLoop(this, isActive = { SystemClock.uptimeMillis() < activeUntilMs })
+    // [V20-07] Подлёт камеры тоже держит 60 FPS, затем цикл спокойно
+    // возвращается в штатный режим обзора (30 FPS).
+    internal val loop = AdaptiveRenderLoop(
+        this,
+        isActive = { SystemClock.uptimeMillis() < activeUntilMs || renderer.isAnimating() },
+    )
 
     private fun markActive() {
         activeUntilMs = SystemClock.uptimeMillis() + ACTIVE_TAIL_MS

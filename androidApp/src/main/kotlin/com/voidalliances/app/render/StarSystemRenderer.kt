@@ -181,6 +181,22 @@ class StarSystemRenderer(
     }
 
     /**
+     * [V20-07] Возврат с планеты в обзор системы.
+     *
+     * Камера стартует у поверхности и плавно уходит на обзорную дистанцию —
+     * обратная сторона подлёта к планете. Фокус снимается сразу, чтобы
+     * `settling` держал высокий FPS до конца отлёта.
+     */
+    fun beginPullBack() {
+        markActive()
+        cameraFocus = null
+        focusPlanetId = null
+        preFocusDistance = null
+        distance = (FOCUS_ZOOM_DISTANCE * 1.1f).coerceIn(MIN_ZOOM_DISTANCE, MAX_ZOOM_DISTANCE)
+        desiredDistance = OVERVIEW_DISTANCE
+    }
+
+    /**
      * Плавно фокусирует и приближает камеру к выбранной планете (аналогично
      * Galaxy on Fire: Alliances). При снятии фокуса камера плавно возвращает
      * исходную обзорную дистанцию, если пользователь не менял зум вручную.
@@ -947,13 +963,16 @@ class StarSystemRenderer(
         shipProgram.setVec3("uAccent", currentAccent.r, currentAccent.g, currentAccent.b)
         shipProgram.setVec3("uLightDir", lx, ly, lz)
         shipProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
-        shipProgram.setFloat("uGlow", 0.25f)
-        shipProgram.setFloat("uEmissive", 0.20f)
+        // [V20-09] Корабль в полёте должен читаться, а не уходить в тёмный
+        // силуэт: немного сильнее собственное свечение корпуса.
+        shipProgram.setFloat("uGlow", if (pose.flying) 0.34f else 0.26f)
+        shipProgram.setFloat("uEmissive", if (pose.flying) 0.28f else 0.20f)
         shipProgram.setInt("uHasTexture", if (shipDiffuse != null) 1 else 0)
         if (shipDiffuse != null) {
             shipProgram.setInt("uDiffuse", 0)
             shipProgram.setInt("uEmissiveMap", 1)
-            shipProgram.setFloat("uEmissiveBoost", 1.15f)
+            // [V20-09] Ярче читаемые сопла и огни на карте системы.
+            shipProgram.setFloat("uEmissiveBoost", 1.65f)
             shipDiffuse.bind(0)
             (shipEmissive ?: GpuTexture.NONE).bind(1)
         } else {
@@ -996,7 +1015,7 @@ class StarSystemRenderer(
         // Детерминированная пульсация от игрового времени и позиции корабля.
         val phase = (nowMs % 2400L) / 2400f * 6.2831855f + pose.pos[0] * 3.1f + pose.pos[2] * 1.7f
         val pulse = 0.85f + 0.15f * sin(phase)
-        val intensity = (if (pose.flying) 0.95f else 0.4f) * pulse
+        val intensity = (if (pose.flying) 1.25f else 0.45f) * pulse
         val fwd = pose.fwd
 
         // Аддитивное свечение требует включённого GL_BLEND: drawShipModel
@@ -1009,7 +1028,7 @@ class StarSystemRenderer(
         // бы глубину и мог срезать свечение. На время дюз выключаем его.
         GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
         // Компактная дюза на орбите, чуть крупнее в полёте (факел тянет drawBeam).
-        val glowScale = if (pose.flying) 1.2f else 0.7f
+        val glowScale = if (pose.flying) 1.45f else 0.7f
         nozzles.forEach { nozzle ->
             val cx = sm[0] * nozzle.x + sm[4] * nozzle.y + sm[8] * nozzle.z + sm[12]
             val cy = sm[1] * nozzle.x + sm[5] * nozzle.y + sm[9] * nozzle.z + sm[13]
@@ -1024,8 +1043,11 @@ class StarSystemRenderer(
                 eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
             )
             if (pose.flying) {
-                // Мягкий факел позади сопла (затухает в BEAM_FRAG).
-                val plume = shipScale * 1.4f
+                // [V20-09] Двухслойный ионный шлейф: плотное ядро у сопла и
+                // широкий мягкий хвост в цвете плазмы фракции. Затухание
+                // радиальное (BEAM_FRAG) и продольное (`along`), поэтому
+                // квадратных артефактов у кормы нет ни под каким углом.
+                val plume = shipScale * 2.1f
                 drawBeam(
                     start = floatArrayOf(cx, cy, cz),
                     end = floatArrayOf(
@@ -1033,9 +1055,22 @@ class StarSystemRenderer(
                         cy - fwd[1] * plume,
                         cz - fwd[2] * plume,
                     ),
-                    width = nozzle.radius * shipScale * 0.9f,
+                    width = nozzle.radius * shipScale * 1.05f,
                     color = plasma,
-                    intensity = 0.22f * pulse,
+                    intensity = 0.30f * pulse,
+                    viewProj = vpMatrix,
+                )
+                val trail = shipScale * 3.2f
+                drawBeam(
+                    start = floatArrayOf(cx, cy, cz),
+                    end = floatArrayOf(
+                        cx - fwd[0] * trail,
+                        cy - fwd[1] * trail,
+                        cz - fwd[2] * trail,
+                    ),
+                    width = nozzle.radius * shipScale * 2.3f,
+                    color = plasma,
+                    intensity = 0.12f * pulse,
                     viewProj = vpMatrix,
                 )
             }
@@ -1290,11 +1325,22 @@ class StarSystemRenderer(
         /** Дистанция плавного зума при фокусировке камеры на 3D-корабле или патрульном флоте. */
         const val SHIP_FOCUS_ZOOM_DISTANCE = PLANET_RENDER_RADIUS * 5f
 
-        /** Смещение камеры вправо (в NDC), чтобы планета читалась крупно в левой части экрана рядом со шторкой. */
-        const val FOCUS_SCREEN_SHIFT_NDC = 0.40f
+        /**
+         * Обзорная дистанция камеры системы: штатные 12.0f с учётом стартового
+         * приближения `MAP_OVERVIEW_ZOOM_BOOST` (1.28) из `StarSystem3DView`.
+         */
+        const val OVERVIEW_DISTANCE = 12.0f / 1.28f
+
+        /**
+         * Смещение камеры вправо (в NDC), чтобы планета читалась крупно в левой
+         * части экрана рядом со шторкой.
+         * [V20-11] Сдвиг уменьшен с 0.40: при фокусе на чужой планете звезда
+         * уходила в верхний левый угол под чипы `ОБЗОР СИСТЕМЫ / ПРОЛОГ`.
+         */
+        const val FOCUS_SCREEN_SHIFT_NDC = 0.34f
 
         /** Боковой сдвиг камеры (в NDC) при фокусе на корабле под карточку информации справа. */
-        const val SHIP_FOCUS_SCREEN_SHIFT_NDC = 0.36f
+        const val SHIP_FOCUS_SCREEN_SHIFT_NDC = 0.32f
 
         /** Радиус орбитального патруля стоящего флота/авианосца вокруг своей планеты. */
         const val STATIONED_PATROL_RADIUS = PLANET_RENDER_RADIUS * 1.75f
