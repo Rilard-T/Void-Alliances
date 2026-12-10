@@ -53,7 +53,7 @@
 - `VoidAlliancesApp.kt` — главный экран: навигация по системам и планетам, альянс/чат, журнал событий, окно косметики планет и звёзд (`CosmeticScreen`), HUD, `TopTelemetryBar`.
 - `ActionDrawer.kt` — шторка/окно вылета и действий: контейнер панели `ActionDrawer`, демо-планета и `@Preview` ключевых состояний.
 - `ActionDrawerBuildingSlots.kt` — слот базы: пустой слот, постройки, апгрейд, верфь, казарма, орбитальная оборона, ремонт и снос (`SlotActionContent`).
-- `ActionDrawerPlanet.kt` — карточка своей колонии `ИНФО` (`PlanetActionContent`) и чужой/нейтральной планеты (`RemotePlanetActionContent`: сборка вылета, переброска, транспорт, десант).
+- `ActionDrawerPlanet.kt` — карточка своей колонии `ИНФО` (`PlanetActionContent`), закреплённая панель Split-экрана `БАЗА` (`PlanetBaseSplitPanel` + `BasePlanetTab`: `ПОСТРОЙКИ` / `ФЛОТ` / `ИНФО`, `BaseSlotRow`) и чужой/нейтральной планеты (`RemotePlanetActionContent`: сборка вылета, переброска, транспорт, десант).
 - `ActionDrawerFleet.kt` — орбитальный флот и вылет: `StationedFleetFocusContent`, `MissionFocusContent`, выбор кораблей (`FleetShipSelectorRow`, `shipStatReadouts`) и шаг груза (`CargoStepperRow`).
 - `ActionDrawerObjects.kt` — объекты межзвёздья: аномалии (`AnomalyActionContent`) и пиратские цитадели (`CitadelActionContent`).
 - `ActionDrawerComponents.kt` — общие мелкие части панели: `PlanetStock` и `shortName`.

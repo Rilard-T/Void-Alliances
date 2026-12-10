@@ -97,10 +97,6 @@ fun PlanetActionContent(
     onOpenBase: (() -> Unit)? = null,
     /** Открыть раздел «Флот и десант». */
     onOpenFleetTroops: (() -> Unit)? = null,
-    /** Открыть переброску флота / доставку груза на эту планету с другой колонии. */
-    onOpenTransfer: (() -> Unit)? = null,
-    /** Быстрый переход в «ФЛОТ → ТРАНСПОРТ» с этой планетой в качестве цели. */
-    onOpenCargoRun: (() -> Unit)? = null,
     /** Массовый ремонт всех повреждённых построек планеты со склада этой планеты. */
     onRepairAll: (() -> Unit)? = null,
     /** Точечный ремонт выбранного слота со склада этой планеты. */
@@ -427,32 +423,14 @@ fun PlanetActionContent(
             modifier = Modifier.fillMaxWidth().height(28.dp),
         )
     }
-    if (onOpenFleetTroops != null || onOpenTransfer != null) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (onOpenFleetTroops != null) {
-                VisorButton(
-                    label = "ФЛОТ И ДЕСАНТ",
-                    accent = VisorColors.VesperaSecondary,
-                    onClick = onOpenFleetTroops,
-                    modifier = Modifier.weight(1f).height(24.dp),
-                )
-            }
-            if (onOpenTransfer != null) {
-                VisorButton(
-                    label = "ПЕРЕБРОСКА / ГРУЗ",
-                    accent = accent,
-                    onClick = onOpenTransfer,
-                    modifier = Modifier.weight(1f).height(24.dp),
-                )
-            }
-        }
-    }
-    if (onOpenCargoRun != null) {
+    // [17a] Переброска флота и транспорта больше не дублируются в карточке
+    // колонии: обе отправки живут строго во вкладке «ФЛОТ» панели БАЗЫ.
+    if (onOpenFleetTroops != null) {
         VisorButton(
-            label = "ДОСТАВИТЬ ГРУЗ",
-            accent = VisorColors.Gas,
-            onClick = onOpenCargoRun,
-            modifier = Modifier.fillMaxWidth().height(26.dp),
+            label = "ФЛОТ И ДЕСАНТ",
+            accent = VisorColors.VesperaSecondary,
+            onClick = onOpenFleetTroops,
+            modifier = Modifier.fillMaxWidth().height(24.dp),
         )
     }
     // Транспорт (CARGO) не входит в боевой орбитальный счётчик: у него своя
@@ -561,6 +539,8 @@ fun RemotePlanetActionContent(
     onSaveTemplate: (String, Map<TroopType, Int>) -> Unit = { _, _ -> },
     onLaunchMission: (Planet, MissionType, Map<ShipType, Int>, Map<TroopType, Int>, Resources) -> Unit,
     onClose: () -> Unit,
+    /** [17a] Стартовая вкладка: своя колония — 0 ПЕРЕБРОСКА / 1 ТРАНСПОРТ. */
+    initialTabIndex: Int = 0,
 ) {
     // [DR-04] Одна колонка с вкладками вместо тесной двухколоночной сетки:
     // чипы колоний, кнопки MAX и правый край больше не обрезаются.
@@ -720,7 +700,9 @@ fun RemotePlanetActionContent(
     val cargoFree = (cargoCapacity - cargoSelected).coerceAtLeast(0.0)
 
     // Вкладки однозначные: для своей колонии строго ПЕРЕБРОСКА ФЛОТА и ТРАНСПОРТ.
-    var tabIndex by remember(liveTargetPlanet.id) { mutableStateOf(0) }
+    var tabIndex by remember(liveTargetPlanet.id, initialTabIndex) {
+        mutableStateOf(initialTabIndex.coerceIn(0, if (isOwnTarget) 1 else 2))
+    }
     LaunchedEffect(isOwnTarget) {
         if (isOwnTarget && tabIndex > 1) tabIndex = 0
     }
@@ -1346,6 +1328,377 @@ fun RemotePlanetActionContent(
                 }
             },
             modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
+        )
+    }
+}
+
+/** Вкладки закреплённой тактической панели БАЗЫ (Split-экран, проход 17a). */
+enum class BasePlanetTab(val title: String) {
+    BUILDINGS("ПОСТРОЙКИ"),
+    FLEET("ФЛОТ"),
+    INFO("ИНФО"),
+}
+
+/**
+ * [17a] Правая часть Split-экрана БАЗЫ: закреплённая тактическая панель
+ * колонии. Шапка и вкладки не скроллятся, содержимое вкладки живёт ниже.
+ *
+ * - ПОСТРОЙКИ: единый список слотов (уровень, прогресс стройки, целостность).
+ *   Тап по слоту открывает карточку слота прямо здесь, с кнопкой «← СЛОТЫ».
+ * - ФЛОТ: орбита и логистика этой колонии (`fleetContent`).
+ * - ИНФО: экономика, ПВО, варп-маяк, ремонт, повтор боя (`infoContent`).
+ *
+ * `infoContent` владеет прокруткой сам (LazyColumn внутри), поэтому панель
+ * не оборачивает его во второй `verticalScroll`.
+ */
+@Composable
+fun PlanetBaseSplitPanel(
+    planet: Planet,
+    faction: Faction,
+    accent: Color,
+    now: Long,
+    selectedTab: BasePlanetTab,
+    onTabSelect: (BasePlanetTab) -> Unit,
+    selectedSlotId: Int?,
+    onSlotSelect: (Int?) -> Unit,
+    modifier: Modifier = Modifier,
+    techTree: TechTreeState = TechTreeState(),
+    fleetContent: @Composable () -> Unit = {},
+    infoContent: @Composable () -> Unit = {},
+    slotDetailContent: @Composable (BuildingSlot) -> Unit = {},
+) {
+    val damagedCount = planet.slots.count { CaptureDamage.needsRepair(it) }
+    val selectedSlot = selectedSlotId?.let { planet.slot(it) }
+    VisorPanel(
+        accent = accent,
+        containerAlpha = 0.97f,
+        chamfer = 10.dp,
+        consumeClicks = true,
+        contentPadding = PaddingValues(10.dp),
+        modifier = modifier,
+    ) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorIcon(
+                    imageVector = VisorIcons.factionEmblem(faction),
+                    tint = accent,
+                    size = 15.dp,
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    VisorText(
+                        planet.name.uppercase(Locale.US),
+                        style = VisorType.label,
+                        color = VisorColors.TextPrimary,
+                    )
+                    VisorText(
+                        "${planet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${planet.orbit} · " +
+                            "ШТАБ УР. ${planet.hqLevel}",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                    )
+                }
+                if (damagedCount > 0) {
+                    VisorBadge(text = "ПОВР. $damagedCount", color = VisorColors.Warning)
+                } else {
+                    VisorBadge(text = "ИНФРА 100%", color = VisorColors.Gas)
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+            VisorTabStrip(
+                tabs = BasePlanetTab.values().map { it.title to null },
+                selectedIndex = selectedTab.ordinal,
+                accent = accent,
+                onSelect = { index -> onTabSelect(BasePlanetTab.values()[index]) },
+                height = 26.dp,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            when (selectedTab) {
+                BasePlanetTab.BUILDINGS -> {
+                    if (selectedSlot != null) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorSecondaryButton(
+                                label = "← СЛОТЫ",
+                                accent = accent,
+                                onClick = { onSlotSelect(null) },
+                                modifier = Modifier.heightIn(min = 24.dp),
+                            )
+                            VisorText(
+                                selectedSlot.type?.let { "${shortName(it)} · #${selectedSlot.slotId}" }
+                                    ?: "ПУСТОЙ СЛОТ · #${selectedSlot.slotId}",
+                                style = VisorType.micro,
+                                color = VisorColors.TextPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (selectedSlot.integrity < 100) {
+                                VisorBadge(
+                                    text = "${selectedSlot.integrity}%",
+                                    color = if (selectedSlot.integrity < BuildingSlot.DAMAGED_INTEGRITY_THRESHOLD) {
+                                        VisorColors.Danger
+                                    } else {
+                                        VisorColors.Warning
+                                    },
+                                )
+                            }
+                        }
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            slotDetailContent(selectedSlot)
+                        }
+                    } else {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            planet.slots.forEach { slot ->
+                                BaseSlotRow(
+                                    planet = planet,
+                                    slot = slot,
+                                    now = now,
+                                    accent = accent,
+                                    techTree = techTree,
+                                    onClick = { onSlotSelect(slot.slotId) },
+                                )
+                            }
+                            if (planet.shipBuildQueue.isNotEmpty() || planet.troopBuildQueue.isNotEmpty()) {
+                                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+                                VisorText("ПРОИЗВОДСТВО", style = VisorType.micro, color = VisorColors.TextPrimary)
+                                planet.shipBuildQueue.forEach { order ->
+                                    VisorText(
+                                        "${order.shipType.hull.displayName} ${order.shipType.tier.name} × " +
+                                            "${order.remainingCount} · ${formatDuration(order.completesAt - now)}",
+                                        style = VisorType.micro,
+                                        color = VisorColors.VesperaAccent,
+                                        maxLines = 2,
+                                    )
+                                }
+                                planet.troopBuildQueue.forEach { order ->
+                                    VisorText(
+                                        "${order.troopType.displayName} × ${order.remainingCount} · " +
+                                            formatDuration(order.completesAt - now),
+                                        style = VisorType.micro,
+                                        color = VisorColors.VesperaAccent,
+                                        maxLines = 2,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                BasePlanetTab.FLEET -> {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(bottom = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        fleetContent()
+                    }
+                }
+                BasePlanetTab.INFO -> {
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        infoContent()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Слот колонии в едином списке вкладки «ПОСТРОЙКИ»: иконка, имя, уровень, прогресс. */
+@Composable
+private fun BaseSlotRow(
+    planet: Planet,
+    slot: BuildingSlot,
+    now: Long,
+    accent: Color,
+    techTree: TechTreeState,
+    onClick: () -> Unit,
+) {
+    val type = slot.type
+    val title = type?.let { shortName(it) }
+        ?: if (slot.isOrbitalSlot) "ПУСТОЙ ОРБИТАЛЬНЫЙ СЛОТ" else "ПУСТОЙ СЛОТ"
+    val needsRepair = CaptureDamage.needsRepair(slot)
+    val upgradeProgress: Float? = if (slot.isUpgrading) {
+        slot.upgradeCompletesAt?.let { complete ->
+            val techLabLevel = planet.slots
+                .filter { it.type == BuildingType.TECH_LAB }
+                .maxOfOrNull { it.effectiveLevel } ?: 0
+            val totalMs = Economy.upgradeDurationSeconds(
+                type = type ?: BuildingType.HQ,
+                currentLevel = slot.level,
+                hqLevel = planet.hqLevel,
+                techLabLevel = techLabLevel,
+                techTree = techTree,
+            ).coerceAtLeast(1L) * 1000L
+            (1f - (complete - now).coerceAtLeast(0L).toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+        }
+    } else {
+        null
+    }
+    VisorPressableBox(
+        onClick = onClick,
+        accent = accent,
+        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorIcon(
+                    imageVector = type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
+                    tint = if (needsRepair) VisorColors.Warning else if (type == null) VisorColors.TextDim else accent,
+                    size = 13.dp,
+                )
+                VisorText(
+                    title,
+                    style = VisorType.micro,
+                    color = if (type == null) VisorColors.TextDim else VisorColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                if (type != null) {
+                    VisorText(
+                        "УР. ${slot.effectiveLevel}",
+                        style = VisorType.micro,
+                        color = VisorColors.TextSecondary,
+                    )
+                }
+                if (slot.integrity < 100) {
+                    VisorBadge(
+                        text = "${slot.integrity}%",
+                        color = if (slot.integrity < BuildingSlot.DAMAGED_INTEGRITY_THRESHOLD) {
+                            VisorColors.Danger
+                        } else {
+                            VisorColors.Warning
+                        },
+                    )
+                }
+            }
+            if (upgradeProgress != null) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorProgressBar(
+                        fraction = upgradeProgress,
+                        fillColor = VisorColors.AccentHighlight,
+                        height = 4.dp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    VisorText(
+                        "СТРОЙКА ${(upgradeProgress * 100).toInt()}%",
+                        style = VisorType.micro,
+                        color = VisorColors.VesperaAccent,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** [17a] `@Preview` Split-экрана БАЗЫ: слева 3D-сфера, справа закреплённая панель. */
+private fun previewBaseSplitPlanet(now: Long = 1_700_000_000_000L): Planet = Planet(
+    id = "pl_base",
+    systemId = "sys_1",
+    ownerId = "p1",
+    name = "Helios Prime",
+    biome = Biome.TERRAN,
+    resources = Resources(metal = 4_200.0, gas = 2_100.0, crystals = 640.0),
+    slots = listOf(
+        BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 2),
+        BuildingSlot(slotId = 1, type = BuildingType.SHIPYARD, level = 1, upgradeCompletesAt = now + 120_000L),
+        BuildingSlot(slotId = 2),
+        BuildingSlot(slotId = 3, type = BuildingType.METAL_MINE, level = 3, integrity = 72),
+    ),
+    stationedFleet = mapOf(
+        ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 3,
+        ShipType(ShipClass.CARRIER, ShipTier.MK1) to 1,
+        ShipType(ShipClass.CARGO, ShipTier.MK1) to 2,
+    ),
+    garrison = mapOf(TroopType.INFANTRY to 12),
+    orbit = 2,
+)
+
+@Preview(
+    name = "Base Split 800x360 (1.0x font)",
+    widthDp = 800,
+    heightDp = 360,
+    showBackground = true,
+)
+@Preview(
+    name = "Base Split 800x360 (1.3x font)",
+    widthDp = 800,
+    heightDp = 360,
+    fontScale = 1.3f,
+    showBackground = true,
+)
+@Composable
+private fun PreviewBaseSplit800x360() {
+    val now = 1_700_000_000_000L
+    val planet = remember { previewBaseSplitPlanet(now) }
+    Row(Modifier.fillMaxSize().background(VisorColors.Void)) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(0.44f)
+                .background(VisorColors.BgDeep)
+                .border(1.dp, VisorColors.Hairline),
+            contentAlignment = Alignment.Center,
+        ) {
+            VisorText("3D-СФЕРА ПЛАНЕТЫ", style = VisorType.micro, color = VisorColors.TextDim)
+        }
+        PlanetBaseSplitPanel(
+            planet = planet,
+            faction = Faction.AEGIS,
+            accent = VisorColors.AccentPrimary,
+            now = now,
+            selectedTab = BasePlanetTab.FLEET,
+            onTabSelect = {},
+            selectedSlotId = null,
+            onSlotSelect = {},
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(0.56f)
+                .padding(top = 6.dp, bottom = 6.dp, end = 6.dp),
+            fleetContent = {
+                VisorText("ОРБИТАЛЬНЫЙ ПАТРУЛЬ · 4 КОР.", style = VisorType.micro, color = VisorColors.TextPrimary)
+                VisorText("ТРАНСПОРТЫ CARGO: 2", style = VisorType.micro, color = VisorColors.VesperaSecondary)
+                VisorPrimaryButton(
+                    label = "ПЕРЕБРОСКА ФЛОТА",
+                    onClick = {},
+                    accent = VisorColors.AccentPrimary,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                )
+                VisorPrimaryButton(
+                    label = "ТРАНСПОРТ",
+                    onClick = {},
+                    accent = VisorColors.Gas,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                )
+            },
         )
     }
 }

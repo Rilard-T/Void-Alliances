@@ -98,6 +98,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+/** [17a] Доля ширины экрана под открытую 3D-сферу планеты на Split-экране БАЗЫ. */
+private const val BASE_SPLIT_3D_FRACTION = 0.44f
+
 /**
  * Корневой экран Void Alliances.
  *
@@ -135,6 +138,10 @@ fun VoidAlliancesApp(
         mutableStateOf(state.planets.firstOrNull { it.ownerId == state.player.id }?.systemId ?: state.systems.firstOrNull()?.id)
     }
     var selectedSlotId by remember { mutableStateOf<Int?>(null) }
+    // [17a] Активная вкладка закреплённой панели БАЗЫ (Split-экран).
+    var baseTab by remember { mutableStateOf(BasePlanetTab.BUILDINGS) }
+    // [17a] Стартовая вкладка карточки своей колонии (0 переброска / 1 транспорт).
+    var remoteStartTab by remember { mutableStateOf(0) }
     var selectedRemotePlanetId by remember { mutableStateOf<String?>(null) }
     var selectedAnomalyId by remember { mutableStateOf<String?>(null) }
     // Раскрытая пиратская цитадель в межзвёздном пространстве.
@@ -278,9 +285,11 @@ fun VoidAlliancesApp(
         otaState.busy || otaState.cacheEmpty || otaCacheIncomplete ||
             otaState.phase == com.voidalliances.app.ota.OtaPhase.FAILED
     )
+    // [17a] На БАЗЕ слот и инфо-карточка живут в закреплённой Split-панели,
+    // поэтому шторка из-за них не открывается: она осталась для СИСТЕМЫ,
+    // карточек объектов и логистических вылетов.
     val drawerOpen = visorVisible && ownPlanet != null && (
-        selectedSlotId != null ||
-            planetPanelOpen ||
+        (scale != MapScale.BASE && (selectedSlotId != null || planetPanelOpen)) ||
             selectedRemotePlanetId != null ||
             selectedAnomalyId != null ||
             selectedCitadelId != null ||
@@ -529,6 +538,9 @@ fun VoidAlliancesApp(
                         val projection = remember(planet.id) {
                             ScreenProjection(32)
                         }
+                        // [17a] Split-экран БАЗЫ: слева открытая 3D-сфера планеты
+                        // (вращение пальцем, выноски слотов), справа — закреплённая
+                        // тактическая панель колонии.
                         Box(
                             Modifier
                                 .fillMaxSize()
@@ -536,45 +548,55 @@ fun VoidAlliancesApp(
                                     detectTapGestures { clearSelection() }
                                 },
                         ) {
-                            Planet3DView(
-                                planet = debugViewPlanet ?: planet,
-                                accent = accent,
-                                projection = projection,
-                                faction = state.player.faction,
-                                onBackgroundTap = { clearSelection() },
-                                // [T1] Модалка поверх сцены — полная пауза 3D-отрисовки.
-                                renderPaused = modalOpen,
-                                modifier = Modifier.fillMaxSize().zIndex(0f),
-                            )
-                            PlanetBaseScreen(
-                                planet = planet,
-                                selectedSlotId = selectedSlotId,
-                                onSlotSelected = { slotId ->
-                                    selectedSlotId = slotId
-                                    planetPanelOpen = false
-                                    selectedRemotePlanetId = null
-                                    selectedAnomalyId = null
-                                },
-                                onPlanetSelected = {
-                                    selectedSlotId = null
-                                    selectedRemotePlanetId = null
-                                    selectedAnomalyId = null
-                                    planetPanelOpen = true
-                                },
-                                now = now,
-                                accent = accent,
-                                projection = projection,
-                                backdrop = false,
-                                // 3D-выноски слотов скрываются, пока открыт дровер
-                                // или модалка, чтобы их не резал левый край панели.
-                                showCallouts = visorVisible && !modalOpen && !drawerOpen,
-                                showInfoButton = false,
-                                drawerOpen = drawerOpen,
-                                labelInsets = safeInsets,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .zIndex(2f),
-                            )
+                            Box(
+                                Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(BASE_SPLIT_3D_FRACTION)
+                                    .zIndex(0f),
+                            ) {
+                                Planet3DView(
+                                    planet = debugViewPlanet ?: planet,
+                                    accent = accent,
+                                    projection = projection,
+                                    faction = state.player.faction,
+                                    onBackgroundTap = { clearSelection() },
+                                    // [T1] Модалка поверх сцены — полная пауза 3D-отрисовки.
+                                    renderPaused = modalOpen,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                PlanetBaseScreen(
+                                    planet = planet,
+                                    selectedSlotId = selectedSlotId,
+                                    onSlotSelected = { slotId ->
+                                        // Выноска на сфере открывает слот в правой панели.
+                                        baseTab = BasePlanetTab.BUILDINGS
+                                        selectedSlotId = slotId
+                                        planetPanelOpen = false
+                                        selectedRemotePlanetId = null
+                                        selectedAnomalyId = null
+                                    },
+                                    onPlanetSelected = {
+                                        selectedSlotId = null
+                                        selectedRemotePlanetId = null
+                                        selectedAnomalyId = null
+                                        planetPanelOpen = true
+                                        // Тап по самой сфере — экономика колонии.
+                                        baseTab = BasePlanetTab.INFO
+                                    },
+                                    now = now,
+                                    accent = accent,
+                                    projection = projection,
+                                    backdrop = false,
+                                    // Панель справа не перекрывает сферу: выноски остаются.
+                                    showCallouts = visorVisible && !modalOpen,
+                                    showInfoButton = false,
+                                    drawerOpen = drawerOpen,
+                                    labelInsets = safeInsets,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .zIndex(2f),
+                                )
+                            }
                         }
                     } else {
                         StarfieldBackdrop(Modifier.fillMaxSize().zIndex(0f))
@@ -1208,6 +1230,7 @@ fun VoidAlliancesApp(
                                         }
                                     },
                                     onClose = { selectedRemotePlanetId = null },
+                                    initialTabIndex = remoteStartTab,
                                 )
                             }
                             selectedAnomaly != null -> {
@@ -1293,25 +1316,6 @@ fun VoidAlliancesApp(
                                         clearSelection()
                                         showFleetTroops = true
                                     },
-                                    onOpenTransfer = if (ownedPlanets.size > 1) {
-                                        {
-                                            planetPanelOpen = false
-                                            selectedSlotId = null
-                                            selectedAnomalyId = null
-                                            selectedRemotePlanetId = ownPlanet.id
-                                        }
-                                    } else {
-                                        null
-                                    },
-                                    onOpenCargoRun = if (ownedPlanets.size > 1) {
-                                        {
-                                            clearSelection()
-                                            cargoRunTargetId = ownPlanet.id
-                                            showFleetTroops = true
-                                        }
-                                    } else {
-                                        null
-                                    },
                                     onRepairAll = {
                                         run { game.repairAllBuildings(ownPlanet.id) }
                                     },
@@ -1334,6 +1338,264 @@ fun VoidAlliancesApp(
                             }
                         }
                     }
+                }
+            }
+
+            // --- 3a. [17a] Split-экран БАЗЫ: закреплённая правая панель колонии ---
+            // Панель живёт независимо от `drawerOpen`: слот и ИНФО открываются
+            // прямо здесь и не закрывают 3D-сферу слева.
+            if (visorVisible && ownPlanet != null && scale == MapScale.BASE) {
+                BoxWithConstraints(
+                    Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                        .zIndex(14f),
+                ) {
+                    val lastBattle = state.battleReports.lastOrNull()
+                    val planetRaid = state.activeRaids
+                        .filter { it.targetPlanetId == ownPlanet.id && it.arrivesAt > now }
+                        .minByOrNull { it.arrivesAt }
+                    val splitFlagship = FleetLoadout.resolveFlagship(
+                        ownPlanet.stationedFleet,
+                        flagshipPlans[ownPlanet.id],
+                    )
+                    val splitSystemName = state.system(ownPlanet.systemId)?.name ?: ownPlanet.systemId
+                    PlanetBaseSplitPanel(
+                        planet = ownPlanet,
+                        faction = state.player.faction,
+                        accent = accent,
+                        now = now,
+                        selectedTab = baseTab,
+                        onTabSelect = { baseTab = it },
+                        selectedSlotId = selectedSlotId,
+                        onSlotSelect = { selectedSlotId = it },
+                        techTree = state.techTree,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .fillMaxWidth(1f - BASE_SPLIT_3D_FRACTION)
+                            .padding(top = 52.dp, bottom = 38.dp, end = 6.dp)
+                            .zIndex(15f),
+                        fleetContent = {
+                            StationedFleetFocusContent(
+                                planet = ownPlanet,
+                                systemName = splitSystemName,
+                                flagship = splitFlagship,
+                                accent = accent,
+                                onOpenFleetTroops = {
+                                    clearSelection()
+                                    showFleetTroops = true
+                                },
+                                onOpenPlanet = { baseTab = BasePlanetTab.INFO },
+                                onReturnToSystem = {
+                                    clearSelection()
+                                    scale = MapScale.SYSTEM
+                                },
+                                flagshipName = splitFlagship?.let {
+                                    FlagshipNames.nameOf(state.player, ownPlanet.id, it)
+                                }.orEmpty(),
+                                onRequestRenameFlagship = {
+                                    if (splitFlagship != null) {
+                                        val currentName = FlagshipNames.nameOf(
+                                            state.player,
+                                            ownPlanet.id,
+                                            splitFlagship,
+                                        ).ifBlank { FlagshipNames.DEFAULT }
+                                        orbitFlagshipRenameTarget = FlagshipNames.key(
+                                            ownPlanet.id,
+                                            splitFlagship,
+                                        ) to currentName
+                                    }
+                                },
+                                onUpgradeFlagship = {
+                                    if (splitFlagship != null) {
+                                        run { game.upgradeFlagship(ownPlanet.id, splitFlagship) }
+                                    }
+                                },
+                                flagshipCondition = splitFlagship?.let {
+                                    com.voidalliances.core.model.FlagshipConditions.of(
+                                        state.player,
+                                        ownPlanet.id,
+                                        it,
+                                    )
+                                },
+                                flagshipRepairCost = splitFlagship?.let {
+                                    state.balanceConfig.flagshipRepair.cost(it.tier)
+                                } ?: Resources(),
+                                now = now,
+                                onRepairFlagship = {
+                                    if (splitFlagship != null) {
+                                        run { game.repairFlagship(ownPlanet.id, splitFlagship) }
+                                    }
+                                },
+                                voidCores = state.player.voidCores,
+                                speedupRules = balanceConfig.speedup,
+                                onSpeedUpFlagshipRepair = {
+                                    if (splitFlagship != null) {
+                                        run { game.speedUpFlagshipRepair(ownPlanet.id, splitFlagship) }
+                                    }
+                                },
+                            )
+                            // Доступные транспорты CARGO этой колонии.
+                            val transports = FleetLoadout.transportShips(ownPlanet.stationedFleet)
+                                .filterValues { it > 0 }
+                            VisorText(
+                                "ТРАНСПОРТЫ CARGO: ${transports.values.sum()}",
+                                style = VisorType.micro,
+                                color = VisorColors.VesperaSecondary,
+                            )
+                            if (transports.isEmpty()) {
+                                VisorText(
+                                    "НЕТ ТРАНСПОРТОВ НА ОРБИТЕ — ЗАКАЖИТЕ НА ВЕРФИ",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextDim,
+                                    maxLines = 2,
+                                )
+                            } else {
+                                transports.forEach { (ship, count) ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        VisorIcon(
+                                            imageVector = VisorIcons.ShipCargo,
+                                            tint = VisorColors.VesperaSecondary,
+                                            size = 12.dp,
+                                        )
+                                        VisorText(
+                                            "${ship.hull.displayName} ${ship.tier.name}: $count",
+                                            style = VisorType.micro,
+                                            color = VisorColors.TextPrimary,
+                                        )
+                                    }
+                                }
+                            }
+                            // [17a] Две разные отправки без дублей: боевой перенос
+                            // носителя/эскорта и грузовой рейс CARGO.
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+                            VisorText(
+                                "ОТПРАВКА С ЭТОЙ КОЛОНИИ",
+                                style = VisorType.micro,
+                                color = VisorColors.TextDim,
+                            )
+                            VisorPrimaryButton(
+                                label = "ПЕРЕБРОСКА ФЛОТА",
+                                accent = accent,
+                                enabled = ownedPlanetIds.size > 1,
+                                onClick = {
+                                    remoteStartTab = 0
+                                    selectedAnomalyId = null
+                                    selectedSlotId = null
+                                    planetPanelOpen = false
+                                    selectedRemotePlanetId = ownPlanet.id
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                            )
+                            VisorPrimaryButton(
+                                label = "ТРАНСПОРТ",
+                                accent = VisorColors.Gas,
+                                enabled = ownedPlanetIds.size > 1,
+                                onClick = {
+                                    remoteStartTab = 1
+                                    selectedAnomalyId = null
+                                    selectedSlotId = null
+                                    planetPanelOpen = false
+                                    selectedRemotePlanetId = ownPlanet.id
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                            )
+                        },
+                        infoContent = {
+                            PlanetActionContent(
+                                planet = ownPlanet,
+                                faction = state.player.faction,
+                                now = now,
+                                lastBattleId = lastBattle?.battleId,
+                                accent = accent,
+                                onOpenReplay = { battleId ->
+                                    val rep = state.battleReports.firstOrNull { it.battleId == battleId }
+                                    if (rep != null) {
+                                        battleSummaryReport = rep
+                                    }
+                                },
+                                localResources = ownPlanet.resources,
+                                onOpenFleetTroops = {
+                                    clearSelection()
+                                    showFleetTroops = true
+                                },
+                                onRepairAll = {
+                                    run { game.repairAllBuildings(ownPlanet.id) }
+                                },
+                                onRepairSlot = { slotId ->
+                                    run { game.repairBuilding(ownPlanet.id, slotId) }
+                                },
+                                balanceConfig = balanceConfig,
+                                incomingRaid = planetRaid,
+                                raidScannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id),
+                                techTree = state.techTree,
+                                warpBeacon = state.warpBeacons[ownPlanet.systemId],
+                                warpBeaconRules = balanceConfig.warpBeacons,
+                                onBuildWarpBeacon = {
+                                    run { game.buildWarpBeacon(ownPlanet.id) }
+                                },
+                                onRepairWarpBeacon = {
+                                    run { game.repairWarpBeacon(ownPlanet.id) }
+                                },
+                            )
+                        },
+                        slotDetailContent = { slot ->
+                            SlotActionContent(
+                                planet = ownPlanet,
+                                slot = slot,
+                                now = now,
+                                voidCores = state.player.voidCores,
+                                accent = accent,
+                                onStartUpgrade = { type ->
+                                    run { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
+                                },
+                                onSpeedUp = {
+                                    run { game.speedUpWithCores(ownPlanet.id, slot.slotId) }
+                                },
+                                onBuildShip = { shipType ->
+                                    run { game.buildShips(ownPlanet.id, shipType, count = 1) }
+                                },
+                                onSpeedUpShipOrder = { orderId ->
+                                    run { game.speedUpShipBuild(ownPlanet.id, orderId) }
+                                },
+                                onBuildTroop = { troop, count ->
+                                    run { game.buildTroops(ownPlanet.id, troop, count) }
+                                },
+                                onSpeedUpTroopOrder = { orderId ->
+                                    run { game.speedUpTroopBuild(ownPlanet.id, orderId) }
+                                },
+                                onBuildOrbitalDefense = { count ->
+                                    run { game.buildOrbitalDefense(ownPlanet.id, count) }
+                                },
+                                onSpeedUpOrbitalDefenseOrder = { orderId ->
+                                    run { game.speedUpOrbitalDefenseBuild(ownPlanet.id, orderId) }
+                                },
+                                onDemolish = {
+                                    run { game.demolishBuilding(ownPlanet.id, slot.slotId) }
+                                },
+                                onRepair = {
+                                    run { game.repairBuilding(ownPlanet.id, slot.slotId) }
+                                },
+                                onClearError = { error = null },
+                                localResources = ownPlanet.resources,
+                                empireFlagshipCount = empireFlagshipCount,
+                                flagshipLimit = flagshipLimit,
+                                balanceConfig = balanceConfig,
+                                techTree = state.techTree,
+                                onScanDeepSpace = {
+                                    run { game.scanDeepSpace(ownPlanet.id) }
+                                },
+                                deepScanReadyAt = state.deepScanCooldowns[ownPlanet.id] ?: 0L,
+                                revealedCitadelCount = state.pirateCitadels.count {
+                                    it.discoveredByPlayer && it.isActiveAt(now)
+                                },
+                            )
+                        },
+                    )
                 }
             }
 
