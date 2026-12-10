@@ -5,7 +5,7 @@
 ## Текущий этап и состояние
 
 - **Этап:** Проход 20 (`V20`: фикс-проход по итогам полевого теста APK на S23 — UI, OTA-сплэш, пролог). Предыдущий — проход 19 (OTA полного APK и нижняя OTA-строка на сплэше).
-- **База:** `f7cd080`; коммит прохода — `edbfc9e` (`main`), ветка `feat/field-test-fixes-1`; CI — GitHub Actions `Build & Sign APK`.
+- **База:** `f7cd080`; коммиты прохода — `edbfc9e` и `0f0757f` (`main`), ветка `feat/field-test-fixes-1`; CI — GitHub Actions `Build & Sign APK`.
 - **Проверки:** JDK 17, Gradle 8.9 и Android SDK 35 развёрнуты в `/tmp/tools` VM; `gradle test` — `BUILD SUCCESSFUL`, `FAILED` — 0; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`.
 - **Границы:** 3D-рендер и шейдеры не изменялись; `Math.random()` не добавлялся; `.chunks` не создавались; `assembleDebug` локально не запускался; ресурсы `MTL`/`GAS`/`CRY`/`VC` не менялись.
 
