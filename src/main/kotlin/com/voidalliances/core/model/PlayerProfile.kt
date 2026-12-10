@@ -91,5 +91,12 @@ data class PlayerProfile(
     val rookieShieldDisabledManually: Boolean = false,
     val voidCores: Long = 0L,
     val stellarCredits: Long = 0L,
-    val cosmetics: CosmeticLoadout = CosmeticLoadout()
+    val cosmetics: CosmeticLoadout = CosmeticLoadout(),
+    /**
+     * Забранные награды 7-шагового пролога по id шага. Пустое множество —
+     * безопасный дефолт: старые сейвы получают трекер с нуля.
+     */
+    val claimedPrologueSteps: Set<String> = emptySet(),
+    /** Игрок скрыл трекер пролога; `false` — безопасный дефолт для старых сейвов. */
+    val prologueDismissed: Boolean = false
 )

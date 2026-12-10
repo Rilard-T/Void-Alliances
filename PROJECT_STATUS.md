@@ -9,6 +9,16 @@
 - **Проверки:** JDK 17 + Gradle 8.10.2 + Android SDK 35 из `/tmp/tools`; `gradle test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; `assembleDebug` не запускался. Кэш плагинов в этой VM был пуст (новая VM, `/tmp/tools` пустой), поэтому сделан один прогрев `gradle test` и `compileDebugKotlin` без `--offline`, после него оба шага повторены строго оффлайн.
 - **Границы:** `core/`, `MapLayers.kt`, UI/модалки, `.agents/skills/` и `.obj`-модели не изменялись; `Math.random()` не добавлялся.
 
+## Проход T5 — опциональный 7-шаговый пролог-трекер
+
+- **Этап:** T5 — минимальный пролог на 7 шагов с наградами. База — `2576521`, ветка `feat/t5-prologue-tracker`.
+- **[T5-1] Правила (`core`):** в `BalanceConfig.kt` добавлен `PrologueRules` (7 шагов с `id`, заголовком, описанием и наградой `MTL`/`GAS`/`CRY`; финальный шаг даёт ещё `+3 VC`) и поле `balanceConfig.prologue`. Новый `core/tutorial/PrologueTracker.kt` детерминированно вычисляет выполнение шагов из `GameState` (шахта ур. ≥ 2, Верфь, Казарма + 5 десанта, кораблей больше стартовых 8, исследование, флот в миссии, ШТАБ ур. ≥ 2 или выполненный контракт) — старые сейвы получают прогресс автоматически.
+- **[T5-2] Профиль и команды:** `PlayerProfile.claimedPrologueSteps: Set<String> = emptySet()` и `prologueDismissed: Boolean = false` (безопасные дефолты). `GameApiService.claimPrologueReward(stepId)`, протокол `ClaimPrologueRewardCommand` / `DismissPrologueCommand`, `LocalServerTransport` и `LocalGameServer` делегируют вызов; `LocalAuthoritativeServer.claimPrologueReward` проверяет выполнение и запрет повтора, начисляет ресурсы на столичную (или первую) колонию и VC в профиль. `dismissPrologue` теперь также выставляет `profile.prologueDismissed`.
+- **[T5-3] UI (`androidApp`):** крупная строка-подсказка пролога заменена компактным чипом `ПРОЛОГ · N/7` (`VisorChip`) с яркой точкой при наличии готовой награды; чип скрыт при `prologueDismissed` или после сбора всех 7 наград. Новый `PrologueDialog.kt` (`zIndex(40f)`, `VisorPanelShell`, `BackHandler`, `@Preview` `800x360` при `1.0f` и `1.3f`) с именем связного фракции, `VisorProgressBar`, прокручиваемым списком шагов, `ЗАБРАТЬ` (`VisorPrimaryButton`), `VisorToast` и `СКРЫТЬ ПРОЛОГ` (`VisorSecondaryButton`). Никаких блокировок UI, стрелок и затемнения.
+- **Тесты:** новый `core/tutorial/PrologueTrackerTest.kt` — прогресс из состояния, начисление наград, запрет повторного и невыполненного сбора, скрытие пролога, дефолты старого сейва.
+- **Границы:** репутация NPC и боевые контракты не менялись; `Math.random()` не добавлялся; публичные контракты `ServerTransport` / `GameServer` / `LocalAuthoritativeServer` не разорваны; `.chunks` не создавались.
+- **Проверки:** в этой VM нет JDK/Gradle/Android SDK, поэтому `verify.sh` не запускался; выполнена ручная проверка импортов, дефолтов `@Serializable`, реализаций `GameApiService`/`GameServer` и баланса скобок. Компиляция ожидает CI (`Build & Sign APK`).
+
 ## Проход T4+T6 — диагностика тестеров и флаг DEV-меню
 
 - **Этап:** T4 (диагностика) + T6 (флаг DEV-меню) + 5 точечных фиксов по видео-тесту APK `923e878`. База — `7503824`, ветка `feat/t4-t6-test-fixes`.

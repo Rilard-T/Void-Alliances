@@ -29,6 +29,7 @@ import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
 import androidx.activity.compose.BackHandler
 import com.voidalliances.core.tutorial.PrologueStep
+import com.voidalliances.core.tutorial.PrologueTracker
 import com.voidalliances.core.net.GameApiService
 import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.net.RaidAnomalyRequest
@@ -61,6 +62,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -69,6 +71,7 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -166,6 +169,8 @@ fun VoidAlliancesApp(
     var showFleetTroops by remember { mutableStateOf(false) }
     var showContracts by remember { mutableStateOf(false) }
     var showTech by remember { mutableStateOf(false) }
+    // [T5] Опциональный трекер 7-шагового пролога (чип в HUD + модальный слой).
+    var showPrologue by remember { mutableStateOf(false) }
     // [UX-01] 2D-реестр слотов колонии (иконка-ключ в нижнем блоке БАЗЫ).
     var showBaseSlots by remember { mutableStateOf(false) }
     // [UX-02] Сводка колоний «Империя».
@@ -300,7 +305,7 @@ fun VoidAlliancesApp(
     val modalOpen = showSettings || showProfile || showCosmetics || battleSummaryReport != null ||
         activeReplay != null || showEmpireLog || showAlliance || showFleetTroops || showContracts || showTech ||
         showDebugLog || showAdminPanel || showOfflineSummary || showOtaOverlay ||
-        showBaseSlots || showEmpireOverview || orbitFlagshipRenameTarget != null ||
+        showPrologue || showBaseSlots || showEmpireOverview || orbitFlagshipRenameTarget != null ||
         showExitConfirm || !state.profileInitialized
     val overlayOpen = modalOpen || drawerOpen
     // «Назад» не выходит из приложения молча: открытые слои закрываются штатно,
@@ -761,48 +766,29 @@ fun VoidAlliancesApp(
                             VisorText(raidIntel.powerLabel, style = VisorType.micro, color = VisorColors.PirateRaid)
                         }
                     }
-                    // Пролог-обучение: одна компактная подсказка без блокировки игры.
-                    var prologueDismissedLocally by rememberSaveable(state.prologue.startedAt) {
-                        mutableStateOf(false)
-                    }
-                    val prologueHint = state.prologue.nextHint
-                    if (state.profileInitialized && prologueHint != null && !prologueDismissedLocally) {
-                        val prologueShape = remember { TacticalChamferShape(5.dp) }
-                        Row(
-                            modifier = Modifier
-                                .widthIn(max = 256.dp)
-                                .clip(prologueShape)
-                                .background(VisorColors.Panel.copy(alpha = 0.92f), prologueShape)
-                                .border(1.dp, accent.copy(alpha = 0.55f), prologueShape)
-                                .pointerInput(Unit) {
-                                    awaitPointerEventScope {
-                                        while (true) {
-                                            awaitPointerEvent(PointerEventPass.Final)
-                                        }
-                                    }
+                    // [T5] Компактный чип опционального пролога: без блокировок,
+                    // принудительных стрелок и затемнения. Скрыт, когда все
+                    // награды забраны или игрок сам скрыл трекер.
+                    val prologueStatus = remember(state) { PrologueTracker.status(state) }
+                    if (state.profileInitialized && prologueStatus.visible) {
+                        VisorChip(
+                            label = "ПРОЛОГ · ${prologueStatus.claimedCount}/${prologueStatus.total}",
+                            selected = showPrologue,
+                            onClick = { showPrologue = true },
+                            accent = accent,
+                            leading = if (prologueStatus.hasClaimable) {
+                                {
+                                    Box(
+                                        Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(VisorColors.AccentHighlight),
+                                    )
                                 }
-                                .padding(horizontal = 7.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            VisorBadge(text = "ПРОЛОГ", color = accent)
-                            VisorText(
-                                prologueHint.hint,
-                                style = VisorType.micro,
-                                color = VisorColors.TextPrimary,
-                                maxLines = 2,
-                                modifier = Modifier.weight(1f),
-                            )
-                            VisorButton(
-                                label = "×",
-                                accent = VisorColors.TextDim,
-                                onClick = {
-                                    prologueDismissedLocally = true
-                                    run { game.dismissPrologue() }
-                                },
-                                modifier = Modifier.width(34.dp).height(26.dp),
-                            )
-                        }
+                            } else {
+                                null
+                            },
+                        )
                     }
                     ActiveOperationsHud(
                         state = uiState,
@@ -1848,6 +1834,18 @@ fun VoidAlliancesApp(
                                 scale = MapScale.BASE
                             },
                             onClose = { showEmpireOverview = false },
+                        )
+                    }
+                    if (showPrologue) {
+                        PrologueDialog(
+                            state = state,
+                            accent = accent,
+                            onClaim = { stepId -> run { game.claimPrologueReward(stepId) } },
+                            onDismiss = {
+                                showPrologue = false
+                                run { game.dismissPrologue() }
+                            },
+                            onClose = { showPrologue = false },
                         )
                     }
                     if (showTech) {

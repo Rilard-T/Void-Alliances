@@ -151,6 +151,21 @@ data class InitializeProfileCommand(
     val faction: com.voidalliances.core.model.Faction
 ) : PlayerCommand
 
+/** Забрать награду выполненного шага 7-шагового пролога. */
+@Serializable
+data class ClaimPrologueRewardCommand(
+    override val requestId: String = newRequestId(),
+    override val playerId: String? = null,
+    val stepId: String = ""
+) : PlayerCommand
+
+/** Скрыть трекер пролога в HUD (игровой прогресс не меняется). */
+@Serializable
+data class DismissPrologueCommand(
+    override val requestId: String = newRequestId(),
+    override val playerId: String? = null
+) : PlayerCommand
+
 @Serializable
 data class SetSimulationSpeedCommand(
     override val requestId: String = newRequestId(),

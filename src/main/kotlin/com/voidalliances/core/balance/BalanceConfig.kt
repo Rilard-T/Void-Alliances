@@ -70,7 +70,8 @@ data class BalanceConfig(
     val homeDefense: HomeDefenseRules = HomeDefenseRules(),
     val cargoRoutes: CargoRouteRules = CargoRouteRules(),
     val warpBeacons: WarpBeaconRules = WarpBeaconRules(),
-    val pirateCitadels: PirateCitadelRules = PirateCitadelRules()
+    val pirateCitadels: PirateCitadelRules = PirateCitadelRules(),
+    val prologue: PrologueRules = PrologueRules()
 ) {
     @Serializable
     data class ResourceCaps(
@@ -844,5 +845,98 @@ data class BalanceConfig(
             if (candidate == null || !candidate.exists() || !candidate.isFile) return default()
             return parseOrNull(candidate.readText()) ?: default()
         }
+    }
+}
+
+/**
+ * Опциональный 7-шаговый пролог-трекер: заголовки, описания и небольшие
+ * награды в `MTL` / `GAS` / `CRY` (плюс `VC` на финальном шаге).
+ *
+ * Правила не блокируют игру: шаг только описывает механику, а награду игрок
+ * забирает сам. Список имеет дефолт, поэтому старые JSON-пресеты читаются
+ * без ошибок.
+ */
+@Serializable
+data class PrologueRules(
+    val steps: List<Step> = defaultSteps()
+) {
+    @Serializable
+    data class Step(
+        val id: String = "",
+        val title: String = "",
+        val description: String = "",
+        val rewardMetal: Double = 0.0,
+        val rewardGas: Double = 0.0,
+        val rewardCrystals: Double = 0.0,
+        val rewardVoidCores: Long = 0L
+    ) {
+        /** Награда на склад колонии (VC начисляется отдельно в профиль). */
+        val reward: Resources
+            get() = Resources(metal = rewardMetal, gas = rewardGas, crystals = rewardCrystals)
+    }
+
+    companion object {
+        /** Id финального шага с дополнительной наградой в VC. */
+        const val FINAL_STEP_ID = "hq_upgrade"
+
+        fun defaultSteps(): List<Step> = listOf(
+            Step(
+                id = "mine_upgrade",
+                title = "ДОБЫЧА",
+                description = "Улучшите шахту MTL, GAS или CRY до уровня 2.",
+                rewardMetal = 150.0,
+                rewardGas = 60.0,
+                rewardCrystals = 40.0
+            ),
+            Step(
+                id = "shipyard_built",
+                title = "ВЕРФЬ",
+                description = "Постройте или улучшите Верфь.",
+                rewardMetal = 200.0,
+                rewardGas = 80.0,
+                rewardCrystals = 60.0
+            ),
+            Step(
+                id = "barracks_marines",
+                title = "КАЗАРМА",
+                description = "Постройте Казарму и держите не менее 5 единиц десанта.",
+                rewardMetal = 120.0,
+                rewardGas = 90.0,
+                rewardCrystals = 50.0
+            ),
+            Step(
+                id = "first_ship",
+                title = "ПЕРВЫЙ КОРАБЛЬ",
+                description = "Постройте хотя бы один корабль в Верфи.",
+                rewardMetal = 180.0,
+                rewardGas = 120.0,
+                rewardCrystals = 80.0
+            ),
+            Step(
+                id = "research_started",
+                title = "ИССЛЕДОВАНИЕ",
+                description = "Запустите или завершите технологию в дереве технологий.",
+                rewardMetal = 100.0,
+                rewardGas = 140.0,
+                rewardCrystals = 100.0
+            ),
+            Step(
+                id = "expedition_sent",
+                title = "РАЗВЕДКА",
+                description = "Отправьте флот в разведку, к аномалии или в перелёт.",
+                rewardMetal = 160.0,
+                rewardGas = 100.0,
+                rewardCrystals = 140.0
+            ),
+            Step(
+                id = "hq_upgrade",
+                title = "ШТАБ",
+                description = "Улучшите ШТАБ до уровня 2 или выполните контракт связного.",
+                rewardMetal = 250.0,
+                rewardGas = 200.0,
+                rewardCrystals = 200.0,
+                rewardVoidCores = 3L
+            )
+        )
     }
 }

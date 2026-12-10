@@ -45,6 +45,10 @@
 - `Economy.kt`, `BuildingEffects.kt`, `CommanderProfile.kt`, `DropStepper.kt`, `EventSpawnRules.kt`, `fleet/FleetLoadout.kt` — экономика локальных складов планет (строго `MTL`, `GAS`, `CRY` и премиум-валюта `VC`; без `PWR` и без условий победы), дистанции и стратегические тайминги полётов/миссий, эффекты построек и порогов сканера, профиль, пошаговый набор/нормализация состава и десанта (`FleetLoadout.normalize`, `FleetLoadout.planForMission`, `TransportRunTimings`), спавн событий.
 - `raid/ActiveRaid.kt`, `raid/RaidIntel.kt`, `raid/RaidResolver.kt`, `raid/RookieShield.kt`, `offline/OfflineProgress.kt` — детерминированные пиратские налёты, ступенчатая разведка (`RaidIntelTier`), щит новичка (`RookieShield`) и офлайн-прогресс по чанкам.
 
+## core — пролог (tutorial)
+- `com.voidalliances.core.tutorial.Prologue.kt` — необязательные подсказки-шаги (`PrologueStep`, `PrologueProgress`).
+- `com.voidalliances.core.tutorial.PrologueTracker.kt` — детерминированный трекер 7 шагов с наградами (`PrologueTracker.status` / `stepDone`), правила в `balance/BalanceConfig.kt` (`PrologueRules`), забранные шаги в `PlayerProfile.claimedPrologueSteps`.
+
 ## core — OTA и тесты (ota, test)
 - `OtaStartup.kt`, `OtaManifest.kt`, `OtaAssetCache.kt`, `Sha256.kt` — обновление, кэш и хеши.
 - Тесты в `src/test/kotlin/com/voidalliances/core/`: `MechanicsTest.kt`, `StarlightMechanicsTest.kt`, `LocalAuthoritativeServerTest.kt`, `LocalGameServerTest.kt`, `FleetLoadoutTest.kt`, `ProfileSessionFixTest.kt`, `CombatEngineTest.kt`, `GalaxyAndBattleTest.kt`, `balance/SpeedupRulesTest.kt`, `tech/TechTreeTest.kt`, `contracts/ContractsTest.kt`, `raid/RaidIntelTest.kt`, `offline/OfflineProgressTest.kt` и др.
@@ -61,6 +65,7 @@
 - `TechScreen.kt` — панель «ТЕХНОЛОГИИ» (исследования из `com.voidalliances.core.tech.TechTree.kt`, требования, стоимость, прогресс).
 - `ContractsScreen.kt` — панель «КОНТРАКТЫ» (NPC-контракты из `com.voidalliances.core.contracts`, принятие, прогресс, награды, адаптация под `sensorLandscape` при `1.3×`).
 - `ActiveOperationsHud.kt` — список активных операций (`ACTIVE OPS` с `targetName`).
+- `PrologueDialog.kt` — модальный трекер опционального 7-шагового пролога (`zIndex(40f)`, `Visor*`-примитивы, сбор наград).
 - `Planet3DView.kt`, `StarSystem3DView.kt`, `MapLayers.kt`, `LeftOrbitalArc.kt`, `AdaptiveHudScaffold.kt`, `EmpireOverviewDialog.kt`, `AllianceChatModal.kt`, `VisorStyle.kt`, `BattleReplayHud.kt`, `DebugLogOverlay.kt`, `DevMenuDialog.kt`, `OtaLoadingOverlay.kt` — слои карты, 3D-представления планет/систем/кораблей, сводка колоний «Империя», 2D/голографический реплей боя, отладка и OTA.
 
 ## androidApp — рендеринг, OTA и точка входа (render, ota, app)

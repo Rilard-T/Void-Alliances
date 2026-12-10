@@ -76,6 +76,7 @@ import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.model.equippedWith
 import com.voidalliances.core.tutorial.Prologue
 import com.voidalliances.core.tutorial.PrologueStep
+import com.voidalliances.core.tutorial.PrologueTracker
 import com.voidalliances.core.net.GameApiService
 import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.net.LaunchFleetsRequest
@@ -1146,11 +1147,46 @@ class LocalAuthoritativeServer(
     }
 
     override suspend fun dismissPrologue(): GameState = mutate { current, now ->
-        if (current.prologue.dismissed) {
+        if (current.prologue.dismissed && current.player.prologueDismissed) {
             current
         } else {
-            current.copy(prologue = current.prologue.copy(dismissed = true, updatedAt = now))
+            current.copy(
+                prologue = current.prologue.copy(dismissed = true, updatedAt = now),
+                player = current.player.copy(prologueDismissed = true)
+            )
         }
+    }
+
+    /**
+     * Награда шага 7-шагового пролога.
+     *
+     * Сервер сам проверяет выполнение шага по состоянию мира и запрещает
+     * повторный сбор. Ресурсы идут на склад домашней (столичной) колонии, а
+     * если её нет — на первую доступную; VC начисляются в профиль.
+     */
+    override suspend fun claimPrologueReward(stepId: String): GameState = mutate { current, _ ->
+        val rule = current.balanceConfig.prologue.steps.firstOrNull { it.id == stepId }
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Шаг пролога не найден")
+        if (stepId in current.player.claimedPrologueSteps) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Награда шага уже получена")
+        }
+        if (!PrologueTracker.stepDone(current, stepId)) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Шаг пролога ещё не выполнен")
+        }
+        val target = current.planets.firstOrNull {
+            it.ownerId == current.player.id && it.capitalFaction != null
+        } ?: current.planets.firstOrNull { it.ownerId == current.player.id }
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Нет доступной колонии для награды")
+        val reward = rule.reward
+        current.copy(
+            planets = current.planets.map {
+                if (it.id == target.id) it.copy(resources = it.resources + reward) else it
+            },
+            player = current.player.copy(
+                voidCores = current.player.voidCores + rule.rewardVoidCores.coerceAtLeast(0L),
+                claimedPrologueSteps = current.player.claimedPrologueSteps + stepId
+            )
+        )
     }
 
     override suspend fun setAllianceDiplomacy(targetPlayerId: String, status: DiplomaticStatus): GameState = mutate { current, now ->

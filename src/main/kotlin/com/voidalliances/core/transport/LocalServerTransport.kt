@@ -212,6 +212,9 @@ class LocalServerTransport(
     override suspend fun dismissPrologue(): GameState =
         server.dismissPrologue()
 
+    override suspend fun claimPrologueReward(stepId: String): GameState =
+        server.claimPrologueReward(stepId)
+
     override suspend fun scanForEvent(systemId: String): GameState =
         server.scanForEvent(systemId)
 

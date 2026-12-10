@@ -145,8 +145,15 @@ interface GameApiService {
      */
     suspend fun markPrologueStep(step: PrologueStep): GameState = getPlayerState()
 
-    /** Отключить подсказки пролога (шаги больше не показываются и не пишутся). */
+    /** Отключить подсказки и трекер пролога (шаги больше не показываются). */
     suspend fun dismissPrologue(): GameState = getPlayerState()
+
+    /**
+     * Забрать награду выполненного шага 7-шагового пролога.
+     * Сервер проверяет, что шаг выполнен и ещё не собран, начисляет ресурсы на
+     * склад домашней колонии и VC в профиль. Удалённый транспорт — no-op.
+     */
+    suspend fun claimPrologueReward(stepId: String): GameState = getPlayerState()
 
     /**
      * Задать имя командира и расу (стартовый экран и DEV-переключение).

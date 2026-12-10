@@ -149,6 +149,10 @@ class LocalGameServer(
                     underlying.equipCosmetic(command.itemId)
                 is com.voidalliances.core.protocol.InitializeProfileCommand ->
                     underlying.initializeProfile(command.nickname, command.faction)
+                is com.voidalliances.core.protocol.ClaimPrologueRewardCommand ->
+                    underlying.claimPrologueReward(command.stepId)
+                is com.voidalliances.core.protocol.DismissPrologueCommand ->
+                    underlying.dismissPrologue()
                 is com.voidalliances.core.protocol.AdminAddResourcesCommand -> {
                     val server = underlying as? LocalAuthoritativeServer
                         ?: throw GameException(com.voidalliances.core.model.GameErrorCode.INVALID_REQUEST, "Админ-команды доступны только локальному серверу")
