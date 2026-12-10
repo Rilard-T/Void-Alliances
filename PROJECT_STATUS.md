@@ -9,6 +9,19 @@
 - **Проверки:** JDK 17 + Gradle 8.10.2 + Android SDK 35 из `/tmp/tools`; `gradle test --offline` — BUILD SUCCESSFUL; `gradle -p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; `assembleDebug` не запускался. Кэш плагинов в этой VM был пуст (новая VM, `/tmp/tools` пустой), поэтому сделан один прогрев `gradle test` и `compileDebugKotlin` без `--offline`, после него оба шага повторены строго оффлайн.
 - **Границы:** `core/`, `MapLayers.kt`, UI/модалки, `.agents/skills/` и `.obj`-модели не изменялись; `Math.random()` не добавлялся.
 
+## Проход T3 — разбиение `ActionDrawer.kt` (`T3`)
+
+- **Этап:** T3 — структурное разбиение монолита `ActionDrawer.kt` (~3455 строк) перед проходом 17a. База — `c24921d`, ветка `refactor/t3-split-action-drawer`.
+- **[T3a] Файлы:** один файл разнесён на 6 смысловых модулей в том же пакете `com.voidalliances.app.ui`: `ActionDrawer.kt` (305), `ActionDrawerBuildingSlots.kt` (887), `ActionDrawerPlanet.kt` (1351), `ActionDrawerFleet.kt` (635), `ActionDrawerObjects.kt` (585), `ActionDrawerComponents.kt` (112).
+- **[T3b] Видимость:** `CargoStepperRow`, `FleetShipSelectorRow` и `shipStatReadouts` переведены из `private` в `internal` — их используют соседние файлы пакета. Публичные сигнатуры, вызываемые из `VoidAlliancesApp.kt` и других экранов, не менялись; все три `@Preview` (пустой слот, верфь, `ИНФО`) сохранены в `ActionDrawer.kt`.
+- **Границы:** поведение, UI и логика не менялись — текст функций перенесён без правок (проверено сравнением строк: единственные отличия — три `private` → `internal`). `core/`, рендер и сейвы не тронуты; `assembleDebug` не запускался.
+- **Проверки:** в этой VM нет JDK/Gradle/Android SDK, поэтому `verify.sh` не запускался; проверка ручная — перенос строк без потерь, баланс скобок в каждом файле, единый блок импортов, `internal`-видимость кросс-файловых хелперов. Компиляция ожидает CI (`Build & Sign APK`).
+
+## Хотфикс T1 — `compileReleaseKotlin` (`T1-fix`)
+
+- **Симптом:** красная сборка CI: `'public' property exposes its 'internal' type 'AdaptiveRenderLoop'` в `Planet3DView.kt:152` и `StarSystem3DView.kt:179`.
+- **Правка:** свойство `loop` переведено из `public` в `internal` в обоих файлах; снаружи классов оно не используется (проверено поиском по репозиторию). Поведение рендера не менялось.
+
 ## Проход T1 — адаптивный 3D-рендер (`T1`)
 
 - **Этап:** T1 — устранение нагрева (Galaxy S23) и чёрного кадра при возврате в `СИСТЕМА`. База — `923e878`, ветка `fix/t1-adaptive-render`.

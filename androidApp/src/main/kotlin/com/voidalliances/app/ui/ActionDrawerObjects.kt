@@ -1,0 +1,585 @@
+package com.voidalliances.app.ui
+
+import com.voidalliances.core.balance.BalanceConfig
+import com.voidalliances.core.balance.SpeedupKind
+import com.voidalliances.core.economy.BuildingEffects
+import com.voidalliances.core.economy.CaptureDamage
+import com.voidalliances.core.fleet.FleetLoadout
+import com.voidalliances.core.fleet.FlagshipVeterancy
+import com.voidalliances.core.fleet.WarpBeaconOps
+import com.voidalliances.core.economy.DropStepper
+import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.model.MissionRules
+import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.BuildingSlot
+import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FlagshipLoadoutTemplate
+import com.voidalliances.core.model.FlagshipNames
+import com.voidalliances.core.model.FlagshipUpgrade
+import com.voidalliances.core.model.FleetMission
+import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.MissionStatus
+import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.PirateCitadel
+import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipTier
+import com.voidalliances.core.model.ShipyardRules
+import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.SpaceAnomaly
+import com.voidalliances.core.model.TroopType
+import com.voidalliances.core.model.TroopCatalog
+import com.voidalliances.core.model.WarpBeaconState
+import com.voidalliances.core.raid.ActiveRaid
+import com.voidalliances.core.raid.RaidIntel
+import com.voidalliances.core.tech.TechTreeState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import java.util.Locale
+
+@Composable
+fun AnomalyActionContent(
+    state: GameState,
+    originPlanet: Planet,
+    originOptions: List<Planet> = listOf(originPlanet),
+    anomaly: SpaceAnomaly,
+    now: Long,
+    accent: Color,
+    flagships: Map<String, ShipType> = emptyMap(),
+    onFlagshipChange: (String, ShipType) -> Unit = { _, _ -> },
+    onRaid: (Planet, Map<ShipType, Int>) -> Unit,
+    onClose: () -> Unit,
+) {
+    val peaceful = anomaly.isPeaceful
+    // Храним только id планеты-источника, чтобы 500мс-обновление GameState не
+    // сбрасывало выбор второй и последующих колоний обратно на стартовую планету.
+    // Для мирного сигнала сразу подбираем ближайшую нашу планету (включая другие
+    // системы) со свободным разведчиком или транспортом, без требования авианосца.
+    var selectedOriginId by remember(anomaly.id, originPlanet.id) {
+        val initial = if (peaceful) {
+            FleetLoadout.resolvePeacefulAnomalyOrigin(state, originOptions, originPlanet, anomaly)
+        } else {
+            FleetLoadout.resolveOrigin(originOptions, originPlanet.id, originPlanet)
+        }
+        mutableStateOf(initial.id)
+    }
+    val selectedOrigin = FleetLoadout.resolveOrigin(originOptions, selectedOriginId, originPlanet)
+    var selectedShips by remember(anomaly.id) { mutableStateOf<Map<ShipType, Int>>(emptyMap()) }
+    // Мирный сигнал без носителя — только перехватчики; с носителем игрок
+    // может отправить обычный боевой флот, если сам так решит.
+    var peacefulCombatFleet by remember(anomaly.id) { mutableStateOf(false) }
+
+    fun applyOriginDraft(origin: Planet) {
+        if (peaceful && !peacefulCombatFleet) {
+            selectedShips = FleetLoadout.draftForPeacefulAnomaly(origin, anomaly.requiredShipClasses).selectedShips
+        } else {
+            val draft = FleetLoadout.draftForOrigin(
+                origin = origin,
+                savedFlagship = flagships[origin.id],
+                includeFlagship = true,
+            )
+            selectedShips = FleetLoadout.combatShips(draft.selectedShips)
+            if (draft.flagship != null && draft.flagship != flagships[origin.id]) {
+                onFlagshipChange(origin.id, draft.flagship)
+            }
+        }
+    }
+
+    LaunchedEffect(anomaly.id, selectedOrigin.id) {
+        applyOriginDraft(selectedOrigin)
+    }
+
+    val availableShips = selectedOrigin.stationedFleet.filterValues { it > 0 }
+    // [DR-06] Без носителя на мирный сигнал допускаются строго перехватчики.
+    val peacefulInterceptorShips = availableShips
+        .filterKeys { FleetLoadout.isPeacefulSignalHull(it.hull) }
+    val displayShips = if (peaceful && !peacefulCombatFleet) {
+        peacefulInterceptorShips
+    } else {
+        FleetLoadout.combatShips(availableShips)
+    }
+    LaunchedEffect(selectedOrigin.id, displayShips) {
+        val clamped = selectedShips.mapNotNull { (ship, count) ->
+            val max = displayShips[ship] ?: 0
+            val next = count.coerceAtMost(max)
+            if (next > 0) ship to next else null
+        }.toMap()
+        if (clamped != selectedShips) selectedShips = clamped
+    }
+
+    val peacefulWithoutFlagship = peaceful && !peacefulCombatFleet
+    val flagship = if (peacefulWithoutFlagship) {
+        null
+    } else {
+        FleetLoadout.resolveFlagship(displayShips, flagships[selectedOrigin.id])
+    }
+    LaunchedEffect(selectedOrigin.id, flagship, peacefulWithoutFlagship) {
+        if (!peacefulWithoutFlagship && flagship != null && flagship != flagships[selectedOrigin.id]) {
+            onFlagshipChange(selectedOrigin.id, flagship)
+        }
+    }
+    // Носитель всегда входит в боевой состав аномалии: он закреплён в шапке,
+    // поэтому даже после переключений состава остаётся ровно 1.
+    LaunchedEffect(selectedOrigin.id, flagship, peacefulWithoutFlagship) {
+        if (!peacefulWithoutFlagship && flagship != null && (selectedShips[flagship] ?: 0) < 1) {
+            selectedShips = selectedShips + (flagship to 1)
+        }
+    }
+
+    val selectedFleet = selectedShips.filterValues { it > 0 }
+    val canLaunch = displayShips.isNotEmpty() && selectedFleet.isNotEmpty()
+    val hasCombatShip = selectedFleet.keys.any { it.hull != ShipClass.CARGO }
+    val hasFlagship = MissionRules.hasFlagship(selectedFleet)
+    // Счётчики эскорта без носителя на орбите неактивны: без флагмана лететь
+    // на охраняемый сигнал нельзя, и кнопки не должны делать вид, что можно.
+    val escortEnabled = peacefulWithoutFlagship || flagship != null
+    val missingRequired = anomaly.requiredShipClasses.isNotEmpty() &&
+        anomaly.requiredShipClasses.any { req -> selectedFleet.none { it.key.hull == req && it.value > 0 } }
+    val fromSys = state.system(selectedOrigin.systemId)
+    val toSys = state.system(anomaly.systemId)
+    val distance = if (fromSys != null && toSys != null) {
+        Economy.distanceUnits(
+            from = fromSys,
+            originCoords = state.planetLocalCoords(selectedOrigin),
+            to = toSys,
+            targetCoords = state.anomalyLocalCoords(anomaly),
+        )
+    } else Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
+
+    val assignedMission = state.fleets.firstOrNull { it.targetAnomalyId == anomaly.id }
+    val activeMission = assignedMission?.takeIf { it.status == com.voidalliances.core.model.MissionStatus.IN_TRANSIT }
+    val bodyScroll = rememberScrollState()
+    val orbitMs = state.balanceConfig.missions.anomalyOrbitMs
+    val travelMs = if (selectedFleet.isEmpty()) 0L else Economy.anomalyTravelSeconds(distance, selectedFleet, state.player.faction, state.balanceConfig, state.techTree) * 1000L
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Закреплённая шапка окна сигнала: при прокрутке заголовок не уезжает
+        // на верхнюю кромку карточки и не обрезается.
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorIcon(
+                    imageVector = if (peaceful) VisorIcons.BuildingScanner else VisorIcons.FactionPirates,
+                    tint = if (peaceful) VisorColors.XylarAccent else VisorColors.PirateRaid,
+                    size = 14.dp,
+                )
+                VisorText(anomaly.type.displayName.uppercase(Locale.US), style = VisorType.label, color = VisorColors.VesperaAccent)
+            }
+            VisorText(
+                "ИСТЕКАЕТ: ${formatDuration(anomaly.expiresAt - now)} · ${if (peaceful) "МИРНЫЙ СИГНАЛ" else "РИСК ${anomaly.riskLevel} · ЭТАПОВ ${anomaly.stages}"}",
+                style = VisorType.micro,
+                color = if (peaceful) VisorColors.XylarAccent else VisorColors.TextDim,
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(bodyScroll),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (originOptions.size > 1) {
+                VisorText("ИСТОЧНИК ВЫЛЕТА", style = VisorType.label, color = accent)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    originOptions.forEach { origin ->
+                        val originShipCount = if (peaceful) {
+                            origin.stationedFleet.values.sum()
+                        } else {
+                            FleetLoadout.combatShips(origin.stationedFleet).values.sum()
+                        }
+                        VisorButton(
+                            label = "${shortLabel(origin.name, 12)} · $originShipCount",
+                            accent = if (origin.id == selectedOrigin.id) accent else VisorColors.TextDim,
+                            onClick = {
+                                if (origin.id != selectedOriginId) {
+                                    selectedOriginId = origin.id
+                                    applyOriginDraft(origin)
+                                }
+                            },
+                            modifier = Modifier.weight(1f).height(22.dp),
+                        )
+                    }
+                }
+            }
+            PlanetStock(selectedOrigin.resources, accent)
+            VisorText(
+                if (travelMs > 0L) "ПОЛЁТ ${formatDuration(travelMs)} + ОРБИТА ${formatDuration(orbitMs)}"
+                else "ОРБИТАЛЬНАЯ ПРОЦЕДУРА: ${formatDuration(orbitMs)}",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+            )
+            if (assignedMission != null) {
+                VisorText(
+                    "СТАТУС МИССИИ: ${when (assignedMission.status) {
+                        com.voidalliances.core.model.MissionStatus.IN_TRANSIT -> "В ПУТИ"
+                        com.voidalliances.core.model.MissionStatus.ARRIVED -> "НА ОРБИТЕ"
+                        com.voidalliances.core.model.MissionStatus.RETURNING -> "ВОЗВРАТ"
+                        else -> "ОЖИДАНИЕ"
+                    }}",
+                    style = VisorType.micro,
+                    color = VisorColors.VesperaAccent,
+                )
+            } else {
+                VisorText("СТАТУС МИССИИ: НЕ НАЗНАЧЕНА", style = VisorType.micro, color = VisorColors.TextDim)
+            }
+            if (anomaly.requiredShipClasses.isNotEmpty()) {
+                VisorText("ТРЕБУЮТСЯ КОРАБЛИ: ${anomaly.requiredShipClasses.joinToString(", ") { it.displayName }}", style = VisorType.micro, color = VisorColors.VesperaAccent, maxLines = 2)
+            }
+            val scannerLevel = selectedOrigin.scannerLevel
+            if (peaceful) {
+                VisorText("МИРНЫЙ СИГНАЛ: ОХРАНЫ НЕТ", style = VisorType.micro, color = VisorColors.XylarAccent)
+            } else {
+                VisorText("ОХРАНА (${anomaly.guardFaction.displayName}): ${anomaly.guardFleet.values.sum()} КОР.", style = VisorType.micro, color = VisorColors.ProgressAttack)
+                if (Economy.revealsFleetComposition(scannerLevel)) {
+                    VisorText(
+                        "СОСТАВ ОХРАНЫ: ${anomaly.guardFleet.entries.joinToString(" · ") { "${it.key.hull.displayName} ${it.value}" }}",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                        maxLines = 2,
+                    )
+                } else {
+                    VisorText("СОСТАВ ОХРАНЫ: СКРЫТ (СКАНЕР УР.1)", style = VisorType.micro, color = VisorColors.TextDim)
+                }
+            }
+            if (Economy.revealsAnomalyDetails(scannerLevel)) {
+                // [V11-05] Только ненулевые части награды — как в карточках контрактов.
+                val rewardParts = buildList {
+                    if (anomaly.rewardResources.metal > 0.5) add("${formatAmount(anomaly.rewardResources.metal)} MTL")
+                    if (anomaly.rewardResources.gas > 0.5) add("${formatAmount(anomaly.rewardResources.gas)} GAS")
+                    if (anomaly.rewardResources.crystals > 0.5) add("${formatAmount(anomaly.rewardResources.crystals)} CRY")
+                    if (anomaly.guaranteedVoidCores > 0L) add("${anomaly.guaranteedVoidCores} VC")
+                }
+                VisorText(
+                    "НАГРАДА: " + if (rewardParts.isEmpty()) "—" else rewardParts.joinToString(" · "),
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 2,
+                )
+            } else {
+                VisorText("НАГРАДА: ??? (СКАНЕР УР.2 ДЛЯ ТОЧНЫХ ДАННЫХ)", style = VisorType.micro, color = VisorColors.TextDim)
+            }
+            VisorText(
+                "РАДИУС ОБНАРУЖЕНИЯ: ${formatAmount(selectedOrigin.detectionRadius)} ЕД.",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+            )
+            if (peaceful) {
+                VisorText(
+                    "БЕЗ НОСИТЕЛЯ ЛЕТЯТ ТОЛЬКО ПЕРЕХВАТЧИКИ — ЭТОГО ДЛЯ СБОРА ДОСТАТОЧНО",
+                    style = VisorType.micro,
+                    color = VisorColors.TextDim,
+                    maxLines = 2,
+                )
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+            if (activeMission != null) {
+                VisorText(
+                    "ФЛОТ В ПУТИ: ${formatDuration(activeMission.arrivalTime - now)}",
+                    style = VisorType.label,
+                    color = VisorColors.VesperaAccent,
+                )
+            }
+            if (displayShips.isNotEmpty()) {
+                if (peaceful) {
+                    // [DR-06] Режим отряда: перехватчики без носителя либо боевой флот с ним.
+                    val peacefulFlagShips = FleetLoadout.combatShips(availableShips)
+                    val canUseCombatFleet = FleetLoadout.flagshipCandidates(peacefulFlagShips).isNotEmpty()
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        VisorChip(
+                            label = "ПЕРЕХВАТЧИКИ",
+                            selected = !peacefulCombatFleet,
+                            accent = VisorColors.XylarAccent,
+                            onClick = { peacefulCombatFleet = false },
+                            modifier = Modifier.weight(1f),
+                        )
+                        VisorChip(
+                            label = "С НОСИТЕЛЕМ",
+                            selected = peacefulCombatFleet,
+                            accent = accent,
+                            enabled = canUseCombatFleet,
+                            onClick = { peacefulCombatFleet = true },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    VisorText(
+                        if (peacefulCombatFleet) {
+                            "БОЕВОЙ ФЛОТ С НОСИТЕЛЕМ · БЕЗ НЕГО ВЫЛЕТ ЗАБЛОКИРОВАН"
+                        } else {
+                            "ОТРЯД ПЕРЕХВАТЧИКОВ · НОСИТЕЛЬ НЕ ТРЕБУЕТСЯ"
+                        },
+                        style = VisorType.micro,
+                        color = VisorColors.XylarAccent,
+                        maxLines = 2,
+                    )
+                    if (peaceful) {
+                        // [QA-10] Страховка мирного сигнала.
+                        VisorText(
+                            "Без флагмана подходят только Перехватчики — флот вернётся с добычей",
+                            style = VisorType.micro,
+                            color = VisorColors.TextSecondary,
+                            maxLines = 2,
+                        )
+                    }
+                } else {
+                    // [QA-02] Флагман закреплён в шапке ядра флота: его нельзя
+                    // выкрутить минусом в 0/1, счётчики ниже — только эскорт.
+                    val flagshipCandidates = FleetLoadout.flagshipCandidates(displayShips)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(VisorColors.VoidCores.copy(alpha = 0.08f), RoundedCornerShape(2.dp))
+                            .border(1.dp, VisorColors.VoidCores.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorBadge(text = "★ НОСИТЕЛЬ · ФЛАГМАН", color = VisorColors.VoidCores)
+                        VisorText(
+                            flagship?.let { "${it.hull.displayName} ${it.tier.name}" } ?: "НЕ ВЫБРАН",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (flagshipCandidates.size > 1) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            flagshipCandidates.forEach { ship ->
+                                VisorChip(
+                                    label = "${ship.hull.displayName} ${ship.tier.name}",
+                                    selected = ship == flagship,
+                                    accent = VisorColors.VoidCores,
+                                    onClick = {
+                                        onFlagshipChange(selectedOrigin.id, ship)
+                                        if ((selectedShips[ship] ?: 0) < 1) {
+                                            selectedShips = selectedShips + (ship to 1)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+                displayShips.filterKeys { it.hull != ShipClass.CARRIER }.forEach { (ship, maxCount) ->
+                    FleetShipSelectorRow(
+                        ship = ship,
+                        selectedCount = selectedShips[ship] ?: 0,
+                        maxCount = maxCount,
+                        isFlagship = false,
+                        accent = accent,
+                        controlsEnabled = escortEnabled,
+                        stats = shipStatReadouts(ship),
+                        onUpdateCount = { next ->
+                            selectedShips = if (next == 0) selectedShips - ship else selectedShips + (ship to next)
+                        },
+                    )
+                }
+                VisorButton(
+                    label = "АВТОПОДБОР",
+                    accent = accent,
+                    enabled = displayShips.isNotEmpty(),
+                    onClick = {
+                        val first = if (peaceful) {
+                            FleetLoadout.preferredPeacefulAnomalyShip(availableShips, anomaly.requiredShipClasses)
+                                ?: displayShips.keys.first()
+                        } else {
+                            flagship ?: displayShips.keys.first()
+                        }
+                        selectedShips = mapOf(first to 1)
+                    },
+                    modifier = Modifier.fillMaxWidth().height(22.dp),
+                )
+            } else {
+                VisorText("НЕТ СВОБОДНОГО ФЛОТА НА ${selectedOrigin.name.uppercase(Locale.US)}", style = VisorType.micro, color = VisorColors.ProgressAttack)
+            }
+        }
+
+        // Закреплённый низ: причина блокировки и кнопка запуска вылета.
+        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+        val anomalyHint = when {
+            displayShips.isEmpty() -> "ЗАБЛОКИРОВАНО: НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}"
+            !canLaunch -> "ЗАБЛОКИРОВАНО: ВЫБЕРИТЕ ХОТЯ БЫ ОДИН КОРАБЛЬ"
+            missingRequired -> "ЗАБЛОКИРОВАНО: НУЖНЫ ${anomaly.requiredShipClasses.joinToString(", ") { it.displayName }}"
+            !peaceful && !hasFlagship -> "ЗАБЛОКИРОВАНО: НУЖЕН НОСИТЕЛЬ-ФЛАГМАН В СОСТАВЕ"
+            !peaceful && !hasCombatShip -> "ЗАБЛОКИРОВАНО: НУЖЕН БОЕВОЙ КОРАБЛЬ"
+            else -> null
+        }
+        if (anomalyHint != null) {
+            VisorText(anomalyHint, style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
+        }
+        VisorButton(
+            label = if (peaceful) "СБОР / ИССЛЕДОВАНИЕ" else "БОЕВОЙ ВЫЛЕТ (PvE)",
+            accent = if (peaceful) VisorColors.XylarAccent else accent,
+            enabled = canLaunch && !missingRequired && (peacefulWithoutFlagship || (hasFlagship && hasCombatShip)),
+            onClick = { onRaid(selectedOrigin, selectedFleet) },
+            modifier = Modifier.fillMaxWidth().height(26.dp),
+        )
+    }
+}
+
+/**
+ * [P16] Карточка раскрытой пиратской цитадели в межзвёздном пространстве.
+ *
+ * Показывает силу охраны, трофеи и таймер исчезновения. Кнопка отправляет
+ * боевой флот с флагманом с выбранной колонии: состав — носитель и все
+ * боевые корабли на орбите (транспорт в штурме не участвует).
+ */
+@Composable
+fun CitadelActionContent(
+    state: GameState,
+    citadel: PirateCitadel,
+    now: Long,
+    accent: Color,
+    onAttack: (Planet) -> Unit,
+    onClose: () -> Unit = {},
+) {
+    val candidates = state.planets.filter { planet ->
+        planet.ownerId == state.player.id &&
+            planet.stationedFleet.any { (ship, count) -> count > 0 && ship.hull == ShipClass.CARRIER }
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        VisorText(
+            "МЕЖЗВЁЗДЬЕ · СИЛА ОХРАНЫ ${citadel.powerTier} · ДО ИСЧЕЗНОВЕНИЯ ${formatDuration((citadel.expiresAtMs - now).coerceAtLeast(0L))}",
+            style = VisorType.micro,
+            color = VisorColors.PirateRaid,
+            maxLines = 2,
+        )
+        LazyColumn(
+            Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            item {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(VisorColors.PirateRaid.copy(alpha = 0.10f), RoundedCornerShape(2.dp))
+                        .border(1.dp, VisorColors.PirateRaid.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                        .padding(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(VisorIcons.FactionPirates, tint = VisorColors.PirateRaid, size = 13.dp)
+                        VisorText(
+                            citadel.name.uppercase(Locale.US),
+                            style = VisorType.label,
+                            color = VisorColors.TextPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    VisorStatWell(modifier = Modifier.fillMaxWidth()) {
+                        HudResourceReadout(VisorIcons.ResourceMetal, citadel.rewardMetal, VisorColors.Metal, 11.dp)
+                        HudResourceReadout(VisorIcons.ResourceGas, citadel.rewardGas, VisorColors.Gas, 11.dp)
+                        HudResourceReadout(VisorIcons.ResourceCrystal, citadel.rewardCrystal, VisorColors.Crystals, 11.dp)
+                    }
+                    VisorText(
+                        "ТРОФЕИ · +${citadel.rewardVc} VC · +${citadel.bonusFlagshipXp} XP ФЛАГМАНА",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                    )
+                    VisorText(
+                        "Нужен флагман. Охрана сильнее обычной аномалии.",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                        maxLines = 2,
+                    )
+                }
+            }
+            if (candidates.isEmpty()) {
+                item {
+                    VisorText(
+                        "Нет готового флагмана на орбите колонии",
+                        style = VisorType.micro,
+                        color = VisorColors.Danger,
+                        maxLines = 2,
+                    )
+                }
+            }
+            items(candidates.size) { index ->
+                val planet = candidates[index]
+                val ships = planet.stationedFleet.filterKeys { it.hull != ShipClass.CARGO }
+                val shipCount = ships.values.sum()
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(VisorColors.BgDeep.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
+                        .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    VisorText(
+                        "${planet.name.uppercase(Locale.US)} · $shipCount КОР.",
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                        maxLines = 1,
+                    )
+                    VisorPrimaryButton(
+                        label = "ШТУРМОВАТЬ ЦИТАДЕЛЬ",
+                        accent = VisorColors.PirateRaid,
+                        enabled = shipCount > 0,
+                        onClick = { onAttack(planet) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                    )
+                }
+            }
+        }
+        VisorSecondaryButton(
+            label = "ЗАКРЫТЬ",
+            accent = accent,
+            onClick = onClose,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+        )
+    }
+}

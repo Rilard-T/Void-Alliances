@@ -51,7 +51,12 @@
 
 ## androidApp — UI (ui)
 - `VoidAlliancesApp.kt` — главный экран: навигация по системам и планетам, альянс/чат, журнал событий, окно косметики планет и звёзд (`CosmeticScreen`), HUD, `TopTelemetryBar`.
-- `ActionDrawer.kt` — шторка/окно вылета и действий: выбор планеты-источника, состав флота, десант, груз, связка с планом загрузки (`RemotePlanetActionContent`, `AnomalyActionContent`).
+- `ActionDrawer.kt` — шторка/окно вылета и действий: контейнер панели `ActionDrawer`, демо-планета и `@Preview` ключевых состояний.
+- `ActionDrawerBuildingSlots.kt` — слот базы: пустой слот, постройки, апгрейд, верфь, казарма, орбитальная оборона, ремонт и снос (`SlotActionContent`).
+- `ActionDrawerPlanet.kt` — карточка своей колонии `ИНФО` (`PlanetActionContent`) и чужой/нейтральной планеты (`RemotePlanetActionContent`: сборка вылета, переброска, транспорт, десант).
+- `ActionDrawerFleet.kt` — орбитальный флот и вылет: `StationedFleetFocusContent`, `MissionFocusContent`, выбор кораблей (`FleetShipSelectorRow`, `shipStatReadouts`) и шаг груза (`CargoStepperRow`).
+- `ActionDrawerObjects.kt` — объекты межзвёздья: аномалии (`AnomalyActionContent`) и пиратские цитадели (`CitadelActionContent`).
+- `ActionDrawerComponents.kt` — общие мелкие части панели: `PlanetStock` и `shortName`.
 - `FleetTroopScreen.kt` — экран «Флот и десант» (план загрузки кораблей и десанта для планеты).
 - `TechScreen.kt` — панель «ТЕХНОЛОГИИ» (исследования из `com.voidalliances.core.tech.TechTree.kt`, требования, стоимость, прогресс).
 - `ContractsScreen.kt` — панель «КОНТРАКТЫ» (NPC-контракты из `com.voidalliances.core.contracts`, принятие, прогресс, награды, адаптация под `sensorLandscape` при `1.3×`).
