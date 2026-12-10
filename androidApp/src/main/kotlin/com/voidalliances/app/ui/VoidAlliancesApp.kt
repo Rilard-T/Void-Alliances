@@ -37,6 +37,10 @@ import com.voidalliances.core.net.RaidAnomalyRequest
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RookieShield
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,6 +65,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -90,6 +95,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.ContentScale
@@ -100,8 +106,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.voidalliances.app.ota.ApkOtaPhase
+import com.voidalliances.app.ota.ApkOtaState
 import com.voidalliances.app.ota.OtaAssets
-import com.voidalliances.app.ota.OtaUiState
+import com.voidalliances.app.ota.OtaUpdater
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -124,18 +132,10 @@ fun VoidAlliancesApp(
     val state by game.state.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val otaState by OtaAssets.state.collectAsState()
-    var otaOverlayDismissed by remember { mutableStateOf(false) }
-    var otaOverlayMinimized by remember { mutableStateOf(false) }
-
     LaunchedEffect(Unit) {
         OtaAssets.initialize(context)
+        OtaUpdater.initialize(context)
         PlanetLightSettings.load(context)
-    }
-    LaunchedEffect(otaState.phase, otaState.busy, otaState.cacheEmpty) {
-        if (!otaState.busy && (otaState.phase == com.voidalliances.app.ota.OtaPhase.UPDATED || otaState.phase == com.voidalliances.app.ota.OtaPhase.UP_TO_DATE) && !otaState.cacheEmpty) {
-            otaOverlayDismissed = true
-        }
     }
 
     var scale by remember { mutableStateOf(MapScale.BASE) }
@@ -289,12 +289,6 @@ fun VoidAlliancesApp(
     LaunchedEffect(ownPlanet?.id) {
         selectedSlotId = null
     }
-    val otaCacheIncomplete = otaState.declaredAssets > 0 &&
-        otaState.storedAssets < otaState.declaredAssets
-    val showOtaOverlay = !otaOverlayDismissed && !otaOverlayMinimized && (
-        otaState.busy || otaState.cacheEmpty || otaCacheIncomplete ||
-            otaState.phase == com.voidalliances.app.ota.OtaPhase.FAILED
-    )
     // [17a] На БАЗЕ слот и инфо-карточка живут в закреплённой Split-панели,
     // поэтому шторка из-за них не открывается: она осталась для СИСТЕМЫ,
     // карточек объектов и логистических вылетов.
@@ -308,7 +302,7 @@ fun VoidAlliancesApp(
         )
     val modalOpen = showSettings || showProfile || showCosmetics || battleSummaryReport != null ||
         activeReplay != null || showEmpireLog || showAlliance || showFleetTroops || showContracts || showTech ||
-        showDebugLog || showAdminPanel || showOfflineSummary || showOtaOverlay ||
+        showDebugLog || showAdminPanel || showOfflineSummary ||
         showPrologue || showBaseSlots || showEmpireOverview || orbitFlagshipRenameTarget != null ||
         showExitConfirm || !state.profileInitialized
     val overlayOpen = modalOpen || drawerOpen
@@ -318,7 +312,7 @@ fun VoidAlliancesApp(
     BackHandler(enabled = !overlayOpen) { showExitConfirm = true }
     // Сводка офлайна ждёт полной готовности стейта и загрузки: никогда не
     // появляется поверх «ЗАГРУЗКА ДАННЫХ» с нулями `+0 M · +0 G · +0 C`.
-    val gameStateReady = state.serverTimestamp > 0L && state.systems.isNotEmpty() && !showOtaOverlay
+    val gameStateReady = state.serverTimestamp > 0L && state.systems.isNotEmpty()
     LaunchedEffect(gameStateReady, offlineSummaryArmed) {
         if (gameStateReady && offlineSummaryArmed) {
             showOfflineSummary = true
@@ -1712,14 +1706,6 @@ fun VoidAlliancesApp(
                                 .windowInsetsPadding(safeInsets),
                         )
                     }
-                    if (showOtaOverlay) {
-                        OtaLoadingOverlay(
-                            state = otaState,
-                            onRetry = { OtaAssets.checkForUpdates(scope) },
-                            onEnterWithoutDownload = { otaOverlayDismissed = true },
-                            onMinimize = { otaOverlayMinimized = true },
-                        )
-                    }
                     if (showAlliance) {
                         AllianceCompactModal(
                             state = state,
@@ -2189,31 +2175,229 @@ fun VoidAlliancesApp(
 }
 
 /**
- * Лёгкий сплэш-оверлей холодного запуска: Key Art на фоне `#080D16`.
+ * Сплэш холодного запуска: Key Art на фоне `#080D16` и нижняя OTA-строка.
  *
- * Держится 1.6 c, затем гаснет за 450 мс; тап по экрану пропускает сразу.
+ * Пока идёт проверка/загрузка или ждёт выбора «ОБНОВИТЬ / ПОЗЖЕ», тап по
+ * фону не закрывает сплэш. Без обновления и при ошибке сети сплэш гаснет
+ * через 1.6 c или по тапу.
  */
 @Composable
 private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val otaState by OtaUpdater.state.collectAsState()
     var visible by remember { mutableStateOf(true) }
+
     LaunchedEffect(Unit) {
-        delay(1_600L)
-        visible = false
+        OtaUpdater.initialize(context)
+        OtaUpdater.checkForUpdates(scope)
     }
+
+    // Проверка закончилась без обновления (или сеть недоступна): штатный вход.
+    val quiet = otaState.phase == ApkOtaPhase.NONE || otaState.phase == ApkOtaPhase.ERROR
+    LaunchedEffect(quiet) {
+        if (quiet) {
+            delay(1_600L)
+            visible = false
+        }
+    }
+
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(120)),
         exit = fadeOut(tween(450)),
         modifier = modifier.fillMaxSize(),
     ) {
-        Image(
-            painter = painterResource(R.drawable.splash_key_art),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(VisorColors.BgDeep)
-                .clickable { visible = false },
+        Box(Modifier.fillMaxSize().background(VisorColors.BgDeep)) {
+            Image(
+                painter = painterResource(R.drawable.splash_key_art),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    // Случайный тап не должен прерывать выбор/загрузку обновления.
+                    .clickable(enabled = quiet) { visible = false },
+            )
+            OtaSplashStatusBar(
+                state = otaState,
+                onUpdate = { OtaUpdater.startDownload(scope) },
+                onLater = { visible = false },
+                onHide = { visible = false },
+                onInstall = { OtaUpdater.install(context) },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+}
+
+/** Компактная нижняя полоса OTA на сплэше: проверка, оффер, загрузка, установка. */
+@Composable
+private fun OtaSplashStatusBar(
+    state: ApkOtaState,
+    onUpdate: () -> Unit,
+    onLater: () -> Unit,
+    onHide: () -> Unit,
+    onInstall: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (state.phase !in setOf(
+            ApkOtaPhase.CHECKING,
+            ApkOtaPhase.AVAILABLE,
+            ApkOtaPhase.DOWNLOADING,
+            ApkOtaPhase.DOWNLOADED,
+        )
+    ) {
+        return
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.Transparent,
+                        VisorColors.Scrim.copy(alpha = 0.86f),
+                        VisorColors.BgDeep.copy(alpha = 0.97f),
+                    ),
+                ),
+            )
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        VisorText(
+            "VOID ALLIANCES · STARLIGHT",
+            style = VisorType.micro,
+            color = VisorColors.TextSecondary,
+        )
+        when (state.phase) {
+            ApkOtaPhase.CHECKING -> {
+                VisorText(
+                    "ПРОВЕРКА ОБНОВЛЕНИЙ…",
+                    style = VisorType.telemetry,
+                    color = VisorColors.TextPrimary,
+                )
+                OtaIndeterminateLine()
+            }
+
+            ApkOtaPhase.AVAILABLE -> Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    VisorText(
+                        "ДОСТУПНА ВЕРСИЯ ${state.versionName}",
+                        style = VisorType.telemetry,
+                        color = VisorColors.TextPrimary,
+                    )
+                    VisorText(
+                        "Полное обновление игры",
+                        style = VisorType.micro,
+                        color = VisorColors.TextSecondary,
+                    )
+                }
+                VisorPrimaryButton(
+                    label = "ОБНОВИТЬ",
+                    onClick = onUpdate,
+                    modifier = Modifier.height(26.dp),
+                )
+                VisorSecondaryButton(
+                    label = "ПОЗЖЕ",
+                    onClick = onLater,
+                    modifier = Modifier.height(26.dp),
+                )
+            }
+
+            ApkOtaPhase.DOWNLOADING -> {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    VisorText(
+                        "ЗАГРУЗКА ОБНОВЛЕНИЯ · ${(state.progress.coerceIn(0f, 1f) * 100f).toInt()}%",
+                        style = VisorType.telemetry,
+                        color = VisorColors.TextPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    VisorSecondaryButton(
+                        label = "СКРЫТЬ",
+                        onClick = onHide,
+                        modifier = Modifier.height(26.dp),
+                    )
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(VisorColors.BorderSubtle),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(state.progress.coerceIn(0f, 1f))
+                            .height(3.dp)
+                            .background(VisorColors.AccentHighlight),
+                    )
+                }
+            }
+
+            ApkOtaPhase.DOWNLOADED -> Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    VisorText(
+                        "ОБНОВЛЕНИЕ ЗАГРУЖЕНО",
+                        style = VisorType.telemetry,
+                        color = VisorColors.TextPrimary,
+                    )
+                    state.detail?.let { detail ->
+                        VisorText(detail, style = VisorType.micro, color = VisorColors.Warning)
+                    }
+                }
+                VisorPrimaryButton(
+                    label = "УСТАНОВИТЬ",
+                    onClick = onInstall,
+                    modifier = Modifier.height(26.dp),
+                )
+                VisorSecondaryButton(
+                    label = "ПОЗЖЕ",
+                    onClick = onLater,
+                    modifier = Modifier.height(26.dp),
+                )
+            }
+
+            else -> Unit
+        }
+    }
+}
+
+/** Тонкий неопределённый циановый индикатор проверки обновлений. */
+@Composable
+private fun OtaIndeterminateLine() {
+    val transition = rememberInfiniteTransition(label = "ota-splash")
+    val sweep by transition.animateFloat(
+        initialValue = 0.05f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "ota-splash-sweep",
+    )
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(2.dp)
+            .background(VisorColors.BorderSubtle),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth(sweep)
+                .height(2.dp)
+                .background(VisorColors.AccentHighlight),
         )
     }
 }

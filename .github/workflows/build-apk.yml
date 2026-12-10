@@ -101,14 +101,51 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      # The signed APK is the source of truth for the full-game update.
+      - name: Download signed APK from rolling release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist
+          gh release download latest \
+            --pattern void-alliances-starlight.apk \
+            --dir dist \
+            --clobber
+
       - name: Generate OTA manifest
         run: python3 tools/generate_ota_manifest.py --assets-dir ota-assets
 
-      - name: Publish OTA assets to rolling release
+      # version.json lets the client compare the installed versionCode and
+      # download the exact signed APK with a verified SHA-256.
+      - name: Write full-APK OTA metadata
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          GIT_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, re
+          apk = pathlib.Path("dist/void-alliances-starlight.apk")
+          gradle = pathlib.Path("androidApp/build.gradle.kts").read_text()
+          match = re.search(r'versionName\s*=\s*"([^"]+)"', gradle)
+          version_name = match.group(1) if match else ""
+          meta = {
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "versionName": version_name,
+              "commit": os.environ["GIT_SHA"],
+              "apkUrl": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/void-alliances-starlight.apk",
+              "sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
+              "size": apk.stat().st_size,
+          }
+          pathlib.Path("ota/version.json").write_text(json.dumps(meta, indent=2) + "\n")
+          print(f"wrote ota/version.json for versionCode {meta['versionCode']}")
+          PY
+
+      - name: Publish OTA assets and version metadata to rolling release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release upload latest \
             ota/ota-manifest.json \
             ota/ota-pack.zip \
+            ota/version.json \
             --clobber

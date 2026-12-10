@@ -27,6 +27,13 @@ android {
             ?: "https://github.com/Rilard-T/Void-Alliances/releases/latest/download/ota-manifest.json"
         buildConfigField("String", "OTA_MANIFEST_URL", "\"$otaManifestUrl\"")
 
+        // Full-APK OTA metadata (versionCode/versionName/sha256/apkUrl).
+        val otaVersionUrl = (project.findProperty("otaVersionUrl") as String?)
+            ?.takeIf { it.isNotBlank() }
+            ?: System.getenv("OTA_VERSION_URL")?.takeIf { it.isNotBlank() }
+            ?: "https://github.com/Rilard-T/Void-Alliances/releases/latest/download/version.json"
+        buildConfigField("String", "OTA_VERSION_URL", "\"$otaVersionUrl\"")
+
         // [T6] DEV-меню включено в тестовых сборках и выключается для публичного
         // релиза одним флагом: gradle ... -PenableDevMenu=false
         val enableDevMenu = (project.findProperty("enableDevMenu") as String?)

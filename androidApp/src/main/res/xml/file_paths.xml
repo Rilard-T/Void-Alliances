@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Downloaded full APKs for the in-app OTA installer. -->
+    <files-path name="ota_update" path="ota_update/" />
+</paths>
