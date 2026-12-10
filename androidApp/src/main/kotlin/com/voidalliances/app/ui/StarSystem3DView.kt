@@ -52,6 +52,9 @@ fun StarSystem3DView(
     // [V20-07] Ненулевое значение запускает плавный отлёт камеры в обзор
     // системы (возврат с планеты / Split-экрана колонии).
     pullBackToken: Int = 0,
+    // [V23-01] Планета, у которой начинается отлёт: камера не показывает
+    // крупный план звезды перед уходом в обзор.
+    pullBackPlanetId: String? = null,
 ) {
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
     val activeSystemId = systemId ?: ownPlanet?.systemId
@@ -96,7 +99,7 @@ fun StarSystem3DView(
     LaunchedEffect(renderer) { renderer.applyZoom(MAP_OVERVIEW_ZOOM_BOOST) }
     LaunchedEffect(cameraFocus) { renderer.setCameraFocus(cameraFocus) }
     LaunchedEffect(renderer, pullBackToken) {
-        if (pullBackToken > 0) renderer.beginPullBack()
+        if (pullBackToken > 0) renderer.beginPullBack(pullBackPlanetId)
     }
     var glView by remember { mutableStateOf<StarSystemGlSurfaceView?>(null) }
     DisposableEffect(renderer, glView) {

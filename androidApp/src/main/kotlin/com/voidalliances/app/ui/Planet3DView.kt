@@ -45,6 +45,8 @@ fun Planet3DView(
     renderPaused: Boolean = false,
     // [V20-07] Ненулевое значение запускает плавный подлёт камеры к планете.
     approachToken: Int = 0,
+    // [V23-01] Длительность финального подлёта на БАЗЕ (хвост подлёта в системе).
+    approachDurationMs: Long = 620L,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -67,7 +69,7 @@ fun Planet3DView(
     }
     // [V20-07] Вход на Split-экран колонии: камера плавно подлетает к шару.
     LaunchedEffect(renderer, approachToken) {
-        if (approachToken > 0) renderer.beginApproach()
+        if (approachToken > 0) renderer.beginApproach(approachDurationMs)
     }
     var glView by remember { mutableStateOf<PlanetGlSurfaceView?>(null) }
     SideEffect {

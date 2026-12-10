@@ -125,6 +125,9 @@ private const val BASE_SPLIT_3D_FRACTION = 0.44f
 /** [V20-07] Подлёт камеры системы к планете перед открытием Split-экрана, мс. */
 private const val BASE_FLY_IN_MS = 620L
 
+/** [V23-01] Финальный подлёт к поверхности на БАЗЕ — короткий хвост подлёта в системе, мс. */
+private const val BASE_APPROACH_MS = 420L
+
 /** [V20-07] Задержка выезда правой панели — хвост подлёта камеры, мс. */
 private const val BASE_PANEL_DELAY_MS = 300L
 
@@ -465,6 +468,12 @@ fun VoidAlliancesApp(
         }
     }
 
+    // [V23-01] «Назад» на БАЗЕ возвращает в систему плавным отлётом камеры,
+    // а не спрашивает выход из приложения.
+    BackHandler(enabled = !overlayOpen && scale == MapScale.BASE) {
+        leaveBaseForSystem()
+    }
+
     fun collectMissionSafely(missionId: String) {
         scope.launch {
             runCatching { game.collectMission(missionId) }
@@ -485,13 +494,15 @@ fun VoidAlliancesApp(
     // [V20-07] Подлёт к планете перед открытием базы: панели ещё нет,
     // камера ведёт планету в левую половину экрана.
     LaunchedEffect(scale, baseApproachToken) {
-        if (scale == MapScale.BASE) {
+        if (scale != MapScale.BASE) {
             basePanelVisible = false
-            delay(BASE_PANEL_DELAY_MS)
-            basePanelVisible = true
-        } else {
-            basePanelVisible = false
+            return@LaunchedEffect
         }
+        basePanelVisible = false
+        delay(BASE_PANEL_DELAY_MS)
+        // [V23-01] Игрок мог вернуться в систему раньше: панель не должна
+        // выехать на кадр при уже начавшемся отлёте.
+        if (scale == MapScale.BASE) basePanelVisible = true
     }
 
     val systemCameraFocus = when {
@@ -554,11 +565,16 @@ fun VoidAlliancesApp(
                             systemId = activeSystemId,
                             cameraFocus = systemCameraFocus,
                             now = now,
-                            onBackgroundTap = { clearSelection() },
+                            onBackgroundTap = {
+                                // [V23-01] Тап по космосу отменяет начатый подлёт.
+                                approachPlanetId = null
+                                clearSelection()
+                            },
                             // [T1] Модалка поверх сцены — полная пауза 3D-отрисовки.
                             renderPaused = modalOpen,
                             // [V20-07] Возврат с планеты в обзор системы.
                             pullBackToken = systemPullBackToken,
+                            pullBackPlanetId = ownPlanet?.id,
                             modifier = Modifier.fillMaxSize().zIndex(0f),
                         )
                         SystemMapLayer(
@@ -570,11 +586,11 @@ fun VoidAlliancesApp(
                                 val isOwnColony = planet.id in ownedPlanetIds ||
                                     state.planet(planet.id)?.ownerId == state.player.id
                                 if (isOwnColony) {
-                                    // Тап по своей планете в режиме SYSTEM плавно приближает камеру
-                                    // и открывает инфо-шторку планеты вместо резкого прыжка в BASE.
-                                    clearSelection()
-                                    selectedPlanetId = planet.id
-                                    planetPanelOpen = true
+                                    // [V23-01] Своя колония сразу входит в управление планетой:
+                                    // камера плавно летит к ней, затем открывается Split-экран
+                                    // БАЗЫ с постройками и панелью колонии. Инфо-карточка
+                                    // больше не задерживает игрока.
+                                    openBaseFor(planet.id)
                                 } else {
                                     clearSelection()
                                     selectedRemotePlanetId = planet.id
@@ -638,6 +654,7 @@ fun VoidAlliancesApp(
                                     onBackgroundTap = { clearSelection() },
                                     // [V20-07] Плавный подлёт камеры к поверхности.
                                     approachToken = baseApproachToken,
+                                    approachDurationMs = BASE_APPROACH_MS,
                                     // [T1] Модалка поверх сцены — полная пауза 3D-отрисовки.
                                     renderPaused = modalOpen,
                                     modifier = Modifier.fillMaxSize(),
@@ -950,6 +967,8 @@ fun VoidAlliancesApp(
                                 clearSelection()
                                 leaveBaseForSystem()
                             } else {
+                                // [V23-01] Уход с экрана отменяет незавершённый подлёт.
+                                approachPlanetId = null
                                 scale = nextScale
                                 clearSelection()
                             }
@@ -985,6 +1004,8 @@ fun VoidAlliancesApp(
                                     clearSelection()
                                     leaveBaseForSystem()
                                 } else {
+                                    // [V23-01] Уход с экрана отменяет незавершённый подлёт.
+                                    approachPlanetId = null
                                     scale = nextScale
                                     clearSelection()
                                 }
@@ -2302,6 +2323,13 @@ private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
             visible = false
         }
     }
+    // [V23-02] Медленная сеть не держит игрока на сплэше: через 2.6 с
+    // тап по фону открывает игру, проверка продолжается в фоне.
+    var tapToContinue by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(2_600L)
+        tapToContinue = true
+    }
 
     AnimatedVisibility(
         visible = visible,
@@ -2318,7 +2346,7 @@ private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
                 modifier = Modifier
                     .fillMaxSize()
                     // Случайный тап не должен прерывать выбор/загрузку обновления.
-                    .clickable(enabled = quiet) { visible = false },
+                    .clickable(enabled = quiet || tapToContinue) { visible = false },
             )
             // Мягкая виньетка по бокам: поля `Fit` переходят в фон `#080D16`.
             Box(

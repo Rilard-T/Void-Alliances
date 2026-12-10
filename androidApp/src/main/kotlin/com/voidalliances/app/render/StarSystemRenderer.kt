@@ -119,6 +119,8 @@ class StarSystemRenderer(
     @Volatile var pitchVel: Float = 0f
     @Volatile var focusPlanetId: String? = null
     @Volatile private var cameraFocus: SystemCameraFocus? = null
+    /** [V23-01] Планета, у которой начинается отлёт в обзор системы (один кадр). */
+    @Volatile private var pullBackPlanetId: String? = null
     private var camTargetX: Float = 0f
     private var camTargetY: Float = 0f
     private var camTargetZ: Float = 0f
@@ -187,11 +189,14 @@ class StarSystemRenderer(
      * обратная сторона подлёта к планете. Фокус снимается сразу, чтобы
      * `settling` держал высокий FPS до конца отлёта.
      */
-    fun beginPullBack() {
+    fun beginPullBack(planetId: String? = null) {
         markActive()
         cameraFocus = null
         focusPlanetId = null
         preFocusDistance = null
+        // [V23-01] Отлёт начинается у самой планеты, а не у звезды: на первом
+        // кадре камера наводится на неё, затем уезжает в обзор системы.
+        pullBackPlanetId = planetId
         distance = (FOCUS_ZOOM_DISTANCE * 1.1f).coerceIn(MIN_ZOOM_DISTANCE, MAX_ZOOM_DISTANCE)
         desiredDistance = OVERVIEW_DISTANCE
     }
@@ -334,6 +339,18 @@ class StarSystemRenderer(
             } else {
                 null
             }
+        }
+
+        // [V23-01] Возврат с базы: первый кадр смотрит на планету, с которой
+        // начался отлёт, чтобы не показать крупный план звезды.
+        pullBackPlanetId?.let { id ->
+            val idx = planets.indexOfFirst { it.id == id }
+            if (idx >= 0) {
+                camTargetX = planetPositions[idx][0]
+                camTargetY = planetPositions[idx][1]
+                camTargetZ = planetPositions[idx][2]
+            }
+            pullBackPlanetId = null
         }
 
         val activeFocus = cameraFocus

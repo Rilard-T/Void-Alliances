@@ -80,6 +80,23 @@ jobs:
           cp "$APK" void-alliances-starlight.apk
           ls -la void-alliances-starlight.apk
 
+      # [V23-02] Сборка без номера запуска или SHA раньше молча получала
+      # `0.1.0-local`/`local`, и на устройстве нельзя было понять, какая версия
+      # установлена. Теперь CI падает, если метаданные не доехали до APK.
+      - name: Verify build metadata
+        run: |
+          BADGING=$(cat apk-version.txt)
+          echo "$BADGING"
+          echo "GIT_SHA=${GITHUB_SHA} RUN=${GITHUB_RUN_NUMBER}"
+          if ! echo "$BADGING" | grep -qE "versionName='0\.1\.[0-9]+-[0-9a-f]{7}'"; then
+            echo "::error::versionName is not 0.1.<run>-<sha7>: GITHUB_RUN_NUMBER or GIT_SHA did not reach the build."
+            exit 1
+          fi
+          if ! echo "$BADGING" | grep -qE "versionCode='${GITHUB_RUN_NUMBER}'"; then
+            echo "::error::versionCode does not equal the workflow run number."
+            exit 1
+          fi
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:

@@ -19,7 +19,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -72,9 +71,11 @@ object OtaUpdater {
      * `objects.githubusercontent.com`, so the mobile network needs more than the
      * old 2.8 s: 5 s total with 4 s connect/read.
      */
-    private const val CHECK_TIMEOUT_MS = 5_000L
-    private const val CONNECT_TIMEOUT_MS = 4_000
-    private const val READ_TIMEOUT_MS = 4_000
+    private const val CHECK_TIMEOUT_MS = 9_000L
+    private const val CONNECT_TIMEOUT_MS = 6_000
+    private const val READ_TIMEOUT_MS = 6_000
+    private const val CHECK_ATTEMPTS = 2
+    private const val RETRY_DELAY_MS = 900L
     private const val DOWNLOAD_CONNECT_TIMEOUT_MS = 15_000
     private const val DOWNLOAD_READ_TIMEOUT_MS = 60_000
     private const val MAX_REDIRECTS = 5
@@ -104,10 +105,23 @@ object OtaUpdater {
         appContext = context.applicationContext
     }
 
-    fun versionUrl(): String {
-        val built = runCatching { BuildConfig.OTA_VERSION_URL }.getOrDefault("")
-        return built.ifBlank { DEFAULT_VERSION_URL }
+    /**
+     * [V23-02] Адреса метаданных: сборка и второй layout релиза
+     * (`releases/download/latest/...` ↔ `releases/latest/download/...`).
+     * Если файла нет по одному адресу, проверка пробует второй.
+     */
+    fun versionUrls(): List<String> {
+        val url = runCatching { BuildConfig.OTA_VERSION_URL }
+            .getOrDefault("")
+            .trim()
+            .ifEmpty { DEFAULT_VERSION_URL }
+        return listOf(
+            url,
+            url.replace("/releases/download/latest/", "/releases/latest/download/"),
+        ).distinct()
     }
+
+    fun versionUrl(): String = versionUrls().first()
 
     /** Short commit of this build, or null for a local build without a SHA. */
     fun localCommit(): String? =
@@ -140,15 +154,13 @@ object OtaUpdater {
         val result = try {
             // Network must leave the main thread: the splash scope runs on Main,
             // and a blocking socket there throws NetworkOnMainThreadException.
-            val remote = withContext(Dispatchers.IO) {
-                withTimeoutOrNull(CHECK_TIMEOUT_MS) { fetchManifest() }
-                    ?: throw OtaFailure("таймаут проверки (${CHECK_TIMEOUT_MS / 1000} с)")
-            }
+            val remote = withContext(Dispatchers.IO) { fetchManifestWithRetries() }
             decide(remote)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            val reason = describe(error)
+            // Причина и адрес видны сразу: таймаут, DNS, HTTP-код или JSON.
+            val reason = "${describe(error)} · ${versionUrl()}"
             DevLog.warn(TAG, "APK OTA check failed: $reason")
             ApkOtaState(phase = ApkOtaPhase.ERROR, detail = reason)
         }
@@ -294,8 +306,61 @@ object OtaUpdater {
         )
     }
 
+    /**
+     * [V23-02] Две попытки проверки: на холодном старте сеть ещё поднимается,
+     * и один `UnknownHostException` раньше выглядел как глухая ошибка связи.
+     * Повтор идёт только при сетевой ошибке — на HTTP 404 и на разбор JSON
+     * он не поможет.
+     */
+    private fun fetchManifestWithRetries(): ApkOtaManifest {
+        val startedAt = System.currentTimeMillis()
+        var last: Throwable = OtaFailure("проверка не выполнена")
+        for (attempt in 1..CHECK_ATTEMPTS) {
+            val spent = System.currentTimeMillis() - startedAt
+            if (spent >= CHECK_TIMEOUT_MS) {
+                throw OtaFailure("таймаут проверки (${CHECK_TIMEOUT_MS / 1000} с)")
+            }
+            try {
+                return fetchManifest()
+            } catch (error: Throwable) {
+                last = error
+                if (!isRetryable(error)) throw error
+                DevLog.warn(TAG, "check attempt $attempt failed: ${describe(error)}")
+            }
+            if (attempt < CHECK_ATTEMPTS) Thread.sleep(RETRY_DELAY_MS)
+        }
+        throw last
+    }
+
+    /** Сетевые сбои имеют смысл повторить, а HTTP 4xx и JSON — нет. */
+    private fun isRetryable(error: Throwable): Boolean {
+        if (error is UnknownHostException || error is SocketTimeoutException) return true
+        if (error is java.io.IOException) return true
+        val message = error.message.orEmpty()
+        return error is OtaFailure && !message.contains("HTTP 4") && !message.contains("не разобран")
+    }
+
+    /** Метаданные: первый адрес, при 404/403 — второй layout релиза. */
     private fun fetchManifest(): ApkOtaManifest {
-        val url = versionUrl()
+        var lastError: Throwable? = null
+        for (url in versionUrls()) {
+            try {
+                return fetchManifestAt(url)
+            } catch (error: OtaFailure) {
+                if (!isMissingMetadata(error)) throw error
+                DevLog.warn(TAG, "version.json нет по адресу $url: ${error.message}")
+                lastError = error
+            }
+        }
+        throw lastError ?: OtaFailure("version.json: неизвестная ошибка")
+    }
+
+    private fun isMissingMetadata(error: OtaFailure): Boolean {
+        val message = error.message.orEmpty()
+        return message.contains("HTTP 404") || message.contains("HTTP 403")
+    }
+
+    private fun fetchManifestAt(url: String): ApkOtaManifest {
         val connection = openFollowingRedirects(url, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, "version.json")
         val text = try {
             connection.inputStream.use { input ->
@@ -393,8 +458,12 @@ object OtaUpdater {
                 readTimeout = readTimeoutMs
                 // Follow every hop ourselves so a cross-host redirect cannot fail.
                 instanceFollowRedirects = false
+                useCaches = false
                 setRequestProperty("Accept-Encoding", "identity")
                 setRequestProperty("User-Agent", USER_AGENT)
+                // Кэш не должен отдавать старый 404 вместо свежего version.json.
+                setRequestProperty("Cache-Control", "no-cache")
+                setRequestProperty("Pragma", "no-cache")
             }
             val code = try {
                 connection.responseCode
@@ -416,6 +485,7 @@ object OtaUpdater {
             }
             runCatching { connection.errorStream?.close() }
             runCatching { connection.disconnect() }
+            if (code == 404) throw OtaFailure("$purpose: HTTP 404 — файла нет в релизе latest")
             throw OtaFailure("$purpose: HTTP $code")
         }
         throw OtaFailure("$purpose: больше $MAX_REDIRECTS редиректов")
