@@ -11,7 +11,7 @@
 
 ## Проход T3 — разбиение `ActionDrawer.kt` (`T3`)
 
-- **Этап:** T3 — структурное разбиение монолита `ActionDrawer.kt` (~3455 строк) перед проходом 17a. База — `c24921d`, ветка `refactor/t3-split-action-drawer`.
+- **Этап:** T3 — структурное разбиение монолита `ActionDrawer.kt` (~3455 строк) перед проходом 17a. База — `c24921d`, ветка `refactor/t3-split-action-drawer`; коммиты — `ab40232` (хотфикс T1) и `820f1a2` (разбиение) в `main`.
 - **[T3a] Файлы:** один файл разнесён на 6 смысловых модулей в том же пакете `com.voidalliances.app.ui`: `ActionDrawer.kt` (305), `ActionDrawerBuildingSlots.kt` (887), `ActionDrawerPlanet.kt` (1351), `ActionDrawerFleet.kt` (635), `ActionDrawerObjects.kt` (585), `ActionDrawerComponents.kt` (112).
 - **[T3b] Видимость:** `CargoStepperRow`, `FleetShipSelectorRow` и `shipStatReadouts` переведены из `private` в `internal` — их используют соседние файлы пакета. Публичные сигнатуры, вызываемые из `VoidAlliancesApp.kt` и других экранов, не менялись; все три `@Preview` (пустой слот, верфь, `ИНФО`) сохранены в `ActionDrawer.kt`.
 - **Границы:** поведение, UI и логика не менялись — текст функций перенесён без правок (проверено сравнением строк: единственные отличия — три `private` → `internal`). `core/`, рендер и сейвы не тронуты; `assembleDebug` не запускался.
