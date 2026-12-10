@@ -376,7 +376,7 @@ fun PlanetBaseScreen(
         if (backdrop) {
             Box(Modifier.align(Alignment.TopStart).windowInsetsPadding(labelInsets).padding(start = 16.dp, top = 48.dp)) {
                 VisorText(
-                    "БАЗА // ${planet.name.uppercase(Locale.US)}",
+                    "БАЗА · ${planet.name.uppercase(Locale.US)}",
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
                 )
@@ -1100,7 +1100,7 @@ fun SystemMapLayer(
             if (showHeaderLabel) {
                 Box(Modifier.align(Alignment.TopStart).windowInsetsPadding(labelInsets).padding(start = 16.dp, top = 48.dp)) {
                     VisorText(
-                        "СИСТЕМА // ${system?.name?.uppercase(Locale.US) ?: "—"}",
+                        "СИСТЕМА · ${system?.name?.uppercase(Locale.US) ?: "—"}",
                         style = VisorType.micro,
                         color = VisorColors.TextDim,
                     )
@@ -1551,7 +1551,7 @@ fun GalaxyMapLayer(
 
             if (showHeaderLabel) {
                 Box(Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 48.dp)) {
-                    VisorText("ГАЛАКТИКА // ${state.systems.size} СИСТЕМ", style = VisorType.micro, color = VisorColors.TextDim)
+                    VisorText("ГАЛАКТИКА · ${state.systems.size} СИСТЕМ", style = VisorType.micro, color = VisorColors.TextDim)
                 }
             }
         }

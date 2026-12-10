@@ -572,9 +572,9 @@ private fun FlagshipSummaryWell(
     }
     VisorText(
         if (limitReached) {
-            "ЛИМИТ ФЛАГМАНОВ ИСЧЕРПАН · РАЗВИВАЙТЕ СУЩЕСТВУЮЩИЕ НОСИТЕЛИ ДО MK2 / MK3"
+            "Лимит флагманов исчерпан. Развивайте существующие носители до MK2 / MK3."
         } else {
-            "СВОБОДНЫХ СЛОТОВ ${flagshipLimit - flagshipCount} · НОВЫЙ НОСИТЕЛЬ СТРОИТСЯ НА ВЕРФИ БАЗЫ"
+            "Свободных слотов ${flagshipLimit - flagshipCount}. Новый носитель строится на верфи базы."
         },
         style = VisorType.micro,
         color = VisorColors.TextSecondary,
@@ -1262,7 +1262,7 @@ private fun ActiveTransportRuns(
             )
             if (missions.isEmpty()) {
                 VisorText(
-                    "ТРАНСПОРТ ВНЕ БОЕВОГО СТРОЯ · ПОСЛЕ ДОСТАВКИ ОСТАЁТСЯ НА ПЛАНЕТЕ НАЗНАЧЕНИЯ",
+                    "Транспорт не входит в боевой строй. После доставки он остаётся на планете назначения.",
                     style = VisorType.micro,
                     color = VisorColors.TextSecondary,
                     maxLines = 2,
@@ -1494,7 +1494,7 @@ private fun TransportColonyCard(
             VisorText(blocked, style = VisorType.micro, color = VisorColors.Warning, maxLines = 2)
         } else {
             VisorText(
-                if (emptyRun) "ПЕРЕГОН БЕЗ ГРУЗА: 0 ГРУЗА · ТРАНСПОРТ ПРОСТО СМЕНИТ ПЛАНЕТУ"
+                if (emptyRun) "Перегон без груза: транспорт просто сменит планету."
                 else "К ОТПРАВКЕ: ${wholeAmount(cargo.totalUnits)} ГРУЗА · $sendCount ТРАНСПОРТ(ОВ)",
                 style = VisorType.micro,
                 color = VisorColors.Gas,

@@ -521,7 +521,7 @@ private fun GroundPhaseTab(report: BattleReport, accent: Color) {
     ) {
         if (sectors.isEmpty()) {
             VisorPanelShell(accent = accent, modifier = Modifier.fillMaxWidth()) {
-                VisorText("ШТУРМ ПОВЕРХНОСТИ // НЕТ ДАННЫХ", style = VisorType.label, color = accent)
+                VisorText("ШТУРМ ПОВЕРХНОСТИ · НЕТ ДАННЫХ", style = VisorType.label, color = accent)
                 VisorText(
                     "В этом реплее наземная фаза не проводилась или сохранена старой версией.",
                     style = VisorType.micro,
@@ -946,7 +946,7 @@ fun BattleSummaryDialog(
 /** Понятный заголовок: тип операции + человекочитаемая цель, без `BATTLE_...` ID. */
 private fun reportHeaderTitle(report: BattleReport): String {
     val target = report.targetName.ifBlank { report.operationKind.title }
-    return "${report.operationKind.title} // ${target.uppercase()}"
+    return "${report.operationKind.title} · ${target.uppercase()}"
 }
 
 private fun outcomeLabel(report: BattleReport, localPlayerId: String): String {

@@ -337,20 +337,6 @@ fun VoidAlliancesApp(
         debugBiomeOverride?.let { planet.copy(biome = it) } ?: planet
     }
     val activeSystemId = selectedSystemId ?: ownPlanet?.systemId ?: state.systems.firstOrNull()?.id
-    val activeSystem = activeSystemId?.let { state.system(it) }
-    var galaxyCoordsText by remember(activeSystemId) {
-        mutableStateOf(
-            activeSystem?.let { String.format(Locale.US, "%+.1f / %+.1f", it.x, it.y) } ?: "+0.0 / +0.0",
-        )
-    }
-    val focusedSystemPlanet = (selectedRemotePlanetId ?: if (planetPanelOpen) ownPlanet?.id else null)
-        ?.let { state.planet(it) }
-    val systemCoordsText = if (focusedSystemPlanet != null) {
-        val (px, py) = state.planetLocalCoords(focusedSystemPlanet)
-        String.format(Locale.US, "%+.1f / %+.1f", px, py)
-    } else {
-        activeSystem?.let { String.format(Locale.US, "%+.1f / %+.1f", it.x, it.y) } ?: "+0.0 / +0.0"
-    }
     val safeInsets = WindowInsets.safeDrawing.union(WindowInsets.displayCutout)
     val activePalette = StarlightVisorPalette
     val accent = activePalette.accent
@@ -462,10 +448,6 @@ fun VoidAlliancesApp(
                             // с кнопкой отправки флота на штурм.
                             clearSelection()
                             selectedCitadelId = citadel.id
-                        },
-                        onViewportCoordsChange = { gx, gy, zoom ->
-                            // [QA-09] Компактные координаты без обрезки в `…`.
-                            galaxyCoordsText = String.format(Locale.US, "%+.0f / %+.0f · %.1fX", gx, gy, zoom)
                         },
                         showLabels = visorVisible && !overlayOpen,
                         now = now,
@@ -619,9 +601,9 @@ fun VoidAlliancesApp(
             }
             val activeSystemName = activeSystemId?.let { state.system(it)?.name } ?: "—"
             val scaleHeaderLabel = when (scale) {
-                MapScale.GALAXY -> "ГАЛАКТИКА // ${state.systems.size} СИСТЕМ"
-                MapScale.SYSTEM -> "СИСТЕМА // ${activeSystemName.uppercase()}"
-                MapScale.BASE -> "БАЗА // ${(ownPlanet?.name ?: "—").uppercase()}"
+                MapScale.GALAXY -> "ГАЛАКТИКА · ${state.systems.size} СИСТЕМ"
+                MapScale.SYSTEM -> "СИСТЕМА · ${activeSystemName.uppercase()}"
+                MapScale.BASE -> "БАЗА · ${(ownPlanet?.name ?: "—").uppercase()}"
             }
 
             val pendingAllianceApps = state.playerAlliance()?.pendingApplications?.size ?: 0
@@ -705,13 +687,6 @@ fun VoidAlliancesApp(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         VisorText(scaleHeaderLabel, style = VisorType.micro, color = VisorColors.TextDim)
-                        if (scale == MapScale.GALAXY || scale == MapScale.SYSTEM) {
-                            VisorCoordsPill(
-                                prefix = if (scale == MapScale.GALAXY) "GX/GY" else "XY",
-                                coords = if (scale == MapScale.GALAXY) galaxyCoordsText else systemCoordsText,
-                                accent = accent,
-                            )
-                        }
                     }
                     if (scale == MapScale.SYSTEM && systemCameraFocus != null) {
                         VisorButton(
@@ -991,7 +966,7 @@ fun VoidAlliancesApp(
                             // [V11-07] Один заголовок: тип постройки или ПУСТОЙ
                             // СЛОТ · #N (номер слота больше не отдельной строкой).
                             slot != null -> slot.type?.displayName?.uppercase(java.util.Locale.US)
-                                ?: "${if (slot.isOrbitalSlot) "ПУСТОЙ ОРБИТАЛЬНЫЙ СЛОТ" else "ПУСТОЙ СЛОТ"} · #${slot.slotId}"
+                                ?: if (slot.isOrbitalSlot) "ПУСТОЙ ОРБИТАЛЬНЫЙ СЛОТ" else "ПУСТОЙ СЛОТ"
                             planetPanelOwnsScroll -> ownPlanet.name.uppercase(java.util.Locale.US)
                             else -> null
                         },

@@ -113,7 +113,7 @@ fun PrologueDialog(
                         accent = accent,
                         onClaim = { stepId ->
                             onClaim(stepId)
-                            toast = "НАГРАДА ПОЛУЧЕНА: ${item.step.title}"
+                            toast = "Награда получена · ${sentenceCase(item.step.title)}"
                         },
                     )
                 }
@@ -168,14 +168,22 @@ private fun PrologueStepCard(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                VisorText(item.step.title, style = VisorType.micro, color = VisorColors.TextPrimary)
+                VisorText(
+                    sentenceCase(item.step.title),
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
                 VisorBadge(text = statusText, color = statusColor)
             }
             VisorText(
-                item.step.description,
+                sentenceCase(item.step.description),
                 style = VisorType.micro,
                 color = VisorColors.TextSecondary,
                 maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
             VisorText(
                 rewardLabel(item.step),

@@ -430,10 +430,11 @@ private fun TechCard(
         }
 
         VisorText(
-            tech.description,
+            sentenceCase(tech.description),
             style = VisorType.micro,
             color = VisorColors.TextDim,
             maxLines = 3,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
 
         val prereqText = if (tech.prerequisites.isNotEmpty()) {

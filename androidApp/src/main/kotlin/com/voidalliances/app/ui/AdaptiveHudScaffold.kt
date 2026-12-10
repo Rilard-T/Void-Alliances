@@ -410,7 +410,7 @@ private fun AdaptiveHudPreviewSample() {
                 )
             },
             leftContent = { spec ->
-                VisorText("БАЗА // HELIOS PRIME", style = VisorType.micro, color = VisorColors.TextDim)
+                VisorText("БАЗА · HELIOS PRIME", style = VisorType.micro, color = VisorColors.TextDim)
                 ActiveOperationsHud(
                     state = sampleState,
                     now = now,

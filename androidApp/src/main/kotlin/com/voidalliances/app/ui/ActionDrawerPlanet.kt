@@ -996,7 +996,7 @@ fun RemotePlanetActionContent(
         VisorText("ВРЕМЯ ПОЛЁТА: ${formatDuration(eta)}", style = VisorType.micro, color = VisorColors.TextDim)
         if (!isOwnTarget && targetPlanet.ownerId != null && combatSelectedFleet.isNotEmpty() && selectedTroops.isEmpty()) {
             VisorText(
-                "БЕЗ ДЕСАНТА: ОРБИТА БУДЕТ ЗАЧИЩЕНА, НО ПЛАНЕТА НЕ ЗАХВАЧЕНА",
+                "Без десанта орбита будет зачищена, но планета не захвачена.",
                 style = VisorType.micro,
                 color = VisorColors.ProgressAttack,
                 maxLines = 2,
@@ -1004,7 +1004,7 @@ fun RemotePlanetActionContent(
         }
         if (selectedOrigin.garrison.values.any { it > 0 } && troopCapacity <= 0.0) {
             VisorText(
-                "ДЕСАНТ ПЕРЕВОЗИТ ТОЛЬКО НОСИТЕЛЬ (ТРАНСПОРТ — ТОЛЬКО ДЛЯ ГРУЗОВ)",
+                "Десант перевозит только носитель. Транспорт — только для грузов.",
                 style = VisorType.micro,
                 color = VisorColors.TextDim,
                 maxLines = 2,
@@ -1017,7 +1017,7 @@ fun RemotePlanetActionContent(
         VisorText("РАЗВЕДКА ПЛАНЕТЫ", style = VisorType.label, color = accent)
         // Разведка не требует штурмового флагмана: достаточно любого боевого корабля.
         VisorText(
-            "НОСИТЕЛЬ НЕ ТРЕБУЕТСЯ · ДОСТАТОЧНО ОДНОГО КОРАБЛЯ",
+            "Носитель не требуется. Достаточно одного корабля.",
             style = VisorType.micro,
             color = VisorColors.XylarAccent,
             maxLines = 2,
@@ -1069,7 +1069,7 @@ fun RemotePlanetActionContent(
     val transportSection: @Composable () -> Unit = {
         VisorText("СНАБЖЕНИЕ / ТРАНСПОРТ", style = VisorType.label, color = VisorColors.VesperaSecondary)
         VisorText(
-            "ГРУЗЫ MTL / GAS / CRY И СНАБЖЕНИЕ КОЛОНИЙ · НЕ ВХОДИТ В БОЕВОЙ СТРОЙ",
+            "Грузы MTL / GAS / CRY и снабжение колоний. Транспорт не входит в боевой строй.",
             style = VisorType.micro,
             color = VisorColors.TextDim,
             maxLines = 2,
@@ -1431,10 +1431,11 @@ fun PlanetBaseSplitPanel(
                                 modifier = Modifier.heightIn(min = 24.dp),
                             )
                             VisorText(
-                                selectedSlot.type?.let { "${shortName(it)} · #${selectedSlot.slotId}" }
-                                    ?: "ПУСТОЙ СЛОТ · #${selectedSlot.slotId}",
+                                selectedSlot.type?.let { shortName(it) } ?: "ПУСТОЙ СЛОТ",
                                 style = VisorType.micro,
                                 color = VisorColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
                             if (selectedSlot.integrity < 100) {

@@ -110,7 +110,7 @@ fun ActiveOperationsHud(
     val operations = buildList {
         // 0. Incoming pirate raids
         pendingRaids.forEach { raid ->
-            val planetName = state.planet(raid.targetPlanetId)?.name?.uppercase(Locale.US) ?: raid.targetPlanetId
+            val planetName = state.planet(raid.targetPlanetId)?.name?.uppercase(Locale.US) ?: "ПЛАНЕТА"
             val intel = RaidIntel.report(
                 raid = raid,
                 scannerLevel = raidScannerLevel,
@@ -275,7 +275,7 @@ fun ActiveOperationsHud(
 
         // 5. Active fleets (transports, scouts, attacks, PvE raids, returning)
         state.fleets.forEach { mission ->
-            val originName = state.planet(mission.originPlanetId)?.name?.uppercase(Locale.US) ?: mission.originPlanetId
+            val originName = state.planet(mission.originPlanetId)?.name?.uppercase(Locale.US) ?: "ПЛАНЕТА"
             val targetName = mission.targetName?.uppercase(Locale.US)
                 ?: mission.targetPlanetId?.let { state.planet(it)?.name?.uppercase(Locale.US) }
                 ?: mission.targetAnomalyId?.let { state.anomaly(it)?.type?.displayName?.uppercase(Locale.US) ?: "АНОМАЛИЯ" }

@@ -302,7 +302,13 @@ fun SlotActionContent(
                 .coerceAtLeast(slot.effectiveLevel),
             config = balanceConfig,
         )
-        VisorText(effect.description, style = VisorType.micro, color = VisorColors.TextDim)
+        VisorText(
+            sentenceCase(effect.description),
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+            maxLines = 3,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
         VisorText("Сейчас: ${effect.current}", style = VisorType.micro, color = accent)
         if (!blockedByCap) {
             VisorText("След. ур.: ${effect.next}", style = VisorType.micro, color = VisorColors.VesperaAccent)
@@ -315,7 +321,7 @@ fun SlotActionContent(
             )
             if (!hasRes) {
                 VisorText(
-                    "НЕ ХВАТАЕТ НА СКЛАДЕ ПЛАНЕТЫ · ПЕРЕВЕЗИ РЕСУРСЫ ФЛОТОМ",
+                    "Не хватает ресурсов на складе планеты. Перевези их флотом.",
                     style = VisorType.micro,
                     color = VisorColors.ProgressAttack,
                 )
@@ -429,7 +435,7 @@ fun SlotActionContent(
                     )
                 }
                 VisorText(
-                    "${buildEffect.current} · ${buildEffect.description}",
+                    "${buildEffect.current} · ${sentenceCase(buildEffect.description)}",
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
                     maxLines = 2,
@@ -473,7 +479,7 @@ fun SlotActionContent(
 
         Spacer(Modifier.height(4.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-        VisorText("ВЕРФЬ // ПРОИЗВОДСТВО КОРАБЛЕЙ", style = VisorType.label, color = accent)
+        VisorText("ВЕРФЬ · ПРОИЗВОДСТВО КОРАБЛЕЙ", style = VisorType.label, color = accent)
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ShipTier.entries.forEach { tier ->
@@ -676,7 +682,7 @@ fun SlotActionContent(
     if (slot.type == BuildingType.BARRACKS && slot.level >= 1) {
         Spacer(Modifier.height(4.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-        VisorText("КАЗАРМЫ // НАЙМ ДЕСАНТА", style = VisorType.label, color = accent)
+        VisorText("КАЗАРМЫ · НАЙМ ДЕСАНТА", style = VisorType.label, color = accent)
         TroopType.entries.forEach { troop ->
             val cost1 = TroopCatalog.cost(troop, 1)
             val buildSec = TroopCatalog.buildSeconds(troop)
@@ -787,7 +793,7 @@ fun SlotActionContent(
         val remainingOrbitalCapacity = (orbitalCap - slot.level - queuedTurrets).coerceAtLeast(0)
         Spacer(Modifier.height(4.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-        VisorText("ОРБИТАЛЬНАЯ ОБОРОНА // ТУРЕЛИ", style = VisorType.label, color = accent)
+        VisorText("ОРБИТАЛЬНАЯ ОБОРОНА · ТУРЕЛИ", style = VisorType.label, color = accent)
         if (remainingOrbitalCapacity <= 0) {
             VisorText(
                 "Лимит турелей ограничен уровнем Штаба",

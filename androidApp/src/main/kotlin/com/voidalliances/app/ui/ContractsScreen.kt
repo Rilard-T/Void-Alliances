@@ -496,13 +496,13 @@ private fun DeclineConfirmCard(
                 )
                 VisorText(
                     buildString {
-                        append("ПОСЛЕ ОТКАЗА: ")
-                        append(cooldownLabel)
-                        append(". ДОСТАВЛЕННЫЕ РЕСУРСЫ НЕ ВЕРНУТСЯ")
+                        append("После отказа: ")
+                        append(cooldownLabel.lowercase())
+                        append(". Доставленные ресурсы не вернутся")
                         if (contract.deliveredAmount > 0) {
                             append(": ${contract.deliveredAmount} ")
                             append(contract.resource.shortLabel)
-                            append(" ОСТАНУТСЯ У СВЯЗНОГО")
+                            append(" останутся у связного")
                         }
                         append(".")
                     },
@@ -614,10 +614,11 @@ private fun ContractCard(
 
         if (expanded) {
             VisorText(
-                contract.detail,
+                sentenceCase(contract.detail),
                 style = VisorType.micro,
                 color = VisorColors.TextDim,
                 maxLines = 3,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
             val rewardParts = buildList {
                 val resText = formatResources(contract.reward)

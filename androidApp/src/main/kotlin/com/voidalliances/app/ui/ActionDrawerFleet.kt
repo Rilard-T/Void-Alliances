@@ -96,7 +96,7 @@ fun MissionFocusContent(
     onBoost: () -> Unit,
     onReturnToSystem: () -> Unit,
 ) {
-    val originName = state.planet(mission.originPlanetId)?.name?.uppercase(Locale.US) ?: mission.originPlanetId
+    val originName = state.planet(mission.originPlanetId)?.name?.uppercase(Locale.US) ?: "ПЛАНЕТА"
     val targetName = mission.targetName?.uppercase(Locale.US)
         ?: mission.targetPlanetId?.let { state.planet(it)?.name?.uppercase(Locale.US) }
         ?: mission.targetAnomalyId?.let { state.anomaly(it)?.type?.displayName?.uppercase(Locale.US) }

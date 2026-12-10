@@ -696,7 +696,7 @@ fun ProfileDialog(
         ) {
             VisorModalHeader(
                 title = player.nickname.uppercase(Locale.US),
-                subtitle = "${profile.rank} // ${player.faction.visorPalette().title} // ${profile.colonyCount} КОЛОНИЙ",
+                subtitle = "${profile.rank} · ${player.faction.visorPalette().title} · ${profile.colonyCount} КОЛОНИЙ",
                 accent = accent,
                 onClose = onDismiss,
                 leading = { PlayerAvatar(player.faction, player.nickname, size = 28.dp) },
@@ -905,9 +905,11 @@ fun CosmeticsDialog(
                     }
                     Spacer(Modifier.height(4.dp))
                     VisorText(
-                        "ПОКУПКА СПИСЫВАЕТ ТОЛЬКО STL И НЕ ВЛИЯЕТ НА БОЙ, ДОБЫЧУ И ТАЙМЕРЫ.",
+                        "Покупка списывает только STL и не влияет на бой, добычу и таймеры.",
                         style = VisorType.micro,
                         color = VisorColors.TextDim,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -1672,6 +1674,22 @@ fun VisorProgressBar(
 }
 
 /**
+ * Приводит длинный служебный текст к регистру предложения: убирает сплошной КАПС
+ * у описаний и подсказок, сохраняя короткие заголовки, чипы и кнопки в верхнем регистре.
+ */
+fun sentenceCase(text: String): String {
+    if (text.isBlank()) return text
+    val lowered = text.lowercase()
+    val out = StringBuilder(lowered.length)
+    var capitalizeNext = true
+    lowered.forEach { ch ->
+        out.append(if (capitalizeNext && ch.isLetter()) ch.uppercaseChar() else ch)
+        capitalizeNext = ch in charArrayOf('.', '!', '?', ':', '\n')
+    }
+    return out.toString()
+}
+
+/**
  * Капсула-тост ошибок и предупреждений: тёмная подложка, цветная рамка.
  * Заменяет сырой красный текст, висящий поверх космоса.
  */
@@ -1680,7 +1698,7 @@ fun VisorToast(
     message: String,
     modifier: Modifier = Modifier,
     tone: Color = VisorColors.Danger,
-    prefix: String = "ERR",
+    prefix: String = "ОШИБКА",
 ) {
     val shape = remember { RoundedCornerShape(4.dp) }
     Row(
@@ -1699,7 +1717,7 @@ fun VisorToast(
                 .background(tone, RoundedCornerShape(1.dp)),
         )
         VisorText(
-            "$prefix // $message",
+            "$prefix · $message",
             style = VisorType.micro,
             color = tone,
             maxLines = 2,
