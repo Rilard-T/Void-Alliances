@@ -265,6 +265,9 @@ class StarSystemRenderer(
 
     fun applyDrag(dx: Float, dy: Float) {
         markActive()
+        // [V20-10] Ручное перетаскивание сразу отменяет 900-мс окно
+        // автодоворота на выбранный флот: камера не спорит с пальцем.
+        focusAlignUntilMs = 0L
         val s = 0.0022f
         yaw -= dx * s
         // [V26-04] На БАЗЕ коридор наклона сужается до [-25°, +25°]: сфера не
@@ -296,6 +299,8 @@ class StarSystemRenderer(
 
     fun applyZoom(scaleFactor: Float) {
         markActive()
+        // [V20-10] Pinch тоже отменяет автодоворот камеры на флот.
+        focusAlignUntilMs = 0L
         // Масштаб меняет только желаемую дистанцию; фактическая дистанция
         // догоняет её плавно в onDrawFrame, поэтому после отпускания жеста
         // камера не «откатывается» и не прыгает. Ручной pinch отменяет автооткат.

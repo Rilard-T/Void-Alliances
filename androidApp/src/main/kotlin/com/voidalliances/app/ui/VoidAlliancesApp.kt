@@ -866,7 +866,10 @@ fun VoidAlliancesApp(
                 leftContent = { _ ->
                     // [V26-05] Чип колонии убран из нижнего ряда — сводка
                     // «Империя» доступна компактным чипом в левой колонке.
-                    if (!overlayOpen && scale != MapScale.BASE && ownedPlanets.isNotEmpty()) {
+                    // [V20-10] Правая шторка не должна прятать чип: он остаётся
+                    // видимым и кликабельным, пока нет модального слоя, и всегда
+                    // открывает `EmpireOverviewDialog`.
+                    if (!modalOpen && scale != MapScale.BASE && ownedPlanets.isNotEmpty()) {
                         VisorChip(
                             label = "ИМПЕРИЯ · ${ownedPlanets.size}",
                             selected = false,

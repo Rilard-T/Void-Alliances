@@ -2077,7 +2077,7 @@ enum class VisorBracketStatus { IDLE, ALERT, DANGER }
 fun localizedAllianceName(name: String): String = when (name.trim()) {
     "Vespera Compact" -> "Весперский Пакт"
     "Aegis Accord" -> "Согласие Эгиды"
-    "Xylar Vanguard" -> "Авангард Зилара"
+    "Xylar Vanguard" -> "Авангард Ксилара"
     "Varden Veil" -> "Покров Вардена"
     else -> name
 }
