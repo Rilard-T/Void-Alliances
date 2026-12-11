@@ -59,10 +59,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -962,9 +964,14 @@ fun SystemMapLayer(
                 // моделью, а не считаются отдельной дугой вокруг планеты.
                 val markerX = posX.coerceIn(36.dp, (maxW - 36.dp).coerceAtLeast(36.dp))
                 val markerY = (posY - 18.dp).coerceIn(42.dp, (maxH - 42.dp).coerceAtLeast(42.dp))
+                // [V24-14] Бейдж активной миссии уходит по верхней дуге вправо:
+                // не наезжает на подпись планеты и маркер флота `[14]`.
+                val badgeX = (markerX + 10.dp)
+                    .coerceAtMost((maxW - 92.dp).coerceAtLeast(6.dp))
+                val badgeY = (markerY - 30.dp).coerceAtLeast(22.dp)
                 Box(
                     Modifier
-                        .offset(x = markerX - 44.dp, y = markerY - 12.dp)
+                        .offset(x = badgeX, y = badgeY)
                         .width(88.dp)
                         .defaultMinSize(minWidth = 36.dp, minHeight = 36.dp)
                         .pointerInput(mission.missionId) {
@@ -989,7 +996,7 @@ fun SystemMapLayer(
                             color = badgeColor,
                         )
                     }
-                    Canvas(Modifier.padding(top = 15.dp).size(24.dp)) {
+                    Canvas(Modifier.padding(top = 4.dp).size(24.dp)) {
                         val r = size.width / 2f
                         drawCircle(
                             color = badgeColor.copy(alpha = if (isSelected) 0.30f else 0.14f),
@@ -1341,6 +1348,9 @@ fun GalaxyMapLayer(
     showLabels: Boolean = true,
     showHeaderLabel: Boolean = false,
     now: Long = System.currentTimeMillis(),
+    /** [V24-20] DEV-демо 300 систем: компактная телеметрия поверх карты. */
+    demoMode: Boolean = false,
+    demoTotal: Int = 0,
 ) {
     // Камера: панорамирование и зум по всей рабочей области экрана.
     var panOffset by remember { mutableStateOf(Offset.Zero) }
@@ -1355,6 +1365,8 @@ fun GalaxyMapLayer(
     var query by remember { mutableStateOf("") }
     var bookmarks by remember { mutableStateOf(emptyList<String>()) }
     var homeCycle by remember { mutableStateOf(0) }
+    // [V24-20] Живой счётчик кадров для строки телеметрии демо-режима.
+    var demoFps by remember { mutableIntStateOf(0) }
 
     val currentOnCoordsChange by rememberUpdatedState(onViewportCoordsChange)
     val currentOnSystem by rememberUpdatedState(onSystem)
@@ -1856,17 +1868,23 @@ fun GalaxyMapLayer(
                     val py = nebula.ny * h + pan.y * nebula.depth
                     val radius = nebula.radius * minOf(w, h) * (0.9f + (zoom - 1f) * 0.2f)
                     if (!Offset(px, py).isOnScreen(w, h, radius)) return@forEach
+                    // [V24-09] Мягкий край без квадратных/прямоугольных границ:
+                    // альфа уходит в 0f уже на 0.72 радиуса, а сама окружность
+                    // рисуется чуть шире градиента, поэтому на краю `r = 1.0f`
+                    // нет ни клипа, ни видимой кромки пятна.
+                    val softRadius = radius * 1.25f
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(
-                                nebula.color.copy(alpha = 0.16f),
-                                nebula.color.copy(alpha = 0.05f),
-                                Color.Transparent,
+                            colorStops = arrayOf(
+                                0.0f to nebula.color.copy(alpha = 0.16f),
+                                0.30f to nebula.color.copy(alpha = 0.05f),
+                                0.72f to Color.Transparent,
+                                1.0f to Color.Transparent,
                             ),
                             center = Offset(px, py),
-                            radius = radius,
+                            radius = softRadius,
                         ),
-                        radius = radius,
+                        radius = softRadius,
                         center = Offset(px, py),
                     )
                 }
@@ -2191,10 +2209,12 @@ fun GalaxyMapLayer(
         }
 
         // --- HUD: слои карты ---
+        // [V24-03] Чипы слоёв стоят строго ниже шапки `ГАЛАКТИКА` с запасом:
+        // раньше они наезжали на заголовок в левом верхнем углу.
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(start = 12.dp, top = 44.dp),
+                .padding(start = 12.dp, top = 78.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -2468,6 +2488,46 @@ fun GalaxyMapLayer(
                     "ГАЛАКТИКА · ${state.systems.size} СИСТЕМ · ${String.format(Locale.US, "×%.2f", zoomScale)}",
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
+                )
+            }
+        }
+
+        // [V24-20] Телеметрия демо-галактики: FPS и число видимых систем.
+        if (demoMode) {
+            val total = demoTotal.coerceAtLeast(state.systems.size)
+            LaunchedEffect(Unit) {
+                var frames = 0
+                var windowStart = 0L
+                while (true) {
+                    withFrameNanos { frameTime ->
+                        if (windowStart == 0L) windowStart = frameTime
+                        frames += 1
+                        val elapsed = frameTime - windowStart
+                        if (elapsed >= 500_000_000L) {
+                            demoFps = ((frames * 1_000_000_000L) / elapsed).toInt()
+                            frames = 0
+                            windowStart = frameTime
+                        }
+                    }
+                }
+            }
+            val visible = remember(
+                state.systems, zoomScale, panOffset, maxWPx, maxHPx, demoMode,
+            ) {
+                if (!demoMode || maxWPx <= 1f || maxHPx <= 1f) {
+                    0
+                } else {
+                    state.systems.count { system ->
+                        projectSystem(system, maxWPx, maxHPx, zoomScale, panOffset)
+                            .isOnScreen(maxWPx, maxHPx, 12f)
+                    }
+                }
+            }
+            Box(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 44.dp)) {
+                VisorText(
+                    "ДЕМО $total · FPS $demoFps · ВИДНО $visible/$total",
+                    style = VisorType.micro,
+                    color = VisorColors.AccentHighlight,
                 )
             }
         }

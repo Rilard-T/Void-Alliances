@@ -45,6 +45,14 @@ enum class NpcBroker(
         fun ordered(): List<NpcBroker> = entries.toList()
         fun fromName(raw: String?): NpcBroker? = entries.firstOrNull { it.name == raw }
     }
+
+    /** [V24-12] Русское имя связного для карточек и журнала событий. */
+    val displayNameRu: String
+        get() = when (this) {
+            AEGIS_UNION -> "Пакт Эгиды"
+            VESPERA_PACT -> "Пакт Весперы"
+            XYLAR_HIVE -> "Улей Ксилар"
+        }
 }
 
 /** Ресурс, который связной принимает по контракту. */
@@ -457,7 +465,7 @@ object Contracts {
             broker = broker,
             kind = kind,
             title = title,
-            detail = "СВЯЗНОЙ ${broker.displayName} · ДОСТАВИТЬ $required " +
+            detail = "Связной · ${broker.displayNameRu} · ДОСТАВИТЬ $required " +
                 "${broker.resource.shortLabel} НА СКЛАД СВЯЗНОГО",
             resource = broker.resource,
             requiredAmount = required,

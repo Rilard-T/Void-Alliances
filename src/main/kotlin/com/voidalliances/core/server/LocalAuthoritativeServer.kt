@@ -728,26 +728,44 @@ class LocalAuthoritativeServer(
                 // Орбитальный таймер уже истёк: сбор строго бесплатный.
                 return@mutate current
             }
-            if (mission.status != MissionStatus.ARRIVED) {
-                throw GameException(GameErrorCode.INVALID_REQUEST, "Миссия $missionId ещё не прибыла")
+            // [V24-19] ФОРСАЖ больше не «схлопывает» миссию и не телепортирует
+            // флот домой: он сокращает только текущую фазу, а исход считает тот
+            // же `advance`, что и обычный таймер. Поэтому:
+            //  - TRANSIT   -> прилёт и орбитальная процедура на цели;
+            //  - ARRIVED   -> результат/трофеи процедуры и честный RETURNING;
+            //  - RETURNING -> завершение обратного рейса на базу.
+            val phaseEndsAt: Long = when (mission.status) {
+                MissionStatus.IN_TRANSIT -> mission.arrivalTime
+                MissionStatus.ARRIVED -> mission.orbitEndsAt
+                MissionStatus.RETURNING -> mission.arrivalTime
+                else -> throw GameException(
+                    GameErrorCode.INVALID_REQUEST,
+                    "Миссия $missionId уже завершена"
+                )
             }
-            val remainingMs = (mission.orbitEndsAt - now).coerceAtLeast(0L)
+            val remainingMs = (phaseEndsAt - now).coerceAtLeast(0L)
             val coreCost = if (remainingMs > 0L) {
-                current.chargeCores(mission.orbitEndsAt, now, SpeedupKind.MISSION)
+                current.chargeCores(phaseEndsAt, now, SpeedupKind.MISSION)
             } else {
                 0L
             }
             val forced = current.copy(
                 player = current.player.copy(voidCores = current.player.voidCores - coreCost),
                 fleets = current.fleets.map { m ->
-                    // Сжимаем процедуру до минимума, но строго больше её начала:
-                    // иначе advance воспримет таймер как «некорректный» и восстановит
-                    // полную длительность, и флот останется на орбите.
-                    if (m.missionId == missionId) {
-                        val started = if (m.orbitStartedAt > 0L) m.orbitStartedAt else m.arrivalTime
-                        m.copy(orbitEndsAt = (started + 1L).coerceAtMost(m.orbitEndsAt))
-                    } else {
-                        m
+                    if (m.missionId != missionId) return@map m
+                    when (m.status) {
+                        // Полёт к цели: флот сразу прибывает и начинает процедуру.
+                        MissionStatus.IN_TRANSIT -> m.copy(arrivalTime = now)
+                        // Орбита задания: сжимаем процедуру до минимума, но строго
+                        // больше её начала — иначе `advance` восстановит полную
+                        // длительность, и флот останется на орбите.
+                        MissionStatus.ARRIVED -> {
+                            val started = if (m.orbitStartedAt > 0L) m.orbitStartedAt else m.arrivalTime
+                            m.copy(orbitEndsAt = (started + 1L).coerceAtMost(m.orbitEndsAt))
+                        }
+                        // Обратный рейс: флот долетает до базы своим кодом `advance`.
+                        MissionStatus.RETURNING -> m.copy(arrivalTime = now)
+                        else -> m
                     }
                 }
             )
@@ -2612,10 +2630,11 @@ class LocalAuthoritativeServer(
                 cargo = cargoReturn ?: mission.cargo,
                 status = MissionStatus.RETURNING,
                 // Обратный рейс идёт по тому же маршруту и тоже с анимацией на карте.
+                // [V24-19] Минимум 1 с: возврат всегда виден как перелёт, а не телепорт.
                 orbitStartedAt = 0L,
                 orbitEndsAt = 0L,
                 departureTime = now,
-                arrivalTime = now + seconds * 1000L
+                arrivalTime = now + seconds.coerceAtLeast(1L) * 1000L
             )
         }
 
@@ -3679,8 +3698,8 @@ class LocalAuthoritativeServer(
             "ЗАЩИТА ${outcome.defense.total} · ПИРАТЫ ${outcome.raidPower} · ПОБЕДА"
         } else {
             "ЗАЩИТА ${outcome.defense.total} · ПИРАТЫ ${outcome.raidPower} · " +
-                "−${outcome.looted.metal.toInt()} M · −${outcome.looted.gas.toInt()} G · " +
-                "−${outcome.looted.crystals.toInt()} C"
+                "−${outcome.looted.metal.toInt()} MTL · −${outcome.looted.gas.toInt()} GAS · " +
+                "−${outcome.looted.crystals.toInt()} CRY"
         }
         return EmpireEvent(
             id = "evt_${UUID.randomUUID()}",

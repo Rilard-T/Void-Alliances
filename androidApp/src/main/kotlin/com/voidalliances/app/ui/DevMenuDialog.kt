@@ -68,6 +68,9 @@ fun DevMenuDialog(
     onDismiss: () -> Unit,
     scope: CoroutineScope,
     accent: Color = VisorColors.VesperaSecondary,
+    /** [V24-20] Демо-галактика на 300 систем поверх экрана `ГАЛАКТИКА`. */
+    galaxyDemoEnabled: Boolean = false,
+    onToggleGalaxyDemo: (Boolean) -> Unit = {},
 ) {
     val transport = game as? LocalServerTransport
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -151,6 +154,27 @@ fun DevMenuDialog(
                         modifier = Modifier.weight(1f).height(26.dp),
                     )
                 }
+            }
+            // [V24-20] Демо-карта живёт только в памяти и не трогает сейв:
+            // выключение мгновенно возвращает обычную галактику игрока.
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorChip(
+                    label = "Демо Галактики · 300 систем",
+                    selected = galaxyDemoEnabled,
+                    accent = VisorColors.VesperaAccent,
+                    onClick = { onToggleGalaxyDemo(!galaxyDemoEnabled) },
+                )
+                VisorText(
+                    if (galaxyDemoEnabled) "ВКЛ · ВХОД В СИСТЕМУ ЗАБЛОКИРОВАН" else "ВЫКЛ · РЕАЛЬНЫЙ СЕЙВ",
+                    style = VisorType.micro,
+                    color = VisorColors.TextDim,
+                    maxLines = 1,
+                )
             }
             statusMessage?.let { msg ->
                 Spacer(Modifier.height(6.dp))

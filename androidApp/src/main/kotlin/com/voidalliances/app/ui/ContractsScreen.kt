@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -142,9 +143,13 @@ fun ContractsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // [V24-12] Чипы склада живут в своей клипованной полосе:
+                    // они больше не рисуются поверх правого блока остатков
+                    // (артефакт «UА СКЛАД») и не режутся о край экрана.
                     Row(
                         Modifier
                             .weight(1f)
+                            .clipToBounds()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -205,8 +210,9 @@ fun ContractsScreen(
                             "СКЛАД " + formatResources(selectedPlanet.resources),
                             style = VisorType.micro,
                             color = VisorColors.TextDim,
-                            maxLines = 2,
-                            modifier = Modifier.widthIn(max = 190.dp),
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 150.dp),
                         )
                     }
                 }

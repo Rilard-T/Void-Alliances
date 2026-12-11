@@ -156,7 +156,7 @@ fun GameState.commanderProfile(config: BalanceConfig = balanceConfig): Commander
     }
 
     return CommanderProfile(
-        factionName = player.faction.displayName,
+        factionName = player.faction.displayNameRu,
         rank = rankOf(topHq),
         colonyCount = owned.size,
         totalResources = empireResources(),

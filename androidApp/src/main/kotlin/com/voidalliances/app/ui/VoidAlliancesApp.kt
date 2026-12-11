@@ -211,6 +211,12 @@ fun VoidAlliancesApp(
     var orbitFlagshipRenameTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     // Быстрый вход в «ФЛОТ → ТРАНСПОРТ»: планета-цель из карточки колонии.
     var cargoRunTargetId by remember { mutableStateOf<String?>(null) }
+    // [V24-04] Стартовая вкладка «ФЛОТ» из вкладки ФЛОТ на базе (1 — ТРАНСПОРТ).
+    var fleetTabRequest by remember { mutableStateOf<Int?>(null) }
+    // [V24-20] DEV-демо карты: только в памяти, реальный сейв не меняется.
+    var galaxyDemoEnabled by remember { mutableStateOf(false) }
+    // Короткое сообщение вместо ошибки (например, блок входа в демо-систему).
+    var notice by remember { mutableStateOf<String?>(null) }
     // План загрузки «Флот и десант» по планетам: общий для раздела
     // и для окна отправки миссии с этой планеты-источника, чтобы десант
     // не приходилось набирать заново.
@@ -548,6 +554,14 @@ fun VoidAlliancesApp(
         }
     }
 
+    // Короткое служебное сообщение живёт 2 с и не требует закрытия.
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            delay(2_000L)
+            notice = null
+        }
+    }
+
     fun collectMissionSafely(missionId: String) {
         scope.launch {
             runCatching { game.collectMission(missionId) }
@@ -603,14 +617,27 @@ fun VoidAlliancesApp(
                     // успевает исчезнуть и на кадр просвечивала серым при
                     // переходе СИСТЕМА → ГАЛАКТИКА.
                     Box(Modifier.fillMaxSize().background(VisorColors.Void).zIndex(1.5f))
+                    // [V24-20] Демо-галактика на 300 систем собирается в
+                    // памяти и не перезаписывает сейв игрока.
+                    val demoState = if (galaxyDemoEnabled) {
+                        remember { demoGalaxyGameState(300) }
+                    } else {
+                        null
+                    }
                     GalaxyMapLayer(
-                        state = uiState,
+                        state = demoState ?: uiState,
                         accent = accent,
                         selectedSystemId = activeSystemId,
+                        demoMode = demoState != null,
+                        demoTotal = 300,
                         onSystem = { system ->
-                            selectedSystemId = system.id
-                            clearSelection()
-                            scale = MapScale.SYSTEM
+                            if (demoState != null) {
+                                notice = "Демо-режим: вход в систему отключён"
+                            } else {
+                                selectedSystemId = system.id
+                                clearSelection()
+                                scale = MapScale.SYSTEM
+                            }
                         },
                         onCitadel = { citadel ->
                             // Тап по маркеру открывает карточку цитадели
@@ -1100,6 +1127,9 @@ fun VoidAlliancesApp(
             ) {
                 error?.let { message ->
                     VisorToast(message = message, tone = VisorColors.Danger)
+                }
+                notice?.let { message ->
+                    VisorToast(message = message, tone = VisorColors.AccentHighlight)
                 }
             }
 
@@ -1642,32 +1672,52 @@ fun VoidAlliancesApp(
                                 style = VisorType.micro,
                                 color = VisorColors.TextDim,
                             )
+                            // [V24-04] Кнопки действительно открывают сценарий
+                            // вылета: нужна вкладка «ФЛОТ» с «ПЕРЕМЕСТИТЬ» или
+                            // «ТРАНСПОРТ». Раньше они ставили цель = сама база,
+                            // отправка блокировалась и тап ни к чему не вёл.
+                            val canRelocate = splitFlagship != null && ownedPlanetIds.size > 1
+                            val canTransport = transports.isNotEmpty() && ownedPlanetIds.size > 1
                             VisorPrimaryButton(
                                 label = "ПЕРЕБРОСКА ФЛОТА",
                                 accent = accent,
-                                enabled = ownedPlanetIds.size > 1,
+                                enabled = canRelocate,
                                 onClick = {
-                                    remoteStartTab = 0
-                                    selectedAnomalyId = null
-                                    selectedSlotId = null
-                                    planetPanelOpen = false
-                                    selectedRemotePlanetId = ownPlanet.id
+                                    clearSelection()
+                                    fleetTabRequest = 0
+                                    cargoRunTargetId = null
+                                    showFleetTroops = true
                                 },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
                             )
+                            if (!canRelocate) {
+                                VisorText(
+                                    "НЕТ ДОСТУПНОГО ФЛАГМАНА НА ОРБИТЕ",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextDim,
+                                    maxLines = 1,
+                                )
+                            }
                             VisorPrimaryButton(
                                 label = "ТРАНСПОРТ",
                                 accent = VisorColors.Gas,
-                                enabled = ownedPlanetIds.size > 1,
+                                enabled = canTransport,
                                 onClick = {
-                                    remoteStartTab = 1
-                                    selectedAnomalyId = null
-                                    selectedSlotId = null
-                                    planetPanelOpen = false
-                                    selectedRemotePlanetId = ownPlanet.id
+                                    clearSelection()
+                                    fleetTabRequest = 1
+                                    cargoRunTargetId = null
+                                    showFleetTroops = true
                                 },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
                             )
+                            if (!canTransport) {
+                                VisorText(
+                                    "НЕТ СВОБОДНОГО ТРАНСПОРТА НА КОЛОНИИ",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextDim,
+                                    maxLines = 1,
+                                )
+                            }
                         },
                         infoContent = {
                             PlanetActionContent(
@@ -1788,6 +1838,14 @@ fun VoidAlliancesApp(
                             onDismiss = { showAdminPanel = false },
                             scope = scope,
                             accent = accent,
+                            galaxyDemoEnabled = galaxyDemoEnabled,
+                            onToggleGalaxyDemo = { enabled ->
+                                galaxyDemoEnabled = enabled
+                                if (enabled) {
+                                    clearSelection()
+                                    scale = MapScale.GALAXY
+                                }
+                            },
                         )
                     }
 
@@ -2029,6 +2087,7 @@ fun VoidAlliancesApp(
                             flagshipLimit = flagshipLimit,
                             now = now,
                             initialTransportTargetId = cargoRunTargetId,
+                            initialFleetTab = fleetTabRequest,
                             onRenameFlagship = { flagshipId, name ->
                                 run { game.renameFlagship(flagshipId, name) }
                             },
@@ -2109,6 +2168,7 @@ fun VoidAlliancesApp(
                             onClose = {
                                 showFleetTroops = false
                                 cargoRunTargetId = null
+                                fleetTabRequest = null
                             },
                         )
                     }
@@ -2419,7 +2479,8 @@ private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
                     // Случайный тап не должен прерывать выбор/загрузку обновления.
                     .clickable(enabled = quiet || tapToContinue) { visible = false },
             )
-            // Мягкая виньетка по бокам: поля `Fit` переходят в фон `#080D16`.
+            // [V24-17] Мягкая виньетка: боковые поля `Fit` и углы арта
+            // растворяются в фоне `#080D16` без видимых обрезанных краёв.
             Box(
                 Modifier
                     .fillMaxSize()
@@ -2429,6 +2490,17 @@ private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
                             0.10f to Color.Transparent,
                             0.90f to Color.Transparent,
                             1f to VisorColors.BgDeep,
+                        ),
+                    ),
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            0.55f to Color.Transparent,
+                            0.82f to VisorColors.BgDeep.copy(alpha = 0.45f),
+                            1.0f to VisorColors.BgDeep,
                         ),
                     ),
             )

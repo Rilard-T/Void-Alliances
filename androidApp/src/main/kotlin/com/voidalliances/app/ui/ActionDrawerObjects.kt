@@ -279,7 +279,8 @@ fun AnomalyActionContent(
             if (peaceful) {
                 VisorText("МИРНЫЙ СИГНАЛ: ОХРАНЫ НЕТ", style = VisorType.micro, color = VisorColors.XylarAccent)
             } else {
-                VisorText("ОХРАНА (${anomaly.guardFaction.displayName}): ${anomaly.guardFleet.values.sum()} КОР.", style = VisorType.micro, color = VisorColors.ProgressAttack)
+                // [V24-06] Фракция охраны — по-русски, без сырого `Xylar Hive`.
+                VisorText("ОХРАНА (${anomaly.guardFaction.displayNameRu}): ${anomaly.guardFleet.values.sum()} КОР.", style = VisorType.micro, color = VisorColors.ProgressAttack)
                 if (Economy.revealsFleetComposition(scannerLevel)) {
                     VisorText(
                         "СОСТАВ ОХРАНЫ: ${anomaly.guardFleet.entries.joinToString(" · ") { "${it.key.hull.displayName} ${it.value}" }}",

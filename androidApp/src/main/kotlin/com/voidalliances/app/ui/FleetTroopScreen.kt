@@ -87,6 +87,8 @@ fun FleetTroopScreen(
     now: Long = state.serverTimestamp,
     /** Быстрый вход из карточки колонии: сразу открыть «ТРАНСПОРТ» с этой целью. */
     initialTransportTargetId: String? = null,
+    /** [V24-04] Стартовая вкладка из вкладки `ФЛОТ` базы: 1 — «ТРАНСПОРТ». */
+    initialFleetTab: Int? = null,
     onRenameFlagship: (flagshipId: String, name: String) -> Unit = { _, _ -> },
     onRelocateFlagship: (
         originPlanetId: String,
@@ -193,8 +195,14 @@ fun FleetTroopScreen(
         }
     }
 
-    var tab by remember(initialTransportTargetId) {
-        mutableStateOf(if (initialTransportTargetId != null) FleetTab.TRANSPORT else FleetTab.CARRIER)
+    var tab by remember(initialTransportTargetId, initialFleetTab) {
+        mutableStateOf(
+            if (initialTransportTargetId != null || (initialFleetTab ?: 0) == 1) {
+                FleetTab.TRANSPORT
+            } else {
+                FleetTab.CARRIER
+            },
+        )
     }
     // [QA-06] Аккордеон: по умолчанию все карточки свёрнуты, раскрыта одна.
     var expandedFlagshipKey by remember { mutableStateOf<String?>(null) }

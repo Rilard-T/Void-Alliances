@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.voidalliances.core.balance.SpeedupKind
@@ -516,14 +517,17 @@ private fun OperationRow(
         ) {
             // [V11-06] Компактный таймер слева, кнопки у правого края:
             // раньше таймер забирал `weight(1f)` и резал название колонии.
+            // [V24-10] Таймер больше не вылетает за правый край карточки на
+            // длинных маршрутах: строка занимает остаток ширины и режется
+            // многоточием, а блок кнопок справа имеет неужимаемую ширину.
             VisorText(
                 status,
                 style = VisorType.micro,
                 color = if (status.startsWith("НА ОРБИТЕ")) tagColor else VisorColors.TextDim,
                 maxLines = 1,
-                modifier = Modifier.widthIn(min = 46.dp),
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.weight(1f))
             if (recallLabel != null) {
                 VisorButton(
                     label = recallLabel,

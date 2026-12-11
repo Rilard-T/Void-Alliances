@@ -20,7 +20,21 @@ enum class Faction(val displayName: String, val startBiome: Biome) {
     VESPERA("Vespera Pact", Biome.TERRAN),
 
     /** Пираты / NPC-мародёры: враждебная сущность для PvE-сигналов. */
-    PIRATES("Pirates", Biome.BARREN)
+    PIRATES("Pirates", Biome.BARREN);
+
+    /**
+     * Русское имя фракции для UI и журнала событий.
+     *
+     * [displayName] остаётся канонической английской формой для сида и логов,
+     * а в интерфейсе не должно быть сырых `Aegis Union` / `Xylar Hive`.
+     */
+    val displayNameRu: String
+        get() = when (this) {
+            AEGIS -> "Союз Эгиды"
+            XYLAR -> "Улей Ксилар"
+            VESPERA -> "Пакт Весперы"
+            PIRATES -> "Пираты"
+        }
 }
 
 /**
