@@ -238,7 +238,7 @@ fun AnomalyActionContent(
                             FleetLoadout.combatShips(origin.stationedFleet).values.sum()
                         }
                         VisorButton(
-                            label = "${shortLabel(origin.name, 12)} · $originShipCount",
+                            label = "${shortLabel(origin.name, 20)} · $originShipCount",
                             accent = if (origin.id == selectedOrigin.id) accent else VisorColors.TextDim,
                             onClick = {
                                 if (origin.id != selectedOriginId) {

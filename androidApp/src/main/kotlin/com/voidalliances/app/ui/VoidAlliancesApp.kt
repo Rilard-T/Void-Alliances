@@ -2336,7 +2336,7 @@ fun VoidAlliancesApp(
                             val transports = FleetLoadout.transportShips(ownPlanet.stationedFleet)
                                 .filterValues { it > 0 }
                             VisorText(
-                                "ТРАНСПОРТЫ CARGO: ${transports.values.sum()}",
+                                "ГРУЗОВЫЕ ТРАНСПОРТЫ: ${transports.values.sum()}",
                                 style = VisorType.micro,
                                 color = VisorColors.VesperaSecondary,
                             )
@@ -3707,8 +3707,7 @@ private fun ExitConfirmDialog(
                 onClose = onDismiss,
             )
             VisorText(
-                "Локальный прогресс и активные таймеры сохраняются в стейте. " +
-                    "Непереданные черновики и ввод будут закрыты.",
+                "Текущая сессия будет закрыта. Прогресс колоний и флотов сохранён.",
                 style = VisorType.micro,
                 color = VisorColors.TextSecondary,
                 maxLines = 4,

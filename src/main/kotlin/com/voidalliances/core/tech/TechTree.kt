@@ -127,8 +127,8 @@ object TechTree {
         ),
         Technology(
             id = "VESPERA_SCANNERS",
-            name = "Сканеры Vespera",
-            description = "Фракционная пассивка Vespera Pact.",
+            name = "Сканеры Весперы",
+            description = "Фракционная пассивка Пакта Весперы.",
             cost = Resources(gas = 200.0, crystals = 100.0),
             requiredTechLabLevel = 2,
             faction = Faction.VESPERA,
@@ -137,8 +137,8 @@ object TechTree {
         ),
         Technology(
             id = "XYLAR_PROPULSION",
-            name = "Двигатели Xylar",
-            description = "Фракционная пассивка Xylar Hive.",
+            name = "Двигатели Ксилара",
+            description = "Фракционная пассивка Улья Ксилар.",
             cost = Resources(metal = 200.0, gas = 150.0),
             requiredTechLabLevel = 2,
             faction = Faction.XYLAR,

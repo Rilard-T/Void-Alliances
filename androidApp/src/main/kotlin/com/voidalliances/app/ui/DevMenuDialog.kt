@@ -210,7 +210,7 @@ fun DevMenuDialog(
                         },
                         onAddCurrency = {
                             submitAdmin(
-                                "+100 STL / +10 VC",
+                                "+10 VC",
                                 AdminAddRareCurrencyCommand(
                                     stellarCredits = 100L,
                                     voidCores = 10L,
@@ -314,7 +314,9 @@ private fun DevResourcesTab(
             )
         }
         VisorText(
-            "ВАЛЮТА: ${state.player.stellarCredits} STL · ${state.player.voidCores} VC",
+            // [V33-15] Инвариант ресурсов: только MTL / GAS / CRY и VC.
+            // Легаси-поле `stellarCredits` в интерфейсе не показываем.
+            "ВАЛЮТА: ${state.player.voidCores} VC",
             style = VisorType.micro,
             color = VisorColors.VoidCores,
         )

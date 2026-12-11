@@ -1065,7 +1065,7 @@ private fun FlagshipEntryCard(
                 ) {
                     targets.forEach { target ->
                         VisorChip(
-                            label = shortLabel(target.name.uppercase(Locale.US), 12),
+                            label = shortLabel(target.name.uppercase(Locale.US), 20),
                             selected = targetId == target.id,
                             accent = accent,
                             onClick = { targetId = target.id },
@@ -1685,7 +1685,7 @@ private fun TransportColonyCard(
             ) {
                 targets.forEach { target ->
                     VisorChip(
-                        label = shortLabel(target.name.uppercase(Locale.US), 12),
+                        label = shortLabel(target.name.uppercase(Locale.US), 20),
                         selected = target.id == selected,
                         accent = VisorColors.AccentPrimary,
                         onClick = { targetId = target.id },

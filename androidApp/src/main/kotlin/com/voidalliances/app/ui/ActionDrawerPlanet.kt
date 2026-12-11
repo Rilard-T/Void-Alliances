@@ -728,7 +728,7 @@ fun RemotePlanetActionContent(
             ) {
                 selectableOrigins.forEach { origin ->
                     VisorChip(
-                        label = "${shortLabel(origin.name, 12)} · ${FleetLoadout.combatShips(origin.stationedFleet).values.sum()}",
+                        label = "${shortLabel(origin.name, 20)} · ${FleetLoadout.combatShips(origin.stationedFleet).values.sum()}",
                         selected = origin.id == selectedOrigin.id,
                         accent = accent,
                         onClick = {
@@ -1698,7 +1698,7 @@ private fun PreviewBaseSplit800x360() {
                 .padding(top = 44.dp, bottom = 76.dp, end = 8.dp),
             fleetContent = {
                 VisorText("ОРБИТАЛЬНЫЙ ПАТРУЛЬ · 4 КОР.", style = VisorType.micro, color = VisorColors.TextPrimary)
-                VisorText("ТРАНСПОРТЫ CARGO: 2", style = VisorType.micro, color = VisorColors.VesperaSecondary)
+                VisorText("ГРУЗОВЫЕ ТРАНСПОРТЫ: 2", style = VisorType.micro, color = VisorColors.VesperaSecondary)
                 VisorPrimaryButton(
                     label = "ПЕРЕБРОСКА ФЛОТА",
                     onClick = {},
