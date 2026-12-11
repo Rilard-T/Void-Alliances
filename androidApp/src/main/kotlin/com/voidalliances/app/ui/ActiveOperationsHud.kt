@@ -427,17 +427,21 @@ fun ActiveOperationsHud(
         @Composable
         fun OperationsPanel() {
         if (expanded && !forceCollapse) {
+            // [V33-08] Окно `ОПЕРАЦИИ` шире и выше: строки налётов, цели и
+            // таймеры читаются без прокрутки, а кнопки `ВЕРНУТЬ`/ускорения
+            // получают комфортную зону нажатия. Высоту всё равно ограничивает
+            // родитель (`contentMaxHeight`) или безопасная зона экрана.
             VisorPanel(
                 modifier = if (hudStyle) {
-                    Modifier.widthIn(min = 240.dp, max = 310.dp).heightIn(max = 320.dp)
+                    Modifier.widthIn(min = 290.dp, max = 380.dp).heightIn(max = 340.dp)
                 } else {
-                    Modifier.widthIn(min = 240.dp, max = 320.dp)
+                    Modifier.widthIn(min = 280.dp, max = 360.dp).heightIn(max = 320.dp)
                 },
                 accent = VisorColors.AccentPrimary,
                 containerAlpha = 0.97f,
                 chamfer = 8.dp,
                 consumeClicks = true,
-                contentPadding = PaddingValues(8.dp),
+                contentPadding = PaddingValues(10.dp),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -465,17 +469,17 @@ fun ActiveOperationsHud(
                 }
 
                 val resolvedMaxHeight = if (contentMaxHeight != Dp.Unspecified) {
-                    contentMaxHeight.coerceAtMost(240.dp)
+                    contentMaxHeight.coerceAtMost(280.dp)
                 } else {
-                    196.dp
+                    236.dp
                 }
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp)
+                        .padding(top = 8.dp)
                         .heightIn(max = resolvedMaxHeight)
                         .verticalScroll(rememberScrollState(), reverseScrolling = false),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (operations.isEmpty()) {
                         VisorText(
@@ -539,7 +543,7 @@ private fun OperationRow(
 ) {
     VisorPanelShell(
         accent = tagColor,
-        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp),
+        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 7.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -551,9 +555,11 @@ private fun OperationRow(
                 VisorIcon(imageVector = icon, tint = tagColor, size = 12.dp)
             }
             VisorBadge(text = tag, color = tagColor)
+            // [V33-08] Крупнее и контрастнее: название операции, цель и
+            // налёты читаются на 800×360 при `1.0f` и `1.3f`.
             VisorText(
                 title,
-                style = VisorType.micro,
+                style = VisorType.telemetry,
                 color = VisorColors.TextPrimary,
                 maxLines = 2,
                 modifier = Modifier.weight(1f),
@@ -574,19 +580,20 @@ private fun OperationRow(
         ) {
             VisorText(
                 status,
-                style = VisorType.micro,
-                color = if (status.startsWith("НА ОРБИТЕ")) tagColor else VisorColors.TextSecondary,
+                style = VisorType.label,
+                color = if (status.startsWith("НА ОРБИТЕ")) tagColor else VisorColors.TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             if (recallLabel != null) {
+                // Минимум 36–40 dp по высоте: ВЕРНУТЬ легко нажать большим пальцем.
                 VisorSecondaryButton(
                     label = recallLabel,
                     accent = VisorColors.AccentPrimary,
                     onClick = onRecall,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                    modifier = Modifier.widthIn(min = 58.dp).heightIn(min = 20.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.widthIn(min = 68.dp).heightIn(min = 38.dp),
                 )
             }
             if (actionLabel != null) {
@@ -600,8 +607,8 @@ private fun OperationRow(
                         null
                     },
                     onClick = onAction,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                    modifier = Modifier.widthIn(min = 78.dp).heightIn(min = 20.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.widthIn(min = 86.dp).heightIn(min = 38.dp),
                 )
             }
         }

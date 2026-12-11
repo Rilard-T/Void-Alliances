@@ -264,7 +264,11 @@ fun HudPressSurface(
     )
 }
 
-/** Широкая кнопка 64×46. badge — цвет точки, badgeText — число или «!» в кружке. */
+/**
+ * Широкая кнопка углового HUD. [V33-09] 68×48: зона нажатия не меньше
+ * `48 dp`, а визуальная высота читается на `800×360` при `1.3f`.
+ * badge — цвет точки, badgeText — число или «!» в кружке.
+ */
 @Composable
 fun HudIconButton(
     onClick: () -> Unit,
@@ -276,7 +280,7 @@ fun HudIconButton(
 ) {
     HudPressSurface(
         onClick = onClick,
-        modifier = modifier.size(width = 64.dp, height = 46.dp)
+        modifier = modifier.size(width = 68.dp, height = 48.dp)
             .hudPanel(cut = 8.dp, active = active),
         contentAlignment = Alignment.Center,
     ) {
@@ -429,15 +433,17 @@ fun HudFleetCard(
 ) {
     HudPressSurface(
         onClick = onClick,
-        modifier = modifier.hudPanel(cut = 9.dp),
+        // [V33-09] Минимум 56 dp по высоте: карточка стоит в правом нижнем
+        // углу и не сливается с нижней панелью вкладок.
+        modifier = modifier.heightIn(min = 56.dp).hudPanel(cut = 9.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            HudGlyph(icon, 40.dp)
+            HudGlyph(icon, 44.dp)
             Column {
                 HudLabel(title.uppercase(), style = HudText.Caption)
                 HudLabel(subtitle.uppercase(), style = HudText.Title)

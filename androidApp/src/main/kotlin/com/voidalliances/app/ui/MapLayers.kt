@@ -1402,6 +1402,26 @@ class GalaxyMapActions {
     }
 }
 
+/**
+ * [V33-05] Мягкие границы панорамирования карты «Галактика».
+ *
+ * Карта занимает 0.72 ширины и 0.48 высоты экрана, поэтому центр обзора
+ * можно смещать только на долю её экранного размера. Так карта не уводится
+ * в пустоту, а крайние системы остаются в безопасной зоне между кнопкой
+ * `ДОМ` и блоком `ФЛОТ НОСИТЕЛЬ` / `ЛОГ` в правом нижнем углу.
+ *
+ * Возвращает максимальные `|pan|` по осям в пикселях.
+ */
+private fun galaxyPanLimits(w: Float, h: Float, zoom: Float): Pair<Float, Float> {
+    if (w <= 1f || h <= 1f) return 0f to 0f
+    val mapW = 0.72f * w * zoom
+    val mapH = 0.48f * h * zoom
+    // Не меньше 60% карты остаётся в кадре по каждой оси.
+    val maxX = (mapW * 0.30f).coerceAtMost((w * 0.44f).coerceAtLeast(0f))
+    val maxY = (mapH * 0.30f).coerceAtMost((h * 0.44f).coerceAtLeast(0f))
+    return maxX.coerceAtLeast(0f) to maxY.coerceAtLeast(0f)
+}
+
 @Composable
 fun GalaxyMapLayer(
     state: GameState,
@@ -1728,13 +1748,16 @@ fun GalaxyMapLayer(
                 val viewW = size.width.toFloat()
                 val viewH = size.height.toFloat()
                 fun clampPan(x: Float, y: Float, zoom: Float): Offset {
-                    val maxPanX = viewW * 0.45f * zoom
-                    val maxPanY = viewH * 0.30f * zoom
+                    val (maxPanX, maxPanY) = galaxyPanLimits(viewW, viewH, zoom)
                     return Offset(
                         x = x.coerceIn(-maxPanX, maxPanX),
                         y = y.coerceIn(-maxPanY, maxPanY),
                     )
                 }
+                // [V33-07] Порог отличия тапа от панорамирования: пока палец
+                // сместился меньше touch slop, жест остаётся нажатием и не
+                // отменяет выбор системы.
+                val touchSlopPx = viewConfiguration.touchSlop
                 // Тело `awaitEachGesture` уже имеет получателя AwaitPointerEventScope.
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -1742,6 +1765,7 @@ fun GalaxyMapLayer(
                     var lastCount = 1
                     var lastCentroid = down.position
                     var lastDistance = 0f
+                    var pastSlop = false
                     while (true) {
                         val event = awaitPointerEvent()
                         val pressed = event.changes.filter { it.pressed }
@@ -1754,6 +1778,18 @@ fun GalaxyMapLayer(
                             (pressed[0].position - pressed[1].position).getDistance()
                         } else {
                             0f
+                        }
+                        if (!pastSlop) {
+                            pastSlop = count >= 2 ||
+                                (centroid - down.position).getDistance() > touchSlopPx
+                        }
+                        // Лёгкое смещение пальца не считается панорамой: камера
+                        // стоит, а тап по системе остаётся возможным.
+                        if (!pastSlop) {
+                            lastCount = count
+                            lastCentroid = centroid
+                            lastDistance = distance
+                            continue
                         }
                         if (count == lastCount) {
                             val pan = centroid - lastCentroid
@@ -1809,8 +1845,9 @@ fun GalaxyMapLayer(
             val baseY = ((0.26 + ny * 0.48) * h).toFloat()
             val cx = w * 0.5f
             val cy = h * 0.5f
-            val maxPanX = w * 0.45f * targetZoom
-            val maxPanY = h * 0.30f * targetZoom
+            // Те же мягкие границы, что и у жеста панорамирования: кнопка
+            // ДОМ не заводит карту в пустоту.
+            val (maxPanX, maxPanY) = galaxyPanLimits(w, h, targetZoom)
             zoomScale = targetZoom
             panOffset = Offset(
                 x = (cx - (baseX - cx) * targetZoom).coerceIn(-maxPanX, maxPanX),
@@ -1841,10 +1878,13 @@ fun GalaxyMapLayer(
                         val h = size.height.toFloat()
                         val zoom = tapZoom
                         val pan = tapPan
+                        // [V33-06] Хит-тест звёздных систем не меньше 48 dp:
+                        // на 800×360 палец попадает по звезде без прицеливания,
+                        // и выбирается ближайшая система в этом радиусе.
                         val tapRadius = when {
-                            zoom >= 1.6f -> 30.dp.toPx()
-                            zoom >= 0.95f -> 22.dp.toPx()
-                            else -> 15.dp.toPx()
+                            zoom >= 1.6f -> 56.dp.toPx()
+                            zoom >= 0.95f -> 50.dp.toPx()
+                            else -> 48.dp.toPx()
                         }
                         var bestSystem: StarSystem? = null
                         var bestDist = tapRadius * tapRadius

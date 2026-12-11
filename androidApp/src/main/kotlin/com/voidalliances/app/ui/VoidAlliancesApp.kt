@@ -1229,10 +1229,13 @@ fun VoidAlliancesApp(
                                         onClick = { showFleetTroops = true },
                                     )
                                     if (BuildConfig.ENABLE_DEV_MENU) {
+                                        // [V33-09] Та же высота нажатия, что и у
+                                        // карточки `ФЛОТ · НОСИТЕЛЬ` рядом.
                                         HudChip(
                                             text = "Лог",
                                             leading = { HudGlyph(HudIcons.Codex, 16.dp, HudColors.Accent) },
                                             onClick = { showDebugLog = true },
+                                            modifier = Modifier.heightIn(min = 48.dp),
                                         )
                                     }
                                 }
@@ -1381,7 +1384,7 @@ fun VoidAlliancesApp(
                                     )
                                     HudIconButton(
                                         onClick = { showBaseSlots = true },
-                                        modifier = Modifier.size(46.dp),
+                                        modifier = Modifier.size(48.dp),
                                     ) {
                                         HudGlyph(HudIcons.Wrench, 24.dp)
                                     }
