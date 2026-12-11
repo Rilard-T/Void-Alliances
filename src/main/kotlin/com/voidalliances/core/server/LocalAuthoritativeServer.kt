@@ -206,20 +206,30 @@ class LocalAuthoritativeServer(
             chunks = chunks.size,
             caughtUpMs = caughtUpMs,
         )
+        val hasSummaryCounters = summary.buildingsCompleted > 0 ||
+            summary.shipsBuilt > 0 ||
+            summary.troopsBuilt > 0 ||
+            summary.missionsCompleted > 0 ||
+            summary.raids > 0
         fresh = if (summary.hasChanges) {
             fresh.copy(
                 lastOfflineSummary = summary,
                 // Минимальная индикация в существующем журнале: одна строка
-                // со структурированной сводкой офлайн-догона.
-                empireEvents = (fresh.empireEvents + EmpireEvent(
-                    id = "evt_${UUID.randomUUID()}",
-                    timestamp = start,
-                    kind = EmpireEventKind.OFFLINE_SUMMARY,
-                    title = "ОФЛАЙН: ПРОПУЩЕНО ${summary.elapsedMs / 60_000L} МИН",
-                    detail = "ПОСТРОЙКИ ${summary.buildingsCompleted} · КОРАБЛИ ${summary.shipsBuilt} · " +
-                        "ДЕСАНТ ${summary.troopsBuilt} · МИССИИ ${summary.missionsCompleted} · " +
-                        "НАЛЁТЫ ${summary.raids} (ОТБИТО ${summary.raidsRepelled})",
-                )).takeLast(80)
+                // со структурированной сводкой офлайн-догона (только если есть
+                // ненулевые счётчики построек, кораблей, десанта, миссий или налётов).
+                empireEvents = if (hasSummaryCounters) {
+                    (fresh.empireEvents + EmpireEvent(
+                        id = "evt_${UUID.randomUUID()}",
+                        timestamp = start,
+                        kind = EmpireEventKind.OFFLINE_SUMMARY,
+                        title = "ОФЛАЙН: ПРОПУЩЕНО ${summary.elapsedMs / 60_000L} МИН",
+                        detail = "ПОСТРОЙКИ ${summary.buildingsCompleted} · КОРАБЛИ ${summary.shipsBuilt} · " +
+                            "ДЕСАНТ ${summary.troopsBuilt} · МИССИИ ${summary.missionsCompleted} · " +
+                            "НАЛЁТЫ ${summary.raids} (ОТБИТО ${summary.raidsRepelled})",
+                    )).takeLast(80)
+                } else {
+                    fresh.empireEvents
+                },
             )
         } else {
             fresh.copy(lastOfflineSummary = null)

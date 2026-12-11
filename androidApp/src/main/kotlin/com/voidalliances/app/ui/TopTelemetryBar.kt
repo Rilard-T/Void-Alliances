@@ -11,6 +11,10 @@ import com.voidalliances.app.ota.OtaAssets
 import com.voidalliances.app.ota.OtaUpdater
 import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.ota.OtaPhase
+import com.voidalliances.app.ui.hud.HudColors
+import com.voidalliances.app.ui.hud.HudGlyph
+import com.voidalliances.app.ui.hud.HudIcons
+import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.Resources
@@ -582,373 +586,425 @@ fun SettingsDialog(
         gfx = PlanetLightSettings.graphicsQuality
         renderProfile = PlanetLightSettings.renderProfile
     }
+    val specFallbackWidth = 520.dp
+    var showDiagnostics by remember { mutableStateOf(false) }
+    val otaUpdateReady = fullOta.phase == ApkOtaPhase.AVAILABLE || fullOta.phase == ApkOtaPhase.DOWNLOADED
+    val localizedDebugBiome = remember(debugBiomeName) {
+        Biome.entries.firstOrNull { it.name == debugBiomeName }?.displayName ?: debugBiomeName.ifBlank { "—" }
+    }
     BackHandler(onBack = onDismiss)
     VisorModalBackdrop(
         onDismiss = onDismiss,
     ) {
         val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
         VisorPanel(
-            accent = accent,
+            accent = VisorColors.AccentPrimary,
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = spec.modalMaxWidth.coerceAtMost(460.dp))
-                .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(220.dp)),
+                .fillMaxWidth(0.94f)
+                .widthIn(max = spec.modalMaxWidth.coerceAtMost(specFallbackWidth))
+                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(220.dp)),
         ) {
             VisorModalHeader(
                 title = "НАСТРОЙКИ",
+                subtitle = "ИНТЕРФЕЙС, ГРАФИКА И ЗВУК",
+                hudIcon = HudIcons.Settings,
                 onClose = onDismiss,
-                accent = accent,
+                accent = VisorColors.AccentPrimary,
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Column(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-            VisorText("НАСТРОЙКИ ИГРЫ", style = VisorType.label, color = accent)
-            Spacer(Modifier.height(6.dp))
-            VisorText("ВИЗОР", style = VisorType.micro, color = VisorColors.TextDim)
-            Spacer(Modifier.height(4.dp))
-            VisorButton(
-                label = if (visorVisible) "СКРЫТЬ ВИЗОР" else "ПОКАЗАТЬ ВИЗОР",
-                accent = accent,
-                onClick = onToggleVisor,
-                modifier = Modifier.fillMaxWidth().height(26.dp),
-            )
-            Spacer(Modifier.height(10.dp))
-            VisorText("ОСВЕЩЕНИЕ ПЛАНЕТЫ", style = VisorType.micro, color = VisorColors.TextDim)
-            Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                PlanetLightSettings.Preset.entries.forEach { p ->
-                    val selected = lightPreset == p
-                    VisorChip(
-                        label = when (p) {
-                            PlanetLightSettings.Preset.DAY -> "ДЕНЬ"
-                            PlanetLightSettings.Preset.SIDE -> "БОК"
-                            PlanetLightSettings.Preset.NIGHT -> "НОЧЬ"
-                            PlanetLightSettings.Preset.AUTO -> "АВТО"
-                        },
-                        selected = selected,
-                        accent = accent,
-                        onClick = {
-                            lightPreset = p
-                            PlanetLightSettings.savePreset(context, p)
-                        },
-                        modifier = Modifier.weight(1f).heightIn(min = 24.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            VisorText("СВЕЧЕНИЕ: ${String.format(java.util.Locale.US, "%.2f", emissive)}", style = VisorType.micro, color = VisorColors.TextDim)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(0f, 0.5f, 1f, 1.5f, 2f, 3f).forEach { v ->
-                    val selected = kotlin.math.abs(emissive - v) < 0.01f
-                    VisorButton(
-                        label = String.format(java.util.Locale.US, "%.1f", v),
-                        accent = if (selected) VisorColors.AccentHighlight else VisorColors.TextSecondary,
-                        onClick = {
-                            emissive = v
-                            PlanetLightSettings.saveEmissive(context, v)
-                        },
-                        modifier = Modifier.weight(1f).height(22.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            VisorText("ГРАФИКА / ИНТЕРФЕЙС", style = VisorType.micro, color = VisorColors.TextDim)
-            Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf("НИЗ" to 0, "СРЕД" to 1, "ВЫС" to 2).forEach { (label, v) ->
-                    val selected = gfx == v
-                    VisorButton(
-                        label = label,
-                        accent = if (selected) VisorColors.AccentHighlight else VisorColors.TextSecondary,
-                        onClick = {
-                            gfx = v
-                            PlanetLightSettings.saveGraphicsQuality(context, v)
-                        },
-                        modifier = Modifier.weight(1f).height(22.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            // [T1] Профиль 3D-рендера: баланс плавности и нагрева устройства.
-            VisorText("3D-РЕНДЕР", style = VisorType.micro, color = VisorColors.TextDim)
-            Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(
-                    "ПЛАВНЫЙ" to PlanetLightSettings.RENDER_PROFILE_SMOOTH,
-                    "ЭКОНОМ" to PlanetLightSettings.RENDER_PROFILE_ECONOMY,
-                ).forEach { (label, v) ->
-                    VisorChip(
-                        label = label,
-                        selected = renderProfile == v,
-                        accent = accent,
-                        onClick = {
-                            renderProfile = v
-                            PlanetLightSettings.saveRenderProfile(context, v)
-                        },
-                        modifier = Modifier.weight(1f).heightIn(min = 24.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            @Composable fun toggleRow(label: String, value: Boolean, key: String, onChange: (Boolean) -> Unit) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    VisorText(label, style = VisorType.micro, color = VisorColors.TextPrimary)
-                    VisorButton(
-                        label = if (value) "ВКЛ" else "ВЫКЛ",
-                        accent = if (value) VisorColors.AccentPrimary else VisorColors.Danger,
-                        onClick = {
-                            val nv = !value
-                            onChange(nv)
-                            PlanetLightSettings.saveToggle(context, key, nv)
-                        },
-                        modifier = Modifier.width(60.dp).height(20.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            VisorText("ЭФФЕКТЫ И ЗВУК", style = VisorType.micro, color = VisorColors.TextDim)
-            Spacer(Modifier.height(4.dp))
-            toggleRow("МАРКЕРЫ", markers, PlanetLightSettings.KEY_MARKERS) { markers = it }
-            toggleRow("ЭФФЕКТЫ", effects, PlanetLightSettings.KEY_EFFECTS) { effects = it }
-            toggleRow("ЗВУК", sound, PlanetLightSettings.KEY_SOUND) { sound = it }
-            toggleRow("ВИБРООТКЛИК", vibro, PlanetLightSettings.KEY_VIBRO) { vibro = it }
-            // [V27-03] Граница между настройками игрока и служебным блоком.
-            // [V30-02] Длинные диагностические/OTA-строки раскрываются кнопкой
-            // и не создают шума при прокрутке.
-            Spacer(Modifier.height(12.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-            Spacer(Modifier.height(8.dp))
-            VisorText("СЛУЖЕБНОЕ", style = VisorType.micro, color = VisorColors.TextDim)
-            Spacer(Modifier.height(4.dp))
-            VisorButton(
-                label = if (showDiagnostics) "СКРЫТЬ ДИАГНОСТИКУ" else "ДИАГНОСТИКА И ОБНОВЛЕНИЯ",
-                accent = if (showDiagnostics) VisorColors.AccentHighlight else VisorColors.TextSecondary,
-                onClick = { showDiagnostics = !showDiagnostics },
-                modifier = Modifier.fillMaxWidth().height(26.dp),
-            )
-            if (showDiagnostics) {
-            Spacer(Modifier.height(8.dp))
-            VisorText("ОТЛАДКА ПЛАНЕТ", style = VisorType.micro, color = VisorColors.TextDim)
-            Spacer(Modifier.height(4.dp))
-            VisorText("ПЛАНЕТА: $debugPlanetName", style = VisorType.micro, color = VisorColors.TextPrimary)
-            VisorButton(
-                label = "СЛЕДУЮЩАЯ ПЛАНЕТА",
-                accent = accent,
-                onClick = onCyclePlanet,
-                modifier = Modifier.fillMaxWidth().height(24.dp),
-            )
-            Spacer(Modifier.height(4.dp))
-            VisorText("БИОМ: $debugBiomeName", style = VisorType.micro, color = VisorColors.TextPrimary)
-            VisorButton(
-                label = "СЛЕДУЮЩИЙ БИОМ",
-                accent = accent,
-                onClick = onCycleBiome,
-                modifier = Modifier.fillMaxWidth().height(24.dp),
-            )
-            Spacer(Modifier.height(4.dp))
-            VisorButton(
-                label = "СБРОС ОТЛАДКИ",
-                accent = VisorColors.TextDim,
-                onClick = onResetDebug,
-                modifier = Modifier.fillMaxWidth().height(22.dp),
-            )
-            Spacer(Modifier.height(10.dp))
-            VisorText("АССЕТЫ OTA", style = VisorType.micro, color = VisorColors.TextDim)
-            Spacer(Modifier.height(4.dp))
-            VisorText(
-                if (ota.cacheEmpty) "КЭШ: встроенные ассеты APK"
-                else "КЭШ: ревизия ${ota.version} · ${ota.storedAssets}/${ota.declaredAssets} файлов · ${formatCacheSize(ota.storedBytes)}",
-                style = VisorType.micro,
-                color = if (ota.cacheEmpty) VisorColors.TextDim else VisorColors.XylarAccent,
-                maxLines = 2,
-            )
-            VisorText(
-                "МАНИФЕСТ: ${ota.manifestUrl}",
-                style = VisorType.micro,
-                color = VisorColors.TextDim,
-                maxLines = 2,
-            )
-            ota.detail?.let { detail ->
-                Spacer(Modifier.height(2.dp))
-                VisorText(
-                    detail,
-                    style = VisorType.micro,
-                    color = if (ota.phase == OtaPhase.FAILED) VisorColors.ProgressAttack else VisorColors.TextDim,
-                    maxLines = 3,
-                )
-            }
-            ota.progress?.let { fraction ->
-                Spacer(Modifier.height(4.dp))
-                Box(Modifier.fillMaxWidth().height(3.dp).background(VisorColors.Hairline)) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                            .height(3.dp)
-                            .background(VisorColors.AegisAccent),
-                    )
-                }
-            }
-            Spacer(Modifier.height(5.dp))
-            VisorButton(
-                label = if (ota.busy) "ПРОВЕРКА…" else "ПРОВЕРИТЬ ОБНОВЛЕНИЯ АССЕТОВ",
-                accent = VisorColors.AegisAccent,
-                enabled = !ota.busy,
-                onClick = { OtaAssets.checkForUpdates(otaScope) },
-                modifier = Modifier.fillMaxWidth().height(26.dp),
-            )
-            Spacer(Modifier.height(4.dp))
-            VisorButton(
-                label = "СБРОСИТЬ КЭШ АССЕТОВ",
-                accent = VisorColors.ProgressAttack,
-                enabled = !ota.busy && !ota.cacheEmpty,
-                onClick = { OtaAssets.resetCache(otaScope) },
-                modifier = Modifier.fillMaxWidth().height(26.dp),
-            )
-            Spacer(Modifier.height(10.dp))
-            // Ручная проверка полного APK: нужна, если на сплэше нажали «ПОЗЖЕ»
-            // или проверка не прошла без сети.
-            VisorText("ОБНОВЛЕНИЕ ИГРЫ", style = VisorType.micro, color = VisorColors.TextDim)
-            Spacer(Modifier.height(4.dp))
-            // Установленная сборка: по этой строке видно, сменился ли вообще APK.
-            VisorText(
-                "УСТАНОВЛЕНО: ${OtaUpdater.localBuildLabel()}",
-                style = VisorType.micro,
-                color = VisorColors.TextPrimary,
-                maxLines = 1,
-            )
-            Spacer(Modifier.height(2.dp))
-            // Ручная проверка показывает точную причину: HTTP-код, таймаут,
-            // несовпадение SHA-256 или равенство versionCode.
-            VisorText(
-                fullOtaStatus(fullOta),
-                style = VisorType.micro,
-                color = when (fullOta.phase) {
-                    ApkOtaPhase.AVAILABLE, ApkOtaPhase.DOWNLOADED -> VisorColors.AccentHighlight
-                    ApkOtaPhase.ERROR -> VisorColors.Warning
-                    else -> VisorColors.TextSecondary
-                },
-                maxLines = 3,
-            )
-            Spacer(Modifier.height(4.dp))
-            VisorButton(
-                label = if (fullOta.phase == ApkOtaPhase.CHECKING) {
-                    "ПРОВЕРКА…"
-                } else {
-                    "ПРОВЕРИТЬ ОБНОВЛЕНИЕ ИГРЫ"
-                },
-                accent = accent,
-                enabled = fullOta.phase != ApkOtaPhase.CHECKING &&
-                    fullOta.phase != ApkOtaPhase.DOWNLOADING,
-                onClick = {
-                    OtaUpdater.initialize(context)
-                    OtaUpdater.checkForUpdates(otaScope)
-                },
-                modifier = Modifier.fillMaxWidth().height(26.dp),
-            )
-            when (fullOta.phase) {
-                ApkOtaPhase.AVAILABLE -> {
-                    Spacer(Modifier.height(4.dp))
-                    VisorPrimaryButton(
-                        label = "ОБНОВИТЬ",
-                        accent = accent,
-                        onClick = { OtaUpdater.startDownload(otaScope) },
-                        modifier = Modifier.fillMaxWidth().height(26.dp),
-                    )
-                }
-                ApkOtaPhase.DOWNLOADED -> {
-                    Spacer(Modifier.height(4.dp))
-                    VisorPrimaryButton(
-                        label = "УСТАНОВИТЬ",
-                        accent = accent,
-                        onClick = { OtaUpdater.install(context) },
-                        modifier = Modifier.fillMaxWidth().height(26.dp),
-                    )
-                }
-                else -> Unit
-            }
-            Spacer(Modifier.height(10.dp))
-            // [T4] Блок диагностики: лог в буфер и перенос сейва файлом.
-            VisorText("ДИАГНОСТИКА", style = VisorType.micro, color = VisorColors.TextDim)
-            Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                VisorSecondaryButton(
-                    label = "СКОПИРОВАТЬ ЛОГ",
-                    accent = accent,
-                    onClick = {
-                        val entries = DevLog.entries.value
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(
-                            ClipData.newPlainText("Void Alliances log", entries.joinToString("\n")),
+                // --- 1. Пользовательские параметры: интерфейс и звук ---
+                VisorPanelShell(accent = VisorColors.AccentPrimary) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        HudGlyph(icon = HudIcons.NavSystem, size = 15.dp, tint = HudColors.Accent)
+                        VisorText("ИНТЕРФЕЙС И ЗВУК", style = VisorType.label, color = VisorColors.AccentHighlight)
+                    }
+                    VisorStatWell(Modifier.fillMaxWidth()) {
+                        VisorText(
+                            "ВИЗОР HUD",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                            modifier = Modifier.weight(1f),
                         )
-                        reportDiagnostics("ЛОГ СКОПИРОВАН · ${entries.size} СТРОК")
-                    },
-                    modifier = Modifier.weight(1f).heightIn(min = 26.dp),
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                VisorSecondaryButton(
-                    label = "ЭКСПОРТ СЕЙВА",
-                    accent = accent,
-                    onClick = {
-                        if (saveFile.exists()) {
-                            exportSaveLauncher.launch("void_alliances_save.json")
-                        } else {
-                            reportDiagnostics("СЕЙВ ЕЩЁ НЕ СОЗДАН", true)
+                        VisorSecondaryButton(
+                            label = if (visorVisible) "СКРЫТЬ ВИЗОР" else "ПОКАЗАТЬ ВИЗОР",
+                            accent = VisorColors.AccentPrimary,
+                            onClick = onToggleVisor,
+                            modifier = Modifier.heightIn(min = 24.dp),
+                        )
+                    }
+
+                    @Composable
+                    fun toggleRow(label: String, value: Boolean, key: String, onChange: (Boolean) -> Unit) {
+                        VisorStatWell(Modifier.fillMaxWidth()) {
+                            VisorText(
+                                label,
+                                style = VisorType.micro,
+                                color = VisorColors.TextPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            VisorChip(
+                                label = "ВКЛ",
+                                selected = value,
+                                accent = VisorColors.AccentPrimary,
+                                onClick = {
+                                    if (!value) {
+                                        onChange(true)
+                                        PlanetLightSettings.saveToggle(context, key, true)
+                                    }
+                                },
+                                modifier = Modifier.heightIn(min = 24.dp),
+                            )
+                            VisorChip(
+                                label = "ВЫКЛ",
+                                selected = !value,
+                                accent = VisorColors.AccentPrimary,
+                                onClick = {
+                                    if (value) {
+                                        onChange(false)
+                                        PlanetLightSettings.saveToggle(context, key, false)
+                                    }
+                                },
+                                modifier = Modifier.heightIn(min = 24.dp),
+                            )
                         }
-                    },
-                    modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                    }
+
+                    toggleRow("МАРКЕРЫ НА КАРТЕ", markers, PlanetLightSettings.KEY_MARKERS) { markers = it }
+                    toggleRow("ВИЗУАЛЬНЫЕ ЭФФЕКТЫ", effects, PlanetLightSettings.KEY_EFFECTS) { effects = it }
+                    toggleRow("ЗВУК", sound, PlanetLightSettings.KEY_SOUND) { sound = it }
+                    toggleRow("ВИБРООТКЛИК", vibro, PlanetLightSettings.KEY_VIBRO) { vibro = it }
+                }
+
+                // --- 2. Пользовательские параметры: графика и освещение ---
+                VisorPanelShell(accent = VisorColors.AccentPrimary) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        HudGlyph(icon = HudIcons.Bolt, size = 15.dp, tint = HudColors.Accent)
+                        VisorText("ГРАФИКА И ОСВЕЩЕНИЕ", style = VisorType.label, color = VisorColors.AccentHighlight)
+                    }
+
+                    VisorText("КАЧЕСТВО ГРАФИКИ", style = VisorType.micro, color = VisorColors.TextSecondary)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("НИЗКОЕ" to 0, "СРЕДНЕЕ" to 1, "ВЫСОКОЕ" to 2).forEach { (label, v) ->
+                            VisorChip(
+                                label = label,
+                                selected = gfx == v,
+                                accent = VisorColors.AccentPrimary,
+                                onClick = {
+                                    gfx = v
+                                    PlanetLightSettings.saveGraphicsQuality(context, v)
+                                },
+                                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                            )
+                        }
+                    }
+
+                    VisorText("ПРОФИЛЬ 3D-РЕНДЕРА", style = VisorType.micro, color = VisorColors.TextSecondary)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(
+                            "ПЛАВНЫЙ" to PlanetLightSettings.RENDER_PROFILE_SMOOTH,
+                            "ЭКОНОМ" to PlanetLightSettings.RENDER_PROFILE_ECONOMY,
+                        ).forEach { (label, v) ->
+                            VisorChip(
+                                label = label,
+                                selected = renderProfile == v,
+                                accent = VisorColors.AccentPrimary,
+                                onClick = {
+                                    renderProfile = v
+                                    PlanetLightSettings.saveRenderProfile(context, v)
+                                },
+                                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                            )
+                        }
+                    }
+
+                    VisorText("ОСВЕЩЕНИЕ ПЛАНЕТЫ", style = VisorType.micro, color = VisorColors.TextSecondary)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        PlanetLightSettings.Preset.entries.forEach { p ->
+                            VisorChip(
+                                label = when (p) {
+                                    PlanetLightSettings.Preset.DAY -> "ДЕНЬ"
+                                    PlanetLightSettings.Preset.SIDE -> "БОК"
+                                    PlanetLightSettings.Preset.NIGHT -> "НОЧЬ"
+                                    PlanetLightSettings.Preset.AUTO -> "АВТО"
+                                },
+                                selected = lightPreset == p,
+                                accent = VisorColors.AccentPrimary,
+                                onClick = {
+                                    lightPreset = p
+                                    PlanetLightSettings.savePreset(context, p)
+                                },
+                                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                            )
+                        }
+                    }
+
+                    VisorText(
+                        "СВЕЧЕНИЕ: ${String.format(Locale.US, "%.1f", emissive)}",
+                        style = VisorType.micro,
+                        color = VisorColors.TextSecondary,
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(0f, 0.5f, 1f, 1.5f, 2f, 3f).forEach { v ->
+                            val selected = kotlin.math.abs(emissive - v) < 0.01f
+                            VisorChip(
+                                label = String.format(Locale.US, "%.1f", v),
+                                selected = selected,
+                                accent = VisorColors.AccentPrimary,
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                                onClick = {
+                                    emissive = v
+                                    PlanetLightSettings.saveEmissive(context, v)
+                                },
+                                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                            )
+                        }
+                    }
+                }
+
+                // --- 3. Скрытая по умолчанию диагностика, сейвы и OTA ---
+                VisorPressableBox(
+                    onClick = { showDiagnostics = !showDiagnostics },
+                    accent = VisorColors.AccentPrimary,
+                    fill = VisorColors.BgDeep,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        HudGlyph(icon = HudIcons.Wrench, size = 15.dp, tint = HudColors.Accent)
+                        VisorText(
+                            "ДИАГНОСТИКА И ОБНОВЛЕНИЯ (OTA)",
+                            style = VisorType.label,
+                            color = VisorColors.TextPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (otaUpdateReady) {
+                            VisorBadge(text = "ОБНОВЛЕНИЕ", color = VisorColors.Warning)
+                        }
+                        VisorIcon(
+                            imageVector = if (showDiagnostics) VisorIcons.ChevronUp else VisorIcons.ChevronDown,
+                            tint = VisorColors.AccentPrimary,
+                            size = 14.dp,
+                        )
+                    }
+                }
+
+                if (showDiagnostics) {
+                    VisorPanelShell(accent = VisorColors.AccentPrimary) {
+                        VisorText("ОБНОВЛЕНИЕ ИГРЫ", style = VisorType.label, color = VisorColors.AccentHighlight)
+                        VisorStatWell(Modifier.fillMaxWidth()) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                VisorText(
+                                    "УСТАНОВЛЕНО: ${OtaUpdater.localBuildLabel()}",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextPrimary,
+                                    maxLines = 1,
+                                )
+                                VisorText(
+                                    fullOtaStatus(fullOta),
+                                    style = VisorType.micro,
+                                    color = when (fullOta.phase) {
+                                        ApkOtaPhase.AVAILABLE, ApkOtaPhase.DOWNLOADED -> VisorColors.AccentHighlight
+                                        ApkOtaPhase.ERROR -> VisorColors.Warning
+                                        else -> VisorColors.TextSecondary
+                                    },
+                                    maxLines = 3,
+                                )
+                            }
+                        }
+                        VisorSecondaryButton(
+                            label = if (fullOta.phase == ApkOtaPhase.CHECKING) {
+                                "ПРОВЕРКА…"
+                            } else {
+                                "ПРОВЕРИТЬ ОБНОВЛЕНИЕ ИГРЫ"
+                            },
+                            accent = VisorColors.AccentPrimary,
+                            enabled = fullOta.phase != ApkOtaPhase.CHECKING &&
+                                fullOta.phase != ApkOtaPhase.DOWNLOADING,
+                            onClick = {
+                                OtaUpdater.initialize(context)
+                                OtaUpdater.checkForUpdates(otaScope)
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                        )
+                        when (fullOta.phase) {
+                            ApkOtaPhase.AVAILABLE -> {
+                                VisorPrimaryButton(
+                                    label = "ОБНОВИТЬ",
+                                    accent = VisorColors.AccentPrimary,
+                                    onClick = { OtaUpdater.startDownload(otaScope) },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                                )
+                            }
+                            ApkOtaPhase.DOWNLOADED -> {
+                                VisorPrimaryButton(
+                                    label = "УСТАНОВИТЬ",
+                                    accent = VisorColors.AccentPrimary,
+                                    onClick = { OtaUpdater.install(context) },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                                )
+                            }
+                            else -> Unit
+                        }
+
+                        Spacer(Modifier.height(2.dp))
+                        VisorText("РЕСУРСЫ OTA", style = VisorType.label, color = VisorColors.AccentHighlight)
+                        VisorStatWell(Modifier.fillMaxWidth()) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                VisorText(
+                                    if (ota.cacheEmpty) "КЭШ: ВСТРОЕННЫЕ РЕСУРСЫ СБОРКИ"
+                                    else "КЭШ: РЕВИЗИЯ ${ota.version} · ${ota.storedAssets}/${ota.declaredAssets} ФАЙЛОВ · ${formatCacheSize(ota.storedBytes)}",
+                                    style = VisorType.micro,
+                                    color = if (ota.cacheEmpty) VisorColors.TextSecondary else VisorColors.AccentHighlight,
+                                    maxLines = 2,
+                                )
+                                ota.detail?.let { detail ->
+                                    VisorText(
+                                        detail,
+                                        style = VisorType.micro,
+                                        color = if (ota.phase == OtaPhase.FAILED) VisorColors.Danger else VisorColors.TextSecondary,
+                                        maxLines = 3,
+                                    )
+                                }
+                            }
+                        }
+                        ota.progress?.let { fraction ->
+                            VisorProgressBar(
+                                fraction = fraction,
+                                fillColor = VisorColors.AccentHighlight,
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            VisorSecondaryButton(
+                                label = if (ota.busy) "ПРОВЕРКА…" else "ПРОВЕРИТЬ РЕСУРСЫ",
+                                accent = VisorColors.AccentPrimary,
+                                enabled = !ota.busy,
+                                onClick = { OtaAssets.checkForUpdates(otaScope) },
+                                modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                            )
+                            VisorDangerButton(
+                                label = "СБРОСИТЬ КЭШ",
+                                enabled = !ota.busy && !ota.cacheEmpty,
+                                onClick = { OtaAssets.resetCache(otaScope) },
+                                modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                            )
+                        }
+                    }
+
+                    VisorPanelShell(accent = VisorColors.AccentPrimary) {
+                        VisorText("ЖУРНАЛ, СОХРАНЕНИЯ И СЦЕНА", style = VisorType.label, color = VisorColors.AccentHighlight)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            VisorSecondaryButton(
+                                label = "СКОПИРОВАТЬ ЛОГ",
+                                accent = VisorColors.AccentPrimary,
+                                onClick = {
+                                    val entries = DevLog.entries.value
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(
+                                        ClipData.newPlainText("Журнал Void Alliances", entries.joinToString("\n")),
+                                    )
+                                    reportDiagnostics("ЛОГ СКОПИРОВАН · ${entries.size} СТРОК")
+                                },
+                                modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                            )
+                            VisorSecondaryButton(
+                                label = "ЭКСПОРТ СЕЙВА",
+                                accent = VisorColors.AccentPrimary,
+                                onClick = {
+                                    if (saveFile.exists()) {
+                                        exportSaveLauncher.launch("void_alliances_save.json")
+                                    } else {
+                                        reportDiagnostics("СЕЙВ ЕЩЁ НЕ СОЗДАН", true)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                            )
+                            VisorSecondaryButton(
+                                label = "ИМПОРТ СЕЙВА",
+                                accent = VisorColors.AccentPrimary,
+                                onClick = { importSaveLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                                modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                            )
+                        }
+                        diagStatus?.let { message ->
+                            VisorToast(
+                                message = message,
+                                tone = if (diagIsError) VisorColors.Danger else VisorColors.AccentHighlight,
+                                prefix = if (diagIsError) "ОШИБКА" else "ГОТОВО",
+                            )
+                        }
+
+                        VisorStatWell(Modifier.fillMaxWidth()) {
+                            VisorText(
+                                "СЦЕНА: ${debugPlanetName.ifBlank { "—" }} · БИОМ: ${localizedDebugBiome.uppercase(Locale.US)}",
+                                style = VisorType.micro,
+                                color = VisorColors.TextSecondary,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            VisorSecondaryButton(
+                                label = "СЛЕД. ПЛАНЕТА",
+                                accent = VisorColors.AccentPrimary,
+                                onClick = onCyclePlanet,
+                                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                            )
+                            VisorSecondaryButton(
+                                label = "СЛЕД. БИОМ",
+                                accent = VisorColors.AccentPrimary,
+                                onClick = onCycleBiome,
+                                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                            )
+                            VisorSecondaryButton(
+                                label = "СБРОС СЦЕНЫ",
+                                accent = VisorColors.AccentPrimary,
+                                onClick = onResetDebug,
+                                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                            )
+                        }
+
+                        VisorDangerButton(
+                            label = "СБРОСИТЬ ТЕСТОВУЮ СЕССИЮ",
+                            onClick = {
+                                runCatching { java.io.File(context.filesDir, "void_alliances_save.json").delete() }
+                                onResetSession()
+                                sessionDetail = "Сессия сброшена. Выберите командира заново."
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                        )
+                        sessionDetail?.let { d ->
+                            VisorText(d, style = VisorType.micro, color = VisorColors.TextSecondary, maxLines = 2)
+                        }
+                    }
+                }
+
+                // Компактная строка версии сборки без англоязычных хвостов
+                val shaLabel = if (BuildConfig.GIT_SHA == "local") "ЛОКАЛЬНАЯ" else BuildConfig.GIT_SHA.take(7)
+                VisorText(
+                    "СБОРКА ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · $shaLabel · ВЫПУСК ${BuildConfig.BUILD_RUN}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary.copy(alpha = 0.75f),
+                    maxLines = 1,
                 )
-                VisorSecondaryButton(
-                    label = "ИМПОРТ СЕЙВА",
-                    accent = accent,
-                    onClick = { importSaveLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                    modifier = Modifier.weight(1f).heightIn(min = 26.dp),
-                )
-            }
-            diagStatus?.let { message ->
-                Spacer(Modifier.height(4.dp))
-                VisorToast(
-                    message = message,
-                    tone = if (diagIsError) VisorColors.Danger else VisorColors.AccentHighlight,
-                    prefix = if (diagIsError) "ERR" else "OK",
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            VisorText("СЕССИЯ", style = VisorType.micro, color = VisorColors.TextDim)
-            Spacer(Modifier.height(4.dp))
-            VisorButton(
-                label = "СБРОСИТЬ ТЕСТОВУЮ СЕССИЮ",
-                accent = VisorColors.ProgressAttack,
-                onClick = {
-                    runCatching { java.io.File(context.filesDir, "void_alliances_save.json").delete() }
-                    onResetSession()
-                    sessionDetail = "Сессия сброшена. Выберите командира заново."
-                },
-                modifier = Modifier.fillMaxWidth().height(26.dp),
-            )
-            sessionDetail?.let { d ->
-                Spacer(Modifier.height(2.dp))
-                VisorText(d, style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
-            }
-            Spacer(Modifier.height(8.dp))
-            // [T4] Компактная строка версии для баг-репортов тестеров.
-            VisorText(
-                "СБОРКА ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · " +
-                    (if (BuildConfig.GIT_SHA == "local") "local" else BuildConfig.GIT_SHA.take(7)) +
-                    " · RUN ${BuildConfig.BUILD_RUN}",
-                style = VisorType.micro,
-                color = VisorColors.TextDim.copy(alpha = 0.75f),
-                maxLines = 1,
-            )
-            }
             }
         }
     }
@@ -970,6 +1026,21 @@ private fun formatCacheSize(bytes: Long): String = when {
     bytes >= 1024L * 1024 -> String.format(Locale.US, "%.1f МБ", bytes / (1024.0 * 1024.0))
     bytes >= 1024 -> String.format(Locale.US, "%.0f КБ", bytes / 1024.0)
     else -> "$bytes Б"
+}
+
+@Preview(name = "Settings 800x360 (1.0x)", widthDp = 800, heightDp = 360, showBackground = true)
+@Preview(name = "Settings 800x360 (1.3x)", widthDp = 800, heightDp = 360, fontScale = 1.3f, showBackground = true)
+@Composable
+private fun PreviewSettingsDialog800x360() {
+    Box(Modifier.fillMaxSize().background(VisorColors.BgDeep)) {
+        SettingsDialog(
+            visorVisible = true,
+            onToggleVisor = {},
+            debugPlanetName = "Helios Prime",
+            debugBiomeName = "TERRAN",
+            onDismiss = {},
+        )
+    }
 }
 
 @Preview(name = "Visor Top HUD 800x360 (1.0x)", widthDp = 800, heightDp = 72, showBackground = true)

@@ -156,6 +156,63 @@ fun HudGlyph(imageVector: ImageVector, size: Dp = 24.dp, tint: Color = HudColors
     Image(imageVector, null, modifier.size(size), colorFilter = ColorFilter.tint(tint))
 }
 
+// ---------- Тактильный отклик кнопок и чипов ----------
+
+@Composable
+private fun Modifier.hudClickable(
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+): Modifier {
+    val currentOnClick by rememberUpdatedState(onClick)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val haptics = LocalHapticFeedback.current
+    val scale by animateFloatAsState(
+        targetValue = if (enabled && pressed) 0.96f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "hudPressScale",
+    )
+    LaunchedEffect(pressed, enabled) {
+        if (pressed && enabled) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+    return this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = if (enabled) LocalIndication.current else null,
+            enabled = enabled,
+            onClick = { currentOnClick() },
+        )
+}
+
+/** Компактный счётчик ресурса/значения с контурной иконкой 24×24 (`strokeWidth = 1.8`). */
+@Composable
+fun HudStatTag(
+    @DrawableRes icon: Int,
+    text: String,
+    modifier: Modifier = Modifier,
+    tint: Color = HudColors.Accent,
+    textColor: Color = HudColors.TextPrimary,
+    iconSize: Dp = 14.dp,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        HudGlyph(icon = icon, size = iconSize, tint = tint)
+        HudLabel(text = text, style = HudText.Tiny.copy(color = textColor, letterSpacing = 0.5.sp))
+    }
+}
+
 // ---------- Кнопки и чипы ----------
 
 /**

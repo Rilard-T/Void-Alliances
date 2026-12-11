@@ -21,8 +21,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import com.voidalliances.app.ui.hud.HudColors
+import com.voidalliances.app.ui.hud.HudGlyph
+import com.voidalliances.app.ui.hud.HudIcons
+import com.voidalliances.app.ui.hud.HudStatTag
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -236,8 +241,9 @@ fun FleetTroopScreen(
                 VisorModalHeader(
                     title = "ФЛОТ",
                     subtitle = "ФЛАГМАНЫ $flagshipCount / $flagshipLimit · НОСИТЕЛИ И ДЕСАНТ",
+                    hudIcon = HudIcons.Fleet,
                     onClose = onClose,
-                    accent = accent,
+                    accent = VisorColors.AccentPrimary,
                 )
                 VisorTabStrip(
                     tabs = FleetTab.entries.map { it.label to null },
@@ -485,20 +491,22 @@ internal fun FlagshipRenameDialog(
                 VisorModalHeader(
                     title = title,
                     subtitle = "БУКВЫ, ЦИФРЫ, ПРОБЕЛ И ДЕФИС · ДО 24 СИМВОЛОВ",
+                    hudIcon = HudIcons.Fleet,
                     onClose = onDismiss,
-                    accent = accent,
+                    accent = VisorColors.AccentPrimary,
                 )
                 Spacer(Modifier.height(8.dp))
+                val inputShape = remember { CutCornerShape(5.dp) }
                 BasicTextField(
                     value = draft,
                     onValueChange = { draft = it.take(24) },
                     singleLine = true,
-                    cursorBrush = SolidColor(accent),
+                    cursorBrush = SolidColor(VisorColors.AccentPrimary),
                     textStyle = VisorType.body.copy(color = VisorColors.TextPrimary),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(VisorColors.BgDeep, RoundedCornerShape(2.dp))
-                        .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
+                        .background(VisorColors.BgDeep, inputShape)
+                        .border(1.dp, VisorColors.BorderSubtle, inputShape)
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     decorationBox = { inner ->
                         if (draft.isBlank()) {
@@ -563,7 +571,12 @@ private fun FlagshipSummaryWell(
 ) {
     val limitReached = flagshipCount >= flagshipLimit
     VisorStatWell(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        HudGlyph(
+            icon = HudIcons.Fleet,
+            size = 18.dp,
+            tint = if (limitReached) HudColors.Warning else HudColors.Accent,
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             VisorText(
                 "ФЛАГМАНЫ $flagshipCount / $flagshipLimit",
                 style = VisorType.label,
@@ -598,8 +611,14 @@ private fun FlagshipsInFlight(
     now: Long,
     accent: Color,
 ) {
-    VisorPanelShell(accent = accent) {
-        VisorText("ФЛАГМАНЫ В ПОЛЁТЕ: ${missions.size}", style = VisorType.label, color = accent)
+    VisorPanelShell(accent = VisorColors.AccentPrimary) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            HudGlyph(icon = HudIcons.Fleet, size = 15.dp, tint = HudColors.Accent)
+            VisorText("ФЛАГМАНЫ В ПОЛЁТЕ: ${missions.size}", style = VisorType.label, color = VisorColors.AccentHighlight)
+        }
         missions.take(3).forEach { mission ->
             val carrier = mission.ships.entries
                 .firstOrNull { it.key.hull == ShipClass.CARRIER && it.value > 0 }
@@ -652,102 +671,111 @@ private fun FlagshipEntryCard(
     val affordable = upgradeCost != null && entry.planetResources.covers(upgradeCost)
     val atMaxTier = entry.ship.tier == ShipTier.MK3
 
-    VisorPanelShell(accent = if (atMaxTier) VisorColors.VoidCores else accent) {
+    VisorPanelShell(accent = VisorColors.AccentPrimary) {
         // [QA-06] Свёрнутая шапка аккордеона: имя, планета, бейдж тира,
-        // компактные иконки метрик (эскорт и десант без трюма), бейдж РЕМОНТ,
-        // карандаш быстрого переименования и стрелка раскрытия.
+        // компактные контурные иконки метрик HUD v2.1 (эскорт и десант без трюма),
+        // бейдж РЕМОНТ, карандаш быстрого переименования и стрелка раскрытия.
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            VisorPressableBox(
+                onClick = onToggleExpanded,
+                accent = VisorColors.AccentPrimary,
+                fill = VisorColors.BgDeep,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+                modifier = Modifier.weight(1f),
+            ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    VisorText(
-                        name.uppercase(Locale.US),
-                        style = VisorType.label,
-                        color = VisorColors.TextPrimary,
-                        maxLines = 1,
-                    )
-                    VisorBadge(text = entry.ship.tier.name, color = VisorColors.VoidCores)
-                    VisorBadge(
-                        text = FlagshipVeterancy.badgeText(condition.veteranXp),
-                        color = VisorColors.VoidCores,
-                    )
-                    if (condition.damaged) {
-                        VisorBadge(text = "РЕМОНТ", color = VisorColors.Warning)
+                    HudGlyph(icon = HudIcons.Fleet, size = 18.dp, tint = HudColors.Accent)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorText(
+                                name.uppercase(Locale.US),
+                                style = VisorType.label,
+                                color = VisorColors.TextPrimary,
+                                maxLines = 1,
+                            )
+                            VisorBadge(text = entry.ship.tier.name, color = VisorColors.AccentHighlight)
+                            VisorBadge(
+                                text = FlagshipVeterancy.badgeText(condition.veteranXp),
+                                color = VisorColors.VoidCores,
+                            )
+                            if (condition.damaged) {
+                                VisorBadge(text = "РЕМОНТ", color = VisorColors.Warning)
+                            }
+                        }
+                        VisorText(
+                            "${entry.planetName.uppercase(Locale.US)} · ОРБИТА ${entry.orbit}" +
+                                if (entry.count > 1) " · НОСИТЕЛЕЙ ${entry.count}" else "",
+                            style = VisorType.micro,
+                            color = VisorColors.TextSecondary,
+                            maxLines = 1,
+                        )
+                        if (FlagshipVeterancy.nextRankXp(condition.veteranXp) != null) {
+                            VisorProgressBar(
+                                fraction = FlagshipVeterancy.progress(condition.veteranXp),
+                                fillColor = VisorColors.AccentHighlight,
+                                height = 3.dp,
+                            )
+                        }
+                        VisorText(
+                            FlagshipVeterancy.bonusLine(condition.veteranXp),
+                            style = VisorType.micro,
+                            color = VisorColors.TextSecondary,
+                            maxLines = 2,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            HudStatTag(
+                                icon = HudIcons.Fleet,
+                                text = "${entry.escortSlots} / ${entry.escortCapacity}",
+                                tint = HudColors.Accent,
+                                iconSize = 13.dp,
+                            )
+                            HudStatTag(
+                                icon = HudIcons.Target,
+                                text = "${FleetLoadout.loadWeight(entry.plan)} / ${FleetLoadout.formatCapacity(entry.troopCapacity)}",
+                                tint = HudColors.Accent,
+                                iconSize = 13.dp,
+                            )
+                        }
                     }
                 }
-                VisorText(
-                    "${entry.planetName.uppercase(Locale.US)} · ОРБИТА ${entry.orbit}" +
-                        if (entry.count > 1) " · НОСИТЕЛЕЙ ${entry.count}" else "",
-                    style = VisorType.micro,
-                    color = VisorColors.TextSecondary,
-                    maxLines = 1,
-                )
-                // Прогресс до следующего ветеранского ранга и активные бонусы.
-                if (FlagshipVeterancy.nextRankXp(condition.veteranXp) != null) {
-                    VisorProgressBar(
-                        fraction = FlagshipVeterancy.progress(condition.veteranXp),
-                        fillColor = VisorColors.VoidCores,
-                        height = 3.dp,
-                    )
-                }
-                VisorText(
-                    FlagshipVeterancy.bonusLine(condition.veteranXp),
-                    style = VisorType.micro,
-                    color = VisorColors.TextSecondary,
-                    maxLines = 2,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorIcon(VisorIcons.EscortShip, tint = accent, size = 11.dp)
-                    VisorText(
-                        "${entry.escortSlots} / ${entry.escortCapacity}",
-                        style = VisorType.micro,
-                        color = VisorColors.TextPrimary,
-                    )
-                    VisorText("·", style = VisorType.micro, color = VisorColors.TextSecondary)
-                    VisorIcon(VisorIcons.Helmet, tint = VisorColors.Gas, size = 11.dp)
-                    VisorText(
-                        "${FleetLoadout.loadWeight(entry.plan)} / " +
-                            FleetLoadout.formatCapacity(entry.troopCapacity),
-                        style = VisorType.micro,
-                        color = VisorColors.Gas,
-                    )
-                }
             }
-            // [FL-04] Явная переброска в свёрнутой шапке: видна без раскрытия
-            // карточки, когда есть хотя бы одна другая своя колония и носитель
-            // не на ремонте.
             if (targets.isNotEmpty() && !condition.damaged) {
                 VisorSecondaryButton(
                     label = "ПЕРЕБРОСИТЬ",
-                    accent = accent,
+                    accent = VisorColors.AccentPrimary,
                     onClick = {
                         if (!expanded) onToggleExpanded()
                         moving = true
                     },
                     contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
-                    modifier = Modifier.heightIn(min = 22.dp),
+                    modifier = Modifier.heightIn(min = 24.dp),
                 )
             }
             VisorIconButton(
                 icon = VisorIcons.Edit,
                 contentDescription = "ПЕРЕИМЕНОВАТЬ ФЛАГМАН",
                 onClick = onRequestRename,
-                accent = accent,
+                accent = VisorColors.AccentPrimary,
             )
             VisorIconButton(
                 icon = if (expanded) VisorIcons.ChevronUp else VisorIcons.ChevronDown,
                 contentDescription = if (expanded) "СВЕРНУТЬ КАРТОЧКУ" else "РАСКРЫТЬ КАРТОЧКУ",
                 onClick = onToggleExpanded,
-                accent = accent,
+                accent = VisorColors.AccentPrimary,
             )
         }
 
@@ -772,19 +800,18 @@ private fun FlagshipEntryCard(
                     color = VisorColors.TextPrimary,
                 )
             } else {
-                val affordable = entry.planetResources.covers(repairCost)
-                VisorText(
-                    "РЕМОНТ: MTL ${repairCost.metal.toLong()} · GAS ${repairCost.gas.toLong()} · " +
-                        "CRY ${repairCost.crystals.toLong()}",
-                    style = VisorType.micro,
-                    color = if (affordable) VisorColors.TextPrimary else VisorColors.TextSecondary,
-                    maxLines = 2,
-                )
+                val affordableRepair = entry.planetResources.covers(repairCost)
+                VisorStatWell(Modifier.fillMaxWidth()) {
+                    HudGlyph(HudIcons.Wrench, 14.dp, HudColors.Warning)
+                    HudStatTag(HudIcons.Metal, "MTL ${repairCost.metal.toLong()}", HudColors.TextPrimary)
+                    HudStatTag(HudIcons.Fuel, "GAS ${repairCost.gas.toLong()}", HudColors.TextPrimary)
+                    HudStatTag(HudIcons.Crystal, "CRY ${repairCost.crystals.toLong()}", HudColors.TextPrimary)
+                }
                 VisorPrimaryButton(
                     label = "РЕМОНТИРОВАТЬ",
                     onClick = onRepair,
-                    enabled = affordable,
-                    accent = VisorColors.Warning,
+                    enabled = affordableRepair,
+                    accent = VisorColors.AccentPrimary,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
                 )
             }
@@ -846,12 +873,12 @@ private fun FlagshipEntryCard(
                     label = template.name,
                     selected = false,
                     onClick = { onApplyTemplate(template) },
-                    accent = VisorColors.Gas,
+                    accent = VisorColors.AccentPrimary,
                 )
             }
             VisorSecondaryButton(
                 label = "СОХР. ШАБЛОН",
-                accent = VisorColors.Gas,
+                accent = VisorColors.AccentPrimary,
                 onClick = { onSaveTemplate("ШАБЛОН ${templates.size + 1}") },
                 contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
                 modifier = Modifier.heightIn(min = 22.dp),
@@ -863,19 +890,18 @@ private fun FlagshipEntryCard(
             VisorText(
                 "МАКС. ТИР (MK3) · ДАЛЬШЕ УЛУЧШАТЬ НЕКУДА",
                 style = VisorType.micro,
-                color = VisorColors.VoidCores,
+                color = VisorColors.AccentHighlight,
             )
         } else if (nextTier != null && upgradeCost != null) {
-            VisorText(
-                "УЛУЧШЕНИЕ ДО ${nextTier.name}: MTL ${upgradeCost.metal.toLong()} · " +
-                    "GAS ${upgradeCost.gas.toLong()} · CRY ${upgradeCost.crystals.toLong()}",
-                style = VisorType.micro,
-                color = if (affordable) VisorColors.TextPrimary else VisorColors.TextSecondary,
-                maxLines = 2,
-            )
+            VisorStatWell(Modifier.fillMaxWidth()) {
+                VisorText("ДО ${nextTier.name}:", style = VisorType.micro, color = VisorColors.TextSecondary)
+                HudStatTag(HudIcons.Metal, "MTL ${upgradeCost.metal.toLong()}", HudColors.TextPrimary)
+                HudStatTag(HudIcons.Fuel, "GAS ${upgradeCost.gas.toLong()}", HudColors.TextPrimary)
+                HudStatTag(HudIcons.Crystal, "CRY ${upgradeCost.crystals.toLong()}", HudColors.TextPrimary)
+            }
             VisorSecondaryButton(
                 label = "УЛУЧШИТЬ ДО ${nextTier.name}",
-                accent = VisorColors.VoidCores,
+                accent = VisorColors.AccentPrimary,
                 enabled = affordable,
                 onClick = onUpgrade,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
@@ -1353,32 +1379,46 @@ private fun TransportColonyCard(
     }
     val emptyRun = cargo.totalUnits <= Resources.EPSILON
 
-    VisorPanelShell(accent = if (highlighted) VisorColors.Gas else accent) {
+    VisorPanelShell(accent = VisorColors.AccentPrimary) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            VisorIcon(VisorIcons.CargoContainer, tint = VisorColors.Gas, size = 14.dp)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                VisorText(
-                    "${summary.planetName.uppercase(Locale.US)} · ${summary.systemName.uppercase(Locale.US)}",
-                    style = VisorType.label,
-                    color = VisorColors.TextPrimary,
-                )
-                VisorText(
-                    "ТРАНСПОРТОВ $totalTransports · ТРЮМ ${wholeAmount(totalHold)} · " +
-                        "В РЕЙС $sendCount",
-                    style = VisorType.micro,
-                    color = VisorColors.TextSecondary,
-                )
+            VisorPressableBox(
+                onClick = onToggleExpanded,
+                accent = VisorColors.AccentPrimary,
+                fill = VisorColors.BgDeep,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HudGlyph(icon = HudIcons.Box, size = 18.dp, tint = HudColors.Accent)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        VisorText(
+                            "${summary.planetName.uppercase(Locale.US)} · ${summary.systemName.uppercase(Locale.US)}",
+                            style = VisorType.label,
+                            color = VisorColors.TextPrimary,
+                        )
+                        VisorText(
+                            "ТРАНСПОРТОВ $totalTransports · ТРЮМ ${wholeAmount(totalHold)} · " +
+                                "В РЕЙС $sendCount",
+                            style = VisorType.micro,
+                            color = VisorColors.TextSecondary,
+                        )
+                    }
+                }
             }
-            if (highlighted) VisorBadge(text = "ОТПРАВИТЕЛЬ", color = VisorColors.Gas)
+            if (highlighted) VisorBadge(text = "ОТПРАВИТЕЛЬ", color = VisorColors.AccentHighlight)
             VisorIconButton(
                 icon = if (expanded) VisorIcons.ChevronUp else VisorIcons.ChevronDown,
                 contentDescription = if (expanded) "СВЕРНУТЬ КАРТОЧКУ" else "РАСКРЫТЬ КАРТОЧКУ",
                 onClick = onToggleExpanded,
-                accent = VisorColors.Gas,
+                accent = VisorColors.AccentPrimary,
             )
         }
 
@@ -1400,7 +1440,7 @@ private fun TransportColonyCard(
                     VisorChip(
                         label = shortLabel(target.name.uppercase(Locale.US), 12),
                         selected = target.id == selected,
-                        accent = VisorColors.Gas,
+                        accent = VisorColors.AccentPrimary,
                         onClick = { targetId = target.id },
                     )
                 }
@@ -1449,12 +1489,13 @@ private fun TransportColonyCard(
         )
         VisorProgressBar(
             fraction = if (capacity > 0.0) (cargo.totalUnits / capacity).toFloat().coerceIn(0f, 1f) else 0f,
-            fillColor = VisorColors.Gas,
+            fillColor = VisorColors.AccentHighlight,
         )
 
         TransportCargoRow(
+            icon = HudIcons.Metal,
             label = "MTL",
-            color = VisorColors.Metal,
+            color = VisorColors.TextPrimary,
             amount = cargo.metal,
             stock = resources.metal,
             free = (capacity - cargo.gas - cargo.crystals).coerceAtLeast(0.0),
@@ -1462,8 +1503,9 @@ private fun TransportColonyCard(
             onClickDelta = { apply(Resources(metal = it, gas = cargo.gas, crystals = cargo.crystals)) },
         )
         TransportCargoRow(
+            icon = HudIcons.Fuel,
             label = "GAS",
-            color = VisorColors.Gas,
+            color = VisorColors.TextPrimary,
             amount = cargo.gas,
             stock = resources.gas,
             free = (capacity - cargo.metal - cargo.crystals).coerceAtLeast(0.0),
@@ -1471,8 +1513,9 @@ private fun TransportColonyCard(
             onClickDelta = { apply(Resources(metal = cargo.metal, gas = it, crystals = cargo.crystals)) },
         )
         TransportCargoRow(
+            icon = HudIcons.Crystal,
             label = "CRY",
-            color = VisorColors.Crystals,
+            color = VisorColors.TextPrimary,
             amount = cargo.crystals,
             stock = resources.crystals,
             free = (capacity - cargo.metal - cargo.gas).coerceAtLeast(0.0),
@@ -1540,9 +1583,10 @@ private fun TransportColonyCard(
     }
 }
 
-/** Одна строка груза: `−` / `+` / `МАКС` в пределах склада и свободного трюма. */
+/** Одна строка груза: контурная иконка `24×24`, `−` / `+` / `МАКС` в пределах склада и свободного трюма. */
 @Composable
 private fun TransportCargoRow(
+    icon: Int,
     label: String,
     amount: Double,
     stock: Double,
@@ -1553,9 +1597,10 @@ private fun TransportCargoRow(
 ) {
     Row(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        HudGlyph(icon = icon, size = 14.dp, tint = HudColors.Accent)
         VisorText(
             "$label ${wholeAmount(amount)} / ${wholeAmount(stock)}",
             style = VisorType.micro,

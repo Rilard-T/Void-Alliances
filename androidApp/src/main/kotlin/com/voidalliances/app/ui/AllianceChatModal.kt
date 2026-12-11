@@ -21,8 +21,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.tooling.preview.Preview
+import com.voidalliances.app.ui.hud.HudColors
+import com.voidalliances.app.ui.hud.HudGlyph
+import com.voidalliances.app.ui.hud.HudIcons
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -156,20 +160,14 @@ fun AllianceCompactModal(
                 } else {
                     "АЛЬЯНС"
                 },
+                hudIcon = HudIcons.Emblem,
                 onClose = onClose,
-                accent = accent,
-                leading = {
-                    VisorIcon(
-                        imageVector = VisorIcons.factionEmblem(state.player.faction),
-                        tint = accent,
-                        size = 15.dp,
-                    )
-                },
+                accent = VisorColors.AccentPrimary,
                 trailingExtra = if (alliance != null) {
                     {
                         VisorBadge(
                             text = "${alliance.members.size}/${state.balanceConfig.allianceAi.maxMembers} УЧ.",
-                            color = accent,
+                            color = VisorColors.AccentPrimary,
                         )
                     }
                 } else {
@@ -261,41 +259,37 @@ fun AllianceCompactModal(
                             VisorText(
                                 "УЧАСТНИКИ · ${alliance.members.size}/${memberRules.maxMembers}",
                                 style = VisorType.micro,
-                                color = VisorColors.TextDim,
+                                color = VisorColors.TextSecondary,
                             )
                             alliance.members.take(16).forEach { member ->
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .background(VisorColors.Void.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
-                                        .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                val memberTitle = localizedCommanderName(member.nickname)
+                                VisorStatWell(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
                                 ) {
-                                    VisorIcon(
-                                        imageVector = VisorIcons.factionEmblem(member.faction),
-                                        tint = member.faction.visorAccent(),
-                                        size = 13.dp,
+                                    HudGlyph(
+                                        icon = HudIcons.Emblem,
+                                        tint = HudColors.Accent,
+                                        size = 14.dp,
                                     )
                                     VisorText(
-                                        if (member.ai) "${localizedCommanderName(member.nickname)} · ИИ" else member.nickname,
+                                        if (member.ai) "$memberTitle · ${member.faction.shortTag()} · ИИ"
+                                        else "$memberTitle · ${member.faction.shortTag()}"
                                         style = VisorType.micro,
                                         color = VisorColors.TextPrimary,
                                         modifier = Modifier.weight(1f),
                                     )
                                     VisorBadge(
                                         text = member.role.displayName.uppercase(Locale.US),
-                                        color = if (member.role == AllianceRole.LEADER) VisorColors.VoidCores else VisorColors.TextDim,
+                                        color = if (member.role == AllianceRole.LEADER) VisorColors.VoidCores else VisorColors.TextSecondary,
                                     )
                                 }
                             }
                             Spacer(Modifier.height(4.dp))
-                            VisorButton(
+                            VisorDangerButton(
                                 label = "ПОКИНУТЬ АЛЬЯНС",
-                                accent = VisorColors.ProgressAttack,
                                 onClick = onLeaveAlliance,
-                                modifier = Modifier.width(136.dp).height(22.dp),
+                                modifier = Modifier.heightIn(min = 26.dp),
                             )
                         }
                     }
@@ -393,26 +387,19 @@ private fun AllianceDiplomacyTab(
         }
 
         if (state.otherPlayers.isNotEmpty()) {
-            VisorText("КОМАНДИРЫ СЕКТОРА", style = VisorType.micro, color = VisorColors.TextDim)
+            VisorText("КОМАНДИРЫ СЕКТОРА", style = VisorType.micro, color = VisorColors.TextSecondary)
             state.otherPlayers.take(8).forEach { other ->
                 val tagSuffix = other.allianceTag?.takeIf { it.isNotBlank() }?.let { " [$it]" } ?: ""
+                val commanderLabel = "${localizedCommanderName(other.nickname)}$tagSuffix"
                 DiplomacyTargetRow(
                     faction = other.faction,
-                    title = "${localizedCommanderName(other.nickname)}$tagSuffix",
-                    subtitle = other.faction.shortTag(),
+                    title = commanderLabel,
+                    subtitle = other.faction.displayNameRu,
                     status = alliance.diplomacy[other.id] ?: DiplomaticStatus.NEUTRAL,
                     canManage = canManage,
                     onSetStatus = { nextStatus -> onSetDiplomacy(other.id, nextStatus) },
-                    onRequestAlly = {
-                        onSendChatRequest(
-                            "Запрос дипломатии: пакт СОЮЗА с ${localizedCommanderName(other.nickname)}$tagSuffix.",
-                        )
-                    },
-                    onRequestEnemy = {
-                        onSendChatRequest(
-                            "Тревога: считать ${localizedCommanderName(other.nickname)}$tagSuffix ВРАГОМ.",
-                        )
-                    },
+                    onRequestAlly = { onSendChatRequest("Запрос дипломатии: пакт СОЮЗА с $commanderLabel.") },
+                    onRequestEnemy = { onSendChatRequest("Тревога: считать $commanderLabel ВРАГОМ.") },
                 )
             }
         }
@@ -431,73 +418,58 @@ private fun DiplomacyTargetRow(
     onRequestEnemy: () -> Unit,
 ) {
     val statusColor = when (status) {
-        DiplomaticStatus.ALLY -> VisorColors.VesperaAccent
-        DiplomaticStatus.NEUTRAL -> VisorColors.TextDim
-        DiplomaticStatus.ENEMY -> VisorColors.ProgressAttack
+        DiplomaticStatus.ALLY -> VisorColors.AccentHighlight
+        DiplomaticStatus.NEUTRAL -> VisorColors.TextSecondary
+        DiplomaticStatus.ENEMY -> VisorColors.Danger
     }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(VisorColors.Void.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
-            .border(1.dp, statusColor.copy(alpha = 0.30f), RoundedCornerShape(2.dp)),
-        verticalAlignment = Alignment.CenterVertically,
+    VisorStatWell(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
     ) {
-        Box(
-            Modifier
-                .width(2.dp)
-                .heightIn(min = 32.dp)
-                .background(statusColor),
+        HudGlyph(
+            icon = HudIcons.Emblem,
+            tint = statusColor,
+            size = 14.dp,
         )
-        Row(
-            Modifier
-                .weight(1f)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VisorIcon(
-                imageVector = VisorIcons.factionEmblem(faction),
-                tint = faction.visorAccent(),
-                size = 12.dp,
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            VisorText(title, style = VisorType.micro, color = VisorColors.TextPrimary, maxLines = 1)
+            VisorText(subtitle, style = VisorType.micro, color = VisorColors.TextSecondary, maxLines = 1)
+        }
+        VisorBadge(text = status.displayName.uppercase(Locale.US), color = statusColor)
+        if (canManage) {
+            VisorChip(
+                label = "СОЮЗ",
+                selected = status == DiplomaticStatus.ALLY,
+                accent = VisorColors.AccentPrimary,
+                onClick = { onSetStatus(DiplomaticStatus.ALLY) },
+                modifier = Modifier.heightIn(min = 22.dp),
             )
-            Column(Modifier.weight(1f)) {
-                VisorText(title, style = VisorType.micro, color = VisorColors.TextPrimary, maxLines = 1)
-                VisorText(subtitle, style = VisorType.micro, color = VisorColors.TextDim, maxLines = 1)
-            }
-            VisorBadge(text = status.displayName.uppercase(Locale.US), color = statusColor)
-            if (canManage) {
-                VisorButton(
-                    label = "СОЮЗ",
-                    accent = if (status == DiplomaticStatus.ALLY) VisorColors.VesperaAccent else VisorColors.TextDim,
-                    onClick = { onSetStatus(DiplomaticStatus.ALLY) },
-                    modifier = Modifier.width(46.dp).height(20.dp),
-                )
-                VisorButton(
-                    label = "НЕЙТР",
-                    accent = if (status == DiplomaticStatus.NEUTRAL) VisorColors.AegisAccent else VisorColors.TextDim,
-                    onClick = { onSetStatus(DiplomaticStatus.NEUTRAL) },
-                    modifier = Modifier.width(48.dp).height(20.dp),
-                )
-                VisorButton(
-                    label = "ВРАГ",
-                    accent = if (status == DiplomaticStatus.ENEMY) VisorColors.ProgressAttack else VisorColors.TextDim,
-                    onClick = { onSetStatus(DiplomaticStatus.ENEMY) },
-                    modifier = Modifier.width(42.dp).height(20.dp),
-                )
-            } else {
-                VisorButton(
-                    label = "ЗАПРОС СОЮЗА",
-                    accent = VisorColors.VesperaAccent,
-                    onClick = onRequestAlly,
-                    modifier = Modifier.width(92.dp).height(20.dp),
-                )
-                VisorButton(
-                    label = "ТРЕВОГА",
-                    accent = VisorColors.ProgressAttack,
-                    onClick = onRequestEnemy,
-                    modifier = Modifier.width(62.dp).height(20.dp),
-                )
-            }
+            VisorChip(
+                label = "НЕЙТР",
+                selected = status == DiplomaticStatus.NEUTRAL,
+                accent = VisorColors.AccentPrimary,
+                onClick = { onSetStatus(DiplomaticStatus.NEUTRAL) },
+                modifier = Modifier.heightIn(min = 22.dp),
+            )
+            VisorChip(
+                label = "ВРАГ",
+                selected = status == DiplomaticStatus.ENEMY,
+                accent = VisorColors.Danger,
+                onClick = { onSetStatus(DiplomaticStatus.ENEMY) },
+                modifier = Modifier.heightIn(min = 22.dp),
+            )
+        } else {
+            VisorSecondaryButton(
+                label = "ЗАПРОС СОЮЗА",
+                accent = VisorColors.AccentPrimary,
+                onClick = onRequestAlly,
+                modifier = Modifier.heightIn(min = 22.dp),
+            )
+            VisorDangerButton(
+                label = "ТРЕВОГА",
+                onClick = onRequestEnemy,
+                modifier = Modifier.heightIn(min = 22.dp),
+            )
         }
     }
 }
@@ -563,23 +535,19 @@ private fun PendingApplicationsSection(
             val remainingMin = ceil(AllianceApplications.remainingMs(application, nowMs, rules) / 60_000.0).toInt()
             val statusText = if (expired) "ИСТЕКАЕТ" else "ОСТАЛОСЬ ${remainingMin} МИН"
             val pendingDecision = application.id in inFlightIds
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(VisorColors.Void.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
-                    .border(1.dp, application.faction.visorAccent().copy(alpha = 0.35f), RoundedCornerShape(2.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            val applicantName = localizedCommanderName(application.nickname)
+            VisorStatWell(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
             ) {
-                VisorIcon(
-                    imageVector = VisorIcons.factionEmblem(application.faction),
-                    tint = application.faction.visorAccent(),
-                    size = 13.dp,
+                HudGlyph(
+                    icon = HudIcons.Emblem,
+                    tint = HudColors.Accent,
+                    size = 14.dp,
                 )
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     VisorText(
-                        if (application.ai) "${localizedCommanderName(application.nickname)} · ИИ" else application.nickname,
+                        if (application.ai) "$applicantName · ИИ" else applicantName,
                         style = VisorType.micro,
                         color = VisorColors.TextPrimary,
                         maxLines = 1,
@@ -587,33 +555,32 @@ private fun PendingApplicationsSection(
                     VisorText(
                         "${application.faction.displayNameRu.uppercase(Locale.US)} · $statusText",
                         style = VisorType.micro,
-                        color = if (expired) VisorColors.ProgressAttack else VisorColors.TextDim,
+                        color = if (expired) VisorColors.Danger else VisorColors.TextSecondary,
                         maxLines = 1,
                     )
                 }
                 if (isLeader) {
-                    VisorButton(
+                    VisorPrimaryButton(
                         label = "ПРИНЯТЬ",
-                        accent = if (hasRoom && !expired && !pendingDecision) VisorColors.VesperaAccent else VisorColors.TextDim,
+                        accent = VisorColors.AccentPrimary,
                         enabled = hasRoom && !expired && !pendingDecision,
                         onClick = {
                             inFlightIds = inFlightIds + application.id
                             onAccept(application.id)
                         },
-                        modifier = Modifier.width(68.dp).height(22.dp),
+                        modifier = Modifier.heightIn(min = 24.dp),
                     )
-                    VisorButton(
+                    VisorDangerButton(
                         label = "ОТКЛОНИТЬ",
-                        accent = if (!pendingDecision) VisorColors.ProgressAttack else VisorColors.TextDim,
                         enabled = !pendingDecision,
                         onClick = {
                             inFlightIds = inFlightIds + application.id
                             onReject(application.id)
                         },
-                        modifier = Modifier.width(80.dp).height(22.dp),
+                        modifier = Modifier.heightIn(min = 24.dp),
                     )
                 } else {
-                    VisorBadge(text = "ОЖИДАЕТ", color = VisorColors.TextDim)
+                    VisorBadge(text = "ОЖИДАЕТ", color = VisorColors.TextSecondary)
                 }
             }
         }
@@ -697,10 +664,10 @@ private fun CompactAllianceChatTab(
             }
         }
 
-        // Закреплённая строка ввода (остаётся видимой над клавиатурой в sensorLandscape)
         val trimmedLen = messageInput.trim().length
         val nearLimit = trimmedLen >= AllianceChatRules.MAX_MESSAGE_LENGTH - 20
         val cooldownSec = ceil(cooldownRemainingMs / 1000.0).toInt()
+        val inputShape = remember { CutCornerShape(5.dp) }
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -710,11 +677,11 @@ private fun CompactAllianceChatTab(
                 Modifier
                     .weight(1f)
                     .heightIn(min = 28.dp)
-                    .background(VisorColors.Void.copy(alpha = 0.92f), RoundedCornerShape(2.dp))
+                    .background(VisorColors.BgDeep, inputShape)
                     .border(
                         1.dp,
-                        if (nearLimit) VisorColors.VesperaSecondary else VisorColors.Hairline,
-                        RoundedCornerShape(2.dp),
+                        if (nearLimit) VisorColors.Warning else VisorColors.BorderSubtle,
+                        inputShape,
                     )
                     .clickable(
                         interactionSource = inputInteraction,
@@ -726,7 +693,7 @@ private fun CompactAllianceChatTab(
                     value = messageInput,
                     onValueChange = onMessageInputChange,
                     singleLine = true,
-                    cursorBrush = SolidColor(VisorColors.VesperaAccent),
+                    cursorBrush = SolidColor(VisorColors.AccentHighlight),
                     textStyle = VisorType.body.copy(color = VisorColors.TextPrimary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(
@@ -748,7 +715,7 @@ private fun CompactAllianceChatTab(
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             if (messageInput.isEmpty()) {
-                                VisorText("СООБЩЕНИЕ В КАНАЛ АЛЬЯНСА...", style = VisorType.micro, color = VisorColors.TextDim)
+                                VisorText("СООБЩЕНИЕ В КАНАЛ АЛЬЯНСА...", style = VisorType.micro, color = VisorColors.TextSecondary)
                             }
                             inner()
                         }
@@ -758,17 +725,17 @@ private fun CompactAllianceChatTab(
             VisorText(
                 "$trimmedLen/${AllianceChatRules.MAX_MESSAGE_LENGTH}",
                 style = VisorType.micro,
-                color = if (nearLimit) VisorColors.VesperaSecondary else VisorColors.TextDim,
+                color = if (nearLimit) VisorColors.Warning else VisorColors.TextSecondary,
             )
-            VisorButton(
-                label = if (cooldownRemainingMs > 0L) "${cooldownSec}с" else "ОТПР",
-                accent = if (cooldownRemainingMs > 0L) VisorColors.TextDim else VisorColors.VesperaAccent,
+            VisorPrimaryButton(
+                label = if (cooldownRemainingMs > 0L) "${cooldownSec}с" else "ОТПР.",
+                accent = VisorColors.AccentPrimary,
                 enabled = canSend,
                 onClick = {
                     forceScrollOnSend = true
                     onSend()
                 },
-                modifier = Modifier.width(64.dp).height(26.dp),
+                modifier = Modifier.widthIn(min = 66.dp).heightIn(min = 26.dp),
             )
         }
     }
@@ -782,15 +749,10 @@ private fun ChatMessagePlaque(
     ownAccent: Color,
 ) {
     val member = alliance.member(message.senderId)
-    // Ник участника, а для ИИ-сообщений бывшего участника — сохранённый ник.
     val senderName = localizedCommanderName(
-        member?.nickname ?: message.senderName.ifBlank { message.senderId },
+        member?.nickname ?: message.senderName.ifBlank { "Участник" },
     )
-    val plaqueAccent = when {
-        isOwn -> ownAccent
-        member != null -> member.faction.visorAccent()
-        else -> VisorColors.VesperaAccent
-    }
+    val plaqueAccent = if (isOwn) VisorColors.AccentHighlight else VisorColors.AccentPrimary
     val timeText = remember(message.timestamp) {
         if (message.timestamp > 0L) {
             SimpleDateFormat("HH:mm", Locale.US).format(Date(message.timestamp))
@@ -799,63 +761,44 @@ private fun ChatMessagePlaque(
         }
     }
 
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(
-                if (isOwn) plaqueAccent.copy(alpha = 0.08f) else VisorColors.Void.copy(alpha = 0.72f),
-                RoundedCornerShape(2.dp),
-            )
-            .border(1.dp, plaqueAccent.copy(alpha = if (isOwn) 0.42f else 0.24f), RoundedCornerShape(2.dp)),
+    VisorPanelShell(
+        accent = plaqueAccent,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Box(
-            Modifier
-                .width(2.dp)
-                .heightIn(min = 32.dp)
-                .background(plaqueAccent),
-        )
-        Column(
-            Modifier
-                .weight(1f)
-                .padding(horizontal = 7.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                member?.let {
-                    VisorIcon(
-                        imageVector = VisorIcons.factionEmblem(it.faction),
-                        tint = plaqueAccent,
-                        size = 10.dp,
-                    )
-                }
-                VisorText(
-                    if (isOwn) "$senderName (ВЫ)" else senderName,
-                    style = VisorType.micro,
-                    color = plaqueAccent,
-                    modifier = Modifier.weight(1f),
-                )
-                if (member?.ai == true) {
-                    VisorBadge(text = "ИИ", color = VisorColors.TextDim)
-                }
-                if (member != null && member.role != AllianceRole.MEMBER) {
-                    VisorBadge(
-                        text = member.role.displayName.uppercase(Locale.US),
-                        color = VisorColors.VoidCores,
-                    )
-                }
-                VisorText(timeText, style = VisorType.micro, color = VisorColors.TextDim)
-            }
-            VisorText(
-                message.text,
-                style = VisorType.body,
-                color = VisorColors.TextPrimary,
-                maxLines = 4,
+            HudGlyph(
+                icon = HudIcons.Emblem,
+                tint = plaqueAccent,
+                size = 12.dp,
             )
+            VisorText(
+                if (isOwn) "$senderName (ВЫ)" else senderName,
+                style = VisorType.micro,
+                color = plaqueAccent,
+                modifier = Modifier.weight(1f),
+            )
+            if (member?.ai == true) {
+                VisorBadge(text = "ИИ", color = VisorColors.TextSecondary)
+            }
+            if (member != null && member.role != AllianceRole.MEMBER) {
+                VisorBadge(
+                    text = member.role.displayName.uppercase(Locale.US),
+                    color = VisorColors.VoidCores,
+                )
+            }
+            VisorText(timeText, style = VisorType.micro, color = VisorColors.TextSecondary)
         }
+        VisorText(
+            localizeAllianceText(message.text),
+            style = VisorType.body,
+            color = VisorColors.TextPrimary,
+            maxLines = 4,
+        )
     }
 }
 
@@ -871,28 +814,23 @@ private fun NoAllianceBody(
     onCreateAlliance: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val inputShape = remember { CutCornerShape(5.dp) }
     Column(
         modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        VisorText("ВЫ НЕ СОСТОИТЕ В АЛЬЯНСЕ", style = VisorType.micro, color = VisorColors.TextDim)
+        VisorText("ВЫ НЕ СОСТОИТЕ В АЛЬЯНСЕ", style = VisorType.micro, color = VisorColors.TextSecondary)
         state.alliances.take(8).forEach { candidate ->
-            val leadFaction = candidate.members.firstOrNull()?.faction ?: Faction.AEGIS
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(VisorColors.Void.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
-                    .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            VisorStatWell(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
             ) {
-                VisorIcon(
-                    imageVector = VisorIcons.factionEmblem(leadFaction),
-                    tint = leadFaction.visorAccent(),
-                    size = 13.dp,
+                HudGlyph(
+                    icon = HudIcons.Emblem,
+                    tint = HudColors.Accent,
+                    size = 14.dp,
                 )
                 VisorText(
                     "[${candidate.tag}] ${localizedAllianceName(candidate.name)} · ${candidate.members.size} уч.",
@@ -900,30 +838,36 @@ private fun NoAllianceBody(
                     color = VisorColors.TextPrimary,
                     modifier = Modifier.weight(1f),
                 )
-                VisorButton(
+                VisorSecondaryButton(
                     label = "ВСТУПИТЬ",
-                    accent = accent,
+                    accent = VisorColors.AccentPrimary,
                     onClick = { onJoinAlliance(candidate.id) },
-                    modifier = Modifier.width(84.dp).height(20.dp),
+                    modifier = Modifier.heightIn(min = 24.dp),
                 )
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-        VisorText("СОЗДАТЬ НОВЫЙ АЛЬЯНС", style = VisorType.micro, color = VisorColors.TextDim)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.BorderSubtle))
+        VisorText("СОЗДАТЬ НОВЫЙ АЛЬЯНС", style = VisorType.micro, color = VisorColors.TextSecondary)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             BasicTextField(
                 value = allianceNameInput,
                 onValueChange = { onAllianceNameChange(it.take(32)) },
                 singleLine = true,
-                cursorBrush = SolidColor(accent),
+                cursorBrush = SolidColor(VisorColors.AccentPrimary),
                 textStyle = VisorType.body.copy(color = VisorColors.TextPrimary),
                 modifier = Modifier
                     .weight(1f)
-                    .background(VisorColors.Void, RoundedCornerShape(2.dp))
-                    .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                    .background(VisorColors.BgDeep, inputShape)
+                    .border(1.dp, VisorColors.BorderSubtle, inputShape)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 decorationBox = { inner ->
-                    if (allianceNameInput.isBlank()) VisorText("НАЗВАНИЕ", style = VisorType.micro, color = VisorColors.TextDim)
+                    if (allianceNameInput.isBlank()) {
+                        VisorText("НАЗВАНИЕ", style = VisorType.micro, color = VisorColors.TextSecondary)
+                    }
                     inner()
                 },
             )
@@ -931,26 +875,53 @@ private fun NoAllianceBody(
                 value = allianceTagInput,
                 onValueChange = { onAllianceTagChange(it.take(6).uppercase(Locale.US)) },
                 singleLine = true,
-                cursorBrush = SolidColor(accent),
+                cursorBrush = SolidColor(VisorColors.AccentPrimary),
                 textStyle = VisorType.body.copy(color = VisorColors.TextPrimary),
                 modifier = Modifier
                     .width(84.dp)
-                    .background(VisorColors.Void, RoundedCornerShape(2.dp))
-                    .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                    .background(VisorColors.BgDeep, inputShape)
+                    .border(1.dp, VisorColors.BorderSubtle, inputShape)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 decorationBox = { inner ->
-                    if (allianceTagInput.isBlank()) VisorText("ТЕГ", style = VisorType.micro, color = VisorColors.TextDim)
+                    if (allianceTagInput.isBlank()) {
+                        VisorText("ТЕГ", style = VisorType.micro, color = VisorColors.TextSecondary)
+                    }
                     inner()
                 },
             )
-            VisorButton(
+            VisorPrimaryButton(
                 label = "СОЗДАТЬ",
-                accent = accent,
+                accent = VisorColors.AccentPrimary,
                 enabled = allianceNameInput.trim().isNotEmpty() && allianceTagInput.trim().isNotEmpty(),
                 onClick = { onCreateAlliance(allianceNameInput.trim(), allianceTagInput.trim()) },
-                modifier = Modifier.width(84.dp).height(24.dp),
+                modifier = Modifier.heightIn(min = 26.dp),
             )
         }
+    }
+}
+
+@Preview(name = "Alliance 800x360 (1.0x)", widthDp = 800, heightDp = 360, showBackground = true)
+@Preview(name = "Alliance 800x360 (1.3x)", widthDp = 800, heightDp = 360, fontScale = 1.3f, showBackground = true)
+@Composable
+private fun PreviewAllianceCompactModal() {
+    val state = remember { com.voidalliances.core.server.GameStateSeed.newGame(1_700_000_000_000L) }
+    Box(Modifier.fillMaxWidth().background(VisorColors.BgDeep)) {
+        AllianceCompactModal(
+            state = state,
+            accent = VisorColors.AccentPrimary,
+            allianceNameInput = "",
+            onAllianceNameChange = {},
+            allianceTagInput = "",
+            onAllianceTagChange = {},
+            messageInput = "",
+            onMessageInputChange = {},
+            onJoinAlliance = {},
+            onCreateAlliance = { _, _ -> },
+            onSendMessage = {},
+            onSetDiplomacy = { _, _ -> },
+            onLeaveAlliance = {},
+            onClose = {},
+        )
     }
 }
 
