@@ -864,6 +864,23 @@ fun VoidAlliancesApp(
                     )
                 },
                 leftContent = { _ ->
+                    // [V26-05] Чип колонии убран из нижнего ряда — сводка
+                    // «Империя» доступна компактным чипом в левой колонке.
+                    if (!overlayOpen && scale != MapScale.BASE && ownedPlanets.isNotEmpty()) {
+                        VisorChip(
+                            label = "ИМПЕРИЯ · ${ownedPlanets.size}",
+                            selected = false,
+                            onClick = { showEmpireOverview = true },
+                            accent = accent,
+                            leading = {
+                                VisorIcon(
+                                    imageVector = VisorIcons.HudEmpire,
+                                    tint = accent,
+                                    size = 11.dp,
+                                )
+                            },
+                        )
+                    }
                     if (scale == MapScale.SYSTEM && systemCameraFocus != null) {
                         VisorButton(
                             label = "← ОБЗОР СИСТЕМЫ",
@@ -1562,6 +1579,7 @@ fun VoidAlliancesApp(
                         selectedSlotId = selectedSlotId,
                         onSlotSelect = { selectedSlotId = it },
                         techTree = state.techTree,
+                        balanceConfig = balanceConfig,
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .fillMaxHeight()

@@ -239,17 +239,8 @@ fun TopTelemetryBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (actionsVisible) {
-                    onFleetClick?.let { openFleet ->
-                        VisorBadgeIconButton(
-                            icon = VisorIcons.HudFleet,
-                            contentDescription = "Флот и десант",
-                            onClick = openFleet,
-                            accent = accent,
-                            size = iconSize,
-                            shape = iconShape,
-                            containerAlpha = VISOR_CAPSULE_ALPHA,
-                        )
-                    }
+                    // [V26-05] Иконка `Флот` больше не дублируется в верхнем
+                    // баре: единственный вход — виджет `ФЛОТ` справа снизу.
                     onContractsClick?.let { openContracts ->
                         VisorBadgeIconButton(
                             icon = VisorIcons.HudContracts,

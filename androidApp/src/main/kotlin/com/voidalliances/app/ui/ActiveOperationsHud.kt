@@ -381,10 +381,12 @@ fun ActiveOperationsHud(
             enabled = true,
             leading = if (totalOps > 0) {
                 {
+                    // [V26-05] Оранжевая точка активных операций; красная — только
+                    // при реальном налёте.
                     Box(
                         Modifier
                             .size(5.dp)
-                            .background(if (hasThreat) VisorColors.PirateRaid else accent, CircleShape),
+                            .background(if (hasThreat) VisorColors.PirateRaid else VisorColors.Warning, CircleShape),
                     )
                 }
             } else {

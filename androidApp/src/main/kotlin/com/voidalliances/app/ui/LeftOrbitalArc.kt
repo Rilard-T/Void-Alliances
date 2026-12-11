@@ -79,14 +79,17 @@ fun BottomScaleNavBar(
         VisorType.label.copy(letterSpacing = 0.6.sp)
     }
 
+    // [V26-05] Компактный парящий док: три режима, активный — крупный светящийся
+    // круг, два остальных — компактные иконки с подписями. Ширина не растягивается
+    // на пол-экрана и не съедает центр 3D-сцены.
     Row(
         modifier = modifier
-            .widthIn(min = if (tight) 244.dp else 268.dp, max = 360.dp)
-            .heightIn(min = 42.dp)
+            .widthIn(min = if (tight) 214.dp else 236.dp, max = 302.dp)
+            .heightIn(min = 38.dp)
             .clip(dockShape)
             .background(VisorColors.Surface.copy(alpha = VISOR_CAPSULE_ALPHA), dockShape)
             .border(1.dp, accent.copy(alpha = 0.42f), dockShape)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = 5.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -119,39 +122,29 @@ fun BottomScaleNavBar(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Крупный светящийся круг: только у активного режима.
+                // Активный режим — крупный выступающий светящийся круг,
+                // неактивные — компактная иконка без кольца.
+                val diameter = when {
+                    active -> if (tight) 32.dp else 36.dp
+                    else -> if (tight) 16.dp else 18.dp
+                }
                 Box(
-                    modifier = Modifier.size(if (tight) 28.dp else 30.dp),
+                    modifier = Modifier.size(diameter),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Canvas(Modifier.size(if (tight) 28.dp else 30.dp)) {
+                    Canvas(Modifier.size(diameter)) {
                         val r = size.minDimension / 2f
                         if (active) {
                             drawCircle(accent.copy(alpha = 0.10f), radius = r)
-                            drawCircle(accent.copy(alpha = 0.22f), radius = r * 0.84f)
+                            drawCircle(accent.copy(alpha = 0.20f), radius = r * 0.86f)
                             drawCircle(
                                 color = accent.copy(alpha = 0.95f),
-                                radius = r * 0.72f,
-                                style = Stroke(width = 1.4.dp.toPx()),
+                                radius = r * 0.74f,
+                                style = Stroke(width = 1.3.dp.toPx()),
                             )
                             drawCircle(
-                                color = VisorColors.AccentSoftFill.copy(alpha = 0.85f),
-                                radius = r * 0.66f,
-                            )
-                        } else {
-                            drawCircle(
-                                color = VisorColors.BorderSubtle.copy(alpha = 0.85f),
-                                radius = r * 0.72f,
-                                style = Stroke(width = 1.dp.toPx()),
-                            )
-                        }
-                        // Нижняя акцентная засечка под иконкой: читаемый «прицел».
-                        if (active) {
-                            drawLine(
-                                color = accent,
-                                start = Offset(r - r * 0.30f, size.height - 1.dp.toPx()),
-                                end = Offset(r + r * 0.30f, size.height - 1.dp.toPx()),
-                                strokeWidth = 1.4.dp.toPx(),
+                                color = VisorColors.AccentSoftFill.copy(alpha = 0.9f),
+                                radius = r * 0.68f,
                             )
                         }
                     }
@@ -162,7 +155,10 @@ fun BottomScaleNavBar(
                             pressed -> accent
                             else -> VisorColors.TextSecondary
                         },
-                        size = if (tight) 14.dp else 15.dp,
+                        size = when {
+                            active -> if (tight) 15.dp else 17.dp
+                            else -> if (tight) 11.dp else 12.dp
+                        },
                     )
                 }
                 VisorText(
@@ -174,7 +170,7 @@ fun BottomScaleNavBar(
                         else -> VisorColors.TextSecondary
                     },
                     maxLines = 1,
-                    modifier = Modifier.padding(start = 4.dp),
+                    modifier = Modifier.padding(start = if (active) 4.dp else 3.dp),
                 )
             }
         }

@@ -1334,7 +1334,8 @@ fun RemotePlanetActionContent(
 
 /** Вкладки закреплённой тактической панели БАЗЫ (Split-экран, проход 17a). */
 enum class BasePlanetTab(val title: String) {
-    BUILDINGS("ПОСТРОЙКИ"),
+    // [V26-05] Вкладка показывает именно слоты (`СЛОТЫ / ФЛОТ / ИНФО`).
+    BUILDINGS("СЛОТЫ"),
     FLEET("ФЛОТ"),
     INFO("ИНФО"),
 }
@@ -1366,6 +1367,7 @@ fun PlanetBaseSplitPanel(
     fleetContent: @Composable () -> Unit = {},
     infoContent: @Composable () -> Unit = {},
     slotDetailContent: @Composable (BuildingSlot) -> Unit = {},
+    balanceConfig: BalanceConfig = BalanceConfig.default(),
 ) {
     val damagedCount = planet.slots.count { CaptureDamage.needsRepair(it) }
     val selectedSlot = selectedSlotId?.let { planet.slot(it) }
@@ -1416,6 +1418,25 @@ fun PlanetBaseSplitPanel(
                 height = 26.dp,
                 modifier = Modifier.fillMaxWidth(),
             )
+            // [V26-05] Компактная строка `ДОБЫЧА / СКЛАД` в шапке панели:
+            // экономика колонии видна без перехода на вкладку `ИНФО`.
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val production = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
+                VisorText("ДОБЫЧА", style = VisorType.micro, color = VisorColors.TextDim)
+                VisorText(
+                    "+${formatAmount(production.metal * Economy.SECONDS_PER_HOUR)}/ч",
+                    style = VisorType.micro.copy(fontFeatureSettings = "tnum"),
+                    color = VisorColors.Metal,
+                )
+                VisorText("СКЛАД", style = VisorType.micro, color = VisorColors.TextDim)
+                HudResourceReadout(VisorIcons.ResourceMetal, planet.resources.metal, VisorColors.Metal, 10.dp)
+                HudResourceReadout(VisorIcons.ResourceGas, planet.resources.gas, VisorColors.Gas, 10.dp)
+                HudResourceReadout(VisorIcons.ResourceCrystal, planet.resources.crystals, VisorColors.Crystals, 10.dp)
+            }
             when (selectedTab) {
                 BasePlanetTab.BUILDINGS -> {
                     if (selectedSlot != null) {

@@ -2069,6 +2069,20 @@ fun VisorTabStrip(
 enum class VisorBracketStatus { IDLE, ALERT, DANGER }
 
 /**
+ * [V26-08] Русские имена NPC-альянсов.
+ *
+ * Названия задаются в сиде `core`, поэтому перевод живёт в UI-слое и
+ * применяется только при показе (список альянсов, чат, дипломатия).
+ */
+fun localizedAllianceName(name: String): String = when (name.trim()) {
+    "Vespera Compact" -> "Весперский Пакт"
+    "Aegis Accord" -> "Согласие Эгиды"
+    "Xylar Vanguard" -> "Авангард Зилара"
+    "Varden Veil" -> "Покров Вардена"
+    else -> name
+}
+
+/**
  * Декоративные боковые скобки визора по центру левого и правого краёв экрана.
  *
  * Строго декоративные: рисунок целиком на `Canvas`, БЕЗ `clickable` и
@@ -2087,40 +2101,26 @@ fun VisorSideBrackets(
         VisorBracketStatus.ALERT -> VisorColors.Warning
         VisorBracketStatus.DANGER -> VisorColors.Danger
     }
-    val leftAlpha = if (status == VisorBracketStatus.IDLE) 0.55f else 0.90f
+    val leftAlpha = if (status == VisorBracketStatus.IDLE) 0.30f else 0.78f
     Canvas(modifier.fillMaxSize()) {
         val h = size.height
-        val tick = 14.dp.toPx()
-        val arm = 26.dp.toPx()
-        val inset = 3.dp.toPx()
-        val top = h * 0.50f - arm
-        val bottom = h * 0.50f + arm
-        // Мягкое свечение: три прохода с падающей альфой и растущей толщиной.
-        fun bracket(x: Float, toRight: Boolean, color: Color, alpha: Float) {
+        val inset = 2.dp.toPx()
+        val half = h * 0.20f
+        val top = h * 0.50f - half
+        val bottom = h * 0.50f + half
+        // [V26-05] Только тонкая вертикальная линия и короткий засечек на концах:
+        // без жирных `[` `]`, без ромба и без постоянного красного свечения.
+        // Цвет меняется лишь при реальном налёте (ALERT) или важном событии (DANGER).
+        fun edge(x: Float, toRight: Boolean, color: Color, alpha: Float) {
             val dir = if (toRight) 1f else -1f
-            val widths = listOf(4.dp.toPx() to 0.10f, 2.dp.toPx() to 0.24f, 1.1.dp.toPx() to 1f)
-            widths.forEach { (w, k) ->
-                val a = alpha * k
-                drawLine(color.copy(alpha = a), Offset(x, top), Offset(x, bottom), w)
-                drawLine(color.copy(alpha = a), Offset(x, top), Offset(x + dir * tick, top), w)
-                drawLine(color.copy(alpha = a), Offset(x, bottom), Offset(x + dir * tick, bottom), w)
-            }
-            // Центральный ромбовидный маркер режима.
-            drawLine(
-                color.copy(alpha = alpha),
-                Offset(x, h * 0.50f - 4.dp.toPx()),
-                Offset(x + dir * 4.dp.toPx(), h * 0.50f),
-                1.2.dp.toPx(),
-            )
-            drawLine(
-                color.copy(alpha = alpha),
-                Offset(x + dir * 4.dp.toPx(), h * 0.50f),
-                Offset(x, h * 0.50f + 4.dp.toPx()),
-                1.2.dp.toPx(),
-            )
+            drawLine(color.copy(alpha = alpha * 0.18f), Offset(x, top), Offset(x, bottom), 2.6.dp.toPx())
+            drawLine(color.copy(alpha = alpha), Offset(x, top), Offset(x, bottom), 0.9.dp.toPx())
+            val tick = 3.dp.toPx()
+            drawLine(color.copy(alpha = alpha * 0.7f), Offset(x, top), Offset(x + dir * tick, top), 0.9.dp.toPx())
+            drawLine(color.copy(alpha = alpha * 0.7f), Offset(x, bottom), Offset(x + dir * tick, bottom), 0.9.dp.toPx())
         }
-        bracket(inset, true, leftColor, leftAlpha)
-        bracket(size.width - inset, false, accent, 0.55f)
+        edge(inset, true, leftColor, leftAlpha)
+        edge(size.width - inset, false, accent, 0.30f)
     }
 }
 

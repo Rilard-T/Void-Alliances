@@ -374,20 +374,22 @@ fun SlotActionContent(
             mutableStateOf<BuildingType?>(types.firstOrNull())
         }
         VisorText("ВЫБЕРИТЕ ПОСТРОЙКУ", style = VisorType.micro, color = accent)
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            types.chunked(3).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // [V26-07] Сетка из 4 построек в ряд: 11 типов дают 3 строки вместо 4,
+        // поэтому предпросмотр и кнопка `ПОСТРОИТЬ` видны без лишней прокрутки.
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            types.chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     row.forEach { type ->
                         VisorChip(
                             label = shortName(type),
                             selected = type == selectedBuildType,
                             accent = accent,
                             onClick = { selectedBuildType = type },
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                            modifier = Modifier.weight(1f).height(26.dp),
+                            contentPadding = PaddingValues(horizontal = 3.dp, vertical = 1.dp),
+                            modifier = Modifier.weight(1f).height(24.dp),
                         )
                     }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -415,7 +417,7 @@ fun SlotActionContent(
             val canAfford = localResources.covers(buildCost)
             VisorPanelShell(
                 accent = accent,
-                contentPadding = PaddingValues(7.dp),
+                contentPadding = PaddingValues(5.dp),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),

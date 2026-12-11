@@ -151,7 +151,11 @@ fun AllianceCompactModal(
         ) {
             // Закреплённая шапка
             VisorModalHeader(
-                title = if (alliance != null) "[${alliance.tag}] ${alliance.name.uppercase(Locale.US)}" else "АЛЬЯНС",
+                title = if (alliance != null) {
+                    "[${alliance.tag}] ${localizedAllianceName(alliance.name).uppercase(Locale.US)}"
+                } else {
+                    "АЛЬЯНС"
+                },
                 onClose = onClose,
                 accent = accent,
                 leading = {
@@ -367,13 +371,23 @@ private fun AllianceDiplomacyTab(
                 val leadFaction = other.members.firstOrNull()?.faction ?: Faction.AEGIS
                 DiplomacyTargetRow(
                     faction = leadFaction,
-                    title = "[${other.tag}] ${other.name}",
+                    title = "[${other.tag}] ${localizedAllianceName(other.name)}",
                     subtitle = "${other.members.size} уч.",
                     status = alliance.diplomacy[other.id] ?: DiplomaticStatus.NEUTRAL,
                     canManage = canManage,
                     onSetStatus = { nextStatus -> onSetDiplomacy(other.id, nextStatus) },
-                    onRequestAlly = { onSendChatRequest("Запрос дипломатии: предложить СОЮЗ альянсу [${other.tag}] ${other.name}.") },
-                    onRequestEnemy = { onSendChatRequest("Тревога: отметить альянс [${other.tag}] ${other.name} как ВРАГ.") },
+                    onRequestAlly = {
+                        onSendChatRequest(
+                            "Запрос дипломатии: предложить СОЮЗ альянсу " +
+                                "[${other.tag}] ${localizedAllianceName(other.name)}.",
+                        )
+                    },
+                    onRequestEnemy = {
+                        onSendChatRequest(
+                            "Тревога: отметить альянс " +
+                                "[${other.tag}] ${localizedAllianceName(other.name)} как ВРАГ.",
+                        )
+                    },
                 )
             }
         }
@@ -871,7 +885,7 @@ private fun NoAllianceBody(
                     size = 13.dp,
                 )
                 VisorText(
-                    "[${candidate.tag}] ${candidate.name} · ${candidate.members.size} уч.",
+                    "[${candidate.tag}] ${localizedAllianceName(candidate.name)} · ${candidate.members.size} уч.",
                     style = VisorType.micro,
                     color = VisorColors.TextPrimary,
                     modifier = Modifier.weight(1f),

@@ -41,6 +41,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import com.voidalliances.app.BuildConfig
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
@@ -191,12 +192,9 @@ fun AdaptiveBottomHudBar(
             horizontalArrangement = Arrangement.spacedBy(rowSpacing),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            VisorToggle(
-                hidden = false,
-                accent = accent,
-                onToggle = onToggleVisor,
-            )
-            // [VISOR] `ДОМ` — только на Галактике: быстрый возврат в родную систему.
+            // [V26-05] Нижний левый ряд без лишних чипов: `ВИЗОР` и чип колонии
+            // убраны, остаются только `ДОМ` на Галактике и ключ реестра слотов
+            // на БАЗЕ. Капсула `ОПЕРАЦИИ · N` живёт отдельно чуть выше.
             if (!overlayOpen && scale == MapScale.GALAXY && onHomeClick != null) {
                 VisorCapsuleBox(
                     onClick = onHomeClick,
@@ -214,135 +212,16 @@ fun AdaptiveBottomHudBar(
                     }
                 }
             }
-            if (!overlayOpen && currentColony != null) {
-                val currentDamaged = currentColony.slots.any { it.type != null && (it.damaged || it.integrity < 100) }
-                val soonestRaid = activeRaids.filter { it.arrivesAt > now }.minByOrNull { it.arrivesAt }
-                val currentColonyRaid = activeRaids
-                    .filter { it.targetPlanetId == currentColony.id && it.arrivesAt > now }
-                    .minByOrNull { it.arrivesAt }
-                val chipRaid = currentColonyRaid ?: soonestRaid
-                // Ступень разведки налёта: на базовом сканере виден только факт
-                // угрозы, точный отсчёт — со среднего ([RaidIntel]).
-                val raidScannerLevel = ownedPlanets.maxOfOrNull { it.scannerLevel } ?: 0
-                val chipAccent = when {
-                    chipRaid != null -> VisorColors.PirateRaid
-                    currentDamaged -> VisorColors.ProgressAttack
-                    else -> accent
-                }
-                Box {
-                    VisorChip(
-                        label = buildString {
-                            append("${shortLabel(currentColony.name, if (tightText) 7 else 9)} · ШТАБ ${currentColony.hqLevel}")
-                            if (chipRaid != null) {
-                                append(" ⚠ ${RaidIntel.report(chipRaid, raidScannerLevel, now).threatLabel}")
-                            }
-                            if (currentDamaged) append(" !")
-                            if (onOpenEmpireOverview == null) {
-                                append(if (colonyDropdownOpen) " ▴" else " ▾")
-                            }
-                        },
-                        selected = if (onOpenEmpireOverview != null) false else colonyDropdownOpen,
-                        onClick = {
-                            if (onOpenEmpireOverview != null) {
-                                onOpenEmpireOverview()
-                            } else {
-                                colonyDropdownOpen = !colonyDropdownOpen
-                            }
-                        },
-                        accent = chipAccent,
-                        leading = {
-                            VisorIcon(
-                                imageVector = VisorIcons.HudEmpire,
-                                tint = chipAccent,
-                                size = 12.dp,
-                            )
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        modifier = Modifier
-                            .widthIn(
-                                min = if (tightText) 88.dp else 104.dp,
-                                max = if (tightText) 152.dp else 192.dp,
-                            )
-                            .height(26.dp),
-                        shape = chipShape,
-                    )
-                    if (onOpenEmpireOverview == null && colonyDropdownOpen) {
-                        Popup(
-                            alignment = Alignment.BottomStart,
-                            offset = IntOffset(0, popupOffsetY),
-                            onDismissRequest = { colonyDropdownOpen = false },
-                        ) {
-                            VisorPanel(
-                                accent = accent,
-                                containerAlpha = 0.98f,
-                                chamfer = 6.dp,
-                                consumeClicks = true,
-                                contentPadding = PaddingValues(6.dp),
-                                modifier = Modifier.width(236.dp),
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 180.dp)
-                                        .verticalScroll(rememberScrollState()),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    ownedPlanets.forEach { colony ->
-                                        val active = colony.id == selectedPlanetId
-                                        val damaged = colony.slots.any { it.damaged }
-                                        val colonyRaid = activeRaids
-                                            .filter { it.targetPlanetId == colony.id && it.arrivesAt > now }
-                                            .minByOrNull { it.arrivesAt }
-                                        val label = buildString {
-                                            append(shortLabel(colony.name, 12))
-                                            append(" · ШТАБ ${colony.hqLevel}")
-                                            if (colonyRaid != null) {
-                                                append(" · ⚠ ${formatDuration(colonyRaid.arrivesAt - now)}")
-                                            }
-                                            if (damaged) append(" !")
-                                        }
-                                        VisorButton(
-                                            label = label,
-                                            accent = when {
-                                                colonyRaid != null -> VisorColors.PirateRaid
-                                                damaged -> VisorColors.ProgressAttack
-                                                active -> accent
-                                                else -> VisorColors.TextDim
-                                            },
-                                            onClick = {
-                                                colonyDropdownOpen = false
-                                                onSelectColony(colony)
-                                            },
-                                            modifier = Modifier.fillMaxWidth().height(22.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (!overlayOpen && showInfoButton) {
-                VisorCapsuleBox(
-                    onClick = onInfoClick,
+            // [V26-05] На БАЗЕ — только ключ реестра слотов: текстовый чип
+            // `ИНФО` и чип колонии убраны, панель планеты открывается сама.
+            if (!overlayOpen && scale == MapScale.BASE && onOpenBaseSlots != null) {
+                VisorIconButton(
+                    icon = VisorIcons.HudBaseSlots,
+                    contentDescription = "Слоты колонии",
                     accent = accent,
-                    chamfer = 5.dp,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
-                    modifier = Modifier.heightIn(min = 26.dp),
-                ) {
-                    VisorText("ИНФО", style = VisorType.micro, color = VisorColors.TextPrimary)
-                }
-                // [UX-01] 2D-реестр слотов колонии рядом с управлением базой:
-                // иконка-ключ (36dp зона тапа) вместо вращения 3D-планеты.
-                if (onOpenBaseSlots != null) {
-                    VisorIconButton(
-                        icon = VisorIcons.HudBaseSlots,
-                        contentDescription = "Слоты колонии",
-                        accent = accent,
-                        onClick = onOpenBaseSlots,
-                        size = 36.dp,
-                    )
-                }
+                    onClick = onOpenBaseSlots,
+                    size = 30.dp,
+                )
             }
         }
 
@@ -362,7 +241,9 @@ fun AdaptiveBottomHudBar(
 
         // [VISOR] Справа снизу — угловой виджет быстрого входа в `ФЛОТ`
         // (скрыт на БАЗЕ, при открытой шторке действий и на Split-экране колонии).
-        if (!overlayOpen && onOpenDebugLog != null) {
+        // [V26-05] Технический `ЛОГ` не живёт на постоянном игровом HUD:
+        // кнопка остаётся только в DEV-сборке.
+        if (!overlayOpen && onOpenDebugLog != null && BuildConfig.ENABLE_DEV_MENU) {
             Row(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)

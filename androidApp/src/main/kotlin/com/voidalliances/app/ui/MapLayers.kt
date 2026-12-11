@@ -28,8 +28,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -1678,15 +1679,76 @@ fun GalaxyMapLayer(
         modifier
             .fillMaxSize()
             .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    val nextZoom = (zoomScale * zoom).coerceIn(GALAXY_MIN_SCALE, GALAXY_MAX_SCALE)
-                    zoomScale = nextZoom
-                    val maxPanX = size.width * 0.45f * nextZoom
-                    val maxPanY = size.height * 0.30f * nextZoom
-                    panOffset = Offset(
-                        x = (panOffset.x + pan.x).coerceIn(-maxPanX, maxPanX),
-                        y = (panOffset.y + pan.y).coerceIn(-maxPanY, maxPanY),
+                // [V26-01] Свой цикл жестов вместо `detectTransformGestures`:
+                // зум считается от расстояния между пальцами и применяется вокруг
+                // их центроида, а при подъёме одного пальца камера переякоряется
+                // без рывка и без скачка масштаба.
+                val viewW = size.width.toFloat()
+                val viewH = size.height.toFloat()
+                fun clampPan(x: Float, y: Float, zoom: Float): Offset {
+                    val maxPanX = viewW * 0.45f * zoom
+                    val maxPanY = viewH * 0.30f * zoom
+                    return Offset(
+                        x = x.coerceIn(-maxPanX, maxPanX),
+                        y = y.coerceIn(-maxPanY, maxPanY),
                     )
+                }
+                // Тело `awaitEachGesture` уже имеет получателя AwaitPointerEventScope.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val center = Offset(viewW * 0.5f, viewH * 0.5f)
+                    var lastCount = 1
+                    var lastCentroid = down.position
+                    var lastDistance = 0f
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) break
+                        val count = pressed.size
+                        val centroid = pressed.fold(Offset.Zero) { acc, change ->
+                            acc + change.position
+                        } / count.toFloat()
+                        val distance = if (count >= 2) {
+                            (pressed[0].position - pressed[1].position).getDistance()
+                        } else {
+                            0f
+                        }
+                        if (count == lastCount) {
+                            val pan = centroid - lastCentroid
+                            var nextZoom = zoomScale
+                            if (count >= 2 && lastDistance > 1f && distance > 1f) {
+                                // Мягкий шаг масштаба: без резких прыжков на быстром пинче.
+                                val factor = (distance / lastDistance).coerceIn(0.82f, 1.22f)
+                                nextZoom = (zoomScale * factor).coerceIn(GALAXY_MIN_SCALE, GALAXY_MAX_SCALE)
+                            }
+                            if (nextZoom != zoomScale) {
+                                // Точка под центроидом остаётся на месте: масштаб
+                                // вокруг пальцев, а не вокруг центра экрана.
+                                val k = nextZoom / zoomScale
+                                val anchor = centroid - center
+                                val panNow = panOffset
+                                zoomScale = nextZoom
+                                panOffset = clampPan(
+                                    x = anchor.x - (anchor.x - panNow.x) * k,
+                                    y = anchor.y - (anchor.y - panNow.y) * k,
+                                    zoom = nextZoom,
+                                )
+                            }
+                            if (pan.x != 0f || pan.y != 0f) {
+                                panOffset = clampPan(
+                                    panOffset.x + pan.x,
+                                    panOffset.y + pan.y,
+                                    zoomScale,
+                                )
+                            }
+                            if (pan.getDistance() > 0.5f) pressed.forEach { it.consume() }
+                        }
+                        // Смена числа пальцев: только новый якорь, без движения
+                        // камеры в этом кадре (`2 -> 1` и `1 -> 2` плавные).
+                        lastCount = count
+                        lastCentroid = centroid
+                        lastDistance = distance
+                    }
                 }
             },
     ) {
@@ -2167,9 +2229,12 @@ fun GalaxyMapLayer(
                     GalaxyLod.MID -> VisorType.micro.copy(fontSize = 7.sp, lineHeight = 9.sp)
                     GalaxyLod.NEAR -> VisorType.micro.copy(fontSize = 8.5.sp, lineHeight = 11.sp)
                 }
-                // Бюджет подписей на дальнем зуме: даже 300 систем дают спокойный экран.
+                // [V26-02] Бюджеты подписей: дальний и средний зум не дают
+                // стены текста даже на 300 системах.
                 var farLabelsPlaced = 0
                 val farLabelBudget = 18
+                var midLabelsPlaced = 0
+                val midLabelBudget = 38
                 labelOrder.forEach { system ->
                     val p = projectSystem(system, w, h, zoom, pan)
                     if (!p.isOnScreen(w, h, margin)) return@forEach
@@ -2201,7 +2266,9 @@ fun GalaxyMapLayer(
 
                     if (showName) {
                         if (lod == GalaxyLod.FAR && farLabelsPlaced >= farLabelBudget) return@forEach
-                        val important = isSelected || isHome || own
+                        val important = isSelected || isHome || own || bookmarked
+                        // Средний зум: второстепенные имена скрываются после бюджета.
+                        if (lod == GalaxyLod.MID && midLabelsPlaced >= midLabelBudget && !important) return@forEach
                         // Свои системы и ДОМ двигаются вниз при занятом месте,
                         // чужие ищут одно свободное место и иначе пропускаются.
                         val nameRect = drawLabel(
@@ -2217,6 +2284,7 @@ fun GalaxyMapLayer(
                             attempts = if (important) 4 else 1,
                         ) ?: return@forEach
                         if (lod == GalaxyLod.FAR) farLabelsPlaced++
+                        if (lod == GalaxyLod.MID) midLabelsPlaced++
                         if (lod != GalaxyLod.FAR) {
                             val subParts = buildList {
                                 if (!tag.isNullOrBlank()) add("@${tag.uppercase(Locale.US)}")
