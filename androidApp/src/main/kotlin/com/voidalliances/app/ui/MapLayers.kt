@@ -58,6 +58,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -1229,7 +1230,6 @@ private const val GALAXY_MAX_SCALE = 9f
 // [V25-03] Безопасная область отрисовки подписей систем, @TAG и маркеров:
 // ниже верхнего бара ресурсов/иконок, ниже ряда чипов слоёв и правых кнопок,
 // выше нижней трапеции навигации и уже боковых скобок визора.
-private const val GALAXY_CHIPS_TOP_DP = 52
 private const val GALAXY_SAFE_TOP_DP = 84
 private const val GALAXY_SAFE_BOTTOM_DP = 56
 private const val GALAXY_SAFE_SIDE_DP = 20
@@ -1362,6 +1362,32 @@ private fun DrawScope.drawSpectralStar(
     }
 }
 
+/**
+ * Мостик от HUD v2.1 к внутренним органам карты Галактики.
+ * HUD рисует кнопки, а жесты (перебор домашних систем, поиск, закладки)
+ * остаются внутри [GalaxyMapLayer].
+ */
+class GalaxyMapActions {
+    internal var cycleHomeAction: (() -> Unit)? = null
+    internal var openSearchAction: (() -> Unit)? = null
+    internal var openBookmarksAction: (() -> Unit)? = null
+
+    /** Перебор домашней системы и своих колоний, как у прежней кнопки `ДОМ`. */
+    fun cycleHome() {
+        cycleHomeAction?.invoke()
+    }
+
+    /** Открыть/закрыть панель поиска систем. */
+    fun openSearch() {
+        openSearchAction?.invoke()
+    }
+
+    /** Открыть панель закладок. */
+    fun openBookmarks() {
+        openBookmarksAction?.invoke()
+    }
+}
+
 @Composable
 fun GalaxyMapLayer(
     state: GameState,
@@ -1378,14 +1404,16 @@ fun GalaxyMapLayer(
     /** [V24-20] DEV-демо 300 систем: компактная телеметрия поверх карты. */
     demoMode: Boolean = false,
     demoTotal: Int = 0,
+    /** Фильтры слоёв карты: состояние живёт в HUD экрана «Галактика». */
+    showCosmos: Boolean = true,
+    showAlliances: Boolean = true,
+    showActivity: Boolean = true,
+    /** Действия карты для HUD: `ДОМ`, поиск, закладки. */
+    actions: GalaxyMapActions? = null,
 ) {
     // Камера: панорамирование и зум по всей рабочей области экрана.
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var zoomScale by remember { mutableStateOf(1f) }
-    // Слои карты.
-    var showCosmos by remember { mutableStateOf(true) }
-    var showAlliances by remember { mutableStateOf(true) }
-    var showActivity by remember { mutableStateOf(true) }
     // Навигация: поиск, закладки, перебор домашней системы и колоний.
     var navTab by remember { mutableStateOf(GalaxyNavTab.SEARCH) }
     var navOpen by remember { mutableStateOf(false) }
@@ -2314,84 +2342,27 @@ fun GalaxyMapLayer(
             backdropLabels.forEach { drawBackdropLabel(it) }
         }
 
-        // --- HUD: слои карты ---
-        // [V24-03] Чипы слоёв стоят строго ниже шапки `ГАЛАКТИКА` с запасом:
-        // раньше они наезжали на заголовок в левом верхнем углу.
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(start = 12.dp, top = GALAXY_CHIPS_TOP_DP.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VisorChip(
-                label = "Космос",
-                selected = showCosmos,
-                onClick = { showCosmos = !showCosmos },
-                accent = accent,
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
-            )
-            VisorChip(
-                label = "Альянсы",
-                selected = showAlliances,
-                onClick = { showAlliances = !showAlliances },
-                accent = accent,
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
-            )
-            VisorChip(
-                label = "Активность",
-                selected = showActivity,
-                onClick = { showActivity = !showActivity },
-                accent = accent,
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
-            )
-        }
-
-        // --- HUD: ДОМ, поиск, закладки ---
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(end = 12.dp, top = 44.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VisorPressableBox(
-                onClick = {
+        // [HUD v2.1] Органы карты (`ДОМ`, поиск, закладки) переехали в `HudOverlay`
+        // экрана «Галактика». Карта отдаёт им те же действия, что были у своих кнопок.
+        SideEffect {
+            if (actions != null) {
+                actions.cycleHomeAction = {
                     val targets = homeTargets
                     if (targets.isNotEmpty()) {
                         val index = homeCycle % targets.size
                         targets.getOrNull(index)?.let { systemsById[it] }?.let { centerOnSystem(it, 1.35f) }
                         homeCycle = (index + 1) % targets.size
                     }
-                },
-                accent = accent,
-                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    VisorIcon(VisorIcons.Home, tint = accent, size = 13.dp)
-                    VisorText("ДОМ", style = VisorType.micro, color = VisorColors.TextPrimary)
                 }
-            }
-            VisorIconButton(
-                icon = VisorIcons.Search,
-                contentDescription = "Поиск систем и координат",
-                onClick = {
+                actions.openSearchAction = {
                     navOpen = !(navOpen && navTab == GalaxyNavTab.SEARCH)
                     navTab = GalaxyNavTab.SEARCH
-                },
-                accent = accent,
-                size = 30.dp,
-            )
-            VisorIconButton(
-                icon = VisorIcons.Star,
-                contentDescription = "Закладки систем",
-                onClick = {
+                }
+                actions.openBookmarksAction = {
                     navTab = GalaxyNavTab.BOOKMARKS
                     navOpen = true
-                },
-                accent = if (bookmarks.isEmpty()) accent else VisorColors.Warning,
-                size = 30.dp,
-            )
+                }
+            }
         }
 
         // --- Компас: стрелка к дому у края экрана ---
@@ -2466,7 +2437,7 @@ fun GalaxyMapLayer(
             VisorPanelShell(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 12.dp, top = 76.dp)
+                    .padding(start = 12.dp, top = 128.dp)
                     .width(244.dp),
                 accent = accent,
                 contentPadding = PaddingValues(8.dp),
@@ -2629,7 +2600,7 @@ fun GalaxyMapLayer(
                     }
                 }
             }
-            Box(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 44.dp)) {
+            Box(Modifier.align(Alignment.TopEnd).padding(end = 24.dp, top = 80.dp)) {
                 VisorText(
                     "ДЕМО $total · FPS $demoFps · ВИДНО $visible/$total",
                     style = VisorType.micro,

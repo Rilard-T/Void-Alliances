@@ -32,6 +32,14 @@ import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.model.TroopCatalog
 import com.voidalliances.core.model.WarpBeaconState
+import com.voidalliances.app.ui.hud.HudChip
+import com.voidalliances.app.ui.hud.HudColors
+import com.voidalliances.app.ui.hud.HudGlyph
+import com.voidalliances.app.ui.hud.HudIcons
+import com.voidalliances.app.ui.hud.HudProgressRow
+import com.voidalliances.app.ui.hud.HudTabs
+import com.voidalliances.app.ui.hud.HudText
+import com.voidalliances.app.ui.hud.hudPanel
 import com.voidalliances.core.raid.ActiveRaid
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.tech.TechTreeState
@@ -43,6 +51,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +73,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -1371,15 +1382,20 @@ fun PlanetBaseSplitPanel(
 ) {
     val damagedCount = planet.slots.count { CaptureDamage.needsRepair(it) }
     val selectedSlot = selectedSlotId?.let { planet.slot(it) }
-    VisorPanel(
-        accent = accent,
-        containerAlpha = 0.97f,
-        chamfer = 10.dp,
-        consumeClicks = true,
-        contentPadding = PaddingValues(10.dp),
-        modifier = modifier,
+    // [HUD v2.1] Панель колонии — скошенный `hudPanel`; пустой `clickable`
+    // сохраняет прежнее поведение `consumeClicks` (тики не уходят на карту).
+    Box(
+        modifier
+            .fillMaxSize()
+            .hudPanel(cut = 12.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
+            .padding(12.dp),
     ) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1410,32 +1426,33 @@ fun PlanetBaseSplitPanel(
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-            VisorTabStrip(
-                tabs = BasePlanetTab.values().map { it.title to null },
-                selectedIndex = selectedTab.ordinal,
-                accent = accent,
+            HudTabs(
+                labels = BasePlanetTab.values().map { it.title },
+                selected = selectedTab.ordinal,
                 onSelect = { index -> onTabSelect(BasePlanetTab.values()[index]) },
-                height = 26.dp,
                 modifier = Modifier.fillMaxWidth(),
             )
             // [V26-05] Компактная строка `ДОБЫЧА / СКЛАД` в шапке панели:
             // экономика колонии видна без перехода на вкладку `ИНФО`.
+            val production = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val production = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
-                VisorText("ДОБЫЧА", style = VisorType.micro, color = VisorColors.TextDim)
-                VisorText(
-                    "+${formatAmount(production.metal * Economy.SECONDS_PER_HOUR)}/ч",
-                    style = VisorType.micro.copy(fontFeatureSettings = "tnum"),
-                    color = VisorColors.Metal,
+                HudChip(
+                    text = "Добыча: +${formatAmount(production.metal * Economy.SECONDS_PER_HOUR)}/ч",
+                    compact = true,
+                    leading = { HudGlyph(HudIcons.Pickaxe, 16.dp, HudColors.Accent) },
+                    modifier = Modifier.weight(1f),
                 )
-                VisorText("СКЛАД", style = VisorType.micro, color = VisorColors.TextDim)
-                HudResourceReadout(VisorIcons.ResourceMetal, planet.resources.metal, VisorColors.Metal, 10.dp)
-                HudResourceReadout(VisorIcons.ResourceGas, planet.resources.gas, VisorColors.Gas, 10.dp)
-                HudResourceReadout(VisorIcons.ResourceCrystal, planet.resources.crystals, VisorColors.Crystals, 10.dp)
+                HudChip(
+                    text = "Склад: ${formatAmount(planet.resources.metal)} / " +
+                        "${formatAmount(planet.resources.gas)} / ${formatAmount(planet.resources.crystals)}",
+                    compact = true,
+                    leading = { HudGlyph(HudIcons.Box, 16.dp, HudColors.Accent) },
+                    modifier = Modifier.weight(1f),
+                )
             }
             when (selectedTab) {
                 BasePlanetTab.BUILDINGS -> {
@@ -1577,68 +1594,30 @@ private fun BaseSlotRow(
     } else {
         null
     }
-    VisorPressableBox(
-        onClick = onClick,
-        accent = accent,
-        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp),
+    // [HUD v2.1] Строка слота — на `HudProgressRow` с иконкой из `VisorIcons`.
+    HudProgressRow(
+        title = if (type != null) "$title · ур. ${slot.effectiveLevel}" else title,
         modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                VisorIcon(
-                    imageVector = type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
-                    tint = if (needsRepair) VisorColors.Warning else if (type == null) VisorColors.TextDim else accent,
-                    size = 13.dp,
+        vectorIcon = type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
+        iconTint = when {
+            needsRepair -> HudColors.Warning
+            type == null -> HudColors.TextSecondary
+            else -> accent
+        },
+        caption = if (slot.integrity < 100) "Целостность: ${slot.integrity}%" else null,
+        progress = upgradeProgress,
+        onClick = onClick,
+        trailing = if (upgradeProgress != null) {
+            {
+                BasicText(
+                    text = "СТРОЙКА ${(upgradeProgress * 100).toInt()}%",
+                    style = HudText.Tiny.copy(color = HudColors.Accent),
                 )
-                VisorText(
-                    title,
-                    style = VisorType.micro,
-                    color = if (type == null) VisorColors.TextDim else VisorColors.TextPrimary,
-                    modifier = Modifier.weight(1f),
-                )
-                if (type != null) {
-                    VisorText(
-                        "УР. ${slot.effectiveLevel}",
-                        style = VisorType.micro,
-                        color = VisorColors.TextSecondary,
-                    )
-                }
-                if (slot.integrity < 100) {
-                    VisorBadge(
-                        text = "${slot.integrity}%",
-                        color = if (slot.integrity < BuildingSlot.DAMAGED_INTEGRITY_THRESHOLD) {
-                            VisorColors.Danger
-                        } else {
-                            VisorColors.Warning
-                        },
-                    )
-                }
             }
-            if (upgradeProgress != null) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorProgressBar(
-                        fraction = upgradeProgress,
-                        fillColor = VisorColors.AccentHighlight,
-                        height = 4.dp,
-                        modifier = Modifier.weight(1f),
-                    )
-                    VisorText(
-                        "СТРОЙКА ${(upgradeProgress * 100).toInt()}%",
-                        style = VisorType.micro,
-                        color = VisorColors.VesperaAccent,
-                    )
-                }
-            }
-        }
-    }
+        } else {
+            null
+        },
+    )
 }
 
 /** [17a] `@Preview` Split-экрана БАЗЫ: слева 3D-сфера, справа закреплённая панель. */

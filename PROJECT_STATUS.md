@@ -7,6 +7,97 @@
 - **Этап:** Проход 2 по видео-тесту (`140457.mp4`, S23): компактный визорный HUD по концептам, мультитач и LOD карты Галактики, сетка `ПУСТОГО СЛОТА` и локализация NPC-альянсов. Предыдущий — проход 1 того же теста (вход на `БАЗУ`, скрытие звезды, коридор `pitch`, фокус на флоте, декоративные корабли, центр 2D-иконки).
 - **Принят в работу:** [`docs/HUD_DESIGN_GUIDE.md`](docs/HUD_DESIGN_GUIDE.md) — руководящий документ по визуальному оформлению органов управления (HUD) в `androidApp`. Работа пойдёт строго по промптам раздела 5 — по одному шагу за раз, начиная с **Промпта 1**.
 
+## HUD-гайд v2.1, Промпт E — HUD экрана «Галактика» (финал перевода 2D-HUD)
+
+- **Статус:** выполнен Промпт E. Все три экрана (`ГАЛАКТИКА`, `СИСТЕМА`, `БАЗА`) используют единый `HudOverlay` и примитивы v2.1. Старый `AdaptiveHudScaffold` больше не вызывается из `VoidAlliancesApp`.
+- **Изменённые файлы:**
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt` — новая ветка `else if (scale == MapScale.GALAXY)` с одним `HudOverlay` поверх карты:
+    `topStart` — `PlayerCard` (`HudIcons.MenuGrid` слева, `HudIcons.Emblem` справа, `subtitle = scaleHeaderLabel`, то есть `ГАЛАКТИКА · N СИСТЕМ`, в демо-режиме `ГАЛАКТИКА · 300 СИСТЕМ`), под ним три компактных `HudChip` (`КОСМОС / АЛЬЯНСЫ / АКТИВНОСТЬ` с прежним состоянием фильтра), затем чип налёта, пролога и баннер боя в стиле `HudChip`;
+    `topCenter` — трапециевидный `ResourceBar` с суммарными ресурсами империи (`state.empireResources()`) на `HudIcons.Metal/Fuel/Crystal/Core`;
+    `topEnd` — один ряд из шести `HudIconButton` 64×46: задачи, наука, журнал (прежние бейджи), поиск (`HudIcons.Search`), закладки (`HudIcons.Bookmark`), настройки с красной точкой `Alert`; под ними `ProtectorateBadge`; ряд скрыт при `overlayOpen`;
+    `bottomStart` — `HudChip("Дом")` с `HudIcons.HomeArrow` (тот же перебор домашней системы и колоний), чип `ИМПЕРИЯ · N` и единственный `ActiveOperationsHud(hudStyle = true, contentMaxHeight = 400 dp)`;
+    `bottomCenter` — `NavDock(selected = GALAXY)` на `HudIcons.Nav*`;
+    `bottomEnd` — `HudFleetCard("Флот", "Носитель")` с `HudIcons.Fleet`, скрыт при `overlayOpen`.
+    Фильтры слоёв и мостик к жестам карты объявлены выше `when (scale)`: `galaxyMapActions`, `galaxyShowCosmos/Alliances/Activity`.
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/MapLayers.kt` — `GalaxyMapLayer` больше не рисует собственные кнопки HUD:
+    фильтры `showCosmos/showAlliances/showActivity` стали параметрами (состояние живёт в HUD, по умолчанию `true`);
+    удалены ряд чипов слоёв и ряд `ДОМ / поиск / закладки`, их действия передаются через `GalaxyMapActions` (`cycleHome`, `openSearch`, `openBookmarks`, привязка в `SideEffect`);
+    панель поиска/закладок опущена с `76 dp` до `128 dp`, чтобы не наезжать на чипы слоёв;
+    строка телеметрии демо-режима (`ДЕМО 300 · FPS N · ВИДНО K/300`) перенесена из `BottomEnd` в `TopEnd` под кнопки HUD и сохранена полностью;
+    удалена неиспользуемая константа `GALAXY_CHIPS_TOP_DP`.
+  - `PROJECT_STATUS.md` — этот раздел.
+- **Старый нижний слой удалён:** блок `if (scale == MapScale.GALAXY) { Box { ActiveOperationsHud(...) } }` (zIndex 12f) удалён из `VoidAlliancesApp`. Ветка `AdaptiveHudScaffold` заменена на `HudOverlay`, поэтому `AdaptiveHudScaffold` в приложении больше не вызывается. В итоге на всех трёх экранах ровно один экземпляр `ActiveOperationsHud` — внутри `HudOverlay.bottomStart`.
+- **Сохранено:** все `onClick`-обработчики (профиль, задачи, наука, журнал, поиск, закладки, настройки, операции, ускорения, сбор миссий, флот, дом, империя), бейджи контрактов/теха/событий/налёта, `ProtectorateBadge`, скрытие при `overlayOpen`, свёрнутый визор (`VisorToggle` + `NavDock`), `displayCutout` из `HudOverlay`, строка телеметрии демо-режима и вход в систему из демо заблокирован прежним тостом. Карта (сетка 20×15, звёзды, туманности, LOD, жесты, pinch-to-zoom), 3D-рендер, `core`, модели и навигация не тронуты; новых зависимостей нет.
+- **Запасной слой:** если `scale == BASE` и `ownPlanet == null`, ветка `else` рисует минимальный `HudOverlay`: `PlayerCard`, чип `СКРЫТЬ ВИЗОР` и `NavDock(selected = BASE)`. Переход на `БАЗУ` без планеты ничего не меняет, экран не остаётся без органов управления.
+- **Что проверить на устройстве:** `КОСМОС / АЛЬЯНСЫ / АКТИВНОСТЬ` не наезжают на карточку игрока и на карту, панель поиска не перекрывает чипы, телеметрия демо-режима читается под правыми кнопками, «ДОМ» и поиск/закладки открывают прежние панели. Внешний вид не смотрел.
+
+## HUD-гайд v2.1, Промпт D — HUD экрана «База»
+
+- **Статус:** выполнен только Промпт D. «Система» не менялась, «Галактика» осталась на прежнем визорном HUD.
+- **Изменённые файлы:**
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt` — новая ветка `scale == MapScale.BASE && ownPlanet != null` с одним `HudOverlay` поверх 3D-сферы.
+    `PlayerCard` (меню слева, эмблема справа), `ResourceBar` с локальным складом выбранной планеты (`ownPlanet.resources`) и иконками `HudIcons.Metal/Fuel/Crystal/Core`.
+    `topEnd` — один ряд из 4 `HudIconButton` (задачи, наука, журнал, настройки) с прежними бейджами, скрыт при `overlayOpen`.
+    `bottomStart` — `ActiveOperationsHud(hudStyle = true, contentMaxHeight = 400 dp)` плюс квадратная `HudIconButton` 46 dp с `HudIcons.Wrench` для реестра слотов (`showBaseSlots`), скрыто при `overlayOpen`.
+    `bottomCenter` — `NavDock(selected = BASE)` с прежними переходами. `bottomEnd` пуст — `HudFleetCard` на «Базе» нет.
+    Старый нижний слой с `ActiveOperationsHud` теперь рендерится только на «Галактике» (`if (scale == MapScale.GALAXY)`).
+    Модификатор правой панели: `widthIn(max = 360 dp)`, отступы `top = 64 / bottom = 68 / end = 8 dp` — между `ResourceBar` и `NavDock` с учётом `displayCutout`.
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActionDrawerPlanet.kt` — `PlanetBaseSplitPanel` переведён на v2.1: внешний `VisorPanel` заменён на `Box` с `Modifier.hudPanel(cut = 12 dp)`, пустой `clickable` сохраняет прежнее поглощение кликов; вкладки — `HudTabs` (`СЛОТЫ / ФЛОТ / ИНФО` с прежним `baseTab`); строка экономики — два компактных `HudChip` («Добыча: +N/ч» с `HudIcons.Pickaxe` и «Склад: MTL / GAS / CRY» с `HudIcons.Box`). Содержимое вкладок, прогресс, `onClick` и данные не менялись.
+- **Дубли и наложения:** на «Базе» остался один экземпляр `ActiveOperationsHud` — внутри `HudOverlay.bottomStart`; старый нижний слой исключён. Правая панель ограничена `360 dp` и отступами, поэтому не наезжает на `ResourceBar` и `NavDock`. `HudFleetCard` на «Базе» не рисуется.
+- **Сохранено:** все `onClick`-обработчики, вкладки, бейджи, `ProtectorateBadge`, скрытие при `overlayOpen`, свёрнутый визор, `displayCutout` / `safeDrawingPadding`, 3D-сфера и маркеры слотов. Карта, рендер, `core/`, модели и навигация не тронуты; новых зависимостей нет.
+- **Отступление:** строки построек остались прежними (`BaseSlotRow`), потому что `HudProgressRow` принимает только `DrawableRes`-иконку, а постройки используют `ImageVector` из `VisorIcons`.
+- **Проверки:** `gradle test` — `BUILD SUCCESSFUL`, `TEST_EXIT=0` (`UP-TO-DATE`: тесты ядра не менялись); `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL in 16s`, `COMPILE_EXIT=0`. Без `clean`, без `--offline`, без `assembleDebug`.
+- **Что проверить на устройстве:** читаемость панели при `1.3×`, переключение вкладок и кнопки, отсутствие наложения правой панели на ресурсы и док. Внешний вид не смотрел.
+
+## HUD-гайд v2.1, Промпт C — HUD экрана «Система»
+
+- **Статус:** выполнен только Промпт C. Экраны «База» и «Галактика» остались на прежнем визорном HUD.
+- **Изменённые файлы:**
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt` — только ветка `scale == MapScale.SYSTEM`.
+    `PlayerCard` получил `leading = HudIcons.MenuGrid 20 dp` и `trailing = HudIcons.Emblem 26 dp`.
+    `ResourceBar` — трапеция с суммарными ресурсами империи (`state.empireResources()`), иконки `HudIcons.Metal/Fuel/Crystal/Core`.
+    `topEnd` разделён на два ряда: основные кнопки `HudIconButton` 64×46 (задачи, наука, журнал, настройки, с прежними бейджами и `Alert` при налёте) и второй ряд компактных `HudChip` для прежних кнопок — альянс (число заявок в оранжевом акценте), флот, косметика, скорость, DEV.
+    Левый низ: единственный `ActiveOperationsHud` внутри `HudOverlay.bottomStart` с `hudStyle = true`, `contentMaxHeight = 400 dp`, `anchorBottom`, плюс `HudStatusStrip` с реальным состоянием варп-маяка активной системы.
+    Внизу по центру — `NavDock` на `HudIcons.Nav*`; справа внизу — `HudFleetCard` с `HudIcons.Fleet`.
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActiveOperationsHud.kt` — новый параметр `hudStyle: Boolean = false`. Только при `true` чип «ОПЕРАЦИИ» рисуется компонентом `HudChip` (цифра оранжевая, точка `Warning`, `Alert` при налёте), а панель ограничена `heightIn(max = 470.dp)` и шириной `300 dp`. Для «Базы» и «Галактики` поведение по умолчанию не менялось.
+- **Дубли убраны:** на «Системе» старый нижний слой с `ActiveOperationsHud` не рендерится (`if (scale != MapScale.SYSTEM)`), поэтому чип «ОПЕРАЦИИ» и «ВАРП-МАЯК» есть только в новом слое `HudOverlay`. Раскрытая панель растёт вверх, ограничена `470 dp` и не доходит до `NavDock` (ширина ≤300 dp слева).
+- **Сохранено:** все `onClick`-обработчики, бейджи (контракты, тех, заявки альянса, нечитанные события, `!` при налёте), `ProtectorateBadge`, чипы империи/обзора/налёта/пролога/боя, скрытие кнопок при `overlayOpen`, свёрнутый визор, `displayCutout` / `safeDrawingPadding` из `HudOverlay`. Карта, фон, 3D-рендер, `core/`, модели и навигация не тронуты; новых зависимостей нет.
+- **Осознанное отступление:** `Σ` в `ResourceBar` не показан, потому что на «Системе» значения уже суммарные по империи; отдельного переключателя в данных нет, а пустая кнопка была бы фиктивной.
+- **Проверки:** `gradle test` — `BUILD SUCCESSFUL in 13s`, `TEST_EXIT=0`; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL in 1m 4s`, `COMPILE_EXIT=0`. Без `clean`, без `--offline`, без `assembleDebug` (JDK 17 `/tmp/tools/jdk-17.0.21.1+2`, Gradle 8.10.2, `ANDROID_HOME=/tmp/sdk`).
+- **Что проверить на устройстве:** читаемость двух рядов правого блока, отсутствие наложения «ОПЕРАЦИИ»/«ВАРП-МАЯК» на `NavDock` при раскрытой панели, клики по всем чипам. Внешний вид не смотрел.
+
+## HUD-гайд v2.1, Промпт B — 22 контурные иконки 24×24
+
+- **Статус:** выполнен только Промпт B. Промпты C–E (экраны) не запускались.
+- **Стиль всех иконок:** `viewport 24×24`, `24dp`, только контур (`fillColor #00000000`), `strokeColor #FFFFFF`, `strokeWidth 1.8`, `strokeLineCap/Join = round`, линейная геометрия без мелких деталей; цвет задаётся кодом через `tint`.
+- **22 иконки (файлы в `androidApp/src/main/res/drawable/`):**
+  `ic_menu_grid` (сетка 3×3), `ic_emblem` (щит с крылами), `ic_tasks` (планшет с галочками), `ic_science` (атом), `ic_codex` (раскрытая книга), `ic_settings` (шестерёнка), `ic_search` (лупа), `ic_bookmark` (закладка), `ic_home_arrow` (стрелка навигации), `ic_wrench` (гаечный ключ), `ic_nav_galaxy` (спираль), `ic_nav_system` (орбиты вокруг точки), `ic_nav_base` (ракета), `ic_metal` (слиток), `ic_fuel` (канистра), `ic_crystal` (кристалл), `ic_core` (кольцо с точкой), `ic_fleet` (корабль), `ic_pickaxe` (кирка), `ic_box` (ящик), `ic_bolt` (молния), `ic_target` (прицел).
+- **Совместимость:** `ic_gas` оставлен под прежним именем (его используют экраны) и нарисован тем же контуром канистры, что и `ic_fuel`. Так вызовы в `VoidAlliancesApp.kt` не менялись.
+- **Изменённые файлы:**
+  - 13 новых drawable: `ic_menu_grid`, `ic_emblem`, `ic_codex`, `ic_search`, `ic_bookmark`, `ic_home_arrow`, `ic_wrench`, `ic_fuel`, `ic_fleet`, `ic_pickaxe`, `ic_box`, `ic_bolt`, `ic_target`.
+  - 10 перерисованных drawable: `ic_tasks`, `ic_science`, `ic_settings`, `ic_nav_galaxy`, `ic_nav_system`, `ic_nav_base`, `ic_metal`, `ic_crystal`, `ic_core`, `ic_gas` (прежние заливки заменены контуром 1.8).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudWidgets.kt` — добавлен `object HudIcons` с `DrawableRes`-константами всех 22 иконок и списком `HudIcons.all` для превью. Сами виджеты не менялись.
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudPreview.kt` — превью пересобрано на `HudIcons`: `PlayerCard(leading = ic_menu_grid, trailing = ic_emblem)`, `ResourceBar(ic_metal/ic_fuel/ic_crystal/ic_core)`, кнопки `ic_tasks/ic_science/ic_settings`, `HudFleetCard(ic_fleet)`, `NavDock` на трёх `ic_nav_*`, плюс галерея всех 22 иконок. Три `@Preview` на `800×360`: `fontScale 1.0`, `fontScale 1.3` и крупный план иконок `24 dp`.
+- **Не менялось:** карта, фон, планеты, события, корабли, 3D-рендер, `core/`, модели, навигация, вызовы в `VoidAlliancesApp.kt`. Новых зависимостей нет.
+- **Проверки:** `gradle test` — `BUILD SUCCESSFUL`, `TEST_EXIT=0` (задачи `UP-TO-DATE`: менялись только ресурсы `androidApp` и превью); `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL in 12s`, `COMPILE_EXIT=0`, единственное предупреждение — старое `Condition is always 'true'` в `VoidAlliancesApp.kt:1472`. Без `clean`, без `--offline`, без `assembleDebug` (JDK 17 `/tmp/tools/jdk-17.0.21.1+2`, Gradle 8.10.2, `ANDROID_HOME=/tmp/sdk`).
+- **Что проверить:** три превью в Android Studio (`HUD 800x360 · fontScale 1.0`, `1.3` и `HUD иконки 22 · 24dp`) — единый штрих 1.8, читаемость контуров на тёмном фоне. Внешний вид иконок я не смотрел.
+
+## HUD-гайд v2.1, Промпт A — обновление компонентов `ui/hud`
+
+- **Статус:** выполнен только Промпт A. Промпт B (иконки) и Промпты C–E (экраны) не запускались.
+- **Источник кода:** `HUD_DESIGN_GUIDE v2.1.md` в корне репозитория (разделы 4.1–4.3). В `docs/HUD_DESIGN_GUIDE.md` пока лежит прежняя версия гайда (1.0); файл в `docs` не заменялся, чтобы не выходить за рамки Промпта A.
+- **Изменённые файлы:**
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudTheme.kt` — полностью заменён на код 4.1: `HudColors` (`PanelTop` `#CC0C1D31`, `PanelBottom` `#CC060F1B`, `Accent`, `AccentDim`, `TextPrimary`, `TextSecondary`, `Warning`, `Alert`), `HudFont`, `HudText` (`Title` 20 sp, `Value` 20 sp, `Label` 15 sp / 1.2 sp, `Caption` 12 sp / 1.2 sp, `Tiny` 10 sp / 1 sp).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudPanel.kt` — полностью заменён на код 4.2: `HudTabShape` (трапеция книзу), `hudTopCutShape(cut)`, `Modifier.hudPanel(cut, glow, active, shape)`; свечение рисуется через `shape.createOutline(...)` до `clip`.
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudWidgets.kt` — полностью заменён на код 4.3: `HudOverlay` (масштаб `1 dp = 1 px` концепта по `referenceHeight = 640f` и подмена `LocalDensity(scale, 1f)`; `WindowInsets.displayCutout` снимается до подмены), `HudGlyph`, `HudIconButton` (64×46), `HudRoundButton`, `HudChip(text, accent, badge, active, compact, leading, onClick)`, `PlayerCard(title, subtitle, leading, trailing, onClick)`, `HudStatusStrip`, `HudFleetCard`, `ResourceUi` + `ResourceBar(items, onSigmaClick)` с трапецией и светящейся линией, `HudTab` + `NavDock` (`HudTab.entries`, активная вкладка в центре кругом 96 dp), `HudSidePanel(title, titleAccent, footer, content)`, `HudTabs`, `HudProgressRow(title, icon, caption, progress, trailing)`.
+  - Удалены из `HudWidgets.kt`: `SpaceBackground`, `PlanetSphere`, `SystemOrbitView`, `OrbitBody`. Обёрток `HudScaled(...)` в проекте не было — удалять нечего.
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudPreview.kt` — убран `SpaceBackground` (тёмный фон задаёт `backgroundColor` превью); `PlayerCard` вызывается без `initial`; `ResourceBar` получил `onSigmaClick = {}`; иконки кнопок через `HudGlyph` 24 dp; чип операций — `HudChip("Операции ·", accent = "0", badge = Warning)`.
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt` (только экран `СИСТЕМА`): у `PlayerCard` убран параметр `initial`; тинт VC `HudColors.Sun` заменён на `HudColors.Warning` (цвета `Sun` в v2.1 нет). Все данные, бейджи и `onClick`-обработчики сохранены.
+- **Осознанное отступление:** `androidx.compose.material3` в проекте нет, поэтому вместо `Text` используется приватный `HudLabel` на `androidx.compose.foundation.text.BasicText` (перегрузки для `String` и `AnnotatedString`, чтобы сохранить оранжевую цифру в `HudChip` и голубой акцент в `HudSidePanel`). Новых зависимостей нет.
+- **Не менялось:** карта, фон, планеты, события, корабли, 3D-рендер, `core/`, модели, навигация, остальные экраны.
+- **Проверки:** `gradle test` — `BUILD SUCCESSFUL in 2m 57s`, проваленных тестов нет; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL in 1m 50s`, единственное предупреждение — старое `Condition is always 'true'` в `VoidAlliancesApp.kt:1472`. Команды выполнены без `clean`, без `--offline` и без `assembleDebug` (JDK 17 `/tmp/tools/jdk-17.0.21.1+2`, Gradle 8.10.2, `ANDROID_HOME=/tmp/sdk`).
+- **Что проверить:** превью `HUD компоненты 915x412` и экран `СИСТЕМА` на устройстве — панели со скошенными углами, активная вкладка в центре, края HUD не под вырезом камеры. Внешний вид не смотрел.
+
 ## Промпт 3 — HUD экрана «Система» на компонентах `ui/hud`
 
 - **Статус:** выполнен только Промпт 3. Переделан только экран `СИСТЕМА`; `ГАЛАКТИКА` и `БАЗА` остаются на прежнем визорном HUD до Промптов 4–5.

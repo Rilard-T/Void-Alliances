@@ -1,37 +1,38 @@
 package com.voidalliances.app.ui.hud
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.random.Random
-
-// ---------- Текст ----------
+import com.voidalliances.app.R
 
 /**
  * Единая текстовая строка HUD на `BasicText`.
@@ -41,148 +42,213 @@ import kotlin.random.Random
 private fun HudLabel(
     text: String,
     modifier: Modifier = Modifier,
-    style: TextStyle = HudText.Value,
+    style: TextStyle,
 ) {
     BasicText(text = text, modifier = modifier, style = style)
 }
 
-// ---------- Фон ----------
-
-private class Star(val x: Float, val y: Float, val r: Float, val a: Float)
-
-/** Звёздное небо с туманностью. Звёзды генерируются один раз (seed), без анимации. */
 @Composable
-fun SpaceBackground(
+private fun HudLabel(
+    text: AnnotatedString,
     modifier: Modifier = Modifier,
-    seed: Int = 7,
-    content: @Composable BoxScope.() -> Unit = {},
+    style: TextStyle,
 ) {
-    val stars = remember(seed) {
-        val rnd = Random(seed)
-        List(220) { Star(rnd.nextFloat(), rnd.nextFloat(), 0.4f + rnd.nextFloat() * 1.2f, 0.25f + rnd.nextFloat() * 0.75f) }
-    }
-    Box(modifier.fillMaxSize().background(HudColors.SpaceDeep)) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawRect(
-                Brush.radialGradient(
-                    listOf(Color(0x552B5C9E), Color.Transparent),
-                    center = Offset(size.width * 0.8f, size.height * 0.25f),
-                    radius = size.width * 0.45f,
-                ),
-            )
-            drawRect(
-                Brush.radialGradient(
-                    listOf(Color(0x44163B6E), Color.Transparent),
-                    center = Offset(size.width * 0.15f, size.height * 0.75f),
-                    radius = size.width * 0.4f,
-                ),
-            )
-            stars.forEach { s ->
-                drawCircle(Color.White.copy(alpha = s.a), s.r.dp.toPx(), Offset(s.x * size.width, s.y * size.height))
+    BasicText(text = text, modifier = modifier, style = style)
+}
+
+// ---------- Каркас ----------
+
+/**
+ * Каркас HUD. Внутри 1 dp = 1 пиксель концепта (экран высотой referenceHeight).
+ * Внешний контейнер учитывает displayCutout до подмены LocalDensity, чтобы края HUD не резались камерой.
+ * Карта лежит под ним и не затрагивается.
+ */
+@Composable
+fun HudOverlay(
+    modifier: Modifier = Modifier,
+    referenceHeight: Float = 640f,
+    topStart: @Composable () -> Unit = {},
+    topCenter: @Composable () -> Unit = {},
+    topEnd: @Composable () -> Unit = {},
+    bottomStart: @Composable () -> Unit = {},
+    bottomCenter: @Composable () -> Unit = {},
+    bottomEnd: @Composable () -> Unit = {},
+) {
+    BoxWithConstraints(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
+        val scale = constraints.maxHeight / referenceHeight
+        CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) {
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().padding(24.dp)) {
+                    Box(Modifier.align(Alignment.TopStart)) { topStart() }
+                    Box(Modifier.align(Alignment.TopEnd)) { topEnd() }
+                    Box(Modifier.align(Alignment.BottomStart)) { bottomStart() }
+                    Box(Modifier.align(Alignment.BottomEnd)) { bottomEnd() }
+                }
+                // Эти два элемента стоят вплотную к верхнему и нижнему краям
+                Box(Modifier.align(Alignment.TopCenter)) { topCenter() }
+                Box(Modifier.align(Alignment.BottomCenter)) { bottomCenter() }
             }
         }
-        content()
     }
 }
 
-// ---------- Планета ----------
+/** 22 контурные векторные иконки HUD 24×24 (штрих 1.8, цвет задаётся кодом). */
+object HudIcons {
+    val MenuGrid = R.drawable.ic_menu_grid
+    val Emblem = R.drawable.ic_emblem
+    val Tasks = R.drawable.ic_tasks
+    val Science = R.drawable.ic_science
+    val Codex = R.drawable.ic_codex
+    val Settings = R.drawable.ic_settings
+    val Search = R.drawable.ic_search
+    val Bookmark = R.drawable.ic_bookmark
+    val HomeArrow = R.drawable.ic_home_arrow
+    val Wrench = R.drawable.ic_wrench
+    val NavGalaxy = R.drawable.ic_nav_galaxy
+    val NavSystem = R.drawable.ic_nav_system
+    val NavBase = R.drawable.ic_nav_base
+    val Metal = R.drawable.ic_metal
+    val Fuel = R.drawable.ic_fuel
+    val Crystal = R.drawable.ic_crystal
+    val Core = R.drawable.ic_core
+    val Fleet = R.drawable.ic_fleet
+    val Pickaxe = R.drawable.ic_pickaxe
+    val Box = R.drawable.ic_box
+    val Bolt = R.drawable.ic_bolt
+    val Target = R.drawable.ic_target
 
-/** Объёмный шар: подсветка слева-сверху, тень справа-снизу, ободок атмосферы, внешнее свечение. */
+    /** Все иконки в порядке гайда — для превью и проверки стиля. */
+    val all: List<Int> = listOf(
+        MenuGrid, Emblem, Tasks, Science, Codex, Settings, Search, Bookmark, HomeArrow, Wrench,
+        NavGalaxy, NavSystem, NavBase, Metal, Fuel, Crystal, Core, Fleet, Pickaxe, Box, Bolt, Target,
+    )
+}
+
+/** Иконка с заданным цветом. */
 @Composable
-fun PlanetSphere(base: Color, diameter: Dp, modifier: Modifier = Modifier) {
-    Canvas(modifier.size(diameter)) {
-        val r = this.size.minDimension / 2f
-        val c = Offset(this.size.width / 2f, this.size.height / 2f)
-        drawCircle(
-            Brush.radialGradient(listOf(base.copy(alpha = 0.35f), Color.Transparent), center = c, radius = r * 1.5f),
-            radius = r * 1.5f, center = c,
-        )
-        drawCircle(
-            Brush.radialGradient(
-                0f to lerp(base, Color.White, 0.35f),
-                0.55f to base,
-                1f to lerp(base, Color.Black, 0.75f),
-                center = Offset(this.size.width * 0.35f, this.size.height * 0.3f),
-                radius = r * 1.3f,
-            ),
-            radius = r, center = c,
-        )
-        drawCircle(HudColors.Accent.copy(alpha = 0.4f), radius = r, center = c, style = Stroke(1.dp.toPx()))
-    }
+fun HudGlyph(@DrawableRes icon: Int, size: Dp = 24.dp, tint: Color = HudColors.Accent, modifier: Modifier = Modifier) {
+    Image(painterResource(icon), null, modifier.size(size), colorFilter = ColorFilter.tint(tint))
+}
+
+/** Та же иконка, но из библиотеки `ImageVector` (`VisorIcons`). */
+@Composable
+fun HudGlyph(imageVector: ImageVector, size: Dp = 24.dp, tint: Color = HudColors.Accent, modifier: Modifier = Modifier) {
+    Image(imageVector, null, modifier.size(size), colorFilter = ColorFilter.tint(tint))
 }
 
 // ---------- Кнопки и чипы ----------
 
-/** Квадратная кнопка. badge — цвет точки уведомления, badgeText — число или «!» в кружке. */
+/** Широкая кнопка 64×46. badge — цвет точки, badgeText — число или «!» в кружке. */
 @Composable
 fun HudIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     badge: Color? = null,
     badgeText: String? = null,
+    active: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
-        modifier.size(40.dp).hudPanel(cut = 8.dp).clickable(onClick = onClick),
+        modifier.size(width = 64.dp, height = 46.dp)
+            .hudPanel(cut = 8.dp, active = active)
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         content()
         if (badgeText != null) {
             Box(
-                Modifier.align(Alignment.TopEnd).padding(2.dp)
-                    .defaultMinSize(minWidth = 15.dp, minHeight = 15.dp)
+                Modifier.align(Alignment.TopEnd).padding(3.dp)
+                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                     .background(badge ?: HudColors.Warning, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                HudLabel(badgeText, style = HudText.Caption.copy(color = Color.Black, fontSize = 9.sp))
+                HudLabel(badgeText, style = HudText.Tiny.copy(color = Color.Black))
             }
         } else if (badge != null) {
-            Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(8.dp).background(badge, CircleShape))
+            Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(10.dp).background(badge, CircleShape))
         }
     }
 }
 
-/** Текстовая плашка, например «ОПЕРАЦИИ · 2». */
+/** Маленькая круглая кнопка (например, Σ). */
+@Composable
+fun HudRoundButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    Box(
+        modifier.size(28.dp).clip(CircleShape)
+            .background(HudColors.PanelBottom)
+            .border(1.dp, HudColors.AccentDim, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+/**
+ * Плашка с текстом: «ОПЕРАЦИИ · 2» = HudChip("Операции ·", accent = "2", badge = Warning).
+ * active = выбранный фильтр или кнопка действия (голубой текст и рамка). compact = мелкий фильтр.
+ */
 @Composable
 fun HudChip(
     text: String,
     modifier: Modifier = Modifier,
+    accent: String? = null,
     badge: Color? = null,
+    active: Boolean = false,
+    compact: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-    Box(modifier.hudPanel(cut = 10.dp).then(clickMod).padding(horizontal = 16.dp, vertical = 10.dp)) {
-        HudLabel(text.uppercase(), style = HudText.Label.copy(color = HudColors.Accent))
+    val label = buildAnnotatedString {
+        append(text.uppercase())
+        if (accent != null) {
+            append(" ")
+            withStyle(SpanStyle(color = HudColors.Warning)) { append(accent.uppercase()) }
+        }
+    }
+    val base = if (compact) HudText.Caption else HudText.Label
+    val pad = if (compact) PaddingValues(horizontal = 12.dp, vertical = 5.dp)
+    else PaddingValues(horizontal = 18.dp, vertical = 12.dp)
+    Box(
+        modifier.hudPanel(cut = 7.dp, glow = active, active = active).then(clickMod).padding(pad),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            leading?.invoke()
+            HudLabel(
+                text = label,
+                style = base.copy(color = if (active) HudColors.Accent else HudColors.TextPrimary),
+            )
+        }
         if (badge != null) {
-            Box(Modifier.align(Alignment.TopEnd).size(7.dp).background(badge, CircleShape))
+            Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(badge, CircleShape))
         }
     }
 }
 
-// ---------- Карточки и панели ----------
+// ---------- Карточки ----------
 
-/** Карточка игрока: круглый аватар с буквой и две строки текста. */
+/** Карточка игрока: значок меню слева, две строки, эмблема справа. */
 @Composable
 fun PlayerCard(
-    initial: String,
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     Row(
-        modifier.hudPanel(cut = 12.dp).then(clickMod).padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier.hudPanel(cut = 9.dp).then(clickMod).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(34.dp).border(1.5.dp, HudColors.Accent, CircleShape), contentAlignment = Alignment.Center) {
-            HudLabel(initial.take(1).uppercase(), style = HudText.Value.copy(color = HudColors.Accent))
-        }
+        leading?.invoke()
         Column {
-            HudLabel(title, style = HudText.Title.copy(fontSize = 15.sp))
+            HudLabel(title, style = HudText.Title)
             HudLabel(subtitle.uppercase(), style = HudText.Caption)
         }
+        trailing?.invoke()
     }
 }
 
@@ -190,16 +256,16 @@ fun PlayerCard(
 @Composable
 fun HudStatusStrip(text: String, modifier: Modifier = Modifier, color: Color = HudColors.Accent) {
     Row(
-        modifier.hudPanel(cut = 8.dp, active = true).padding(horizontal = 14.dp, vertical = 7.dp),
+        modifier.hudPanel(cut = 6.dp, active = true).padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.size(8.dp).background(color, CircleShape))
-        HudLabel(text.uppercase(), style = HudText.Label.copy(color = color))
+        HudLabel(text.uppercase(), style = HudText.Caption.copy(color = color))
     }
 }
 
-/** Карточка флота: иконка + две строки. */
+/** Карточка флота: иконка + подпись «ФЛОТ» + название. */
 @Composable
 fun HudFleetCard(
     title: String,
@@ -209,91 +275,15 @@ fun HudFleetCard(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier.hudPanel(cut = 12.dp).clickable(onClick = onClick).padding(12.dp),
+        modifier.hudPanel(cut = 9.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Image(painterResource(icon), null, Modifier.size(30.dp), colorFilter = ColorFilter.tint(HudColors.Accent))
+        HudGlyph(icon, 40.dp)
         Column {
             HudLabel(title.uppercase(), style = HudText.Caption)
-            HudLabel(subtitle.uppercase(), style = HudText.Value)
+            HudLabel(subtitle.uppercase(), style = HudText.Title)
         }
-    }
-}
-
-/** Боковая панель с заголовком (например, слоты постройки на экране «База»). */
-@Composable
-fun HudSidePanel(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.hudPanel(cut = 14.dp).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        HudLabel(title.uppercase(), style = HudText.Title)
-        content()
-    }
-}
-
-/** Вкладки в ряд: СЛОТЫ / ФЛОТ / ИНФО. */
-@Composable
-fun HudTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        labels.forEachIndexed { i, label ->
-            Box(
-                Modifier.weight(1f)
-                    .hudPanel(cut = 8.dp, glow = false, active = i == selected)
-                    .clickable { onSelect(i) }
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                HudLabel(
-                    label.uppercase(),
-                    style = HudText.Label.copy(color = if (i == selected) HudColors.Accent else HudColors.TextSecondary),
-                )
-            }
-        }
-    }
-}
-
-/** Строка списка: название, необязательный прогресс-бар и содержимое справа (значение или кнопка). */
-@Composable
-fun HudProgressRow(
-    title: String,
-    modifier: Modifier = Modifier,
-    progress: Float? = null,
-    trailing: @Composable () -> Unit = {},
-) {
-    Row(
-        modifier.fillMaxWidth().hudPanel(cut = 8.dp, glow = false).padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            HudLabel(title.uppercase(), style = HudText.Value.copy(fontSize = 14.sp))
-            if (progress != null) {
-                Box(Modifier.fillMaxWidth().height(4.dp).background(HudColors.AccentDim.copy(alpha = 0.35f), CircleShape)) {
-                    Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(HudColors.Accent, CircleShape))
-                }
-            }
-        }
-        trailing()
-    }
-}
-
-/** Каркас HUD: шесть слотов по краям экрана с учётом безопасных зон. Карта лежит под ним и не затрагивается. */
-@Composable
-fun HudOverlay(
-    modifier: Modifier = Modifier,
-    topStart: @Composable () -> Unit = {},
-    topCenter: @Composable () -> Unit = {},
-    topEnd: @Composable () -> Unit = {},
-    bottomStart: @Composable () -> Unit = {},
-    bottomCenter: @Composable () -> Unit = {},
-    bottomEnd: @Composable () -> Unit = {},
-) {
-    Box(modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
-        Box(Modifier.align(Alignment.TopStart)) { topStart() }
-        Box(Modifier.align(Alignment.TopCenter)) { topCenter() }
-        Box(Modifier.align(Alignment.TopEnd)) { topEnd() }
-        Box(Modifier.align(Alignment.BottomStart)) { bottomStart() }
-        Box(Modifier.align(Alignment.BottomCenter)) { bottomCenter() }
-        Box(Modifier.align(Alignment.BottomEnd)) { bottomEnd() }
     }
 }
 
@@ -302,15 +292,33 @@ fun HudOverlay(
 data class ResourceUi(@DrawableRes val icon: Int, val value: String, val tint: Color)
 
 @Composable
-fun ResourceBar(items: List<ResourceUi>, modifier: Modifier = Modifier) {
+fun ResourceBar(
+    items: List<ResourceUi>,
+    modifier: Modifier = Modifier,
+    onSigmaClick: (() -> Unit)? = null,
+) {
     Row(
-        modifier.hudPanel(cut = 14.dp).padding(horizontal = 18.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        modifier
+            .hudPanel(glow = true, shape = HudTabShape)
+            .drawBehind {
+                val y = size.height - 1.dp.toPx()
+                drawLine(
+                    Brush.horizontalGradient(listOf(Color.Transparent, HudColors.Accent, Color.Transparent)),
+                    Offset(size.width * 0.12f, y),
+                    Offset(size.width * 0.88f, y),
+                    strokeWidth = 2.dp.toPx(),
+                )
+            }
+            .padding(horizontal = 32.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (onSigmaClick != null) {
+            HudRoundButton(onSigmaClick) { HudLabel("Σ", style = HudText.Caption.copy(color = HudColors.TextPrimary)) }
+        }
         items.forEach { r ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Image(painterResource(r.icon), null, Modifier.size(20.dp), colorFilter = ColorFilter.tint(r.tint))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HudGlyph(r.icon, 24.dp, r.tint)
                 HudLabel(r.value, style = HudText.Value)
             }
         }
@@ -321,7 +329,7 @@ fun ResourceBar(items: List<ResourceUi>, modifier: Modifier = Modifier) {
 
 enum class HudTab(val label: String) { GALAXY("ГАЛАКТИКА"), SYSTEM("СИСТЕМА"), BASE("БАЗА") }
 
-/** Активная вкладка — большой светящийся круг, остальные — маленькие панели. */
+/** Активная вкладка всегда в центре, две остальные по бокам. */
 @Composable
 fun NavDock(
     selected: HudTab,
@@ -329,93 +337,142 @@ fun NavDock(
     onSelect: (HudTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
-        HudTab.entries.forEach { tab ->
-            val isSel = tab == selected
-            val d = if (isSel) 64.dp else 46.dp
-            val boxMod = if (isSel) {
-                Modifier.size(d)
-                    .drawBehind {
-                        for (i in 1..4) {
-                            drawCircle(HudColors.Accent.copy(alpha = 0.12f / i), radius = size.minDimension / 2 + (i * 4).dp.toPx())
-                        }
-                    }
-                    .clip(CircleShape)
-                    .background(Brush.radialGradient(listOf(Color(0xFF123A5A), HudColors.PanelBottom)))
-                    .border(2.dp, HudColors.Accent, CircleShape)
-            } else {
-                Modifier.size(d).hudPanel(cut = 10.dp)
-            }
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.clickable { onSelect(tab) },
-            ) {
-                Box(boxMod, contentAlignment = Alignment.Center) {
-                    Image(
-                        painterResource(icons.getValue(tab)), null,
-                        Modifier.size(if (isSel) 34.dp else 26.dp),
-                        colorFilter = ColorFilter.tint(if (isSel) HudColors.Accent else HudColors.TextSecondary),
-                    )
+    val others = HudTab.entries.filter { it != selected }
+    val ordered = listOf(others[0], selected, others[1])
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+        ordered.forEach { tab ->
+            if (tab == selected) {
+                Column(
+                    Modifier.padding(bottom = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(
+                        Modifier.size(96.dp)
+                            .drawBehind {
+                                for (i in 1..5) {
+                                    drawCircle(
+                                        HudColors.Accent.copy(alpha = 0.10f / i),
+                                        radius = size.minDimension / 2 + (i * 5).dp.toPx(),
+                                    )
+                                }
+                            }
+                            .clip(CircleShape)
+                            .background(Brush.radialGradient(listOf(Color(0xFF123A5A), HudColors.PanelBottom)))
+                            .border(2.dp, HudColors.Accent, CircleShape)
+                            .padding(7.dp)
+                            .border(1.dp, HudColors.Accent.copy(alpha = 0.45f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) { HudGlyph(icons.getValue(tab), 44.dp) }
+                    HudLabel(tab.label, style = HudText.Caption.copy(color = HudColors.Accent))
                 }
-                HudLabel(tab.label, style = HudText.Caption.copy(color = if (isSel) HudColors.Accent else HudColors.TextSecondary))
+            } else {
+                Column(
+                    Modifier.width(84.dp)
+                        .hudPanel(shape = hudTopCutShape(12.dp))
+                        .clickable { onSelect(tab) }
+                        .padding(top = 10.dp, bottom = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    HudGlyph(icons.getValue(tab), 28.dp, HudColors.TextSecondary)
+                    HudLabel(tab.label, style = HudText.Caption)
+                }
             }
         }
     }
 }
 
-// ---------- Экран «Система»: орбиты и планеты ----------
+// ---------- Боковая панель (экран «База») ----------
 
-data class OrbitBody(
-    val id: String,
-    val name: String,
-    val orbit: Int,          // номер орбиты 0..3 (0 — ближняя к звезде)
-    val angleDeg: Float,     // положение на орбите, 0..360
-    val diameter: Dp,
-    val color: Color,
-)
-
-private const val ORBIT_TILT = 0.42f
-private fun orbitFrac(i: Int) = 0.12f + 0.12f * i
-
+/** Заголовок: title белым + titleAccent голубым, содержимое прокручивается, footer закреплён внизу. */
 @Composable
-fun SystemOrbitView(
-    bodies: List<OrbitBody>,
+fun HudSidePanel(
+    title: String,
     modifier: Modifier = Modifier,
-    orbitCount: Int = 4,
-    onBodyClick: (OrbitBody) -> Unit = {},
+    titleAccent: String? = null,
+    footer: (@Composable RowScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    BoxWithConstraints(modifier) {
-        val w = maxWidth
-        val h = maxHeight
-        Canvas(Modifier.fillMaxSize()) {
-            val c = Offset(size.width / 2, size.height / 2)
-            for (i in 0 until orbitCount) {
-                val rx = size.width * orbitFrac(i)
-                val ry = rx * ORBIT_TILT
-                drawOval(
-                    HudColors.Accent.copy(alpha = 0.28f),
-                    topLeft = Offset(c.x - rx, c.y - ry),
-                    size = Size(rx * 2, ry * 2),
-                    style = Stroke(1.dp.toPx()),
+    val heading = buildAnnotatedString {
+        append(title.uppercase())
+        if (titleAccent != null) {
+            append(" · ")
+            withStyle(SpanStyle(color = HudColors.Accent)) { append(titleAccent.uppercase()) }
+        }
+    }
+    Column(modifier.hudPanel(cut = 12.dp).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        HudLabel(heading, style = HudText.Title.copy(fontSize = 18.sp))
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) { content() }
+        if (footer != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                footer()
+            }
+        }
+    }
+}
+
+/** Вкладки в ряд: СЛОТЫ / ФЛОТ / ИНФО. */
+@Composable
+fun HudTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        labels.forEachIndexed { i, label ->
+            Box(
+                Modifier.weight(1f)
+                    .hudPanel(cut = 7.dp, glow = false, active = i == selected)
+                    .clickable { onSelect(i) }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                HudLabel(
+                    label.uppercase(),
+                    style = HudText.Caption.copy(color = if (i == selected) HudColors.Accent else HudColors.TextSecondary),
                 )
             }
         }
-        PlanetSphere(HudColors.Sun, 30.dp, Modifier.align(Alignment.Center))
-        bodies.forEach { b ->
-            val rx = w * orbitFrac(b.orbit)
-            val ry = rx * ORBIT_TILT
-            val a = Math.toRadians(b.angleDeg.toDouble())
-            val x = w / 2 + rx * cos(a).toFloat() - b.diameter / 2
-            val y = h / 2 + ry * sin(a).toFloat() - b.diameter / 2
-            Row(
-                Modifier.offset(x, y).clickable { onBodyClick(b) },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                PlanetSphere(b.color, b.diameter)
-                HudLabel(b.name.uppercase(), style = HudText.Label.copy(color = HudColors.TextPrimary))
+    }
+}
+
+/** Строка списка: иконка, название, подпись, прогресс-бар и содержимое справа (значение или кнопка). */
+@Composable
+fun HudProgressRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    @DrawableRes icon: Int? = null,
+    vectorIcon: ImageVector? = null,
+    iconTint: Color = HudColors.Accent,
+    caption: String? = null,
+    progress: Float? = null,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    Row(
+        modifier.fillMaxWidth().hudPanel(cut = 7.dp, glow = false).then(clickMod)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (icon != null) {
+            HudGlyph(icon, 26.dp, iconTint)
+        } else if (vectorIcon != null) {
+            HudGlyph(vectorIcon, 26.dp, iconTint)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            HudLabel(title.uppercase(), style = HudText.Label.copy(fontSize = 13.sp))
+            if (caption != null) HudLabel(caption.uppercase(), style = HudText.Tiny)
+            if (progress != null) {
+                Box(Modifier.fillMaxWidth().height(4.dp).background(HudColors.AccentDim.copy(alpha = 0.35f), CircleShape)) {
+                    Box(
+                        Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight()
+                            .background(HudColors.Accent, CircleShape),
+                    )
+                }
             }
         }
+        trailing?.invoke()
     }
 }

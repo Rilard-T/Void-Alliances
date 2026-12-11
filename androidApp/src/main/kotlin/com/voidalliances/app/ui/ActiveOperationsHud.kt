@@ -38,6 +38,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.voidalliances.app.ui.hud.HudChip
+import com.voidalliances.app.ui.hud.HudColors
 import com.voidalliances.core.balance.SpeedupKind
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.BuildingType
@@ -96,6 +98,12 @@ fun ActiveOperationsHud(
      * чипа, чтобы панель не уходила за нижний край экрана.
      */
     anchorBottom: Boolean = false,
+    /**
+     * Оформление HUD v2.1: чип `ОПЕРАЦИИ · N` рисуется компонентом `HudChip`,
+     * панель ограничена `470 dp`. По умолчанию false — экраны «База» и «Галактика»
+     * остаются на прежнем визорном чипе.
+     */
+    hudStyle: Boolean = false,
 ) {
     // По умолчанию список операций свёрнут в компактную кнопку `OPS · N`,
     // чтобы не загромождать карту системы и галактики.
@@ -373,6 +381,20 @@ fun ActiveOperationsHud(
         // [VISOR] Компактный скошенный чип `ОПЕРАЦИИ · N`.
         @Composable
         fun OperationsChip() {
+        if (hudStyle) {
+            HudChip(
+                text = "Операции ·",
+                accent = totalOps.toString(),
+                badge = when {
+                    hasThreat -> HudColors.Alert
+                    totalOps > 0 -> HudColors.Warning
+                    else -> null
+                },
+                active = expanded,
+                onClick = { expanded = !currentExpanded },
+            )
+            return
+        }
         VisorChip(
             label = if (expanded) "ОПЕРАЦИИ · $totalOps ▴" else "ОПЕРАЦИИ · $totalOps ▾",
             selected = expanded,
@@ -406,7 +428,11 @@ fun ActiveOperationsHud(
             VisorPanel(
                 // [V11-06] Шире панель: в 256 dp колонии и аномалии обрезались
                 // до «HELIOS PRI...», «АСТЕРОИДНЫЙ ТАЙ...».
-                modifier = Modifier.widthIn(min = 240.dp, max = 320.dp),
+                modifier = if (hudStyle) {
+                    Modifier.widthIn(min = 240.dp, max = 300.dp).heightIn(max = 470.dp)
+                } else {
+                    Modifier.widthIn(min = 240.dp, max = 320.dp)
+                },
                 accent = accent,
                 containerAlpha = 0.96f,
                 chamfer = 6.dp,
