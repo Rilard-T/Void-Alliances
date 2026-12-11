@@ -22,7 +22,7 @@
 - **[V24-14] Бейдж миссии (`MapLayers.kt`):** плашка `ПЕРЕБ · 00:28` сдвинута по верхней дуге вправо (`markerX + 10 dp`, `markerY − 30 dp`) и больше не накрывает подпись планеты и маркер флота.
 - **[V24-06] Фракции (`Faction.displayNameRu`, `CommanderProfile.kt`, `ActionDrawerObjects.kt`):** `Faction` получил русский `displayNameRu`; карточка аномалии пишет `ОХРАНА (Улей Ксилар)`, профиль — `Союз Эгиды` / `Пакт Весперы` / `Улей Ксилар` вместо английских форм.
 - **[V24-13] Журнал налётов (`LocalAuthoritativeServer.kt`):** запись о налёте использует `MTL / GAS / CRY` вместо `M / G / C`.
-- **Проверки:** `gradle test` — 383 теста, `FAILED` — 0; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. Локальный `assembleDebug` не запускался.
+- **Проверки:** `gradle test` — 381 тест, `FAILED` — 0; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. Локальный `assembleDebug` не запускался.
 - **Границы:** менялись `androidApp/`, точные фиксы в `core/` (`LocalAuthoritativeServer.kt`, `Faction.kt`, `CommanderProfile.kt`, `Contracts.kt`), новый тест `Pass27MissionFlowTest.kt` и этот журнал; `Math.random()` не добавлялся, `.chunks` не создавались, публичные контракты сервера не менялись, новые поля `@Serializable` не появились.
 - **Не проверено:** вид карты, сплэша, бейджа миссии и кнопок базы на S23 — устройства и эмулятора в VM нет. Туманности, телеметрия демо, раскладка `ОПЕРАЦИЙ` и шапки `КОНТРАКТОВ` требуют взгляда на живом экране.
 - **База:** проход 26 — `00716a9` в `main`; предыдущий — `eeab195`; CI — GitHub Actions `Build & Sign APK`.
