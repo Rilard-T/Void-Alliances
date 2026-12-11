@@ -274,7 +274,7 @@ fun AllianceCompactModal(
                                     )
                                     VisorText(
                                         if (member.ai) "$memberTitle · ${member.faction.shortTag()} · ИИ"
-                                        else "$memberTitle · ${member.faction.shortTag()}"
+                                        else "$memberTitle · ${member.faction.shortTag()}",
                                         style = VisorType.micro,
                                         color = VisorColors.TextPrimary,
                                         modifier = Modifier.weight(1f),
@@ -923,20 +923,6 @@ private fun PreviewAllianceCompactModal() {
             onClose = {},
         )
     }
-}
-
-/**
- * [V30-01] Русские имена ИИ-командиров и NPC-игроков.
- * Сид `core` хранит английские ники; UI показывает русскую форму.
- */
-private fun localizedCommanderName(nickname: String): String = when (nickname.trim()) {
-    "Iris Vale" -> "Ирис Вейл"
-    "Galen Rook" -> "Гален Рук"
-    "Krios Dain" -> "Криос Дейн"
-    "Mimir Ash" -> "Мимир Эш"
-    "Erebus Thorn" -> "Эребус Торн"
-    "Warden Kael" -> "Страж Каэль"
-    else -> nickname
 }
 
 /**

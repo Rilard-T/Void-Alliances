@@ -638,10 +638,10 @@ private fun ContractCard(
             )
             VisorStatWell(Modifier.fillMaxWidth()) {
                 VisorText("НАГРАДА:", style = VisorType.micro, color = VisorColors.TextSecondary)
-                if (contract.reward.metal > 0.5) HudStatTag(HudIcons.Metal, "MTL ${contract.reward.metal.toInt()}", HudColors.TextPrimary)
-                if (contract.reward.gas > 0.5) HudStatTag(HudIcons.Fuel, "GAS ${contract.reward.gas.toInt()}", HudColors.TextPrimary)
-                if (contract.reward.crystals > 0.5) HudStatTag(HudIcons.Crystal, "CRY ${contract.reward.crystals.toInt()}", HudColors.TextPrimary)
-                if (contract.rewardVoidCores > 0L) HudStatTag(HudIcons.Core, "VC ${contract.rewardVoidCores}", VisorColors.VoidCores, VisorColors.VoidCores)
+                if (contract.reward.metal > 0.5) HudStatTag(HudIcons.Metal, "MTL ${contract.reward.metal.toInt()}", textColor = HudColors.TextPrimary)
+                if (contract.reward.gas > 0.5) HudStatTag(HudIcons.Fuel, "GAS ${contract.reward.gas.toInt()}", textColor = HudColors.TextPrimary)
+                if (contract.reward.crystals > 0.5) HudStatTag(HudIcons.Crystal, "CRY ${contract.reward.crystals.toInt()}", textColor = HudColors.TextPrimary)
+                if (contract.rewardVoidCores > 0L) HudStatTag(HudIcons.Core, "VC ${contract.rewardVoidCores}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
                 VisorBadge(text = "+${contract.reputationGain} РЕП.", color = VisorColors.AccentHighlight)
             }
             VisorText(

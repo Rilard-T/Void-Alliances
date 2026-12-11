@@ -154,9 +154,9 @@ fun TechScreen(
                     if (selectedPlanet != null) {
                         VisorStatWell(Modifier.fillMaxWidth()) {
                             HudGlyph(HudIcons.Box, 14.dp, HudColors.Accent)
-                            HudStatTag(HudIcons.Metal, "MTL ${selectedPlanet.resources.metal.toInt()}", HudColors.TextPrimary)
-                            HudStatTag(HudIcons.Fuel, "GAS ${selectedPlanet.resources.gas.toInt()}", HudColors.TextPrimary)
-                            HudStatTag(HudIcons.Crystal, "CRY ${selectedPlanet.resources.crystals.toInt()}", HudColors.TextPrimary)
+                            HudStatTag(HudIcons.Metal, "MTL ${selectedPlanet.resources.metal.toInt()}", textColor = HudColors.TextPrimary)
+                            HudStatTag(HudIcons.Fuel, "GAS ${selectedPlanet.resources.gas.toInt()}", textColor = HudColors.TextPrimary)
+                            HudStatTag(HudIcons.Crystal, "CRY ${selectedPlanet.resources.crystals.toInt()}", textColor = HudColors.TextPrimary)
                         }
                     } else {
                         VisorText(
@@ -416,10 +416,10 @@ private fun TechCard(
         )
 
         VisorStatWell(Modifier.fillMaxWidth()) {
-            if (tech.cost.metal > 0.5) HudStatTag(HudIcons.Metal, "MTL ${tech.cost.metal.toInt()}", HudColors.TextPrimary)
-            if (tech.cost.gas > 0.5) HudStatTag(HudIcons.Fuel, "GAS ${tech.cost.gas.toInt()}", HudColors.TextPrimary)
-            if (tech.cost.crystals > 0.5) HudStatTag(HudIcons.Crystal, "CRY ${tech.cost.crystals.toInt()}", HudColors.TextPrimary)
-            if (tech.vcCost > 0L) HudStatTag(HudIcons.Core, "VC ${tech.vcCost}", VisorColors.VoidCores, VisorColors.VoidCores)
+            if (tech.cost.metal > 0.5) HudStatTag(HudIcons.Metal, "MTL ${tech.cost.metal.toInt()}", textColor = HudColors.TextPrimary)
+            if (tech.cost.gas > 0.5) HudStatTag(HudIcons.Fuel, "GAS ${tech.cost.gas.toInt()}", textColor = HudColors.TextPrimary)
+            if (tech.cost.crystals > 0.5) HudStatTag(HudIcons.Crystal, "CRY ${tech.cost.crystals.toInt()}", textColor = HudColors.TextPrimary)
+            if (tech.vcCost > 0L) HudStatTag(HudIcons.Core, "VC ${tech.vcCost}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
             if (tech.prerequisites.isNotEmpty()) {
                 val names = tech.prerequisites.joinToString(", ") { TechTree.byId(it)?.name ?: it }
                 VisorText(

@@ -94,10 +94,10 @@ fun EmpireOverviewDialog(
                 if (ownedPlanets.isNotEmpty()) {
                     VisorStatWell(Modifier.fillMaxWidth()) {
                         VisorText("КАЗНА:", style = VisorType.micro, color = VisorColors.TextSecondary)
-                        HudStatTag(HudIcons.Metal, "MTL ${formatAmount(totalMetal)}", HudColors.TextPrimary)
-                        HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(totalGas)}", HudColors.TextPrimary)
-                        HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(totalCrystals)}", HudColors.TextPrimary)
-                        HudStatTag(HudIcons.Core, "VC ${state.player.voidCores}", VisorColors.VoidCores, VisorColors.VoidCores)
+                        HudStatTag(HudIcons.Metal, "MTL ${formatAmount(totalMetal)}", textColor = HudColors.TextPrimary)
+                        HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(totalGas)}", textColor = HudColors.TextPrimary)
+                        HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(totalCrystals)}", textColor = HudColors.TextPrimary)
+                        HudStatTag(HudIcons.Core, "VC ${state.player.voidCores}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
                     }
                 }
 
@@ -207,9 +207,9 @@ private fun EmpireColonyRow(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
             ) {
-                HudStatTag(HudIcons.Metal, "MTL ${formatAmount(planet.resources.metal)}", HudColors.TextPrimary)
-                HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(planet.resources.gas)}", HudColors.TextPrimary)
-                HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(planet.resources.crystals)}", HudColors.TextPrimary)
+                HudStatTag(HudIcons.Metal, "MTL ${formatAmount(planet.resources.metal)}", textColor = HudColors.TextPrimary)
+                HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(planet.resources.gas)}", textColor = HudColors.TextPrimary)
+                HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(planet.resources.crystals)}", textColor = HudColors.TextPrimary)
             }
 
             val buildStatus = buildList {

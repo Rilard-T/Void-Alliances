@@ -924,9 +924,9 @@ private fun FlagshipEntryCard(
                 val affordableRepair = entry.planetResources.covers(repairCost)
                 VisorStatWell(Modifier.fillMaxWidth()) {
                     HudGlyph(HudIcons.Wrench, 14.dp, HudColors.Warning)
-                    HudStatTag(HudIcons.Metal, "MTL ${repairCost.metal.toLong()}", HudColors.TextPrimary)
-                    HudStatTag(HudIcons.Fuel, "GAS ${repairCost.gas.toLong()}", HudColors.TextPrimary)
-                    HudStatTag(HudIcons.Crystal, "CRY ${repairCost.crystals.toLong()}", HudColors.TextPrimary)
+                    HudStatTag(HudIcons.Metal, "MTL ${repairCost.metal.toLong()}", textColor = HudColors.TextPrimary)
+                    HudStatTag(HudIcons.Fuel, "GAS ${repairCost.gas.toLong()}", textColor = HudColors.TextPrimary)
+                    HudStatTag(HudIcons.Crystal, "CRY ${repairCost.crystals.toLong()}", textColor = HudColors.TextPrimary)
                 }
                 VisorPrimaryButton(
                     label = "РЕМОНТИРОВАТЬ",
@@ -1015,9 +1015,9 @@ private fun FlagshipEntryCard(
         } else if (nextTier != null && upgradeCost != null) {
             VisorStatWell(Modifier.fillMaxWidth()) {
                 VisorText("ДО ${nextTier.name}:", style = VisorType.micro, color = VisorColors.TextSecondary)
-                HudStatTag(HudIcons.Metal, "MTL ${upgradeCost.metal.toLong()}", HudColors.TextPrimary)
-                HudStatTag(HudIcons.Fuel, "GAS ${upgradeCost.gas.toLong()}", HudColors.TextPrimary)
-                HudStatTag(HudIcons.Crystal, "CRY ${upgradeCost.crystals.toLong()}", HudColors.TextPrimary)
+                HudStatTag(HudIcons.Metal, "MTL ${upgradeCost.metal.toLong()}", textColor = HudColors.TextPrimary)
+                HudStatTag(HudIcons.Fuel, "GAS ${upgradeCost.gas.toLong()}", textColor = HudColors.TextPrimary)
+                HudStatTag(HudIcons.Crystal, "CRY ${upgradeCost.crystals.toLong()}", textColor = HudColors.TextPrimary)
             }
             VisorSecondaryButton(
                 label = "УЛУЧШИТЬ ДО ${nextTier.name}",

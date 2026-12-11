@@ -587,7 +587,6 @@ fun SettingsDialog(
         renderProfile = PlanetLightSettings.renderProfile
     }
     val specFallbackWidth = 520.dp
-    var showDiagnostics by remember { mutableStateOf(false) }
     val otaUpdateReady = fullOta.phase == ApkOtaPhase.AVAILABLE || fullOta.phase == ApkOtaPhase.DOWNLOADED
     val localizedDebugBiome = remember(debugBiomeName) {
         Biome.entries.firstOrNull { it.name == debugBiomeName }?.displayName ?: debugBiomeName.ifBlank { "—" }
