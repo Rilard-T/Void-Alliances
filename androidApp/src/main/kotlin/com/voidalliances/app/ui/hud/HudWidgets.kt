@@ -1,10 +1,16 @@
 package com.voidalliances.app.ui.hud
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -12,6 +18,8 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,8 +29,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -261,11 +272,53 @@ fun PlayerCard(
     }
 }
 
-/** Узкая статусная полоса, например «ВАРП-МАЯК · АКТИВЕН». */
+/**
+ * Узкая статусная полоса, например «ВАРП-МАЯК · АКТИВЕН».
+ *
+ * [V31-01] С `onClick` полоса становится кнопкой: сжатие до `0.97f`, вспышка
+ * фона, `ripple` по контуру и лёгкий haptic — тап по статусу маяка тоже
+ * даёт видимый отклик.
+ */
 @Composable
-fun HudStatusStrip(text: String, modifier: Modifier = Modifier, color: Color = HudColors.Accent) {
+fun HudStatusStrip(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = HudColors.Accent,
+    onClick: (() -> Unit)? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val haptics = LocalHapticFeedback.current
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "hudStatusPressScale",
+    )
+    LaunchedEffect(pressed) {
+        if (pressed) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+    val clickMod = if (onClick != null) {
+        Modifier.clickable(
+            interactionSource = interaction,
+            indication = LocalIndication.current,
+            onClick = onClick,
+        )
+    } else {
+        Modifier
+    }
     Row(
-        modifier.hudPanel(cut = 6.dp, active = true).padding(horizontal = 14.dp, vertical = 7.dp),
+        modifier
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .hudPanel(cut = 6.dp, active = true)
+            .background(if (pressed) color.copy(alpha = 0.18f) else Color.Transparent)
+            .then(clickMod)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
