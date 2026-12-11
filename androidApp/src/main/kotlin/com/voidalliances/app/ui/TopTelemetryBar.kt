@@ -712,14 +712,21 @@ fun SettingsDialog(
                     )
                 }
             }
+            Spacer(Modifier.height(10.dp))
+            VisorText("ЭФФЕКТЫ И ЗВУК", style = VisorType.micro, color = VisorColors.TextDim)
+            Spacer(Modifier.height(4.dp))
             toggleRow("МАРКЕРЫ", markers, PlanetLightSettings.KEY_MARKERS) { markers = it }
             toggleRow("ЭФФЕКТЫ", effects, PlanetLightSettings.KEY_EFFECTS) { effects = it }
             toggleRow("ЗВУК", sound, PlanetLightSettings.KEY_SOUND) { sound = it }
             toggleRow("ВИБРООТКЛИК", vibro, PlanetLightSettings.KEY_VIBRO) { vibro = it }
-            Spacer(Modifier.height(12.dp))
             // [V27-03] Граница между настройками игрока и служебным блоком.
+            // [V30-02] Длинные диагностические/OTA-строки раскрываются кнопкой
+            // и не создают шума при прокрутке.
+            Spacer(Modifier.height(12.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
             Spacer(Modifier.height(8.dp))
+            VisorText("СЛУЖЕБНОЕ", style = VisorType.micro, color = VisorColors.TextDim)
+            Spacer(Modifier.height(4.dp))
             VisorButton(
                 label = if (showDiagnostics) "СКРЫТЬ ДИАГНОСТИКУ" else "ДИАГНОСТИКА И ОБНОВЛЕНИЯ",
                 accent = if (showDiagnostics) VisorColors.AccentHighlight else VisorColors.TextSecondary,

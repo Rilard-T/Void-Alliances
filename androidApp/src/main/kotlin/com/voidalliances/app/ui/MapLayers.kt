@@ -1135,45 +1135,8 @@ fun SystemMapLayer(
                 }
             }
 
-            // [T6] Варп-маяк системы: заметный кликабельный маркер на карте
-            // `СИСТЕМА`, а не только строка в карточке колонии. Тап открывает
-            // карточку колонии (там же постройка и ремонт маяка).
-            val systemBeacon = activeSystemId?.let { state.warpBeacons[it] }
-            if (systemBeacon != null) {
-                val operational = systemBeacon.isOperational(WarpBeaconState.DEFAULT_INTEGRITY_FLOOR)
-                val beaconColor = if (operational) VisorColors.AccentHighlight else VisorColors.Warning
-                val beaconLabel = if (operational) {
-                    "ВАРП-МАЯК · АКТИВЕН"
-                } else {
-                    "ВАРП-МАЯК · ПОВРЕЖДЁН ${systemBeacon.integrity}%"
-                }
-                val anchorPlanet = planets.firstOrNull { it.ownerId == state.player.id }
-                    ?: planets.firstOrNull()
-                val currentAnchor by rememberUpdatedState(anchorPlanet)
-                val currentOnPlanet by rememberUpdatedState(onPlanet)
-                VisorChip(
-                    label = beaconLabel,
-                    selected = operational,
-                    accent = beaconColor,
-                    leading = {
-                        Canvas(Modifier.size(9.dp)) {
-                            val diamond = Path().apply {
-                                moveTo(size.width / 2f, 0f)
-                                lineTo(size.width, size.height / 2f)
-                                lineTo(size.width / 2f, size.height)
-                                lineTo(0f, size.height / 2f)
-                                close()
-                            }
-                            drawPath(diamond, color = beaconColor)
-                        }
-                    },
-                    onClick = { currentAnchor?.let { currentOnPlanet(it) } },
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .windowInsetsPadding(labelInsets)
-                        .padding(start = 14.dp, bottom = 46.dp),
-                )
-            }
+            // [V30-03] Маркер `ВАРП-МАЯК` с карты убран: статус маяка теперь
+            // рисует только HUD (`HudStatusStrip`), второго чипа на экране нет.
 
             if (showHeaderLabel) {
                 Box(Modifier.align(Alignment.TopStart).windowInsetsPadding(labelInsets).padding(start = 16.dp, top = 48.dp)) {

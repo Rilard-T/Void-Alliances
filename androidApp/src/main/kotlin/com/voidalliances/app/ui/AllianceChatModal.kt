@@ -279,7 +279,7 @@ fun AllianceCompactModal(
                                         size = 13.dp,
                                     )
                                     VisorText(
-                                        if (member.ai) "${member.nickname} · ИИ" else member.nickname,
+                                        if (member.ai) "${localizedCommanderName(member.nickname)} · ИИ" else member.nickname,
                                         style = VisorType.micro,
                                         color = VisorColors.TextPrimary,
                                         modifier = Modifier.weight(1f),
@@ -398,13 +398,21 @@ private fun AllianceDiplomacyTab(
                 val tagSuffix = other.allianceTag?.takeIf { it.isNotBlank() }?.let { " [$it]" } ?: ""
                 DiplomacyTargetRow(
                     faction = other.faction,
-                    title = "${other.nickname}$tagSuffix",
+                    title = "${localizedCommanderName(other.nickname)}$tagSuffix",
                     subtitle = other.faction.shortTag(),
                     status = alliance.diplomacy[other.id] ?: DiplomaticStatus.NEUTRAL,
                     canManage = canManage,
                     onSetStatus = { nextStatus -> onSetDiplomacy(other.id, nextStatus) },
-                    onRequestAlly = { onSendChatRequest("Запрос дипломатии: пакт СОЮЗА с ${other.nickname}$tagSuffix.") },
-                    onRequestEnemy = { onSendChatRequest("Тревога: считать ${other.nickname}$tagSuffix ВРАГОМ.") },
+                    onRequestAlly = {
+                        onSendChatRequest(
+                            "Запрос дипломатии: пакт СОЮЗА с ${localizedCommanderName(other.nickname)}$tagSuffix.",
+                        )
+                    },
+                    onRequestEnemy = {
+                        onSendChatRequest(
+                            "Тревога: считать ${localizedCommanderName(other.nickname)}$tagSuffix ВРАГОМ.",
+                        )
+                    },
                 )
             }
         }
@@ -571,7 +579,7 @@ private fun PendingApplicationsSection(
                 )
                 Column(Modifier.weight(1f)) {
                     VisorText(
-                        if (application.ai) "${application.nickname} · ИИ" else application.nickname,
+                        if (application.ai) "${localizedCommanderName(application.nickname)} · ИИ" else application.nickname,
                         style = VisorType.micro,
                         color = VisorColors.TextPrimary,
                         maxLines = 1,
@@ -775,7 +783,9 @@ private fun ChatMessagePlaque(
 ) {
     val member = alliance.member(message.senderId)
     // Ник участника, а для ИИ-сообщений бывшего участника — сохранённый ник.
-    val senderName = member?.nickname ?: message.senderName.ifBlank { message.senderId }
+    val senderName = localizedCommanderName(
+        member?.nickname ?: message.senderName.ifBlank { message.senderId },
+    )
     val plaqueAccent = when {
         isOwn -> ownAccent
         member != null -> member.faction.visorAccent()
@@ -942,6 +952,20 @@ private fun NoAllianceBody(
             )
         }
     }
+}
+
+/**
+ * [V30-01] Русские имена ИИ-командиров и NPC-игроков.
+ * Сид `core` хранит английские ники; UI показывает русскую форму.
+ */
+private fun localizedCommanderName(nickname: String): String = when (nickname.trim()) {
+    "Iris Vale" -> "Ирис Вейл"
+    "Galen Rook" -> "Гален Рук"
+    "Krios Dain" -> "Криос Дейн"
+    "Mimir Ash" -> "Мимир Эш"
+    "Erebus Thorn" -> "Эребус Торн"
+    "Warden Kael" -> "Страж Каэль"
+    else -> nickname
 }
 
 /**
