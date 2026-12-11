@@ -2,10 +2,7 @@ package com.voidalliances.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +20,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import com.voidalliances.app.ui.hud.HudColors
+import com.voidalliances.app.ui.hud.HudGlyph
+import com.voidalliances.app.ui.hud.HudIcons
+import com.voidalliances.app.ui.hud.HudStatTag
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -108,8 +108,11 @@ fun ContractsScreen(
             ) {
                 VisorModalHeader(
                     title = "КОНТРАКТЫ",
+                    subtitle = "РЕПУТАЦИЯ ${standing.reputation} · ДОВЕРИЕ ${standing.trustTier}/5" +
+                        standingCooldownSuffix(standing, now),
+                    hudIcon = HudIcons.Tasks,
                     onClose = onClose,
-                    accent = accent,
+                    accent = VisorColors.AccentPrimary,
                 )
 
                 // [CT-01] Сводка активного контракта всегда строится из живого
@@ -183,37 +186,39 @@ fun ContractsScreen(
                                 contract.remainingAmount > 0 &&
                                     planet.resources.amountOf(contract.resource) >= contract.remainingAmount
                             }
-                            VisorChip(
-                                label = planet.name.uppercase(Locale.US),
-                                selected = planet.id == selectedPlanet?.id,
-                                accent = accent,
-                                leading = {
-                                    Box(
-                                        Modifier
-                                            .size(6.dp)
-                                            .background(
-                                                if (hasEnough) VisorColors.Gas else VisorColors.TextDim.copy(alpha = 0.45f),
-                                                CircleShape,
-                                            ),
-                                    )
-                                },
-                                onClick = { planetId = planet.id },
-                                modifier = Modifier.heightIn(min = 24.dp),
-                            )
+                        VisorChip(
+                            label = planet.name.uppercase(Locale.US),
+                            selected = planet.id == selectedPlanet?.id,
+                            accent = VisorColors.AccentPrimary,
+                            leading = {
+                                Box(
+                                    Modifier
+                                        .size(6.dp)
+                                        .background(
+                                            if (hasEnough) VisorColors.AccentHighlight else VisorColors.TextSecondary.copy(alpha = 0.45f),
+                                            CircleShape,
+                                        ),
+                                )
+                            },
+                            onClick = { planetId = planet.id },
+                            modifier = Modifier.heightIn(min = 24.dp),
+                        )
                         }
                     }
                     if (selectedPlanet != null) {
-                        // [T6] Остатки склада не упираются в правый край `…`:
-                        // переносим на вторую строку вместо обрезки, в том числе
-                        // при fontScale 1.3× на 800×360.
-                        VisorText(
-                            "СКЛАД " + formatResources(selectedPlanet.resources),
-                            style = VisorType.micro,
-                            color = VisorColors.TextDim,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 150.dp),
-                        )
+                        VisorStatWell(
+                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
+                        ) {
+                            HudGlyph(HudIcons.Box, 13.dp, HudColors.Accent)
+                            VisorText(
+                                formatResources(selectedPlanet.resources),
+                                style = VisorType.micro,
+                                color = VisorColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 156.dp),
+                            )
+                        }
                     }
                 }
                 // Вся информационная часть прокручивается вместе с карточками:
@@ -428,11 +433,12 @@ private fun RefreshRow(
     val cost = Contracts.refreshCost(board)
     val anyBrokerFree = Contracts.canSpeedUp(board, now)
     val windowOpen = remaining <= 0L
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    VisorStatWell(Modifier.fillMaxWidth()) {
+        HudGlyph(
+            icon = HudIcons.Bolt,
+            size = 14.dp,
+            tint = if (windowOpen) HudColors.Accent else HudColors.TextSecondary,
+        )
         VisorText(
             when {
                 windowOpen -> "ОКНО ОБНОВЛЕНИЯ ОТКРЫТО"
@@ -441,20 +447,18 @@ private fun RefreshRow(
                 else -> "ОБНОВЛЕНИЕ ЧЕРЕЗ ${durationLabel(remaining)}"
             },
             style = VisorType.micro,
-            color = if (windowOpen) accent else VisorColors.TextDim,
+            color = if (windowOpen) VisorColors.AccentHighlight else VisorColors.TextSecondary,
             maxLines = 2,
             modifier = Modifier.weight(1f),
         )
-        // Ускорение имеет смысл только пока окно закрыто и есть кому выдать
-        // предложение. Иначе сервер ничего не спишет, и кнопка с ценой VC
-        // показывала бы цену за пустое действие.
         if (!windowOpen && anyBrokerFree) {
-            VisorButton(
+            VisorSecondaryButton(
                 label = "УСКОРИТЬ · $cost VC",
-                accent = VisorColors.VoidCores,
+                accent = VisorColors.AccentPrimary,
                 enabled = voidCores >= cost,
+                leading = { HudGlyph(HudIcons.Core, 12.dp, VisorColors.VoidCores) },
                 onClick = onSpeedUpRefresh,
-                modifier = Modifier.widthIn(max = 148.dp).height(24.dp),
+                modifier = Modifier.heightIn(min = 24.dp),
             )
         }
     }
@@ -471,16 +475,9 @@ private fun DeclineConfirmCard(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f))
-            .clickable(interactionSource = interaction, indication = null, onClick = onCancel),
-        contentAlignment = Alignment.Center,
-    ) {
+    VisorModalBackdrop(onDismiss = onCancel) {
         VisorPanel(
-            accent = VisorColors.ProgressAttack,
+            accent = VisorColors.Danger,
             containerAlpha = 0.99f,
             consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
@@ -488,17 +485,13 @@ private fun DeclineConfirmCard(
                 .fillMaxWidth(0.86f)
                 .widthIn(max = 420.dp),
         ) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                VisorText(
-                    "ОТКАЗ ОТ КОНТРАКТА",
-                    style = VisorType.title,
-                    color = VisorColors.ProgressAttack,
-                )
-                VisorText(
-                    contract.title,
-                    style = VisorType.label,
-                    color = VisorColors.TextPrimary,
-                    maxLines = 2,
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                VisorModalHeader(
+                    title = "ОТКАЗ ОТ КОНТРАКТА",
+                    subtitle = contract.title,
+                    hudIcon = HudIcons.Tasks,
+                    accent = VisorColors.Danger,
+                    onClose = onCancel,
                 )
                 VisorText(
                     buildString {
@@ -520,17 +513,16 @@ private fun DeclineConfirmCard(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    VisorButton(
-                        label = "ПОДТВЕРДИТЬ",
-                        accent = VisorColors.ProgressAttack,
-                        onClick = onConfirm,
-                        modifier = Modifier.weight(1f).height(28.dp),
-                    )
-                    VisorButton(
+                    VisorSecondaryButton(
                         label = "ОТМЕНА",
-                        accent = VisorColors.TextDim,
+                        accent = VisorColors.AccentPrimary,
                         onClick = onCancel,
-                        modifier = Modifier.weight(1f).height(28.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 28.dp),
+                    )
+                    VisorDangerButton(
+                        label = "ПОДТВЕРДИТЬ",
+                        onClick = onConfirm,
+                        modifier = Modifier.weight(1f).heightIn(min = 28.dp),
                     )
                 }
             }
@@ -556,92 +548,100 @@ private fun ContractCard(
     onReplace: () -> Unit,
     onDeclineRequest: () -> Unit,
 ) {
-    val shape = remember { RoundedCornerShape(2.dp) }
     val expired = contract.expiresAt in 1..now
     val available = planet?.resources?.amountOf(contract.resource) ?: 0.0
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(VisorColors.SurfaceElevated.copy(alpha = 0.94f), shape)
-            .border(1.dp, if (expanded) VisorColors.BorderActive.copy(alpha = 0.85f) else VisorColors.BorderSubtle, shape)
-            .clickable(onClick = onToggle)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    val resourceIcon = when (contract.resource) {
+        ContractResource.METAL -> HudIcons.Metal
+        ContractResource.GAS -> HudIcons.Fuel
+        ContractResource.CRYSTALS -> HudIcons.Crystal
+    }
+    VisorPanelShell(
+        accent = if (expanded) VisorColors.AccentHighlight else VisorColors.AccentPrimary,
     ) {
+        VisorPressableBox(
+            onClick = onToggle,
+            accent = VisorColors.AccentPrimary,
+            fill = VisorColors.BgDeep,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HudGlyph(icon = HudIcons.Tasks, size = 15.dp, tint = HudColors.Accent)
+                VisorBadge(text = contract.kind.displayName, color = VisorColors.AccentPrimary)
+                VisorText(
+                    contract.title,
+                    style = VisorType.label,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                VisorBadge(
+                    text = if (contract.status == com.voidalliances.core.contracts.ContractStatus.ACTIVE) {
+                        "ПРИНЯТ"
+                    } else {
+                        "ПРЕДЛОЖЕН"
+                    },
+                    color = if (contract.status == com.voidalliances.core.contracts.ContractStatus.ACTIVE) {
+                        VisorColors.AccentHighlight
+                    } else {
+                        VisorColors.AccentPrimary
+                    },
+                )
+                VisorIconButton(
+                    icon = if (expanded) VisorIcons.ChevronUp else VisorIcons.ChevronDown,
+                    contentDescription = if (expanded) "СВЕРНУТЬ" else "РАСКРЫТЬ",
+                    onClick = onToggle,
+                    size = 24.dp,
+                )
+            }
+        }
+
+        VisorProgressBar(
+            fraction = contract.progressFraction.toFloat(),
+            fillColor = VisorColors.AccentHighlight,
+            height = 4.dp,
+        )
+
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            VisorBadge(text = contract.kind.displayName, color = accent)
+            HudGlyph(icon = resourceIcon, size = 13.dp, tint = HudColors.Accent)
             VisorText(
-                contract.title,
-                style = VisorType.label,
-                color = VisorColors.TextPrimary,
-                maxLines = 1,
+                "ПОСТАВЛЕНО ${contract.deliveredAmount} / ${contract.requiredAmount} " +
+                    "${contract.resource.shortLabel} · ${if (expired) "СРОК ИСТЁК" else "ДО ${timeLabel(contract.expiresAt, now)}"}",
+                style = VisorType.micro,
+                color = if (expired) VisorColors.Danger else VisorColors.TextSecondary,
+                maxLines = 2,
                 modifier = Modifier.weight(1f),
             )
-            VisorBadge(
-                text = if (contract.status == com.voidalliances.core.contracts.ContractStatus.ACTIVE) {
-                    "ПРИНЯТ"
-                } else {
-                    "ПРЕДЛОЖЕН"
-                },
-                color = if (contract.status == com.voidalliances.core.contracts.ContractStatus.ACTIVE) {
-                    VisorColors.ProgressDefender
-                } else {
-                    accent
-                },
-            )
         }
-        // Тонкая полоса прогресса: поставлено / требуется.
-        Column(Modifier.fillMaxWidth()) {
-            androidx.compose.foundation.layout.Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(VisorColors.Hairline),
-            ) {
-                androidx.compose.foundation.layout.Box(
-                    Modifier
-                        .fillMaxWidth(contract.progressFraction.toFloat())
-                        .height(3.dp)
-                        .background(accent),
-                )
-            }
-        }
-        VisorText(
-            "ПОСТАВЛЕНО ${contract.deliveredAmount} / ${contract.requiredAmount} " +
-                "${contract.resource.shortLabel} · ${if (expired) "СРОК ИСТЁК" else "ДО ${timeLabel(contract.expiresAt, now)}"}",
-            style = VisorType.micro,
-            color = if (expired) VisorColors.ProgressAttack else VisorColors.TextDim,
-            maxLines = 2,
-        )
 
         if (expanded) {
             VisorText(
                 sentenceCase(contract.detail),
                 style = VisorType.micro,
-                color = VisorColors.TextDim,
+                color = VisorColors.TextSecondary,
                 maxLines = 3,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
-            val rewardParts = buildList {
-                val resText = formatResources(contract.reward)
-                if (resText != "—") add(resText)
-                if (contract.rewardVoidCores > 0L) add("${contract.rewardVoidCores} VC")
-                add("+${contract.reputationGain} РЕП.")
-            }.joinToString(" · ")
+            VisorStatWell(Modifier.fillMaxWidth()) {
+                VisorText("НАГРАДА:", style = VisorType.micro, color = VisorColors.TextSecondary)
+                if (contract.reward.metal > 0.5) HudStatTag(HudIcons.Metal, "MTL ${contract.reward.metal.toInt()}", HudColors.TextPrimary)
+                if (contract.reward.gas > 0.5) HudStatTag(HudIcons.Fuel, "GAS ${contract.reward.gas.toInt()}", HudColors.TextPrimary)
+                if (contract.reward.crystals > 0.5) HudStatTag(HudIcons.Crystal, "CRY ${contract.reward.crystals.toInt()}", HudColors.TextPrimary)
+                if (contract.rewardVoidCores > 0L) HudStatTag(HudIcons.Core, "VC ${contract.rewardVoidCores}", VisorColors.VoidCores, VisorColors.VoidCores)
+                VisorBadge(text = "+${contract.reputationGain} РЕП.", color = VisorColors.AccentHighlight)
+            }
             VisorText(
-                "НАГРАДА: $rewardParts",
+                "НА СКЛАДЕ КОЛОНИИ: ${available.toInt()} ${contract.resource.shortLabel}",
                 style = VisorType.micro,
-                color = VisorColors.VoidCores,
-                maxLines = 2,
-            )
-            VisorText(
-                "У СКЛАДА ${available.toInt()} ${contract.resource.shortLabel}",
-                style = VisorType.micro,
-                color = if (available >= 1.0) VisorColors.TextDim else VisorColors.ProgressAttack,
+                color = if (available >= 1.0) VisorColors.TextSecondary else VisorColors.Danger,
                 maxLines = 1,
             )
 
@@ -650,45 +650,42 @@ private fun ContractCard(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    VisorButton(
+                    VisorPrimaryButton(
                         label = "ПРИНЯТЬ",
-                        accent = accent,
-                        // Без колонии принимать некуда: контракт привязывается к складу.
+                        accent = VisorColors.AccentPrimary,
                         enabled = !expired && planet != null,
                         onClick = onAccept,
-                        modifier = Modifier.weight(1f).height(26.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 26.dp),
                     )
-                    VisorButton(
+                    VisorSecondaryButton(
                         label = "ЗАМЕНИТЬ",
-                        accent = VisorColors.TextDim,
+                        accent = VisorColors.AccentPrimary,
                         enabled = !expired,
                         onClick = onReplace,
-                        modifier = Modifier.weight(1f).height(26.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                    )
+                    VisorDangerButton(
+                        label = "ОТКАЗАТЬСЯ",
+                        onClick = onDeclineRequest,
+                        modifier = Modifier.weight(1f).heightIn(min = 26.dp),
                     )
                 }
-                VisorButton(
-                    label = "ОТКАЗАТЬСЯ",
-                    accent = VisorColors.ProgressAttack,
-                    onClick = onDeclineRequest,
-                    modifier = Modifier.fillMaxWidth().height(24.dp),
-                )
             } else {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    VisorButton(
+                    VisorPrimaryButton(
                         label = "СДАТЬ",
-                        accent = accent,
+                        accent = VisorColors.AccentPrimary,
                         enabled = available >= 1.0 && !expired,
                         onClick = onDeliver,
-                        modifier = Modifier.weight(1f).height(26.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 26.dp),
                     )
-                    VisorButton(
+                    VisorDangerButton(
                         label = "ОТКАЗАТЬСЯ",
-                        accent = VisorColors.ProgressAttack,
                         onClick = onDeclineRequest,
-                        modifier = Modifier.weight(1f).height(26.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 26.dp),
                     )
                 }
             }

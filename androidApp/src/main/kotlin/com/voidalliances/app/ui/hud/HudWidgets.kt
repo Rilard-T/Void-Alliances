@@ -21,6 +21,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+<<<<<<< Updated upstream
+=======
+import androidx.compose.runtime.rememberUpdatedState
+>>>>>>> Stashed changes
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -156,6 +160,63 @@ fun HudGlyph(imageVector: ImageVector, size: Dp = 24.dp, tint: Color = HudColors
     Image(imageVector, null, modifier.size(size), colorFilter = ColorFilter.tint(tint))
 }
 
+// ---------- Тактильный отклик кнопок и чипов ----------
+
+@Composable
+private fun Modifier.hudClickable(
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+): Modifier {
+    val currentOnClick by rememberUpdatedState(onClick)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val haptics = LocalHapticFeedback.current
+    val scale by animateFloatAsState(
+        targetValue = if (enabled && pressed) 0.96f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "hudPressScale",
+    )
+    LaunchedEffect(pressed, enabled) {
+        if (pressed && enabled) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+    return this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = if (enabled) LocalIndication.current else null,
+            enabled = enabled,
+            onClick = { currentOnClick() },
+        )
+}
+
+/** Компактный счётчик ресурса/значения с контурной иконкой 24×24 (`strokeWidth = 1.8`). */
+@Composable
+fun HudStatTag(
+    @DrawableRes icon: Int,
+    text: String,
+    modifier: Modifier = Modifier,
+    tint: Color = HudColors.Accent,
+    textColor: Color = HudColors.TextPrimary,
+    iconSize: Dp = 14.dp,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        HudGlyph(icon = icon, size = iconSize, tint = tint)
+        HudLabel(text = text, style = HudText.Tiny.copy(color = textColor, letterSpacing = 0.5.sp))
+    }
+}
+
 // ---------- Кнопки и чипы ----------
 
 /**
@@ -217,10 +278,17 @@ fun HudIconButton(
     active: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
+<<<<<<< Updated upstream
     HudPressSurface(
         onClick = onClick,
         modifier = modifier.size(width = 64.dp, height = 46.dp)
             .hudPanel(cut = 8.dp, active = active),
+=======
+    Box(
+        modifier.size(width = 64.dp, height = 46.dp)
+            .hudPanel(cut = 8.dp, active = active)
+            .hudClickable(onClick = onClick),
+>>>>>>> Stashed changes
         contentAlignment = Alignment.Center,
     ) {
         content()
@@ -246,7 +314,12 @@ fun HudRoundButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: 
         onClick = onClick,
         modifier = modifier.size(28.dp).clip(CircleShape)
             .background(HudColors.PanelBottom)
+<<<<<<< Updated upstream
             .border(1.dp, HudColors.AccentDim, CircleShape),
+=======
+            .border(1.dp, HudColors.AccentDim, CircleShape)
+            .hudClickable(onClick = onClick),
+>>>>>>> Stashed changes
         contentAlignment = Alignment.Center,
     ) { content() }
 }
@@ -266,6 +339,10 @@ fun HudChip(
     leading: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
+<<<<<<< Updated upstream
+=======
+    val clickMod = if (onClick != null) Modifier.hudClickable(onClick = onClick) else Modifier
+>>>>>>> Stashed changes
     val label = buildAnnotatedString {
         append(text.uppercase())
         if (accent != null) {
@@ -310,10 +387,18 @@ fun PlayerCard(
     trailing: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
+<<<<<<< Updated upstream
     HudPressSurface(
         onClick = onClick,
         modifier = modifier.hudPanel(cut = 9.dp),
         contentAlignment = Alignment.CenterStart,
+=======
+    val clickMod = if (onClick != null) Modifier.hudClickable(onClick = onClick) else Modifier
+    Row(
+        modifier.hudPanel(cut = 9.dp).then(clickMod).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+>>>>>>> Stashed changes
     ) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -344,11 +429,19 @@ fun HudStatusStrip(
     color: Color = HudColors.Accent,
     onClick: (() -> Unit)? = null,
 ) {
+<<<<<<< Updated upstream
     HudPressSurface(
         onClick = onClick,
         modifier = modifier.hudPanel(cut = 6.dp, active = true),
         flash = color,
         contentAlignment = Alignment.CenterStart,
+=======
+    val clickMod = if (onClick != null) Modifier.hudClickable(onClick = onClick) else Modifier
+    Row(
+        modifier.hudPanel(cut = 6.dp, active = true).then(clickMod).padding(horizontal = 14.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+>>>>>>> Stashed changes
     ) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -370,10 +463,17 @@ fun HudFleetCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+<<<<<<< Updated upstream
     HudPressSurface(
         onClick = onClick,
         modifier = modifier.hudPanel(cut = 9.dp),
         contentAlignment = Alignment.CenterStart,
+=======
+    Row(
+        modifier.hudPanel(cut = 9.dp).hudClickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+>>>>>>> Stashed changes
     ) {
         Row(
             Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -499,10 +599,20 @@ fun NavDock(
                     HudLabel(tab.label, style = HudText.Caption.copy(color = HudColors.Accent))
                 }
             } else {
+<<<<<<< Updated upstream
                 HudPressSurface(
                     onClick = { if (tapThrottle.accept(tab.name)) onSelect(tab) },
                     modifier = Modifier.width(84.dp)
                         .hudPanel(shape = hudTopCutShape(12.dp)),
+=======
+                Column(
+                    Modifier.width(84.dp)
+                        .hudPanel(shape = hudTopCutShape(12.dp))
+                        .hudClickable(onClick = { onSelect(tab) })
+                        .padding(top = 10.dp, bottom = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+>>>>>>> Stashed changes
                 ) {
                     Column(
                         Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
@@ -567,10 +677,18 @@ fun HudTabs(
     val tapThrottle = remember { TapThrottle() }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp)) {
         labels.forEachIndexed { i, label ->
+<<<<<<< Updated upstream
             HudPressSurface(
                 onClick = { if (i != selected && tapThrottle.accept("tab$i")) onSelect(i) },
                 modifier = Modifier.weight(1f)
                     .hudPanel(cut = 7.dp, glow = false, active = i == selected),
+=======
+            Box(
+                Modifier.weight(1f)
+                    .hudPanel(cut = 7.dp, glow = false, active = i == selected)
+                    .hudClickable(onClick = { onSelect(i) })
+                    .padding(vertical = 9.dp),
+>>>>>>> Stashed changes
                 contentAlignment = Alignment.Center,
             ) {
                 HudLabel(
@@ -598,10 +716,19 @@ fun HudProgressRow(
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+<<<<<<< Updated upstream
     HudPressSurface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().hudPanel(cut = 7.dp, glow = false),
         contentAlignment = Alignment.CenterStart,
+=======
+    val clickMod = if (onClick != null) Modifier.hudClickable(onClick = onClick) else Modifier
+    Row(
+        modifier.fillMaxWidth().hudPanel(cut = 7.dp, glow = false).then(clickMod)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+>>>>>>> Stashed changes
     ) {
         Row(
             Modifier.padding(horizontal = 12.dp, vertical = 9.dp),

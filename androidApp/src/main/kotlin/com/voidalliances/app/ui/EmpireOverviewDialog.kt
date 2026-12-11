@@ -20,6 +20,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.voidalliances.app.ui.hud.HudColors
+import com.voidalliances.app.ui.hud.HudGlyph
+import com.voidalliances.app.ui.hud.HudIcons
+import com.voidalliances.app.ui.hud.HudStatTag
 import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
@@ -62,53 +66,70 @@ fun EmpireOverviewDialog(
     VisorModalBackdrop(onDismiss = onClose, modifier = modifier) {
         val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
         val cardMaxWidth = if (spec.drawerTwoColumns) maxOf(spec.modalMaxWidth, 560.dp) else spec.modalMaxWidth
-        VisorPanelShell(
-            accent = accent,
+        val totalMetal = remember(ownedPlanets) { ownedPlanets.sumOf { it.resources.metal } }
+        val totalGas = remember(ownedPlanets) { ownedPlanets.sumOf { it.resources.gas } }
+        val totalCrystals = remember(ownedPlanets) { ownedPlanets.sumOf { it.resources.crystals } }
+        VisorPanel(
+            accent = VisorColors.AccentPrimary,
             containerAlpha = 0.98f,
-            contentPadding = PaddingValues(10.dp),
+            consumeClicks = true,
+            contentPadding = PaddingValues(12.dp),
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .widthIn(max = cardMaxWidth)
                 .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
         ) {
-            VisorModalHeader(
-                title = "ИМПЕРИЯ",
-                subtitle = "КОЛОНИЙ: ${ownedPlanets.size}",
-                leading = {
-                    VisorIcon(imageVector = VisorIcons.HudEmpire, tint = accent, size = 15.dp)
-                },
-                accent = accent,
-                onClose = onClose,
-            )
-
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (ownedPlanets.isEmpty()) {
-                    item(key = "empty") {
-                        VisorText(
-                            "Нет подконтрольных колоний",
-                            style = VisorType.micro,
-                            color = VisorColors.TextDim,
-                        )
+                VisorModalHeader(
+                    title = "ИМПЕРИЯ",
+                    subtitle = "ПОДКОНТРОЛЬНЫХ КОЛОНИЙ: ${ownedPlanets.size}",
+                    hudIcon = HudIcons.Emblem,
+                    accent = VisorColors.AccentPrimary,
+                    onClose = onClose,
+                )
+
+                if (ownedPlanets.isNotEmpty()) {
+                    VisorStatWell(Modifier.fillMaxWidth()) {
+                        VisorText("КАЗНА:", style = VisorType.micro, color = VisorColors.TextSecondary)
+                        HudStatTag(HudIcons.Metal, "MTL ${formatAmount(totalMetal)}", HudColors.TextPrimary)
+                        HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(totalGas)}", HudColors.TextPrimary)
+                        HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(totalCrystals)}", HudColors.TextPrimary)
+                        HudStatTag(HudIcons.Core, "VC ${state.player.voidCores}", VisorColors.VoidCores, VisorColors.VoidCores)
                     }
-                } else {
-                    items(ownedPlanets, key = { it.id }) { planet ->
-                        val activeRaid = state.activeRaids
-                            .filter { it.targetPlanetId == planet.id && it.arrivesAt > now }
-                            .minByOrNull { it.arrivesAt }
-                        EmpireColonyRow(
-                            planet = planet,
-                            player = state.player,
-                            selected = planet.id == selectedPlanetId,
-                            incomingRaid = activeRaid,
-                            accent = accent,
-                            now = now,
-                            onClick = { onSelectColony(planet) },
-                        )
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (ownedPlanets.isEmpty()) {
+                        item(key = "empty") {
+                            VisorText(
+                                "Нет подконтрольных колоний",
+                                style = VisorType.micro,
+                                color = VisorColors.TextSecondary,
+                            )
+                        }
+                    } else {
+                        items(ownedPlanets, key = { it.id }) { planet ->
+                            val activeRaid = state.activeRaids
+                                .filter { it.targetPlanetId == planet.id && it.arrivesAt > now }
+                                .minByOrNull { it.arrivesAt }
+                            EmpireColonyRow(
+                                planet = planet,
+                                player = state.player,
+                                selected = planet.id == selectedPlanetId,
+                                incomingRaid = activeRaid,
+                                accent = VisorColors.AccentPrimary,
+                                now = now,
+                                onClick = { onSelectColony(planet) },
+                            )
+                        }
                     }
                 }
             }
@@ -159,6 +180,11 @@ private fun EmpireColonyRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                HudGlyph(
+                    icon = HudIcons.NavBase,
+                    size = 15.dp,
+                    tint = if (selected) VisorColors.AccentHighlight else HudColors.Accent,
+                )
                 VisorText(
                     planet.name.uppercase(Locale.US),
                     style = VisorType.label,
@@ -167,7 +193,7 @@ private fun EmpireColonyRow(
                 )
                 VisorBadge(
                     text = "ШТАБ ${planet.hqLevel}",
-                    color = if (selected) VisorColors.AccentHighlight else accent,
+                    color = if (selected) VisorColors.AccentHighlight else VisorColors.AccentPrimary,
                 )
                 if (damagedCount > 0) {
                     VisorBadge(text = "ПОВР. $damagedCount", color = VisorColors.Warning)
@@ -179,18 +205,18 @@ private fun EmpireColonyRow(
 
             VisorStatWell(
                 modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
             ) {
-                HudResourceReadout(VisorIcons.ResourceMetal, planet.resources.metal, VisorColors.Metal, 11.dp)
-                HudResourceReadout(VisorIcons.ResourceGas, planet.resources.gas, VisorColors.Gas, 11.dp)
-                HudResourceReadout(VisorIcons.ResourceCrystal, planet.resources.crystals, VisorColors.Crystals, 11.dp)
+                HudStatTag(HudIcons.Metal, "MTL ${formatAmount(planet.resources.metal)}", HudColors.TextPrimary)
+                HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(planet.resources.gas)}", HudColors.TextPrimary)
+                HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(planet.resources.crystals)}", HudColors.TextPrimary)
             }
 
             val buildStatus = buildList {
                 if (activeSlot != null) {
                     val rem = ((activeSlot.upgradeCompletesAt ?: now) - now).coerceAtLeast(0L)
                     val bName = activeSlot.type?.let(::shortName) ?: "СЛОТ"
-                    add("СТРОЙ: $bName УР.${activeSlot.level + 1} · ${formatDuration(rem)}")
+                    add("СТРОЙКА: $bName УР.${activeSlot.level + 1} · ${formatDuration(rem)}")
                 }
                 if (firstShipOrder != null) {
                     val rem = (firstShipOrder.completesAt - now).coerceAtLeast(0L)
@@ -202,12 +228,18 @@ private fun EmpireColonyRow(
             }.joinToString(" · ")
 
             if (buildStatus.isNotEmpty()) {
-                VisorText(
-                    buildStatus,
-                    style = VisorType.micro,
-                    color = VisorColors.VesperaAccent,
-                    maxLines = 2,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    HudGlyph(icon = HudIcons.Wrench, size = 12.dp, tint = HudColors.Accent)
+                    VisorText(
+                        buildStatus,
+                        style = VisorType.micro,
+                        color = VisorColors.AccentHighlight,
+                        maxLines = 2,
+                    )
+                }
             }
 
             if (carriers.isNotEmpty() || transportCount > 0) {
@@ -222,10 +254,10 @@ private fun EmpireColonyRow(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            VisorIcon(
-                                imageVector = VisorIcons.ShipCarrier,
-                                tint = VisorColors.VoidCores,
-                                size = 11.dp,
+                            HudGlyph(
+                                icon = HudIcons.Fleet,
+                                tint = HudColors.Accent,
+                                size = 13.dp,
                             )
                             val carrierText = carriers.joinToString(", ") { carrier ->
                                 val name = FlagshipNames.nameOf(player, planet.id, carrier)
@@ -235,7 +267,7 @@ private fun EmpireColonyRow(
                             VisorText(
                                 carrierText.uppercase(Locale.US),
                                 style = VisorType.micro,
-                                color = VisorColors.VoidCores,
+                                color = VisorColors.TextPrimary,
                                 maxLines = 1,
                             )
                         }
@@ -245,10 +277,10 @@ private fun EmpireColonyRow(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            VisorIcon(
-                                imageVector = VisorIcons.CargoContainer,
-                                tint = VisorColors.TextSecondary,
-                                size = 11.dp,
+                            HudGlyph(
+                                icon = HudIcons.Box,
+                                tint = HudColors.TextSecondary,
+                                size = 13.dp,
                             )
                             VisorText(
                                 "ТРАНСП. $transportCount",

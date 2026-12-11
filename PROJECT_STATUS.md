@@ -2,6 +2,25 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## `[V27-07]` + `[V27-06]` + `[V27-08]` — Модальные окна в стиле HUD v2.1, фильтр пустых офлайн-записей и синхронизация гайда
+
+- **Статус:** выполнен перевод оставшихся модальных окон и диалогов на тёмный скошенный стиль HUD v2.1 (`#0B1422` / `#060B14`, контурные иконки `24×24` `HudIcons` / `HudGlyph`, `BasicText` через `VisorText`, единые тактильные кнопки/чипы без голых `.clickable`).
+- **Изменённые файлы:**
+  - `docs/HUD_DESIGN_GUIDE.md` — синхронизирован с `HUD_DESIGN_GUIDE v2.1.md` (`[V27-08]`).
+  - `src/main/kotlin/com/voidalliances/core/server/LocalAuthoritativeServer.kt` — отфильтрованы пустые нулевые записи `EmpireEventKind.OFFLINE_SUMMARY` при нулевых счётчиках построек, кораблей, десанта, миссий и налётов (`[V27-06]`).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudTheme.kt`, `HudPanel.kt`, `HudWidgets.kt` — палитра `#0B1422` / `#060B14` (`Border #1C324A`), единый тактильный отклик `hudClickable` (`scale 0.96f` + haptic), компонент `HudStatTag` и кликабельный `HudStatusStrip`.
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/VisorStyle.kt` — скошенный `VisorPanel` (`CutCornerShape(10.dp)`), `VisorModalHeader` с `hudIcon: Int?` (`HudGlyph`), скошенные `VisorPanelShell` / `VisorStatWell` / `VisorTabStrip` / кнопки и чипы; обновлены `ProfileDialog` и `CosmeticsDialog`; добавлены `localizedCommanderName` и `localizeAllianceText`.
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/FleetTroopScreen.kt` — `ФЛОТ` (шапка `HudIcons.Fleet`, тактильные заголовки аккордеона `VisorPressableBox`, `HudStatTag` для эскорта/десанта/груза/цен ремонта и апгрейда).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/TechScreen.kt` — `ТЕХНОЛОГИИ` (шапка `HudIcons.Science`, `VisorStatWell` склада и цен, `VisorPanelShell` карточек, русские названия фракций через `displayNameRu`).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/ContractsScreen.kt` — `КОНТРАКТЫ` (шапка `HudIcons.Tasks`, тактильные карточки `VisorPressableBox`, `HudStatTag` наград, диалог отказа `VisorModalBackdrop` + `VisorPanel`).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/EmpireOverviewDialog.kt` — `ИМПЕРИЯ` (шапка `HudIcons.Emblem`, сводная казна `VisorStatWell`, строки колоний на `HudIcons.NavBase` / `HudStatTag` / `HudIcons.Fleet` / `HudIcons.Box`).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/TopTelemetryBar.kt` — `НАСТРОЙКИ` разделены на пользовательские секции (`ИНТЕРФЕЙС И ЗВУК`, `ГРАФИКА И ОСВЕЩЕНИЕ`) и скрытый по умолчанию аккордеон `ДИАГНОСТИКА И ОБНОВЛЕНИЯ (OTA)`.
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt` — выделен `EmpireLogDialog` (`ЖУРНАЛ СОБЫТИЙ`) с иконками `HudIcons` по типу события и фильтром пустых офлайн-записей; в `SYSTEM` `HudOverlay` скрывает `topEnd`/`bottomStart`/`bottomEnd` при `overlayOpen`, а `HudStatusStrip` варп-маяка открывает колонию системы.
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/AllianceChatModal.kt` — `АЛЬЯНС` переведён на `VisorStatWell` / `VisorPanelShell` / `HudIcons.Emblem`, убраны остаточные английские имена ИИ-командиров и фракций (`localizedCommanderName`, `localizeAllianceText`, `displayNameRu`).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/MapLayers.kt` — удалён дублирующий чип `ВАРП-МАЯК` на карте системы (оставлена единая полоса `HudStatusStrip` в `HudOverlay.bottomStart`).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActiveOperationsHud.kt` — панель операций и строки переведены на `VisorPanel` / `VisorPanelShell` / `HudIcons`, ограничение высоты `320.dp` для `sensorLandscape` `800×360`.
+- **Проверки:** `git diff` чист от `Math.random()`. Запуск `gradle test` и `gradle -p androidApp compileDebugKotlin` в текущем окружении завершился ошибкой Gradle toolchain: на машине установлен только JDK 19, а проект требует Java 17 без настроенных toolchain download repositories.
+
 ## Текущий этап и состояние
 
 - **Этап:** Проход 2 по видео-тесту (`140457.mp4`, S23): компактный визорный HUD по концептам, мультитач и LOD карты Галактики, сетка `ПУСТОГО СЛОТА` и локализация NPC-альянсов. Предыдущий — проход 1 того же теста (вход на `БАЗУ`, скрытие звезды, коридор `pitch`, фокус на флоте, декоративные корабли, центр 2D-иконки).

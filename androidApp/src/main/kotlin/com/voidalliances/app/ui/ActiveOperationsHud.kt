@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.voidalliances.app.ui.hud.HudChip
 import com.voidalliances.app.ui.hud.HudColors
+import com.voidalliances.app.ui.hud.HudGlyph
+import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.core.balance.SpeedupKind
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.BuildingType
@@ -426,16 +428,14 @@ fun ActiveOperationsHud(
         fun OperationsPanel() {
         if (expanded && !forceCollapse) {
             VisorPanel(
-                // [V11-06] Шире панель: в 256 dp колонии и аномалии обрезались
-                // до «HELIOS PRI...», «АСТЕРОИДНЫЙ ТАЙ...».
                 modifier = if (hudStyle) {
-                    Modifier.widthIn(min = 240.dp, max = 300.dp).heightIn(max = 470.dp)
+                    Modifier.widthIn(min = 240.dp, max = 310.dp).heightIn(max = 320.dp)
                 } else {
                     Modifier.widthIn(min = 240.dp, max = 320.dp)
                 },
-                accent = accent,
-                containerAlpha = 0.96f,
-                chamfer = 6.dp,
+                accent = VisorColors.AccentPrimary,
+                containerAlpha = 0.97f,
+                chamfer = 8.dp,
                 consumeClicks = true,
                 contentPadding = PaddingValues(8.dp),
             ) {
@@ -444,20 +444,31 @@ fun ActiveOperationsHud(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    VisorText(
-                        "ОПЕРАЦИИ [$totalOps]",
-                        style = VisorType.micro,
-                        color = if (totalOps > 0) accent else VisorColors.TextDim,
-                    )
-                    VisorButton(
-                        label = "×",
-                        accent = VisorColors.TextDim,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        HudGlyph(HudIcons.Tasks, 14.dp, HudColors.Accent)
+                        VisorText(
+                            "ОПЕРАЦИИ [$totalOps]",
+                            style = VisorType.micro,
+                            color = if (totalOps > 0) VisorColors.AccentHighlight else VisorColors.TextSecondary,
+                        )
+                    }
+                    VisorSecondaryButton(
+                        label = "✕",
+                        accent = VisorColors.AccentPrimary,
                         onClick = { expanded = false },
-                        modifier = Modifier.width(24.dp).height(18.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.heightIn(min = 20.dp),
                     )
                 }
 
-                val resolvedMaxHeight = if (contentMaxHeight != Dp.Unspecified) contentMaxHeight else 196.dp
+                val resolvedMaxHeight = if (contentMaxHeight != Dp.Unspecified) {
+                    contentMaxHeight.coerceAtMost(240.dp)
+                } else {
+                    196.dp
+                }
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -470,7 +481,7 @@ fun ActiveOperationsHud(
                         VisorText(
                             "Нет активных строек и полётов",
                             style = VisorType.micro,
-                            color = VisorColors.TextDim,
+                            color = VisorColors.TextSecondary,
                         )
                     } else {
                         operations.forEach { op ->
@@ -526,13 +537,10 @@ private fun OperationRow(
     recallLabel: String? = null,
     onRecall: () -> Unit = {},
 ) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(VisorColors.SurfaceElevated.copy(alpha = 0.88f), RoundedCornerShape(2.dp))
-            .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+    VisorPanelShell(
+        accent = tagColor,
+        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             Modifier.fillMaxWidth(),
@@ -547,7 +555,6 @@ private fun OperationRow(
                 title,
                 style = VisorType.micro,
                 color = VisorColors.TextPrimary,
-                // [V11-06] Название колонии/аномалии переносится, а не режется.
                 maxLines = 2,
                 modifier = Modifier.weight(1f),
             )
@@ -565,40 +572,30 @@ private fun OperationRow(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // [V11-06] Компактный таймер слева, кнопки у правого края:
-            // раньше таймер забирал `weight(1f)` и резал название колонии.
-            // [V24-10] Таймер больше не вылетает за правый край карточки на
-            // длинных маршрутах: строка занимает остаток ширины и режется
-            // многоточием, а блок кнопок справа имеет неужимаемую ширину.
             VisorText(
                 status,
                 style = VisorType.micro,
-                color = if (status.startsWith("НА ОРБИТЕ")) tagColor else VisorColors.TextDim,
+                color = if (status.startsWith("НА ОРБИТЕ")) tagColor else VisorColors.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             if (recallLabel != null) {
-                VisorButton(
+                VisorSecondaryButton(
                     label = recallLabel,
-                    accent = VisorColors.TextDim,
+                    accent = VisorColors.AccentPrimary,
                     onClick = onRecall,
-                    modifier = Modifier.widthIn(min = 58.dp).height(20.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                    modifier = Modifier.widthIn(min = 58.dp).heightIn(min = 20.dp),
                 )
             }
             if (actionLabel != null) {
                 VisorSecondaryButton(
                     label = actionLabel,
-                    accent = accent,
+                    accent = VisorColors.AccentPrimary,
                     enabled = actionEnabled,
                     leading = if (actionShowVcIcon) {
-                        {
-                            VisorIcon(
-                                imageVector = VisorIcons.ResourceVoidCores,
-                                tint = VisorColors.VoidCores,
-                                size = 10.dp,
-                            )
-                        }
+                        { HudGlyph(HudIcons.Core, 11.dp, VisorColors.VoidCores) }
                     } else {
                         null
                     },

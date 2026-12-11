@@ -33,6 +33,7 @@ import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.DiplomaticStatus
+import com.voidalliances.core.model.EmpireEvent
 import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FlagshipNames
@@ -1056,145 +1057,150 @@ fun VoidAlliancesApp(
                             )
                         },
                         topEnd = {
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                // [HUD v2.1] Основной ряд: задачи, наука, журнал, настройки.
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    hudAction(
-                                        HudIcons.Tasks,
-                                        availableContracts.takeIf { it > 0 }?.toString(),
-                                        HudColors.Warning,
-                                    ) { showContracts = true }
-                                    hudAction(
-                                        HudIcons.Science,
-                                        availableTech.takeIf { it > 0 }?.toString(),
-                                        HudColors.Warning,
-                                    ) { showTech = true }
-                                    hudAction(
-                                        HudIcons.Codex,
-                                        when {
-                                            hasRaidUnread -> "!"
-                                            unreadEmpireEvents > 0 -> unreadEmpireEvents.toString()
-                                            else -> null
-                                        },
-                                        if (hasRaidUnread) HudColors.Alert else HudColors.Warning,
-                                    ) {
-                                        showEmpireLog = true
-                                        seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
+                            if (!overlayOpen) {
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    // [HUD v2.1] Основной ряд: задачи, наука, журнал, настройки.
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        hudAction(
+                                            HudIcons.Tasks,
+                                            availableContracts.takeIf { it > 0 }?.toString(),
+                                            HudColors.Warning,
+                                        ) { showContracts = true }
+                                        hudAction(
+                                            HudIcons.Science,
+                                            availableTech.takeIf { it > 0 }?.toString(),
+                                            HudColors.Warning,
+                                        ) { showTech = true }
+                                        hudAction(
+                                            HudIcons.Codex,
+                                            when {
+                                                hasRaidUnread -> "!"
+                                                unreadEmpireEvents > 0 -> unreadEmpireEvents.toString()
+                                                else -> null
+                                            },
+                                            if (hasRaidUnread) HudColors.Alert else HudColors.Warning,
+                                        ) {
+                                            showEmpireLog = true
+                                            seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
+                                        }
+                                        hudAction(HudIcons.Settings, null, null) { showSettings = true }
                                     }
-                                    hudAction(HudIcons.Settings, null, null) { showSettings = true }
-                                }
-                                // [HUD v2.1] Второй ряд: остальные существующие кнопки компактными чипами.
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    HudChip(
-                                        text = "Альянс ·",
-                                        accent = pendingAllianceApps.takeIf { it > 0 }?.toString(),
-                                        badge = if (pendingAllianceApps > 0) HudColors.Warning else null,
-                                        compact = true,
-                                        leading = { HudGlyph(HudIcons.Emblem, 16.dp, HudColors.Accent) },
-                                        onClick = { showAlliance = true },
-                                    )
-                                    HudChip(
-                                        text = "Флот",
-                                        compact = true,
-                                        leading = { HudGlyph(HudIcons.Fleet, 16.dp, HudColors.Accent) },
-                                        onClick = { showFleetTroops = true },
-                                    )
-                                    HudChip(
-                                        text = "Косметика",
-                                        compact = true,
-                                        leading = { HudGlyph(HudIcons.Crystal, 16.dp, HudColors.Accent) },
-                                        onClick = { showCosmetics = true },
-                                    )
-                                    HudChip(
-                                        text = speedLabel,
-                                        compact = true,
-                                        onClick = {
-                                            val nextScale = SimulationSpeed.nextScale(game.state.value.timeScale)
-                                            val transport = game as? com.voidalliances.core.transport.LocalServerTransport
-                                            scope.launch {
-                                                runCatching {
-                                                    transport?.submitCommand(
-                                                        com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = nextScale),
-                                                    )
-                                                }
-                                            }
-                                        },
-                                    )
-                                    if (BuildConfig.ENABLE_DEV_MENU) {
+                                    // [HUD v2.1] Второй ряд: остальные существующие кнопки компактными чипами.
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         HudChip(
-                                            text = "DEV",
+                                            text = "Альянс ·",
+                                            accent = pendingAllianceApps.takeIf { it > 0 }?.toString(),
+                                            badge = if (pendingAllianceApps > 0) HudColors.Warning else null,
                                             compact = true,
-                                            leading = { HudGlyph(HudIcons.Wrench, 16.dp, HudColors.Accent) },
-                                            onClick = { showAdminPanel = !showAdminPanel },
+                                            leading = { HudGlyph(HudIcons.Emblem, 16.dp, HudColors.Accent) },
+                                            onClick = { showAlliance = true },
                                         )
+                                        HudChip(
+                                            text = "Флот",
+                                            compact = true,
+                                            leading = { HudGlyph(HudIcons.Fleet, 16.dp, HudColors.Accent) },
+                                            onClick = { showFleetTroops = true },
+                                        )
+                                        HudChip(
+                                            text = "Косметика",
+                                            compact = true,
+                                            leading = { HudGlyph(HudIcons.Crystal, 16.dp, HudColors.Accent) },
+                                            onClick = { showCosmetics = true },
+                                        )
+                                        HudChip(
+                                            text = speedLabel,
+                                            compact = true,
+                                            onClick = {
+                                                val nextScale = SimulationSpeed.nextScale(game.state.value.timeScale)
+                                                val transport = game as? com.voidalliances.core.transport.LocalServerTransport
+                                                scope.launch {
+                                                    runCatching {
+                                                        transport?.submitCommand(
+                                                            com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = nextScale),
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                        )
+                                        if (BuildConfig.ENABLE_DEV_MENU) {
+                                            HudChip(
+                                                text = "DEV",
+                                                compact = true,
+                                                leading = { HudGlyph(HudIcons.Wrench, 16.dp, HudColors.Accent) },
+                                                onClick = { showAdminPanel = !showAdminPanel },
+                                            )
+                                        }
                                     }
-                                }
-                                if (!overlayOpen && highestHq < balanceConfig.capture.minimumHqLevel) {
-                                    ProtectorateBadge()
+                                    if (highestHq < balanceConfig.capture.minimumHqLevel) {
+                                        ProtectorateBadge()
+                                    }
                                 }
                             }
                         },
                         bottomStart = {
-                            // [HUD v2.1] Единственный экземпляр операций на экране «Система»:
-                            // из нижнего слоя он исключён (см. `scale != MapScale.SYSTEM`).
-                            val systemBeacon = state.warpBeacons[activeSystemId]
-                            val beaconAccent = when {
-                                systemBeacon == null -> HudColors.TextSecondary
-                                systemBeacon.isOperational(
-                                    state.balanceConfig.warpBeacons.operationalIntegrityFloor,
-                                ) -> HudColors.Accent
-                                else -> HudColors.Warning
-                            }
-                            val beaconLabel = when {
-                                systemBeacon == null -> "Варп-маяк · Не построен"
-                                systemBeacon.isOperational(
-                                    state.balanceConfig.warpBeacons.operationalIntegrityFloor,
-                                ) -> "Варп-маяк · Активен"
-                                else -> "Варп-маяк · Повреждён ${systemBeacon.integrity}%"
-                            }
-                            Column(
-                                // [V27-02] Не заезжаем под центр дока на узком экране.
-                                Modifier.widthIn(max = 236.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                ActiveOperationsHud(
-                                    state = state,
-                                    now = now,
-                                    accent = accent,
-                                    onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
-                                    onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
-                                    onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
-                                    onSpeedUpOrbitalDefenseOrder = { pid, oid ->
-                                        run { game.speedUpOrbitalDefenseBuild(pid, oid) }
-                                    },
-                                    onCollectMission = { mid -> collectMissionSafely(mid) },
-                                    onCancelMission = { mid -> run { game.cancelMission(mid) } },
-                                    contentMaxHeight = 400.dp,
-                                    forceCollapse = modalOpen || overlayOpen,
-                                    anchorBottom = true,
-                                    hudStyle = true,
-                                )
-                                // [V31-02] Тап по статусу маяка работает только при своей
-                                // колонии в активной системе. Иначе статус — индикатор
-                                // без действия и без отклика на нажатие.
+                            if (!overlayOpen) {
+                                // [HUD v2.1] Единственный экземпляр операций и варп-маяка на экране «Система»:
+                                // старый дублирующий чип варп-маяка в MapLayers удалён, а тап по полосе
+                                // открывает карточку своей колонии системы.
+                                val systemBeacon = state.warpBeacons[activeSystemId]
+                                val beaconAccent = when {
+                                    systemBeacon == null -> HudColors.TextSecondary
+                                    systemBeacon.isOperational(
+                                        state.balanceConfig.warpBeacons.operationalIntegrityFloor,
+                                    ) -> HudColors.Accent
+                                    else -> HudColors.Warning
+                                }
+                                val beaconLabel = when {
+                                    systemBeacon == null -> "Варп-маяк · Не построен"
+                                    systemBeacon.isOperational(
+                                        state.balanceConfig.warpBeacons.operationalIntegrityFloor,
+                                    ) -> "Варп-маяк · Активен"
+                                    else -> "Варп-маяк · Повреждён ${systemBeacon.integrity}%"
+                                }
                                 val beaconPlanet = state.planets.firstOrNull {
                                     it.ownerId == state.player.id && it.systemId == activeSystemId
                                 }
-                                HudStatusStrip(
-                                    text = beaconLabel,
-                                    color = beaconAccent,
-                                    onClick = beaconPlanet?.let { planet ->
-                                        {
-                                            clearSelection()
-                                            selectedPlanetId = planet.id
-                                            selectedSystemId = planet.systemId
-                                            planetPanelOpen = true
-                                        }
-                                    },
-                                )
+                                Column(
+                                    // [V27-02] Не заезжаем под центр дока на узком экране.
+                                    Modifier.widthIn(max = 236.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    ActiveOperationsHud(
+                                        state = state,
+                                        now = now,
+                                        accent = accent,
+                                        onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
+                                        onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
+                                        onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
+                                        onSpeedUpOrbitalDefenseOrder = { pid, oid ->
+                                            run { game.speedUpOrbitalDefenseBuild(pid, oid) }
+                                        },
+                                        onCollectMission = { mid -> collectMissionSafely(mid) },
+                                        onCancelMission = { mid -> run { game.cancelMission(mid) } },
+                                        contentMaxHeight = 320.dp,
+                                        forceCollapse = modalOpen || overlayOpen,
+                                        anchorBottom = true,
+                                        hudStyle = true,
+                                    )
+                                    // [V31-02] Тап по статусу маяка работает только при своей
+                                    // колонии в активной системе. Иначе статус — индикатор
+                                    // без действия и без отклика на нажатие.
+                                    HudStatusStrip(
+                                        text = beaconLabel,
+                                        color = beaconAccent,
+                                        onClick = beaconPlanet?.let { planet ->
+                                            {
+                                                clearSelection()
+                                                selectedPlanetId = planet.id
+                                                selectedSystemId = planet.systemId
+                                                planetPanelOpen = true
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         },
                         bottomCenter = {
@@ -1213,19 +1219,21 @@ fun VoidAlliancesApp(
                             )
                         },
                         bottomEnd = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                HudFleetCard(
-                                    title = "Флот",
-                                    subtitle = "Носитель",
-                                    icon = HudIcons.Fleet,
-                                    onClick = { showFleetTroops = true },
-                                )
-                                if (BuildConfig.ENABLE_DEV_MENU) {
-                                    HudChip(
-                                        text = "Лог",
-                                        leading = { HudGlyph(HudIcons.Codex, 16.dp, HudColors.Accent) },
-                                        onClick = { showDebugLog = true },
+                            if (!overlayOpen) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    HudFleetCard(
+                                        title = "Флот",
+                                        subtitle = "Носитель",
+                                        icon = HudIcons.Fleet,
+                                        onClick = { showFleetTroops = true },
                                     )
+                                    if (BuildConfig.ENABLE_DEV_MENU) {
+                                        HudChip(
+                                            text = "Лог",
+                                            leading = { HudGlyph(HudIcons.Codex, 16.dp, HudColors.Accent) },
+                                            onClick = { showDebugLog = true },
+                                        )
+                                    }
                                 }
                             }
                         },
@@ -2821,101 +2829,15 @@ fun VoidAlliancesApp(
                         )
                     }
                     if (showEmpireLog) {
-                        VisorModalBackdrop(
-                            onDismiss = { showEmpireLog = false },
-                        ) {
-                            val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
-                            VisorPanel(
-                                accent = accent,
-                                containerAlpha = 0.98f,
-                                consumeClicks = true,
-                                contentPadding = PaddingValues(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth(0.92f)
-                                    .widthIn(max = spec.modalMaxWidth)
-                                    .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(240.dp)),
-                            ) {
-                                Column(
-                                    Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    VisorModalHeader(
-                                        title = "ЖУРНАЛ СОБЫТИЙ",
-                                        onClose = { showEmpireLog = false },
-                                        accent = accent,
-                                    )
-                                    val events = state.empireEvents.takeLast(24).reversed()
-                                    LazyColumn(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .weight(1f),
-                                        contentPadding = PaddingValues(vertical = 4.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        if (events.isEmpty()) {
-                                            item(key = "empty-events") {
-                                                VisorText("СОБЫТИЙ ПОКА НЕТ", style = VisorType.micro, color = VisorColors.TextDim)
-                                            }
-                                        } else {
-                                            items(events, key = { it.id }) { event ->
-                                                val isRaid = event.kind == EmpireEventKind.PIRATE_RAID ||
-                                                    event.kind == EmpireEventKind.PIRATE_RAID_WARNING
-                                                val eventColor = when {
-                                                    isRaid -> VisorColors.Danger
-                                                    event.kind == EmpireEventKind.BATTLE_LOST || event.kind == EmpireEventKind.ANOMALY_FAILED -> VisorColors.Danger
-                                                    else -> accent
-                                                }
-                                                Column(
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .background(VisorColors.SurfaceElevated, RoundedCornerShape(2.dp))
-                                                        .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
-                                                        .padding(horizontal = 10.dp, vertical = 9.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                                                ) {
-                                                    Row(
-                                                        Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                    ) {
-                                                        VisorBadge(
-                                                            text = event.kind.displayName,
-                                                            color = eventColor,
-                                                        )
-                                                        VisorText(formatEventTime(event.timestamp, now), style = VisorType.micro, color = VisorColors.TextDim)
-                                                    }
-                                                    VisorText(
-                                                        localizeEmpireEventText(event.title),
-                                                        style = VisorType.label,
-                                                        color = VisorColors.TextPrimary,
-                                                        maxLines = 3,
-                                                    )
-                                                    if (event.detail.isNotBlank()) {
-                                                        VisorText(
-                                                            localizeEmpireEventText(event.detail),
-                                                            style = VisorType.body,
-                                                            color = VisorColors.TextSecondary,
-                                                            maxLines = 4,
-                                                        )
-                                                    }
-                                                    if (event.battleId != null) {
-                                                        VisorButton(
-                                                            label = "ОТЧЁТ",
-                                                            accent = VisorColors.Warning,
-                                                            onClick = {
-                                                                val rep = state.battleReports.firstOrNull { it.battleId == event.battleId }
-                                                                if (rep != null) battleSummaryReport = rep
-                                                            },
-                                                            modifier = Modifier.width(76.dp).height(24.dp),
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        EmpireLogDialog(
+                            events = state.empireEvents,
+                            now = now,
+                            onOpenBattleReport = { battleId ->
+                                val rep = state.battleReports.firstOrNull { it.battleId == battleId }
+                                if (rep != null) battleSummaryReport = rep
+                            },
+                            onClose = { showEmpireLog = false },
+                        )
                     }
                     if (showOfflineSummary) {
                         VisorModalBackdrop(
@@ -3051,14 +2973,14 @@ fun VoidAlliancesApp(
                                             }
                                         }
                                     }
-                                    VisorButton(
+                                    VisorPrimaryButton(
                                         label = "OK",
-                                        accent = accent,
+                                        accent = VisorColors.AccentPrimary,
                                         onClick = { showOfflineSummary = false },
                                         modifier = Modifier
                                             .align(Alignment.BottomCenter)
                                             .width(96.dp)
-                                            .height(30.dp),
+                                            .heightIn(min = 30.dp),
                                     )
                                 }
                             }
@@ -3356,9 +3278,9 @@ fun formatEventTime(timestamp: Long, now: Long): String {
     }
 }
 
-/** Заменяет сырые имена enum построек, корпусов и войск в записях журнала на русские названия. */
+/** Заменяет сырые имена enum построек, корпусов, войск и фракций в записях журнала на русские названия. */
 private fun localizeEmpireEventText(raw: String): String {
-    var result = raw
+    var result = localizeAllianceText(raw)
     BuildingType.entries
         .sortedByDescending { it.name.length }
         .forEach { type ->
@@ -3381,6 +3303,194 @@ private fun localizeEmpireEventText(raw: String): String {
             }
         }
     return result
+}
+
+private fun isEmptyOfflineSummaryEvent(event: EmpireEvent): Boolean =
+    event.kind == EmpireEventKind.OFFLINE_SUMMARY &&
+        event.detail.contains("ПОСТРОЙКИ 0") &&
+        event.detail.contains("КОРАБЛИ 0") &&
+        event.detail.contains("ДЕСАНТ 0") &&
+        event.detail.contains("МИССИИ 0") &&
+        event.detail.contains("НАЛЁТЫ 0")
+
+private fun empireEventIcon(kind: EmpireEventKind): Int = when (kind) {
+    EmpireEventKind.BUILDING_COMPLETED,
+    EmpireEventKind.COLONY_REPAIRED,
+    EmpireEventKind.ORBITAL_DEFENSE_BUILT,
+    -> HudIcons.Wrench
+    EmpireEventKind.SHIP_BUILT,
+    EmpireEventKind.FLEET_RETURNED,
+    EmpireEventKind.FLEET_LAUNCHED,
+    EmpireEventKind.DEPLOY_COMPLETED,
+    EmpireEventKind.MISSION_CANCELLED,
+    -> HudIcons.Fleet
+    EmpireEventKind.TROOP_BUILT,
+    EmpireEventKind.BATTLE_WON,
+    EmpireEventKind.BATTLE_LOST,
+    EmpireEventKind.PLANET_CAPTURED,
+    EmpireEventKind.PIRATE_RAID,
+    EmpireEventKind.PIRATE_RAID_WARNING,
+    EmpireEventKind.ANOMALY_RAIDED,
+    EmpireEventKind.ANOMALY_FAILED,
+    -> HudIcons.Target
+    EmpireEventKind.ANOMALY_SCOUTED,
+    EmpireEventKind.SPY_COMPLETED,
+    -> HudIcons.Search
+    EmpireEventKind.TRANSPORT_COMPLETED -> HudIcons.Box
+    EmpireEventKind.COLONIZATION_COMPLETED -> HudIcons.NavBase
+    EmpireEventKind.ALLIANCE_MEMBER_JOINED,
+    EmpireEventKind.ALLIANCE_SUPPORT,
+    -> HudIcons.Emblem
+    EmpireEventKind.CONTRACT_COMPLETED,
+    EmpireEventKind.CONTRACT_DECLINED,
+    EmpireEventKind.PROLOGUE_STEP,
+    -> HudIcons.Tasks
+    EmpireEventKind.OFFLINE_SUMMARY -> HudIcons.Codex
+}
+
+/**
+ * [V27-07] Модальное окно «ЖУРНАЛ СОБЫТИЙ» в едином тёмном скошенном стиле HUD v2.1.
+ */
+@Composable
+private fun EmpireLogDialog(
+    events: List<EmpireEvent>,
+    now: Long,
+    onOpenBattleReport: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    BackHandler(onBack = onClose)
+    val visibleEvents = remember(events) {
+        events.filterNot(::isEmptyOfflineSummaryEvent).takeLast(24).reversed()
+    }
+    VisorModalBackdrop(onDismiss = onClose) {
+        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+        VisorPanel(
+            accent = VisorColors.AccentPrimary,
+            containerAlpha = 0.98f,
+            consumeClicks = true,
+            contentPadding = PaddingValues(12.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = spec.modalMaxWidth)
+                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
+        ) {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                VisorModalHeader(
+                    title = "ЖУРНАЛ СОБЫТИЙ",
+                    subtitle = "ЗАПИСЕЙ В ЛЕНТЕ: ${visibleEvents.size}",
+                    hudIcon = HudIcons.Codex,
+                    onClose = onClose,
+                    accent = VisorColors.AccentPrimary,
+                )
+                LazyColumn(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (visibleEvents.isEmpty()) {
+                        item(key = "empty-events") {
+                            VisorStatWell(Modifier.fillMaxWidth()) {
+                                HudGlyph(HudIcons.Codex, 15.dp, HudColors.TextSecondary)
+                                VisorText("СОБЫТИЙ ПОКА НЕТ", style = VisorType.micro, color = VisorColors.TextSecondary)
+                            }
+                        }
+                    } else {
+                        items(visibleEvents, key = { it.id }) { event ->
+                            val isDanger = event.kind == EmpireEventKind.PIRATE_RAID ||
+                                event.kind == EmpireEventKind.PIRATE_RAID_WARNING ||
+                                event.kind == EmpireEventKind.BATTLE_LOST ||
+                                event.kind == EmpireEventKind.ANOMALY_FAILED
+                            val eventColor = if (isDanger) VisorColors.Danger else VisorColors.AccentPrimary
+                            VisorPanelShell(accent = eventColor) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    HudGlyph(
+                                        icon = empireEventIcon(event.kind),
+                                        size = 15.dp,
+                                        tint = if (isDanger) HudColors.Alert else HudColors.Accent,
+                                    )
+                                    VisorBadge(
+                                        text = event.kind.displayName,
+                                        color = eventColor,
+                                    )
+                                    Spacer(Modifier.weight(1f))
+                                    VisorText(
+                                        formatEventTime(event.timestamp, now),
+                                        style = VisorType.micro,
+                                        color = VisorColors.TextSecondary,
+                                    )
+                                }
+                                VisorText(
+                                    localizeEmpireEventText(event.title),
+                                    style = VisorType.label,
+                                    color = VisorColors.TextPrimary,
+                                    maxLines = 3,
+                                )
+                                if (event.detail.isNotBlank()) {
+                                    VisorText(
+                                        localizeEmpireEventText(event.detail),
+                                        style = VisorType.body,
+                                        color = VisorColors.TextSecondary,
+                                        maxLines = 4,
+                                    )
+                                }
+                                if (event.battleId != null) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        VisorSecondaryButton(
+                                            label = "БОЕВОЙ ОТЧЁТ",
+                                            accent = VisorColors.AccentPrimary,
+                                            leading = { HudGlyph(HudIcons.Target, 12.dp, HudColors.Accent) },
+                                            onClick = { onOpenBattleReport(event.battleId) },
+                                            modifier = Modifier.heightIn(min = 24.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Preview(name = "Empire Log 800x360", widthDp = 800, heightDp = 360, showBackground = true)
+@Preview(name = "Empire Log 800x360 (1.3x)", widthDp = 800, heightDp = 360, fontScale = 1.3f, showBackground = true)
+@Composable
+private fun PreviewEmpireLogDialog() {
+    val now = 1_700_000_000_000L
+    Box(Modifier.fillMaxSize().background(VisorColors.BgDeep)) {
+        EmpireLogDialog(
+            events = listOf(
+                EmpireEvent(
+                    id = "e1",
+                    timestamp = now - 45_000L,
+                    kind = EmpireEventKind.BUILDING_COMPLETED,
+                    title = "СТРОЙКА ЗАВЕРШЕНА: ШТАБ УР. 3",
+                    detail = "Колония Гелиос Прайм получила новый уровень управления.",
+                ),
+                EmpireEvent(
+                    id = "e2",
+                    timestamp = now - 180_000L,
+                    kind = EmpireEventKind.BATTLE_WON,
+                    title = "ПОБЕДА У АНОМАЛИИ",
+                    detail = "Добыча: MTL 650 · GAS 300 · CRY 75",
+                    battleId = "b1",
+                ),
+            ),
+            now = now,
+            onOpenBattleReport = {},
+            onClose = {},
+        )
+    }
 }
 
 /**

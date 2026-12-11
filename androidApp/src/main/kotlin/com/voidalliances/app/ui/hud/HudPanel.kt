@@ -28,24 +28,27 @@ val HudTabShape: Shape = GenericShape { size, _ ->
 fun hudTopCutShape(cut: Dp): Shape =
     CutCornerShape(topStart = cut, topEnd = cut, bottomEnd = 0.dp, bottomStart = 0.dp)
 
-/** Панель HUD: срезанные углы, градиентная заливка, тонкая рамка, мягкое свечение. */
+/** Панель HUD: срезанные углы, тёмная градиентная заливка `#0B1422` → `#060B14`, тонкая рамка, мягкое свечение. */
 fun Modifier.hudPanel(
     cut: Dp = 8.dp,
     glow: Boolean = true,
     active: Boolean = false,
+    opaque: Boolean = false,
     shape: Shape = CutCornerShape(cut),
 ): Modifier {
-    val edge = if (active) HudColors.Accent else HudColors.AccentDim
+    val edge = if (active) HudColors.Accent else HudColors.Border
+    val topFill = if (opaque) HudColors.ModalTop else HudColors.PanelTop
+    val bottomFill = if (opaque) HudColors.ModalBottom else HudColors.PanelBottom
     return this
         .drawBehind {
             if (glow) {
                 val outline = shape.createOutline(size, layoutDirection, this)
                 if (outline is Outline.Generic) {
-                    val k = if (active) 2f else 1f
-                    for (i in 1..4) {
+                    val k = if (active) 1.8f else 0.9f
+                    for (i in 1..3) {
                         drawPath(
                             outline.path,
-                            HudColors.Accent.copy(alpha = 0.05f * k / i),
+                            HudColors.Accent.copy(alpha = 0.045f * k / i),
                             style = Stroke(width = (i * 3).dp.toPx()),
                         )
                     }
@@ -53,10 +56,10 @@ fun Modifier.hudPanel(
             }
         }
         .clip(shape)
-        .background(Brush.verticalGradient(listOf(HudColors.PanelTop, HudColors.PanelBottom)))
+        .background(Brush.verticalGradient(listOf(topFill, bottomFill)))
         .border(
             1.dp,
-            Brush.linearGradient(listOf(edge, HudColors.AccentDim.copy(alpha = 0.5f), edge)),
+            Brush.linearGradient(listOf(edge, HudColors.AccentDim.copy(alpha = 0.55f), edge)),
             shape,
         )
 }
