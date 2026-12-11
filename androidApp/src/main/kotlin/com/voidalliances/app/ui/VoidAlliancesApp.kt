@@ -1170,12 +1170,12 @@ fun VoidAlliancesApp(
                                     anchorBottom = true,
                                     hudStyle = true,
                                 )
-                                // [V31-01] Статус маяка снова кликабелен: тап открывает
-                                // карточку колонии, к которой относится маяк (своя
-                                // колония этой системы, иначе домашняя планета).
+                                // [V31-02] Тап по статусу маяка работает только при своей
+                                // колонии в активной системе. Иначе статус — индикатор
+                                // без действия и без отклика на нажатие.
                                 val beaconPlanet = state.planets.firstOrNull {
                                     it.ownerId == state.player.id && it.systemId == activeSystemId
-                                } ?: ownPlanet
+                                }
                                 HudStatusStrip(
                                     text = beaconLabel,
                                     color = beaconAccent,
