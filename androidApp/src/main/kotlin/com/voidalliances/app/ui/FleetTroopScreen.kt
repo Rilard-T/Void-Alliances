@@ -50,6 +50,7 @@ import com.voidalliances.core.fleet.TransportRunTimings
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.CargoAutoRoute
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.FlagshipLoadoutTemplate
 import com.voidalliances.core.model.FlagshipNames
 import com.voidalliances.core.model.FlagshipUpgrade
@@ -119,6 +120,14 @@ fun FleetTroopScreen(
         { _, _, _ -> },
     /** Сохранить текущий состав как названный шаблон. */
     onSaveTemplate: (String, Map<TroopType, Int>, Map<ShipType, Int>) -> Unit = { _, _, _ -> },
+    /** Погрузить выбранные боевые корабли с орбиты планеты в ангар флагмана. */
+    onLoadEscort: (planetId: String, flagship: ShipType, escorts: Map<ShipType, Int>) -> Unit =
+        { _, _, _ -> },
+    /** Перенести корабли эскорта: `delta > 0` — погрузить, `delta < 0` — выгрузить. */
+    onTransferEscort: (planetId: String, flagship: ShipType, ship: ShipType, delta: Int) -> Unit =
+        { _, _, _, _ -> },
+    /** Выгрузить весь ангар флагмана обратно на планету. */
+    onUnloadEscort: (planetId: String, flagship: ShipType) -> Unit = { _, _ -> },
     /** Авто-маршруты грузовых транспортов между своими колониями. */
     cargoRoutes: List<CargoAutoRoute> = emptyList(),
     cargoRouteLimit: Int = 0,
@@ -140,6 +149,9 @@ fun FleetTroopScreen(
     val summaries = remember(fleetKey) { FleetTroopOverview.summarize(state) }
     val totals = remember(fleetKey) { FleetTroopOverview.totals(state) }
     val flagshipCount = remember(fleetKey) { FleetLoadout.empireFlagshipCount(state) }
+    // [V33-01] Строящиеся носители видны отдельной строкой, чтобы число в
+    // шапке (`активные / лимит`) не выглядело «фантомным» вторым флагманом.
+    val flagshipQueued = remember(fleetKey) { FleetLoadout.empireFlagshipBreakdown(state).queued }
     val ownedPlanets = remember(state.player.id, state.planets) {
         state.planets.filter { it.ownerId == state.player.id }
     }
@@ -187,6 +199,10 @@ fun FleetTroopScreen(
                         ?: Resources.ZERO,
                     plan = FleetLoadout.normalize(ships, garrison, rawPlan),
                     troopCapacity = FleetLoadout.troopCapacity(ships),
+                    // В ангар идут только малые боевые корабли: носитель и
+                    // транспорт CARGO остаются отдельными юнитами.
+                    planetEscorts = FleetLoadout.combatShips(summary.ships)
+                        .filterKeys { it.hull != ShipClass.CARRIER && it.hull != ShipClass.CARGO },
                 )
             }
         }
@@ -268,7 +284,11 @@ fun FleetTroopScreen(
                                     flagshipCount = flagshipCount,
                                     flagshipLimit = flagshipLimit,
                                     totals = totals,
+                                    queuedFlagships = flagshipQueued,
                                 )
+                            }
+                            item(key = "flagships-building") {
+                                FlagshipsUnderConstruction(state = state, now = now, accent = accent)
                             }
                             if (flagshipMissions.isNotEmpty()) {
                                 item(key = "flagships-in-flight") {
@@ -333,6 +353,30 @@ fun FleetTroopScreen(
                                     onPlanChange = { next ->
                                         onPlansChange(plans + (entry.planetId to next))
                                     },
+                                    onTransferEscort = { ship, delta ->
+                                        onTransferEscort(entry.planetId, entry.ship, ship, delta)
+                                    },
+                                    // Детерминированный автоподбор: корабли идут по
+                                    // классу и тиру, пока в ангаре есть слоты.
+                                    onLoadEscortAuto = {
+                                        var free = entry.escortFree
+                                        val load = linkedMapOf<ShipType, Int>()
+                                        entry.planetEscorts.keys
+                                            .sortedWith(compareBy({ it.hull.ordinal }, { it.tier.ordinal }))
+                                            .forEach { ship ->
+                                                val available = entry.planetEscorts[ship] ?: 0
+                                                val slot = FlagshipHangar.slotCost(ship).coerceAtLeast(1)
+                                                val fits = minOf(available, free / slot)
+                                                if (fits > 0) {
+                                                    load[ship] = fits
+                                                    free -= fits * slot
+                                                }
+                                            }
+                                        if (load.isNotEmpty()) {
+                                            onLoadEscort(entry.planetId, entry.ship, load)
+                                        }
+                                    },
+                                    onUnloadEscortAll = { onUnloadEscort(entry.planetId, entry.ship) },
                                 )
                             }
                             items(garrisonOnly, key = { "garrison-${it.planetId}" }) { summary ->
@@ -553,9 +597,23 @@ private data class FlagshipEntry(
     val planetResources: Resources,
     val plan: Map<TroopType, Int>,
     val troopCapacity: Double,
+    /** Свободные боевые корабли на орбите — источник пополнения ангара. */
+    val planetEscorts: Map<ShipType, Int> = emptyMap(),
 ) {
-    val escortSlots: Int get() = com.voidalliances.core.model.FlagshipHangar.usedSlots(escort)
-    val escortCapacity: Int get() = com.voidalliances.core.model.FlagshipHangar.capacitySlots(ship.tier)
+    val escortSlots: Int get() = FlagshipHangar.usedSlots(escort)
+    val escortCapacity: Int get() = FlagshipHangar.capacitySlots(ship.tier)
+
+    /**
+     * [V33-02] Единственный источник числа загруженного десанта.
+     * Свёрнутая шапка и раскрытое тело читают это значение, поэтому
+     * `0 / 340` в шапке и `74 / 340` внутри больше не расходятся.
+     */
+    val troopUsed: Int get() = FleetLoadout.loadWeight(plan)
+    val troopUsedText: String get() = FleetLoadout.formatCapacity(troopUsed.toDouble())
+    val troopCapacityText: String get() = FleetLoadout.formatCapacity(troopCapacity)
+
+    /** Свободные слоты ангара под эскорт. */
+    val escortFree: Int get() = (escortCapacity - escortSlots).coerceAtLeast(0)
 }
 
 /**
@@ -568,6 +626,8 @@ private fun FlagshipSummaryWell(
     flagshipCount: Int,
     flagshipLimit: Int,
     totals: FleetTroopTotals,
+    /** Носители, которые ещё строятся на верфях колоний. */
+    queuedFlagships: Int = 0,
 ) {
     val limitReached = flagshipCount >= flagshipLimit
     VisorStatWell(Modifier.fillMaxWidth()) {
@@ -578,7 +638,8 @@ private fun FlagshipSummaryWell(
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             VisorText(
-                "ФЛАГМАНЫ $flagshipCount / $flagshipLimit",
+                "ФЛАГМАНЫ $flagshipCount / $flagshipLimit" +
+                    if (queuedFlagships > 0) " · $queuedFlagships СТРОИТСЯ" else "",
                 style = VisorType.label,
                 color = if (limitReached) VisorColors.Warning else VisorColors.AccentHighlight,
             )
@@ -601,6 +662,60 @@ private fun FlagshipSummaryWell(
         color = VisorColors.TextSecondary,
         maxLines = 2,
     )
+}
+
+/**
+ * [V33-01] Носители в очередях верфей: строка `СТРОИТСЯ` с планетой, тиром
+ * и остатком времени. Пустой список не рисует пустой блок.
+ */
+@Composable
+private fun FlagshipsUnderConstruction(
+    state: GameState,
+    now: Long,
+    accent: Color,
+) {
+    val orders = state.planets
+        .filter { it.ownerId == state.player.id }
+        .flatMap { planet ->
+            planet.shipBuildQueue
+                .filter { it.shipType.hull == ShipClass.CARRIER && it.remainingCount > 0 }
+                .map { planet to it }
+        }
+    if (orders.isEmpty()) return
+    val total = orders.sumOf { it.second.remainingCount }
+    VisorPanelShell(accent = VisorColors.AccentPrimary) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            HudGlyph(icon = HudIcons.Fleet, size = 15.dp, tint = HudColors.Warning)
+            VisorText(
+                "ФЛАГМАНЫ В СТРОЙКЕ: $total",
+                style = VisorType.label,
+                color = VisorColors.AccentHighlight,
+            )
+        }
+        orders.forEach { (planet, order) ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorBadge(text = "СТРОИТСЯ", color = VisorColors.Warning)
+                VisorText(
+                    "${planet.name.uppercase(Locale.US)} · ${order.shipType.tier.name} × ${order.remainingCount}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                VisorText(
+                    "ДО ${formatDuration((order.completesAt - now).coerceAtLeast(0L))}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                )
+            }
+        }
+    }
 }
 
 /** Флагманы, которые сейчас в миссии: имя берётся по планете вылета. */
@@ -662,6 +777,12 @@ private fun FlagshipEntryCard(
     templates: List<FlagshipLoadoutTemplate> = emptyList(),
     onApplyTemplate: (FlagshipLoadoutTemplate) -> Unit = {},
     onSaveTemplate: (String) -> Unit = {},
+    /** Перенос эскорта на один корабль: `delta > 0` — погрузить, `< 0` — выгрузить. */
+    onTransferEscort: (ShipType, Int) -> Unit = { _, _ -> },
+    /** Погрузить весь свободный эскорт, который влезает в ангар. */
+    onLoadEscortAuto: () -> Unit = {},
+    /** Выгрузить весь ангар на планету. */
+    onUnloadEscortAll: () -> Unit = {},
 ) {
     var moving by remember(entry.planetId, entry.ship.id) { mutableStateOf(false) }
     var targetId by remember(entry.planetId, entry.ship.id) { mutableStateOf<String?>(null) }
@@ -745,7 +866,7 @@ private fun FlagshipEntryCard(
                             )
                             HudStatTag(
                                 icon = HudIcons.Target,
-                                text = "${FleetLoadout.loadWeight(entry.plan)} / ${FleetLoadout.formatCapacity(entry.troopCapacity)}",
+                                text = "${entry.troopUsedText} / ${entry.troopCapacityText}",
                                 tint = HudColors.Accent,
                                 iconSize = 13.dp,
                             )
@@ -824,22 +945,19 @@ private fun FlagshipEntryCard(
                 color = VisorColors.TextPrimary,
             )
             VisorText(
-                "ДЕСАНТ ${FleetLoadout.loadWeight(entry.plan)} / ${FleetLoadout.formatCapacity(entry.troopCapacity)}",
+                "ДЕСАНТ ${entry.troopUsedText} / ${entry.troopCapacityText}",
                 style = VisorType.micro,
                 color = VisorColors.TextPrimary,
             )
             // [QA-12] Ресурсного трюма у флагмана нет — только эскорт и десант.
         }
 
-        val escorts = entry.escort.filterKeys { it.hull != ShipClass.CARRIER && it.hull != ShipClass.CARGO }
-        VisorText(
-            "ЭСКОРТ: " + if (escorts.isEmpty()) "НЕ ЗАГРУЖЕН" else
-                escorts.entries.joinToString(" · ") { (ship, count) ->
-                    "${ship.hull.displayName.uppercase(Locale.US)} ${ship.tier.name} × $count"
-                },
-            style = VisorType.micro,
-            color = if (escorts.isEmpty()) VisorColors.TextSecondary else VisorColors.TextPrimary,
-            maxLines = 2,
+        EscortHangarSection(
+            entry = entry,
+            accent = accent,
+            onTransfer = onTransferEscort,
+            onLoadAuto = onLoadEscortAuto,
+            onUnloadAll = onUnloadEscortAll,
         )
 
         // [QA-06] Пустой обмен десантом не разворачиваем в блок — только
@@ -876,12 +994,14 @@ private fun FlagshipEntryCard(
                     accent = VisorColors.AccentPrimary,
                 )
             }
+            // [V33-03] Стандартная вторичная кнопка HUD v2.1: рамка, фон и
+            // тактильный отклик нажатия, а не плоский текст.
             VisorSecondaryButton(
                 label = "СОХР. ШАБЛОН",
                 accent = VisorColors.AccentPrimary,
                 onClick = { onSaveTemplate("ШАБЛОН ${templates.size + 1}") },
-                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
-                modifier = Modifier.heightIn(min = 22.dp),
+                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                modifier = Modifier.heightIn(min = 26.dp),
             )
         }
 
@@ -979,6 +1099,133 @@ private fun FlagshipEntryCard(
             }
         }
     }
+}
+
+/**
+ * [V33-04] Блок «ЭСКОРТ / АНГАР»: погрузка малых боевых кораблей с орбиты
+ * планеты в ангар флагмана и обратно.
+ *
+ * В ангар идут только перехватчики, истребители и бомбардировщики:
+ * транспорт `CARGO` и второй носитель остаются отдельными юнитами.
+ * Каждый шаг `− / +` уходит на сервер отдельной детерминированной командой,
+ * `МАКС` грузит всё, что влезает по слотам, `ПОГРУЗИТЬ АВТО` — весь
+ * оставшийся эскорт, `ВЫГРУЗИТЬ ВСЁ` возвращает ангар на планету.
+ */
+@Composable
+private fun EscortHangarSection(
+    entry: FlagshipEntry,
+    accent: Color,
+    onTransfer: (ShipType, Int) -> Unit,
+    onLoadAuto: () -> Unit,
+    onUnloadAll: () -> Unit,
+) {
+    val onboard = entry.escort
+        .filterKeys { FlagshipHangar.isHangarCapable(it) }
+        .filterValues { it > 0 }
+    val available = entry.planetEscorts.filterValues { it > 0 }
+    val rows = (available.keys + onboard.keys).distinct()
+        .sortedWith(compareBy({ it.hull.ordinal }, { it.tier.ordinal }))
+    val canAuto = available.isNotEmpty() && entry.escortFree > 0
+
+    VisorText("ЭСКОРТ / АНГАР", style = VisorType.label, color = accent)
+    VisorText(
+        "СЛОТЫ ${entry.escortSlots} / ${entry.escortCapacity} · СВОБОДНО ${entry.escortFree}",
+        style = VisorType.micro,
+        color = if (entry.escortFree == 0) VisorColors.Warning else VisorColors.TextPrimary,
+    )
+    VisorProgressBar(
+        fraction = if (entry.escortCapacity > 0) {
+            entry.escortSlots.toFloat() / entry.escortCapacity.toFloat()
+        } else {
+            0f
+        },
+        fillColor = if (entry.escortFree == 0) VisorColors.Warning else VisorColors.AccentHighlight,
+    )
+
+    rows.forEach { ship ->
+        val onBoard = onboard[ship] ?: 0
+        val onPlanet = available[ship] ?: 0
+        val slot = FlagshipHangar.slotCost(ship).coerceAtLeast(1)
+        val canLoadMore = onPlanet > 0 && entry.escortFree >= slot
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorIcon(
+                imageVector = VisorIcons.shipSilhouette(ship.hull),
+                tint = if (onBoard > 0) VisorColors.AccentHighlight else VisorColors.TextSecondary,
+                size = 13.dp,
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                VisorText(
+                    "${ship.hull.displayName.uppercase(Locale.US)} ${ship.tier.name}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                )
+                VisorText(
+                    "НА БОРТУ $onBoard · НА ПЛАНЕТЕ $onPlanet · СЛОТОВ $slot",
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                VisorSecondaryButton(
+                    label = "−",
+                    accent = accent,
+                    enabled = onBoard > 0,
+                    onClick = { onTransfer(ship, -1) },
+                    modifier = Modifier.width(30.dp).heightIn(min = 24.dp),
+                )
+                VisorSecondaryButton(
+                    label = "+",
+                    accent = accent,
+                    enabled = canLoadMore,
+                    onClick = { onTransfer(ship, 1) },
+                    modifier = Modifier.width(30.dp).heightIn(min = 24.dp),
+                )
+                VisorSecondaryButton(
+                    label = "МАКС",
+                    accent = accent,
+                    enabled = canLoadMore,
+                    onClick = { onTransfer(ship, onPlanet) },
+                    modifier = Modifier.width(52.dp).heightIn(min = 24.dp),
+                )
+            }
+        }
+    }
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        VisorSecondaryButton(
+            label = "ПОГРУЗИТЬ АВТО",
+            accent = accent,
+            enabled = canAuto,
+            onClick = onLoadAuto,
+            modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+        )
+        VisorSecondaryButton(
+            label = "ВЫГРУЗИТЬ ВСЁ",
+            accent = accent,
+            enabled = onboard.values.any { it > 0 },
+            onClick = onUnloadAll,
+            modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+        )
+    }
+
+    // Короткая и понятная причина, почему погрузка сейчас недоступна.
+    val reason = when {
+        entry.escortFree == 0 -> "АНГАР ПОЛОН: ЗАНЯТЫ ВСЕ ${entry.escortCapacity} СЛОТОВ"
+        available.isEmpty() && onboard.isEmpty() -> "НЕТ СВОБОДНЫХ КОРАБЛЕЙ В ГАРНИЗОНЕ ПЛАНЕТЫ"
+        available.isEmpty() -> "ВСЕ БОЕВЫЕ КОРАБЛИ УЖЕ В АНГАРЕ"
+        else -> null
+    }
+    VisorText(
+        reason?.let { "ЗАГРУЗКА НЕДОСТУПНА: $it" }
+            ?: "В АНГАР ИДУТ ПЕРЕХВАТЧИКИ, ИСТРЕБИТЕЛИ И БОМБАРДИРОВЩИКИ",
+        style = VisorType.micro,
+        color = if (reason != null) VisorColors.Warning else VisorColors.TextSecondary,
+        maxLines = 2,
+    )
 }
 
 /**

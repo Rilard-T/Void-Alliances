@@ -1671,6 +1671,96 @@ class LocalAuthoritativeServer(
         )
     }
 
+    /**
+     * Шаг эскорта на один или несколько кораблей в любую сторону.
+     *
+     * Нужен кнопкам `− / + / МАКС` в окне `ФЛОТ`: [unloadFlagship] выгружает
+     * весь ангар, а здесь переносится ровно `abs(delta)` кораблей одного типа.
+     * Флагман в полёте не грузит эскорт — на планете просто нет носителя.
+     */
+    override suspend fun transferFlagshipEscort(
+        planetId: String,
+        flagship: ShipType,
+        ship: ShipType,
+        delta: Int
+    ): GameState = mutate { current, now ->
+        val planet = current.requireOwnedPlanet(planetId)
+        if (flagship.hull != ShipClass.CARRIER) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Флагманом может быть только авианосец")
+        }
+        if (!FlagshipHangar.isHangarCapable(ship)) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Этот корабль не грузится в ангар: ${ship.id}")
+        }
+        if (delta == 0) return@mutate current
+        val ownFleet = normalizeFleet(planet.stationedFleet)
+        val load = current.flagshipLoads.firstOrNull {
+            it.planetId == planetId && it.flagship.id == flagship.id
+        }
+        val escorts = (load?.escorts ?: emptyMap()).toMutableMap()
+        val onboard = escorts[ship.blueprint] ?: 0
+        val updatedFleet = ownFleet.toMutableMap()
+        if (delta > 0) {
+            if ((ownFleet[flagship.blueprint] ?: 0) <= 0) {
+                val inFlight = current.fleets.any { mission ->
+                    mission.ownerId == current.player.id &&
+                        mission.ships.any { (type, count) -> count > 0 && type.blueprint == flagship.blueprint }
+                }
+                throw GameException(
+                    if (inFlight) GameErrorCode.INVALID_REQUEST else GameErrorCode.FLEET_UNAVAILABLE,
+                    if (inFlight) "Флагман в полёте: погрузка доступна только на планете остановки"
+                    else "На планете нет такого авианосца"
+                )
+            }
+            val slot = FlagshipHangar.slotCost(ship).coerceAtLeast(1)
+            val free = FlagshipHangar.freeSlots(flagship.tier, escorts)
+            val available = ownFleet[ship.blueprint] ?: 0
+            val fits = minOf(delta, available, free / slot)
+            if (fits <= 0) {
+                val reason = if (free / slot <= 0) {
+                    "Ангар полон: занято ${FlagshipHangar.usedSlots(escorts)} из " +
+                        "${FlagshipHangar.capacitySlots(flagship.tier)} слотов"
+                } else {
+                    "На орбите нет свободных кораблей: ${ship.id}"
+                }
+                throw GameException(GameErrorCode.CARGO_CAPACITY_EXCEEDED, reason)
+            }
+            escorts[ship.blueprint] = onboard + fits
+            val left = available - fits
+            if (left > 0) updatedFleet[ship.blueprint] = left else updatedFleet.remove(ship.blueprint)
+        } else {
+            val take = minOf(-delta, onboard)
+            if (take <= 0) {
+                throw GameException(GameErrorCode.NOT_FOUND, "В ангаре нет кораблей: ${ship.id}")
+            }
+            val left = onboard - take
+            if (left > 0) escorts[ship.blueprint] = left else escorts.remove(ship.blueprint)
+            updatedFleet[ship.blueprint] = (ownFleet[ship.blueprint] ?: 0) + take
+        }
+        val nextLoad = if (escorts.values.any { it > 0 }) {
+            FlagshipLoad(
+                planetId = planetId,
+                flagship = flagship.blueprint,
+                escorts = escorts.filterValues { it > 0 },
+                troops = load?.troops.orEmpty(),
+                updatedAt = now
+            )
+        } else {
+            null
+        }
+        current.copy(
+            planets = current.planets.map {
+                if (it.id == planetId) {
+                    it.copy(stationedFleet = updatedFleet.filterValues { count -> count > 0 })
+                } else {
+                    it
+                }
+            },
+            flagshipLoads = current.flagshipLoads.filterNot {
+                it.planetId == planetId && it.flagship.id == flagship.id
+            } + listOfNotNull(nextLoad)
+        )
+    }
+
     /** Выгрузить ангар флагмана обратно на планету. */
     override suspend fun unloadFlagship(planetId: String, flagship: ShipType): GameState = mutate { current, _ ->
         current.requireOwnedPlanet(planetId)

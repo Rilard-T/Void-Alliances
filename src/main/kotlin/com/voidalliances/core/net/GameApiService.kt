@@ -302,8 +302,24 @@ interface GameApiService {
     /** Выгрузить ангар флагмана обратно на планету. */
     suspend fun unloadFlagship(planetId: String, flagship: ShipType): GameState = getPlayerState()
 
+    /**
+     * Перенести один или несколько кораблей эскорта между орбитой планеты и ангаром.
+     *
+     * `delta > 0` — погрузить столько кораблей, `delta < 0` — выгрузить.
+     * Нужен кнопкам `− / + / МАКС` в окне `ФЛОТ`: полная выгрузка
+     * ([unloadFlagship]) не подходит для шага на один корабль.
+     * Удалённый транспорт по умолчанию ничего не меняет.
+     */
+    suspend fun transferFlagshipEscort(
+        planetId: String,
+        flagship: ShipType,
+        ship: ShipType,
+        delta: Int,
+    ): GameState = getPlayerState()
+
     /** Сохранить готовый флот (флагман + ангар) для отправки одним действием. */
     suspend fun saveFleetPreset(preset: FleetPreset): GameState = getPlayerState()
+
 
     suspend fun deleteFleetPreset(presetId: String): GameState = getPlayerState()
 

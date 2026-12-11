@@ -36,6 +36,7 @@ import com.voidalliances.core.model.DiplomaticStatus
 import com.voidalliances.core.model.EmpireEvent
 import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.FlagshipNames
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
@@ -2280,6 +2281,49 @@ fun VoidAlliancesApp(
                                         run { game.speedUpFlagshipRepair(ownPlanet.id, splitFlagship) }
                                     }
                                 },
+                                // [V33-04] Погрузка эскорта на вкладке `БАЗА → ФЛОТ`.
+                                flagshipEscort = splitFlagship?.let { carrier ->
+                                    state.flagshipLoads.firstOrNull {
+                                        it.planetId == ownPlanet.id && it.flagship.id == carrier.id
+                                    }?.escorts.orEmpty()
+                                }.orEmpty(),
+                                onTransferEscort = { ship, delta ->
+                                    splitFlagship?.let { carrier ->
+                                        run { game.transferFlagshipEscort(ownPlanet.id, carrier, ship, delta) }
+                                    }
+                                },
+                                onLoadEscortAuto = {
+                                    splitFlagship?.let { carrier ->
+                                        val hangar = state.flagshipLoads.firstOrNull {
+                                            it.planetId == ownPlanet.id && it.flagship.id == carrier.id
+                                        }?.escorts.orEmpty()
+                                        var free = (FlagshipHangar.capacitySlots(carrier.tier) -
+                                            FlagshipHangar.usedSlots(hangar)).coerceAtLeast(0)
+                                        val available = FleetLoadout.combatShips(ownPlanet.stationedFleet)
+                                            .filterKeys {
+                                                it.hull != ShipClass.CARRIER && it.hull != ShipClass.CARGO
+                                            }
+                                        val load = linkedMapOf<ShipType, Int>()
+                                        available.keys
+                                            .sortedWith(compareBy({ it.hull.ordinal }, { it.tier.ordinal }))
+                                            .forEach { ship ->
+                                                val slot = FlagshipHangar.slotCost(ship).coerceAtLeast(1)
+                                                val fits = minOf(available[ship] ?: 0, free / slot)
+                                                if (fits > 0) {
+                                                    load[ship] = fits
+                                                    free -= fits * slot
+                                                }
+                                            }
+                                        if (load.isNotEmpty()) {
+                                            run { game.loadFlagship(ownPlanet.id, carrier, load) }
+                                        }
+                                    }
+                                },
+                                onUnloadEscortAll = {
+                                    splitFlagship?.let { carrier ->
+                                        run { game.unloadFlagship(ownPlanet.id, carrier) }
+                                    }
+                                },
                             )
                             // Доступные транспорты CARGO этой колонии.
                             val transports = FleetLoadout.transportShips(ownPlanet.stationedFleet)
@@ -2754,6 +2798,15 @@ fun VoidAlliancesApp(
                             },
                             onSaveTemplate = { name, troops, escorts ->
                                 run { game.saveFlagshipTemplate(name, troops, escorts) }
+                            },
+                            onLoadEscort = { planetId, flagship, escorts ->
+                                run { game.loadFlagship(planetId, flagship, escorts) }
+                            },
+                            onTransferEscort = { planetId, flagship, ship, delta ->
+                                run { game.transferFlagshipEscort(planetId, flagship, ship, delta) }
+                            },
+                            onUnloadEscort = { planetId, flagship ->
+                                run { game.unloadFlagship(planetId, flagship) }
                             },
                             cargoRoutes = state.player.cargoAutoRoutes,
                             cargoRouteLimit = com.voidalliances.core.fleet.CargoRouteOps.limitFor(state),

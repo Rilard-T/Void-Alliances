@@ -514,11 +514,30 @@ fun SlotActionContent(
         // отклонит заказ, а игрок увидит ошибку уже после нажатия.
         val tierUnlocked = maxYardLevel >= reqYardLevel && techLabLevel >= reqLabLevel
         val flagshipCapReached = empireFlagshipCount >= flagshipLimit
+        // [V33-01] Один и тот же счётчик для заголовка, блокировки кнопки и текста
+        // причины: `empireFlagshipCount` уже включает орбиты, очереди верфей и
+        // миссии. Разбивка рядом объясняет, откуда взялось число.
+        val flagshipsOnOrbit = planet.stationedFleet.entries.sumOf { (ship, count) ->
+            if (ship.hull == ShipClass.CARRIER && count > 0) count else 0
+        }
+        val flagshipsQueuedHere = planet.shipBuildQueue.sumOf { order ->
+            if (order.shipType.hull == ShipClass.CARRIER && order.remainingCount > 0) {
+                order.remainingCount
+            } else {
+                0
+            }
+        }
         VisorText(
             "ФЛАГМАНЫ: $empireFlagshipCount / $flagshipLimit" +
                 if (flagshipCapReached) " · ЛИМИТ ДОСТИГНУТ" else "",
             style = VisorType.micro,
             color = if (flagshipCapReached) VisorColors.VesperaSecondary else VisorColors.TextDim,
+        )
+        VisorText(
+            "ЗДЕСЬ: НА ОРБИТЕ $flagshipsOnOrbit · СТРОИТСЯ $flagshipsQueuedHere · ЛИМИТ СЧИТАЕТ ВСЕ КОЛОНИИ",
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+            maxLines = 2,
         )
         val buildableClasses = listOf(
             ShipClass.INTERCEPTOR,
@@ -582,7 +601,7 @@ fun SlotActionContent(
                 val shipBlockReason = when {
                     maxYardLevel < reqYardLevel -> "НУЖНА ВЕРФЬ УР. $reqYardLevel (ЕСТЬ $maxYardLevel)"
                     techLabLevel < reqLabLevel -> "НУЖНА ЛАБОРАТОРИЯ УР. $reqLabLevel (ЕСТЬ $techLabLevel)"
-                    blockedByFlagshipCap -> "ДОСТИГНУТ ЛИМИТ ФЛАГМАНОВ ($empireFlagshipCount / $flagshipLimit) — ПОДНИМИТЕ ШТАБ ИЛИ ИССЛЕДУЙТЕ ТЕХНОЛОГИЮ ФЛОТА"
+                    blockedByFlagshipCap -> "ДОСТИГНУТ ЛИМИТ ФЛАГМАНОВ ($empireFlagshipCount / $flagshipLimit, С УЧЁТОМ СТРОЯЩИХСЯ) — ПОДНИМИТЕ ШТАБ ИЛИ ИССЛЕДУЙТЕ ТЕХНОЛОГИЮ ФЛОТА"
                     !canAfford -> buildString {
                         append("НЕ ХВАТАЕТ: ")
                         val missing = buildList {

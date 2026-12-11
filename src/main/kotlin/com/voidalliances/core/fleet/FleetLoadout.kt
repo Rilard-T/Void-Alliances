@@ -461,6 +461,49 @@ object FleetLoadout {
     }
 
     /**
+     * Единый расчёт лимита флагманов: активные + строящиеся + в полёте.
+     *
+     * Нужен всем окнам (`Верфь`, `ФЛОТ`, шапка корневого экрана), чтобы
+     * число в заголовке, блокировка кнопки и текст причины совпадали.
+     */
+    data class FlagshipBreakdown(
+        /** Носители на орбитах своих колоний. */
+        val onOrbit: Int = 0,
+        /** Заказанные на верфях носители, которые ещё строятся. */
+        val queued: Int = 0,
+        /** Носители в активных миссиях. */
+        val inFlight: Int = 0,
+    ) {
+        val total: Int get() = onOrbit + queued + inFlight
+    }
+
+    /** Разбор числа флагманов по источникам: орбиты, очереди верфей, миссии. */
+    fun empireFlagshipBreakdown(state: GameState): FlagshipBreakdown {
+        val ownPlanets = state.ownedPlanets()
+        val onOrbit = ownPlanets.sumOf { planet ->
+            planet.stationedFleet.entries.sumOf { (ship, count) ->
+                if (ship.hull == ShipClass.CARRIER && count > 0) count else 0
+            }
+        }
+        val queued = ownPlanets.sumOf { planet ->
+            planet.shipBuildQueue.sumOf { order ->
+                if (order.shipType.hull == ShipClass.CARRIER && order.remainingCount > 0) {
+                    order.remainingCount
+                } else {
+                    0
+                }
+            }
+        }
+        val inFlight = state.fleets.sumOf { mission ->
+            if (mission.ownerId != state.player.id) 0
+            else mission.ships.entries.sumOf { (ship, count) ->
+                if (ship.hull == ShipClass.CARRIER && count > 0) count else 0
+            }
+        }
+        return FlagshipBreakdown(onOrbit = onOrbit, queued = queued, inFlight = inFlight)
+    }
+
+    /**
      * Суммарное количество флагманов (авианосцев) игрока: на орбитах своих
      * колоний, в активных миссиях и в очередях верфей.
      */
