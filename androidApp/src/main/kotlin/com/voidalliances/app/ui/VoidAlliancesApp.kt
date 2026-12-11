@@ -7,6 +7,17 @@ import com.voidalliances.app.debug.DevLog
 import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.SystemCameraFocus
+import com.voidalliances.app.ui.hud.HudChip
+import com.voidalliances.app.ui.hud.HudColors
+import com.voidalliances.app.ui.hud.HudFleetCard
+import com.voidalliances.app.ui.hud.HudIconButton
+import com.voidalliances.app.ui.hud.HudOverlay
+import com.voidalliances.app.ui.hud.HudTab
+import com.voidalliances.app.ui.hud.HudText
+import com.voidalliances.app.ui.hud.NavDock
+import com.voidalliances.app.ui.hud.PlayerCard
+import com.voidalliances.app.ui.hud.ResourceBar
+import com.voidalliances.app.ui.hud.ResourceUi
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.balance.SimulationSpeed
 import com.voidalliances.core.fleet.FleetLoadout
@@ -101,6 +112,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.ContentScale
@@ -110,6 +122,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.voidalliances.app.ota.ApkOtaPhase
 import com.voidalliances.app.ota.ApkOtaState
@@ -806,6 +819,307 @@ fun VoidAlliancesApp(
                 )
             }
             val speedLabel = SimulationSpeed.labelFor(state.timeScale)
+            if (scale == MapScale.SYSTEM) {
+                // [HUD-DESIGN] Экран «Система»: слой органов управления собран в одном
+                // `HudOverlay` из `ui/hud` поверх карты. Карта, 3D-сцена, данные и все
+                // обработчики остаются прежними; экраны «Галактика» и «База» пока
+                // используют прежний визорный HUD (их промпты — отдельно).
+                val hudResources = state.empireResources()
+                val navigateHud: (MapScale) -> Unit = { nextScale ->
+                    if (nextScale == MapScale.BASE && ownPlanet != null) {
+                        openBaseFor(ownPlanet.id)
+                    } else if (nextScale == MapScale.SYSTEM && scale == MapScale.BASE) {
+                        clearSelection()
+                        leaveBaseForSystem()
+                    } else {
+                        approachPlanetId = null
+                        scale = nextScale
+                        clearSelection()
+                    }
+                }
+                val hudDockIcons = mapOf(
+                    HudTab.GALAXY to R.drawable.ic_nav_galaxy,
+                    HudTab.SYSTEM to R.drawable.ic_nav_system,
+                    HudTab.BASE to R.drawable.ic_nav_base,
+                )
+                val hudAction: @Composable (Int, String?, Color?, () -> Unit) -> Unit =
+                    { icon, badgeText, badgeColor, action ->
+                        HudIconButton(
+                            onClick = action,
+                            badge = if (badgeText != null) badgeColor else null,
+                            badgeText = badgeText,
+                        ) {
+                            Image(
+                                painterResource(icon),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                colorFilter = ColorFilter.tint(HudColors.Accent),
+                            )
+                        }
+                    }
+                if (!visorVisible) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .safeDrawingPadding()
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .zIndex(10f),
+                    ) {
+                        VisorToggle(
+                            hidden = true,
+                            accent = accent,
+                            onToggle = { visorVisible = true },
+                            modifier = Modifier.align(Alignment.CenterStart),
+                        )
+                        NavDock(
+                            selected = HudTab.SYSTEM,
+                            icons = hudDockIcons,
+                            onSelect = { tab ->
+                                navigateHud(
+                                    when (tab) {
+                                        HudTab.GALAXY -> MapScale.GALAXY
+                                        HudTab.SYSTEM -> MapScale.SYSTEM
+                                        HudTab.BASE -> MapScale.BASE
+                                    },
+                                )
+                                visorVisible = true
+                            },
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                    }
+                } else {
+                    HudOverlay(
+                        modifier = Modifier.fillMaxSize().zIndex(10f),
+                        topStart = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PlayerCard(
+                                    initial = state.player.nickname,
+                                    title = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
+                                    subtitle = scaleHeaderLabel,
+                                    onClick = { showProfile = true },
+                                )
+                                if (!modalOpen && ownedPlanets.isNotEmpty()) {
+                                    HudChip(
+                                        text = "Империя · ${ownedPlanets.size}",
+                                        onClick = { showEmpireOverview = true },
+                                    )
+                                }
+                                if (systemCameraFocus != null) {
+                                    HudChip(text = "← Обзор системы", onClick = { clearSelection() })
+                                }
+                                val soonestRaid = state.activeRaids
+                                    .filter { it.arrivesAt > now }
+                                    .minByOrNull { it.arrivesAt }
+                                if (soonestRaid != null) {
+                                    val raidPlanet = state.planet(soonestRaid.targetPlanetId)
+                                    val raidPlanetName = (raidPlanet?.name ?: soonestRaid.targetPlanetId).uppercase(Locale.US)
+                                    val raidIntel = RaidIntel.report(
+                                        soonestRaid,
+                                        RaidIntel.empireScannerLevel(state.planets, state.player.id),
+                                        now,
+                                        raidPlanet?.name,
+                                    )
+                                    val raidShape = remember { TacticalChamferShape(5.dp) }
+                                    Row(
+                                        modifier = Modifier
+                                            .widthIn(max = 256.dp)
+                                            .clip(raidShape)
+                                            .background(VisorColors.Panel.copy(alpha = 0.94f), raidShape)
+                                            .border(1.dp, VisorColors.PirateRaid.copy(alpha = 0.85f), raidShape)
+                                            .clickable {
+                                                if (raidPlanet != null) {
+                                                    clearSelection()
+                                                    selectedPlanetId = raidPlanet.id
+                                                    selectedSystemId = raidPlanet.systemId
+                                                    scale = MapScale.SYSTEM
+                                                    planetPanelOpen = true
+                                                }
+                                            }
+                                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        VisorIcon(VisorIcons.FactionPirates, tint = VisorColors.PirateRaid, size = 12.dp)
+                                        VisorBadge(text = "НАЛЁТ", color = VisorColors.PirateRaid)
+                                        VisorText(
+                                            "$raidPlanetName · ${raidIntel.threatLabel}",
+                                            style = VisorType.micro,
+                                            color = VisorColors.TextPrimary,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        VisorText(raidIntel.powerLabel, style = VisorType.micro, color = VisorColors.PirateRaid)
+                                    }
+                                }
+                                val prologueStatus = remember(state) { PrologueTracker.status(state) }
+                                if (state.profileInitialized && prologueStatus.visible) {
+                                    VisorChip(
+                                        label = "ПРОЛОГ · ${prologueStatus.claimedCount}/${prologueStatus.total}",
+                                        selected = showPrologue,
+                                        onClick = { showPrologue = true },
+                                        accent = accent,
+                                        leading = if (prologueStatus.hasClaimable) {
+                                            {
+                                                Box(
+                                                    Modifier
+                                                        .size(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(VisorColors.AccentHighlight),
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                }
+                                battleBannerReport?.let { latestReport ->
+                                    if (battleSummaryReport == null) {
+                                        val won = latestReport.winnerId == state.player.id
+                                        val bannerAccent = if (won) accent else VisorColors.ProgressAttack
+                                        Row(
+                                            Modifier
+                                                .widthIn(max = 256.dp)
+                                                .background(VisorColors.Panel.copy(alpha = 0.94f), RoundedCornerShape(2.dp))
+                                                .border(1.dp, bannerAccent.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            VisorText(
+                                                when {
+                                                    latestReport.isBloodlessCapture() -> "СЕКТОР ЗАНЯТ БЕЗ БОЯ"
+                                                    won -> "БОЙ ЗАВЕРШЁН · НАГРАДА НА СЧЕТУ"
+                                                    else -> "БОЙ ЗАВЕРШЁН"
+                                                },
+                                                style = VisorType.micro,
+                                                color = bannerAccent,
+                                                maxLines = 2,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            VisorButton(
+                                                label = "ОТЧЁТ",
+                                                accent = bannerAccent,
+                                                onClick = { battleSummaryReport = latestReport },
+                                                modifier = Modifier.width(56.dp).height(20.dp),
+                                            )
+                                            VisorButton(
+                                                label = "×",
+                                                accent = VisorColors.TextDim,
+                                                onClick = { battleBannerReport = null },
+                                                modifier = Modifier.width(22.dp).height(20.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        topCenter = {
+                            ResourceBar(
+                                items = listOf(
+                                    ResourceUi(R.drawable.ic_metal, formatAmount(hudResources.metal), HudColors.TextPrimary),
+                                    ResourceUi(R.drawable.ic_gas, formatAmount(hudResources.gas), HudColors.TextPrimary),
+                                    ResourceUi(R.drawable.ic_crystal, formatAmount(hudResources.crystals), HudColors.TextPrimary),
+                                    ResourceUi(R.drawable.ic_core, state.player.voidCores.toString(), HudColors.Sun),
+                                ),
+                            )
+                        },
+                        topEnd = {
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    hudAction(R.drawable.ic_settings, null, null) { showSettings = true }
+                                    hudAction(
+                                        R.drawable.ic_core,
+                                        pendingAllianceApps.takeIf { it > 0 }?.toString(),
+                                        HudColors.Warning,
+                                    ) { showAlliance = true }
+                                    hudAction(R.drawable.ic_nav_system, null, null) { showFleetTroops = true }
+                                    hudAction(
+                                        R.drawable.ic_tasks,
+                                        availableContracts.takeIf { it > 0 }?.toString(),
+                                        HudColors.Warning,
+                                    ) { showContracts = true }
+                                    hudAction(
+                                        R.drawable.ic_science,
+                                        availableTech.takeIf { it > 0 }?.toString(),
+                                        HudColors.Warning,
+                                    ) { showTech = true }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    hudAction(R.drawable.ic_crystal, null, null) { showCosmetics = true }
+                                    hudAction(
+                                        R.drawable.ic_nav_galaxy,
+                                        when {
+                                            hasRaidUnread -> "!"
+                                            unreadEmpireEvents > 0 -> unreadEmpireEvents.toString()
+                                            else -> null
+                                        },
+                                        if (hasRaidUnread) HudColors.Alert else HudColors.Warning,
+                                    ) {
+                                        showEmpireLog = true
+                                        seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
+                                    }
+                                    HudIconButton(
+                                        onClick = {
+                                            val nextScale = SimulationSpeed.nextScale(game.state.value.timeScale)
+                                            val transport = game as? com.voidalliances.core.transport.LocalServerTransport
+                                            scope.launch {
+                                                runCatching {
+                                                    transport?.submitCommand(
+                                                        com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = nextScale),
+                                                    )
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        androidx.compose.foundation.text.BasicText(
+                                            text = speedLabel,
+                                            style = HudText.Label.copy(color = HudColors.Accent, fontSize = 10.sp),
+                                        )
+                                    }
+                                    if (BuildConfig.ENABLE_DEV_MENU) {
+                                        hudAction(R.drawable.ic_nav_base, null, null) {
+                                            showAdminPanel = !showAdminPanel
+                                        }
+                                    }
+                                }
+                                if (!overlayOpen && highestHq < balanceConfig.capture.minimumHqLevel) {
+                                    ProtectorateBadge()
+                                }
+                            }
+                        },
+                        bottomCenter = {
+                            NavDock(
+                                selected = HudTab.SYSTEM,
+                                icons = hudDockIcons,
+                                onSelect = { tab ->
+                                    navigateHud(
+                                        when (tab) {
+                                            HudTab.GALAXY -> MapScale.GALAXY
+                                            HudTab.SYSTEM -> MapScale.SYSTEM
+                                            HudTab.BASE -> MapScale.BASE
+                                        },
+                                    )
+                                },
+                            )
+                        },
+                        bottomEnd = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                HudFleetCard(
+                                    title = "Флот",
+                                    subtitle = "Носитель",
+                                    icon = R.drawable.ic_nav_system,
+                                    onClick = { showFleetTroops = true },
+                                )
+                                if (BuildConfig.ENABLE_DEV_MENU) {
+                                    HudChip(text = "Лог", onClick = { showDebugLog = true })
+                                }
+                            }
+                        },
+                    )
+                }
+            } else {
             AdaptiveHudScaffold(
                 visorVisible = visorVisible,
                 modifier = Modifier.zIndex(10f),
@@ -1091,6 +1405,7 @@ fun VoidAlliancesApp(
                     }
                 },
             )
+            }
 
             // --- 2b. Боковые декоративные скобки визора ---------------------
             // Только `Canvas`: без `clickable`/`pointerInput`, поэтому мёртвых зон
