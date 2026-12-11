@@ -13,6 +13,7 @@ import com.voidalliances.app.ui.hud.HudFleetCard
 import com.voidalliances.app.ui.hud.HudGlyph
 import com.voidalliances.app.ui.hud.HudIconButton
 import com.voidalliances.app.ui.hud.HudIcons
+import com.voidalliances.app.ui.hud.HudPressSurface
 import com.voidalliances.app.ui.hud.HudStatusStrip
 import com.voidalliances.app.ui.hud.HudOverlay
 import com.voidalliances.app.ui.hud.HudTab
@@ -946,34 +947,40 @@ fun VoidAlliancesApp(
                                         raidPlanet?.name,
                                     )
                                     val raidShape = remember { TacticalChamferShape(5.dp) }
-                                    Row(
+                                    // [V32-01] Баннер налёта тоже получил отклик нажатия.
+                                    HudPressSurface(
+                                        onClick = {
+                                            if (raidPlanet != null) {
+                                                clearSelection()
+                                                selectedPlanetId = raidPlanet.id
+                                                selectedSystemId = raidPlanet.systemId
+                                                scale = MapScale.SYSTEM
+                                                planetPanelOpen = true
+                                            }
+                                        },
+                                        flash = VisorColors.PirateRaid,
                                         modifier = Modifier
                                             .widthIn(max = 256.dp)
                                             .clip(raidShape)
                                             .background(VisorColors.Panel.copy(alpha = 0.94f), raidShape)
-                                            .border(1.dp, VisorColors.PirateRaid.copy(alpha = 0.85f), raidShape)
-                                            .clickable {
-                                                if (raidPlanet != null) {
-                                                    clearSelection()
-                                                    selectedPlanetId = raidPlanet.id
-                                                    selectedSystemId = raidPlanet.systemId
-                                                    scale = MapScale.SYSTEM
-                                                    planetPanelOpen = true
-                                                }
-                                            }
-                                            .padding(horizontal = 7.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                            .border(1.dp, VisorColors.PirateRaid.copy(alpha = 0.85f), raidShape),
+                                        contentAlignment = Alignment.CenterStart,
                                     ) {
-                                        VisorIcon(VisorIcons.FactionPirates, tint = VisorColors.PirateRaid, size = 12.dp)
-                                        VisorBadge(text = "НАЛЁТ", color = VisorColors.PirateRaid)
-                                        VisorText(
-                                            "$raidPlanetName · ${raidIntel.threatLabel}",
-                                            style = VisorType.micro,
-                                            color = VisorColors.TextPrimary,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        VisorText(raidIntel.powerLabel, style = VisorType.micro, color = VisorColors.PirateRaid)
+                                        Row(
+                                            Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            VisorIcon(VisorIcons.FactionPirates, tint = VisorColors.PirateRaid, size = 12.dp)
+                                            VisorBadge(text = "НАЛЁТ", color = VisorColors.PirateRaid)
+                                            VisorText(
+                                                "$raidPlanetName · ${raidIntel.threatLabel}",
+                                                style = VisorType.micro,
+                                                color = VisorColors.TextPrimary,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            VisorText(raidIntel.powerLabel, style = VisorType.micro, color = VisorColors.PirateRaid)
+                                        }
                                     }
                                 }
                                 val prologueStatus = remember(state) { PrologueTracker.status(state) }

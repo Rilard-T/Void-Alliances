@@ -158,6 +158,55 @@ fun HudGlyph(imageVector: ImageVector, size: Dp = 24.dp, tint: Color = HudColors
 
 // ---------- Кнопки и чипы ----------
 
+/**
+ * [V32-01] Общий отклик нажатия HUD: сжатие `0.97f`, вспышка фона, `ripple`
+ * по контуру и haptic. Без `onClick` — простой контейнер без отклика.
+ * Нужен, чтобы ни один кликабельный элемент не оставался «голым» `.clickable`.
+ */
+@Composable
+fun HudPressSurface(
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    flash: Color = HudColors.Accent,
+    contentAlignment: Alignment = Alignment.TopStart,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val haptics = LocalHapticFeedback.current
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "hudPressScale",
+    )
+    LaunchedEffect(pressed) {
+        if (pressed) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+    val clickMod = if (onClick != null) {
+        Modifier.clickable(
+            interactionSource = interaction,
+            indication = LocalIndication.current,
+            onClick = onClick,
+        )
+    } else {
+        Modifier
+    }
+    Box(
+        modifier
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .background(if (pressed) flash.copy(alpha = 0.16f) else Color.Transparent)
+            .then(clickMod),
+        contentAlignment = contentAlignment,
+        content = content,
+    )
+}
+
 /** Широкая кнопка 64×46. badge — цвет точки, badgeText — число или «!» в кружке. */
 @Composable
 fun HudIconButton(
@@ -168,10 +217,10 @@ fun HudIconButton(
     active: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    Box(
-        modifier.size(width = 64.dp, height = 46.dp)
-            .hudPanel(cut = 8.dp, active = active)
-            .clickable(onClick = onClick),
+    HudPressSurface(
+        onClick = onClick,
+        modifier = modifier.size(width = 64.dp, height = 46.dp)
+            .hudPanel(cut = 8.dp, active = active),
         contentAlignment = Alignment.Center,
     ) {
         content()
@@ -193,11 +242,11 @@ fun HudIconButton(
 /** Маленькая круглая кнопка (например, Σ). */
 @Composable
 fun HudRoundButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
-    Box(
-        modifier.size(28.dp).clip(CircleShape)
+    HudPressSurface(
+        onClick = onClick,
+        modifier = modifier.size(28.dp).clip(CircleShape)
             .background(HudColors.PanelBottom)
-            .border(1.dp, HudColors.AccentDim, CircleShape)
-            .clickable(onClick = onClick),
+            .border(1.dp, HudColors.AccentDim, CircleShape),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
@@ -217,7 +266,6 @@ fun HudChip(
     leading: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
-    val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     val label = buildAnnotatedString {
         append(text.uppercase())
         if (accent != null) {
@@ -228,11 +276,16 @@ fun HudChip(
     val base = if (compact) HudText.Caption else HudText.Label
     val pad = if (compact) PaddingValues(horizontal = 12.dp, vertical = 5.dp)
     else PaddingValues(horizontal = 18.dp, vertical = 12.dp)
-    Box(
-        modifier.hudPanel(cut = 7.dp, glow = active, active = active).then(clickMod).padding(pad),
+    HudPressSurface(
+        onClick = onClick,
+        modifier = modifier.hudPanel(cut = 7.dp, glow = active, active = active),
         contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.padding(pad),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             leading?.invoke()
             HudLabel(
                 text = label,
@@ -257,18 +310,23 @@ fun PlayerCard(
     trailing: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
-    val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-    Row(
-        modifier.hudPanel(cut = 9.dp).then(clickMod).padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    HudPressSurface(
+        onClick = onClick,
+        modifier = modifier.hudPanel(cut = 9.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
-        leading?.invoke()
-        Column {
-            HudLabel(title, style = HudText.Title)
-            HudLabel(subtitle.uppercase(), style = HudText.Caption)
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            leading?.invoke()
+            Column {
+                HudLabel(title, style = HudText.Title)
+                HudLabel(subtitle.uppercase(), style = HudText.Caption)
+            }
+            trailing?.invoke()
         }
-        trailing?.invoke()
     }
 }
 
@@ -286,44 +344,20 @@ fun HudStatusStrip(
     color: Color = HudColors.Accent,
     onClick: (() -> Unit)? = null,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val haptics = LocalHapticFeedback.current
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "hudStatusPressScale",
-    )
-    LaunchedEffect(pressed) {
-        if (pressed) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-    }
-    val clickMod = if (onClick != null) {
-        Modifier.clickable(
-            interactionSource = interaction,
-            indication = LocalIndication.current,
-            onClick = onClick,
-        )
-    } else {
-        Modifier
-    }
-    Row(
-        modifier
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .hudPanel(cut = 6.dp, active = true)
-            .background(if (pressed) color.copy(alpha = 0.18f) else Color.Transparent)
-            .then(clickMod)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    HudPressSurface(
+        onClick = onClick,
+        modifier = modifier.hudPanel(cut = 6.dp, active = true),
+        flash = color,
+        contentAlignment = Alignment.CenterStart,
     ) {
-        Box(Modifier.size(8.dp).background(color, CircleShape))
-        HudLabel(text.uppercase(), style = HudText.Caption.copy(color = color))
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.size(8.dp).background(color, CircleShape))
+            HudLabel(text.uppercase(), style = HudText.Caption.copy(color = color))
+        }
     }
 }
 
@@ -336,15 +370,21 @@ fun HudFleetCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier.hudPanel(cut = 9.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    HudPressSurface(
+        onClick = onClick,
+        modifier = modifier.hudPanel(cut = 9.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
-        HudGlyph(icon, 40.dp)
-        Column {
-            HudLabel(title.uppercase(), style = HudText.Caption)
-            HudLabel(subtitle.uppercase(), style = HudText.Title)
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            HudGlyph(icon, 40.dp)
+            Column {
+                HudLabel(title.uppercase(), style = HudText.Caption)
+                HudLabel(subtitle.uppercase(), style = HudText.Title)
+            }
         }
     }
 }
@@ -459,16 +499,19 @@ fun NavDock(
                     HudLabel(tab.label, style = HudText.Caption.copy(color = HudColors.Accent))
                 }
             } else {
-                Column(
-                    Modifier.width(84.dp)
-                        .hudPanel(shape = hudTopCutShape(12.dp))
-                        .clickable { if (tapThrottle.accept(tab.name)) onSelect(tab) }
-                        .padding(top = 10.dp, bottom = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                HudPressSurface(
+                    onClick = { if (tapThrottle.accept(tab.name)) onSelect(tab) },
+                    modifier = Modifier.width(84.dp)
+                        .hudPanel(shape = hudTopCutShape(12.dp)),
                 ) {
-                    HudGlyph(icons.getValue(tab), 28.dp, HudColors.TextSecondary)
-                    HudLabel(tab.label, style = HudText.Caption)
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        HudGlyph(icons.getValue(tab), 28.dp, HudColors.TextSecondary)
+                        HudLabel(tab.label, style = HudText.Caption)
+                    }
                 }
             }
         }
@@ -524,16 +567,18 @@ fun HudTabs(
     val tapThrottle = remember { TapThrottle() }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp)) {
         labels.forEachIndexed { i, label ->
-            Box(
-                Modifier.weight(1f)
-                    .hudPanel(cut = 7.dp, glow = false, active = i == selected)
-                    .clickable { if (i != selected && tapThrottle.accept("tab$i")) onSelect(i) }
-                    .padding(vertical = if (compact) 4.dp else 9.dp),
+            HudPressSurface(
+                onClick = { if (i != selected && tapThrottle.accept("tab$i")) onSelect(i) },
+                modifier = Modifier.weight(1f)
+                    .hudPanel(cut = 7.dp, glow = false, active = i == selected),
                 contentAlignment = Alignment.Center,
             ) {
                 HudLabel(
                     label.uppercase(),
-                    style = HudText.Caption.copy(color = if (i == selected) HudColors.Accent else HudColors.TextSecondary),
+                    style = HudText.Caption.copy(
+                        color = if (i == selected) HudColors.Accent else HudColors.TextSecondary,
+                    ),
+                    modifier = Modifier.padding(vertical = if (compact) 4.dp else 9.dp),
                 )
             }
         }
@@ -553,30 +598,37 @@ fun HudProgressRow(
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-    Row(
-        modifier.fillMaxWidth().hudPanel(cut = 7.dp, glow = false).then(clickMod)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    HudPressSurface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().hudPanel(cut = 7.dp, glow = false),
+        contentAlignment = Alignment.CenterStart,
     ) {
-        if (icon != null) {
-            HudGlyph(icon, 26.dp, iconTint)
-        } else if (vectorIcon != null) {
-            HudGlyph(vectorIcon, 26.dp, iconTint)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            HudLabel(title.uppercase(), style = HudText.Label.copy(fontSize = 13.sp))
-            if (caption != null) HudLabel(caption.uppercase(), style = HudText.Tiny)
-            if (progress != null) {
-                Box(Modifier.fillMaxWidth().height(4.dp).background(HudColors.AccentDim.copy(alpha = 0.35f), CircleShape)) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (icon != null) {
+                HudGlyph(icon, 26.dp, iconTint)
+            } else if (vectorIcon != null) {
+                HudGlyph(vectorIcon, 26.dp, iconTint)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                HudLabel(title.uppercase(), style = HudText.Label.copy(fontSize = 13.sp))
+                if (caption != null) HudLabel(caption.uppercase(), style = HudText.Tiny)
+                if (progress != null) {
                     Box(
-                        Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight()
-                            .background(HudColors.Accent, CircleShape),
-                    )
+                        Modifier.fillMaxWidth().height(4.dp)
+                            .background(HudColors.AccentDim.copy(alpha = 0.35f), CircleShape),
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight()
+                                .background(HudColors.Accent, CircleShape),
+                        )
+                    }
                 }
             }
+            trailing?.invoke()
         }
-        trailing?.invoke()
     }
 }
