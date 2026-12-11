@@ -883,25 +883,13 @@ fun VoidAlliancesApp(
                             if (BuildConfig.ENABLE_DEV_MENU) showAdminPanel = !showAdminPanel
                         },
                         actionsVisible = !overlayOpen,
+                        // [VISOR] Подпись текущего экрана живёт в капсуле профиля.
+                        screenLabel = scaleHeaderLabel,
                         themeAccent = accent,
                         themeSecondary = activePalette.secondary,
                     )
                 },
                 leftContent = { _ ->
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // [V20-11] Длинный заголовок не уходит вправо под 3D-звезду:
-                        // одна строка и жёсткий предел ширины левого чипа.
-                        VisorText(
-                            scaleHeaderLabel,
-                            style = VisorType.micro,
-                            color = VisorColors.TextDim,
-                            maxLines = 1,
-                            modifier = Modifier.widthIn(max = 150.dp),
-                        )
-                    }
                     if (scale == MapScale.SYSTEM && systemCameraFocus != null) {
                         VisorButton(
                             label = "← ОБЗОР СИСТЕМЫ",
@@ -979,20 +967,6 @@ fun VoidAlliancesApp(
                             },
                         )
                     }
-                    ActiveOperationsHud(
-                        state = uiState,
-                        now = now,
-                        accent = accent,
-                        onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
-                        onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
-                        onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
-                        onSpeedUpOrbitalDefenseOrder = { pid, oid -> run { game.speedUpOrbitalDefenseBuild(pid, oid) } },
-                        onCollectMission = { mid -> collectMissionSafely(mid) },
-                        onCancelMission = { mid -> run { game.cancelMission(mid) } },
-                        contentMaxHeight = 190.dp,
-                        forceCollapse = modalOpen,
-                        modifier = Modifier.wrapContentSize(Alignment.TopStart),
-                    )
                     battleBannerReport?.let { latestReport ->
                         if (battleSummaryReport == null) {
                             val won = latestReport.winnerId == state.player.id
@@ -1076,6 +1050,15 @@ fun VoidAlliancesApp(
                         onOpenContracts = { showContracts = true },
                         onOpenTech = { showTech = true },
                         onOpenDebugLog = { showDebugLog = true },
+                        onHomeClick = {
+                            // `ДОМ`: возврат в родную колонию (штаб с максимальным уровнем).
+                            val capital = ownedPlanets.maxByOrNull { it.hqLevel }
+                            if (capital != null) {
+                                openBaseFor(capital.id)
+                            } else {
+                                scale = MapScale.GALAXY
+                            }
+                        },
                         activeRaids = state.activeRaids,
                         now = now,
                     )
@@ -1114,6 +1097,48 @@ fun VoidAlliancesApp(
                     }
                 },
             )
+
+            // --- 2b. Боковые декоративные скобки визора ---------------------
+            // Только `Canvas`: без `clickable`/`pointerInput`, поэтому мёртвых зон
+            // на краях экрана нет и системный жест «Назад» работает как раньше.
+            if (visorVisible) {
+                VisorSideBrackets(
+                    status = when {
+                        hasRaidUnread -> VisorBracketStatus.DANGER
+                        state.activeRaids.any { it.arrivesAt > now } -> VisorBracketStatus.ALERT
+                        else -> VisorBracketStatus.IDLE
+                    },
+                    accent = accent,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(11f),
+                )
+
+                // --- 2c. Слева снизу: чип `ОПЕРАЦИИ · N`, панель раскрывается вверх --
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                        .padding(start = 8.dp, end = 8.dp, bottom = 56.dp)
+                        .zIndex(12f),
+                    contentAlignment = Alignment.BottomStart,
+                ) {
+                    ActiveOperationsHud(
+                        state = uiState,
+                        now = now,
+                        accent = accent,
+                        onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
+                        onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
+                        onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
+                        onSpeedUpOrbitalDefenseOrder = { pid, oid -> run { game.speedUpOrbitalDefenseBuild(pid, oid) } },
+                        onCollectMission = { mid -> collectMissionSafely(mid) },
+                        onCancelMission = { mid -> run { game.cancelMission(mid) } },
+                        contentMaxHeight = 190.dp,
+                        forceCollapse = modalOpen,
+                        anchorBottom = true,
+                    )
+                }
+            }
 
             // --- Тосты ошибок: капсула с подложкой вне зоны «ОПЕРАЦИИ» -------
             AnimatedVisibility(

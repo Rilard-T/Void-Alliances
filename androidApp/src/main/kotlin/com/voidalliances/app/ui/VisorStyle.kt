@@ -353,6 +353,143 @@ fun TacticalChamferShape(chamferSize: Dp = 8.dp): Shape = object : Shape {
 }
 
 /**
+ * Единая «визорная» капсула HUD: скосы под 45° со всех четырёх углов.
+ * Используется плавающими капсулами верхнего/нижнего HUD и иконками-кнопками,
+ * чтобы у всего интерфейса была одна геометрия.
+ */
+fun VisorCapsuleShape(chamfer: Dp = 7.dp): Shape = object : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val c = with(density) { chamfer.toPx() }
+            .coerceAtMost(minOf(size.width, size.height) * 0.42f)
+        val path = Path().apply {
+            moveTo(c, 0f)
+            lineTo(size.width - c, 0f)
+            lineTo(size.width, c)
+            lineTo(size.width, size.height - c)
+            lineTo(size.width - c, size.height)
+            lineTo(c, size.height)
+            lineTo(0f, size.height - c)
+            lineTo(0f, c)
+            close()
+        }
+        return Outline.Generic(path)
+    }
+}
+
+/**
+ * Трапециевидная капсула визора: верхняя кромка уже нижней.
+ * Скошены все углы, но верхние — глубже (`topCut`), нижние — мягче (`bottomCut`).
+ */
+fun VisorTrapezoidShape(topCut: Dp = 10.dp, bottomCut: Dp = 4.dp): Shape = object : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val t = with(density) { topCut.toPx() }.coerceAtMost(minOf(size.width, size.height) * 0.42f)
+        val b = with(density) { bottomCut.toPx() }.coerceAtMost(minOf(size.width, size.height) * 0.42f)
+        val path = Path().apply {
+            moveTo(t, 0f)
+            lineTo(size.width - t, 0f)
+            lineTo(size.width, b)
+            lineTo(size.width, size.height - b)
+            lineTo(size.width - b, size.height)
+            lineTo(b, size.height)
+            lineTo(0f, size.height - b)
+            lineTo(0f, b)
+            close()
+        }
+        return Outline.Generic(path)
+    }
+}
+
+/** Плотность подложки «визорных» капсул: `#0B1422` при ~85% альфы. */
+const val VISOR_CAPSULE_ALPHA = 0.85f
+
+/**
+ * Плавающая полупрозрачная капсула со скосами 45°: тонкая циановая обводка,
+ * мягкая верхняя акцентная линия и угловая подсветка. Жесты не перехватывает —
+ * кликабельность добавляют вызывающие стороны ([VisorCapsuleBox]).
+ */
+@Composable
+fun VisorCapsule(
+    modifier: Modifier = Modifier,
+    accent: Color = VisorColors.AccentPrimary,
+    containerAlpha: Float = VISOR_CAPSULE_ALPHA,
+    shape: Shape = VisorCapsuleShape(7.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+    contentAlignment: Alignment = Alignment.CenterStart,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(VisorColors.Surface.copy(alpha = containerAlpha.coerceIn(0f, 1f)), shape)
+            .border(1.dp, accent.copy(alpha = 0.42f), shape)
+            .drawBehind {
+                val stroke = 1.3.dp.toPx()
+                val y = 0.7.dp.toPx()
+                drawLine(
+                    accent.copy(alpha = 0.75f),
+                    Offset(7.dp.toPx(), y),
+                    Offset(size.width * 0.42f, y),
+                    stroke,
+                )
+                drawLine(
+                    accent.copy(alpha = 0.45f),
+                    Offset(size.width * 0.58f, y),
+                    Offset(size.width - 7.dp.toPx(), y),
+                    stroke,
+                )
+            }
+            .padding(contentPadding),
+        contentAlignment = contentAlignment,
+    ) {
+        content()
+    }
+}
+
+/**
+ * Кликабельная «визорная» капсула: тот же отклик, что у [VisorPressableBox]
+ * (сжатие `0.96f`, haptic, контрастный `Disabled`), но со скосами 45° и
+ * полупрозрачной подложкой плавающего HUD.
+ */
+@Composable
+fun VisorCapsuleBox(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Color = VisorColors.AccentPrimary,
+    enabled: Boolean = true,
+    chamfer: Dp = 5.dp,
+    containerAlpha: Float = VISOR_CAPSULE_ALPHA,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable () -> Unit,
+) {
+    val shape = remember(chamfer) { VisorCapsuleShape(chamfer) }
+    VisorPressSurface(
+        enabled = enabled,
+        shape = shape,
+        fill = VisorColors.Surface.copy(alpha = containerAlpha.coerceIn(0f, 1f)),
+        pressedFill = VisorColors.AccentSoftFill,
+        border = accent.copy(alpha = 0.40f),
+        pressedBorder = accent,
+        onClick = onClick,
+        modifier = modifier,
+        contentPadding = contentPadding,
+        contentAlignment = contentAlignment,
+        disabledAlpha = 0.55f,
+        disabledFill = VisorColors.Surface.copy(alpha = 0.70f),
+        disabledBorder = VisorColors.TextSecondary.copy(alpha = 0.35f),
+        content = content,
+    )
+}
+
+/**
  * Единый контейнер VisorPanel: скошенная геометрия, плотная подложка,
  * тонкие сканлайны и угловые тактические скобки.
  */
@@ -1244,14 +1381,18 @@ fun VisorPressableBox(
     enabled: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
     contentAlignment: Alignment = Alignment.CenterStart,
+    /** Контур отклика: по умолчанию мягкий, капсулы передают [VisorCapsuleShape]. */
+    shape: Shape = RoundedCornerShape(3.dp),
+    fill: Color = VisorColors.Surface.copy(alpha = 0.92f),
+    border: Color = VisorColors.BorderSubtle,
     content: @Composable () -> Unit,
 ) {
     VisorPressSurface(
         enabled = enabled,
-        shape = RoundedCornerShape(3.dp),
-        fill = VisorColors.Surface.copy(alpha = 0.92f),
+        shape = shape,
+        fill = fill,
         pressedFill = VisorColors.AccentSoftFill,
-        border = VisorColors.BorderSubtle,
+        border = border,
         pressedBorder = accent,
         onClick = onClick,
         modifier = modifier,
@@ -1341,12 +1482,15 @@ fun VisorBadgeIconButton(
     size: Dp = 26.dp,
     badge: String? = null,
     badgeColor: Color = accent,
+    /** Скос иконки: верхний HUD передаёт [VisorCapsuleShape] для единого визора. */
+    shape: Shape = RoundedCornerShape(4.dp),
+    containerAlpha: Float = 0.88f,
 ) {
     Box(modifier = modifier.size(size)) {
         VisorPressSurface(
             enabled = enabled,
-            shape = RoundedCornerShape(4.dp),
-            fill = VisorColors.Surface.copy(alpha = 0.88f),
+            shape = shape,
+            fill = VisorColors.Surface.copy(alpha = containerAlpha.coerceIn(0f, 1f)),
             pressedFill = VisorColors.AccentSoftFill,
             border = VisorColors.BorderSubtle,
             pressedBorder = accent,
@@ -1523,8 +1667,9 @@ fun VisorChip(
     leading: (@Composable () -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
     style: TextStyle = VisorType.micro,
+    /** Контур чипа: нижний HUD передаёт [VisorCapsuleShape] со скосами 45°. */
+    shape: Shape = RoundedCornerShape(2.dp),
 ) {
-    val shape = remember { RoundedCornerShape(2.dp) }
     val itemAccent = if (selected) VisorColors.AccentHighlight else accent
     VisorPressSurface(
         enabled = enabled,
@@ -1915,6 +2060,100 @@ fun VisorTabStrip(
                         else -> VisorColors.TextSecondary
                     },
                 )
+            }
+        }
+    }
+}
+
+/** Состояние боковых скобок визора: спокойное, входящий налёт, завершённая операция. */
+enum class VisorBracketStatus { IDLE, ALERT, DANGER }
+
+/**
+ * Декоративные боковые скобки визора по центру левого и правого краёв экрана.
+ *
+ * Строго декоративные: рисунок целиком на `Canvas`, БЕЗ `clickable` и
+ * `pointerInput`, чтобы не создавать мёртвых зон и не мешать камере и
+ * системному жесту «Назад». Входящий налёт/завершённая операция мягко
+ * подсвечивают левую скобку янтарным или красным.
+ */
+@Composable
+fun VisorSideBrackets(
+    modifier: Modifier = Modifier,
+    status: VisorBracketStatus = VisorBracketStatus.IDLE,
+    accent: Color = VisorColors.AccentPrimary,
+) {
+    val leftColor = when (status) {
+        VisorBracketStatus.IDLE -> accent
+        VisorBracketStatus.ALERT -> VisorColors.Warning
+        VisorBracketStatus.DANGER -> VisorColors.Danger
+    }
+    val leftAlpha = if (status == VisorBracketStatus.IDLE) 0.55f else 0.90f
+    Canvas(modifier.fillMaxSize()) {
+        val h = size.height
+        val tick = 14.dp.toPx()
+        val arm = 26.dp.toPx()
+        val inset = 3.dp.toPx()
+        val top = h * 0.50f - arm
+        val bottom = h * 0.50f + arm
+        // Мягкое свечение: три прохода с падающей альфой и растущей толщиной.
+        fun bracket(x: Float, toRight: Boolean, color: Color, alpha: Float) {
+            val dir = if (toRight) 1f else -1f
+            val widths = listOf(4.dp.toPx() to 0.10f, 2.dp.toPx() to 0.24f, 1.1.dp.toPx() to 1f)
+            widths.forEach { (w, k) ->
+                val a = alpha * k
+                drawLine(color.copy(alpha = a), Offset(x, top), Offset(x, bottom), w)
+                drawLine(color.copy(alpha = a), Offset(x, top), Offset(x + dir * tick, top), w)
+                drawLine(color.copy(alpha = a), Offset(x, bottom), Offset(x + dir * tick, bottom), w)
+            }
+            // Центральный ромбовидный маркер режима.
+            drawLine(
+                color.copy(alpha = alpha),
+                Offset(x, h * 0.50f - 4.dp.toPx()),
+                Offset(x + dir * 4.dp.toPx(), h * 0.50f),
+                1.2.dp.toPx(),
+            )
+            drawLine(
+                color.copy(alpha = alpha),
+                Offset(x + dir * 4.dp.toPx(), h * 0.50f),
+                Offset(x, h * 0.50f + 4.dp.toPx()),
+                1.2.dp.toPx(),
+            )
+        }
+        bracket(inset, true, leftColor, leftAlpha)
+        bracket(size.width - inset, false, accent, 0.55f)
+    }
+}
+
+/**
+ * Угловой «визорный» виджет быстрого входа в `ФЛОТ`: скошенная капсула,
+ * векторный силуэт флагмана/носителя и подпись `ФЛОТ`.
+ */
+@Composable
+fun VisorFleetWidget(
+    onClick: () -> Unit,
+    accent: Color = VisorColors.AccentPrimary,
+    modifier: Modifier = Modifier,
+    label: String = "ФЛОТ",
+) {
+    VisorCapsuleBox(
+        onClick = onClick,
+        accent = accent,
+        chamfer = 6.dp,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+        modifier = modifier.heightIn(min = 34.dp),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorIcon(
+                imageVector = VisorIcons.shipSilhouette(com.voidalliances.core.model.ShipClass.CARRIER),
+                tint = accent,
+                size = 18.dp,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                VisorText(label, style = VisorType.label, color = VisorColors.AccentHighlight)
+                VisorText("НОСИТЕЛЬ", style = VisorType.micro, color = VisorColors.TextSecondary)
             }
         }
     }

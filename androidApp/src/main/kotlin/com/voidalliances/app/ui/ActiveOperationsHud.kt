@@ -91,6 +91,11 @@ fun ActiveOperationsHud(
      */
     contentMaxHeight: Dp = Dp.Unspecified,
     forceCollapse: Boolean = false,
+    /**
+     * Чип в нижнем левом углу HUD: раскрытый список операций рендерится ВЫШЕ
+     * чипа, чтобы панель не уходила за нижний край экрана.
+     */
+    anchorBottom: Boolean = false,
 ) {
     // По умолчанию список операций свёрнут в компактную кнопку `OPS · N`,
     // чтобы не загромождать карту системы и галактики.
@@ -358,12 +363,16 @@ fun ActiveOperationsHud(
     val totalOps = operations.size
 
     Column(
-        modifier = modifier.wrapContentSize(Alignment.TopStart),
+        modifier = modifier.wrapContentSize(if (anchorBottom) Alignment.BottomStart else Alignment.TopStart),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.Start,
     ) {
         val hasThreat = pendingRaids.isNotEmpty()
         val currentExpanded by rememberUpdatedState(expanded)
+
+        // [VISOR] Компактный скошенный чип `ОПЕРАЦИИ · N`.
+        @Composable
+        fun OperationsChip() {
         VisorChip(
             label = if (expanded) "ОПЕРАЦИИ · $totalOps ▴" else "ОПЕРАЦИИ · $totalOps ▾",
             selected = expanded,
@@ -384,9 +393,13 @@ fun ActiveOperationsHud(
             contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
             modifier = Modifier
                 .widthIn(min = 104.dp, max = 168.dp)
-                .height(24.dp),
+                .heightIn(min = 24.dp),
+            shape = remember { VisorCapsuleShape(5.dp) },
         )
+        }
 
+        @Composable
+        fun OperationsPanel() {
         if (expanded && !forceCollapse) {
             VisorPanel(
                 // [V11-06] Шире панель: в 256 dp колонии и аномалии обрезались
@@ -452,6 +465,15 @@ fun ActiveOperationsHud(
                     }
                 }
             }
+        }
+        }
+
+        if (anchorBottom) {
+            OperationsPanel()
+            OperationsChip()
+        } else {
+            OperationsChip()
+            OperationsPanel()
         }
     }
 }

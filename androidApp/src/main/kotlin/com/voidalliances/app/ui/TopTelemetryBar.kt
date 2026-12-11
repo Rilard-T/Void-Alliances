@@ -101,19 +101,18 @@ fun TopTelemetryBar(
     empireStock: Boolean = false,
     themeAccent: Color = player.faction.visorAccent(),
     themeSecondary: Color = player.faction.visorSecondary(),
+    /** Мелкий подзаголовок профиля: `СИСТЕМА · SOL` / `ГАЛАКТИКА` / `БАЗА · HELIOS PRIME`. */
+    screenLabel: String = "",
     modifier: Modifier = Modifier,
 ) {
     val accent = themeAccent
-    val barShape = remember { TacticalChamferShape(6.dp) }
-    val barBg = LocalVisorPalette.current.panelBg
+    val iconShape = remember { VisorCapsuleShape(4.dp) }
+    // Три независимые плавающие капсулы: сплошной полосы и её подложки больше нет,
+    // поэтому пространство между ними прозрачно и не перехватывает жесты камеры.
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 36.dp)
-            .clip(barShape)
-            .background(barBg.copy(alpha = 0.90f), barShape)
-            .border(1.dp, accent.copy(alpha = 0.40f), barShape)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .heightIn(min = 34.dp),
     ) {
         val compact = compactOverride ?: (maxWidth < 680.dp)
         val density = LocalDensity.current
@@ -127,48 +126,79 @@ fun TopTelemetryBar(
         // из тех же composable, что и финальный бар, поэтому внутренние отступы
         // VisorButton, FactionTag, склада и настроек учитываются вёрсткой,
         // а не повторяются в ручной модели ширин.
+        // [VISOR] Слева сверху — компактная скошенная капсула профиля:
+        // эмблема фракции, `ИМЯ · Фракция` и мелкий подзаголовок текущего экрана.
         val leftCluster: @Composable (TopBarTier) -> Unit = { tier ->
-            Row(
-                modifier = Modifier.pointerInput(Unit) { detectTapGestures { currentOnProfileClick() } },
-                verticalAlignment = Alignment.CenterVertically,
+            VisorCapsuleBox(
+                onClick = { currentOnProfileClick() },
+                accent = accent,
+                chamfer = if (forceCompact) 6.dp else 7.dp,
+                containerAlpha = VISOR_CAPSULE_ALPHA,
+                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                PlayerAvatar(player.faction, player.nickname, size = avatarSize)
-                Spacer(Modifier.width(3.dp))
-                VisorText(
-                    player.nickname.uppercase(Locale.US),
-                    style = VisorType.label,
-                    color = VisorColors.TextPrimary,
-                    modifier = Modifier.widthIn(
-                        max = when (tier) {
-                            TopBarTier.LONG -> 112.dp
-                            TopBarTier.SHORT -> if (compact) 58.dp else 84.dp
-                            TopBarTier.DENSE -> 40.dp
-                        },
-                    ),
-                )
-                // Значок фракции — часть той же плашки: отдельного входа
-                // в профиль/империю он не создаёт.
-                Spacer(Modifier.width(3.dp))
-                FactionTag(player.faction, iconOnly = tier == TopBarTier.DENSE)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorIcon(
+                        imageVector = VisorIcons.factionEmblem(player.faction),
+                        tint = accent,
+                        size = 12.dp,
+                    )
+                    PlayerAvatar(player.faction, player.nickname, size = avatarSize - 2.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                        VisorText(
+                            "${player.nickname.uppercase(Locale.US)} · ${player.faction.shortTag()}",
+                            style = if (forceCompact) VisorType.micro else VisorType.label,
+                            color = VisorColors.TextPrimary,
+                            modifier = Modifier.widthIn(
+                                max = when (tier) {
+                                    TopBarTier.LONG -> 150.dp
+                                    TopBarTier.SHORT -> if (compact) 96.dp else 122.dp
+                                    TopBarTier.DENSE -> 84.dp
+                                },
+                            ),
+                        )
+                        if (screenLabel.isNotBlank()) {
+                            VisorText(
+                                screenLabel,
+                                style = VisorType.micro.copy(letterSpacing = 0.6.sp),
+                                color = VisorColors.TextSecondary,
+                                modifier = Modifier.widthIn(
+                                    max = when (tier) {
+                                        TopBarTier.LONG -> 150.dp
+                                        TopBarTier.SHORT -> if (compact) 96.dp else 122.dp
+                                        TopBarTier.DENSE -> 84.dp
+                                    },
+                                ),
+                            )
+                        }
+                    }
+                }
             }
         }
         // Единственный вход в сводку «Империя» — чип колонии в нижнем HUD.
         // Капсула склада здесь только показывает ресурсы и не кликабельна.
         // Вне планеты слева стоит `Σ` — это суммарный склад всех колоний,
         // а не склад выбранной планеты.
+        // [VISOR] По центру сверху — жёстко центрированная трапециевидная капсула склада.
         val resourcesCluster: @Composable (TopBarTier) -> Unit = { tier ->
+            VisorCapsule(
+                accent = accent,
+                containerAlpha = VISOR_CAPSULE_ALPHA,
+                shape = remember { VisorTrapezoidShape(topCut = 9.dp, bottomCut = 4.dp) },
+                contentPadding = PaddingValues(
+                    horizontal = when (tier) {
+                        TopBarTier.LONG -> 9.dp
+                        TopBarTier.SHORT -> 6.dp
+                        TopBarTier.DENSE -> 4.dp
+                    },
+                    vertical = 2.dp,
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
             Row(
-                modifier = Modifier
-                    .background(VisorColors.Void.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
-                    .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
-                    .padding(
-                        horizontal = when (tier) {
-                            TopBarTier.LONG -> 7.dp
-                            TopBarTier.SHORT -> 5.dp
-                            TopBarTier.DENSE -> 3.dp
-                        },
-                        vertical = 2.dp,
-                    ),
                 horizontalArrangement = Arrangement.spacedBy(
                     when (tier) {
                         TopBarTier.LONG -> 8.dp
@@ -186,6 +216,7 @@ fun TopTelemetryBar(
                 HudResourceReadout(VisorIcons.ResourceGas, resources.gas, VisorColors.Gas, iconSize)
                 HudResourceReadout(VisorIcons.ResourceCrystal, resources.crystals, VisorColors.Crystals, iconSize)
                 HudResourceReadout(VisorIcons.ResourceVoidCores, voidCores.toDouble(), VisorColors.VoidCores, iconSize)
+            }
             }
         }
         // [QA-08] Разделы верхнего HUD — чистые векторные иконки с бейджами:
@@ -215,6 +246,8 @@ fun TopTelemetryBar(
                             onClick = openFleet,
                             accent = accent,
                             size = iconSize,
+                            shape = iconShape,
+                            containerAlpha = VISOR_CAPSULE_ALPHA,
                         )
                     }
                     onContractsClick?.let { openContracts ->
@@ -224,6 +257,8 @@ fun TopTelemetryBar(
                             onClick = openContracts,
                             accent = VisorColors.VoidCores,
                             size = iconSize,
+                            shape = iconShape,
+                            containerAlpha = VISOR_CAPSULE_ALPHA,
                             badge = if (availableContracts > 0) "$availableContracts" else null,
                             badgeColor = VisorColors.VoidCores,
                         )
@@ -235,6 +270,8 @@ fun TopTelemetryBar(
                             onClick = openTech,
                             accent = themeSecondary,
                             size = iconSize,
+                            shape = iconShape,
+                            containerAlpha = VISOR_CAPSULE_ALPHA,
                             badge = if (availableTech > 0) "$availableTech" else null,
                             badgeColor = themeSecondary,
                         )
@@ -253,6 +290,8 @@ fun TopTelemetryBar(
                             else -> VisorColors.TextSecondary
                         },
                         size = iconSize,
+                        shape = iconShape,
+                        containerAlpha = VISOR_CAPSULE_ALPHA,
                         badge = when {
                             hasRaidUnread -> "!"
                             unreadEmpireEvents > 0 -> "$unreadEmpireEvents"
@@ -270,6 +309,8 @@ fun TopTelemetryBar(
                         onClick = onAllianceClick,
                         accent = if (pendingAllianceApps > 0) VisorColors.VoidCores else themeSecondary,
                         size = iconSize,
+                        shape = iconShape,
+                        containerAlpha = VISOR_CAPSULE_ALPHA,
                         badge = if (pendingAllianceApps > 0) "$pendingAllianceApps" else null,
                         badgeColor = VisorColors.VoidCores,
                     )
@@ -279,6 +320,8 @@ fun TopTelemetryBar(
                         onClick = onCycleSpeed,
                         accent = themeSecondary,
                         size = iconSize,
+                        shape = iconShape,
+                        containerAlpha = VISOR_CAPSULE_ALPHA,
                         badge = speedLabel,
                         badgeColor = VisorColors.TextPrimary,
                     )
@@ -290,6 +333,8 @@ fun TopTelemetryBar(
                             onClick = { currentOnCosmeticsClick() },
                             accent = themeSecondary,
                             size = iconSize,
+                            shape = iconShape,
+                            containerAlpha = VISOR_CAPSULE_ALPHA,
                         )
                     }
                     // [T6] В публичном релизе кнопки DEV нет совсем.
@@ -309,17 +354,20 @@ fun TopTelemetryBar(
                         onClick = { currentOnSettingsClick() },
                         accent = accent,
                         size = iconSize,
+                        shape = iconShape,
+                        containerAlpha = VISOR_CAPSULE_ALPHA,
                     )
                 }
             }
         }
 
         SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
+            // Капсулы плавающие: зазор между ними — прозрачная зона для жестов.
             fun gapFor(tier: TopBarTier): Int = with(density) {
                 when (tier) {
-                    TopBarTier.LONG -> 5.dp
-                    TopBarTier.SHORT -> 3.dp
-                    TopBarTier.DENSE -> 2.dp
+                    TopBarTier.LONG -> 10.dp
+                    TopBarTier.SHORT -> 7.dp
+                    TopBarTier.DENSE -> 4.dp
                 }.roundToPx()
             }
 
@@ -909,8 +957,8 @@ private fun formatCacheSize(bytes: Long): String = when {
     else -> "$bytes Б"
 }
 
-@Preview(name = "TopTelemetryBar 800x360 (1.0x)", widthDp = 800, heightDp = 72, showBackground = true)
-@Preview(name = "TopTelemetryBar 800x360 (1.3x)", widthDp = 800, heightDp = 72, fontScale = 1.3f, showBackground = true)
+@Preview(name = "Visor Top HUD 800x360 (1.0x)", widthDp = 800, heightDp = 72, showBackground = true)
+@Preview(name = "Visor Top HUD 800x360 (1.3x)", widthDp = 800, heightDp = 72, fontScale = 1.3f, showBackground = true)
 @Composable
 private fun PreviewTopTelemetryBar800x360() {
     Box(Modifier.fillMaxWidth().background(VisorColors.Void).padding(8.dp)) {
@@ -924,6 +972,7 @@ private fun PreviewTopTelemetryBar800x360() {
             ),
             resources = Resources(metal = 12_400.0, gas = 6_200.0, crystals = 1_850.0),
             voidCores = 250L,
+            screenLabel = "СИСТЕМА · SOL",
             onProfileClick = {},
             onSettingsClick = {},
             onCosmeticsClick = {},

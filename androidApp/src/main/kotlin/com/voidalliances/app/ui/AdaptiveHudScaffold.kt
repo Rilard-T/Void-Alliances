@@ -150,6 +150,8 @@ fun AdaptiveBottomHudBar(
     onOpenContracts: (() -> Unit)? = null,
     onOpenTech: (() -> Unit)? = null,
     onOpenDebugLog: (() -> Unit)? = null,
+    /** Кнопка `ДОМ` на нижней панели Галактики: возврат в родную систему. */
+    onHomeClick: (() -> Unit)? = null,
     activeRaids: List<ActiveRaid> = emptyList(),
     now: Long = System.currentTimeMillis(),
 ) {
@@ -162,6 +164,10 @@ fun AdaptiveBottomHudBar(
     val tightText = density.fontScale > 1.15f
     val rowSpacing = if (tightText) 4.dp else 6.dp
     val compactSideLabels = spec.widthClass != HudWidthClass.WIDE || tightText
+    val chipShape = remember { VisorCapsuleShape(5.dp) }
+    // Угловой виджет `ФЛОТ` живёт только на СИСТЕМЕ и ГАЛАКТИКЕ и скрывается
+    // при открытой шторке действий или открытой Split-панели колонии.
+    val showFleetWidget = !overlayOpen && scale != MapScale.BASE && onOpenFleetTroops != null
 
     // Три независимых слота (CenterStart / Center / CenterEnd):
     // центральный переключатель ГАЛАКТИКА / СИСТЕМА / БАЗА абсолютно неподвижен
@@ -174,7 +180,7 @@ fun AdaptiveBottomHudBar(
         // [QA-03] Гибридная навигация: активная вкладка — пилюля, две другие —
         // компактные иконки. Центр больше не обрезается фиксированной шириной:
         // на 800×360 при fontScale 1.3 `БАЗА` всегда остаётся видимой.
-        val centerReserve = if (tightText) 196.dp else 186.dp
+        val centerReserve = if (tightText) 344.dp else 372.dp
         val sideMaxWidth = ((maxWidth - centerReserve - 12.dp) / 2f).coerceAtLeast(76.dp)
 
         Row(
@@ -190,6 +196,24 @@ fun AdaptiveBottomHudBar(
                 accent = accent,
                 onToggle = onToggleVisor,
             )
+            // [VISOR] `ДОМ` — только на Галактике: быстрый возврат в родную систему.
+            if (!overlayOpen && scale == MapScale.GALAXY && onHomeClick != null) {
+                VisorCapsuleBox(
+                    onClick = onHomeClick,
+                    accent = accent,
+                    chamfer = 5.dp,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier.heightIn(min = 26.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(imageVector = VisorIcons.Home, tint = accent, size = 12.dp)
+                        VisorText("ДОМ", style = VisorType.micro, color = VisorColors.TextPrimary)
+                    }
+                }
+            }
             if (!overlayOpen && currentColony != null) {
                 val currentDamaged = currentColony.slots.any { it.type != null && (it.damaged || it.integrity < 100) }
                 val soonestRaid = activeRaids.filter { it.arrivesAt > now }.minByOrNull { it.arrivesAt }
@@ -239,7 +263,8 @@ fun AdaptiveBottomHudBar(
                                 min = if (tightText) 88.dp else 104.dp,
                                 max = if (tightText) 152.dp else 192.dp,
                             )
-                            .height(24.dp),
+                            .height(26.dp),
+                        shape = chipShape,
                     )
                     if (onOpenEmpireOverview == null && colonyDropdownOpen) {
                         Popup(
@@ -298,12 +323,15 @@ fun AdaptiveBottomHudBar(
                 }
             }
             if (!overlayOpen && showInfoButton) {
-                VisorSecondaryButton(
-                    label = "ИНФО",
-                    accent = accent,
+                VisorCapsuleBox(
                     onClick = onInfoClick,
-                    modifier = Modifier.width(if (tightText) 44.dp else 50.dp).height(24.dp),
-                )
+                    accent = accent,
+                    chamfer = 5.dp,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier.heightIn(min = 26.dp),
+                ) {
+                    VisorText("ИНФО", style = VisorType.micro, color = VisorColors.TextPrimary)
+                }
                 // [UX-01] 2D-реестр слотов колонии рядом с управлением базой:
                 // иконка-ключ (36dp зона тапа) вместо вращения 3D-планеты.
                 if (onOpenBaseSlots != null) {
@@ -332,24 +360,32 @@ fun AdaptiveBottomHudBar(
             )
         }
 
-        // [QA-08] Флот / Контракты / Технологии живут в верхнем HUD на
-        // векторных иконках с бейджами: дублирующие текстовые кнопки снизу
-        // убраны, низ экрана освобождён под навигацию и ЛОГ.
+        // [VISOR] Справа снизу — угловой виджет быстрого входа в `ФЛОТ`
+        // (скрыт на БАЗЕ, при открытой шторке действий и на Split-экране колонии).
         if (!overlayOpen && onOpenDebugLog != null) {
             Row(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .widthIn(max = sideMaxWidth)
+                    .widthIn(max = sideMaxWidth + 96.dp)
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(rowSpacing),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                VisorSecondaryButton(
-                    label = "ЛОГ",
-                    accent = VisorColors.TextSecondary,
+                if (showFleetWidget) {
+                    VisorFleetWidget(
+                        onClick = { onOpenFleetTroops?.invoke() },
+                        accent = accent,
+                    )
+                }
+                VisorCapsuleBox(
                     onClick = onOpenDebugLog,
-                    modifier = Modifier.width(38.dp).height(24.dp),
-                )
+                    accent = VisorColors.TextSecondary,
+                    chamfer = 5.dp,
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 3.dp),
+                    modifier = Modifier.heightIn(min = 26.dp),
+                ) {
+                    VisorText("ЛОГ", style = VisorType.micro, color = VisorColors.TextSecondary)
+                }
             }
         }
     }
@@ -407,6 +443,7 @@ private fun AdaptiveHudPreviewSample() {
                     onSettingsClick = {},
                     compactOverride = spec.compactTopBar,
                     unreadEmpireEvents = 1,
+                    screenLabel = "БАЗА · HELIOS PRIME",
                 )
             },
             leftContent = { spec ->
@@ -454,6 +491,18 @@ private fun AdaptiveHudPreviewSample() {
             },
         )
     }
+}
+
+@Preview(name = "Visor HUD 800x360 (1.0x)", widthDp = 800, heightDp = 360, showBackground = true)
+@Composable
+private fun PreviewVisorHud800x360() {
+    AdaptiveHudPreviewSample()
+}
+
+@Preview(name = "Visor HUD 800x360 (1.3x)", widthDp = 800, heightDp = 360, fontScale = 1.3f, showBackground = true)
+@Composable
+private fun PreviewVisorHud800x360LargeFont() {
+    AdaptiveHudPreviewSample()
 }
 
 @Preview(name = "Compact 16:9 640x360", widthDp = 640, heightDp = 360, showBackground = true)
