@@ -160,8 +160,13 @@ fun ActionDrawer(
                 // Bounded region: a scrollable body, or content that pins its own action bar.
                 val contentModifier = Modifier.fillMaxWidth().weight(1f)
                 if (scrollable) {
+                    // [V33-13] Нижний отступ внутри прокрутки: последняя строка
+                    // (`Стоимость: ... MTL · ... GAS · ... CRY` у `ГЛУБОКОГО
+                    // СКАНЕРА`) не режется нижним краем панели пополам.
                     Column(
-                        contentModifier.verticalScroll(rememberScrollState()),
+                        contentModifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         content()

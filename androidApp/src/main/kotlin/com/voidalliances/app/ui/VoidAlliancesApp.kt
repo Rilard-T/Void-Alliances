@@ -1855,9 +1855,13 @@ fun VoidAlliancesApp(
                         },
                         // Дровер зажат в безопасной зоне МЕЖДУ верхним HUD-баром
                         // (MTL/GAS/CRY/VC + меню) и нижней навигацией.
+                        // [V33-10] Верхний отступ поднят до 66 dp: панель
+                        // `ПЕРЕБРОСКА` / `РЕЙД` / карточка планеты начинается
+                        // ниже ряда чипов `АЛЬЯНС / ФЛОТ / КОСМЕТИКА / 1X / DEV`
+                        // и не накрывает его даже при шрифте 1.3×.
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .padding(top = 52.dp, bottom = 38.dp, end = 6.dp)
+                            .padding(top = 66.dp, bottom = 42.dp, end = 6.dp)
                             .zIndex(15f),
                     ) {
                         when {

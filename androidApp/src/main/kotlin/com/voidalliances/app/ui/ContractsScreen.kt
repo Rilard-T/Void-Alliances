@@ -201,7 +201,11 @@ fun ContractsScreen(
                                 )
                             },
                             onClick = { planetId = planet.id },
-                            modifier = Modifier.heightIn(min = 24.dp),
+                            // [V33-14] Компактный чип: в полосу помещается больше
+                            // колоний (`UMBRA REACH` целиком), а прокрутка остаётся
+                            // горизонтальной и без обрезки по словам.
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                            modifier = Modifier.heightIn(min = 22.dp),
                         )
                         }
                     }
@@ -210,13 +214,15 @@ fun ContractsScreen(
                             contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
                         ) {
                             HudGlyph(HudIcons.Box, 13.dp, HudColors.Accent)
+                            // [V33-14] `СКЛАД` компактный: одна строка ресурсов
+                            // с переносом, чтобы правый край не уезжал за экран.
                             VisorText(
                                 formatResources(selectedPlanet.resources),
                                 style = VisorType.micro,
                                 color = VisorColors.TextPrimary,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 156.dp),
+                                modifier = Modifier.widthIn(max = 124.dp),
                             )
                         }
                     }

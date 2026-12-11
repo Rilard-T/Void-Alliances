@@ -435,8 +435,10 @@ fun PlanetBaseScreen(
             }
         }
 
-        // callout for the selected slot only
-        if (showCallouts) selectedSlotId?.let { sid ->
+        // [V33-11] Выноска выбранного слота — только при закрытой правой
+        // панели: при открытом дровере текст уходит под его левую границу
+        // и режется. На 3D-планете остаются компактные маркеры с уровнями.
+        if (showCallouts && !drawerOpen) selectedSlotId?.let { sid ->
             val index = planet.slots.indexOfFirst { it.slotId == sid }
             if (index in planet.slots.indices) {
                 val slot = planet.slots[index]
@@ -829,7 +831,10 @@ fun SystemMapLayer(
                             .wrapContentWidth()
                             .heightIn(min = 22.dp)
                             .pointerInput(p.id) { detectTapGestures { currentOnPlanet(currentPlanet) } }
-                            .background(VisorColors.BgDeep.copy(alpha = 0.68f), RoundedCornerShape(3.dp))
+                            // [V33-12] Тёмная подложка #080D16 @0.72: белые
+                            // названия `HELIOS PRIME` и `HORIZON GATE` не
+                            // сливаются с яркой короной звезды.
+                            .background(Color(0xFF080D16).copy(alpha = 0.72f), RoundedCornerShape(3.dp))
                             .padding(horizontal = 5.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
