@@ -60,6 +60,13 @@ fun StarSystem3DView(
     // [V23-01] Планета, у которой начинается отлёт: камера не показывает
     // крупный план звезды перед уходом в обзор.
     pullBackPlanetId: String? = null,
+    // [V25-01] Экран БАЗА: та же сцена системы плавно летит к выбранной
+    // колонии. `null` — обзор системы (СИСТЕМА).
+    basePlanetId: String? = null,
+    // [V25-01] DEV-косметика: подмена биома/владельца своей колонии на БАЗЕ.
+    basePlanetOverride: Planet? = null,
+    // [V25-01] Буфер проекций слотов выбранной планеты для 2D-выносок.
+    baseProjection: ScreenProjection? = null,
 ) {
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
     val activeSystemId = systemId ?: ownPlanet?.systemId
@@ -107,6 +114,10 @@ fun StarSystem3DView(
         // [V24-01] Смена системы создаёт новый буфер проекции: рендерер
         // переключается на него без пересоздания GL-контекста.
         renderer.projection = projection
+        // [V25-01] Экран БАЗА ведёт тот же рендерер: буфер слотов и
+        // DEV-косметика выбранной колонии.
+        renderer.baseProjection = baseProjection
+        scene.basePlanetOverride = basePlanetOverride
     }
     // [UX-03] Укрупнённый «настольный» масштаб карты системы: обзорная камера
     // стартует на 28% ближе, поэтому планеты читаются крупнее, а орбитальные
@@ -117,6 +128,8 @@ fun StarSystem3DView(
     // [V24-01] Смена системы: камера возвращается в обзор, GL-контекст остаётся.
     LaunchedEffect(activeSystemId) { renderer.resetToOverview() }
     LaunchedEffect(cameraFocus) { renderer.setCameraFocus(cameraFocus) }
+    // [V25-01] Единый бесшовный зум к своей колонии и плавный возврат.
+    LaunchedEffect(basePlanetId) { renderer.setBasePlanet(basePlanetId) }
     LaunchedEffect(renderer, pullBackToken) {
         if (pullBackToken > 0) renderer.beginPullBack(pullBackPlanetId)
     }

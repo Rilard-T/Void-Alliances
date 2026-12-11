@@ -4,6 +4,8 @@ import android.opengl.GLES30
 import android.opengl.Matrix
 import com.voidalliances.core.combat.CombatantType
 import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.BuildingSlot
+import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.MissionStatus
@@ -15,6 +17,7 @@ import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.WarpJumpWindow
 import com.voidalliances.app.debug.DevLog
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -63,6 +66,8 @@ class StarSystemScene {
     @Volatile var hostileMissionIds: Set<String> = emptySet()
     /** [V24-16] Планеты, где на орбите стоит флагман-носитель (`ShipClass.CARRIER`). */
     @Volatile var flagshipPlanetIds: Set<String> = emptySet()
+    /** [V25-01] DEV-косметика: подмена модели своей колонии на экране БАЗА. */
+    @Volatile var basePlanetOverride: Planet? = null
 
     /**
      * Непрерывное игровое время для рендера.
@@ -81,6 +86,8 @@ class StarSystemRenderer(
     // [V24-01] Рендерер живёт дольше одного экрана: буфер проекции можно
     // заменить при смене системы без пересоздания GL-контекста.
     @Volatile var projection: ScreenProjection?,
+    // [V25-01] Экранные проекции слотов выбранной планеты на экране БАЗА.
+    @Volatile var baseProjection: ScreenProjection? = null,
     private val scene: StarSystemScene,
     meshProvider: MeshProvider = ProceduralMeshProvider(),
     private val textureProvider: TextureProvider = NoTextureProvider,
@@ -131,6 +138,21 @@ class StarSystemRenderer(
     private var focusBlend: Float = 0f
     private var currentShiftNdc: Float = FOCUS_SCREEN_SHIFT_NDC
     private var lastFrameNanos: Long = 0L
+
+    // [V25-01] Режим камеры PLANET_BASE: единый бесшовный зум к выбранной
+    // планете внутри сцены системы (без второго GLSurfaceView).
+    @Volatile private var basePlanetId: String? = null
+    private var baseBlend: Float = 0f
+    private var baseAnimStartMs: Long = 0L
+    private var baseAnimEndMs: Long = 0L
+    private var baseAnimFrom: Float = 0f
+    private var baseAnimTo: Float = 0f
+    private var preBaseDistance: Float = 0f
+    // Матрица сферы выбранной планеты: по ней же проецируются слоты, поэтому
+    // 2D-выноски сидят точно на 3D-площадках в одном кадре.
+    private val focusedPlanetModel = FloatArray(16)
+    private val surfaceModel = FloatArray(16)
+    private val surfaceMvp = FloatArray(16)
 
     // [T1] Управляемый цикл отрисовки: пока камера движется (жест, фокус,
     // догон зума, инерция), GLSurfaceView держит высокий FPS, затем спокойный.
@@ -254,7 +276,44 @@ class StarSystemRenderer(
         // догоняет её плавно в onDrawFrame, поэтому после отпускания жеста
         // камера не «откатывается» и не прыгает. Ручной pinch отменяет автооткат.
         preFocusDistance = null
+        if (baseBlend > 0.001f || basePlanetId != null) {
+            // [V25-01] На БАЗЕ ручной зум остаётся в безопасных пределах:
+            // ближняя плоскость не срезает сферу, а отлёт не выкидывает в обзор.
+            desiredDistance = (desiredDistance / scaleFactor)
+                .coerceIn(BASE_ZOOM_MIN_DISTANCE, BASE_ZOOM_MAX_DISTANCE)
+            return
+        }
         desiredDistance = (desiredDistance / scaleFactor).coerceIn(MIN_ZOOM_DISTANCE, MAX_ZOOM_DISTANCE)
+    }
+
+    /**
+     * [V25-01] Вход на свою колонию: камера из системы плавно подлетает к той же
+     * 3D-сфере планеты (450–550 мс, `cubicOut`). `null` — плавный возврат
+     * в обзор системы (~320 мс).
+     */
+    fun setBasePlanet(planetId: String?) {
+        markActive()
+        if (planetId != null) {
+            if (planetId == basePlanetId && baseBlend >= 0.999f) return
+            if (baseBlend <= 0.001f) preBaseDistance = desiredDistance
+            basePlanetId = planetId
+            preFocusDistance = null
+            yawVel = 0f
+            pitchVel = 0f
+            desiredDistance = BASE_ORBIT_DISTANCE
+            startBaseAnim(1f, BASE_APPROACH_MS)
+        } else if (basePlanetId != null) {
+            desiredDistance = (if (preBaseDistance > 0f) preBaseDistance else OVERVIEW_DISTANCE)
+                .coerceIn(MIN_ZOOM_DISTANCE, MAX_ZOOM_DISTANCE)
+            startBaseAnim(0f, BASE_EXIT_MS)
+        }
+    }
+
+    private fun startBaseAnim(to: Float, durationMs: Long) {
+        baseAnimStartMs = android.os.SystemClock.uptimeMillis()
+        baseAnimEndMs = baseAnimStartMs + durationMs.coerceAtLeast(1L)
+        baseAnimFrom = baseBlend
+        baseAnimTo = to
     }
 
     /**
@@ -267,6 +326,11 @@ class StarSystemRenderer(
         focusPlanetId = null
         preFocusDistance = null
         pullBackPlanetId = null
+        basePlanetId = null
+        baseBlend = 0f
+        baseAnimEndMs = 0L
+        baseAnimTo = 0f
+        preBaseDistance = 0f
         distance = OVERVIEW_DISTANCE
         desiredDistance = OVERVIEW_DISTANCE
         camTargetX = 0f
@@ -290,6 +354,14 @@ class StarSystemRenderer(
         cameraFocus = null
         focusPlanetId = null
         preFocusDistance = null
+        // [V25-01] Возврат с БАЗЫ уже начат режимом PLANET_BASE: не прыгаем
+        // повторно к планете, а просто уходим в обзор системы.
+        if (baseBlend > 0.001f || basePlanetId != null) {
+            pullBackPlanetId = null
+            desiredDistance = OVERVIEW_DISTANCE
+            preBaseDistance = 0f
+            return
+        }
         // [V23-01] Отлёт начинается у самой планеты, а не у звезды: на первом
         // кадре камера наводится на неё, затем уезжает в обзор системы.
         pullBackPlanetId = planetId
@@ -315,6 +387,9 @@ class StarSystemRenderer(
         val previous = cameraFocus
         cameraFocus = focus
         focusPlanetId = (focus as? SystemCameraFocus.PlanetFocus)?.planetId
+        // [V25-01] На БАЗЕ дистанцией управляет режим PLANET_BASE: смена
+        // системного фокуса не должна откатывать камеру в обзор.
+        if (baseBlend > 0.001f || basePlanetId != null) return
         if (focus != null) {
             if (previous == null) {
                 preFocusDistance = desiredDistance
@@ -426,6 +501,36 @@ class StarSystemRenderer(
             planetWorldPosInto(planet, index, planetPositions[index])
         }
 
+        // [V25-01] `baseBlend` ведётся по времени кадра (cubicOut), поэтому
+        // переход СИСТЕМА -> БАЗА идёт ровно 500 мс, а обратный — 320 мс.
+        val baseNowMs = android.os.SystemClock.uptimeMillis()
+        if (baseAnimEndMs > 0L) {
+            if (baseNowMs >= baseAnimEndMs) {
+                baseBlend = baseAnimTo
+                baseAnimEndMs = 0L
+                if (baseBlend <= 0.001f) {
+                    baseBlend = 0f
+                    basePlanetId = null
+                }
+            } else {
+                val raw = ((baseNowMs - baseAnimStartMs).toFloat() /
+                    (baseAnimEndMs - baseAnimStartMs).toFloat()).coerceIn(0f, 1f)
+                val inv = 1f - raw
+                val eased = 1f - inv * inv * inv
+                baseBlend = baseAnimFrom + (baseAnimTo - baseAnimFrom) * eased
+            }
+            markActive()
+        }
+        val baseIdx = basePlanetId?.let { id -> planets.indexOfFirst { it.id == id } } ?: -1
+        // [V25-01] DEV-косметика: на БАЗЕ разрешена подмена модели колонии.
+        val basePlanet = if (baseIdx >= 0) {
+            scene.basePlanetOverride?.takeIf { it.id == planets[baseIdx].id } ?: planets[baseIdx]
+        } else {
+            null
+        }
+        // [V25-01] «Шум» системы плавно гаснет на ближнем зуме.
+        val systemDetail = 1f - baseBlend
+
         val missionPoses = missionPosesBuf
         missionPoses.clear()
         missions.forEach { mission ->
@@ -457,7 +562,11 @@ class StarSystemRenderer(
         }
 
         val activeFocus = cameraFocus
-        val focusResolution = when (activeFocus) {
+        val focusResolution = if (baseIdx >= 0) {
+            // [V25-01] На БАЗЕ камера жёстко ведёт выбранную планету в её
+            // актуальных мировых координатах: сфера не уплывает из-под пальца.
+            Triple(planetPositions[baseIdx], BASE_SCREEN_SHIFT_NDC, 16f)
+        } else when (activeFocus) {
             is SystemCameraFocus.PlanetFocus -> {
                 val idx = planets.indexOfFirst { it.id == activeFocus.planetId }
                 if (idx >= 0) Triple(planetPositions[idx], FOCUS_SCREEN_SHIFT_NDC, 9f) else null
@@ -512,7 +621,9 @@ class StarSystemRenderer(
         val cosY = cos(yaw)
         val sinY = sin(yaw)
         val aspect = width.coerceAtLeast(1).toFloat() / height.coerceAtLeast(1).toFloat()
-        val lateralOffset = currentShiftNdc * distance * TAN_HALF_FOV * aspect * focusBlend
+        // Сдвиг под Split-панель растёт пропорционально `baseBlend`.
+        val shiftNdc = if (baseIdx >= 0) currentShiftNdc * baseBlend else currentShiftNdc
+        val lateralOffset = shiftNdc * distance * TAN_HALF_FOV * aspect * focusBlend
         val lookX = camTargetX + cosY * lateralOffset
         val lookY = camTargetY
         val lookZ = camTargetZ - sinY * lateralOffset
@@ -544,7 +655,7 @@ class StarSystemRenderer(
             center = floatArrayOf(0f, 0f, 0f),
             size = starMat.glowSize,
             color = starMat.corona,
-            intensity = 0.65f,
+            intensity = 0.65f * (1f - 0.4f * baseBlend),
             falloff = 2.7f,
             viewProj = vpMatrix,
             eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
@@ -564,6 +675,11 @@ class StarSystemRenderer(
         GLES30.glFrontFace(GLES30.GL_CCW)
         // Planets: static positions on orbit rings.
         planets.forEachIndexed { index, planet ->
+            // [V25-01] На ближнем зуме остальные планеты уже вне кадра:
+            // их не рисуем, чтобы оставить чистый космос.
+            if (index != baseIdx && baseBlend > 0.7f) return@forEachIndexed
+            // [V25-01] На БАЗЕ выбранная планета может идти с DEV-косметикой.
+            val renderPlanet = if (index == baseIdx && basePlanet != null) basePlanet else planet
             val pos = planetPositions[index]
             val px = pos[0]
             val py = pos[1]
@@ -573,7 +689,7 @@ class StarSystemRenderer(
             // Fixed axial tilt (15-23 deg) + own spin: orbital motion (px/py/pz
             // above) stays independent from the planet's rotation around its poles.
             val spinDeg = (simulationSeconds(now) * 4.5 % 360.0).toFloat()
-            val tiltDeg = 15f + ((planet.id.hashCode() and 0x7fffffff) % 9)
+            val tiltDeg = 15f + ((renderPlanet.id.hashCode() and 0x7fffffff) % 9)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, px, py, pz)
             Matrix.rotateM(modelMatrix, 0, tiltDeg, 1f, 0f, 0f)
@@ -583,9 +699,9 @@ class StarSystemRenderer(
             planetProgram.use()
             planetProgram.setMat4("uMvp", planetMvp)
             planetProgram.setMat4("uModel", modelMatrix)
-            planetProgram.setInt("uBiome", SceneLayout.biomeIndex(planet.biome))
+            planetProgram.setInt("uBiome", SceneLayout.biomeIndex(renderPlanet.biome))
             planetProgram.setFloat("uTime", (now % 100000) / 1000f)
-            planetProgram.setFloat("uSeed", (planet.id.hashCode() and 0xffff).toFloat() / 65535f * 10f)
+            planetProgram.setFloat("uSeed", (renderPlanet.id.hashCode() and 0xffff).toFloat() / 65535f * 10f)
             // Свет звезды: L — единичный вектор ОТ планеты К звезде (в центр
             // системы). Раньше здесь стоял фиксированный наклон, и дневная
             // сторона оказывалась отвёрнутой от звезды.
@@ -593,12 +709,14 @@ class StarSystemRenderer(
             planetProgram.setVec3("uLightDir", -px / ln, -py / ln, -pz / ln)
             planetProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
             planetProgram.setVec3("uAtmosphere", currentAccent.r, currentAccent.g, currentAccent.b)
-            val textures = texturesFor(planet)
+            val textures = texturesFor(renderPlanet)
             val dayMap = textureProvider.texture(textures.dayMap)
             val emissiveMap = textures.emissiveMap?.let(textureProvider::texture)
             planetProgram.setInt("uHasTexture", if (dayMap != null) 1 else 0)
             planetProgram.setInt("uHasEmissive", if (emissiveMap != null) 1 else 0)
-            planetProgram.setFloat("uEmissiveStrength", textures.emissiveStrength)
+            // [V25-01] На БАЗЕ уважаем ручной пресет свечения из настроек.
+            val baseEmissive = if (index == baseIdx) PlanetLightSettings.emissive else 1f
+            planetProgram.setFloat("uEmissiveStrength", textures.emissiveStrength * baseEmissive)
             if (dayMap != null) {
                 planetProgram.setInt("uDayMap", 0)
                 dayMap.bind(0)
@@ -608,6 +726,23 @@ class StarSystemRenderer(
                 emissiveMap.bind(1)
             }
             meshCache.get(MeshKeys.PLANET).draw()
+
+            // [V25-01] Поверхностные площадки и ПВО выбранной планеты —
+            // той же моделью сферы, без отдельного GLSurfaceView.
+            if (index == baseIdx && basePlanet != null && baseBlend > 0.1f) {
+                System.arraycopy(modelMatrix, 0, focusedPlanetModel, 0, 16)
+                drawFocusedPlanetSurface(
+                    shipProgram = shipProgram,
+                    planet = basePlanet,
+                    planetModel = focusedPlanetModel,
+                    lightX = -px / ln,
+                    lightY = -py / ln,
+                    lightZ = -pz / ln,
+                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                    alpha = ((baseBlend - 0.1f) / 0.9f).coerceIn(0f, 1f),
+                )
+                GLES30.glDisable(GLES30.GL_BLEND)
+            }
         }
         GLES30.glDisable(GLES30.GL_CULL_FACE)
 
@@ -615,6 +750,7 @@ class StarSystemRenderer(
         // Ось вращения и атмосфера читают глубину, но не пишут её: сфера планеты
         // честно перекрывает всё, что за ней.
         planets.forEachIndexed { index, planet ->
+            if (index != baseIdx && baseBlend > 0.7f) return@forEachIndexed
             val pos = planetPositions[index]
             val px = pos[0]
             val py = pos[1]
@@ -622,6 +758,8 @@ class StarSystemRenderer(
             val tiltDeg = 15f + ((planet.id.hashCode() and 0x7fffffff) % 9)
 
             // Visible rotation axis (tilted 15-23 deg) so spin reads separately from orbit.
+            // [V25-01] На ближнем зуме ось убирается: остаётся чистая сфера.
+            val axisBlend = if (index == baseIdx) 1f - baseBlend else systemDetail
             val tiltRad = Math.toRadians(tiltDeg.toDouble())
             val axisY = kotlin.math.cos(tiltRad).toFloat()
             val axisZ = kotlin.math.sin(tiltRad).toFloat()
@@ -630,7 +768,9 @@ class StarSystemRenderer(
             val axisEnd = floatArrayOf(px, py - axisY * pole, pz - axisZ * pole)
             GLES30.glEnable(GLES30.GL_BLEND)
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
-            drawBeam(axisStart, axisEnd, 0.018f, currentAccent, 0.55f, vpMatrix)
+            if (axisBlend > 0.01f) {
+                drawBeam(axisStart, axisEnd, 0.018f, currentAccent, 0.55f * axisBlend, vpMatrix)
+            }
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
 
             // Atmosphere halo for owned planets.
@@ -659,11 +799,13 @@ class StarSystemRenderer(
         // Depth-тест включён, а глубина не пишется: сфера планеты перекрывает
         // проходящие за ней и внутри неё участки орбиты.
         planets.forEach { planet ->
-            drawOrbitRing(OrbitalMotion.radius(planet.orbit))
+            // [V25-01] Орбиты плавно гаснут по мере подлёта к колонии.
+            drawOrbitRing(OrbitalMotion.radius(planet.orbit), alpha = 0.32f * systemDetail)
         }
 
         // Anomalies: static octahedron markers with glow (no orbital rotation).
-        anomalies.forEachIndexed { index, anomaly ->
+        // [V25-01] На ближнем зуме БАЗЫ маркеры системы гаснут.
+        if (systemDetail > 0.4f) anomalies.forEachIndexed { index, anomaly ->
             if (!anomaly.isActiveAt(now)) return@forEachIndexed
             val pos = anomalyWorldPos(anomaly, index)
             val ax = pos[0]
@@ -711,20 +853,22 @@ class StarSystemRenderer(
         }
 
         // Moving 3D fleet ships (missions + stationed orbital patrol) + screen projection for labels.
-        missionPoses.forEach { pose ->
-            if (pose != null) {
-                drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ, now)
+        if (systemDetail > 0.4f) {
+            missionPoses.forEach { pose ->
+                if (pose != null) {
+                    drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ, now)
+                }
             }
-        }
-        stationedPoses.forEach { pose ->
-            if (pose != null) {
-                drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ, now)
+            stationedPoses.forEach { pose ->
+                if (pose != null) {
+                    drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ, now)
+                }
             }
         }
 
         // Предпрыжковое окно 5–10 с: подсвечиваем точку выхода в варп на границе
         // и ведём к ней вектор от корабля, чтобы прыжок не выглядел уходом за экран.
-        missions.forEachIndexed { i, mission ->
+        if (systemDetail > 0.4f) missions.forEachIndexed { i, mission ->
             val leg = scene.crossSystemLegs[mission.missionId] ?: return@forEachIndexed
             val departing = WarpJumpWindow.departing(mission.status == MissionStatus.RETURNING, leg.leaving)
             val indication = WarpJumpWindow.indication(
@@ -758,6 +902,17 @@ class StarSystemRenderer(
             }
             GLES30.glDepthMask(true)
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        }
+
+        // [V25-01] 2D-выноски слотов выбранной планеты на экране БАЗА:
+        // публикуются в том же кадре и теми же матрицами, что сфера.
+        val slotsProjection = baseProjection
+        if (slotsProjection != null) {
+            slotsProjection.begin()
+            if (baseIdx >= 0 && basePlanet != null && baseBlend > 0.35f) {
+                publishFocusedPlanetSlots(basePlanet, focusedPlanetModel, eyeX, eyeY, eyeZ, slotsProjection)
+            }
+            slotsProjection.commit()
         }
 
         // Publish planet + anomaly + mission + stationed fleet screen positions for the Compose overlay.
@@ -801,6 +956,146 @@ class StarSystemRenderer(
         }
         projection?.commit()
         renderedFrames++
+    }
+
+    /**
+     * [V25-01] Поверхностные 3D-площадки и здания выбранной планеты.
+     *
+     * Строятся в локальных координатах той же сферы, что нарисована в сцене
+     * системы, поэтому переход СИСТЕМА ↔ БАЗА не даёт второй планеты и скачка
+     * масштаба. Свет — реальное направление на звезду системы.
+     */
+    private fun drawFocusedPlanetSurface(
+        shipProgram: GlProgram,
+        planet: Planet,
+        planetModel: FloatArray,
+        lightX: Float,
+        lightY: Float,
+        lightZ: Float,
+        eyeX: Float,
+        eyeY: Float,
+        eyeZ: Float,
+        alpha: Float,
+    ) {
+        if (alpha < 0.12f) return
+        val slots = planet.slots
+        if (slots.isEmpty()) return
+        val sp = shipProgram
+        sp.use()
+        sp.setInt("uHasTexture", 0)
+        sp.setVec3("uAccent", accent.r, accent.g, accent.b)
+        sp.setVec3("uLightDir", lightX, lightY, lightZ)
+        sp.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glDisable(GLES30.GL_BLEND)
+
+        slots.forEachIndexed { i, slot ->
+            val type = slot.type ?: return@forEachIndexed
+            if (slot.level <= 0 && !slot.isUpgrading) return@forEachIndexed
+
+            // [V11-11] ПВО стоит на поверхности: тот же якорь, что у её выноски.
+            val dir = if (slot.isOrbitalSlot) GEOSTATIONARY_LOCAL_DIR else SceneLayout.slotDirection(i)
+            System.arraycopy(planetModel, 0, surfaceModel, 0, 16)
+            // Втапливаем основание в единичную сферу, чтобы здания не висли.
+            Matrix.translateM(surfaceModel, 0, dir[0] * 0.985f, dir[1] * 0.985f, dir[2] * 0.985f)
+            val dx = dir[0]
+            val dy = dir[1]
+            val dz = dir[2]
+            val lenXz = sqrt(dx * dx + dz * dz)
+            if (lenXz > 1e-4f) {
+                val angleDeg = Math.toDegrees(atan2(lenXz.toDouble(), dy.toDouble())).toFloat()
+                Matrix.rotateM(surfaceModel, 0, angleDeg, dz, 0f, -dx)
+            } else if (dy < 0f) {
+                Matrix.rotateM(surfaceModel, 0, 180f, 1f, 0f, 0f)
+            }
+
+            val levelScale = 0.08f + (slot.level.coerceIn(1, 10) - 1) * 0.005f
+            Matrix.scaleM(surfaceModel, 0, levelScale, levelScale, levelScale)
+            Matrix.multiplyMM(surfaceMvp, 0, vpMatrix, 0, surfaceModel, 0)
+
+            val meshKey = when {
+                slot.isOrbitalSlot -> MeshKeys.TURRET
+                type == BuildingType.HQ -> MeshKeys.BUILDING_HQ
+                type == BuildingType.METAL_MINE ||
+                    type == BuildingType.GAS_EXTRACTOR ||
+                    type == BuildingType.CRYSTAL_SYNTHESIZER ||
+                    type == BuildingType.STORAGE -> MeshKeys.BUILDING_MINE
+                type == BuildingType.SHIPYARD ||
+                    type == BuildingType.BARRACKS ||
+                    type == BuildingType.ORBITAL_DEFENSE -> MeshKeys.BUILDING_YARD
+                else -> MeshKeys.BUILDING_TECH
+            }
+            sp.setMat4("uMvp", surfaceMvp)
+            sp.setMat4("uModel", surfaceModel)
+            when (meshKey) {
+                MeshKeys.TURRET -> sp.setVec3("uColor", 0.66f, 0.74f, 0.86f)
+                MeshKeys.BUILDING_HQ -> sp.setVec3("uColor", 0.62f, 0.72f, 0.85f)
+                MeshKeys.BUILDING_MINE -> sp.setVec3("uColor", 0.74f, 0.58f, 0.40f)
+                MeshKeys.BUILDING_YARD -> sp.setVec3("uColor", 0.56f, 0.66f, 0.76f)
+                else -> sp.setVec3("uColor", 0.46f, 0.70f, 0.84f)
+            }
+            // [V25-01] Свечение построек мягко проявляется вместе с baseBlend.
+            sp.setFloat("uGlow", if (slot.isUpgrading) 0.55f else 0.25f)
+            sp.setFloat("uEmissive", (if (slot.isUpgrading) 0.25f else 0.12f) * alpha)
+            meshCache.get(meshKey).draw()
+        }
+        GLES30.glDisable(GLES30.GL_BLEND)
+    }
+
+    /**
+     * [V25-01] Публикует экранные позиции слотов выбранной планеты.
+     * Мировые точки берутся из матрицы сферы кадра, поэтому 2D-маркеры
+     * сидят ровно на 3D-площадках без дёрганий.
+     */
+    private fun publishFocusedPlanetSlots(
+        planet: Planet,
+        model: FloatArray,
+        eyeX: Float,
+        eyeY: Float,
+        eyeZ: Float,
+        slotsProjection: ScreenProjection,
+    ) {
+        val slots = planet.slots
+        val count = slots.size.coerceAtLeast(SceneLayout.slotFractions.size).coerceAtMost(slotsProjection.count)
+        val cx = model[12]
+        val cy = model[13]
+        val cz = model[14]
+        for (i in 0 until count) {
+            val slot = slots.getOrNull(i)
+            val dir = if (slot?.isOrbitalSlot == true) GEOSTATIONARY_LOCAL_DIR else SceneLayout.slotDirection(i)
+            tmp[0] = dir[0]; tmp[1] = dir[1]; tmp[2] = dir[2]; tmp[3] = 1f
+            Matrix.multiplyMV(tmp, 0, model, 0, tmp, 0)
+            val wx = tmp[0]
+            val wy = tmp[1]
+            val wz = tmp[2]
+            val nx = wx - cx
+            val ny = wy - cy
+            val nz = wz - cz
+            val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-4f)
+            tmp[0] = wx; tmp[1] = wy; tmp[2] = wz; tmp[3] = 1f
+            Matrix.multiplyMV(tmp, 0, vpMatrix, 0, tmp, 0)
+            val clipW = tmp[3]
+            if (clipW == 0f) {
+                slotsProjection.publish(i, 0f, 0f, false)
+                continue
+            }
+            val ndcX = tmp[0] / clipW
+            val ndcY = tmp[1] / clipW
+            val ndcZ = tmp[2] / clipW
+            val sx = (ndcX * 0.5f + 0.5f) * width
+            val sy = (1f - (ndcY * 0.5f + 0.5f)) * height
+            val viewX = eyeX - wx
+            val viewY = eyeY - wy
+            val viewZ = eyeZ - wz
+            val viewLen = sqrt(viewX * viewX + viewY * viewY + viewZ * viewZ).coerceAtLeast(1e-4f)
+            val normalDotView = ((nx / nLen) * viewX + (ny / nLen) * viewY + (nz / nLen) * viewZ) / viewLen
+            val visible = clipW > 0f && ndcZ in -1f..1f &&
+                ndcX in -1f..1f && ndcY in -1f..1f && normalDotView > 0.28f
+            slotsProjection.publish(i, sx, sy, visible)
+        }
     }
 
     private data class ShipPose(
@@ -1509,6 +1804,33 @@ class StarSystemRenderer(
 
         /** Период, после которого фаза заворачивается (сутки в секундах). */
         const val SIMULATION_WRAP_SECONDS = 86_400.0
+
+        /** [V25-01] Длительность подлёта СИСТЕМА -> БАЗА (cubicOut). */
+        const val BASE_APPROACH_MS = 500L
+
+        /** [V25-01] Длительность возврата БАЗА -> СИСТЕМА. */
+        const val BASE_EXIT_MS = 320L
+
+        /**
+         * [V25-01] Орбитальная дистанция экрана БАЗА: 2.6 × радиуса сферы.
+         * Совпадает по визуальному масштабу со Split-экраном, а zNear (0.30)
+         * не срезает ближний край сферы.
+         */
+        const val BASE_ORBIT_DISTANCE = PLANET_RENDER_RADIUS * 2.6f
+
+        /** [V25-01] Безопасные пределы ручного зума на БАЗЕ. */
+        const val BASE_ZOOM_MIN_DISTANCE = 0.78f
+        const val BASE_ZOOM_MAX_DISTANCE = 1.60f
+
+        /** [V25-01] Сдвиг планеты в левую половину экрана под Split-панель. */
+        const val BASE_SCREEN_SHIFT_NDC = 0.36f
+
+        /** [V11-11] Якорь ПВО на поверхности сферы (тот же, что у 2D-выноски). */
+        private val GEOSTATIONARY_LOCAL_DIR = run {
+            val x = 0.84f; val y = 0.34f; val z = 0.42f
+            val len = sqrt(x * x + y * y + z * z)
+            floatArrayOf(x / len, y / len, z / len)
+        }
     }
 
     private fun stationedCombatantFor(stationedFleet: Map<ShipType, Int>): CombatantType {

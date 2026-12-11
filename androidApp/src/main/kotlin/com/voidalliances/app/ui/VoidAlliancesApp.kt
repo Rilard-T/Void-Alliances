@@ -125,8 +125,8 @@ private const val BASE_SPLIT_3D_FRACTION = 0.44f
 /** [V20-07] Подлёт камеры системы к планете перед открытием Split-экрана, мс. */
 private const val BASE_FLY_IN_MS = 620L
 
-/** [V23-01] Финальный подлёт к поверхности на БАЗЕ — короткий хвост подлёта в системе, мс. */
-private const val BASE_APPROACH_MS = 420L
+/** [V25-01] Единый 3D-зум к своей колонии: длительность подлёта, мс. */
+private const val BASE_APPROACH_MS = 500L
 
 /** [V20-07] Задержка выезда правой панели — хвост подлёта камеры, мс. */
 private const val BASE_PANEL_DELAY_MS = 300L
@@ -167,9 +167,6 @@ fun VoidAlliancesApp(
     // видимость правой панели и токен подлёта для 3D-сферы.
     var approachPlanetId by remember { mutableStateOf<String?>(null) }
     var basePanelVisible by remember { mutableStateOf(false) }
-    // [V24-01] Первый реальный кадр сферы планеты отрисован: только после него
-    // 3D-сцена системы уходит в паузу под Split-экраном.
-    var base3dReady by remember { mutableStateOf(false) }
     var baseApproachToken by remember { mutableIntStateOf(0) }
     var systemPullBackToken by remember { mutableIntStateOf(0) }
     // [17a] Активная вкладка закреплённой панели БАЗЫ (Split-экран).
@@ -439,7 +436,6 @@ fun VoidAlliancesApp(
         selectedPlanetId = target.id
         selectedSystemId = target.systemId
         clearSelection()
-        base3dReady = false
         if (scale == MapScale.SYSTEM) {
             approachPlanetId = target.id
             scope.launch {
@@ -465,7 +461,6 @@ fun VoidAlliancesApp(
         if (scale != MapScale.BASE) return
         approachPlanetId = null
         basePanelVisible = false
-        base3dReady = false
         scope.launch {
             delay(BASE_EXIT_MS)
             if (scale == MapScale.BASE) {
@@ -658,6 +653,8 @@ fun VoidAlliancesApp(
                     val projection = remember(activeSystemId) {
                         ScreenProjection(96)
                     }
+                    // [V25-01] Один буфер выносок слотов на оба режима экрана.
+                    val baseProjection = remember { ScreenProjection(32) }
                     Box(Modifier.fillMaxSize()) {
                         // [V20-11] Звёздная подложка под GL-поверхностью: первый
                         // кадр после смены панели не даёт пустого фона.
@@ -671,7 +668,8 @@ fun VoidAlliancesApp(
                             accent = accent,
                             projection = projection,
                             systemId = activeSystemId,
-                            cameraFocus = systemCameraFocus,
+                            // [V25-01] На БАЗЕ камерой управляет режим PLANET_BASE.
+                            cameraFocus = if (scale == MapScale.BASE) null else systemCameraFocus,
                             now = now,
                             onBackgroundTap = {
                                 // [V23-01] Тап по космосу отменяет начатый подлёт.
@@ -681,12 +679,15 @@ fun VoidAlliancesApp(
                             // [V24-07] Тап по диску планеты (с запасом) выбирает её.
                             onPlanetTap = { planet -> onPlanetFromMap(planet) },
                             // [T1] Модалка поверх сцены — полная пауза 3D-отрисовки.
-                            // [V24-01] На БАЗЕ сцена замирает только после первого
-                            // реального кадра сферы планеты.
-                            renderPaused = modalOpen || (scale == MapScale.BASE && base3dReady),
+                            renderPaused = modalOpen,
                             // [V20-07] Возврат с планеты в обзор системы.
                             pullBackToken = systemPullBackToken,
                             pullBackPlanetId = ownPlanet?.id,
+                            // [V25-01] Тот же рендерер сам летит к своей колонии.
+                            basePlanetId = if (scale == MapScale.BASE) ownPlanet?.id else null,
+                            basePlanetOverride = if (scale == MapScale.BASE && debugViewPlanet != null &&
+                                debugViewPlanet.id == ownPlanet?.id) debugViewPlanet else null,
+                            baseProjection = baseProjection,
                             modifier = Modifier.fillMaxSize().zIndex(0f),
                         )
                         if (scale == MapScale.SYSTEM) {
@@ -722,77 +723,42 @@ fun VoidAlliancesApp(
                         } else {
                             val planet = ownPlanet
                             if (planet != null) {
-                                val baseProjection = remember(planet.id) {
-                                    ScreenProjection(32)
-                                }
-                                // [17a] Split-экран БАЗЫ: слева открытая 3D-сфера планеты
-                                // (вращение пальцем, выноски слотов), справа — закреплённая
-                                // тактическая панель колонии.
-                                Box(
-                                    Modifier
+                                // [V25-01] Второй GLSurfaceView больше не кладётся сверху:
+                                // ту же сферу рисует StarSystem3DView в режиме PLANET_BASE.
+                                // Здесь остаётся только 2D-слой выносок слотов.
+                                PlanetBaseScreen(
+                                    planet = planet,
+                                    selectedSlotId = selectedSlotId,
+                                    onSlotSelected = { slotId ->
+                                        // Выноска на сфере открывает слот в правой панели.
+                                        baseTab = BasePlanetTab.BUILDINGS
+                                        selectedSlotId = slotId
+                                        planetPanelOpen = false
+                                        selectedRemotePlanetId = null
+                                        selectedAnomalyId = null
+                                    },
+                                    onPlanetSelected = {
+                                        selectedSlotId = null
+                                        selectedRemotePlanetId = null
+                                        selectedAnomalyId = null
+                                        planetPanelOpen = true
+                                        // Тап по самой сфере — экономика колонии.
+                                        baseTab = BasePlanetTab.INFO
+                                    },
+                                    now = now,
+                                    accent = accent,
+                                    projection = baseProjection,
+                                    backdrop = false,
+                                    // Панель справа не перекрывает сферу: выноски остаются.
+                                    // [V25-01] Маркеры проявляются на хвосте baseBlend (0.35 -> 1).
+                                    showCallouts = visorVisible && !modalOpen && basePanelVisible,
+                                    showInfoButton = false,
+                                    drawerOpen = drawerOpen,
+                                    labelInsets = safeInsets,
+                                    modifier = Modifier
                                         .fillMaxSize()
-                                        .pointerInput(planet.id) {
-                                            detectTapGestures { clearSelection() }
-                                        },
-                                ) {
-                                    Box(
-                                        Modifier
-                                            .fillMaxHeight()
-                                            .fillMaxWidth(BASE_SPLIT_3D_FRACTION)
-                                            .zIndex(1f),
-                                    ) {
-                                        Planet3DView(
-                                            planet = debugViewPlanet ?: planet,
-                                            accent = accent,
-                                            projection = baseProjection,
-                                            faction = state.player.faction,
-                                            onBackgroundTap = { clearSelection() },
-                                            // [V20-07] Плавный подлёт камеры к поверхности.
-                                            approachToken = baseApproachToken,
-                                            approachDurationMs = BASE_APPROACH_MS,
-                                            // [T1] Модалка поверх сцены — полная пауза 3D-отрисовки.
-                                            renderPaused = modalOpen,
-                                            // [V24-01] Первый кадр сферы — только после
-                                            // него сцена системы уходит в паузу.
-                                            onFirstFrame = { base3dReady = true },
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                        PlanetBaseScreen(
-                                            planet = planet,
-                                            selectedSlotId = selectedSlotId,
-                                            onSlotSelected = { slotId ->
-                                                // Выноска на сфере открывает слот в правой панели.
-                                                baseTab = BasePlanetTab.BUILDINGS
-                                                selectedSlotId = slotId
-                                                planetPanelOpen = false
-                                                selectedRemotePlanetId = null
-                                                selectedAnomalyId = null
-                                            },
-                                            onPlanetSelected = {
-                                                selectedSlotId = null
-                                                selectedRemotePlanetId = null
-                                                selectedAnomalyId = null
-                                                planetPanelOpen = true
-                                                // Тап по самой сфере — экономика колонии.
-                                                baseTab = BasePlanetTab.INFO
-                                            },
-                                            now = now,
-                                            accent = accent,
-                                            projection = baseProjection,
-                                            backdrop = false,
-                                            // Панель справа не перекрывает сферу: выноски остаются.
-                                            // [V20-07] Маркеры проявляются только после
-                                            // выезда Split-панели — в одном кадре с ней.
-                                            showCallouts = visorVisible && !modalOpen && basePanelVisible,
-                                            showInfoButton = false,
-                                            drawerOpen = drawerOpen,
-                                            labelInsets = safeInsets,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .zIndex(2f),
-                                        )
-                                    }
-                                }
+                                        .zIndex(2f),
+                                )
                             }
                         }
                     }
