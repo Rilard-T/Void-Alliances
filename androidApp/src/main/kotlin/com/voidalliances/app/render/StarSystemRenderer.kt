@@ -105,6 +105,7 @@ class StarSystemRenderer(
         val glow = GlProgram(Shaders.GLOW_VERT, Shaders.GLOW_FRAG)
         val beam = GlProgram(Shaders.BEAM_VERT, Shaders.BEAM_FRAG)
         val ship = GlProgram(Shaders.SHIP_VERT, Shaders.SHIP_FRAG)
+        val warp = GlProgram(Shaders.WARP_VERT, Shaders.WARP_FRAG)
 
         fun release() {
             star.delete()
@@ -114,6 +115,7 @@ class StarSystemRenderer(
             glow.delete()
             beam.delete()
             ship.delete()
+            warp.delete()
         }
     }
 
@@ -202,6 +204,11 @@ class StarSystemRenderer(
     private val nozzleWorld = FloatArray(EngineGlowCatalog.MAX_NOZZLES * 3)
     private val beamStart = FloatArray(3)
     private val beamEnd = FloatArray(3)
+    // [V26-01] Пул фракционных варп-эффектов: фиксированные слоты, без
+    // аллокаций матриц/буферов внутри `onDrawFrame`.
+    private val warpSlots = Array(WARP_MAX_EFFECTS) { WarpSlot() }
+    private val warpAxisX = FloatArray(3)
+    private val warpAxisY = FloatArray(3)
     private val planetTexturesById = HashMap<String, Pair<Long, PlanetTextures>>()
     @Volatile var renderedFrames: Long = 0L
         private set
@@ -536,6 +543,8 @@ class StarSystemRenderer(
         missions.forEach { mission ->
             missionPoses += computeMissionPose(mission, planets, planetPositions, anomalies, now)
         }
+        // [V26-01] Взвод варп-вспышек в реальных 3D-точках старта и прибытия.
+        updateWarpEffects(now, missions, missionPoses)
 
         val stationedPoses = stationedPosesBuf
         stationedPoses.clear()
@@ -903,6 +912,9 @@ class StarSystemRenderer(
             GLES30.glDepthMask(true)
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         }
+
+        // [V26-01] Фракционные варп-вспышки: аддитивные, без записи глубины.
+        drawWarpEffects(now, baseBlend, eyeX, eyeY, eyeZ)
 
         // [V25-01] 2D-выноски слотов выбранной планеты на экране БАЗА:
         // публикуются в том же кадре и теми же матрицами, что сфера.
@@ -1586,6 +1598,215 @@ class StarSystemRenderer(
         if (radiusPx > 0f) projection.publishRadius(index, radiusPx)
     }
 
+    /**
+     * [V26-01] Один слот фиксированного пула варп-эффектов.
+     *
+     * Поля переиспользуются между событиями, поэтому на кадр не создаётся ни
+     * одного нового объекта или массива.
+     */
+    private class WarpSlot {
+        var missionId: String? = null
+        var enter: Boolean = true
+        var startMs: Long = 0L
+        var endMs: Long = 0L
+        var factionKind: Int = WARP_KIND_AEGIS
+        var sizeBase: Float = 0f
+        val pos = FloatArray(3)
+        val fwd = FloatArray(3)
+    }
+
+    /**
+     * [V26-01] Взводит эффект входа (первые ~700 мс полёта) и выхода (вспышка
+     * в точке прибытия ~690 мс) по реальным миссиям сцены.
+     */
+    private fun updateWarpEffects(nowMs: Long, missions: List<FleetMission>, poses: List<ShipPose?>) {
+        for (i in missions.indices) {
+            val mission = missions[i]
+            val pose = poses.getOrNull(i) ?: continue
+            val sinceDeparture = nowMs - mission.departureTime
+            if (sinceDeparture >= 0L && sinceDeparture <= WARP_ENTER_MS) {
+                spawnWarpEffect(mission.missionId, true, pose, nowMs, warpKindFor(mission))
+            }
+            val sinceArrival = nowMs - mission.arrivalTime
+            if (sinceArrival >= 0L && sinceArrival <= WARP_EXIT_MS) {
+                spawnWarpEffect(mission.missionId, false, pose, nowMs, warpKindFor(mission))
+            }
+        }
+    }
+
+    /** Фракционный вид эффекта: свой флот — палитра игрока, враг — `XYLAR`. */
+    private fun warpKindFor(mission: FleetMission): Int = when {
+        scene.hostileMissionIds.contains(mission.missionId) -> WARP_KIND_XYLAR
+        playerFaction == Faction.VESPERA -> WARP_KIND_VESPERA
+        playerFaction == Faction.XYLAR -> WARP_KIND_XYLAR
+        else -> WARP_KIND_AEGIS
+    }
+
+    private fun spawnWarpEffect(
+        missionId: String,
+        enter: Boolean,
+        pose: ShipPose,
+        nowMs: Long,
+        factionKind: Int,
+    ) {
+        var free: WarpSlot? = null
+        for (i in warpSlots.indices) {
+            val slot = warpSlots[i]
+            if (slot.missionId == missionId && slot.enter == enter && nowMs < slot.endMs) return
+            if (free == null && (slot.missionId == null || nowMs >= slot.endMs)) free = slot
+            if (slot.missionId == missionId && slot.enter == enter) free = slot
+        }
+        val slot = free ?: return
+        val duration = if (enter) WARP_ENTER_MS else WARP_EXIT_MS
+        slot.missionId = missionId
+        slot.enter = enter
+        slot.startMs = nowMs
+        slot.endMs = nowMs + duration
+        slot.factionKind = factionKind
+        slot.sizeBase = if (enter) WARP_ENTER_SIZE else WARP_EXIT_SIZE
+        slot.pos[0] = pose.pos[0]
+        slot.pos[1] = pose.pos[1]
+        slot.pos[2] = pose.pos[2]
+        slot.fwd[0] = pose.fwd[0]
+        slot.fwd[1] = pose.fwd[1]
+        slot.fwd[2] = pose.fwd[2]
+        markActive()
+    }
+
+    /** Базис плоскости, перпендикулярной оси прыжка (кольца VESPERA). */
+    private fun axisPlaneBasis(fx: Float, fy: Float, fz: Float, vx: Float, vy: Float, vz: Float) {
+        var rx = fy * vz - fz * vy
+        var ry = fz * vx - fx * vz
+        var rz = fx * vy - fy * vx
+        var len = sqrt(rx * rx + ry * ry + rz * rz)
+        if (len < 1e-4f) {
+            rx = 1f
+            ry = 0f
+            rz = 0f
+            len = 1f
+        }
+        rx /= len
+        ry /= len
+        rz /= len
+        warpAxisX[0] = rx
+        warpAxisX[1] = ry
+        warpAxisX[2] = rz
+        val ux = fy * rz - fz * ry
+        val uy = fz * rx - fx * rz
+        val uz = fx * ry - fy * rx
+        val uLen = sqrt(ux * ux + uy * uy + uz * uz).coerceAtLeast(1e-4f)
+        warpAxisY[0] = ux / uLen
+        warpAxisY[1] = uy / uLen
+        warpAxisY[2] = uz / uLen
+    }
+
+    /**
+     * [V26-01] Рисует живые варп-эффекты: аддитивный блендинг, `glDepthMask(false)`
+     * с включённым `GL_DEPTH_TEST`, альфа уходит в ноль до края квада.
+     */
+    private fun drawWarpEffects(nowMs: Long, baseBlend: Float, eyeX: Float, eyeY: Float, eyeZ: Float) {
+        val warpProgram = programs?.warp ?: return
+        // На экране БАЗА варп-эффекты гаснут вместе с остальными объектами системы.
+        val systemFade = (1f - baseBlend).coerceIn(0f, 1f)
+        var stateSet = false
+        for (i in warpSlots.indices) {
+            val slot = warpSlots[i]
+            if (slot.missionId == null) continue
+            if (nowMs >= slot.endMs) {
+                slot.missionId = null
+                continue
+            }
+            val span = (slot.endMs - slot.startMs).coerceAtLeast(1L).toFloat()
+            val phase = ((nowMs - slot.startMs).toFloat() / span).coerceIn(0f, 1f)
+            val envelope = if (phase < 0.20f) phase / 0.20f else (1f - phase) / 0.80f
+            val alpha = (envelope * envelope * 1.35f).coerceIn(0f, 1f) * systemFade
+            if (alpha < 0.01f) continue
+            if (!stateSet) {
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+                GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+                GLES30.glDepthMask(false)
+                stateSet = true
+            }
+            val px = slot.pos[0]
+            val py = slot.pos[1]
+            val pz = slot.pos[2]
+            val fx = slot.fwd[0]
+            val fy = slot.fwd[1]
+            val fz = slot.fwd[2]
+            val size = slot.sizeBase * (0.55f + 0.45f * phase)
+            val core = when (slot.factionKind) {
+                WARP_KIND_VESPERA -> WARP_VESPERA_CORE
+                WARP_KIND_XYLAR -> WARP_XYLAR_CORE
+                else -> WARP_AEGIS_CORE
+            }
+            val tint = when (slot.factionKind) {
+                WARP_KIND_VESPERA -> WARP_VESPERA_ACCENT
+                WARP_KIND_XYLAR -> WARP_XYLAR_ACCENT
+                else -> WARP_AEGIS_ACCENT
+            }
+            warpProgram.use()
+            warpProgram.setMat4("uViewProj", vpMatrix)
+            warpProgram.setVec3("uCenter", px, py, pz)
+            warpProgram.setInt("uKind", slot.factionKind)
+            warpProgram.setFloat("uPhase", phase)
+            warpProgram.setFloat("uAlpha", alpha)
+            warpProgram.setFloat("uTime", (nowMs % 100000L) / 1000f)
+            warpProgram.setVec3("uColorA", core.r, core.g, core.b)
+            warpProgram.setVec3("uColorB", tint.r, tint.g, tint.b)
+
+            // Базовый проход: кольца VESPERA лежат в плоскости, перпендикулярной
+            // оси прыжка; кольцо AEGIS и разлом XYLAR — билборд камеры.
+            warpProgram.setInt("uMode", 0)
+            if (slot.factionKind == WARP_KIND_VESPERA) {
+                axisPlaneBasis(fx, fy, fz, eyeX - px, eyeY - py, eyeZ - pz)
+            } else {
+                warpAxisX[0] = viewMatrix[0]
+                warpAxisX[1] = viewMatrix[1]
+                warpAxisX[2] = viewMatrix[2]
+                warpAxisY[0] = viewMatrix[4]
+                warpAxisY[1] = viewMatrix[5]
+                warpAxisY[2] = viewMatrix[6]
+            }
+            warpProgram.setVec3("uAxisX", warpAxisX[0], warpAxisX[1], warpAxisX[2])
+            warpProgram.setVec3("uAxisY", warpAxisY[0], warpAxisY[1], warpAxisY[2])
+            warpProgram.setFloat("uSizeX", size)
+            warpProgram.setFloat("uSizeY", size)
+            meshCache.get(MeshKeys.QUAD).draw()
+
+            if (slot.factionKind == WARP_KIND_AEGIS) {
+                // Второй проход: продольное растяжение строго по курсу корабля.
+                val vx = eyeX - px
+                val vy = eyeY - py
+                val vz = eyeZ - pz
+                var axx = fy * vz - fz * vy
+                var axy = fz * vx - fx * vz
+                var axz = fx * vy - fy * vx
+                var axLen = sqrt(axx * axx + axy * axy + axz * axz)
+                if (axLen < 1e-4f) {
+                    axx = 1f
+                    axy = 0f
+                    axz = 0f
+                    axLen = 1f
+                }
+                warpAxisX[0] = axx / axLen
+                warpAxisX[1] = axy / axLen
+                warpAxisX[2] = axz / axLen
+                warpProgram.setInt("uMode", 1)
+                warpProgram.setVec3("uAxisX", warpAxisX[0], warpAxisX[1], warpAxisX[2])
+                warpProgram.setVec3("uAxisY", fx, fy, fz)
+                warpProgram.setFloat("uSizeX", size * 0.42f)
+                warpProgram.setFloat("uSizeY", size * 3.4f)
+                meshCache.get(MeshKeys.QUAD).draw()
+            }
+        }
+        if (stateSet) {
+            GLES30.glDepthMask(true)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        }
+    }
+
     private fun drawGlowBillboard(
         center: FloatArray,
         size: Float,
@@ -1824,6 +2045,34 @@ class StarSystemRenderer(
 
         /** [V25-01] Сдвиг планеты в левую половину экрана под Split-панель. */
         const val BASE_SCREEN_SHIFT_NDC = 0.36f
+
+        // --- [V26-01] Фракционные варп-эффекты -----------------------------
+        /** Максимум одновременных варп-вспышек (фиксированный пул, без аллокаций). */
+        const val WARP_MAX_EFFECTS = 16
+
+        /** Длительность эффекта входа в варп (мс). */
+        const val WARP_ENTER_MS = 700L
+
+        /** Длительность затухающей вспышки выхода из варпа (мс). */
+        const val WARP_EXIT_MS = 690L
+
+        /** Базовый радиус вспышки старта в мировых единицах сцены системы. */
+        const val WARP_ENTER_SIZE = 0.85f
+
+        /** Базовый радиус вспышки прибытия (крупнее — читается на зум-ауте). */
+        const val WARP_EXIT_SIZE = 1.05f
+
+        /** Идентификаторы вида эффекта в шейдере `WARP_FRAG`. */
+        const val WARP_KIND_AEGIS = 0
+        const val WARP_KIND_VESPERA = 1
+        const val WARP_KIND_XYLAR = 2
+
+        private val WARP_AEGIS_CORE = Rgba(0.80f, 0.97f, 1f)
+        private val WARP_AEGIS_ACCENT = Rgba(0.22f, 0.72f, 1f)
+        private val WARP_VESPERA_CORE = Rgba(1f, 0.90f, 0.55f)
+        private val WARP_VESPERA_ACCENT = Rgba(1f, 0.62f, 0.16f)
+        private val WARP_XYLAR_CORE = Rgba(0.55f, 1f, 0.78f)
+        private val WARP_XYLAR_ACCENT = Rgba(0.12f, 0.95f, 0.72f)
 
         /** [V11-11] Якорь ПВО на поверхности сферы (тот же, что у 2D-выноски). */
         private val GEOSTATIONARY_LOCAL_DIR = run {

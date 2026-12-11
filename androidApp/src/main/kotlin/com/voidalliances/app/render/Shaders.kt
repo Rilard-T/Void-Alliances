@@ -383,6 +383,113 @@ void main() {
 }
 """
 
+    // -------------------------------------------------- faction warp effects
+
+    /**
+     * Квад варп-эффекта: `aPos` ∈ [-1, 1], локальные координаты идут прямо во
+     * фрагментный шейдер. Базис (`uAxisX`, `uAxisY`) задаёт рендерер: билборд
+     * камеры, плоскость колец вокруг оси прыжка или растяжение вдоль курса.
+     */
+    const val WARP_VERT = """#version 300 es
+layout(location = 0) in vec3 aPos;
+
+uniform mat4 uViewProj;
+uniform vec3 uCenter;
+uniform vec3 uAxisX;
+uniform vec3 uAxisY;
+uniform float uSizeX;
+uniform float uSizeY;
+
+out vec2 vLocal;
+
+void main() {
+    vLocal = aPos.xy;
+    vec3 offset = uAxisX * (aPos.x * uSizeX) + uAxisY * (aPos.y * uSizeY);
+    gl_Position = uViewProj * vec4(uCenter + offset, 1.0);
+}
+"""
+
+    const val WARP_FRAG = """#version 300 es
+precision highp float;
+
+in vec2 vLocal;
+
+uniform int   uKind;    // 0 AEGIS, 1 VESPERA, 2 XYLAR
+uniform int   uMode;    // 0 = карточка колец/разлома, 1 = продольный импульс AEGIS
+uniform float uPhase;   // 0..1 жизнь эффекта
+uniform float uAlpha;   // общий конверт затухания * baseBlend
+uniform float uTime;
+uniform vec3  uColorA;  // яркое ядро
+uniform vec3  uColorB;  // цветовой акцент фракции
+
+out vec4 fragColor;
+
+void main() {
+    // Край квада гасится в ноль ДО его границы (|x| или |y| > 0.98), поэтому
+    // аддитивное свечение никогда не даёт квадратной рамки.
+    float box = max(abs(vLocal.x), abs(vLocal.y));
+    float edge = 1.0 - smoothstep(0.80, 0.98, box);
+    float r = length(vLocal);
+    vec3 color = vec3(0.0);
+    float alpha = 0.0;
+
+    if (uKind == 0 && uMode == 1) {
+        // AEGIS: холодный цианово-белый импульс, вытянутый по вектору полёта.
+        float ax = abs(vLocal.x);
+        float ay = abs(vLocal.y);
+        float core = exp(-ay * 2.2) * exp(-ax * 9.0);
+        float halo = exp(-ay * 1.1) * pow(max(0.0, 1.0 - ax), 2.0);
+        float tail = smoothstep(0.0, 0.75, max(0.0, -vLocal.y)) * exp(-ax * 3.2);
+        float pulse = 0.85 + 0.15 * sin(uTime * 26.0);
+        color = uColorA * (core * 2.6 + halo * 0.55 + tail * 0.35) * pulse
+              + uColorB * (halo * 0.5 + tail * 0.3);
+        alpha = (core * 1.1 + halo * 0.45 + tail * 0.22) * edge;
+    } else if (uKind == 0) {
+        // AEGIS: тонкое радиальное ударное кольцо и вспышка ядра.
+        float ringR = mix(0.10, 0.82, uPhase);
+        float width = 0.035 + 0.030 * (1.0 - uPhase);
+        float ring = 1.0 - smoothstep(0.0, width, abs(r - ringR));
+        float burst = pow(max(0.0, 1.0 - r / 0.42), 3.0) * (1.0 - uPhase);
+        color = uColorA * (ring * 1.9 + burst * 1.5) + uColorB * ring * 0.5;
+        alpha = (ring * 0.85 + burst * 0.90) * edge;
+    } else if (uKind == 1) {
+        // VESPERA: золотисто-янтарные кольца, плавно расходящиеся по оси прыжка.
+        float glow = pow(max(0.0, 1.0 - r / 0.46), 3.2) * (0.82 + 0.18 * sin(uTime * 6.0));
+        color += uColorA * glow * 1.5;
+        alpha += glow * 0.95;
+        for (int i = 0; i < 3; i++) {
+            float k = fract(uPhase * 0.9 + float(i) / 3.0);
+            float rr = mix(0.16, 0.86, k);
+            float w = 0.030 + 0.035 * (1.0 - k);
+            float ring = 1.0 - smoothstep(0.0, w, abs(r - rr));
+            float fade = smoothstep(0.0, 0.10, k) * (1.0 - k);
+            color += uColorA * ring * fade * (1.4 + k * 0.8);
+            alpha += ring * fade * 0.85;
+        }
+        color *= edge;
+        alpha *= edge;
+    } else {
+        // XYLAR: органический био-разлом — неровный процедурный край и
+        // пульсирующее изумрудно-бирюзовое ядро.
+        float ang = atan(vLocal.y, vLocal.x);
+        float wob = 0.60
+            + 0.12 * sin(ang * 5.0 + uTime * 2.2)
+            + 0.07 * sin(ang * 9.0 - uTime * 1.7)
+            + 0.05 * sin(ang * 17.0 + 3.7 + uTime * 0.9);
+        float pulse = 0.82 + 0.18 * sin(uTime * 4.4);
+        float inside = 1.0 - smoothstep(wob - 0.10, wob + 0.02, r);
+        float torn = 1.0 - smoothstep(0.0, 0.075, abs(r - wob));
+        float veins = pow(abs(sin(ang * 7.0 + r * 9.0 - uTime * 2.6)), 14.0) * inside;
+        float core = pow(max(0.0, 1.0 - r / max(wob * 0.92, 0.05)), 2.2) * pulse;
+        color = uColorB * core * 1.8 + uColorA * (torn * 1.7 + veins * 0.9) * pulse;
+        alpha = (core * 0.95 + torn * 0.80 + veins * 0.30) * pulse * edge;
+        color *= edge;
+    }
+
+    fragColor = vec4(color * uAlpha, clamp(alpha * uAlpha, 0.0, 1.0));
+}
+"""
+
     // -------------------------------------------------------------------- ship
 
     const val SHIP_VERT = """#version 300 es
