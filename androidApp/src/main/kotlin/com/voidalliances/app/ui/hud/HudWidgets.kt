@@ -339,15 +339,27 @@ fun ResourceBar(
 /**
  * Ограничитель повторных тапов: принимает не больше одного нажатия за [windowMs].
  * Нужен, чтобы двойной тап по вкладке или подложке модалки не срабатывал дважды.
+ *
+ * [V29-01] Окно действует отдельно для каждого `key`: быстрый переход между
+ * разными вкладками проходит сразу, а второй тап по той же вкладке гасится.
  */
 class TapThrottle(private val windowMs: Long = 280L) {
-    private var lastAcceptMs = 0L
+    private val lastAcceptMsByKey = HashMap<String, Long>()
 
-    fun accept(): Boolean {
+    fun accept(key: String = DEFAULT_KEY): Boolean {
         val now = System.nanoTime() / 1_000_000L
-        if (now - lastAcceptMs < windowMs) return false
-        lastAcceptMs = now
+        val last = lastAcceptMsByKey[key] ?: 0L
+        if (now - last < windowMs) return false
+        lastAcceptMsByKey[key] = now
+        // Не держим в памяти давно протухшие ключи.
+        if (lastAcceptMsByKey.size > 24) {
+            lastAcceptMsByKey.entries.removeAll { now - it.value > windowMs * 4 }
+        }
         return true
+    }
+
+    private companion object {
+        const val DEFAULT_KEY = "default"
     }
 }
 
@@ -363,7 +375,8 @@ fun NavDock(
 ) {
     val others = HudTab.entries.filter { it != selected }
     val ordered = listOf(others[0], selected, others[1])
-    // [V28-01] Один тап — один переход: второй тап в окне 280 мс игнорируется.
+    // [V29-01] Один тап — один переход по этой вкладке: общее окно на весь док
+    // блокировало быстрое переключение между разными вкладками.
     val tapThrottle = remember { TapThrottle() }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
         ordered.forEach { tab ->
@@ -396,7 +409,7 @@ fun NavDock(
                 Column(
                     Modifier.width(84.dp)
                         .hudPanel(shape = hudTopCutShape(12.dp))
-                        .clickable { if (tapThrottle.accept()) onSelect(tab) }
+                        .clickable { if (tapThrottle.accept(tab.name)) onSelect(tab) }
                         .padding(top = 10.dp, bottom = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -453,14 +466,15 @@ fun HudTabs(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
-    // [V28-01] Повторный тап по вкладке не переключает её второй раз.
+    // [V29-01] Повторный тап по той же вкладке не переключает её второй раз,
+    // но другие вкладки остаются доступны сразу.
     val tapThrottle = remember { TapThrottle() }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp)) {
         labels.forEachIndexed { i, label ->
             Box(
                 Modifier.weight(1f)
                     .hudPanel(cut = 7.dp, glow = false, active = i == selected)
-                    .clickable { if (i != selected && tapThrottle.accept()) onSelect(i) }
+                    .clickable { if (i != selected && tapThrottle.accept("tab$i")) onSelect(i) }
                     .padding(vertical = if (compact) 4.dp else 9.dp),
                 contentAlignment = Alignment.Center,
             ) {

@@ -274,7 +274,17 @@ fun PlanetBaseScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
-                            Modifier.padding(top = 6.dp).size(20.dp),
+                            Modifier
+                                .padding(top = 6.dp)
+                                .size(20.dp)
+                                // [V29-05] Тёмный ореол под маркером: значок слота
+                                // читается и на терминаторе, и на ярком лимбе.
+                                .drawBehind {
+                                    drawCircle(
+                                        color = VisorColors.BgDeep.copy(alpha = 0.62f),
+                                        radius = size.minDimension * 0.66f,
+                                    )
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             if (slot.isOrbitalSlot) {
@@ -727,6 +737,28 @@ fun SystemMapLayer(
             } ?: false
             val anyOwnPlanetInSystem = planets.any { it.ownerId == state.player.id }
             val placedLabelSpots = mutableListOf<Pair<Dp, Dp>>()
+            // [V29-03] Прямоугольники уже поставленных подписей планет (в dp).
+            // Метки флотов ниже ищут свободное место, чтобы не закрывать текст.
+            val planetLabelRects = mutableListOf<Rect>()
+            fun markerRect(top: Dp, left: Dp, width: Dp, height: Dp): Rect =
+                Rect(left.value, top.value, (left + width).value, (top + height).value)
+
+            /** Ставит метку в свободное место: исходная точка, выше или ниже подписи. */
+            fun freeMarkerTop(desiredTop: Dp, left: Dp, width: Dp, height: Dp): Dp {
+                val maxTop = (maxH - height - 3.dp).coerceAtLeast(3.dp)
+                fun fits(top: Dp): Boolean =
+                    planetLabelRects.none { it.overlaps(markerRect(top, left, width, height)) }
+                var top = desiredTop.coerceIn(3.dp, maxTop)
+                repeat(3) {
+                    val hit = planetLabelRects.firstOrNull {
+                        it.overlaps(markerRect(top, left, width, height))
+                    } ?: return top
+                    val above = hit.top.dp - height - 3.dp
+                    top = if (above >= 3.dp && fits(above)) above else hit.bottom.dp + 3.dp
+                    top = top.coerceIn(3.dp, maxTop)
+                }
+                return top
+            }
             planets.forEachIndexed { index, p ->
                 val hasProjection = projection != null && frame.size >= index * 3 + 3
                 if (hasProjection && frame[index * 3 + 2] <= 0.5f) return@forEachIndexed
@@ -778,6 +810,9 @@ fun SystemMapLayer(
                 }
                 val clampedTop = labelTop.coerceIn(42.dp, (maxH - 44.dp).coerceAtLeast(42.dp))
                 placedLabelSpots += posX to clampedTop
+                // Занимаем место подписи для меток флотов: 100 dp — типичная
+                // ширина текста «ИМЯ Ш4», а не всего 160 dp контейнера.
+                planetLabelRects += markerRect(clampedTop, posX - 50.dp, 100.dp, 28.dp)
                 Box(
                     Modifier
                         .offset(x = posX - 80.dp, y = clampedTop)
@@ -992,13 +1027,22 @@ fun SystemMapLayer(
                 }
                 // [V24-14] Бейдж активной миссии — отдельная плашка над кораблём:
                 // не наезжает на подпись планеты и на саму иконку флота.
+                val badgeWidth = 88.dp
+                val badgeHeight = 18.dp
                 val badgeX = (iconX + 10.dp)
                     .coerceAtMost((maxW - 92.dp).coerceAtLeast(6.dp))
-                val badgeY = (iconY - 34.dp).coerceAtLeast(4.dp)
+                // [V29-03] Плашка не закрывает подпись планеты: при пересечении
+                // уходит под или над ней, а не поверх текста в центре.
+                val badgeY = freeMarkerTop(
+                    desiredTop = (iconY - 34.dp).coerceAtLeast(4.dp),
+                    left = badgeX,
+                    width = badgeWidth,
+                    height = badgeHeight,
+                )
                 Box(
                     Modifier
                         .offset(x = badgeX, y = badgeY)
-                        .width(88.dp)
+                        .width(badgeWidth)
                         .pointerInput(mission.missionId) {
                             detectTapGestures { currentOnMission(currentMission) }
                         },
@@ -1045,7 +1089,14 @@ fun SystemMapLayer(
                 // [V26-10] Иконка гарнизона центрируется на проекции 3D-модели:
                 // фиксированный бокс 64×36 с центровкой контента.
                 val fleetMarkerX = posX
-                val fleetMarkerY = posY
+                // [V29-03] Метка гарнизона уходит от подписи планеты: значок
+                // флота и текст «ИМЯ Ш4» больше не сливаются в одной точке.
+                val fleetMarkerY = freeMarkerTop(
+                    desiredTop = posY - 18.dp,
+                    left = fleetMarkerX - 32.dp,
+                    width = 64.dp,
+                    height = 36.dp,
+                ) + 18.dp
                 Box(
                     Modifier
                         .offset(x = fleetMarkerX - 32.dp, y = fleetMarkerY - 18.dp)
@@ -2047,18 +2098,24 @@ fun GalaxyMapLayer(
             }
 
             // --- 4. Тактическая сетка: только на среднем и ближнем зуме ---
+            // [V29-02] Тёмная подложка под каждой линией держит контраст сетки
+            // на светлых туманностях и звёздной пыли при сдвиге и зуме.
             if (lod != GalaxyLod.FAR) {
                 val gridStep = (56.dp.toPx() * zoom).coerceIn(28.dp.toPx(), 110.dp.toPx())
                 val offsetX = ((pan.x % gridStep) + gridStep) % gridStep
                 val offsetY = ((pan.y % gridStep) + gridStep) % gridStep
+                val gridInk = VisorColors.Hairline.copy(alpha = 0.30f)
+                val gridShadow = VisorColors.BgDeep.copy(alpha = 0.55f)
                 var gx = offsetX
                 while (gx < w) {
-                    drawLine(VisorColors.Hairline.copy(alpha = 0.12f), Offset(gx, 0f), Offset(gx, h), 0.5.dp.toPx())
+                    drawLine(gridShadow, Offset(gx, 0f), Offset(gx, h), 1.4.dp.toPx())
+                    drawLine(gridInk, Offset(gx, 0f), Offset(gx, h), 0.6.dp.toPx())
                     gx += gridStep
                 }
                 var gy = offsetY
                 while (gy < h) {
-                    drawLine(VisorColors.Hairline.copy(alpha = 0.12f), Offset(0f, gy), Offset(w, gy), 0.5.dp.toPx())
+                    drawLine(gridShadow, Offset(0f, gy), Offset(w, gy), 1.4.dp.toPx())
+                    drawLine(gridInk, Offset(0f, gy), Offset(w, gy), 0.6.dp.toPx())
                     gy += gridStep
                 }
             }
@@ -2109,15 +2166,23 @@ fun GalaxyMapLayer(
                     if (!p1.isOnScreen(w, h, margin) && !p2.isOnScreen(w, h, margin)) return@forEach
                     val c1 = systemColors[fromSys.id] ?: VisorColors.TextDim
                     val c2 = systemColors[toSys.id] ?: VisorColors.TextDim
+                    // [V29-02] Тёмная обводка под линией связи: контраст не
+                    // пропадает на фоне туманности, даже когда камера сдвинута.
+                    drawLine(
+                        color = VisorColors.BgDeep.copy(alpha = 0.55f),
+                        start = p1,
+                        end = p2,
+                        strokeWidth = 2.8.dp.toPx(),
+                    )
                     drawLine(
                         brush = Brush.linearGradient(
-                            colors = listOf(c1.copy(alpha = 0.30f), c2.copy(alpha = 0.30f)),
+                            colors = listOf(c1.copy(alpha = 0.62f), c2.copy(alpha = 0.62f)),
                             start = p1,
                             end = p2,
                         ),
                         start = p1,
                         end = p2,
-                        strokeWidth = 1.1.dp.toPx(),
+                        strokeWidth = 1.2.dp.toPx(),
                     )
                 }
             }
@@ -2685,6 +2750,16 @@ private fun slotCategoryColor(slot: BuildingSlot, accent: Color): Color {
 fun StarfieldBackdrop(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
+            // [V29-02] Непрозрачная глубоко-синяя подложка: при переходе в
+            // ГАЛАКТИКУ не бывает кадра чистого чёрного, пока карта готовит
+            // первый кадр. Градиент совпадает с фоном `GalaxyMapLayer`.
+            drawRect(
+                Brush.radialGradient(
+                    colors = listOf(Color(0xFF0A1728), VisorColors.BgDeep),
+                    center = Offset(size.width * 0.5f, size.height * 0.42f),
+                    radius = maxOf(size.width, size.height) * 0.9f,
+                ),
+            )
             val rng = java.util.Random(42)
             repeat(180) {
                 drawCircle(

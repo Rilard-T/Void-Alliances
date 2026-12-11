@@ -2042,7 +2042,8 @@ fun VisorTabStrip(
                         interactionSource = interactions[index],
                         indication = LocalIndication.current,
                         onClick = {
-                            if (index != selectedIndex && tapThrottle.accept()) currentOnSelect(index)
+                            // [V29-01] Окно защиты отдельное для каждой вкладки.
+                            if (index != selectedIndex && tapThrottle.accept("seg$index")) currentOnSelect(index)
                         },
                     )
                     .padding(horizontal = resolvedPadding),
