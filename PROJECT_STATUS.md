@@ -5,6 +5,78 @@
 ## Текущий этап и состояние
 
 - **Этап:** Проход 2 по видео-тесту (`140457.mp4`, S23): компактный визорный HUD по концептам, мультитач и LOD карты Галактики, сетка `ПУСТОГО СЛОТА` и локализация NPC-альянсов. Предыдущий — проход 1 того же теста (вход на `БАЗУ`, скрытие звезды, коридор `pitch`, фокус на флоте, декоративные корабли, центр 2D-иконки).
+- **Принят в работу:** [`docs/HUD_DESIGN_GUIDE.md`](docs/HUD_DESIGN_GUIDE.md) — руководящий документ по визуальному оформлению органов управления (HUD) в `androidApp`. Работа пойдёт строго по промптам раздела 5 — по одному шагу за раз, начиная с **Промпта 1**.
+
+## Промпт 3 — HUD экрана «Система» на компонентах `ui/hud`
+
+- **Статус:** выполнен только Промпт 3. Переделан только экран `СИСТЕМА`; `ГАЛАКТИКА` и `БАЗА` остаются на прежнем визорном HUD до Промптов 4–5.
+- **Изменённый файл:** `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`.
+  Для `scale == MapScale.SYSTEM` вместо `AdaptiveHudScaffold` рисуется один `HudOverlay` поверх карты; для остальных экранов ветка `AdaptiveHudScaffold` сохранена без изменений.
+  Слоты: `topStart` — `PlayerCard` (ник · фракция, подзаголовок `СИСТЕМА · <имя>`), `HudChip("Империя · N")`, чип `← ОБЗОР СИСТЕМЫ` при фокусе; чип налёта, чип пролога и плашка боя сохранены на своих местах.
+  `topCenter` — `ResourceBar` из 4 ресурсов (`ic_metal` / `ic_gas` / `ic_crystal` / `ic_core`), значения через `formatAmount`, VC через `HudColors.Sun`.
+  `topEnd` — два ряда `HudIconButton`: настройки, альянс, флот, контракты, технологии; косметика, журнал, скорость (`1X` текстом внутри), DEV-кнопка только в DEV-сборке. Бейджи: `pendingAllianceApps`, `availableContracts`, `availableTech`, нечитанные события; `!` красным при налёте.
+  `bottomCenter` — `NavDock` с выбранной вкладкой `SYSTEM`; переходы повторяют прежний `onSelectScale` (`openBaseFor` / `leaveBaseForSystem` / смена `scale`).
+  `bottomEnd` — `HudFleetCard("Флот", "Носитель")` с тем же переходом в `Флот`, чип `Лог` только в DEV-сборке.
+  Свёрнутый визор (`visorVisible = false`) сохранён: `VisorToggle` слева и `NavDock` по центру.
+- **Сохранено без изменений:** все `onClick`-обработчики, переходы, бейджи, DEV-логика, боковые скобки, `ActiveOperationsHud`, тосты, `ActionDrawer`, `ProtectorateBadge`, `WindowInsets.displayCutout` / `safeDrawingPadding`. Карта, 3D-рендер, `core/`, модели и навигация не тронуты; новых зависимостей нет.
+- **Осознанные отступления от текста промпта (чтобы не дублировать функции):**
+  - чип `ОПЕРАЦИИ · N` не добавлен повторно — его уже рисует `ActiveOperationsHud` в отдельном нижнем слое;
+  - `HudStatusStrip("Варп-маяк · Активен")` не добавлял: в данных игры нет такого статуса, это была бы фиктивная функция;
+  - иконки взяты из заглушек Промпта 2 (альянс — `ic_core`, косметика — `ic_crystal`, журнал — `ic_nav_galaxy`, скорость — текст, DEV — `ic_nav_base`).
+- **Проверки:** `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL in 9s`; `gradle test` — `BUILD SUCCESSFUL`.
+- **Что проверить на устройстве:** на `СИСТЕМЕ` — читаемость 4 ресурсов по центру и двух рядов кнопок справа при `fontScale 1.3f`; клики по всем иконкам и по `NavDock`; отсутствие наложений с чипом `ОПЕРАЦИИ` и карточкой `ФЛОТ`; свёрнутый визор. Внешний вид не смотрел — эмулятора и устройства нет.
+
+## Промпт 2 — превью компонентов `ui/hud`
+
+- **Статус:** выполнен только Промпт 2. `HudPreview.kt` — только для Android Studio; игровой код его не вызывает, к экранам ничего не подключено.
+- **Новый файл:** `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudPreview.kt` — один `@Preview` `device = "spec:width=915dp,height=412dp"` (ландшафт, фон `#040913`). Внутри `SpaceBackground` + `HudOverlay`:
+  - `topStart`: `PlayerCard("E", "ECHO · Эгида", "Система · SOL")` и `HudChip("Империя · 4")` в `Column`;
+  - `topCenter`: `ResourceBar` из 4 ресурсов (151K / 62K / 34K / 352);
+  - `topEnd`: три `HudIconButton` — `badgeText "3"` с `Warning`, `badgeText "!"` с `Alert`, без badge;
+  - `bottomStart`: `HudChip("Операции · 0")` и `HudStatusStrip("Варп-маяк · Активен")` одна под другой;
+  - `bottomCenter`: `NavDock` с выбранной вкладкой `SYSTEM`;
+  - `bottomEnd`: `HudFleetCard("Флот", "Носитель")` и `HudChip("Лог")`.
+- **Новые векторные drawable (10, заглушки, `24 dp`, белая заливка, тонируются в коде):** `ic_metal`, `ic_gas`, `ic_crystal`, `ic_core`, `ic_nav_galaxy`, `ic_nav_system`, `ic_nav_base`, `ic_settings`, `ic_tasks`, `ic_science` в `androidApp/src/main/res/drawable/`.
+- **Что НЕ менялось:** игровой код, `core/`, навигация, карта, рендер, существующие экраны и уже принятые файлы `HudTheme.kt` / `HudPanel.kt` / `HudWidgets.kt` не тронуты. Новых зависимостей нет.
+- **Проверки:** `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL in 10s`; единственное предупреждение — старое `Condition is always 'true'` в `VoidAlliancesApp.kt:1158`.
+- **Что проверить в Android Studio:** превью `HUD компоненты 915x412` — скошенные панели с голубой рамкой и свечением, активная круглая вкладка `СИСТЕМА` крупнее боковых, чипы в углах не перекрываются. На устройстве не смотрел.
+
+## Промпт 1 — базовый слой `ui/hud` по `docs/HUD_DESIGN_GUIDE.md`
+
+- **Статус:** выполнен только Промпт 1. Дальше промпты 2–5 не запускались.
+- **Созданные файлы (только три, рядом с существующими экранами `com.voidalliances.app.ui`):**
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudTheme.kt` — пакет `com.voidalliances.app.ui.hud`; `HudColors` (фон `#040913`, панель `#0E2238`/`#07121F` при 85%, акцент `#5BD1FF`, рамки `#2B6F94`, текст `#E6F4FF`/`#8FB3C9`, предупреждение `#FFA726`, тревога `#FF4D4D`, солнце `#FFC46B`), `HudFont` (`FontFamily.SansSerif`), `HudText` (`Value` 16 sp, `Title` 18 sp, `Label` 12 sp / 1.2 sp, `Caption` 10 sp / 1 sp).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudPanel.kt` — `Modifier.hudPanel(cut, glow, active)` из раздела 4.2: путь со скошенными углами в `drawBehind` (до `clip`), мягкое свечение в 4 прохода, `CutCornerShape`, вертикальный градиент панели и 1 dp градиентная рамка; `active = true` даёт яркий акцентный край.
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudWidgets.kt` — `SpaceBackground`, `PlanetSphere`, `HudIconButton`, `HudChip`, `PlayerCard`, `HudStatusStrip`, `HudFleetCard`, `HudSidePanel`, `HudTabs`, `HudProgressRow`, `HudOverlay` (шесть слотов поверх карты с `safeDrawingPadding`), `ResourceUi` + `ResourceBar`, `HudTab` + `NavDock`, `OrbitBody` + `SystemOrbitView`.
+- **Одно осознанное отличие от текста гайда:** в проекте нет зависимости `androidx.compose.material3`, поэтому `Text` из `material3` не использован. Все подписи идут через приватный `HudLabel` на `androidx.compose.foundation.text.BasicText` (тот же подход уже применён в `VisorText`). Новых зависимостей нет.
+- **Что НЕ менялось:** игровой код, `core/`, навигация, карта и 3D-рендер, существующие экраны (`VisorStyle.kt` и другие) не тронуты; компоненты `ui/hud` пока ни к чему не подключены; новых обработчиков и функций нет. Имена новых типов с существующими не конфликтуют (пакет `ui.hud` отдельный).
+- **Проверки (JDK 17 `1.17.0.21.1+2`, Gradle 8.10.2, `ANDROID_HOME=/tmp/sdk`):**
+  `gradle test` — `BUILD SUCCESSFUL`, проваленных тестов нет; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL in 43s`; единственное предупреждение — старое `Condition is always 'true'` в `VoidAlliancesApp.kt:1158`, к новым файлам не относится.
+  Сборки выполнены без `clean` и без `--offline`: в этой среде нет кэша зависимостей, а `clean` с нуля не укладывается в 5-минутный лимит команды. `assembleDebug` не запускался (запрещён `AGENTS.md`).
+- **Что проверить на устройстве:** после следующих промптов — скошенные углы, голубая рамка и свечение панелей, читаемость при `fontScale 1.3f`, отсутствие наложений чипов в углах.
+
+## Приёмка `docs/HUD_DESIGN_GUIDE.md` в работу (шаг приёмки, без изменений кода)
+
+- **Статус:** гайд принят как обязательный документ для слоя HUD. Файл перенесён из корня (`HUD_DESIGN_GUIDE (Updated).md`) в `docs/HUD_DESIGN_GUIDE.md`, потому что на этот путь ссылаются промпты раздела 5 и сам гайд в преамбуле. Правка чисто документальная: код, ресурсы, `core/`, навигация и логика не менялись, локальная сборка не запускалась.
+- **Изучено полностью:** разделы 1 «Что такое стиль концепта», 2 «Жёсткие правила для агента», 3 «Токены дизайна», 4 «Готовый код» (4.1 `HudTheme.kt`, 4.2 `HudPanel.kt`, 4.3 `HudWidgets.kt`), 5 «Промпты для агента», 6 «Проверка результата», 7 «Отдельные задачи вне гайда», 8 «Что улучшить позже».
+- **Зафиксированные ограничения гайда:**
+  - только Jetpack Compose (2D) для HUD поверх текущей карты; без 3D, OpenGL, `SurfaceView`, новых библиотек и зависимостей;
+  - не менять игровую логику, `core`, модели данных, навигацию, карту, события и корабли; обработчики нажатий, данные и переходы сохраняются как есть;
+  - панели, кнопки и чипы — только через `Modifier.hudPanel(...)` и компоненты из `HudWidgets.kt`; «голые» `Box` с чёрным фоном запрещены;
+  - иконки — векторные drawable из `res/drawable`, без эмодзи и текстовых символов (исключение — явные текстовые режимы `1x` / `ОТЛ` внутри `content`);
+  - новые функции не добавлять, существующие не удалять; один промпт = одна задача;
+  - учитывать `safeDrawingPadding` / `displayCutout` в `sensorLandscape`;
+  - если нет ресурса — ставить заглушку и писать об этом в отчёте.
+- **Токены дизайна (раздел 3):** фон космоса `#040913`; панель `#0E2238` → `#07121F` при 85% прозрачности; акцент `#5BD1FF`; приглушённый акцент `#2B6F94`; текст `#E6F4FF` / `#8FB3C9`; уведомления `#FFA726` / `#FF4D4D`; солнце `#FFC46B`. Срез углов 8–14 dp, кнопка-иконка 40–44 dp, рамка 1 dp, отступы 16×8 dp, активная вкладка нижней навигации 64 dp против 46 dp у остальных. Шрифт — заглавные, `letterSpacing` 1–1.2 sp; пока нет `res/font`, остаётся `FontFamily.SansSerif`.
+- **Проверка репозитория перед Промптом 1:**
+  - `git status` чистый, ветка `freebuff/64c3ef8b1d67b26d695d96c1` от `main` (`ca3d058`);
+  - пакет `androidApp` — `com.voidalliances.app`, существующие UI-экраны лежат в `com.voidalliances.app.ui`; папки `ui/hud` и файлов `HudTheme.kt`, `HudPanel.kt`, `HudWidgets.kt` нет, `Modifier.hudPanel(...)` в проекте отсутствует — конфликтов пакетов и импортов при создании не будет;
+  - имён `HudColors`, `HudText`, `HudFont`, `HudOverlay`, `NavDock`, `HudTab`, `ResourceUi`, `OrbitBody`, `HudChip`, `HudTabs` и других типов гайда в коде нет (единственное совпадение — приватная функция превью `PreviewHudTablet1280x800` в `AdaptiveHudScaffold.kt`, не конфликтует);
+  - уже есть собственный визорный слой `ui/VisorStyle.kt` (`VisorColors`, `VisorType`, `VisorPanel`, `VisorText` на `BasicText`, `VisorCapsule`, `VisorIcons`); гайд его не отменяет — на Промптах 1–2 новый слой `ui/hud` создаётся рядом и не затрагивает существующие экраны;
+  - **важно для Промпта 1:** в `androidApp/build.gradle.kts` нет зависимости `androidx.compose.material3` (есть только `ui`, `foundation`, `animation`, `runtime`). Импорт `androidx.compose.material3.Text` из гайда без новой зависимости не скомпилируется, поэтому `Text` будет взят из `androidx.compose.foundation.text.BasicText` (как уже сделано в `VisorText`). Новых зависимостей не добавляем;
+  - **важно для Промпта 2:** в `res/drawable` нет ни одного файла (есть только `drawable-nodpi` с PNG/WEBP), поэтому иконки-заглушки будут созданы как новые векторные drawable;
+  - **важно для проверок:** `AGENTS.md` запрещает локальный `assembleDebug` (APK собираются в GitHub Actions), а раздел 2 гайда его требует. Приоритет у `AGENTS.md`: проверки остаются `gradle test` и `gradle -p androidApp compileDebugKotlin`; `--offline` в этой облачной среде недоступен (нет кэша зависимостей), поэтому команды идут с сетью.
+- **Готовность:** документ зафиксирован в работе. Следующий шаг — **Промпт 1** (создать `ui/hud/HudTheme.kt`, `HudPanel.kt`, `HudWidgets.kt`), затем остановка и отчёт; следующие промпты — только после отдельного подтверждения.
 
 ## Тактические 2D-реплеи боя `[V20-10]` и три хвоста после `4b7e6d1` / `be4cfe6`
 
