@@ -144,7 +144,10 @@ class StarSystemRenderer(
     // [V25-01] Режим камеры PLANET_BASE: единый бесшовный зум к выбранной
     // планете внутри сцены системы (без второго GLSurfaceView).
     @Volatile private var basePlanetId: String? = null
-    private var baseBlend: Float = 0f
+    // [V26-04] `baseBlend` читает и UI-поток (границы наклона камеры), поэтому volatile.
+    @Volatile private var baseBlend: Float = 0f
+    /** [V26-06] Окно доворота камеры на флот «спиной к звезде» после выбора. */
+    private var focusAlignUntilMs: Long = 0L
     private var baseAnimStartMs: Long = 0L
     private var baseAnimEndMs: Long = 0L
     private var baseAnimFrom: Float = 0f
@@ -201,6 +204,12 @@ class StarSystemRenderer(
     private val planetPositionsBuf = ArrayList<FloatArray>(8)
     private val missionPosesBuf = ArrayList<ShipPose?>(8)
     private val stationedPosesBuf = ArrayList<ShipPose?>(8)
+    // [V26-09] Декоративные корабли гарнизона (без флагмана): фиксированный
+    // пул поз и кэш id, поэтому в `onDrawFrame` нет аллокаций матриц/буферов.
+    private val escortPoses = Array(ESCORT_DECOR_COUNT) {
+        ShipPose(FloatArray(3), FloatArray(3), Rgba(0.35f, 0.85f, 1f), CombatantType.FIGHTER)
+    }
+    private val escortIdsByPlanet = HashMap<String, Array<String>>()
     private val nozzleWorld = FloatArray(EngineGlowCatalog.MAX_NOZZLES * 3)
     private val beamStart = FloatArray(3)
     private val beamEnd = FloatArray(3)
@@ -258,12 +267,20 @@ class StarSystemRenderer(
         markActive()
         val s = 0.0022f
         yaw -= dx * s
-        pitch = (pitch + dy * s).coerceIn(0.15f, 1.2f)
+        // [V26-04] На БАЗЕ коридор наклона сужается до [-25°, +25°]: сфера не
+        // переворачивается через полюса и не даёт полярных искажений.
+        pitch = (pitch + dy * s).coerceIn(pitchMin(), pitchMax())
         // Камера следует за пальцем напрямую: после отпускания она остаётся
         // ровно там, где её оставили, а не продолжает «прокручиваться».
         yawVel = 0f
         pitchVel = 0f
     }
+
+    /** [V26-04] Нижняя граница наклона камеры: на БАЗЕ плавно сходится к -25°. */
+    private fun pitchMin(): Float = 0.15f + (-BASE_PITCH_LIMIT - 0.15f) * baseBlend
+
+    /** [V26-04] Верхняя граница наклона камеры: на БАЗЕ плавно сходится к +25°. */
+    private fun pitchMax(): Float = 1.2f + (BASE_PITCH_LIMIT - 1.2f) * baseBlend
 
     fun fling(vx: Float, vy: Float) {
         markActive()
@@ -302,6 +319,8 @@ class StarSystemRenderer(
         markActive()
         if (planetId != null) {
             if (planetId == basePlanetId && baseBlend >= 0.999f) return
+            // [V26-03] Уже летим к этой же колонии: повторный запрос не сбрасывает зум.
+            if (planetId == basePlanetId && baseAnimEndMs != 0L) return
             if (baseBlend <= 0.001f) preBaseDistance = desiredDistance
             basePlanetId = planetId
             preFocusDistance = null
@@ -327,12 +346,13 @@ class StarSystemRenderer(
      * [V24-01] Мгновенный сброс камеры в обзор системы при смене системы.
      * Рендерер и его GL-контекст при этом не пересоздаются.
      */
-    fun resetToOverview() {
+    fun resetToOverview(pendingBasePlanetId: String? = null) {
         markActive()
         cameraFocus = null
         focusPlanetId = null
         preFocusDistance = null
         pullBackPlanetId = null
+        focusAlignUntilMs = 0L
         basePlanetId = null
         baseBlend = 0f
         baseAnimEndMs = 0L
@@ -347,6 +367,13 @@ class StarSystemRenderer(
         currentShiftNdc = FOCUS_SCREEN_SHIFT_NDC
         yawVel = 0f
         pitchVel = 0f
+        // [V26-03] Вход на БАЗУ может прийти в одном кадре со сменой системы:
+        // сброс обзора не должен «съесть» уже запрошенный зум к колонии.
+        if (pendingBasePlanetId != null) {
+            basePlanetId = pendingBasePlanetId
+            desiredDistance = BASE_ORBIT_DISTANCE
+            startBaseAnim(1f, BASE_APPROACH_MS)
+        }
     }
 
     /**
@@ -407,6 +434,13 @@ class StarSystemRenderer(
                 is SystemCameraFocus.StationedFleetFocus -> SHIP_FOCUS_ZOOM_DISTANCE
             }
             desiredDistance = minOf(desiredDistance, targetDistance)
+            // [V26-06] Флот выбран: короткое окно, в котором камера
+            // доворачивается на корабль со стороны, противоположной звезде.
+            if (focus is SystemCameraFocus.MissionFocus ||
+                focus is SystemCameraFocus.StationedFleetFocus
+            ) {
+                focusAlignUntilMs = android.os.SystemClock.uptimeMillis() + FOCUS_ALIGN_MS
+            }
         } else if (previous != null) {
             preFocusDistance?.let { saved ->
                 desiredDistance = saved.coerceIn(MIN_ZOOM_DISTANCE, MAX_ZOOM_DISTANCE)
@@ -528,6 +562,15 @@ class StarSystemRenderer(
             }
             markActive()
         }
+        // [V26-03] Страховка перехода: цель БАЗЫ есть, но анимация не идёт.
+        // Это бывает при входе из ГАЛАКТИКИ/ИМПЕРИИ, когда сброс обзора и
+        // запрос зума приходят в одном кадре. Зум взводится заново.
+        if (basePlanetId != null && baseAnimEndMs == 0L && baseBlend < 0.999f) {
+            desiredDistance = BASE_ORBIT_DISTANCE
+            baseBlend = 0f
+            startBaseAnim(1f, BASE_APPROACH_MS)
+            markActive()
+        }
         val baseIdx = basePlanetId?.let { id -> planets.indexOfFirst { it.id == id } } ?: -1
         // [V25-01] DEV-косметика: на БАЗЕ разрешена подмена модели колонии.
         val basePlanet = if (baseIdx >= 0) {
@@ -609,6 +652,23 @@ class StarSystemRenderer(
         distance += (desiredDistance - distance) * zoomK
 
         // Пока камера догоняет цель, цикл остаётся в режиме высокого FPS.
+        // [V26-06] Доворот на флот: камера встаёт между звездой и кораблём
+        // так, чтобы солнце осталось за спиной, а не диском сбоку кадра.
+        val alignNowMs = android.os.SystemClock.uptimeMillis()
+        if (hasFocusTarget && focusAlignUntilMs > alignNowMs &&
+            (activeFocus is SystemCameraFocus.MissionFocus ||
+                activeFocus is SystemCameraFocus.StationedFleetFocus)
+        ) {
+            val tx = focusPos[0]
+            val tz = focusPos[2]
+            if (tx * tx + tz * tz > 1e-6f) {
+                var delta = atan2(tx, tz) - yaw
+                while (delta > TWO_PI * 0.5f) delta -= TWO_PI
+                while (delta < -TWO_PI * 0.5f) delta += TWO_PI
+                yaw += delta * (1f - kotlin.math.exp(-6f * dtSec))
+            }
+        }
+
         val settling = kotlin.math.abs(desiredDistance - distance) > 0.002f ||
             kotlin.math.abs(focusTarget - focusBlend) > 0.002f ||
             kotlin.math.abs(targetShiftNdc - currentShiftNdc) > 0.002f ||
@@ -619,7 +679,8 @@ class StarSystemRenderer(
         if (settling) markActive()
 
         yaw += yawVel
-        pitch = (pitch + pitchVel).coerceIn(0.15f, 1.2f)
+        // [V26-04] На БАЗЕ коридор наклона сужается до [-25°, +25°].
+        pitch = (pitch + pitchVel).coerceIn(pitchMin(), pitchMax())
         val yawDamp = kotlin.math.exp(-7f * dtSec)
         val pitchDamp = kotlin.math.exp(-8f * dtSec)
         yawVel = if (kotlin.math.abs(yawVel) < 1e-5f) 0f else yawVel * yawDamp
@@ -642,35 +703,43 @@ class StarSystemRenderer(
         Matrix.setLookAtM(viewMatrix, 0, eyeX, eyeY, eyeZ, lookX, lookY, lookZ, 0f, 1f, 0f)
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
-        // Star.
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.scaleM(modelMatrix, 0, STAR_RENDER_RADIUS, STAR_RENDER_RADIUS, STAR_RENDER_RADIUS)
-        Matrix.multiplyMM(starMvp, 0, vpMatrix, 0, modelMatrix, 0)
-        starProgram.use()
-        starProgram.setMat4("uMvp", starMvp)
-        starProgram.setMat4("uModel", modelMatrix)
-        starProgram.setFloat("uTime", (now % 100000) / 1000f)
-        starProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
-        meshCache.get(MeshKeys.STAR).draw()
+        // [V26-04] Сфера звезды и её корона полностью скрываются на БАЗЕ:
+        // при `baseBlend >= 0.85` альфа равна нулю. Терминатор день/ночь у
+        // планеты остаётся живым — он считается от вектора на звезду
+        // (`uLightDir = normalize(starPos - planetPos)`), а не от модели звезды.
+        val starVisibility = ((BASE_STAR_FADE_END - baseBlend) / BASE_STAR_FADE_END).coerceIn(0f, 1f)
+        if (starVisibility > 0.01f) {
+            // Star.
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.scaleM(modelMatrix, 0, STAR_RENDER_RADIUS, STAR_RENDER_RADIUS, STAR_RENDER_RADIUS)
+            Matrix.multiplyMM(starMvp, 0, vpMatrix, 0, modelMatrix, 0)
+            starProgram.use()
+            starProgram.setMat4("uMvp", starMvp)
+            starProgram.setMat4("uModel", modelMatrix)
+            starProgram.setFloat("uTime", (now % 100000) / 1000f)
+            starProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
+            starProgram.setFloat("uAlpha", starVisibility)
+            meshCache.get(MeshKeys.STAR).draw()
 
-        // Star glow billboard (уменьшенная корона, чтобы не засвечивать треть экрана).
-        // GL_BLEND включается явно: иначе аддитивный билборд пишется сплошным
-        // квадратом, если предыдущий слой его выключил.
-        GLES30.glEnable(GLES30.GL_BLEND)
-        GLES30.glDepthMask(false)
-        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
-        val starMat = materialProvider.star()
-        drawGlowBillboard(
-            center = floatArrayOf(0f, 0f, 0f),
-            size = starMat.glowSize,
-            color = starMat.corona,
-            intensity = 0.65f * (1f - 0.4f * baseBlend),
-            falloff = 2.7f,
-            viewProj = vpMatrix,
-            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-        )
-        GLES30.glDepthMask(true)
-        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            // Star glow billboard (уменьшенная корона, чтобы не засвечивать треть экрана).
+            // GL_BLEND включается явно: иначе аддитивный билборд пишется сплошным
+            // квадратом, если предыдущий слой его выключил.
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glDepthMask(false)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            val starMat = materialProvider.star()
+            drawGlowBillboard(
+                center = floatArrayOf(0f, 0f, 0f),
+                size = starMat.glowSize,
+                color = starMat.corona,
+                intensity = 0.65f * starVisibility,
+                falloff = 2.7f,
+                viewProj = vpMatrix,
+                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+            )
+            GLES30.glDepthMask(true)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        }
 
         // --- Непрозрачные сферы планет ---------------------------------------
         // Жёсткий сброс GL-состояния: без него бленд предыдущих слоёв делал
@@ -868,9 +937,47 @@ class StarSystemRenderer(
                     drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ, now)
                 }
             }
-            stationedPoses.forEach { pose ->
-                if (pose != null) {
-                    drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ, now)
+            stationedPlanets.forEachIndexed { sIdx, planet ->
+                val pose = stationedPoses.getOrNull(sIdx) ?: return@forEachIndexed
+                drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ, now)
+                // [V26-09] Нет флагмана, но гарнизон есть: 3 уменьшенных
+                // корабля на безопасной орбите — декоративный сигнал охраны.
+                val hasCarrier = scene.flagshipPlanetIds.contains(planet.id) ||
+                    planet.stationedFleet.any { it.key.hull == ShipClass.CARRIER && it.value > 0 }
+                if (hasCarrier) return@forEachIndexed
+                val pPos = planetPositions.getOrNull(planets.indexOfFirst { it.id == planet.id })
+                    ?: return@forEachIndexed
+                var ids = escortIdsByPlanet[planet.id]
+                if (ids == null) {
+                    ids = Array(ESCORT_DECOR_COUNT) { "escort_${planet.id}_$it" }
+                    escortIdsByPlanet[planet.id] = ids
+                }
+                val escortScale = systemShipScale(CombatantType.CARRIER) * ESCORT_SCALE_FACTOR
+                for (i in 0 until ESCORT_DECOR_COUNT) {
+                    val patrol = OrbitalMotion.patrolPose(
+                        centerX = pPos[0],
+                        centerY = pPos[1],
+                        centerZ = pPos[2],
+                        entityId = ids[i],
+                        nowMs = now,
+                        orbitRadius = STATIONED_PATROL_RADIUS * ESCORT_ORBIT_FACTOR,
+                    )
+                    val escort = escortPoses[i]
+                    escort.pos[0] = patrol.x
+                    escort.pos[1] = patrol.y
+                    escort.pos[2] = patrol.z
+                    escort.fwd[0] = patrol.forwardX
+                    escort.fwd[1] = patrol.forwardY
+                    escort.fwd[2] = patrol.forwardZ
+                    escort.color = currentAccent
+                    drawShipModel(
+                        shipProgram = shipProgram,
+                        pose = escort,
+                        currentAccent = currentAccent,
+                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                        nowMs = now,
+                        scaleOverride = escortScale,
+                    )
                 }
             }
         }
@@ -1113,7 +1220,7 @@ class StarSystemRenderer(
     private data class ShipPose(
         val pos: FloatArray,
         val fwd: FloatArray,
-        val color: Rgba,
+        var color: Rgba,
         val combatant: CombatantType,
         /** Полёт (TRANSIT / RETURNING): яркий факел и шлейф; иначе тление дюз. */
         val flying: Boolean = false,
@@ -1329,6 +1436,8 @@ class StarSystemRenderer(
         eyeY: Float,
         eyeZ: Float,
         nowMs: Long,
+        /** [V26-09] Явный масштаб для декоративных кораблей гарнизона. */
+        scaleOverride: Float = 0f,
     ) {
         val fwd = pose.fwd
         val worldUp = if (kotlin.math.abs(fwd[1]) > 0.98f) {
@@ -1351,7 +1460,7 @@ class StarSystemRenderer(
         val shipKey = shipAsset?.key ?: ShipAssetCatalog.proceduralKey(pose.combatant)
         val shipDiffuse = shipAsset?.diffusePath?.let(textureProvider::texture)
         val shipEmissive = shipAsset?.emissivePath?.let(textureProvider::texture)
-        val shipScale = systemShipScale(pose.combatant)
+        val shipScale = if (scaleOverride > 0f) scaleOverride else systemShipScale(pose.combatant)
 
         val sm = shipModel
         sm[0] = fwd[0] * shipScale; sm[1] = fwd[1] * shipScale; sm[2] = fwd[2] * shipScale; sm[3] = 0f
@@ -1976,8 +2085,35 @@ class StarSystemRenderer(
         /** [T1] Хвост высокого FPS после окончания жеста/перехода камеры. */
         const val ACTIVE_TAIL_MS = 1_200L
 
-        /** Дистанция плавного зума при фокусировке камеры на 3D-корабле или патрульном флоте. */
-        const val SHIP_FOCUS_ZOOM_DISTANCE = PLANET_RENDER_RADIUS * 5f
+        /**
+         * [V26-06] Дистанция плавного зума при фокусировке камеры на 3D-корабле
+         * или патрульном флоте: корабль читается, а звезда остаётся за спиной.
+         */
+        const val SHIP_FOCUS_ZOOM_DISTANCE = PLANET_RENDER_RADIUS * 6.5f
+
+        /** [V26-06] Окно доворота камеры на выбранный флот (мс). */
+        const val FOCUS_ALIGN_MS = 900L
+
+        /** Полный оборот для кратчайшего доворота по yaw. */
+        const val TWO_PI = 6.2831855f
+
+        /** [V26-04] Предел наклона камеры на БАЗЕ: 25° от экватора. */
+        const val BASE_PITCH_LIMIT = 0.4363323f
+
+        /**
+         * [V26-04] При `baseBlend >= 0.85` сфера звезды и её корона имеют
+         * альфу 0: на БАЗЕ остаётся только вектор солнечного света планеты.
+         */
+        const val BASE_STAR_FADE_END = 0.85f
+
+        /** [V26-09] Количество декоративных кораблей гарнизона без флагмана. */
+        const val ESCORT_DECOR_COUNT = 3
+
+        /** [V26-09] Масштаб декоративного корабля от масштаба носителя (~0.48×). */
+        const val ESCORT_SCALE_FACTOR = 0.48f
+
+        /** [V26-09] Орбита декоративных кораблей (без пересечения сферы). */
+        const val ESCORT_ORBIT_FACTOR = 1.12f
 
         /**
          * Обзорная дистанция камеры системы: штатные 12.0f с учётом стартового
@@ -2033,15 +2169,15 @@ class StarSystemRenderer(
         const val BASE_EXIT_MS = 320L
 
         /**
-         * [V25-01] Орбитальная дистанция экрана БАЗА: 2.6 × радиуса сферы.
-         * Совпадает по визуальному масштабу со Split-экраном, а zNear (0.30)
-         * не срезает ближний край сферы.
+         * [V26-04] Орбитальная дистанция экрана БАЗА: 3.3 × радиуса сферы.
+         * Сфера занимает ~0.72 высоты кадра, поэтому левый, верхний и нижний
+         * края не обрезаются и не залезают под HUD.
          */
-        const val BASE_ORBIT_DISTANCE = PLANET_RENDER_RADIUS * 2.6f
+        const val BASE_ORBIT_DISTANCE = PLANET_RENDER_RADIUS * 3.3f
 
-        /** [V25-01] Безопасные пределы ручного зума на БАЗЕ. */
-        const val BASE_ZOOM_MIN_DISTANCE = 0.78f
-        const val BASE_ZOOM_MAX_DISTANCE = 1.60f
+        /** [V26-04] Безопасные пределы ручного зума на БАЗЕ. */
+        const val BASE_ZOOM_MIN_DISTANCE = PLANET_RENDER_RADIUS * 3.0f
+        const val BASE_ZOOM_MAX_DISTANCE = PLANET_RENDER_RADIUS * 4.4f
 
         /** [V25-01] Сдвиг планеты в левую половину экрана под Split-панель. */
         const val BASE_SCREEN_SHIFT_NDC = 0.36f

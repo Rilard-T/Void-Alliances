@@ -433,6 +433,8 @@ fun VoidAlliancesApp(
      */
     fun openBaseFor(planetId: String) {
         val target = state.planet(planetId) ?: return
+        // [V26-03] Целевая колония и её система фиксируются до смены режима:
+        // вход из ИМПЕРИИ/ГАЛАКТИКИ всегда открывает систему этой колонии.
         selectedPlanetId = target.id
         selectedSystemId = target.systemId
         clearSelection()
@@ -688,6 +690,8 @@ fun VoidAlliancesApp(
                             basePlanetOverride = if (scale == MapScale.BASE && debugViewPlanet != null &&
                                 debugViewPlanet.id == ownPlanet?.id) debugViewPlanet else null,
                             baseProjection = baseProjection,
+                            // [V26-03] Вход на БАЗУ из ИМПЕРИИ/ГАЛАКТИКИ подтверждает зум.
+                            baseApproachToken = baseApproachToken,
                             modifier = Modifier.fillMaxSize().zIndex(0f),
                         )
                         if (scale == MapScale.SYSTEM) {

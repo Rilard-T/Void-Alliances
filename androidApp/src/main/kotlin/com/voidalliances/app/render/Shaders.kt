@@ -297,6 +297,8 @@ in vec3 vWorldPos;
 
 uniform float uTime;
 uniform vec3 uCameraPos;
+// [V26-04] Альфа звезды: на БАЗЕ сфера и корона гаснут до 0.
+uniform float uAlpha;
 
 out vec4 fragColor;
 
@@ -329,7 +331,7 @@ void main() {
     vec3 plasma = mix(vec3(1.0, 0.42, 0.08), vec3(1.0, 0.92, 0.72), turbulence + 0.35);
     vec3 color = plasma * (0.95 + turbulence * 0.90) * pulse;
     color += vec3(1.0, 0.55, 0.18) * corona * 1.25;
-    fragColor = vec4(color, 1.0);
+    fragColor = vec4(color, uAlpha);
 }
 """
 

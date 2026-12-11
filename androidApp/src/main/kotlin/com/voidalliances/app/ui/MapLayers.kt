@@ -963,18 +963,40 @@ fun SystemMapLayer(
                 // [V24-15] Метка флота стоит ровно на проекции 3D-корабля из
                 // текущего кадра (орбита или полёт): угол и радиус совпадают с
                 // моделью, а не считаются отдельной дугой вокруг планеты.
-                val markerX = posX.coerceIn(36.dp, (maxW - 36.dp).coerceAtLeast(36.dp))
-                val markerY = (posY - 18.dp).coerceIn(42.dp, (maxH - 42.dp).coerceAtLeast(42.dp))
-                // [V24-14] Бейдж активной миссии уходит по верхней дуге вправо:
-                // не наезжает на подпись планеты и маркер флота `[14]`.
-                val badgeX = (markerX + 10.dp)
+                // [V26-10] Якорь 2D-метки — точная проекция 3D-корабля:
+                // иконка центрируется на ней без собственного вертикального сдвига.
+                val iconX = posX.coerceIn(12.dp, (maxW - 12.dp).coerceAtLeast(12.dp))
+                val iconY = posY.coerceIn(12.dp, (maxH - 12.dp).coerceAtLeast(12.dp))
+                Box(
+                    Modifier
+                        .offset(x = iconX - 12.dp, y = iconY - 12.dp)
+                        .size(24.dp)
+                        .pointerInput(mission.missionId) {
+                            detectTapGestures { currentOnMission(currentMission) }
+                        },
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val r = size.width / 2f
+                        drawCircle(
+                            color = badgeColor.copy(alpha = if (isSelected) 0.30f else 0.14f),
+                            radius = r,
+                        )
+                        drawCircle(
+                            color = badgeColor.copy(alpha = if (isSelected) 0.95f else 0.65f),
+                            radius = r,
+                            style = Stroke(1.dp.toPx()),
+                        )
+                    }
+                }
+                // [V24-14] Бейдж активной миссии — отдельная плашка над кораблём:
+                // не наезжает на подпись планеты и на саму иконку флота.
+                val badgeX = (iconX + 10.dp)
                     .coerceAtMost((maxW - 92.dp).coerceAtLeast(6.dp))
-                val badgeY = (markerY - 30.dp).coerceAtLeast(22.dp)
+                val badgeY = (iconY - 34.dp).coerceAtLeast(4.dp)
                 Box(
                     Modifier
                         .offset(x = badgeX, y = badgeY)
                         .width(88.dp)
-                        .defaultMinSize(minWidth = 36.dp, minHeight = 36.dp)
                         .pointerInput(mission.missionId) {
                             detectTapGestures { currentOnMission(currentMission) }
                         },
@@ -995,18 +1017,6 @@ fun SystemMapLayer(
                             if (warpIndication != null) prefix else "$prefix · $remaining",
                             style = VisorType.micro,
                             color = badgeColor,
-                        )
-                    }
-                    Canvas(Modifier.padding(top = 4.dp).size(24.dp)) {
-                        val r = size.width / 2f
-                        drawCircle(
-                            color = badgeColor.copy(alpha = if (isSelected) 0.30f else 0.14f),
-                            radius = r,
-                        )
-                        drawCircle(
-                            color = badgeColor.copy(alpha = if (isSelected) 0.95f else 0.65f),
-                            radius = r,
-                            style = Stroke(1.dp.toPx()),
                         )
                     }
                 }
@@ -1030,17 +1040,19 @@ fun SystemMapLayer(
                 // [V11-13] Метка и зона тапа привязаны к проекции самого
                 // 3D-корабля на орбите (индекс stationed-поз в кадре), а не к
                 // диску планеты с фиксированным смещением.
+                // [V26-10] Иконка гарнизона центрируется на проекции 3D-модели:
+                // фиксированный бокс 64×36 с центровкой контента.
                 val fleetMarkerX = posX
                 val fleetMarkerY = posY
                 Box(
                     Modifier
-                        .offset(x = fleetMarkerX - 24.dp, y = fleetMarkerY - 14.dp)
-                        .wrapContentSize()
-                        .defaultMinSize(minWidth = 36.dp, minHeight = 36.dp)
+                        .offset(x = fleetMarkerX - 32.dp, y = fleetMarkerY - 18.dp)
+                        .width(64.dp)
+                        .height(36.dp)
                         .pointerInput(planet.id) {
                             detectTapGestures { currentOnStationed(currentPlanet) }
                         },
-                    contentAlignment = Alignment.TopCenter,
+                    contentAlignment = Alignment.Center,
                 ) {
                     Row(
                         Modifier

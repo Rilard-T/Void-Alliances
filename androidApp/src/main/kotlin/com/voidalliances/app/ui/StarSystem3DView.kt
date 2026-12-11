@@ -67,6 +67,8 @@ fun StarSystem3DView(
     basePlanetOverride: Planet? = null,
     // [V25-01] Буфер проекций слотов выбранной планеты для 2D-выносок.
     baseProjection: ScreenProjection? = null,
+    // [V26-03] Ненулевое значение подтверждает новый вход на БАЗУ.
+    baseApproachToken: Int = 0,
 ) {
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
     val activeSystemId = systemId ?: ownPlanet?.systemId
@@ -126,10 +128,13 @@ fun StarSystem3DView(
     // игрока работает поверх этого стартового масштаба.
     LaunchedEffect(renderer) { renderer.applyZoom(MAP_OVERVIEW_ZOOM_BOOST) }
     // [V24-01] Смена системы: камера возвращается в обзор, GL-контекст остаётся.
-    LaunchedEffect(activeSystemId) { renderer.resetToOverview() }
+    // [V26-03] Вход на БАЗУ из ГАЛАКТИКИ/ИМПЕРИИ меняет систему и режим в одном
+    // кадре: сброс обзора сразу восстанавливает запрошенный зум к колонии.
+    LaunchedEffect(activeSystemId) { renderer.resetToOverview(basePlanetId) }
     LaunchedEffect(cameraFocus) { renderer.setCameraFocus(cameraFocus) }
     // [V25-01] Единый бесшовный зум к своей колонии и плавный возврат.
-    LaunchedEffect(basePlanetId) { renderer.setBasePlanet(basePlanetId) }
+    // [V26-03] Токен подлёта повторяет запрос даже для той же колонии.
+    LaunchedEffect(basePlanetId, baseApproachToken) { renderer.setBasePlanet(basePlanetId) }
     LaunchedEffect(renderer, pullBackToken) {
         if (pullBackToken > 0) renderer.beginPullBack(pullBackPlanetId)
     }
