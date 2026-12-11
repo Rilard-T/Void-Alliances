@@ -66,6 +66,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import com.voidalliances.app.render.PlanetLightSettings
+import com.voidalliances.app.ui.hud.TapThrottle
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -592,6 +593,8 @@ fun VisorModalBackdrop(
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
     val currentOnDismiss by rememberUpdatedState(onDismiss)
+    // [V28-01] Один тап по подложке — одно закрытие, без двойного срабатывания.
+    val dismissThrottle = remember { TapThrottle() }
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -604,7 +607,7 @@ fun VisorModalBackdrop(
                 .fillMaxSize()
                 .pointerInput(onDismiss != null) {
                     if (onDismiss != null) {
-                        detectTapGestures { currentOnDismiss?.invoke() }
+                        detectTapGestures { if (dismissThrottle.accept()) currentOnDismiss?.invoke() }
                     } else {
                         awaitPointerEventScope {
                             while (true) {
@@ -1973,6 +1976,8 @@ fun VisorTabStrip(
     segmentPadding: Dp? = null,
 ) {
     val currentOnSelect by rememberUpdatedState(onSelect)
+    // [V28-01] Вкладки модалок: повторный тап не срабатывает второй раз.
+    val tapThrottle = remember { TapThrottle() }
     val shape = remember { TacticalChamferShape(6.dp) }
     val interactions = remember(tabs.size) { List(tabs.size) { MutableInteractionSource() } }
     val haptics = LocalHapticFeedback.current
@@ -2036,7 +2041,9 @@ fun VisorTabStrip(
                     .clickable(
                         interactionSource = interactions[index],
                         indication = LocalIndication.current,
-                        onClick = { currentOnSelect(index) },
+                        onClick = {
+                            if (index != selectedIndex && tapThrottle.accept()) currentOnSelect(index)
+                        },
                     )
                     .padding(horizontal = resolvedPadding),
                 contentAlignment = Alignment.Center,
@@ -2101,7 +2108,9 @@ fun VisorSideBrackets(
         VisorBracketStatus.ALERT -> VisorColors.Warning
         VisorBracketStatus.DANGER -> VisorColors.Danger
     }
-    val leftAlpha = if (status == VisorBracketStatus.IDLE) 0.30f else 0.78f
+    // [V27-02] Спокойное состояние без постоянного свечения: тонкая линия
+    // заметна, но не спорит с картой и HUD. Ярче — только при событии.
+    val leftAlpha = if (status == VisorBracketStatus.IDLE) 0.22f else 0.62f
     Canvas(modifier.fillMaxSize()) {
         val h = size.height
         val inset = 2.dp.toPx()
@@ -2113,14 +2122,14 @@ fun VisorSideBrackets(
         // Цвет меняется лишь при реальном налёте (ALERT) или важном событии (DANGER).
         fun edge(x: Float, toRight: Boolean, color: Color, alpha: Float) {
             val dir = if (toRight) 1f else -1f
-            drawLine(color.copy(alpha = alpha * 0.18f), Offset(x, top), Offset(x, bottom), 2.6.dp.toPx())
+            drawLine(color.copy(alpha = alpha * 0.10f), Offset(x, top), Offset(x, bottom), 2.6.dp.toPx())
             drawLine(color.copy(alpha = alpha), Offset(x, top), Offset(x, bottom), 0.9.dp.toPx())
             val tick = 3.dp.toPx()
             drawLine(color.copy(alpha = alpha * 0.7f), Offset(x, top), Offset(x + dir * tick, top), 0.9.dp.toPx())
             drawLine(color.copy(alpha = alpha * 0.7f), Offset(x, bottom), Offset(x + dir * tick, bottom), 0.9.dp.toPx())
         }
         edge(inset, true, leftColor, leftAlpha)
-        edge(size.width - inset, false, accent, 0.30f)
+        edge(size.width - inset, false, accent, 0.22f)
     }
 }
 

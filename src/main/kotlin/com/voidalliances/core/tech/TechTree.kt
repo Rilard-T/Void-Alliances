@@ -194,7 +194,7 @@ object TechTree {
             return "Уже исследуется: $activeName"
         }
         if (tech.faction != null && faction != null && tech.faction != faction) {
-            return "Доступно только фракции ${tech.faction.displayName}"
+            return "Доступно только фракции ${tech.faction.displayNameRu}"
         }
         if (techLabLevel < tech.requiredTechLabLevel) {
             return "Нужна лаборатория ур. ${tech.requiredTechLabLevel} (есть $techLabLevel)"

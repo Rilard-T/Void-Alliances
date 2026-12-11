@@ -512,6 +512,9 @@ fun SettingsDialog(
     var gfx by remember { mutableStateOf(PlanetLightSettings.graphicsQuality) }
     var renderProfile by remember { mutableStateOf(PlanetLightSettings.renderProfile) }
     var sessionDetail by remember { mutableStateOf<String?>(null) }
+    // [V27-03] Длинные диагностические/OTA-строки скрыты за одной кнопкой:
+    // пользовательские настройки остаются чистыми при прокрутке.
+    var showDiagnostics by remember { mutableStateOf(false) }
     // [T4] Диагностика тестеров: лог и перенос сейва файлом.
     var diagStatus by remember { mutableStateOf<String?>(null) }
     var diagIsError by remember { mutableStateOf(false) }
@@ -606,6 +609,8 @@ fun SettingsDialog(
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
             ) {
+            VisorText("НАСТРОЙКИ ИГРЫ", style = VisorType.label, color = accent)
+            Spacer(Modifier.height(6.dp))
             VisorText("ВИЗОР", style = VisorType.micro, color = VisorColors.TextDim)
             Spacer(Modifier.height(4.dp))
             VisorButton(
@@ -711,7 +716,18 @@ fun SettingsDialog(
             toggleRow("ЭФФЕКТЫ", effects, PlanetLightSettings.KEY_EFFECTS) { effects = it }
             toggleRow("ЗВУК", sound, PlanetLightSettings.KEY_SOUND) { sound = it }
             toggleRow("ВИБРООТКЛИК", vibro, PlanetLightSettings.KEY_VIBRO) { vibro = it }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
+            // [V27-03] Граница между настройками игрока и служебным блоком.
+            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+            Spacer(Modifier.height(8.dp))
+            VisorButton(
+                label = if (showDiagnostics) "СКРЫТЬ ДИАГНОСТИКУ" else "ДИАГНОСТИКА И ОБНОВЛЕНИЯ",
+                accent = if (showDiagnostics) VisorColors.AccentHighlight else VisorColors.TextSecondary,
+                onClick = { showDiagnostics = !showDiagnostics },
+                modifier = Modifier.fillMaxWidth().height(26.dp),
+            )
+            if (showDiagnostics) {
+            Spacer(Modifier.height(8.dp))
             VisorText("ОТЛАДКА ПЛАНЕТ", style = VisorType.micro, color = VisorColors.TextDim)
             Spacer(Modifier.height(4.dp))
             VisorText("ПЛАНЕТА: $debugPlanetName", style = VisorType.micro, color = VisorColors.TextPrimary)
@@ -925,6 +941,7 @@ fun SettingsDialog(
                 color = VisorColors.TextDim.copy(alpha = 0.75f),
                 maxLines = 1,
             )
+            }
             }
         }
     }

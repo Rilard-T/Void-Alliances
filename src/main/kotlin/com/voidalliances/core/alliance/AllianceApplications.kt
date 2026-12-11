@@ -109,7 +109,7 @@ object AllianceApplications {
             timestamp = now,
             kind = EmpireEventKind.ALLIANCE_MEMBER_JOINED,
             title = "АЛЬЯНС ${updated.tag}: +${application.nickname}",
-            detail = "${application.faction.displayName} · ${updated.members.size}/${rules.maxMembers}"
+            detail = "${application.faction.displayNameRu} · ${updated.members.size}/${rules.maxMembers}"
         )
         return AllianceApplicationResult.Done(
             state.copy(

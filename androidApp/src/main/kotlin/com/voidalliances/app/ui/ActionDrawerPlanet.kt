@@ -57,6 +57,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -1384,7 +1385,9 @@ fun PlanetBaseSplitPanel(
     val selectedSlot = selectedSlotId?.let { planet.slot(it) }
     // [HUD v2.1] Панель колонии — скошенный `hudPanel`; пустой `clickable`
     // сохраняет прежнее поведение `consumeClicks` (тики не уходят на карту).
-    Box(
+    // [V28-02] На 800×360 панель сжимается: на док остаётся место, а список
+    // построек и действий не выпадает за низ панели.
+    BoxWithConstraints(
         modifier
             .fillMaxSize()
             .hudPanel(cut = 12.dp)
@@ -1392,10 +1395,13 @@ fun PlanetBaseSplitPanel(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {},
-            )
-            .padding(12.dp),
+            ),
     ) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val compact = maxHeight < 330.dp
+        Column(
+            Modifier.fillMaxSize().padding(if (compact) 8.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
+        ) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1404,7 +1410,7 @@ fun PlanetBaseSplitPanel(
                 VisorIcon(
                     imageVector = VisorIcons.factionEmblem(faction),
                     tint = accent,
-                    size = 15.dp,
+                    size = if (compact) 13.dp else 15.dp,
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     VisorText(
@@ -1431,28 +1437,33 @@ fun PlanetBaseSplitPanel(
                 selected = selectedTab.ordinal,
                 onSelect = { index -> onTabSelect(BasePlanetTab.values()[index]) },
                 modifier = Modifier.fillMaxWidth(),
+                compact = compact,
             )
             // [V26-05] Компактная строка `ДОБЫЧА / СКЛАД` в шапке панели:
             // экономика колонии видна без перехода на вкладку `ИНФО`.
-            val production = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                HudChip(
-                    text = "Добыча: +${formatAmount(production.metal * Economy.SECONDS_PER_HOUR)}/ч",
-                    compact = true,
-                    leading = { HudGlyph(HudIcons.Pickaxe, 16.dp, HudColors.Accent) },
-                    modifier = Modifier.weight(1f),
-                )
-                HudChip(
-                    text = "Склад: ${formatAmount(planet.resources.metal)} / " +
-                        "${formatAmount(planet.resources.gas)} / ${formatAmount(planet.resources.crystals)}",
-                    compact = true,
-                    leading = { HudGlyph(HudIcons.Box, 16.dp, HudColors.Accent) },
-                    modifier = Modifier.weight(1f),
-                )
+            // [V28-02] На низком экране строка уступает место списку:
+            // те же цифры остаются на вкладке `ИНФО`.
+            if (!compact) {
+                val production = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HudChip(
+                        text = "Добыча: +${formatAmount(production.metal * Economy.SECONDS_PER_HOUR)}/ч",
+                        compact = true,
+                        leading = { HudGlyph(HudIcons.Pickaxe, 16.dp, HudColors.Accent) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    HudChip(
+                        text = "Склад: ${formatAmount(planet.resources.metal)} / " +
+                            "${formatAmount(planet.resources.gas)} / ${formatAmount(planet.resources.crystals)}",
+                        compact = true,
+                        leading = { HudGlyph(HudIcons.Box, 16.dp, HudColors.Accent) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
             when (selectedTab) {
                 BasePlanetTab.BUILDINGS -> {
@@ -1680,10 +1691,11 @@ private fun PreviewBaseSplit800x360() {
             onTabSelect = {},
             selectedSlotId = null,
             onSlotSelect = {},
+            // Те же отступы, что в приложении: верхний HUD и нижний док.
             modifier = Modifier
                 .fillMaxHeight()
                 .fillMaxWidth(0.56f)
-                .padding(top = 6.dp, bottom = 6.dp, end = 6.dp),
+                .padding(top = 44.dp, bottom = 76.dp, end = 8.dp),
             fleetContent = {
                 VisorText("ОРБИТАЛЬНЫЙ ПАТРУЛЬ · 4 КОР.", style = VisorType.micro, color = VisorColors.TextPrimary)
                 VisorText("ТРАНСПОРТЫ CARGO: 2", style = VisorType.micro, color = VisorColors.VesperaSecondary)

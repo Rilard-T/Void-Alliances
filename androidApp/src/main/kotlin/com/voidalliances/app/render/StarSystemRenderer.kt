@@ -153,6 +153,9 @@ class StarSystemRenderer(
     private var baseAnimFrom: Float = 0f
     private var baseAnimTo: Float = 0f
     private var preBaseDistance: Float = 0f
+    // [V27-01] Вход на БАЗУ без подлёта (из ГАЛАКТИКИ/ИМПЕРИИ): камера
+    // встаёт в целевой кадр до первой отрисовки, без кадра с мелкой планетой.
+    private var pendingBaseSnap: Boolean = false
     // Матрица сферы выбранной планеты: по ней же проецируются слоты, поэтому
     // 2D-выноски сидят точно на 3D-площадках в одном кадре.
     private val focusedPlanetModel = FloatArray(16)
@@ -340,6 +343,22 @@ class StarSystemRenderer(
         }
     }
 
+    /**
+     * [V27-01] Мгновенный вход на БАЗУ: камера сразу ставится в целевой кадр
+     * колонии (дистанция, сдвиг под правую панель, наклон), без 500-мс подлёта.
+     * Нужен при входе из ГАЛАКТИКИ/ИМПЕРИИ, где сцена системы ещё не была
+     * показана и первый кадр иначе давал мелкую смещённую планету.
+     */
+    fun snapToBase(planetId: String?) {
+        markActive()
+        if (planetId == null) return
+        basePlanetId = planetId
+        pendingBaseSnap = true
+        desiredDistance = BASE_ORBIT_DISTANCE
+        yawVel = 0f
+        pitchVel = 0f
+    }
+
     private fun startBaseAnim(to: Float, durationMs: Long) {
         baseAnimStartMs = android.os.SystemClock.uptimeMillis()
         baseAnimEndMs = baseAnimStartMs + durationMs.coerceAtLeast(1L)
@@ -399,6 +418,9 @@ class StarSystemRenderer(
             pullBackPlanetId = null
             desiredDistance = OVERVIEW_DISTANCE
             preBaseDistance = 0f
+            // [V27-01] Выход с БАЗЫ идёт одним плавным кадром: базовая
+            // примесь гасится, звезда проявляется, дистанция растёт до обзора.
+            if (baseAnimEndMs == 0L) startBaseAnim(0f, BASE_EXIT_MS)
             return
         }
         // [V23-01] Отлёт начинается у самой планеты, а не у звезды: на первом
@@ -577,6 +599,24 @@ class StarSystemRenderer(
             markActive()
         }
         val baseIdx = basePlanetId?.let { id -> planets.indexOfFirst { it.id == id } } ?: -1
+        // [V27-01] Мгновенная посадка на колонию: все параметры кадра ставятся
+        // до расчёта матриц, поэтому первый же нарисованный кадр совпадает с
+        // целевым (нет мелкой/смещённой планеты и пустого кадра).
+        if (pendingBaseSnap) {
+            pendingBaseSnap = false
+            if (baseIdx >= 0) {
+                val p = planetPositions[baseIdx]
+                baseBlend = 1f
+                baseAnimEndMs = 0L
+                focusBlend = 1f
+                currentShiftNdc = BASE_SCREEN_SHIFT_NDC
+                camTargetX = p[0]
+                camTargetY = p[1]
+                camTargetZ = p[2]
+                distance = BASE_ORBIT_DISTANCE
+                desiredDistance = BASE_ORBIT_DISTANCE
+            }
+        }
         // [V25-01] DEV-косметика: на БАЗЕ разрешена подмена модели колонии.
         val basePlanet = if (baseIdx >= 0) {
             scene.basePlanetOverride?.takeIf { it.id == planets[baseIdx].id } ?: planets[baseIdx]
@@ -2171,7 +2211,7 @@ class StarSystemRenderer(
         const val BASE_APPROACH_MS = 500L
 
         /** [V25-01] Длительность возврата БАЗА -> СИСТЕМА. */
-        const val BASE_EXIT_MS = 320L
+        const val BASE_EXIT_MS = 420L
 
         /**
          * [V26-04] Орбитальная дистанция экрана БАЗА: 3.3 × радиуса сферы.

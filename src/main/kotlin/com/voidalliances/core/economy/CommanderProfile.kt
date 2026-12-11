@@ -88,7 +88,7 @@ fun GameState.commanderProfile(config: BalanceConfig = balanceConfig): Commander
             CommanderBonus(
                 label = "ФРАКЦИЯ · ДОБЫЧА",
                 value = "×${formatMultiplier(FactionBonus.productionMultiplier(player.faction))}",
-                detail = player.faction.displayName
+                detail = player.faction.displayNameRu
             )
         )
         add(

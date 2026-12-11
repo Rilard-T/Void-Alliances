@@ -184,6 +184,8 @@ fun VoidAlliancesApp(
     var approachPlanetId by remember { mutableStateOf<String?>(null) }
     var basePanelVisible by remember { mutableStateOf(false) }
     var baseApproachToken by remember { mutableIntStateOf(0) }
+    // [V27-01] Вход на БАЗУ из ГАЛАКТИКИ/ИМПЕРИИ: камера ставится сразу, без подлёта.
+    var baseEntrySnap by remember { mutableStateOf(false) }
     var systemPullBackToken by remember { mutableIntStateOf(0) }
     // [17a] Активная вкладка закреплённой панели БАЗЫ (Split-экран).
     var baseTab by remember { mutableStateOf(BasePlanetTab.BUILDINGS) }
@@ -298,6 +300,8 @@ fun VoidAlliancesApp(
                     selectedRemotePlanetId = null
                     selectedAnomalyId = null
                     // [V20-07] База открывается с плавным подлётом камеры.
+                    // [V27-01] Из боя/карты сцена системы уже снята: сразу целевой кадр.
+                    baseEntrySnap = true
                     baseApproachToken++
                     scale = MapScale.BASE
                 }
@@ -455,6 +459,7 @@ fun VoidAlliancesApp(
         selectedSystemId = target.systemId
         clearSelection()
         if (scale == MapScale.SYSTEM) {
+            baseEntrySnap = false
             approachPlanetId = target.id
             scope.launch {
                 delay(BASE_FLY_IN_MS)
@@ -466,6 +471,9 @@ fun VoidAlliancesApp(
                 scale = MapScale.BASE
             }
         } else {
+            // [V27-01] Сцена системы ещё не показана: без мгновенной посадки
+            // первый кадр давал мелкую планету, ползущую к центру.
+            baseEntrySnap = true
             baseApproachToken++
             scale = MapScale.BASE
         }
@@ -600,7 +608,9 @@ fun VoidAlliancesApp(
             return@LaunchedEffect
         }
         basePanelVisible = false
-        delay(BASE_PANEL_DELAY_MS)
+        // [V27-01] При мгновенной посадке кадра панель выезжает сразу, иначе
+        // планета уже сдвинута под панель, а самой панели ещё нет.
+        delay(if (baseEntrySnap) 60L else BASE_PANEL_DELAY_MS)
         // [V23-01] Игрок мог вернуться в систему раньше: панель не должна
         // выехать на кадр при уже начавшемся отлёте.
         if (scale == MapScale.BASE) basePanelVisible = true
@@ -637,6 +647,9 @@ fun VoidAlliancesApp(
                     // успевает исчезнуть и на кадр просвечивала серым при
                     // переходе СИСТЕМА → ГАЛАКТИКА.
                     Box(Modifier.fillMaxSize().background(VisorColors.Void).zIndex(1.5f))
+                    // [V27-01] Пока карта галактики готовит первый кадр, вместо
+                    // пустого цвета показываем звёздное поле: без «провала».
+                    StarfieldBackdrop(Modifier.fillMaxSize().zIndex(1.6f))
                     // [V24-20] Демо-галактика на 300 систем собирается в
                     // памяти и не перезаписывает сейв игрока.
                     val demoState = if (galaxyDemoEnabled) {
@@ -720,6 +733,7 @@ fun VoidAlliancesApp(
                             baseProjection = baseProjection,
                             // [V26-03] Вход на БАЗУ из ИМПЕРИИ/ГАЛАКТИКИ подтверждает зум.
                             baseApproachToken = baseApproachToken,
+                            baseSnap = baseEntrySnap,
                             modifier = Modifier.fillMaxSize().zIndex(0f),
                         )
                         if (scale == MapScale.SYSTEM) {
@@ -1134,7 +1148,11 @@ fun VoidAlliancesApp(
                                 ) -> "Варп-маяк · Активен"
                                 else -> "Варп-маяк · Повреждён ${systemBeacon.integrity}%"
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(
+                                // [V27-02] Не заезжаем под центр дока на узком экране.
+                                Modifier.widthIn(max = 236.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 ActiveOperationsHud(
                                     state = state,
                                     now = now,
@@ -1325,7 +1343,8 @@ fun VoidAlliancesApp(
                                         forceCollapse = modalOpen || overlayOpen,
                                         anchorBottom = true,
                                         hudStyle = true,
-                                        modifier = Modifier.weight(1f, fill = false),
+                                        // [V27-02] Ширина ограничена, чтобы ряд не заезжал под центр дока.
+                                        modifier = Modifier.widthIn(max = 236.dp),
                                     )
                                     HudIconButton(
                                         onClick = { showBaseSlots = true },
@@ -2132,6 +2151,15 @@ fun VoidAlliancesApp(
                         flagshipPlans[ownPlanet.id],
                     )
                     val splitSystemName = state.system(ownPlanet.systemId)?.name ?: ownPlanet.systemId
+                    // [V28-02] На 800×360 панель не забирает высоту у дока:
+                    // отступы сверху/снизу меньше, а док остаётся по центру.
+                    val shortBaseScreen = maxHeight < 420.dp
+                    val basePanelTop = if (shortBaseScreen) 44.dp else 64.dp
+                    val basePanelBottom = if (shortBaseScreen) {
+                        (maxHeight * 0.21f).coerceIn(58.dp, 76.dp)
+                    } else {
+                        104.dp
+                    }
                     // [V20-07] Панель выезжает слева→вправо 0 = на месте,
                     // 1 = полностью за правым краем. Анимация та же при уходе.
                     val basePanelShift by animateFloatAsState(
@@ -2155,7 +2183,10 @@ fun VoidAlliancesApp(
                             .fillMaxHeight()
                             .fillMaxWidth(1f - BASE_SPLIT_3D_FRACTION)
                             .widthIn(max = 360.dp)
-                            .padding(top = 64.dp, bottom = 68.dp, end = 8.dp)
+                            // [V27-02] Низ панели поднят выше дока: док остаётся
+                            // по центру экрана и не уходит под правую панель.
+                            // [V28-02] На 800×360 отступы рассчитаны по высоте экрана.
+                            .padding(top = basePanelTop, bottom = basePanelBottom, end = 8.dp)
                             .graphicsLayer { translationX = basePanelShift * size.width }
                             .zIndex(15f),
                         fleetContent = {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,11 +75,19 @@ fun HudOverlay(
     bottomCenter: @Composable () -> Unit = {},
     bottomEnd: @Composable () -> Unit = {},
 ) {
-    BoxWithConstraints(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
         val scale = constraints.maxHeight / referenceHeight
         CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) {
             Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().padding(24.dp)) {
+                // [V27-02] Вырез камеры учитывают только элементы у краёв. Центр
+                // дока считается от всего экрана, иначе он уезжает на телефонах
+                // с несимметричным вырезом.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.displayCutout)
+                        .padding(24.dp),
+                ) {
                     Box(Modifier.align(Alignment.TopStart)) { topStart() }
                     Box(Modifier.align(Alignment.TopEnd)) { topEnd() }
                     Box(Modifier.align(Alignment.BottomStart)) { bottomStart() }
@@ -327,6 +336,21 @@ fun ResourceBar(
 
 // ---------- Нижняя навигация ----------
 
+/**
+ * Ограничитель повторных тапов: принимает не больше одного нажатия за [windowMs].
+ * Нужен, чтобы двойной тап по вкладке или подложке модалки не срабатывал дважды.
+ */
+class TapThrottle(private val windowMs: Long = 280L) {
+    private var lastAcceptMs = 0L
+
+    fun accept(): Boolean {
+        val now = System.nanoTime() / 1_000_000L
+        if (now - lastAcceptMs < windowMs) return false
+        lastAcceptMs = now
+        return true
+    }
+}
+
 enum class HudTab(val label: String) { GALAXY("ГАЛАКТИКА"), SYSTEM("СИСТЕМА"), BASE("БАЗА") }
 
 /** Активная вкладка всегда в центре, две остальные по бокам. */
@@ -339,6 +363,8 @@ fun NavDock(
 ) {
     val others = HudTab.entries.filter { it != selected }
     val ordered = listOf(others[0], selected, others[1])
+    // [V28-01] Один тап — один переход: второй тап в окне 280 мс игнорируется.
+    val tapThrottle = remember { TapThrottle() }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
         ordered.forEach { tab ->
             if (tab == selected) {
@@ -370,7 +396,7 @@ fun NavDock(
                 Column(
                     Modifier.width(84.dp)
                         .hudPanel(shape = hudTopCutShape(12.dp))
-                        .clickable { onSelect(tab) }
+                        .clickable { if (tapThrottle.accept()) onSelect(tab) }
                         .padding(top = 10.dp, bottom = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -415,16 +441,27 @@ fun HudSidePanel(
     }
 }
 
-/** Вкладки в ряд: СЛОТЫ / ФЛОТ / ИНФО. */
+/**
+ * Вкладки в ряд: СЛОТЫ / ФЛОТ / ИНФО.
+ * [V28-01] `compact` ужимает вертикальный отступ для экрана 800×360.
+ */
 @Composable
-fun HudTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+fun HudTabs(
+    labels: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
+    // [V28-01] Повторный тап по вкладке не переключает её второй раз.
+    val tapThrottle = remember { TapThrottle() }
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp)) {
         labels.forEachIndexed { i, label ->
             Box(
                 Modifier.weight(1f)
                     .hudPanel(cut = 7.dp, glow = false, active = i == selected)
-                    .clickable { onSelect(i) }
-                    .padding(vertical = 9.dp),
+                    .clickable { if (i != selected && tapThrottle.accept()) onSelect(i) }
+                    .padding(vertical = if (compact) 4.dp else 9.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 HudLabel(

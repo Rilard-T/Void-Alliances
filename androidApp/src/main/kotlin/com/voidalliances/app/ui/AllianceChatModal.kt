@@ -577,7 +577,7 @@ private fun PendingApplicationsSection(
                         maxLines = 1,
                     )
                     VisorText(
-                        "${application.faction.displayName.uppercase(Locale.US)} · $statusText",
+                        "${application.faction.displayNameRu.uppercase(Locale.US)} · $statusText",
                         style = VisorType.micro,
                         color = if (expired) VisorColors.ProgressAttack else VisorColors.TextDim,
                         maxLines = 1,

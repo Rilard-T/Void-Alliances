@@ -69,6 +69,8 @@ fun StarSystem3DView(
     baseProjection: ScreenProjection? = null,
     // [V26-03] Ненулевое значение подтверждает новый вход на БАЗУ.
     baseApproachToken: Int = 0,
+    // [V27-01] Вход из ГАЛАКТИКИ/ИМПЕРИИ: камера сразу в целевом кадре базы.
+    baseSnap: Boolean = false,
 ) {
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
     val activeSystemId = systemId ?: ownPlanet?.systemId
@@ -134,7 +136,13 @@ fun StarSystem3DView(
     LaunchedEffect(cameraFocus) { renderer.setCameraFocus(cameraFocus) }
     // [V25-01] Единый бесшовный зум к своей колонии и плавный возврат.
     // [V26-03] Токен подлёта повторяет запрос даже для той же колонии.
-    LaunchedEffect(basePlanetId, baseApproachToken) { renderer.setBasePlanet(basePlanetId) }
+    LaunchedEffect(basePlanetId, baseApproachToken, baseSnap) {
+        if (baseSnap && basePlanetId != null) {
+            renderer.snapToBase(basePlanetId)
+        } else {
+            renderer.setBasePlanet(basePlanetId)
+        }
+    }
     LaunchedEffect(renderer, pullBackToken) {
         if (pullBackToken > 0) renderer.beginPullBack(pullBackPlanetId)
     }
