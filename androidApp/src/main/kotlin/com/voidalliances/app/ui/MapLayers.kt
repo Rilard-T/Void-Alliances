@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -1207,6 +1208,19 @@ private data class GalaxyBackdropLabel(
 private const val GALAXY_SECTOR_COLS = 4
 private const val GALAXY_SECTOR_ROWS = 3
 
+// [V25-02] Глубокий зум: ×9 вместо ×2.5. На 300 системах на ближнем зуме
+// в кадре остаётся ~6–12 систем с крупным воздухом вокруг каждой звезды.
+private const val GALAXY_MIN_SCALE = 0.65f
+private const val GALAXY_MAX_SCALE = 9f
+
+// [V25-03] Безопасная область отрисовки подписей систем, @TAG и маркеров:
+// ниже верхнего бара ресурсов/иконок, ниже ряда чипов слоёв и правых кнопок,
+// выше нижней трапеции навигации и уже боковых скобок визора.
+private const val GALAXY_CHIPS_TOP_DP = 52
+private const val GALAXY_SAFE_TOP_DP = 84
+private const val GALAXY_SAFE_BOTTOM_DP = 56
+private const val GALAXY_SAFE_SIDE_DP = 20
+
 private val galaxyCoordRegex = Regex("^\\s*(-?\\d+(?:[.,]\\d+)?)\\s*[,;:\\s]\\s*(-?\\d+(?:[.,]\\d+)?)\\s*$")
 
 /** Невидимая за пределами экрана точка: отсечение (viewport culling). */
@@ -1653,7 +1667,7 @@ fun GalaxyMapLayer(
             .fillMaxSize()
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ ->
-                    val nextZoom = (zoomScale * zoom).coerceIn(0.65f, 2.5f)
+                    val nextZoom = (zoomScale * zoom).coerceIn(GALAXY_MIN_SCALE, GALAXY_MAX_SCALE)
                     zoomScale = nextZoom
                     val maxPanX = size.width * 0.45f * nextZoom
                     val maxPanY = size.height * 0.30f * nextZoom
@@ -1773,8 +1787,14 @@ fun GalaxyMapLayer(
 
             val labelPad = 3.dp.toPx()
             val screenPad = 4.dp.toPx()
-            val topLimit = 52.dp.toPx()
-            val bottomLimit = (h - 44.dp.toPx()).coerceAtLeast(topLimit + 1f)
+            // [V25-03] Жёсткий безопасный вьюпорт: подписи и теги рисуются только
+            // внутри него и дополнительно обрезаются `clipRect`.
+            val safeLeft = GALAXY_SAFE_SIDE_DP.dp.toPx()
+            val safeTop = GALAXY_SAFE_TOP_DP.dp.toPx()
+            val safeRight = (w - safeLeft).coerceAtLeast(safeLeft + 1f)
+            val safeBottom = (h - GALAXY_SAFE_BOTTOM_DP.dp.toPx()).coerceAtLeast(safeTop + 1f)
+            val topLimit = safeTop
+            val bottomLimit = safeBottom
 
             /**
              * Ставит подпись у [topY]: держит её в границах экрана и, если место
@@ -1800,11 +1820,11 @@ fun GalaxyMapLayer(
                 val tw = layout.size.width.toFloat()
                 val th = layout.size.height.toFloat()
                 val left = (centerX - tw / 2f)
-                    .coerceAtLeast(screenPad)
-                    .coerceAtMost((w - tw - screenPad).coerceAtLeast(screenPad))
+                    .coerceAtLeast(safeLeft + screenPad)
+                    .coerceAtMost((safeRight - tw - screenPad).coerceAtLeast(safeLeft + screenPad))
                 val top = topY
-                    .coerceAtLeast(topLimit)
-                    .coerceAtMost((bottomLimit - th).coerceAtLeast(topLimit))
+                    .coerceAtLeast(safeTop)
+                    .coerceAtMost((safeBottom - th).coerceAtLeast(safeTop))
                 var placed: Rect? = null
                 for (attempt in 0 until attempts.coerceIn(1, 6)) {
                     val candidate = Rect(
@@ -1813,6 +1833,8 @@ fun GalaxyMapLayer(
                         left + tw + labelPad,
                         top + (attempt + 1) * th,
                     )
+                    // Подпись не получает место, если уезжает за безопасный вьюпорт.
+                    if (candidate.bottom > safeBottom || candidate.right > safeRight) break
                     if (placedLabels.none { it.overlaps(candidate) }) {
                         placed = candidate
                         break
@@ -1820,15 +1842,17 @@ fun GalaxyMapLayer(
                 }
                 val rect = placed ?: return null
                 placedLabels.add(rect)
-                if (pill) {
-                    drawRoundRect(
-                        color = VisorColors.Panel.copy(alpha = 0.72f),
-                        topLeft = Offset(rect.left, rect.top),
-                        size = Size(rect.width, rect.height),
-                        cornerRadius = CornerRadius(2.dp.toPx()),
-                    )
+                clipRect(safeLeft, safeTop, safeRight, safeBottom) {
+                    if (pill) {
+                        drawRoundRect(
+                            color = VisorColors.Panel.copy(alpha = 0.72f),
+                            topLeft = Offset(rect.left, rect.top),
+                            size = Size(rect.width, rect.height),
+                            cornerRadius = CornerRadius(2.dp.toPx()),
+                        )
+                    }
+                    drawText(layout, topLeft = Offset(left, rect.top))
                 }
-                drawText(layout, topLeft = Offset(left, rect.top))
                 return rect
             }
 
@@ -1843,13 +1867,15 @@ fun GalaxyMapLayer(
                 val tw = layout.size.width.toFloat()
                 val th = layout.size.height.toFloat()
                 val left = (label.x - tw / 2f)
-                    .coerceAtLeast(screenPad)
-                    .coerceAtMost((w - tw - screenPad).coerceAtLeast(screenPad))
-                val top = label.y.coerceIn(topLimit, (bottomLimit - th).coerceAtLeast(topLimit))
+                    .coerceAtLeast(safeLeft + screenPad)
+                    .coerceAtMost((safeRight - tw - screenPad).coerceAtLeast(safeLeft + screenPad))
+                val top = label.y.coerceIn(safeTop, (safeBottom - th).coerceAtLeast(safeTop))
                 val rect = Rect(left - labelPad, top, left + tw + labelPad, top + th)
                 if (placedLabels.any { it.overlaps(rect) }) return
                 placedLabels.add(rect)
-                drawText(layout, topLeft = Offset(left, top))
+                clipRect(safeLeft, safeTop, safeRight, safeBottom) {
+                    drawText(layout, topLeft = Offset(left, top))
+                }
             }
 
             // --- 0. Глубокий фон ---
@@ -2214,7 +2240,7 @@ fun GalaxyMapLayer(
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(start = 12.dp, top = 78.dp),
+                .padding(start = 12.dp, top = GALAXY_CHIPS_TOP_DP.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

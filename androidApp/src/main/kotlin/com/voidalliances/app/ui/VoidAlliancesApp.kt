@@ -615,7 +615,7 @@ fun VoidAlliancesApp(
                     // [V24-20] Демо-галактика на 300 систем собирается в
                     // памяти и не перезаписывает сейв игрока.
                     val demoState = if (galaxyDemoEnabled) {
-                        remember { demoGalaxyGameState(300) }
+                        remember { demoGalaxyGameState(GALAXY_DEMO_SYSTEM_COUNT) }
                     } else {
                         null
                     }
@@ -624,7 +624,7 @@ fun VoidAlliancesApp(
                         accent = accent,
                         selectedSystemId = activeSystemId,
                         demoMode = demoState != null,
-                        demoTotal = 300,
+                        demoTotal = GALAXY_DEMO_SYSTEM_COUNT,
                         onSystem = { system ->
                             if (demoState != null) {
                                 notice = "Демо-режим: вход в систему отключён"
@@ -774,7 +774,11 @@ fun VoidAlliancesApp(
             }
             val activeSystemName = activeSystemId?.let { state.system(it)?.name } ?: "—"
             val scaleHeaderLabel = when (scale) {
-                MapScale.GALAXY -> "ГАЛАКТИКА · ${state.systems.size} СИСТЕМ"
+                // [V25-04] В демо-режиме в капсуле — реальное число демо-систем,
+                // а не размер обычного сейва игрока.
+                MapScale.GALAXY -> "ГАЛАКТИКА · ${
+                    if (galaxyDemoEnabled) GALAXY_DEMO_SYSTEM_COUNT else state.systems.size
+                } СИСТЕМ"
                 MapScale.SYSTEM -> "СИСТЕМА · ${activeSystemName.uppercase()}"
                 MapScale.BASE -> "БАЗА · ${(ownPlanet?.name ?: "—").uppercase()}"
             }

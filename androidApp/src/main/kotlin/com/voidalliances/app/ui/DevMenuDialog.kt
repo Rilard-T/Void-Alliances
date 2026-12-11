@@ -305,9 +305,9 @@ private fun DevResourcesTab(
         if (targetPlanet != null) {
             VisorText(
                 "${targetPlanet.name.uppercase(Locale.US)}: " +
-                    "${formatAmount(targetPlanet.resources.metal)}M · " +
-                    "${formatAmount(targetPlanet.resources.gas)}G · " +
-                    "${formatAmount(targetPlanet.resources.crystals)}C",
+                    "${formatAmount(targetPlanet.resources.metal)} MTL · " +
+                    "${formatAmount(targetPlanet.resources.gas)} GAS · " +
+                    "${formatAmount(targetPlanet.resources.crystals)} CRY",
                 style = VisorType.micro,
                 color = VisorColors.TextPrimary,
                 maxLines = 2,
@@ -395,7 +395,7 @@ private fun DevSpawnTab(
         } else {
             val sysName = state.system(selectedRaidPlanet.systemId)?.name ?: selectedRaidPlanet.systemId
             VisorButton(
-                label = "${selectedRaidPlanet.name.uppercase(Locale.US)} · ${sysName.uppercase(Locale.US)} · HQ ${selectedRaidPlanet.hqLevel} " +
+                label = "${selectedRaidPlanet.name.uppercase(Locale.US)} · ${sysName.uppercase(Locale.US)} · ШТАБ ${selectedRaidPlanet.hqLevel} " +
                     if (planetSelectorExpanded) "▴" else "▾",
                 accent = VisorColors.PirateRaid,
                 onClick = { planetSelectorExpanded = !planetSelectorExpanded },
@@ -415,7 +415,7 @@ private fun DevSpawnTab(
                         val colonySys = state.system(colony.systemId)?.name ?: colony.systemId
                         VisorButton(
                             label = (if (active) "✓ " else "") +
-                                "${colony.name.uppercase(Locale.US)} · ${colonySys.uppercase(Locale.US)} · HQ ${colony.hqLevel}",
+                                "${colony.name.uppercase(Locale.US)} · ${colonySys.uppercase(Locale.US)} · ШТАБ ${colony.hqLevel}",
                             accent = if (active) VisorColors.PirateRaid else VisorColors.TextDim,
                             onClick = {
                                 raidPlanetId = colony.id
@@ -525,7 +525,7 @@ private fun DevBalanceTab(
         )
         applyUpdatedConfig(
             updated,
-            "Потолки уровней: HQ ${updated.levels.hqCap()} · здания ${updated.levels.buildingCap()}",
+            "Потолки уровней: ШТАБ ${updated.levels.hqCap()} · ЗДАНИЯ ${updated.levels.buildingCap()}",
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -533,7 +533,7 @@ private fun DevBalanceTab(
         VisorText(
             String.format(
                 Locale.US,
-                "ДОБЫЧА: M x%.1f · G x%.1f · C x%.1f",
+                "ДОБЫЧА: MTL x%.1f · GAS x%.1f · CRY x%.1f",
                 currentConfig.production.metalMultiplier,
                 currentConfig.production.gasMultiplier,
                 currentConfig.production.crystalsMultiplier,
@@ -563,7 +563,7 @@ private fun DevBalanceTab(
             }
         }
         VisorText(
-            "ПОТОЛКИ УРОВНЕЙ: HQ ${currentConfig.levels.hqCap()} · ЗДАНИЯ ${currentConfig.levels.buildingCap()} " +
+            "ПОТОЛКИ УРОВНЕЙ: ШТАБ ${currentConfig.levels.hqCap()} · ЗДАНИЯ ${currentConfig.levels.buildingCap()} " +
                 "(МАКС ${BuildingType.MAX_BUILDING_LEVEL})",
             style = VisorType.micro,
             color = VisorColors.TextPrimary,
@@ -572,7 +572,7 @@ private fun DevBalanceTab(
             listOf(10, 15, 20).forEach { hqCap ->
                 val active = currentConfig.levels.hqCap() == hqCap
                 VisorButton(
-                    label = "HQ $hqCap",
+                    label = "ШТАБ $hqCap",
                     accent = if (active) VisorColors.VesperaAccent else VisorColors.AegisAccent,
                     onClick = {
                         val base = BalanceConfig.parseOrNull(game.exportBalance()) ?: currentConfig
@@ -606,13 +606,13 @@ private fun DevBalanceTab(
             val hqCap = currentConfig.levels.hqCap()
             val buildingCap = currentConfig.levels.buildingCap()
             VisorButton(
-                label = "HQ -1",
+                label = "ШТАБ -1",
                 enabled = hqCap > 1,
                 onClick = { applyLevelCaps(hqCap = hqCap - 1) },
                 modifier = Modifier.weight(1f).height(26.dp),
             )
             VisorButton(
-                label = "HQ +1",
+                label = "ШТАБ +1",
                 enabled = hqCap < BuildingType.MAX_BUILDING_LEVEL,
                 onClick = { applyLevelCaps(hqCap = hqCap + 1) },
                 modifier = Modifier.weight(1f).height(26.dp),
@@ -710,9 +710,9 @@ private fun DevBalanceTab(
                         val parsed = BalanceConfig.parseOrNull(exported) ?: currentConfig
                         DevLog.info(
                             "DevBalance",
-                            "M=${parsed.production.metalMultiplier}, " +
-                                "G=${parsed.production.gasMultiplier}, " +
-                                "C=${parsed.production.crystalsMultiplier}, " +
+                            "MTL=${parsed.production.metalMultiplier}, " +
+                                "GAS=${parsed.production.gasMultiplier}, " +
+                                "CRY=${parsed.production.crystalsMultiplier}, " +
                                 "flagBase=${parsed.flagship.maxFlagshipsBase}, " +
                                 "allianceMax=${parsed.allianceAi.maxMembers}, " +
                                 "lvlHq=${parsed.levels.hqCap()}, lvlBuilding=${parsed.levels.buildingCap()} " +

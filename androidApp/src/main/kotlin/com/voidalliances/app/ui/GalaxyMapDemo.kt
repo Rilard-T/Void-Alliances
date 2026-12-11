@@ -20,9 +20,6 @@ import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.StarSystem
 import com.voidalliances.core.model.WarpBeaconState
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.random.Random
 
 // ==========================================================================
@@ -31,8 +28,21 @@ import kotlin.random.Random
 // Все данные строятся детерминированно от [seed]: без Math.random().
 // ==========================================================================
 
+/** [V25-04] Число систем демо-галактики: один источник для карты и HUD. */
+const val GALAXY_DEMO_SYSTEM_COUNT = 300
+
+// [V25-02] Равномерная тактическая сетка в духе GoF:A: 20 x 15 ячеек на 300
+// систем. Каждая звезда смещается внутри своей ячейки детерминированным
+// джиттером ±27% шага, поэтому соседи не сближаются ближе 0.46 шага
+// (≈1.6 усл. ед.) и не слипаются в кашу. Перегруженного центра больше нет.
+private const val GALAXY_GRID_COLS = 20
+private const val GALAXY_GRID_ROWS = 15
+private const val GALAXY_GRID_STEP_X = 4.0
+private const val GALAXY_GRID_STEP_Y = 3.4
+private const val GALAXY_GRID_JITTER_FRACTION = 0.27
+
 private val demoGalaxyPrefixes = listOf(
-    "Гелиос", "Вега", "Криос", "Тарсис", "Никс", "Орион", "Циндер", "Хальцион",
+    "Гелиос", "Вега", "Ксилар", "Тарсис", "Никс", "Орион", "Циндер", "Хальцион",
     "Рифт", "Дальний", "Атлас", "Селена", "Тау", "Кеплер", "Сирта", "Эрида",
 )
 
@@ -48,16 +58,16 @@ private val demoGalaxyBiomes = listOf(
 )
 
 /**
- * Демо-состояние карты галактики: [systemCount] систем тремя спиральными
- * рукавами, колонии игрока, две фракции соперников, два альянса, варп-маяки
- * и пиратские цитадели.
+ * Демо-состояние карты галактики: [systemCount] систем на равномерной
+ * тактической сетке, колонии игрока, две фракции соперников, два альянса,
+ * варп-маяки и пиратские цитадели.
  *
  * Нужно для проверки карты на большой галактике: плотность подписей, отсечение
  * невидимых систем и LOD на дальнем зуме. Значения детерминированны от [seed],
  * поэтому один и тот же кадр повторяется при каждом запуске.
  */
 fun demoGalaxyGameState(
-    systemCount: Int = 300,
+    systemCount: Int = GALAXY_DEMO_SYSTEM_COUNT,
     seed: Long = 20_261_210L,
     nowMs: Long = 1_700_000_090_000L,
 ): GameState {
@@ -69,17 +79,13 @@ fun demoGalaxyGameState(
     val rivalB = PlayerProfile(id = "p3", nickname = "Патруль", faction = Faction.VESPERA)
     val ally = PlayerProfile(id = "p4", nickname = "Вектор", faction = Faction.AEGIS)
 
-    val arms = 3
     val systems = List(count) { index ->
-        val arm = index % arms
-        val step = index / arms
-        val armSize = (count + arms - 1) / arms
-        val t = step.toDouble() / armSize.coerceAtLeast(1).toDouble()
-        val angle = t * 2.4 * PI + arm * (2.0 * PI / arms)
-        val radius = 5.0 + t * 34.0
-        val jitter = 2.4
-        val x = cos(angle) * radius + (rng.nextDouble() - 0.5) * jitter
-        val y = sin(angle) * radius * 0.62 + (rng.nextDouble() - 0.5) * jitter
+        val col = index % GALAXY_GRID_COLS
+        val row = index / GALAXY_GRID_COLS
+        val jitterX = (rng.nextDouble() - 0.5) * 2.0 * GALAXY_GRID_JITTER_FRACTION * GALAXY_GRID_STEP_X
+        val jitterY = (rng.nextDouble() - 0.5) * 2.0 * GALAXY_GRID_JITTER_FRACTION * GALAXY_GRID_STEP_Y
+        val x = (col - (GALAXY_GRID_COLS - 1) * 0.5) * GALAXY_GRID_STEP_X + jitterX
+        val y = (row - (GALAXY_GRID_ROWS - 1) * 0.5) * GALAXY_GRID_STEP_Y + jitterY
         val combo = index
         val base = demoGalaxyPrefixes[combo % demoGalaxyPrefixes.size]
         val tail = demoGalaxySuffixes[(combo / demoGalaxyPrefixes.size) % demoGalaxySuffixes.size]
