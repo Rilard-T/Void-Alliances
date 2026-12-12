@@ -1785,7 +1785,10 @@ fun VoidAlliancesApp(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 54.dp)
-                    .zIndex(16f),
+                    // [V27-13] Тост отказов выше модального слоя (40f): раньше
+                    // отказ из «ФЛОТА», верфи или контрактов уходил под
+                    // модалку и выглядел как молчаливое нажатие.
+                    .zIndex(42f),
             ) {
                 error?.let { message ->
                     VisorToast(message = message, tone = VisorColors.Danger)
@@ -3158,7 +3161,9 @@ private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
                 Modifier
                     .fillMaxSize()
                     .pointerInput(Unit) {
-                        detectTapGestures(onPress = { it.consume() }, onTap = {})
+                        // `onPress` даёт PressGestureScope: consume() гасит
+                        // нажатие, и карта под сплэшем его не получает.
+                        detectTapGestures(onPress = { consume() }, onTap = {})
                     },
             )
             // [V27-08] Тяжёлая виньетка по всему периметру убрана: остался
