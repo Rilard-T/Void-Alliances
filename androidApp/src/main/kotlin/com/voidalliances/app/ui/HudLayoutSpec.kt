@@ -51,14 +51,17 @@ data class HudLayoutSpec(
                     HudWidthClass.STANDARD -> 128.dp
                     HudWidthClass.WIDE -> 140.dp
                 },
+                // [V27-05] Правая панель колонии — ~38–40% ширины экрана: на
+                // 800×360 это ~320 dp вместо прежних ~55%, поэтому панель не
+                // давит на 3D-планету и не наезжает на нижнюю навигацию.
                 drawerMaxWidthFraction = when (widthClass) {
-                    HudWidthClass.NARROW -> 0.62f
-                    HudWidthClass.STANDARD -> 0.43f
+                    HudWidthClass.NARROW -> 0.52f
+                    HudWidthClass.STANDARD -> 0.40f
                     HudWidthClass.WIDE -> 0.36f
                 },
                 ownPlanetDrawerFraction = when (widthClass) {
-                    HudWidthClass.NARROW -> 0.56f
-                    HudWidthClass.STANDARD -> 0.42f
+                    HudWidthClass.NARROW -> 0.48f
+                    HudWidthClass.STANDARD -> 0.38f
                     HudWidthClass.WIDE -> 0.35f
                 },
                 drawerTwoColumns = maxWidth >= 600.dp,

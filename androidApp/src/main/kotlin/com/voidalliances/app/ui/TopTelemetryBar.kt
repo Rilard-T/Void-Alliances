@@ -14,6 +14,7 @@ import com.voidalliances.app.ota.OtaPhase
 import com.voidalliances.app.ui.hud.HudColors
 import com.voidalliances.app.ui.hud.HudGlyph
 import com.voidalliances.app.ui.hud.HudIcons
+import com.voidalliances.app.ui.hud.HudScalePrefs
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.PlayerProfile
@@ -495,6 +496,9 @@ fun SettingsDialog(
     playerFaction: Faction = Faction.AEGIS,
     themeMode: UiThemeMode = UiThemeMode.BY_SPECIES,
     onSelectThemeMode: (UiThemeMode) -> Unit = {},
+    /** [V27-05] Масштаб HUD: `85 / 95 / 105%`, по умолчанию `95%`. */
+    hudScale: Int = HudScalePrefs.DEFAULT,
+    onSelectHudScale: (Int) -> Unit = {},
     debugPlanetName: String = "",
     debugBiomeName: String = "",
     onCyclePlanet: () -> Unit = {},
@@ -678,6 +682,38 @@ fun SettingsDialog(
                                 },
                                 modifier = Modifier.heightIn(min = 24.dp),
                             )
+                        }
+                    }
+
+                    // [V27-05] Масштаб HUD тремя пресетами. Выбор сохраняется в
+                    // `SharedPreferences` и применяется к `HudOverlay` сразу.
+                    VisorStatWell(Modifier.fillMaxWidth()) {
+                        VisorText(
+                            "МАСШТАБ HUD",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                            maxLines = 1,
+                            modifier = Modifier.widthIn(max = 88.dp),
+                        )
+                        Row(
+                            Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            HudScalePrefs.PRESETS.forEach { preset ->
+                                val label = when (preset) {
+                                    85 -> "85%"
+                                    105 -> "105%"
+                                    else -> "95%"
+                                }
+                                VisorChip(
+                                    label = label,
+                                    selected = hudScale == preset,
+                                    accent = VisorColors.AccentPrimary,
+                                    onClick = { onSelectHudScale(preset) },
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 3.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                                )
+                            }
                         }
                     }
 

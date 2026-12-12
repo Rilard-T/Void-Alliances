@@ -16,6 +16,7 @@ import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.app.ui.hud.HudPressSurface
 import com.voidalliances.app.ui.hud.HudStatusStrip
 import com.voidalliances.app.ui.hud.HudOverlay
+import com.voidalliances.app.ui.hud.HudScalePrefs
 import com.voidalliances.app.ui.hud.HudTab
 import com.voidalliances.app.ui.hud.HudText
 import com.voidalliances.app.ui.hud.NavDock
@@ -139,7 +140,9 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /** [17a] Доля ширины экрана под открытую 3D-сферу планеты на Split-экране БАЗЫ. */
-private const val BASE_SPLIT_3D_FRACTION = 0.44f
+// [V27-05] Панель колонии — 40% ширины (`~320 dp` на 800×360), а не 56%:
+// 3D-планете остаётся больше места, панель не наезжает на навигацию.
+private const val BASE_SPLIT_3D_FRACTION = 0.60f
 
 /** [V20-07] Подлёт камеры системы к планете перед открытием Split-экрана, мс. */
 private const val BASE_FLY_IN_MS = 620L
@@ -173,6 +176,10 @@ fun VoidAlliancesApp(
         OtaUpdater.initialize(context)
         PlanetLightSettings.load(context)
     }
+
+    // [V27-05] Масштаб HUD из настроек (`85 / 95 / 105%`) живёт в активности и
+    // сохраняется в `SharedPreferences`; карта и 3D-сцена не масштабируются.
+    var hudScalePercent by remember { mutableIntStateOf(HudScalePrefs.load(context)) }
 
     var scale by remember { mutableStateOf(MapScale.BASE) }
     var selectedPlanetId by remember {
@@ -917,6 +924,7 @@ fun VoidAlliancesApp(
                 } else {
                     HudOverlay(
                         modifier = Modifier.fillMaxSize().zIndex(10f),
+                        userScale = HudScalePrefs.factor(hudScalePercent),
                         topStart = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PlayerCard(
@@ -1305,6 +1313,7 @@ fun VoidAlliancesApp(
                 } else {
                     HudOverlay(
                         modifier = Modifier.fillMaxSize().zIndex(10f),
+                        userScale = HudScalePrefs.factor(hudScalePercent),
                         topStart = {
                             PlayerCard(
                                 title = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
@@ -1470,6 +1479,7 @@ fun VoidAlliancesApp(
                 } else {
                     HudOverlay(
                         modifier = Modifier.fillMaxSize().zIndex(10f),
+                        userScale = HudScalePrefs.factor(hudScalePercent),
                         topStart = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PlayerCard(
@@ -1703,6 +1713,7 @@ fun VoidAlliancesApp(
                 }
                 HudOverlay(
                     modifier = Modifier.fillMaxSize().zIndex(10f),
+                    userScale = HudScalePrefs.factor(hudScalePercent),
                     topStart = {
                         PlayerCard(
                             title = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
@@ -2596,6 +2607,11 @@ fun VoidAlliancesApp(
                             onToggleVisor = { visorVisible = !visorVisible },
                             accent = accent,
                             playerFaction = state.player.faction,
+                            hudScale = hudScalePercent,
+                            onSelectHudScale = { percent ->
+                                hudScalePercent = HudScalePrefs.normalize(percent)
+                                HudScalePrefs.save(context, hudScalePercent)
+                            },
                             debugPlanetName = debugBasePlanet?.name ?: "-",
                             debugBiomeName = (debugBiomeOverride ?: debugBasePlanet?.biome)?.name ?: "-",
                             onCyclePlanet = {
@@ -3570,10 +3586,12 @@ private fun ColonySlotsRegistryModal(
         VisorPanelShell(
             accent = accent,
             containerAlpha = 0.98f,
-            contentPadding = PaddingValues(8.dp),
+            // [V27-05] Реестр слотов шире: две колонки данных читаются без
+            // ощущения «узкой полоски» по центру, шапка без лишних отступов.
+            contentPadding = PaddingValues(6.dp),
             modifier = Modifier
-                .widthIn(max = 400.dp)
-                .fillMaxWidth(0.94f),
+                .widthIn(max = 560.dp)
+                .fillMaxWidth(0.96f),
         ) {
             VisorModalHeader(
                 title = "СЛОТЫ КОЛОНИИ",
@@ -3593,7 +3611,7 @@ private fun ColonySlotsRegistryModal(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 236.dp),
+                    .heightIn(max = 252.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 items(planet.slots, key = { it.slotId }) { slot ->

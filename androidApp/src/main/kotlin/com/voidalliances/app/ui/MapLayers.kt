@@ -540,10 +540,12 @@ fun BaseSlotsRegistryDialog(
         VisorPanelShell(
             accent = accent,
             containerAlpha = 0.98f,
-            contentPadding = PaddingValues(8.dp),
+            // [V27-05] Реестр слотов шире и без лишних вертикальных отступов
+            // шапки: строки читаются сразу, а не «полоской» по центру.
+            contentPadding = PaddingValues(6.dp),
             modifier = Modifier
-                .widthIn(max = 400.dp)
-                .fillMaxWidth(0.94f),
+                .widthIn(max = 560.dp)
+                .fillMaxWidth(0.96f),
         ) {
             VisorModalHeader(
                 title = "СЛОТЫ КОЛОНИИ",
@@ -563,7 +565,7 @@ fun BaseSlotsRegistryDialog(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 236.dp),
+                    .heightIn(max = 252.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 items(planet.slots, key = { it.slotId }) { slot ->

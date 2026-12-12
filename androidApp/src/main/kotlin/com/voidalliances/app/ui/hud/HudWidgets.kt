@@ -80,6 +80,11 @@ private fun HudLabel(
 fun HudOverlay(
     modifier: Modifier = Modifier,
     referenceHeight: Float = 640f,
+    /**
+     * [V27-05] Пользовательский масштаб HUD из настроек: `0.85f / 0.95f / 1.05f`.
+     * Меняет только размеры HUD поверх карты: карта и 3D-сцена не масштабируются.
+     */
+    userScale: Float = 1f,
     topStart: @Composable () -> Unit = {},
     topCenter: @Composable () -> Unit = {},
     topEnd: @Composable () -> Unit = {},
@@ -88,7 +93,9 @@ fun HudOverlay(
     bottomEnd: @Composable () -> Unit = {},
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val scale = constraints.maxHeight / referenceHeight
+        // Пресеты не опускаются ниже 85%: шрифт остаётся не меньше 10–11 sp,
+        // а зоны нажатия ключевых кнопок — не меньше 44 dp.
+        val scale = constraints.maxHeight / referenceHeight * userScale.coerceIn(0.85f, 1.05f)
         CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) {
             Box(Modifier.fillMaxSize()) {
                 // [V27-02] Вырез камеры учитывают только элементы у краёв. Центр
@@ -266,8 +273,8 @@ fun HudPressSurface(
 }
 
 /**
- * Широкая кнопка углового HUD. [V33-09] 68×48: зона нажатия не меньше
- * `48 dp`, а визуальная высота читается на `800×360` при `1.3f`.
+ * Широкая кнопка углового HUD. [V27-05] 60×44: зона нажатия не меньше
+ * `44 dp`, но второй ряд верхних чипов стал ниже и не давит на 3D-сцену.
  * badge — цвет точки, badgeText — число или «!» в кружке.
  */
 @Composable
@@ -281,7 +288,7 @@ fun HudIconButton(
 ) {
     HudPressSurface(
         onClick = onClick,
-        modifier = modifier.size(width = 68.dp, height = 48.dp)
+        modifier = modifier.size(width = 60.dp, height = 44.dp)
             .hudPanel(cut = 8.dp, active = active),
         contentAlignment = Alignment.Center,
     ) {
@@ -336,8 +343,8 @@ fun HudChip(
         }
     }
     val base = if (compact) HudText.Caption else HudText.Label
-    val pad = if (compact) PaddingValues(horizontal = 12.dp, vertical = 5.dp)
-    else PaddingValues(horizontal = 18.dp, vertical = 12.dp)
+    val pad = if (compact) PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+    else PaddingValues(horizontal = 16.dp, vertical = 9.dp)
     HudPressSurface(
         onClick = onClick,
         modifier = modifier.hudPanel(cut = 7.dp, glow = active, active = active),
@@ -434,17 +441,17 @@ fun HudFleetCard(
 ) {
     HudPressSurface(
         onClick = onClick,
-        // [V33-09] Минимум 56 dp по высоте: карточка стоит в правом нижнем
-        // углу и не сливается с нижней панелью вкладок.
-        modifier = modifier.heightIn(min = 56.dp).hudPanel(cut = 9.dp),
+        // [V27-05] Карточка `ФЛОТ · НОСИТЕЛЬ` компактнее по высоте: между
+        // верхним и нижним HUD остаётся больше воздуха под планеты.
+        modifier = modifier.heightIn(min = 50.dp).hudPanel(cut = 9.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            HudGlyph(icon, 44.dp)
+            HudGlyph(icon, 38.dp)
             Column {
                 HudLabel(title.uppercase(), style = HudText.Caption)
                 HudLabel(subtitle.uppercase(), style = HudText.Title)
@@ -668,16 +675,16 @@ fun HudProgressRow(
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (icon != null) {
-                HudGlyph(icon, 26.dp, iconTint)
+                HudGlyph(icon, 24.dp, iconTint)
             } else if (vectorIcon != null) {
-                HudGlyph(vectorIcon, 26.dp, iconTint)
+                HudGlyph(vectorIcon, 24.dp, iconTint)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 HudLabel(title.uppercase(), style = HudText.Label.copy(fontSize = 13.sp))
                 if (caption != null) HudLabel(caption.uppercase(), style = HudText.Tiny)
                 if (progress != null) {
