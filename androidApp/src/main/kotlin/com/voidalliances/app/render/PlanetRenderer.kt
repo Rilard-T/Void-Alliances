@@ -94,10 +94,20 @@ class PlanetRenderer(
 
     private var starfieldMesh: GpuMesh? = null
 
-    /** Called from the GLSurfaceView touch handler. */
+    /**
+     * Ручное вращение сферы на экране `БАЗА`.
+     *
+     * [V27-08] Вращение строго вокруг оси вращения планеты: горизонтальный свайп
+     * (`dx`) меняет только `yaw`. Вертикальное движение (`dy`) намеренно
+     * игнорируется, а `pitch` зафиксирован на лёгком осевом наклоне `0.35f` и
+     * переустанавливается каждый кадр, поэтому планету нельзя перевернуть вверх
+     * ногами или закрутить хаотично. Автоматическое медленное вращение по оси
+     * (`+0.0008f` за кадр) сохранено.
+     */
     fun applyDrag(dx: Float, dy: Float) {
         val s = 0.0025f
-        yaw += dx * s
+        val next = yaw + dx * s
+        yaw = if (next.isFinite()) next else yaw
         // Положение планеты — прямой результат пальца: после отпускания ничего
         // не «доигрывается» и не откатывается назад.
         yawVel = 0f
@@ -248,7 +258,9 @@ class PlanetRenderer(
         }
 
         // Плавное медленное вращение планеты вокруг своей оси (BASE).
-        yaw += yawVel + 0.0008f
+        // Ось наклона (`pitch`) фиксирована: вертикальный свайп её не меняет.
+        val nextYaw = yaw + yawVel + 0.0008f
+        yaw = if (nextYaw.isFinite()) nextYaw else 0f
         pitch = 0.35f
         yawVel = if (kotlin.math.abs(yawVel) < 1e-5f) 0f else yawVel * 0.90f
 

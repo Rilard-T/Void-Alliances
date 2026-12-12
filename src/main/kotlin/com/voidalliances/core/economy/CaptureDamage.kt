@@ -44,6 +44,15 @@ object CaptureDamage {
     fun needsRepair(slot: BuildingSlot): Boolean =
         slot.type != null && (slot.damaged || slot.integrity < 100)
 
+    /**
+     * [V27-08] Единый признак повреждения колонии для HUD и 3D-маркеров.
+     *
+     * 3D-маркер на орбите и карточка `ИНФРА 100%` обязаны читать одно и то же
+     * состояние: после полного ремонта (`integrity == 100`, `damaged == false`)
+     * признак равен `false` и красный маркер исчезает.
+     */
+    fun planetNeedsRepair(planet: Planet): Boolean = planet.slots.any { needsRepair(it) }
+
     /** Стоимость ремонта здания [type] текущего уровня [level]. */
     fun repairCost(type: BuildingType, level: Int): Resources =
         Economy.upgradeCost(type, (level - 1).coerceAtLeast(0)) * REPAIR_COST_SHARE

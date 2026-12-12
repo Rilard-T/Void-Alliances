@@ -3125,28 +3125,18 @@ private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
                     // Случайный тап не должен прерывать выбор/загрузку обновления.
                     .clickable(enabled = quiet || tapToContinue) { visible = false },
             )
-            // [V24-17] Мягкая виньетка: боковые поля `Fit` и углы арта
-            // растворяются в фоне `#080D16` без видимых обрезанных краёв.
+            // [V27-08] Тяжёлая виньетка по всему периметру убрана: остался
+            // мягкий локальный градиент только внизу, под строкой статуса и
+            // версии. Арт больше не затемняется по краям и углам.
             Box(
                 Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.34f)
+                    .align(Alignment.BottomCenter)
                     .background(
-                        Brush.horizontalGradient(
-                            0f to VisorColors.BgDeep,
-                            0.10f to Color.Transparent,
-                            0.90f to Color.Transparent,
-                            1f to VisorColors.BgDeep,
-                        ),
-                    ),
-            )
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            0.55f to Color.Transparent,
-                            0.82f to VisorColors.BgDeep.copy(alpha = 0.45f),
-                            1.0f to VisorColors.BgDeep,
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            1f to VisorColors.BgDeep.copy(alpha = 0.92f),
                         ),
                     ),
             )

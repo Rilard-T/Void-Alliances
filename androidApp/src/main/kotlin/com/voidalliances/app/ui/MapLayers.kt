@@ -4,6 +4,7 @@ import com.voidalliances.app.render.CrossSystemLeg
 import com.voidalliances.app.render.SceneLayout
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.rememberProjectionFrame
+import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
@@ -353,7 +354,7 @@ fun PlanetBaseScreen(
                                     style = VisorType.micro,
                                     color = VisorColors.TextPrimary,
                                 )
-                                if (isBuilt && slot.damaged) {
+                                if (isBuilt && CaptureDamage.needsRepair(slot)) {
                                     VisorText("! 50%", style = VisorType.micro, color = VisorColors.ProgressAttack)
                                 }
                             }
@@ -379,7 +380,9 @@ fun PlanetBaseScreen(
                                     style = VisorType.micro,
                                     color = VisorColors.TextPrimary,
                                 )
-                                if (slot.damaged) {
+                                // [V27-08] Тот же признак, что у карточки `ИНФРА 100%`:
+                                // после полного ремонта красная метка пропадает.
+                                if (CaptureDamage.needsRepair(slot)) {
                                     VisorText("! 50%", style = VisorType.micro, color = VisorColors.ProgressAttack)
                                 }
                             }
@@ -449,7 +452,7 @@ fun PlanetBaseScreen(
                 val rawAnchorX = if (placeLeft) posX - 38.dp - calloutWidth else posX + 38.dp
                 val anchorX = rawAnchorX.coerceIn(12.dp, (maxW - calloutWidth - 12.dp).coerceAtLeast(12.dp))
                 val anchorY = (posY - 54.dp).coerceIn(48.dp, (maxH - 96.dp).coerceAtLeast(48.dp))
-                val calloutAccent = if (slot.damaged) VisorColors.ProgressAttack else accent
+                val calloutAccent = if (CaptureDamage.needsRepair(slot)) VisorColors.ProgressAttack else accent
 
                 Canvas(Modifier.fillMaxSize()) {
                     val startPt = with(density) { Offset(posX.toPx(), posY.toPx()) }
@@ -504,7 +507,7 @@ fun PlanetBaseScreen(
                             style = VisorType.micro,
                             color = VisorColors.TextDim,
                         )
-                        if (slot.damaged) {
+                        if (CaptureDamage.needsRepair(slot)) {
                             VisorBadge(text = "! 50%", color = VisorColors.ProgressAttack)
                         }
                     }
@@ -790,7 +793,7 @@ fun SystemMapLayer(
                     p.ownerId != null -> state.playerById(p.ownerId)?.faction?.let { VisorColors.RivalAccent } ?: VisorColors.RivalAccent
                     else -> VisorColors.TextDim
                 }
-                val hasDamaged = isOwn && p.slots.any { it.damaged }
+                val hasDamaged = isOwn && CaptureDamage.planetNeedsRepair(p)
                 val currentPlanet by rememberUpdatedState(p)
                 val currentOnPlanet by rememberUpdatedState(onPlanet)
                 // [V9-07] Компактная однострочная плавающая подпись над планетой
@@ -2764,7 +2767,9 @@ private fun missionTag(type: MissionType): String = when (type) {
  * янтарный — добыча, циан — инфраструктура/наука/склад, кораллово-красный — военные.
  */
 private fun slotCategoryColor(slot: BuildingSlot, accent: Color): Color {
-    if (slot.damaged) return VisorColors.Danger
+    // [V27-08] Красный только пока ремонт реально нужен (`integrity < 100` или
+    // флаг повреждения захвата). Тогда после ремонта до 100% маркер снова нормальный.
+    if (CaptureDamage.needsRepair(slot)) return VisorColors.Danger
     if (slot.isUpgrading) return VisorColors.VesperaAccent
     if (slot.isOrbitalSlot) return VisorColors.MilitaryBadge
     return when (slot.type) {
