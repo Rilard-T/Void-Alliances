@@ -535,6 +535,14 @@ private fun PendingApplicationsSection(
             val remainingMin = ceil(AllianceApplications.remainingMs(application, nowMs, rules) / 60_000.0).toInt()
             val statusText = if (expired) "ИСТЕКАЕТ" else "ОСТАЛОСЬ ${remainingMin} МИН"
             val pendingDecision = application.id in inFlightIds
+            // [V34-03] Тихий отказ сервера не должен вечно блокировать кнопки:
+            // заявка, которая не ушла из списка, снимает блокировку по таймауту.
+            LaunchedEffect(application.id, pendingDecision) {
+                if (pendingDecision) {
+                    delay(8_000L)
+                    inFlightIds = inFlightIds - application.id
+                }
+            }
             val applicantName = localizedCommanderName(application.nickname)
             VisorStatWell(
                 modifier = Modifier.fillMaxWidth(),

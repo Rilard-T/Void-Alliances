@@ -2,6 +2,15 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## `[V34-01]`…`[V34-04]` — 4 фикса статического ревью: haptic, tap-through, заявки альянса, локализация
+
+- **Статус:** выполнен. Gradle-среды в сессии нет: проверка только статическая — импорты, сигнатуры, баланс скобок, `git diff --check`.
+- **[V34-01] Haptic при скролле:** `hud/HudWidgets.kt` (`HudPressSurface`) — `performHapticFeedback` убран из `LaunchedEffect(pressed)` и перенесён в подтверждённый `onClick`: прокрутка списков поверх чипов и карточек больше не даёт ложную вибрацию.
+- **[V34-02] Защита от tap-through:** `VisorStyle.kt` (`VisorModalBackdrop`) и scrim правого `ActionDrawer` в `VoidAlliancesApp.kt` активируют закрытие через `~280 мс` после появления композиции, поэтому второй тап быстрого дабл-тапа по кнопке открытия не закрывает модалку/дровер мгновенно.
+- **[V34-03] Заявки в `АЛЬЯНС`:** `AllianceChatModal.kt` (`PendingApplicationsSection`) — `LaunchedEffect(application.id, pendingDecision)` снимает `id` из `inFlightIds` через `8 с`, если сервер молча отказал и заявка осталась в списке; кнопки `ПРИНЯТЬ` / `ОТКЛОНИТЬ` больше не залипают.
+- **[V34-04] Локализация:** `ActionDrawerPlanet.kt` — `owner?.nickname` идёт через `localizedCommanderName`; `core/tech/TechTree.kt` — `Фракционная пассивка Aegis Union.` заменена на `Фракционная пассивка Союза Эгиды.` в одном стиле с `Пакта Весперы` / `Улья Ксилар`.
+- **Изменённые файлы:** `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudWidgets.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/VisorStyle.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/AllianceChatModal.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActionDrawerPlanet.kt`, `src/main/kotlin/com/voidalliances/core/tech/TechTree.kt`.
+
 ## `[V27-04]`…`[V27-09]` — Большой проход фиксов и полировки HUD (6 атомарных коммитов)
 
 - **Статус:** выполнен. Gradle в облачной среде нет: проверка только статическая — импорты, сигнатуры (именованные аргументы composable из `HudWidgets.kt` / `VisorStyle.kt`), дубли объявлений, баланс скобок, `git diff --check`.

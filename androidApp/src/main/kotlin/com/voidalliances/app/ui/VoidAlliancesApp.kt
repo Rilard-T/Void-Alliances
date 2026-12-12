@@ -1820,10 +1820,21 @@ fun VoidAlliancesApp(
                         ?.let { pid -> uiState.planet(pid) }
                         ?.takeIf { it.stationedFleet.values.any { count -> count > 0 } }
                     if (drawerOpen) {
+                        // [V34-02] Scrim дровера активируется через ~280 мс после
+                        // появления: второй тап быстрого дабл-тапа не закрывает панель.
+                        var drawerDismissArmed by remember { mutableStateOf(false) }
+                        LaunchedEffect(Unit) {
+                            delay(280)
+                            drawerDismissArmed = true
+                        }
                         Box(
                             Modifier
                                 .fillMaxSize()
-                                .pointerInput(Unit) { detectTapGestures { clearSelection() } },
+                                .pointerInput(drawerDismissArmed) {
+                                    detectTapGestures {
+                                        if (drawerDismissArmed) clearSelection()
+                                    }
+                                },
                         )
                     }
                     val isCompactSystemFocusDrawer = scale == MapScale.SYSTEM &&

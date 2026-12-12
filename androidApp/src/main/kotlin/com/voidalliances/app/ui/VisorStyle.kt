@@ -98,6 +98,7 @@ import com.voidalliances.core.raid.ActiveRaid
 import com.voidalliances.core.raid.RaidIntel
 import java.util.Locale
 import kotlin.math.roundToLong
+import kotlinx.coroutines.delay
 
 object VisorColors {
     // Figma Starlight HUD core tokens
@@ -583,6 +584,13 @@ fun VisorModalBackdrop(
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     // [V28-01] Один тап по подложке — одно закрытие, без двойного срабатывания.
     val dismissThrottle = remember { TapThrottle() }
+    // [V34-02] Закрытие включается через ~280 мс после появления модалки:
+    // второй тап быстрого дабл-тапа по кнопке открытия не закрывает её сразу.
+    var dismissArmed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(280)
+        dismissArmed = true
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -595,7 +603,9 @@ fun VisorModalBackdrop(
                 .fillMaxSize()
                 .pointerInput(onDismiss != null) {
                     if (onDismiss != null) {
-                        detectTapGestures { if (dismissThrottle.accept()) currentOnDismiss?.invoke() }
+                        detectTapGestures {
+                            if (dismissArmed && dismissThrottle.accept()) currentOnDismiss?.invoke()
+                        }
                     } else {
                         awaitPointerEventScope {
                             while (true) {

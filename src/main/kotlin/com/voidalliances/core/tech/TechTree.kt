@@ -118,7 +118,7 @@ object TechTree {
         Technology(
             id = "AEGIS_SHIELDS",
             name = "Щиты Aegis",
-            description = "Фракционная пассивка Aegis Union.",
+            description = "Фракционная пассивка Союза Эгиды.",
             cost = Resources(metal = 250.0, crystals = 120.0),
             requiredTechLabLevel = 2,
             faction = Faction.AEGIS,

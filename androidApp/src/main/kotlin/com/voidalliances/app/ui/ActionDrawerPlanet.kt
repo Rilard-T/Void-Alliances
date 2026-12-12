@@ -1260,7 +1260,7 @@ fun RemotePlanetActionContent(
         }
         VisorText(
             "${liveTargetPlanet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${liveTargetPlanet.orbit} · " +
-                "ШТАБ УР. ${liveTargetPlanet.hqLevel} · ВЛАДЕЛЕЦ: ${if (isOwnTarget) state.player.nickname else owner?.nickname ?: "НЕЙТРАЛ"}",
+                "ШТАБ УР. ${liveTargetPlanet.hqLevel} · ВЛАДЕЛЕЦ: ${if (isOwnTarget) state.player.nickname else localizedCommanderName(owner?.nickname ?: "НЕЙТРАЛ")}",
             style = VisorType.micro,
             color = VisorColors.TextDim,
             maxLines = 2,

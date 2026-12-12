@@ -252,14 +252,16 @@ fun HudPressSurface(
         ),
         label = "hudPressScale",
     )
-    LaunchedEffect(pressed) {
-        if (pressed) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-    }
     val clickMod = if (onClick != null) {
+        // [V34-01] Haptic только в подтверждённом клике: прокрутка списка поверх
+        // чипа больше не даёт ложную вибрацию при смене `pressed`.
         Modifier.clickable(
             interactionSource = interaction,
             indication = LocalIndication.current,
-            onClick = onClick,
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onClick()
+            },
         )
     } else {
         Modifier
