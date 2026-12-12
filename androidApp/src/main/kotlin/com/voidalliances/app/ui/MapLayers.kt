@@ -1176,7 +1176,7 @@ fun SystemMapLayer(
 private enum class GalaxyLod { FAR, MID, NEAR }
 
 /** Вкладка компактной панели навигации карты. */
-private enum class GalaxyNavTab { SEARCH, BOOKMARKS }
+private enum class GalaxyNavTab { SEARCH, BOOKMARKS, COLONIES }
 
 /**
  * Спектральный класс звезды.
@@ -1400,6 +1400,7 @@ class GalaxyMapActions {
     internal var cycleHomeAction: (() -> Unit)? = null
     internal var openSearchAction: (() -> Unit)? = null
     internal var openBookmarksAction: (() -> Unit)? = null
+    internal var openColoniesAction: (() -> Unit)? = null
 
     /** Перебор домашней системы и своих колоний, как у прежней кнопки `ДОМ`. */
     fun cycleHome() {
@@ -1414,6 +1415,11 @@ class GalaxyMapActions {
     /** Открыть панель закладок. */
     fun openBookmarks() {
         openBookmarksAction?.invoke()
+    }
+
+    /** [V27-12] Открыть список своих колоний с быстрым переходом. */
+    fun openColonies() {
+        openColoniesAction?.invoke()
     }
 }
 
@@ -1750,6 +1756,26 @@ fun GalaxyMapLayer(
     }
     val bookmarkSystems = remember(bookmarks, systemsById) {
         bookmarks.mapNotNull { systemsById[it] }
+    }
+    // [V27-12] Свои колонии для панели «Колонии / Поиск»: планета + её система.
+    // Пары сортируются по названию системы, затем по планете, чтобы список
+    // не переставлялся между кадрами.
+    val colonyRows = remember(state.planets, state.player.id, systemsById) {
+        state.planets
+            .filter { it.ownerId == state.player.id }
+            .mapNotNull { planet -> systemsById[planet.systemId]?.let { planet to it } }
+            .sortedWith(compareBy({ it.second.name.lowercase(Locale.US) }, { it.first.name.lowercase(Locale.US) }))
+    }
+    val filteredColonies = remember(query, colonyRows) {
+        val text = query.trim()
+        if (text.isEmpty()) {
+            colonyRows
+        } else {
+            colonyRows.filter { (planet, system) ->
+                system.name.contains(text, ignoreCase = true) ||
+                    planet.name.contains(text, ignoreCase = true)
+            }
+        }
     }
 
     val textMeasurer = rememberTextMeasurer(cacheSize = 1200)
@@ -2490,6 +2516,12 @@ fun GalaxyMapLayer(
                     navTab = GalaxyNavTab.BOOKMARKS
                     navOpen = true
                 }
+                actions.openColoniesAction = {
+                    // Повторное нажатие закрывает панель, как и у поиска.
+                    navOpen = !(navOpen && navTab == GalaxyNavTab.COLONIES)
+                    navTab = GalaxyNavTab.COLONIES
+                    query = ""
+                }
             }
         }
 
@@ -2576,11 +2608,18 @@ fun GalaxyMapLayer(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     VisorTab(
+                        label = "Колонии",
+                        selected = navTab == GalaxyNavTab.COLONIES,
+                        onClick = { navTab = GalaxyNavTab.COLONIES },
+                        accent = accent,
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                    )
+                    VisorTab(
                         label = "Поиск",
                         selected = navTab == GalaxyNavTab.SEARCH,
                         onClick = { navTab = GalaxyNavTab.SEARCH },
                         accent = accent,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
                     )
                     VisorTab(
                         label = "Закладки",
@@ -2599,7 +2638,7 @@ fun GalaxyMapLayer(
                     )
                 }
 
-                if (navTab == GalaxyNavTab.SEARCH) {
+                if (navTab != GalaxyNavTab.BOOKMARKS) {
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -2609,7 +2648,15 @@ fun GalaxyMapLayer(
                             .padding(horizontal = 6.dp, vertical = 4.dp),
                     ) {
                         if (query.isEmpty()) {
-                            VisorText("ИМЯ ИЛИ КООРД. · 12.4, -8.1", style = VisorType.micro, color = VisorColors.TextSecondary)
+                            VisorText(
+                                if (navTab == GalaxyNavTab.COLONIES) {
+                                    "ФИЛЬТР ПО СИСТЕМЕ ИЛИ КОЛОНИИ"
+                                } else {
+                                    "ИМЯ ИЛИ КООРД. · 12.4, -8.1"
+                                },
+                                style = VisorType.micro,
+                                color = VisorColors.TextSecondary,
+                            )
                         }
                         BasicTextField(
                             value = query,
@@ -2622,8 +2669,69 @@ fun GalaxyMapLayer(
                     }
                 }
 
+                if (navTab == GalaxyNavTab.COLONIES) {
+                    // [V27-12] Мои колонии: тап по строке центрирует карту на
+                    // системе колонии и закрывает панель.
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .heightIn(max = 132.dp),
+                    ) {
+                        if (filteredColonies.isEmpty()) {
+                            item {
+                                VisorText(
+                                    if (colonyRows.isEmpty()) "СВОИХ КОЛОНИЙ НЕТ" else "НИЧЕГО НЕ НАЙДЕНО",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextSecondary,
+                                )
+                            }
+                        }
+                        items(filteredColonies, key = { it.first.id }) { (planet, system) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pointerInput(planet.id, system.id) {
+                                        detectTapGestures {
+                                            centerOnSystem(system, 1.6f)
+                                            navOpen = false
+                                        }
+                                    }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                VisorIcon(
+                                    imageVector = VisorIcons.NavBase,
+                                    tint = accent,
+                                    size = 12.dp,
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    VisorText(
+                                        planet.name.uppercase(Locale.US),
+                                        style = VisorType.micro,
+                                        color = VisorColors.TextPrimary,
+                                        maxLines = 1,
+                                    )
+                                    VisorText(
+                                        "${system.name.uppercase(Locale.US)} · ШТАБ ${planet.hqLevel}",
+                                        style = VisorType.micro.copy(fontSize = 7.sp),
+                                        color = VisorColors.TextSecondary,
+                                        maxLines = 1,
+                                    )
+                                }
+                                VisorIcon(
+                                    imageVector = VisorIcons.NavGalaxy,
+                                    tint = VisorColors.TextDim,
+                                    size = 10.dp,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 val rows = if (navTab == GalaxyNavTab.SEARCH) searchResults else bookmarkSystems
-                LazyColumn(
+                if (navTab != GalaxyNavTab.COLONIES) LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp)

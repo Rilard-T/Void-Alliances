@@ -1644,14 +1644,28 @@ fun VoidAlliancesApp(
                                 // [V27-06] `ОПЕРАЦИИ · N` живёт наверху; здесь
                                 // остались только кнопки карты `ДОМ` / `ИМПЕРИЯ`.
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    // [V27-12] Ряд компактный: три чипа не должны
+                                    // доходить до центрального дока даже при 1.3×.
                                     HudChip(
                                         text = "Дом",
+                                        compact = true,
                                         leading = { HudGlyph(HudIcons.HomeArrow, 16.dp, HudColors.Accent) },
                                         onClick = { galaxyMapActions.cycleHome() },
                                     )
                                     if (!modalOpen && ownedPlanets.isNotEmpty()) {
+                                        // [V27-12] «Колонии / Поиск»: список своих
+                                        // колоний и быстрый переход на карте.
+                                        HudChip(
+                                            text = "Колонии · ${ownedPlanets.size}",
+                                            compact = true,
+                                            leading = { HudGlyph(HudIcons.NavBase, 16.dp, HudColors.Accent) },
+                                            onClick = { galaxyMapActions.openColonies() },
+                                        )
+                                    }
+                                    if (!modalOpen && ownedPlanets.isNotEmpty()) {
                                         HudChip(
                                             text = "Империя · ${ownedPlanets.size}",
+                                            compact = true,
                                             leading = { HudGlyph(HudIcons.Emblem, 16.dp) },
                                             onClick = { showEmpireOverview = true },
                                         )
