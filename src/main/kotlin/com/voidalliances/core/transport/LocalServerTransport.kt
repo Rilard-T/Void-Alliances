@@ -254,6 +254,21 @@ class LocalServerTransport(
         flagship: com.voidalliances.core.model.ShipType,
     ): GameState = server.unloadFlagship(planetId, flagship)
 
+    /**
+     * Шаг эскорта `− / + / МАКС` обязан дойти до сервера.
+     *
+     * Раньше метод не был переопределён, и вызов из власти `ФЛОТ → ЭСКОРТ`
+     * молча уходил в no-op-дефолт `GameApiService.transferFlagshipEscort`
+     * (он возвращает `getPlayerState()`), поэтому `НА БОРТУ` и `СЛОТЫ`
+     * не менялись ни на один корабль.
+     */
+    override suspend fun transferFlagshipEscort(
+        planetId: String,
+        flagship: com.voidalliances.core.model.ShipType,
+        ship: com.voidalliances.core.model.ShipType,
+        delta: Int,
+    ): GameState = server.transferFlagshipEscort(planetId, flagship, ship, delta)
+
     override suspend fun saveFleetPreset(preset: com.voidalliances.core.model.FleetPreset): GameState =
         server.saveFleetPreset(preset)
 

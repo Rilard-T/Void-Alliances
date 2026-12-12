@@ -1466,19 +1466,28 @@ fun GalaxyMapLayer(
     val currentOnSystem by rememberUpdatedState(onSystem)
     val currentOnCitadel by rememberUpdatedState(onCitadel)
 
+    // [V27-06] Рамка карты считается только по валидным координатам. Раньше
+    // одна система с `NaN` в `x/y` делала `bounds` нечисловым: все проекции
+    // становились `NaN`, и первый вход на «Галактику» показывал пустое звёздное
+    // поле без систем (повторный вход пересобирал камеру и всё появлялось).
     val bounds = remember(state.systems) {
-        if (state.systems.isEmpty()) {
+        val valid = state.systems.filter { it.x.isFinite() && it.y.isFinite() }
+        if (valid.isEmpty()) {
             doubleArrayOf(-30.0, 30.0, -30.0, 30.0)
         } else {
-            val rawMinX = state.systems.minOf { it.x }
-            val rawMaxX = state.systems.maxOf { it.x }
-            val rawMinY = state.systems.minOf { it.y }
-            val rawMaxY = state.systems.maxOf { it.y }
+            val rawMinX = valid.minOf { it.x }
+            val rawMaxX = valid.maxOf { it.x }
+            val rawMinY = valid.minOf { it.y }
+            val rawMaxY = valid.maxOf { it.y }
             val cx = (rawMinX + rawMaxX) * 0.5
             val cy = (rawMinY + rawMaxY) * 0.5
             val halfSpanX = ((rawMaxX - rawMinX) * 0.5).coerceAtLeast(10.0)
             val halfSpanY = ((rawMaxY - rawMinY) * 0.5).coerceAtLeast(10.0)
-            doubleArrayOf(cx - halfSpanX, cx + halfSpanX, cy - halfSpanY, cy + halfSpanY)
+            if (!cx.isFinite() || !cy.isFinite() || !halfSpanX.isFinite() || !halfSpanY.isFinite()) {
+                doubleArrayOf(-30.0, 30.0, -30.0, 30.0)
+            } else {
+                doubleArrayOf(cx - halfSpanX, cx + halfSpanX, cy - halfSpanY, cy + halfSpanY)
+            }
         }
     }
 
@@ -1839,6 +1848,27 @@ fun GalaxyMapLayer(
         val maxWPx = with(density) { maxWidth.toPx() }
         val maxHPx = with(density) { maxHeight.toPx() }
 
+        // [V27-06] Камера готова ДО первого кадра: нулевой или нечисловой
+        // вьюпорт больше не оставляет карту пустой. Зум и панорама
+        // выравниваются один раз, как только известен реальный размер.
+        var cameraReady by remember { mutableStateOf(false) }
+        LaunchedEffect(maxWPx, maxHPx) {
+            if (maxWPx <= 1f || maxHPx <= 1f) return@LaunchedEffect
+            val safeZoom = if (zoomScale.isFinite()) {
+                zoomScale.coerceIn(GALAXY_MIN_SCALE, GALAXY_MAX_SCALE)
+            } else {
+                1f
+            }
+            val safePan = if (panOffset.x.isFinite() && panOffset.y.isFinite()) panOffset else Offset.Zero
+            val (limitX, limitY) = galaxyPanLimits(maxWPx, maxHPx, safeZoom)
+            zoomScale = safeZoom
+            panOffset = Offset(
+                x = safePan.x.coerceIn(-limitX, limitX),
+                y = safePan.y.coerceIn(-limitY, limitY),
+            )
+            cameraReady = true
+        }
+
         /** Центрирование камеры на системе (повторное нажатие ДОМ ведёт к следующей колонии). */
         fun centerOnSystem(system: StarSystem, targetZoom: Float) {
             if (maxWPx <= 1f || maxHPx <= 1f) return
@@ -1860,8 +1890,8 @@ fun GalaxyMapLayer(
             )
         }
 
-        LaunchedEffect(panOffset, zoomScale, bounds, maxWPx, maxHPx) {
-            if (maxWPx > 1f && maxHPx > 1f) {
+        LaunchedEffect(panOffset, zoomScale, bounds, maxWPx, maxHPx, cameraReady) {
+            if (cameraReady && maxWPx > 1f && maxHPx > 1f) {
                 val cx = maxWPx * 0.5f
                 val cy = maxHPx * 0.5f
                 val baseX = cx - panOffset.x / zoomScale

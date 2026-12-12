@@ -841,8 +841,9 @@ fun ProfileDialog(
             )
             Spacer(Modifier.height(6.dp))
                 VisorStatWell(Modifier.fillMaxWidth()) {
+                    // [V27-09] В сводке профиля только ресурсы и `VC`: лишняя
+                    // валюта `STL` / `ЗВЁЗДЫ` убрана из шапки профиля.
                     VisorText("VC ${player.voidCores}", style = VisorType.micro, color = VisorColors.VoidCores)
-                    VisorText("ЗВЁЗДЫ ${player.stellarCredits}", style = VisorType.micro, color = VisorColors.TextSecondary)
                     VisorText(
                         "КАЗНА: MTL ${formatAmount(profile.totalResources.metal)} · GAS ${formatAmount(profile.totalResources.gas)} · CRY ${formatAmount(profile.totalResources.crystals)}",
                         style = VisorType.micro,
