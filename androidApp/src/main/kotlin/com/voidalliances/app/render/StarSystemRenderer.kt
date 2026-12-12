@@ -357,6 +357,14 @@ class StarSystemRenderer(
         desiredDistance = BASE_ORBIT_DISTANCE
         yawVel = 0f
         pitchVel = 0f
+        // [V38-03] Мгновенная посадка отменяет все прежние цели камеры:
+        // старая цель фокуса или отлёт больше не тянут кадр в сторону и не
+        // дают второго движения на первом кадре БАЗЫ.
+        cameraFocus = null
+        focusPlanetId = null
+        preFocusDistance = null
+        pullBackPlanetId = null
+        focusAlignUntilMs = 0L
     }
 
     private fun startBaseAnim(to: Float, durationMs: Long) {
@@ -457,7 +465,9 @@ class StarSystemRenderer(
         focusPlanetId = (focus as? SystemCameraFocus.PlanetFocus)?.planetId
         // [V25-01] На БАЗЕ дистанцией управляет режим PLANET_BASE: смена
         // системного фокуса не должна откатывать камеру в обзор.
-        if (baseBlend > 0.001f || basePlanetId != null) return
+        // [V38-03] Та же защёлка работает для запрошенной мгновенной посадки:
+        // снятие фокуса не возвращает обзорную дистанцию перед посадкой.
+        if (baseBlend > 0.001f || basePlanetId != null || pendingBaseSnap) return
         if (focus != null) {
             if (previous == null) {
                 preFocusDistance = desiredDistance
@@ -2172,8 +2182,11 @@ class StarSystemRenderer(
         const val ESCORT_ORBIT_FACTOR = 1.12f
 
         /**
-         * Обзорная дистанция камеры системы: штатные 12.0f с учётом стартового
-         * приближения `MAP_OVERVIEW_ZOOM_BOOST` (1.28) из `StarSystem3DView`.
+         * Обзорная дистанция камеры системы: штатные 12.0f с учётом того же
+         * приближения `× 1.28`, с которым обзор читается на `800×360`.
+         * [V38-03] Это единственное место с приближением: старого
+         * `applyZoom(1.28)` в `StarSystem3DView` больше нет, иначе возврат с
+         * `БАЗЫ` давал другой масштаб системы.
          */
         const val OVERVIEW_DISTANCE = 12.0f / 1.28f
 

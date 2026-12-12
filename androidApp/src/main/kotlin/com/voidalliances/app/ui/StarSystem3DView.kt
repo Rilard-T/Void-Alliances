@@ -123,19 +123,18 @@ fun StarSystem3DView(
         renderer.baseProjection = baseProjection
         scene.basePlanetOverride = basePlanetOverride
     }
-    // [UX-03] Укрупнённый «настольный» масштаб карты системы: обзорная камера
-    // стартует на 28% ближе, поэтому планеты читаются крупнее, а орбитальные
-    // маркеры расходятся на боковые дуги без слипания в плотных системах.
-    // Дистанция остаётся в штатных пределах рендерера (1.0..18.0), pinch
-    // игрока работает поверх этого стартового масштаба.
-    LaunchedEffect(renderer) { renderer.applyZoom(MAP_OVERVIEW_ZOOM_BOOST) }
     // [V24-01] Смена системы: камера возвращается в обзор, GL-контекст остаётся.
     // [V26-03] Вход на БАЗУ из ГАЛАКТИКИ/ИМПЕРИИ меняет систему и режим в одном
     // кадре: сброс обзора сразу восстанавливает запрошенный зум к колонии.
+    // [UX-03] Стартовое приближение `× 1.28` уже включено в `OVERVIEW_DISTANCE`,
+    // поэтому отдельный `applyZoom` больше не нужен: двойное приближение
+    // давало разный масштаб системы до и после выхода с БАЗЫ.
     LaunchedEffect(activeSystemId) { renderer.resetToOverview(basePlanetId) }
-    LaunchedEffect(cameraFocus) { renderer.setCameraFocus(cameraFocus) }
     // [V25-01] Единый бесшовный зум к своей колонии и плавный возврат.
     // [V26-03] Токен подлёта повторяет запрос даже для той же колонии.
+    // [V38-03] Запрос БАЗЫ идёт ДО фокуса камеры: снимок кадра ставит режим
+    // колонии раньше, чем снятие фокуса вернёт обзорную дистанцию, поэтому
+    // при подходе к планете нет рывка «ближе-дальше-ближе».
     LaunchedEffect(basePlanetId, baseApproachToken, baseSnap) {
         if (baseSnap && basePlanetId != null) {
             renderer.snapToBase(basePlanetId)
@@ -143,6 +142,7 @@ fun StarSystem3DView(
             renderer.setBasePlanet(basePlanetId)
         }
     }
+    LaunchedEffect(cameraFocus) { renderer.setCameraFocus(cameraFocus) }
     LaunchedEffect(renderer, pullBackToken) {
         if (pullBackToken > 0) renderer.beginPullBack(pullBackPlanetId)
     }
@@ -395,6 +395,3 @@ internal class AdaptiveRenderLoop(
 }
 
 private fun Color.toRgba(): Rgba = Rgba(red, green, blue, alpha)
-
-/** [UX-03] Стартовое приближение обзорной камеры карты системы (~+28%). */
-private const val MAP_OVERVIEW_ZOOM_BOOST = 1.28f

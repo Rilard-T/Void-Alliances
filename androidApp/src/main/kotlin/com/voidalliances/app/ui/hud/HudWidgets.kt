@@ -125,6 +125,26 @@ fun HudOverlay(
     }
 }
 
+/**
+ * [V38-01] Единый масштаб HUD (`85 / 95 / 105%`) для окон, которые живут
+ * вне `HudOverlay`: модалки верхнего слоя и правая панель `БАЗЫ`.
+ *
+ * Плотность умножается на пресет, поэтому `dp`, `sp` и отступы внутри окон
+ * меняются вместе с HUD, а не остаются в жёстких размерах. `fontScale`
+ * системы сохраняется: крупный шрифт телефона по-прежнему читаем.
+ */
+@Composable
+fun HudScaleScope(
+    userScale: Float = 1f,
+    content: @Composable () -> Unit,
+) {
+    val base = LocalDensity.current
+    val factor = userScale.coerceIn(0.85f, 1.05f)
+    CompositionLocalProvider(
+        LocalDensity provides Density(base.density * factor, base.fontScale),
+    ) { content() }
+}
+
 /** 22 контурные векторные иконки HUD 24×24 (штрих 1.8, цвет задаётся кодом). */
 object HudIcons {
     val MenuGrid = R.drawable.ic_menu_grid
@@ -667,7 +687,13 @@ fun HudTabs(
     }
 }
 
-/** Строка списка: иконка, название, подпись, прогресс-бар и содержимое справа (значение или кнопка). */
+/**
+ * Строка списка: иконка, название, подпись, прогресс-бар и содержимое справа
+ * (значение или кнопка).
+ *
+ * [V38-02] `dense` ужимает строку панели построек `БАЗЫ`: иконка `22 dp`,
+ * отступы `8/4 dp`, название `12 sp`. В один экран влезает больше слотов.
+ */
 @Composable
 fun HudProgressRow(
     title: String,
@@ -678,6 +704,7 @@ fun HudProgressRow(
     caption: String? = null,
     progress: Float? = null,
     onClick: (() -> Unit)? = null,
+    dense: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     HudPressSurface(
@@ -686,17 +713,26 @@ fun HudProgressRow(
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
-            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            Modifier.padding(
+                horizontal = if (dense) 8.dp else 10.dp,
+                vertical = if (dense) 4.dp else 6.dp,
+            ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (dense) 6.dp else 8.dp),
         ) {
+            val glyphSize = if (dense) 22.dp else 24.dp
             if (icon != null) {
-                HudGlyph(icon, 24.dp, iconTint)
+                HudGlyph(icon, glyphSize, iconTint)
             } else if (vectorIcon != null) {
-                HudGlyph(vectorIcon, 24.dp, iconTint)
+                HudGlyph(vectorIcon, glyphSize, iconTint)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                HudLabel(title.uppercase(), style = HudText.Label.copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (dense) 2.dp else 3.dp)) {
+                HudLabel(
+                    title.uppercase(),
+                    style = HudText.Label.copy(fontSize = if (dense) 12.sp else 13.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (caption != null) {
                     HudLabel(caption.uppercase(), style = HudText.Tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

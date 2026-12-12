@@ -17,6 +17,7 @@ import com.voidalliances.app.ui.hud.HudPressSurface
 import com.voidalliances.app.ui.hud.HudStatusStrip
 import com.voidalliances.app.ui.hud.HudOverlay
 import com.voidalliances.app.ui.hud.HudScalePrefs
+import com.voidalliances.app.ui.hud.HudScaleScope
 import com.voidalliances.app.ui.hud.HudTab
 import com.voidalliances.app.ui.hud.HudText
 import com.voidalliances.app.ui.hud.NavDock
@@ -140,9 +141,9 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /** [17a] Доля ширины экрана под открытую 3D-сферу планеты на Split-экране БАЗЫ. */
-// [V27-05] Панель колонии — 40% ширины (`~320 dp` на 800×360), а не 56%:
-// 3D-планете остаётся больше места, панель не наезжает на навигацию.
-private const val BASE_SPLIT_3D_FRACTION = 0.60f
+// [V38-02] Панель колонии — 34% ширины (`~272 dp` на 800×360): слотов и
+// кнопок видно больше, 3D-планете остаётся две трети кадра.
+private const val BASE_SPLIT_3D_FRACTION = 0.66f
 
 /** [V20-07] Подлёт камеры системы к планете перед открытием Split-экрана, мс. */
 private const val BASE_FLY_IN_MS = 620L
@@ -463,12 +464,26 @@ fun VoidAlliancesApp(
      */
     fun openBaseFor(planetId: String) {
         val target = state.planet(planetId) ?: return
+        // [V38-03] БАЗА уже открыта на этой колонии: повторный тап по сфере или
+        // вход из списка не трогает камеру. Раньше `snapToBase` ставил кадр
+        // прыжком, и планета с маркерами слотов дёргалась.
+        if (scale == MapScale.BASE &&
+            selectedSystemId == target.systemId &&
+            ownPlanet?.id == target.id
+        ) {
+            return
+        }
         // [V26-03] Целевая колония и её система фиксируются до смены режима:
         // вход из ИМПЕРИИ/ГАЛАКТИКИ всегда открывает систему этой колонии.
         selectedPlanetId = target.id
         selectedSystemId = target.systemId
         clearSelection()
-        if (scale == MapScale.SYSTEM) {
+        if (scale == MapScale.BASE) {
+            // [V38-03] Смена колонии на уже открытой БАЗЕ: плавный подход без
+            // мгновенной посадки камеры.
+            baseEntrySnap = false
+            baseApproachToken++
+        } else if (scale == MapScale.SYSTEM) {
             baseEntrySnap = false
             approachPlanetId = target.id
             scope.launch {
@@ -2251,6 +2266,7 @@ fun VoidAlliancesApp(
                         .safeDrawingPadding()
                         .zIndex(14f),
                 ) {
+                    HudScaleScope(HudScalePrefs.factor(hudScalePercent)) {
                     val lastBattle = state.battleReports.lastOrNull()
                     val planetRaid = state.activeRaids
                         .filter { it.targetPlanetId == ownPlanet.id && it.arrivesAt > now }
@@ -2263,11 +2279,11 @@ fun VoidAlliancesApp(
                     // [V28-02] На 800×360 панель не забирает высоту у дока:
                     // отступы сверху/снизу меньше, а док остаётся по центру.
                     val shortBaseScreen = maxHeight < 420.dp
-                    val basePanelTop = if (shortBaseScreen) 44.dp else 64.dp
+                    val basePanelTop = if (shortBaseScreen) 42.dp else 60.dp
                     val basePanelBottom = if (shortBaseScreen) {
-                        (maxHeight * 0.21f).coerceIn(58.dp, 76.dp)
+                        (maxHeight * 0.18f).coerceIn(52.dp, 66.dp)
                     } else {
-                        104.dp
+                        96.dp
                     }
                     // [V20-07] Панель выезжает слева→вправо 0 = на месте,
                     // 1 = полностью за правым краем. Анимация та же при уходе.
@@ -2301,7 +2317,7 @@ fun VoidAlliancesApp(
                             .align(Alignment.CenterEnd)
                             .fillMaxHeight()
                             .fillMaxWidth(1f - BASE_SPLIT_3D_FRACTION)
-                            .widthIn(max = 360.dp)
+                            .widthIn(max = 320.dp)
                             // [V27-02] Низ панели поднят выше дока: док остаётся
                             // по центру экрана и не уходит под правую панель.
                             // [V28-02] На 800×360 отступы рассчитаны по высоте экрана.
@@ -2591,11 +2607,13 @@ fun VoidAlliancesApp(
                             )
                         },
                     )
+                    }
                 }
             }
 
             // --- 4. Единый верхний модальный слой строго поверх всего HUD и шторок (zIndex 40f) ---
             if (modalOpen) {
+                HudScaleScope(HudScalePrefs.factor(hudScalePercent)) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -3130,6 +3148,7 @@ fun VoidAlliancesApp(
                             }
                         }
                     }
+                }
                 }
             }
         // [V27-10] Сплэш/гейт объявлен последним в корневом `Box`: его
@@ -3687,11 +3706,13 @@ private fun ColonySlotsRegistryModal(
                 style = VisorType.micro,
                 color = if (damagedCount > 0) VisorColors.Warning else VisorColors.TextDim,
             )
+            // [V38-02] Список слотов ниже и плотнее: модалка не занимает
+            // почти весь экран телефона в ландшафте.
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 252.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                    .heightIn(max = 216.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(planet.slots, key = { it.slotId }) { slot ->
                     ColonySlotRegistryItem(
@@ -3718,10 +3739,10 @@ private fun ColonySlotRegistryItem(
     VisorPressableBox(
         onClick = onClick,
         accent = accent,
-        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 36.dp),
+            .heightIn(min = 32.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

@@ -2,6 +2,26 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## `[V38-01]`…`[V38-03]` — единый масштаб HUD для окон, компактная панель построек и дёргание планет
+
+- **Статус:** выполнен. Gradle-среды в сессии нет: проверка только статическая — импорты, сигнатуры, баланс скобок, `git diff --check`.
+- **[V38-01] Масштаб HUD теперь действует на все окна и кнопки.** Пресет `МАСШТАБ HUD` (`85 / 95 / 105%`) применялся только внутри `HudOverlay`, поэтому модалки (`НАСТРОЙКИ`, `ФЛОТ`, `КОНТРАКТЫ`, `ИМПЕРИЯ`, `СЛОТЫ КОЛОНИИ`) и правая панель `БАЗЫ` оставались в жёстких размерах: при `85%` они выглядели крупнее HUD, при `105%` — мельче.
+  - Новый `hud/HudWidgets.kt` → `HudScaleScope(userScale)`: `@Composable`-обёртка, которая умножает `LocalDensity.density` на пресет (`0.85…1.05`) и сохраняет системный `fontScale`. Все `dp`, `sp`, отступы и `heightIn` внутри окон масштабируются одним множителем с HUD, жёстких размеров не остаётся.
+  - `VoidAlliancesApp.kt`: `HudScaleScope(HudScalePrefs.factor(hudScalePercent))` оборачивает единый модальный слой (`zIndex(40f)`) и блок правой панели колонии на `БАЗЕ` (`zIndex(14f)`). Вёрстка внутри не изменилась: `BoxScope`/`BoxWithConstraintsScope` (`Modifier.align`, `maxHeight`) по-прежнему видны из вложенного контента.
+  - Карта и 3D-сцена не масштабируются: они лежат вне обёртки.
+- **[V38-02] Панель построек `БАЗЫ` компактнее.** `BASE_SPLIT_3D_FRACTION` `0.60 → 0.66`: панель занимает 34% ширины (`~272 dp` на 800×360) вместо 40%, `widthIn(max = 360.dp) → 320.dp`. Отступы `top 44/64 → 42/60`, `bottom 0.21H (58…76) → 0.18H (52…66)`, `104 → 96 dp`: 3D-планете остаётся больше кадра.
+  - `ActionDrawerPlanet.kt` (`PlanetBaseSplitPanel`): внутренние отступы `8 → 6 dp`, межстрочный зазор `4 → 3 dp`, зазор списка `3 → 2 dp`. Строка слота (`BaseSlotRow`) получает `compact`: `HudProgressRow(dense = true)` даёт иконку `22 dp`, отступы `8/4 dp`, название `12 sp`; кнопка `УСКОРИТЬ/УЛУЧШИТЬ` — `22 dp` высотой вместо `26 dp`. В кадр влезает больше слотов без прокрутки.
+  - `hud/HudWidgets.kt`: у `HudProgressRow` новый параметр `dense` (по умолчанию `false`), остальные вызовы не меняются.
+  - Модалка `СЛОТЫ КОЛОНИИ`: список `252 → 216 dp`, строка `36 → 32 dp`, отступы `7/4 → 6/3 dp`, зазор `3 → 2 dp`.
+- **[V38-03] Дёргание планет при тапе, переходах и панелях.**
+  - `VoidAlliancesApp.kt` (`openBaseFor`): повторный вход на уже открытую `БАЗУ` (тап по сфере своей колонии, список, империя) теперь выходит до любых изменений состояния — камера и маркеры слотов не переставляются. Раньше повторный вызов включал `baseEntrySnap`, `snapToBase` ставил дистанцию и `baseBlend` прыжком в одном кадре — был видимый скачок.
+  - Смена колонии на уже открытой `БАЗЕ` идёт без мгновенной посадки: `baseEntrySnap = false` + `baseApproachToken++`, тот же плавный подход рендерера.
+  - `StarSystem3DView.kt`: `LaunchedEffect(basePlanetId, baseApproachToken, baseSnap)` объявлен до `LaunchedEffect(cameraFocus)`. Снимок кадра включает режим колонии раньше, чем снятие фокуса возвращает обзорную дистанцию, поэтому подлёт больше не даёт «ближе-дальше-ближе».
+  - `StarSystem3DView.kt`: убран `renderer.applyZoom(MAP_OVERVIEW_ZOOM_BOOST)` при старте. Приближение `× 1.28` уже внутри `OVERVIEW_DISTANCE` (`12.0f / 1.28f`), двойное применение давало другой масштаб системы после выхода с `БАЗЫ`. Константа `MAP_OVERVIEW_ZOOM_BOOST` удалена.
+  - `StarSystemRenderer.kt`: `snapToBase()` снимает прежние цели камеры (`cameraFocus`, `focusPlanetId`, `preFocusDistance`, `pullBackPlanetId`, окно доворота) — второй источник движения на первом кадре `БАЗЫ` убран. `setCameraFocus()` не возвращает обзорную дистанцию, пока запрошена мгновенная посадка (`pendingBaseSnap`).
+- **Проверено без правок:** ресурсы только `MTL/GAS/CRY/VC`, детерминизм по `seed`, `@Serializable`-модели и серверные контракты не тронуты; `snapToBase`/`beginPullBack`/`resetToOverview` сохранили прежние тайминги (`BASE_APPROACH_MS` 500, `BASE_EXIT_MS`); карта, 3D-модели планет и орбит не менялись; `HUD_DESIGN_GUIDE` и документы на Google Диске не редактировались.
+- **Изменённые файлы:** `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudWidgets.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActionDrawerPlanet.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/StarSystem3DView.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/render/StarSystemRenderer.kt`, `PROJECT_STATUS.md`.
+
 ## `[V37-01]` — сборка `Build & Sign APK` снова зелёная: `consume()` у `PressGestureScope`
 
 - **Статус:** исправлено. Прогон CI `#283` (run `48983404381`) на `bad6564` зелёный: `Core unit tests`, `Build release APK`, `Verify build metadata`, `Publish APK to rolling release` и `publish-ota` — `success`.

@@ -1401,9 +1401,11 @@ fun PlanetBaseSplitPanel(
             ),
     ) {
         val compact = maxHeight < 330.dp
+        // [V38-02] Панель построек плотнее: меньше внутренних отступов, поэтому
+        // в тот же кадр влезает больше слотов и карточек.
         Column(
-            Modifier.fillMaxSize().padding(if (compact) 8.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
+            Modifier.fillMaxSize().padding(if (compact) 6.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -1523,7 +1525,7 @@ fun PlanetBaseSplitPanel(
                                 .verticalScroll(rememberScrollState())
                                 .padding(bottom = 6.dp),
                             // [V27-07] Строки слота плотнее: 5–6 строк видны сразу.
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 3.dp),
                         ) {
                             planet.slots.forEach { slot ->
                                 BaseSlotRow(
@@ -1533,6 +1535,7 @@ fun PlanetBaseSplitPanel(
                                     accent = accent,
                                     techTree = techTree,
                                     balanceConfig = balanceConfig,
+                                    compact = compact,
                                     onClick = { onSlotSelect(slot.slotId) },
                                     onSpeedUp = { onSpeedUpSlot(slot) },
                                     onUpgrade = { onUpgradeSlot(slot) },
@@ -1601,6 +1604,7 @@ private fun BaseSlotRow(
     techTree: TechTreeState,
     balanceConfig: BalanceConfig,
     onClick: () -> Unit,
+    compact: Boolean = false,
     onSpeedUp: () -> Unit = {},
     onUpgrade: () -> Unit = {},
 ) {
@@ -1666,6 +1670,7 @@ private fun BaseSlotRow(
     HudProgressRow(
         title = if (type != null) "$title · ур. ${slot.effectiveLevel}" else title,
         modifier = Modifier.fillMaxWidth(),
+        dense = compact,
         vectorIcon = type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
         iconTint = when {
             needsRepair -> HudColors.Warning
@@ -1681,8 +1686,8 @@ private fun BaseSlotRow(
                     label = actionLabel,
                     accent = accent,
                     onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                    modifier = Modifier.heightIn(min = 26.dp),
+                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
+                    modifier = Modifier.heightIn(min = if (compact) 22.dp else 26.dp),
                 )
             }
         } else {
