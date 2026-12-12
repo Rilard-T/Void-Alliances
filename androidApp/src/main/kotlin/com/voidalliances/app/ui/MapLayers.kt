@@ -2610,7 +2610,9 @@ fun GalaxyMapLayer(
                     VisorTab(
                         label = "Колонии",
                         selected = navTab == GalaxyNavTab.COLONIES,
-                        onClick = { navTab = GalaxyNavTab.COLONIES },
+                        // Сброс строки поиска: координаты из «Поиска» не должны
+                        // прятать колонии под «НИЧЕГО НЕ НАЙДЕНО».
+                        onClick = { navTab = GalaxyNavTab.COLONIES; query = "" },
                         accent = accent,
                         contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
                     )
@@ -2731,7 +2733,7 @@ fun GalaxyMapLayer(
                 }
 
                 val rows = if (navTab == GalaxyNavTab.SEARCH) searchResults else bookmarkSystems
-                if (navTab != GalaxyNavTab.COLONIES) LazyColumn(
+                if (navTab == GalaxyNavTab.BOOKMARKS) LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp)

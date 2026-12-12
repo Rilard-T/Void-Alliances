@@ -42,6 +42,15 @@ class FlagshipLimitTest {
 
     private fun seed(): GameState = GameStateSeed.newGame(now).copy(anomalies = emptyList())
 
+    /**
+     * Свободные слоты по тому же правилу, что у сервера в `buildShips`:
+     * лимит от ШТАБА/технологии минус все носители (орбиты + миссии + очередь).
+     * `FleetLoadout.remainingFlagshipSlots` считает старое правило по числу колоний.
+     */
+    private fun freeFlagshipSlots(state: GameState): Int =
+        (FleetLoadout.empireFlagshipLimit(state, config().flagshipLimit) -
+            FleetLoadout.empireFlagshipCount(state)).coerceAtLeast(0)
+
     private fun server(config: BalanceConfig = config()) = LocalAuthoritativeServer(
         clock = { now },
         seed = seed(),
@@ -63,7 +72,7 @@ class FlagshipLimitTest {
         )
         // Один на орбите + один в очереди = лимит занят полностью.
         assertEquals(2, FleetLoadout.empireFlagshipCount(queued))
-        assertEquals(0, FleetLoadout.remainingFlagshipSlots(queued, config().flagshipLimit))
+        assertEquals(0, freeFlagshipSlots(queued))
 
         val error = assertFailsWith<GameException> {
             game.buildShips(homeId, carrier, 1)
@@ -100,7 +109,7 @@ class FlagshipLimitTest {
             },
         )
         assertEquals(1, FleetLoadout.empireFlagshipCount(cancelled))
-        assertEquals(1, FleetLoadout.remainingFlagshipSlots(cancelled, config().flagshipLimit))
+        assertEquals(1, freeFlagshipSlots(cancelled))
         assertEquals(1, cancelled.planet(homeId)!!.stationedFleet[carrier] ?: 0)
     }
 

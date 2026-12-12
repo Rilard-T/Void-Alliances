@@ -127,10 +127,9 @@ object OtaUpdater {
      * `filesDir/ota_update`. Файл обновления нужен только до установки:
      * после перезапуска он всегда устарел.
      */
-    fun cleanupStaleApks(context: Context) {
+    private fun cleanupStaleApks(context: Context) {
         downloadedApk = null
-        val current = File(File(context.cacheDir, UPDATE_DIR), APK_NAME)
-        if (current.exists()) current.delete()
+        // Любой `.apk` в этих каталогах уже устарел: файл нужен только до установки.
         File(context.cacheDir, UPDATE_DIR).listFiles()
             ?.filter { it.isFile && it.name.endsWith(".apk", ignoreCase = true) }
             ?.forEach { runCatching { it.delete() } }
@@ -238,6 +237,8 @@ object OtaUpdater {
                 versionCode = remote.versionCode,
                 progress = 1f,
                 detail = "SHA-256 подтверждён",
+                // Сбой установщика после готового APK — тоже гейт, а не вход.
+                updateConfirmed = true,
             )
         } catch (error: CancellationException) {
             throw error

@@ -3118,24 +3118,17 @@ private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
         OtaUpdater.checkForUpdates(scope)
     }
 
-    // Проверка ещё идёт: гейт стоит, вход закрыт, но и кнопки нет.
-    val checking = otaState.phase == ApkOtaPhase.IDLE || otaState.phase == ApkOtaPhase.CHECKING
     // Проверка закончилась без обновления или сеть недоступна и версия не
-    // подтверждена — офлайн-исключение: штатный вход.
+    // подтверждена — офлайн-исключение: штатный вход. Остальные фазы гейт
+    // держат, таймера у них нет: сплэш закрывает только `quiet`.
     val quiet = otaState.phase == ApkOtaPhase.NONE ||
         (otaState.phase == ApkOtaPhase.ERROR && !otaState.updateConfirmed)
-    // Подтверждённое обновление (в том числе сбой его загрузки) блокирует вход.
-    val blocking = !quiet && !checking && otaState.updateConfirmed
 
     LaunchedEffect(quiet) {
         if (quiet) {
             delay(1_600L)
             visible = false
         }
-    }
-    // Ни проверка, ни обновление не должны отпускать гейт по времени.
-    LaunchedEffect(blocking) {
-        if (blocking) visible = true
     }
 
     // Пока гейт держит вход, системная кнопка «Назад» тоже ничего не делает.
