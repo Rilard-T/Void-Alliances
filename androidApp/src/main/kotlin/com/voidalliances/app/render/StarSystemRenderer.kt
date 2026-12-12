@@ -430,6 +430,13 @@ class StarSystemRenderer(
         desiredDistance = OVERVIEW_DISTANCE
     }
 
+    /** Дистанция камеры для каждого вида фокуса. */
+    private fun focusZoomDistance(focus: SystemCameraFocus): Float = when (focus) {
+        is SystemCameraFocus.PlanetFocus -> FOCUS_ZOOM_DISTANCE
+        is SystemCameraFocus.MissionFocus,
+        is SystemCameraFocus.StationedFleetFocus -> SHIP_FOCUS_ZOOM_DISTANCE
+    }
+
     /**
      * Плавно фокусирует и приближает камеру к выбранной планете (аналогично
      * Galaxy on Fire: Alliances). При снятии фокуса камера плавно возвращает
@@ -455,12 +462,7 @@ class StarSystemRenderer(
             if (previous == null) {
                 preFocusDistance = desiredDistance
             }
-            val targetDistance = when (focus) {
-                is SystemCameraFocus.PlanetFocus -> FOCUS_ZOOM_DISTANCE
-                is SystemCameraFocus.MissionFocus,
-                is SystemCameraFocus.StationedFleetFocus -> SHIP_FOCUS_ZOOM_DISTANCE
-            }
-            desiredDistance = minOf(desiredDistance, targetDistance)
+            desiredDistance = minOf(desiredDistance, focusZoomDistance(focus))
             // [V26-06] Флот выбран: короткое окно, в котором камера
             // доворачивается на корабль со стороны, противоположной звезде.
             if (focus is SystemCameraFocus.MissionFocus ||
@@ -579,6 +581,15 @@ class StarSystemRenderer(
                 if (baseBlend <= 0.001f) {
                     baseBlend = 0f
                     basePlanetId = null
+                    // [V36-01] Тап по планете во время отлёта с БАЗЫ раньше
+                    // терялся: `setCameraFocus` выходит по guard-у `baseBlend > 0`
+                    // и больше не вызывался. Применяем такой фокус ровно один
+                    // раз в кадре, где отлёт закончился, — без второго рывка.
+                    val pendingFocus = cameraFocus
+                    if (pendingFocus != null) {
+                        preFocusDistance = desiredDistance
+                        desiredDistance = minOf(desiredDistance, focusZoomDistance(pendingFocus))
+                    }
                 }
             } else {
                 val raw = ((baseNowMs - baseAnimStartMs).toFloat() /
