@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -1773,6 +1774,40 @@ fun VisorTab(
  * Тёмный скошенный корпус карточки HUD v2.1: `#0B1422`, контур `BorderSubtle`
  * и тонкая верхняя циановая акцентная линия.
  */
+/**
+ * [V27-11] Мягкий край прокрутки: тонкий градиент в цвет панели поверх
+ * верхней и нижней кромки списка. Карточки уезжают в фон, а не режутся
+ * жёсткой линией контейнера. Жесты не перехватываются: рисует `drawWithContent`.
+ */
+fun Modifier.scrollEdgeFade(
+    topColor: Color = VisorColors.Surface,
+    bottomColor: Color = VisorColors.BgDeep,
+    height: Dp = 14.dp,
+): Modifier = drawWithContent {
+    drawContent()
+    val fade = height.toPx().coerceAtMost(size.height * 0.35f)
+    if (fade <= 0f) return@drawWithContent
+    // Верхняя кромка: цвет панели -> прозрачность.
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(topColor.copy(alpha = 0.92f), Color.Transparent),
+            startY = 0f,
+            endY = fade,
+        ),
+        size = Size(size.width, fade),
+    )
+    // Нижняя кромка: прозрачность -> цвет панели.
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color.Transparent, bottomColor.copy(alpha = 0.92f)),
+            startY = size.height - fade,
+            endY = size.height,
+        ),
+        topLeft = Offset(0f, size.height - fade),
+        size = Size(size.width, fade),
+    )
+}
+
 @Composable
 fun VisorPanelShell(
     modifier: Modifier = Modifier,

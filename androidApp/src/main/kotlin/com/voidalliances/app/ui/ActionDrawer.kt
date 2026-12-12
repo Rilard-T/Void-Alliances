@@ -166,6 +166,9 @@ fun ActionDrawer(
                     Column(
                         contentModifier
                             .verticalScroll(rememberScrollState())
+                            // [V27-11] Мягкий фейд кромок: нижние карточки не
+                            // обрезаются жёсткой линией панели.
+                            .scrollEdgeFade()
                             .padding(bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {

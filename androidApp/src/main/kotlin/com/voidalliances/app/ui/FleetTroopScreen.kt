@@ -273,9 +273,12 @@ fun FleetTroopScreen(
                 when (tab) {
                     FleetTab.CARRIER -> {
                         LazyColumn(
+                            // [V27-11] Мягкие края прокрутки: карточки уходят
+                            // в фон панели без жёсткой линии обреза.
                             Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
+                                .weight(1f)
+                                .scrollEdgeFade(),
                             contentPadding = PaddingValues(bottom = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
@@ -409,7 +412,8 @@ fun FleetTroopScreen(
                         LazyColumn(
                             Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
+                                .weight(1f)
+                                .scrollEdgeFade(),
                             state = transportListState,
                             contentPadding = PaddingValues(bottom = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -531,7 +535,12 @@ internal fun FlagshipRenameDialog(
             contentPadding = PaddingValues(12.dp),
             modifier = Modifier.fillMaxWidth(0.9f).widthIn(max = 420.dp),
         ) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .scrollEdgeFade(),
+            ) {
                 VisorModalHeader(
                     title = title,
                     subtitle = "БУКВЫ, ЦИФРЫ, ПРОБЕЛ И ДЕФИС · ДО 24 СИМВОЛОВ",

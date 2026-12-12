@@ -171,7 +171,9 @@ fun TechScreen(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
 
                 LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f),
+                    // [V27-11] Мягкие края прокрутки: карточки не режутся
+                    // жёсткой линией панели сверху и снизу.
+                    Modifier.fillMaxWidth().weight(1f).scrollEdgeFade(),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (activeResearch != null) {

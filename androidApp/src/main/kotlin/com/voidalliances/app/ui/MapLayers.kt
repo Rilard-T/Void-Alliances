@@ -800,7 +800,9 @@ fun SystemMapLayer(
                 // (точка фракции + название + мини-тег) без толстой прямоугольной рамки.
                 // [V11-04] Подпись — над верхним краем диска, а не на самой сфере.
                 val planetRadiusPx = if (hasProjection) projection?.radiusPx(index) ?: 0f else 0f
-                val baseLabelTop = posY - with(density) { planetRadiusPx.toDp() } - 8.dp
+                // [V27-11] Подпись приподнята на 12 dp: на `fontScale = 1.3f`
+                // плашка выше и больше не наезжает на верхний край сферы.
+                val baseLabelTop = posY - with(density) { planetRadiusPx.toDp() } - 12.dp
                 var labelTop = baseLabelTop
                 var labelAttempts = 0
                 while (
@@ -900,8 +902,11 @@ fun SystemMapLayer(
                 val currentAnomaly by rememberUpdatedState(a)
                 val currentOnAnomaly by rememberUpdatedState(onAnomaly)
                 Box(
+                    // [V27-11] Ромб аномалии отодвинут от сферы планеты: он
+                    // висит под диском (и под подписью над ним), а не лежит
+                    // на поверхности планеты или на её краю.
                     Modifier
-                        .offset(x = posX - 36.dp, y = posY - 32.dp)
+                        .offset(x = posX - 36.dp, y = posY + 18.dp)
                         .width(72.dp)
                         .pointerInput(a.id) { detectTapGestures { currentOnAnomaly(currentAnomaly) } },
                     contentAlignment = Alignment.TopCenter,
@@ -2123,7 +2128,9 @@ fun GalaxyMapLayer(
                 }
 
                 // --- 3. Названия секторов: дальний зум держит районы карты ---
-                if (showLabels) {
+                // [V27-11] На ближнем зуме системы подписаны целиком, и
+                // `СЕКТОР X` только мешает: район виден по звёздам и линиям.
+                if (showLabels && lod != GalaxyLod.NEAR) {
                     sectors.forEach { sector ->
                         val p = projectPoint(sector.gx, sector.gy, w, h, 0.65f + 0.35f * zoom, Offset(pan.x * 0.55f, pan.y * 0.55f))
                         if (!p.isOnScreen(w, h, 40.dp.toPx())) return@forEach
@@ -2131,7 +2138,9 @@ fun GalaxyMapLayer(
                             GalaxyBackdropLabel(
                                 text = sector.label,
                                 x = p.x,
-                                y = p.y - 9.dp.toPx(),
+                                // Выше якоря на 14 dp: подпись не касается имён
+                                // систем, которые стоят ниже своей звезды.
+                                y = p.y - 14.dp.toPx(),
                                 style = VisorType.micro.copy(fontSize = 7.sp, letterSpacing = 1.6.sp),
                                 color = VisorColors.TextDim.copy(alpha = 0.75f),
                             ),
@@ -2192,7 +2201,9 @@ fun GalaxyMapLayer(
                             GalaxyBackdropLabel(
                                 text = "◆ ${zone.tag.uppercase(Locale.US)}",
                                 x = p.x,
-                                y = p.y - r - 5.dp.toPx(),
+                                // [V27-11] Метка зоны ушла под круг: сверху она
+                                // садилась на имена систем этого района.
+                                y = p.y + r + 3.dp.toPx(),
                                 style = VisorType.micro.copy(fontSize = 7.sp),
                                 color = color.copy(alpha = 0.9f),
                             ),
@@ -2368,7 +2379,10 @@ fun GalaxyMapLayer(
                 // [V26-02] Бюджеты подписей: дальний и средний зум не дают
                 // стены текста даже на 300 системах.
                 var farLabelsPlaced = 0
-                val farLabelBudget = 18
+                // [V27-11] Демо на 300 систем: на сильном отдалении имена
+                // скрыты полностью (остаются только ДОМ и выбранная), иначе
+                // бюджет 18 подписей всё равно превращался в стену текста.
+                val farLabelBudget = if (demoMode) 0 else 18
                 var midLabelsPlaced = 0
                 val midLabelBudget = 38
                 labelOrder.forEach { system ->
@@ -2385,7 +2399,13 @@ fun GalaxyMapLayer(
                     val ownerColor = systemColors[system.id] ?: VisorColors.TextDim
 
                     // Дальний зум: без каши из мелких подписей — только ключевые системы.
-                    val showName = lod != GalaxyLod.FAR || own || isHome || bookmarked || isSelected
+                    // [V27-11] В демо-режиме на дальнем зуме остаются лишь
+                    // выбранная система и ДОМ: имена не спорят со звёздами.
+                    val showName = if (demoMode && lod == GalaxyLod.FAR) {
+                        isSelected || isHome
+                    } else {
+                        lod != GalaxyLod.FAR || own || isHome || bookmarked || isSelected
+                    }
                     val labelTop = p.y + starClass.haloRadius * (if (lod == GalaxyLod.NEAR) 1.0f else 0.72f) + 4.dp.toPx()
 
                     if (bookmarked) {
@@ -2708,7 +2728,15 @@ fun GalaxyMapLayer(
                     }
                 }
             }
-            Box(Modifier.align(Alignment.TopEnd).padding(end = 24.dp, top = 80.dp)) {
+            // [V27-11] Телеметрия ушла вниз вправо и получила подложку: на
+            // прежнем верхнем месте счётчик FPS наезжал на имена систем.
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = 92.dp)
+                    .background(VisorColors.BgDeep.copy(alpha = 0.82f), RoundedCornerShape(2.dp))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+            ) {
                 VisorText(
                     "ДЕМО $total · FPS $demoFps · ВИДНО $visible/$total",
                     style = VisorType.micro,
