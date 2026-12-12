@@ -2,6 +2,17 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## `[V35-01]`…`[V35-05]` — 5 фиксов ревью `9e7d8d5..b7f8ae0`: тест лимита флагманов, поиск на карте, кромки прокрутки, OTA-гейт, слотов флагманов
+
+- **Статус:** выполнен. Gradle-среды в сессии нет: проверка только статическая — импорты, сигнатуры, баланс скобок, `git diff --check`.
+- **Коммит в `main`:** хэш фиксируется в отдельном docs-коммите после пуша.
+- **[V35-01] Компиляция `FlagshipLimitTest`:** объект шаблонов давно называется `FlagshipTemplateOps`; тест импортировал и вызывал несуществующий `FlagshipTemplates`. Импорт и оба вызова `apply(state, templateId, planetId, flagship, now)` переведены на `FlagshipTemplateOps`.
+- **[V35-02] Поиск на карте галактики:** `MapLayers.kt` — список результатов рисовался только при `navTab == BOOKMARKS`, поэтому вкладка `ПОИСК` оставалась пустой. Теперь один список рендерится при `navTab != COLONIES` (ветки `SEARCH` и `BOOKMARKS`), пустое состояние различает «введите запрос», «ничего не найдено» и «закладок нет». Строка поиска сбрасывается при переключении на `ПОИСК` / `ЗАКЛАДКИ` и в `openSearchAction` — старые координаты не прячут результаты.
+- **[V35-03] Порядок кромок прокрутки:** в `ActionDrawer.kt` и `FlagshipRenameDialog` (`FleetTroopScreen.kt`) `.scrollEdgeFade()` перенесён до `.verticalScroll(...)`: градиент рисуется на уровне вьюпорта и больше не прокручивается вместе с контентом.
+- **[V35-04] OTA-гейт при ошибке проверки:** `OtaUpdater.check()` сбрасывал `updateConfirmed` в `ERROR`, если повторная проверка `version.json` / sha256 падала уже после подтверждения. Теперь флаг и версия переносятся из предыдущего состояния (`previous.updateConfirmed || manifest != null`), вход остаётся закрытым.
+- **[V35-05] Свободные слоты флагманов:** `FleetTroopScreen.kt` (`FlagshipSummaryWell`) — подпись считает `(flagshipLimit - flagshipCount).coerceAtLeast(0)`, отрицательное число слотов не показывается.
+- **Изменённые файлы:** `src/test/kotlin/com/voidalliances/core/server/FlagshipLimitTest.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/MapLayers.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActionDrawer.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/FleetTroopScreen.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ota/OtaUpdater.kt`.
+
 ## `[V34-01]`…`[V34-04]` — 4 фикса статического ревью: haptic, tap-through, заявки альянса, локализация
 
 - **Статус:** выполнен. Gradle-среды в сессии нет: проверка только статическая — импорты, сигнатуры, баланс скобок, `git diff --check`.

@@ -2,7 +2,7 @@ package com.voidalliances.core.server
 
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.fleet.FleetLoadout
-import com.voidalliances.core.fleet.FlagshipTemplates
+import com.voidalliances.core.fleet.FlagshipTemplateOps
 import com.voidalliances.core.model.FlagshipLoadoutTemplate
 import com.voidalliances.core.model.GameException
 import com.voidalliances.core.model.GameState
@@ -123,8 +123,8 @@ class FlagshipLimitTest {
         )
         val state = base.copy(player = base.player.copy(flagshipTemplates = listOf(template)))
 
-        val first = FlagshipTemplates.apply(state, template.id, homeId, carrier, now)
-        val second = FlagshipTemplates.apply(first, template.id, homeId, carrier, now)
+        val first = FlagshipTemplateOps.apply(state, template.id, homeId, carrier, now)
+        val second = FlagshipTemplateOps.apply(first, template.id, homeId, carrier, now)
         val a = first.flagshipLoads.single()
         val b = second.flagshipLoads.single()
 

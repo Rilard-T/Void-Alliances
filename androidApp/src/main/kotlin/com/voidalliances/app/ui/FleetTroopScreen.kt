@@ -538,8 +538,8 @@ internal fun FlagshipRenameDialog(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .scrollEdgeFade(),
+                    .scrollEdgeFade()
+                    .verticalScroll(rememberScrollState()),
             ) {
                 VisorModalHeader(
                     title = title,
@@ -665,7 +665,8 @@ private fun FlagshipSummaryWell(
         if (limitReached) {
             "Лимит флагманов исчерпан. Развивайте существующие носители до MK2 / MK3."
         } else {
-            "Свободных слотов ${flagshipLimit - flagshipCount}. Новый носитель строится на верфи базы."
+            "Свободных слотов ${(flagshipLimit - flagshipCount).coerceAtLeast(0)}. " +
+                "Новый носитель строится на верфи базы."
         },
         style = VisorType.micro,
         color = VisorColors.TextSecondary,

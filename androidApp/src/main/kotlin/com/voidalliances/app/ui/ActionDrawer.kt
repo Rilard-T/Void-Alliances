@@ -165,10 +165,10 @@ fun ActionDrawer(
                     // СКАНЕРА`) не режется нижним краем панели пополам.
                     Column(
                         contentModifier
-                            .verticalScroll(rememberScrollState())
-                            // [V27-11] Мягкий фейд кромок: нижние карточки не
-                            // обрезаются жёсткой линией панели.
+                            // [V34-05] Фейд стоит до `verticalScroll`, иначе
+                            // градиенты кромки прокручиваются вместе с контентом.
                             .scrollEdgeFade()
+                            .verticalScroll(rememberScrollState())
                             .padding(bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {

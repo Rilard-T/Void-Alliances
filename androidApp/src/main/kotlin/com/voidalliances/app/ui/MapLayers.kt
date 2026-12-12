@@ -2511,6 +2511,8 @@ fun GalaxyMapLayer(
                 actions.openSearchAction = {
                     navOpen = !(navOpen && navTab == GalaxyNavTab.SEARCH)
                     navTab = GalaxyNavTab.SEARCH
+                    // Старый запрос не должен встречать игрока пустым списком.
+                    query = ""
                 }
                 actions.openBookmarksAction = {
                     navTab = GalaxyNavTab.BOOKMARKS
@@ -2619,14 +2621,14 @@ fun GalaxyMapLayer(
                     VisorTab(
                         label = "Поиск",
                         selected = navTab == GalaxyNavTab.SEARCH,
-                        onClick = { navTab = GalaxyNavTab.SEARCH },
+                        onClick = { navTab = GalaxyNavTab.SEARCH; query = "" },
                         accent = accent,
                         contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
                     )
                     VisorTab(
                         label = "Закладки",
                         selected = navTab == GalaxyNavTab.BOOKMARKS,
-                        onClick = { navTab = GalaxyNavTab.BOOKMARKS },
+                        onClick = { navTab = GalaxyNavTab.BOOKMARKS; query = "" },
                         accent = accent,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
                     )
@@ -2733,7 +2735,9 @@ fun GalaxyMapLayer(
                 }
 
                 val rows = if (navTab == GalaxyNavTab.SEARCH) searchResults else bookmarkSystems
-                if (navTab == GalaxyNavTab.BOOKMARKS) LazyColumn(
+                // [V34-07] Результаты «Поиска» и «Закладки» рисуются одним
+                // списком; раньше условие `== BOOKMARKS` оставляло поиск пустым.
+                if (navTab != GalaxyNavTab.COLONIES) LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp)
@@ -2742,7 +2746,11 @@ fun GalaxyMapLayer(
                     if (rows.isEmpty()) {
                         item {
                             VisorText(
-                                if (navTab == GalaxyNavTab.SEARCH) "ВВЕДИТЕ ИМЯ ИЛИ КООРДИНАТЫ" else "ЗАКЛАДОК НЕТ",
+                                when {
+                                    navTab != GalaxyNavTab.SEARCH -> "ЗАКЛАДОК НЕТ"
+                                    query.isBlank() -> "ВВЕДИТЕ ИМЯ ИЛИ КООРДИНАТЫ"
+                                    else -> "НИЧЕГО НЕ НАЙДЕНО"
+                                },
                                 style = VisorType.micro,
                                 color = VisorColors.TextSecondary,
                             )

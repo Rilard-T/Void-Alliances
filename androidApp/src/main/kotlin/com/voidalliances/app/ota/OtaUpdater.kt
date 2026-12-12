@@ -182,6 +182,10 @@ object OtaUpdater {
         if (appContext == null) {
             return@withLock publish(ApkOtaState(phase = ApkOtaPhase.ERROR, detail = "OTA не инициализирован"))
         }
+        // [V34-06] Подтверждённое обновление переживает повторную проверку:
+        // сбой version.json не открывает вход в игру.
+        val previous = _state.value
+        val keepGate = previous.updateConfirmed || manifest != null
         _state.value = ApkOtaState(phase = ApkOtaPhase.CHECKING, detail = versionUrl())
 
         val result = try {
@@ -195,7 +199,13 @@ object OtaUpdater {
             // Причина и адрес видны сразу: таймаут, DNS, HTTP-код или JSON.
             val reason = "${describe(error)} · ${versionUrl()}"
             DevLog.warn(TAG, "APK OTA check failed: $reason")
-            ApkOtaState(phase = ApkOtaPhase.ERROR, detail = reason)
+            ApkOtaState(
+                phase = ApkOtaPhase.ERROR,
+                versionName = previous.versionName,
+                versionCode = previous.versionCode,
+                detail = reason,
+                updateConfirmed = keepGate,
+            )
         }
         DevLog.info(
             TAG,
