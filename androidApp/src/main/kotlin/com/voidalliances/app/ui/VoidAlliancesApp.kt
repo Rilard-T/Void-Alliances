@@ -934,6 +934,24 @@ fun VoidAlliancesApp(
                                     trailing = { HudGlyph(HudIcons.Emblem, 26.dp) },
                                     onClick = { showProfile = true },
                                 )
+                                // [V27-06] Компактный чип `ОПЕРАЦИИ · N` сразу под
+                                // верхним баром; раскрытая панель растёт вниз.
+                                ActiveOperationsHud(
+                                    state = state,
+                                    now = now,
+                                    accent = accent,
+                                    onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
+                                    onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
+                                    onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
+                                    onSpeedUpOrbitalDefenseOrder = { pid, oid ->
+                                        run { game.speedUpOrbitalDefenseBuild(pid, oid) }
+                                    },
+                                    onCollectMission = { mid -> collectMissionSafely(mid) },
+                                    onCancelMission = { mid -> run { game.cancelMission(mid) } },
+                                    contentMaxHeight = 236.dp,
+                                    forceCollapse = modalOpen || overlayOpen,
+                                    hudStyle = true,
+                                )
                                 if (!modalOpen && ownedPlanets.isNotEmpty()) {
                                     HudChip(
                                         text = "Империя · ${ownedPlanets.size}",
@@ -1172,44 +1190,25 @@ fun VoidAlliancesApp(
                                 val beaconPlanet = state.planets.firstOrNull {
                                     it.ownerId == state.player.id && it.systemId == activeSystemId
                                 }
-                                Column(
+                                // [V27-06] Левый низ освобождён под `ВАРП-МАЯК`: чип
+                                // `ОПЕРАЦИИ · N` переехал наверх, под верхний бар.
+                                // [V31-02] Тап по статусу маяка работает только при своей
+                                // колонии в активной системе. Иначе статус — индикатор
+                                // без действия и без отклика на нажатие.
+                                HudStatusStrip(
+                                    text = beaconLabel,
+                                    color = beaconAccent,
+                                    onClick = beaconPlanet?.let { planet ->
+                                        {
+                                            clearSelection()
+                                            selectedPlanetId = planet.id
+                                            selectedSystemId = planet.systemId
+                                            planetPanelOpen = true
+                                        }
+                                    },
                                     // [V27-02] Не заезжаем под центр дока на узком экране.
-                                    Modifier.widthIn(max = 236.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    ActiveOperationsHud(
-                                        state = state,
-                                        now = now,
-                                        accent = accent,
-                                        onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
-                                        onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
-                                        onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
-                                        onSpeedUpOrbitalDefenseOrder = { pid, oid ->
-                                            run { game.speedUpOrbitalDefenseBuild(pid, oid) }
-                                        },
-                                        onCollectMission = { mid -> collectMissionSafely(mid) },
-                                        onCancelMission = { mid -> run { game.cancelMission(mid) } },
-                                        contentMaxHeight = 320.dp,
-                                        forceCollapse = modalOpen || overlayOpen,
-                                        anchorBottom = true,
-                                        hudStyle = true,
-                                    )
-                                    // [V31-02] Тап по статусу маяка работает только при своей
-                                    // колонии в активной системе. Иначе статус — индикатор
-                                    // без действия и без отклика на нажатие.
-                                    HudStatusStrip(
-                                        text = beaconLabel,
-                                        color = beaconAccent,
-                                        onClick = beaconPlanet?.let { planet ->
-                                            {
-                                                clearSelection()
-                                                selectedPlanetId = planet.id
-                                                selectedSystemId = planet.systemId
-                                                planetPanelOpen = true
-                                            }
-                                        },
-                                    )
-                                }
+                                    modifier = Modifier.widthIn(max = 236.dp),
+                                )
                             }
                         },
                         bottomCenter = {
@@ -1315,13 +1314,33 @@ fun VoidAlliancesApp(
                         modifier = Modifier.fillMaxSize().zIndex(10f),
                         userScale = HudScalePrefs.factor(hudScalePercent),
                         topStart = {
-                            PlayerCard(
-                                title = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
-                                subtitle = scaleHeaderLabel,
-                                leading = { HudGlyph(HudIcons.MenuGrid, 20.dp, HudColors.TextPrimary) },
-                                trailing = { HudGlyph(HudIcons.Emblem, 26.dp) },
-                                onClick = { showProfile = true },
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                PlayerCard(
+                                    title = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
+                                    subtitle = scaleHeaderLabel,
+                                    leading = { HudGlyph(HudIcons.MenuGrid, 20.dp, HudColors.TextPrimary) },
+                                    trailing = { HudGlyph(HudIcons.Emblem, 26.dp) },
+                                    onClick = { showProfile = true },
+                                )
+                                // [V27-06] Чип `ОПЕРАЦИИ · N` — наверху под карточкой
+                                // игрока: раскрытая панель растёт вниз и не закрывает док.
+                                ActiveOperationsHud(
+                                    state = state,
+                                    now = now,
+                                    accent = accent,
+                                    onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
+                                    onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
+                                    onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
+                                    onSpeedUpOrbitalDefenseOrder = { pid, oid ->
+                                        run { game.speedUpOrbitalDefenseBuild(pid, oid) }
+                                    },
+                                    onCollectMission = { mid -> collectMissionSafely(mid) },
+                                    onCancelMission = { mid -> run { game.cancelMission(mid) } },
+                                    contentMaxHeight = 236.dp,
+                                    forceCollapse = modalOpen || overlayOpen,
+                                    hudStyle = true,
+                                )
+                            }
                         },
                         topCenter = {
                             ResourceBar(
@@ -1366,37 +1385,13 @@ fun VoidAlliancesApp(
                         },
                         bottomStart = {
                             if (!overlayOpen) {
-                                // [HUD v2.1] Единственный экземпляр операций на «Базе»:
-                                // старый нижний слой рендерится только на «Галактике».
-                                Row(
-                                    verticalAlignment = Alignment.Bottom,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                // [V27-06] `ОПЕРАЦИИ · N` переехал наверх: в левом
+                                // нижнем углу остался только реестр слотов (`Wrench`).
+                                HudIconButton(
+                                    onClick = { showBaseSlots = true },
+                                    modifier = Modifier.size(48.dp),
                                 ) {
-                                    ActiveOperationsHud(
-                                        state = state,
-                                        now = now,
-                                        accent = accent,
-                                        onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
-                                        onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
-                                        onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
-                                        onSpeedUpOrbitalDefenseOrder = { pid, oid ->
-                                            run { game.speedUpOrbitalDefenseBuild(pid, oid) }
-                                        },
-                                        onCollectMission = { mid -> collectMissionSafely(mid) },
-                                        onCancelMission = { mid -> run { game.cancelMission(mid) } },
-                                        contentMaxHeight = 400.dp,
-                                        forceCollapse = modalOpen || overlayOpen,
-                                        anchorBottom = true,
-                                        hudStyle = true,
-                                        // [V27-02] Ширина ограничена, чтобы ряд не заезжал под центр дока.
-                                        modifier = Modifier.widthIn(max = 236.dp),
-                                    )
-                                    HudIconButton(
-                                        onClick = { showBaseSlots = true },
-                                        modifier = Modifier.size(48.dp),
-                                    ) {
-                                        HudGlyph(HudIcons.Wrench, 24.dp)
-                                    }
+                                    HudGlyph(HudIcons.Wrench, 24.dp)
                                 }
                             }
                         },
@@ -1488,6 +1483,23 @@ fun VoidAlliancesApp(
                                     leading = { HudGlyph(HudIcons.MenuGrid, 20.dp, HudColors.TextPrimary) },
                                     trailing = { HudGlyph(HudIcons.Emblem, 26.dp) },
                                     onClick = { showProfile = true },
+                                )
+                                // [V27-06] Чип `ОПЕРАЦИИ · N` — сразу под верхним баром.
+                                ActiveOperationsHud(
+                                    state = state,
+                                    now = now,
+                                    accent = accent,
+                                    onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
+                                    onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
+                                    onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
+                                    onSpeedUpOrbitalDefenseOrder = { pid, oid ->
+                                        run { game.speedUpOrbitalDefenseBuild(pid, oid) }
+                                    },
+                                    onCollectMission = { mid -> collectMissionSafely(mid) },
+                                    onCancelMission = { mid -> run { game.cancelMission(mid) } },
+                                    contentMaxHeight = 236.dp,
+                                    forceCollapse = modalOpen || overlayOpen,
+                                    hudStyle = true,
                                 )
                                 if (!overlayOpen) {
                                     // [HUD v2.1] Три фильтра-чипа под карточкой игрока.
@@ -1628,38 +1640,21 @@ fun VoidAlliancesApp(
                             if (!overlayOpen) {
                                 // [HUD v2.1] Единственный экземпляр операций на «Галактике»:
                                 // старый нижний слой удалён полностью.
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        HudChip(
-                                            text = "Дом",
-                                            leading = { HudGlyph(HudIcons.HomeArrow, 16.dp, HudColors.Accent) },
-                                            onClick = { galaxyMapActions.cycleHome() },
-                                        )
-                                        if (!modalOpen && ownedPlanets.isNotEmpty()) {
-                                            HudChip(
-                                                text = "Империя · ${ownedPlanets.size}",
-                                                leading = { HudGlyph(HudIcons.Emblem, 16.dp) },
-                                                onClick = { showEmpireOverview = true },
-                                            )
-                                        }
-                                    }
-                                    ActiveOperationsHud(
-                                        state = state,
-                                        now = now,
-                                        accent = accent,
-                                        onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
-                                        onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
-                                        onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
-                                        onSpeedUpOrbitalDefenseOrder = { pid, oid ->
-                                            run { game.speedUpOrbitalDefenseBuild(pid, oid) }
-                                        },
-                                        onCollectMission = { mid -> collectMissionSafely(mid) },
-                                        onCancelMission = { mid -> run { game.cancelMission(mid) } },
-                                        contentMaxHeight = 400.dp,
-                                        forceCollapse = modalOpen || overlayOpen,
-                                        anchorBottom = true,
-                                        hudStyle = true,
+                                // [V27-06] `ОПЕРАЦИИ · N` живёт наверху; здесь
+                                // остались только кнопки карты `ДОМ` / `ИМПЕРИЯ`.
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    HudChip(
+                                        text = "Дом",
+                                        leading = { HudGlyph(HudIcons.HomeArrow, 16.dp, HudColors.Accent) },
+                                        onClick = { galaxyMapActions.cycleHome() },
                                     )
+                                    if (!modalOpen && ownedPlanets.isNotEmpty()) {
+                                        HudChip(
+                                            text = "Империя · ${ownedPlanets.size}",
+                                            leading = { HudGlyph(HudIcons.Emblem, 16.dp) },
+                                            onClick = { showEmpireOverview = true },
+                                        )
+                                    }
                                 }
                             }
                         },

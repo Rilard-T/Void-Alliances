@@ -38,6 +38,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.voidalliances.app.ui.hud.HudChip
 import com.voidalliances.app.ui.hud.HudColors
 import com.voidalliances.app.ui.hud.HudGlyph
@@ -59,6 +60,8 @@ private data class ActiveOperationEntry(
     val icon: ImageVector?,
     val title: String,
     val status: String,
+    /** [V27-06] Состав операции: флагман/корабли/груз или оценка угрозы. */
+    val detail: String? = null,
     val progress: Float? = null,
     val actionLabel: String? = null,
     val actionShowVcIcon: Boolean = false,
@@ -143,7 +146,8 @@ fun ActiveOperationsHud(
                     tagColor = VisorColors.PirateRaid,
                     icon = VisorIcons.FactionPirates,
                     title = "$planetName · ${intel.powerLabel}",
-                    status = intel.compositionLabel?.let { "$arrivalText · $it" } ?: arrivalText,
+                    status = arrivalText,
+                    detail = intel.compositionLabel ?: "Оценка угрозы: ${intel.powerLabel}",
                     accent = VisorColors.PirateRaid,
                 ),
             )
@@ -341,6 +345,17 @@ fun ActiveOperationsHud(
             }
             val boostRemainingMs = if (isArrived) (mission.orbitEndsAt - now).coerceAtLeast(0L) else 0L
             val boostCost = if (isArrived) speedupRules.costForMs(boostRemainingMs, SpeedupKind.MISSION) else 0L
+            // [V27-06] Краткий состав операции: флагман, корабли, десант и груз.
+            val shipTotal = mission.ships.values.sum()
+            val troopTotal = mission.troops.values.sum()
+            val cargoUnits = (
+                mission.cargo.metal + mission.cargo.gas + mission.cargo.crystals
+                ).toLong()
+            val composition = buildList {
+                if (shipTotal > 0) add("КОРАБЛИ $shipTotal")
+                if (troopTotal > 0) add("ДЕСАНТ $troopTotal")
+                if (cargoUnits > 0L) add("ГРУЗ $cargoUnits")
+            }.joinToString(" · ")
             add(
                 ActiveOperationEntry(
                     key = "fleet_${mission.missionId}",
@@ -350,6 +365,7 @@ fun ActiveOperationsHud(
                     title = if (noGroundForce) "$route (БЕЗ ДЕСАНТА)" else route,
                     status = if (isArrived) "НА ОРБИТЕ · ${formatDuration(orbitRemaining)}"
                     else formatDuration(mission.arrivalTime - now),
+                    detail = composition.ifEmpty { null },
                     progress = flightProgress,
                     actionLabel = if (isArrived) {
                         formatMissionCompleteLabel(
@@ -432,10 +448,12 @@ fun ActiveOperationsHud(
             // получают комфортную зону нажатия. Высоту всё равно ограничивает
             // родитель (`contentMaxHeight`) или безопасная зона экрана.
             VisorPanel(
+                // [V27-06] Раскрытое окно `ОПЕРАЦИИ` стало крупным и информативным:
+                // ~440–500 dp в ширину и до 250 dp по высоте со скроллом.
                 modifier = if (hudStyle) {
-                    Modifier.widthIn(min = 290.dp, max = 380.dp).heightIn(max = 340.dp)
+                    Modifier.widthIn(min = 440.dp, max = 500.dp).heightIn(max = 250.dp)
                 } else {
-                    Modifier.widthIn(min = 280.dp, max = 360.dp).heightIn(max = 320.dp)
+                    Modifier.widthIn(min = 300.dp, max = 380.dp).heightIn(max = 260.dp)
                 },
                 accent = VisorColors.AccentPrimary,
                 containerAlpha = 0.97f,
@@ -469,9 +487,9 @@ fun ActiveOperationsHud(
                 }
 
                 val resolvedMaxHeight = if (contentMaxHeight != Dp.Unspecified) {
-                    contentMaxHeight.coerceAtMost(280.dp)
+                    contentMaxHeight.coerceAtMost(if (hudStyle) 208.dp else 236.dp)
                 } else {
-                    236.dp
+                    if (hudStyle) 208.dp else 236.dp
                 }
                 Column(
                     Modifier
@@ -482,10 +500,12 @@ fun ActiveOperationsHud(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (operations.isEmpty()) {
+                        // Короткое аккуратное состояние вместо громоздкой пустоты.
                         VisorText(
-                            "Нет активных строек и полётов",
+                            "АКТИВНЫХ ОПЕРАЦИЙ НЕТ",
                             style = VisorType.micro,
                             color = VisorColors.TextSecondary,
+                            modifier = Modifier.padding(vertical = 4.dp),
                         )
                     } else {
                         operations.forEach { op ->
@@ -495,6 +515,7 @@ fun ActiveOperationsHud(
                                 icon = op.icon,
                                 title = op.title,
                                 status = op.status,
+                                detail = op.detail,
                                 progress = op.progress,
                                 actionLabel = op.actionLabel,
                                 actionShowVcIcon = op.actionShowVcIcon,
@@ -527,6 +548,8 @@ private fun OperationRow(
     tagColor: Color,
     title: String,
     status: String,
+    /** [V27-06] Краткий состав операции или оценка угрозы. */
+    detail: String? = null,
     actionLabel: String?,
     actionEnabled: Boolean,
     accent: Color,
@@ -565,6 +588,16 @@ private fun OperationRow(
                 modifier = Modifier.weight(1f),
             )
         }
+        if (detail != null) {
+            // Состав операции: флагман/корабли/груз или оценка угрозы рейда.
+            VisorText(
+                detail,
+                style = VisorType.micro,
+                color = VisorColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (progress != null) {
             VisorProgressBar(
                 fraction = progress.coerceIn(0f, 1f),
@@ -578,9 +611,13 @@ private fun OperationRow(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // Крупный читаемый таймер (`MM:SS` / `HH:MM`) вместо мелкой подписи.
             VisorText(
                 status,
-                style = VisorType.label,
+                style = VisorType.label.copy(
+                    fontSize = 13.sp,
+                    fontFeatureSettings = "tnum",
+                ),
                 color = if (status.startsWith("НА ОРБИТЕ")) tagColor else VisorColors.TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
