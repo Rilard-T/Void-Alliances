@@ -556,7 +556,7 @@ fun BaseSlotsRegistryDialog(
                 accent = accent,
                 onClose = onClose,
             )
-            val damagedCount = planet.slots.count { it.integrity < 100 || it.damaged }
+            val damagedCount = planet.slots.count { CaptureDamage.needsRepair(it) }
             VisorText(
                 buildString {
                     append("${planet.slots.size} СЛОТОВ")
@@ -626,7 +626,7 @@ private fun BaseSlotRegistryRow(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     VisorText("УР. ${slot.level}", style = VisorType.micro, color = VisorColors.TextDim)
-                    if (slot.damaged) {
+                    if (CaptureDamage.needsRepair(slot)) {
                         VisorText("ВПОЛСИЛЫ", style = VisorType.micro, color = VisorColors.ProgressAttack)
                     }
                     if (completesAt != null) {

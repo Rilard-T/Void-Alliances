@@ -521,10 +521,20 @@ private fun OrbitalRadar(
     val lanes = remember(report) {
         report.events.filterIsInstance<SquadManeuver>().map { it.squadId }.distinct().sorted()
     }
+    // [V27-09] На последнем кадре (`0:06 / 0:06`) окно трассеров уже уезжало
+    // вперёд последнего залпа, и линия между эшелонами рисовалась пустой.
+    // Якорь окна не выходит за последнее событие боя: финальный обмен выстрелами
+    // остаётся видимым до конца воспроизведения.
+    val lastEventMs = remember(report) { report.events.maxOfOrNull { it.timestampMs } ?: 0L }
+    val trailAnchorMs = if (lastEventMs > 0L && playbackMs > lastEventMs + RADAR_TRAIL_MS) {
+        lastEventMs
+    } else {
+        playbackMs
+    }
     val shots = report.events.filterIsInstance<WeaponFire>()
-        .filter { it.timestampMs <= playbackMs && it.timestampMs >= playbackMs - RADAR_TRAIL_MS }
+        .filter { it.timestampMs <= trailAnchorMs && it.timestampMs >= trailAnchorMs - RADAR_TRAIL_MS }
     val impacts = report.events.filterIsInstance<ShieldImpact>()
-        .filter { it.timestampMs <= playbackMs && it.timestampMs >= playbackMs - IMPACT_TRAIL_MS }
+        .filter { it.timestampMs <= trailAnchorMs && it.timestampMs >= trailAnchorMs - IMPACT_TRAIL_MS }
 
     fun laneOf(squadId: String): Int {
         val found = lanes.indexOf(squadId)
@@ -598,6 +608,14 @@ private fun OrbitalRadar(
                 Offset(defenderX, fieldTop + fieldH * 0.92f),
                 1.dp.toPx(),
             )
+            // [V27-09] Базовая ось противостояния между эшелонами: даже когда
+            // в окне нет трассеров, поле не выглядит пустым.
+            drawLine(
+                VisorColors.TextDim.copy(alpha = 0.20f),
+                Offset(attackerX, cy),
+                Offset(defenderX, cy),
+                0.8.dp.toPx(),
+            )
 
             fun glyphY(index: Int, count: Int): Float = if (count <= 1) {
                 fieldTop + fieldH * 0.5f
@@ -638,7 +656,7 @@ private fun OrbitalRadar(
                 val endX = if (fromAttacker) defenderX - 14.dp.toPx() else attackerX + 14.dp.toPx()
                 val start = Offset(startX, fieldTop + fieldH * (0.18f + 0.16f * laneOf(shot.attackerSquadId)))
                 val end = Offset(endX, fieldTop + fieldH * (0.18f + 0.16f * laneOf(shot.targetSquadId)))
-                val age = ((playbackMs - shot.timestampMs).toFloat() / RADAR_TRAIL_MS).coerceIn(0f, 1f)
+                val age = ((trailAnchorMs - shot.timestampMs).toFloat() / RADAR_TRAIL_MS).coerceIn(0f, 1f)
                 val tracer = if (fromAttacker) VisorColors.AccentPrimary else VisorColors.Warning
                 val strength = (1f - age) * 0.85f + 0.15f
                 if (shot.weaponStyle == WeaponStyle.MISSILE) {
@@ -668,7 +686,7 @@ private fun OrbitalRadar(
                 val targetIsDefender = impact.targetSquadId.contains("defender", ignoreCase = true)
                 val hitX = if (targetIsDefender) defenderX - 14.dp.toPx() else attackerX + 14.dp.toPx()
                 val hitY = fieldTop + fieldH * (0.18f + 0.16f * laneOf(impact.targetSquadId))
-                val age = ((playbackMs - impact.timestampMs).toFloat() / IMPACT_TRAIL_MS).coerceIn(0f, 1f)
+                val age = ((trailAnchorMs - impact.timestampMs).toFloat() / IMPACT_TRAIL_MS).coerceIn(0f, 1f)
                 val fade = 1f - age
                 val intensity = impact.hitIntensity.toFloat().coerceIn(0.2f, 1f)
                 drawCircle(

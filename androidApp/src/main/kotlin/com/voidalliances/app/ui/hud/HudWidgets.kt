@@ -68,8 +68,10 @@ private fun HudLabel(
     text: AnnotatedString,
     modifier: Modifier = Modifier,
     style: TextStyle,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
 ) {
-    BasicText(text = text, modifier = modifier, style = style)
+    BasicText(text = text, modifier = modifier, style = style, overflow = overflow, maxLines = maxLines)
 }
 
 // ---------- Каркас ----------
