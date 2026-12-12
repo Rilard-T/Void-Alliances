@@ -5,6 +5,7 @@
 ## `[V34-01]`…`[V34-04]` — 4 фикса статического ревью: haptic, tap-through, заявки альянса, локализация
 
 - **Статус:** выполнен. Gradle-среды в сессии нет: проверка только статическая — импорты, сигнатуры, баланс скобок, `git diff --check`.
+- **Коммит в `main`:** `6e570b1` — `fix(hud): arm dismiss after open, move haptic to click and localize leftovers`.
 - **[V34-01] Haptic при скролле:** `hud/HudWidgets.kt` (`HudPressSurface`) — `performHapticFeedback` убран из `LaunchedEffect(pressed)` и перенесён в подтверждённый `onClick`: прокрутка списков поверх чипов и карточек больше не даёт ложную вибрацию.
 - **[V34-02] Защита от tap-through:** `VisorStyle.kt` (`VisorModalBackdrop`) и scrim правого `ActionDrawer` в `VoidAlliancesApp.kt` активируют закрытие через `~280 мс` после появления композиции, поэтому второй тап быстрого дабл-тапа по кнопке открытия не закрывает модалку/дровер мгновенно.
 - **[V34-03] Заявки в `АЛЬЯНС`:** `AllianceChatModal.kt` (`PendingApplicationsSection`) — `LaunchedEffect(application.id, pendingDecision)` снимает `id` из `inFlightIds` через `8 с`, если сервер молча отказал и заявка осталась в списке; кнопки `ПРИНЯТЬ` / `ОТКЛОНИТЬ` больше не залипают.
