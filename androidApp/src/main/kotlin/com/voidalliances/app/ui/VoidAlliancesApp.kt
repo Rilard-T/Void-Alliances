@@ -647,7 +647,11 @@ fun VoidAlliancesApp(
         selectedMissionId != null -> SystemCameraFocus.MissionFocus(selectedMissionId!!)
         selectedStationedFleetPlanetId != null -> SystemCameraFocus.StationedFleetFocus(selectedStationedFleetPlanetId!!)
         selectedRemotePlanetId != null -> SystemCameraFocus.PlanetFocus(selectedRemotePlanetId!!)
-        planetPanelOpen && ownPlanet != null -> SystemCameraFocus.PlanetFocus(ownPlanet.id)
+        // [V36-02] Карточка своей колонии открывается чипом HUD, а не тапом
+        // по сфере, поэтому камера на неё больше не летит: зум `6 × R` +
+        // сдвиг стартовали в одном кадре с выездом правого дровера и давали
+        // два движения сразу (и лишний чип `← ОБЗОР СИСТЕМЫ` в верхнем
+        // столбце). Остаётся одно движение — выезд дровера.
         else -> null
     }
 
@@ -760,35 +764,53 @@ fun VoidAlliancesApp(
                             modifier = Modifier.fillMaxSize().zIndex(0f),
                         )
                         if (scale == MapScale.SYSTEM) {
-                            SystemMapLayer(
-                                state = uiState,
-                                accent = accent,
-                                systemId = activeSystemId,
-                                onPlanet = { planet -> onPlanetFromMap(planet) },
-                                onAnomaly = { anomaly ->
-                                    clearSelection()
-                                    selectedAnomalyId = anomaly.id
-                                },
-                                onMission = { mission ->
-                                    clearSelection()
-                                    selectedMissionId = mission.missionId
-                                },
-                                onStationedFleet = { planet ->
-                                    clearSelection()
-                                    selectedStationedFleetPlanetId = planet.id
-                                },
-                                projection = projection,
-                                backdrop = false,
-                                selectedAnomalyId = selectedAnomalyId,
-                                selectedMissionId = selectedMissionId,
-                                selectedStationedFleetPlanetId = selectedStationedFleetPlanetId,
-                                showLabels = visorVisible && !overlayOpen && systemCameraFocus == null && selectedSlotId == null && selectedAnomalyId == null,
-                                labelInsets = safeInsets,
-                                now = now,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .zIndex(2f),
+                            // [V36-02] Подписи планет и метки объектов больше не
+                            // исчезают одним кадром при выборе: слой остаётся в
+                            // композиции, пока альфа плавно уходит (180 мс), и так же
+                            // проявляется, когда карточка/дровер закрыты.
+                            // Альфа рисуется в `graphicsLayer` поверх готовой
+                            // геометрии подписей, поэтому вёрстка при `800x360` и
+                            // `fontScale = 1.0f / 1.3f` не пересчитывается.
+                            val showMapLabels = visorVisible && !overlayOpen &&
+                                systemCameraFocus == null && selectedSlotId == null &&
+                                selectedAnomalyId == null
+                            val mapLabelsAlpha by animateFloatAsState(
+                                targetValue = if (showMapLabels) 1f else 0f,
+                                animationSpec = tween(durationMillis = if (showMapLabels) 140 else 180),
+                                label = "systemMapLabelsAlpha",
                             )
+                            if (mapLabelsAlpha > 0.01f) {
+                                SystemMapLayer(
+                                    state = uiState,
+                                    accent = accent,
+                                    systemId = activeSystemId,
+                                    onPlanet = { planet -> onPlanetFromMap(planet) },
+                                    onAnomaly = { anomaly ->
+                                        clearSelection()
+                                        selectedAnomalyId = anomaly.id
+                                    },
+                                    onMission = { mission ->
+                                        clearSelection()
+                                        selectedMissionId = mission.missionId
+                                    },
+                                    onStationedFleet = { planet ->
+                                        clearSelection()
+                                        selectedStationedFleetPlanetId = planet.id
+                                    },
+                                    projection = projection,
+                                    backdrop = false,
+                                    selectedAnomalyId = selectedAnomalyId,
+                                    selectedMissionId = selectedMissionId,
+                                    selectedStationedFleetPlanetId = selectedStationedFleetPlanetId,
+                                    showLabels = true,
+                                    labelInsets = safeInsets,
+                                    now = now,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer { alpha = mapLabelsAlpha }
+                                        .zIndex(2f),
+                                )
+                            }
                         } else {
                             val planet = ownPlanet
                             if (planet != null) {
