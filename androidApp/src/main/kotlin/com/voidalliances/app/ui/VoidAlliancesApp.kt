@@ -3199,9 +3199,12 @@ private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
                 Modifier
                     .fillMaxSize()
                     .pointerInput(Unit) {
-                        // `onPress` даёт PressGestureScope: consume() гасит
-                        // нажатие, и карта под сплэшем его не получает.
-                        detectTapGestures(onPress = { consume() }, onTap = {})
+                        // [V37-01] `detectTapGestures` сам гасит down и up, поэтому
+                        // нажатие не доходит до карты под сплэшем. Своего
+                        // `consume()` у `PressGestureScope` нет (только
+                        // `awaitRelease` / `tryAwaitRelease`) — сборка релиза
+                        // падала именно на этом вызове.
+                        detectTapGestures(onTap = {})
                     },
             )
             // [V27-08] Тяжёлая виньетка по всему периметру убрана: остался

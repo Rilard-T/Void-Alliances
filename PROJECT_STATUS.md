@@ -2,6 +2,14 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## `[V37-01]` — сборка `Build & Sign APK` снова зелёная: `consume()` у `PressGestureScope`
+
+- **Статус:** исправлено статически. Gradle-среды в облачной сессии нет: компиляция проверяется только прогоном CI.
+- **Корневая причина падений `#275…#282`:** шаг `Build release APK` (`gradle assembleRelease`) падал на компиляции Kotlin, шаг `Core unit tests` был зелёным. В `KeyArtSplashOverlay` (`VoidAlliancesApp.kt`) перехватчик касаний сплэша вызывал `detectTapGestures(onPress = { consume() }, onTap = {})`. У `androidx.compose.foundation.gestures.PressGestureScope` есть только `awaitRelease()` и `tryAwaitRelease()`; `consume()` в нём нет (это метод `PointerInputChange` / `PointerInputScope`, а не `PressGestureScope`). Вызов появился в `d9a6d94` (`onPress = { it.consume() }`, где `it` — `Offset`) и не был исправлен в `98e63ee` (сменилось только `it.consume()` на `consume()`), поэтому все прогоны после зелёного `fe8833c` упали.
+- **Фикс:** перехват остался прежним по смыслу — `detectTapGestures(onTap = {})`. `detectTapGestures` сам гасит первый `down` и финальный `up`, поэтому карта под сплэшем нажатие не получает; `press`-фаза с ручным `consume()` больше не нужна. Гейт обновления (`quiet`, `updateConfirmed`, `ПОВТОРИТЬ`) и остальная логика `d9a6d94`/`98e63ee` не тронуты.
+- **Проверено без правок по диффу `fe8833c..HEAD`:** новые вызовы в `OtaUpdater` (`manifest`, `retry`, `cleanupStaleApks`, `DevLog.warn`, `TAG`), `AllianceChatModal` (`delay`, `inFlightIds`), `VisorStyle` (`drawWithContent`, `Size`, `dismissArmed`), `MapLayers` (`GalaxyNavTab.COLONIES`, `centerOnSystem`, `openColoniesAction`), `HudIcons.NavBase` / `VisorIcons.NavBase`, `localizedCommanderName`, `scrollEdgeFade` — всё объявлено и доступно в тех же пакетах. Workflow `.github/workflows/build-apk.yml` менять не нужно: шаги `setup-android`, `setup-gradle`, `Core unit tests` проходили.
+- **Изменённые файлы:** `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`.
+
 ## `[V36-02]` — плавный вход на планету на экране `СИСТЕМА`
 
 - **Статус:** выполнен. Gradle-среды в сессии нет: проверка только статическая — импорты, сигнатуры, баланс скобок, `git diff --check`.
