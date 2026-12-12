@@ -649,7 +649,8 @@ fun VoidAlliancesApp(
     CompositionLocalProvider(LocalVisorPalette provides activePalette) {
     Box(modifier.fillMaxSize().background(VisorColors.Void)) {
         // --- 0. Холодный запуск: Key Art поверх всего (zIndex 90f) ---
-        KeyArtSplashOverlay(modifier = Modifier.zIndex(90f))
+        // Слой объявлен первым по порядку отрисовки (zIndex 90f), но его
+        // `BackHandler` регистрируется в конце файла — см. вызов ниже. ---
         // --- 1. Слой OpenGL-сцены и карты (zIndex 0f..2f) ---
             when (scale) {
                 MapScale.GALAXY -> {
@@ -3069,6 +3070,10 @@ fun VoidAlliancesApp(
                     }
                 }
             }
+        // [V27-10] Сплэш/гейт объявлен последним в корневом `Box`: его
+        // `BackHandler` регистрируется после общего, поэтому «Назад» под
+        // гейтом обновления ничего не закрывает. Отрисовка — по zIndex 90f.
+        KeyArtSplashOverlay(modifier = Modifier.zIndex(90f))
     }
     }
 }
@@ -3076,9 +3081,13 @@ fun VoidAlliancesApp(
 /**
  * Сплэш холодного запуска: Key Art на фоне `#080D16` и нижняя OTA-строка.
  *
- * Пока идёт проверка/загрузка или ждёт выбора «ОБНОВИТЬ / ПОЗЖЕ», тап по
- * фону не закрывает сплэш. Без обновления и при ошибке сети сплэш гаснет
- * через 1.6 c или по тапу.
+ * [V27-10] Тап по фону больше ничего не пропускает. Раньше у картинки стоял
+ * `.clickable(enabled = quiet || tapToContinue)`, где `tapToContinue` включался
+ * через 2.6 с: любое нажатие в любом месте скрывало сплэш и сбрасывало игрока
+ * на главный экран — в том числе при найденном или скачиваемом обновлении.
+ * Теперь корневой слой сплэша перехватывает касания без побочных действий,
+ * окно закрывается само только когда проверка закончилась без обновления,
+ * а при подтверждённой новой версии оно держит вход до установки.
  */
 @Composable
 private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
@@ -3092,21 +3101,28 @@ private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
         OtaUpdater.checkForUpdates(scope)
     }
 
-    // Проверка закончилась без обновления (или сеть недоступна): штатный вход.
-    val quiet = otaState.phase == ApkOtaPhase.NONE || otaState.phase == ApkOtaPhase.ERROR
+    // Проверка ещё идёт: гейт стоит, вход закрыт, но и кнопки нет.
+    val checking = otaState.phase == ApkOtaPhase.IDLE || otaState.phase == ApkOtaPhase.CHECKING
+    // Проверка закончилась без обновления или сеть недоступна и версия не
+    // подтверждена — офлайн-исключение: штатный вход.
+    val quiet = otaState.phase == ApkOtaPhase.NONE ||
+        (otaState.phase == ApkOtaPhase.ERROR && !otaState.updateConfirmed)
+    // Подтверждённое обновление (в том числе сбой его загрузки) блокирует вход.
+    val blocking = !quiet && !checking && otaState.updateConfirmed
+
     LaunchedEffect(quiet) {
         if (quiet) {
             delay(1_600L)
             visible = false
         }
     }
-    // [V23-02] Медленная сеть не держит игрока на сплэше: через 2.6 с
-    // тап по фону открывает игру, проверка продолжается в фоне.
-    var tapToContinue by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(2_600L)
-        tapToContinue = true
+    // Ни проверка, ни обновление не должны отпускать гейт по времени.
+    LaunchedEffect(blocking) {
+        if (blocking) visible = true
     }
+
+    // Пока гейт держит вход, системная кнопка «Назад» тоже ничего не делает.
+    BackHandler(enabled = visible && !quiet) { }
 
     AnimatedVisibility(
         visible = visible,
@@ -3120,10 +3136,16 @@ private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
                 contentDescription = null,
                 // `Fit` вместо `Crop`: на 20:9 логотип STARLIGHT виден целиком.
                 contentScale = ContentScale.Fit,
-                modifier = Modifier
+                modifier = Modifier.fillMaxSize(),
+            )
+            // Прозрачный перехватчик касаний: жесты гасятся здесь и не доходят
+            // до карты под сплэшем, но состояние игры не меняется.
+            Box(
+                Modifier
                     .fillMaxSize()
-                    // Случайный тап не должен прерывать выбор/загрузку обновления.
-                    .clickable(enabled = quiet || tapToContinue) { visible = false },
+                    .pointerInput(Unit) {
+                        detectTapGestures(onPress = { it.consume() }, onTap = {})
+                    },
             )
             // [V27-08] Тяжёлая виньетка по всему периметру убрана: остался
             // мягкий локальный градиент только внизу, под строкой статуса и
@@ -3143,10 +3165,11 @@ private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
             OtaSplashStatusBar(
                 state = otaState,
                 onUpdate = { OtaUpdater.startDownload(scope) },
-                onLater = { visible = false },
-                onHide = { visible = false },
+                onRetry = { OtaUpdater.retry(scope) },
                 onInstall = { OtaUpdater.install(context) },
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(1f),
             )
         }
     }
@@ -3157,8 +3180,7 @@ private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
 private fun OtaSplashStatusBar(
     state: ApkOtaState,
     onUpdate: () -> Unit,
-    onLater: () -> Unit,
-    onHide: () -> Unit,
+    onRetry: () -> Unit,
     onInstall: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -3212,36 +3234,20 @@ private fun OtaSplashStatusBar(
                         color = VisorColors.TextSecondary,
                     )
                 }
+                // Обновление обязательно: у гейта только рабочее действие.
                 VisorPrimaryButton(
                     label = "ОБНОВИТЬ",
                     onClick = onUpdate,
                     modifier = Modifier.height(26.dp),
                 )
-                VisorSecondaryButton(
-                    label = "ПОЗЖЕ",
-                    onClick = onLater,
-                    modifier = Modifier.height(26.dp),
-                )
             }
 
             ApkOtaPhase.DOWNLOADING -> {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    VisorText(
-                        "ЗАГРУЗКА ОБНОВЛЕНИЯ · ${(state.progress.coerceIn(0f, 1f) * 100f).toInt()}%",
-                        style = VisorType.telemetry,
-                        color = VisorColors.TextPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    VisorSecondaryButton(
-                        label = "СКРЫТЬ",
-                        onClick = onHide,
-                        modifier = Modifier.height(26.dp),
-                    )
-                }
+                VisorText(
+                    "ЗАГРУЗКА ОБНОВЛЕНИЯ · ${(state.progress.coerceIn(0f, 1f) * 100f).toInt()}%",
+                    style = VisorType.telemetry,
+                    color = VisorColors.TextPrimary,
+                )
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -3268,7 +3274,30 @@ private fun OtaSplashStatusBar(
                 }
             }
 
-            ApkOtaPhase.ERROR -> Column {
+            ApkOtaPhase.ERROR -> if (state.updateConfirmed) {
+                // Обновление найдено, но загрузка/проверка сорвалась: вход закрыт.
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        VisorText(
+                            "ОБНОВЛЕНИЕ НЕ ЗАГРУЖЕНО",
+                            style = VisorType.telemetry,
+                            color = VisorColors.TextPrimary,
+                        )
+                        state.detail?.let {
+                            VisorText(it, style = VisorType.micro, color = VisorColors.Warning, maxLines = 2)
+                        }
+                    }
+                    VisorPrimaryButton(
+                        label = "ПОВТОРИТЬ",
+                        onClick = onRetry,
+                        modifier = Modifier.height(26.dp),
+                    )
+                }
+            } else Column {
                 VisorText(
                     "ОБНОВЛЕНИЕ НЕ ПРОВЕРЕНО",
                     style = VisorType.telemetry,
@@ -3298,11 +3327,6 @@ private fun OtaSplashStatusBar(
                 VisorPrimaryButton(
                     label = "УСТАНОВИТЬ",
                     onClick = onInstall,
-                    modifier = Modifier.height(26.dp),
-                )
-                VisorSecondaryButton(
-                    label = "ПОЗЖЕ",
-                    onClick = onLater,
                     modifier = Modifier.height(26.dp),
                 )
             }

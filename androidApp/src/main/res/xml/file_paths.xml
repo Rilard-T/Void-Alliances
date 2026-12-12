@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <!-- Downloaded full APKs for the in-app OTA installer. -->
-    <files-path name="ota_update" path="ota_update/" />
+    <!-- Downloaded full APKs for the in-app OTA installer. They live in the
+         cache so the system can reclaim them; one file is overwritten per try. -->
+    <cache-path name="ota_updates" path="ota_updates/" />
 </paths>
