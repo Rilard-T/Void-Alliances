@@ -40,6 +40,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -56,8 +57,10 @@ private fun HudLabel(
     text: String,
     modifier: Modifier = Modifier,
     style: TextStyle,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
 ) {
-    BasicText(text = text, modifier = modifier, style = style)
+    BasicText(text = text, modifier = modifier, style = style, overflow = overflow, maxLines = maxLines)
 }
 
 @Composable
@@ -332,6 +335,8 @@ fun HudChip(
     badge: Color? = null,
     active: Boolean = false,
     compact: Boolean = false,
+    /** [V27-07] Одна строка без переноса: «ДОБЫЧА» и «СКЛАД» в шапке БАЗЫ. */
+    singleLine: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
@@ -359,6 +364,8 @@ fun HudChip(
             HudLabel(
                 text = label,
                 style = base.copy(color = if (active) HudColors.Accent else HudColors.TextPrimary),
+                maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                overflow = if (singleLine) TextOverflow.Ellipsis else TextOverflow.Clip,
             )
         }
         if (badge != null) {
@@ -685,8 +692,10 @@ fun HudProgressRow(
                 HudGlyph(vectorIcon, 24.dp, iconTint)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                HudLabel(title.uppercase(), style = HudText.Label.copy(fontSize = 13.sp))
-                if (caption != null) HudLabel(caption.uppercase(), style = HudText.Tiny)
+                HudLabel(title.uppercase(), style = HudText.Label.copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (caption != null) {
+                    HudLabel(caption.uppercase(), style = HudText.Tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 if (progress != null) {
                     Box(
                         Modifier.fillMaxWidth().height(4.dp)

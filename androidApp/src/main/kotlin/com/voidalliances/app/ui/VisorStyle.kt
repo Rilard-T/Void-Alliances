@@ -2177,14 +2177,15 @@ fun VisorSideBrackets(
     status: VisorBracketStatus = VisorBracketStatus.IDLE,
     accent: Color = VisorColors.AccentPrimary,
 ) {
-    val leftColor = when (status) {
-        VisorBracketStatus.IDLE -> accent
-        VisorBracketStatus.ALERT -> VisorColors.Warning
-        VisorBracketStatus.DANGER -> VisorColors.Danger
+    // [V27-07] Скобки больше не краснеют: единый голубой акцент `HudColors.Accent`
+    // с прозрачностью ~0.6. Событие (налёт) лишь немного усиливает яркость,
+    // поэтому край экрана не выглядит тревожной рамкой.
+    val bracketColor = HudColors.Accent
+    val leftAlpha = when (status) {
+        VisorBracketStatus.IDLE -> 0.60f
+        VisorBracketStatus.ALERT -> 0.72f
+        VisorBracketStatus.DANGER -> 0.80f
     }
-    // [V27-02] Спокойное состояние без постоянного свечения: тонкая линия
-    // заметна, но не спорит с картой и HUD. Ярче — только при событии.
-    val leftAlpha = if (status == VisorBracketStatus.IDLE) 0.22f else 0.62f
     Canvas(modifier.fillMaxSize()) {
         val h = size.height
         val inset = 2.dp.toPx()
@@ -2202,8 +2203,8 @@ fun VisorSideBrackets(
             drawLine(color.copy(alpha = alpha * 0.7f), Offset(x, top), Offset(x + dir * tick, top), 0.9.dp.toPx())
             drawLine(color.copy(alpha = alpha * 0.7f), Offset(x, bottom), Offset(x + dir * tick, bottom), 0.9.dp.toPx())
         }
-        edge(inset, true, leftColor, leftAlpha)
-        edge(size.width - inset, false, accent, 0.22f)
+        edge(inset, true, bracketColor, leftAlpha)
+        edge(size.width - inset, false, bracketColor, leftAlpha)
     }
 }
 

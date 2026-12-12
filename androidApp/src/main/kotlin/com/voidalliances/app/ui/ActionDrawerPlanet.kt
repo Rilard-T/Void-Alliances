@@ -1380,6 +1380,9 @@ fun PlanetBaseSplitPanel(
     infoContent: @Composable () -> Unit = {},
     slotDetailContent: @Composable (BuildingSlot) -> Unit = {},
     balanceConfig: BalanceConfig = BalanceConfig.default(),
+    /** [V27-07] Компактные действия прямо в строке слота списка `СЛОТЫ`. */
+    onSpeedUpSlot: (BuildingSlot) -> Unit = {},
+    onUpgradeSlot: (BuildingSlot) -> Unit = {},
 ) {
     val damagedCount = planet.slots.count { CaptureDamage.needsRepair(it) }
     val selectedSlot = selectedSlotId?.let { planet.slot(it) }
@@ -1450,9 +1453,12 @@ fun PlanetBaseSplitPanel(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // [V27-07] Каждый чип — строго одна строка (`singleLine`),
+                    // «Склад» больше не переносится на вторую строку.
                     HudChip(
                         text = "Добыча: +${formatAmount(production.metal * Economy.SECONDS_PER_HOUR)}/ч",
                         compact = true,
+                        singleLine = true,
                         leading = { HudGlyph(HudIcons.Pickaxe, 16.dp, HudColors.Accent) },
                         modifier = Modifier.weight(1f),
                     )
@@ -1460,6 +1466,7 @@ fun PlanetBaseSplitPanel(
                         text = "Склад: ${formatAmount(planet.resources.metal)} / " +
                             "${formatAmount(planet.resources.gas)} / ${formatAmount(planet.resources.crystals)}",
                         compact = true,
+                        singleLine = true,
                         leading = { HudGlyph(HudIcons.Box, 16.dp, HudColors.Accent) },
                         modifier = Modifier.weight(1f),
                     )
@@ -1515,7 +1522,8 @@ fun PlanetBaseSplitPanel(
                                 .weight(1f)
                                 .verticalScroll(rememberScrollState())
                                 .padding(bottom = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            // [V27-07] Строки слота плотнее: 5–6 строк видны сразу.
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             planet.slots.forEach { slot ->
                                 BaseSlotRow(
@@ -1524,7 +1532,10 @@ fun PlanetBaseSplitPanel(
                                     now = now,
                                     accent = accent,
                                     techTree = techTree,
+                                    balanceConfig = balanceConfig,
                                     onClick = { onSlotSelect(slot.slotId) },
+                                    onSpeedUp = { onSpeedUpSlot(slot) },
+                                    onUpgrade = { onUpgradeSlot(slot) },
                                 )
                             }
                             if (planet.shipBuildQueue.isNotEmpty() || planet.troopBuildQueue.isNotEmpty()) {
@@ -1574,7 +1585,13 @@ fun PlanetBaseSplitPanel(
     }
 }
 
-/** Слот колонии в едином списке вкладки «ПОСТРОЙКИ»: иконка, имя, уровень, прогресс. */
+/**
+ * Слот колонии в едином списке вкладки «ПОСТРОЙКИ»: иконка, имя, уровень,
+ * прогресс/таймер, выработка и компактное действие справа.
+ *
+ * [V27-07] Переведён на `HudProgressRow` HUD v2.1: строка занимает ~38 dp,
+ * поэтому в панель влезает 5–6 построек без прокрутки.
+ */
 @Composable
 private fun BaseSlotRow(
     planet: Planet,
@@ -1582,7 +1599,10 @@ private fun BaseSlotRow(
     now: Long,
     accent: Color,
     techTree: TechTreeState,
+    balanceConfig: BalanceConfig,
     onClick: () -> Unit,
+    onSpeedUp: () -> Unit = {},
+    onUpgrade: () -> Unit = {},
 ) {
     val type = slot.type
     val title = type?.let { shortName(it) }
@@ -1605,7 +1625,44 @@ private fun BaseSlotRow(
     } else {
         null
     }
-    // [HUD v2.1] Строка слота — на `HudProgressRow` с иконкой из `VisorIcons`.
+    // Текущий эффект постройки (если есть данные в стейте): короткая строка
+    // вместо длинного описания, чтобы не ломать одну строку панели.
+    val effectLine: String? = if (type != null && slot.effectiveLevel > 0) {
+        val techLabLevel = planet.slots
+            .filter { it.type == BuildingType.TECH_LAB }
+            .maxOfOrNull { it.effectiveLevel } ?: 0
+        val tradeHubLevel = planet.slots
+            .filter { it.type == BuildingType.TRADE_HUB }
+            .sumOf { it.effectiveLevel }
+        BuildingEffects.describe(
+            type = type,
+            level = slot.effectiveLevel,
+            hqLevel = planet.hqLevel,
+            techLabLevel = techLabLevel,
+            tradeHubLevel = tradeHubLevel.coerceAtLeast(slot.effectiveLevel),
+            config = balanceConfig,
+        ).current
+    } else {
+        null
+    }
+    val remainingMs = if (slot.isUpgrading) {
+        (slot.upgradeCompletesAt ?: now).let { (it - now).coerceAtLeast(0L) }
+    } else {
+        null
+    }
+    val caption = buildList {
+        if (remainingMs != null) add("ДОСТР. ${formatDuration(remainingMs)}")
+        if (slot.integrity < 100) add("ЦЕЛ. ${slot.integrity}%")
+        if (remainingMs == null && effectLine != null) add(effectLine)
+    }.joinToString(" · ").ifEmpty { null }
+    // Одна компактная кнопка справа: ускорить стройку или начать улучшение.
+    val canUpgrade = type != null && type != BuildingType.HQ && !slot.isUpgrading &&
+        !needsRepair && slot.level > 0
+    val actionLabel = when {
+        slot.isUpgrading -> "УСКОРИТЬ"
+        canUpgrade -> "УЛУЧШИТЬ"
+        else -> null
+    }
     HudProgressRow(
         title = if (type != null) "$title · ур. ${slot.effectiveLevel}" else title,
         modifier = Modifier.fillMaxWidth(),
@@ -1615,14 +1672,17 @@ private fun BaseSlotRow(
             type == null -> HudColors.TextSecondary
             else -> accent
         },
-        caption = if (slot.integrity < 100) "Целостность: ${slot.integrity}%" else null,
+        caption = caption,
         progress = upgradeProgress,
         onClick = onClick,
-        trailing = if (upgradeProgress != null) {
+        trailing = if (actionLabel != null) {
             {
-                BasicText(
-                    text = "СТРОЙКА ${(upgradeProgress * 100).toInt()}%",
-                    style = HudText.Tiny.copy(color = HudColors.Accent),
+                VisorSecondaryButton(
+                    label = actionLabel,
+                    accent = accent,
+                    onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                    modifier = Modifier.heightIn(min = 26.dp),
                 )
             }
         } else {

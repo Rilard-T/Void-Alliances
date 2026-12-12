@@ -2224,6 +2224,16 @@ fun VoidAlliancesApp(
                         onSlotSelect = { selectedSlotId = it },
                         techTree = state.techTree,
                         balanceConfig = balanceConfig,
+                        // [V27-07] Компактные действия в строке слота идут в те же
+                        // существующие обработчики, что и карточка слота.
+                        onSpeedUpSlot = { slot ->
+                            run { game.speedUpWithCores(ownPlanet.id, slot.slotId) }
+                        },
+                        onUpgradeSlot = { slot ->
+                            slot.type?.let { type ->
+                                run { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
+                            }
+                        },
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .fillMaxHeight()
