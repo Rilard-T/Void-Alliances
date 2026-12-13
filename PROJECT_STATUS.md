@@ -2,6 +2,20 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## `[V41]` — Visor HUD v2.2 на готовых PNG-ассетах (`work/v41-visor-hud-assets`)
+
+- **База:** ветка `work/v41-visor-hud-assets` создана от `8619c9b` (`main` + коммит `ui 2.2`, где лежат PNG-ассеты в `androidApp/src/main/res/drawable-nodpi/`). В `main` ветка не пушилась. Цель — PR в `main` для прогона CI `Build & Sign APK` (`gradle test`, `assembleRelease`).
+- **Статус проверки:** локально развёрнуты Temurin JDK 17, Gradle 8.9 и Android SDK (`platforms;android-35`, `build-tools;35.0.0`). `gradle test` — `BUILD SUCCESSFUL in 1m 39s` (все тесты ядра `PASSED`). `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL in 2m 9s`; одно предупреждение `Condition is always 'true'` в `VoidAlliancesApp.kt:2436` (строка с `drawerOpen && ownPlanet != null`, к V41 не относится). `assembleDebug` / `assembleRelease` локально не запускались — APK собирает CI.
+- **Изоляция и откат:** примитивы V41 живут в `HudTokens.kt`, `HudShapes.kt`, `HudChrome.kt`; `HudWidgets.kt` не переписан. Флаг `HudChromePrefs` (`use_hud_chrome_v41`, дефолт `true`) в `SharedPreferences`; переключатель `HUD: V41 / LEGACY` в `DEV MENU` работает без перезапуска. Точки рендера ветвятся `if (hudChromeV41) { V41 } else { LEGACY }`, а панель `БАЗА` и пины планеты читают режим через `LocalHudChromeV41`.
+- **Ассеты (`HudChrome.kt`):** `HudAssets` — единый список `R.drawable.*` всех PNG из `drawable-nodpi`; `HudAssetIcon` рисует цветную иконку без подкраски, `HudAssetBg` растягивает подложку по контейнеру (`ContentScale.FillBounds`).
+- **`SciFiTopBar`:** высота `46 dp`, `safeDrawing` + отступ `14 x 8 dp`. Слева профиль на `hud_top_profile_bg` с контекстной подписью, в центре плашка на `hud_top_resources_bg` (`ic_res_mtl/gas/cry/vc` + `MTL/GAS/CRY/VC` + `formatAmount`), справа скошенные кнопки на `hud_top_btn_normal/active/endcap` с `ic_top_*` и `BadgeAlert`. Вызов — общий хелпер `V41HudTopBar`.
+- **`SciFiBottomDock`:** высота `60 dp`, тот же safe area. `ОПЕРАЦИИ` на `hud_ops_btn_bg` с янтарным индикатором, `ДОМ` на `hud_home_btn_bg`, утилита на `hud_util_square_bg`, центр на `hud_bottom_dock_bg` с Orb `58 dp` (двойное кольцо, `ic_mode_*`, выступ вверх и подпись режима), крылья режимов `46 dp`, карточка `ФЛОТ` `96 x 56 dp` на `hud_fleet_card_bg` с живым счётчиком `state.fleets`.
+- **Визорные вставки:** `VisorEdges` выводит четыре угловых ассета `hud_visor_edge_*` с `alpha = 0.75f` на `zIndex(3f)` — поверх 3D-сцены и под кнопками HUD.
+- **Панель `БАЗА` (`ActionDrawerPlanet.kt`):** задник на `hud_panel_frame_bg`, вкладки `СЛОТЫ/ФЛОТ/ИНФО` на `V41HudTabs` (`hud_tab_active/inactive`), кнопки на `V41ActionButton` (`hud_btn_action_glow/normal`). В LEGACY остаются `hudPanel`, `HudTabs` и `VisorSecondaryButton`.
+- **Орбитальные пины (`MapLayers.kt`, `PlanetBaseScreen`):** занятый слот — `hud_orbital_pin_occupied` с двойным циановым кольцом и тёмным бейджем `УР. X`, пустой — `hud_orbital_pin_empty` с `(+)`. `StarSystemRenderer.kt` не менялся: фиксы V40/V41a на месте (`BASE_PITCH_LIMIT = 0.3839724f` ≈ `±22°`, `autoRotate = scale != MapScale.BASE`, мгновенная остановка вращения).
+- **Инварианты:** ресурсы только `MTL/GAS/CRY/VC`, детерминизм по `seed`, `@Serializable`-модели не менялись, `assembleDebug` локально не запускался.
+- **Изменённые файлы:** `ui/hud/HudChrome.kt`, `ui/VoidAlliancesApp.kt`, `ui/ActionDrawerPlanet.kt`, `ui/MapLayers.kt`, `PROJECT_STATUS.md`.
+
 ## `[V41a-polish]` — safe area, крупные хитбоксы HUD, ось планеты на БАЗЕ и мелкие фиксы
 
 - **База:** ветка `work/v41a-hud-chrome` заново создана от `main` (`8808873`, PR #4 уже смёржен), затем в неё влит актуальный `main` (`c616897`) и ветка влита в `main` merge-коммитом `99b1315` (PR не открывался: `gh` и токена в окружении нет, слияние сделано локально и запушено в `main`).

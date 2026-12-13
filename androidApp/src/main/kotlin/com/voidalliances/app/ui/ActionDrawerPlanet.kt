@@ -37,8 +37,12 @@ import com.voidalliances.app.ui.hud.HudChip
 import com.voidalliances.app.ui.hud.HudColors
 import com.voidalliances.app.ui.hud.HudGlyph
 import com.voidalliances.app.ui.hud.HudIcons
+import com.voidalliances.app.ui.hud.HudAssets
 import com.voidalliances.app.ui.hud.HudProgressRow
 import com.voidalliances.app.ui.hud.HudTabs
+import com.voidalliances.app.ui.hud.LocalHudChromeV41
+import com.voidalliances.app.ui.hud.V41ActionButton
+import com.voidalliances.app.ui.hud.V41HudTabs
 import com.voidalliances.app.ui.hud.HudText
 import com.voidalliances.app.ui.hud.hudPanel
 import com.voidalliances.core.raid.ActiveRaid
@@ -50,6 +54,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -90,6 +95,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
@@ -1431,6 +1438,8 @@ fun PlanetBaseSplitPanel(
 ) {
     val damagedCount = planet.slots.count { CaptureDamage.needsRepair(it) }
     val selectedSlot = selectedSlotId?.let { planet.slot(it) }
+    // [V41] Задник панели — `hud_panel_frame_bg`; в LEGACY остаётся `hudPanel`.
+    val v41 = LocalHudChromeV41.current
     // [HUD v2.1] Панель колонии — скошенный `hudPanel`; пустой `clickable`
     // сохраняет прежнее поведение `consumeClicks` (тики не уходят на карту).
     // [V28-02] На 800×360 панель сжимается: на док остаётся место, а список
@@ -1438,7 +1447,7 @@ fun PlanetBaseSplitPanel(
     BoxWithConstraints(
         modifier
             .fillMaxSize()
-            .hudPanel(cut = 12.dp)
+            .then(if (v41) Modifier else Modifier.hudPanel(cut = 12.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1446,6 +1455,14 @@ fun PlanetBaseSplitPanel(
             ),
     ) {
         val compact = maxHeight < 330.dp
+        if (v41) {
+            Image(
+                painter = painterResource(HudAssets.PanelFrameBg),
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.FillBounds,
+            )
+        }
         // [V38-02] Панель построек плотнее: меньше внутренних отступов, поэтому
         // в тот же кадр влезает больше слотов и карточек.
         Column(
@@ -1491,13 +1508,23 @@ fun PlanetBaseSplitPanel(
                 modifier = Modifier.fillMaxWidth(),
             )
             Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-            HudTabs(
-                labels = BasePlanetTab.values().map { it.title },
-                selected = selectedTab.ordinal,
-                onSelect = { index -> onTabSelect(BasePlanetTab.values()[index]) },
-                modifier = Modifier.fillMaxWidth(),
-                compact = compact,
-            )
+            if (v41) {
+                V41HudTabs(
+                    labels = BasePlanetTab.values().map { it.title },
+                    selected = selectedTab.ordinal,
+                    onSelect = { index -> onTabSelect(BasePlanetTab.values()[index]) },
+                    modifier = Modifier.fillMaxWidth(),
+                    compact = compact,
+                )
+            } else {
+                HudTabs(
+                    labels = BasePlanetTab.values().map { it.title },
+                    selected = selectedTab.ordinal,
+                    onSelect = { index -> onTabSelect(BasePlanetTab.values()[index]) },
+                    modifier = Modifier.fillMaxWidth(),
+                    compact = compact,
+                )
+            }
             // [V26-05] Компактная строка `ДОБЫЧА / СКЛАД` в шапке панели:
             // экономика колонии видна без перехода на вкладку `ИНФО`.
             // [V28-02] На низком экране строка уступает место списку:
@@ -1536,12 +1563,20 @@ fun PlanetBaseSplitPanel(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            VisorSecondaryButton(
-                                label = "← СЛОТЫ",
-                                accent = accent,
-                                onClick = { onSlotSelect(null) },
-                                modifier = Modifier.heightIn(min = 24.dp),
-                            )
+                            if (v41) {
+                                V41ActionButton(
+                                    label = "← СЛОТЫ",
+                                    onClick = { onSlotSelect(null) },
+                                    height = 28.dp,
+                                )
+                            } else {
+                                VisorSecondaryButton(
+                                    label = "← СЛОТЫ",
+                                    accent = accent,
+                                    onClick = { onSlotSelect(null) },
+                                    modifier = Modifier.heightIn(min = 24.dp),
+                                )
+                            }
                             VisorText(
                                 selectedSlot.type?.let { shortName(it) } ?: "ПУСТОЙ СЛОТ",
                                 style = VisorType.micro,
@@ -1721,6 +1756,7 @@ private fun BaseSlotRow(
         canUpgrade -> "УЛУЧШИТЬ"
         else -> null
     }
+    val v41 = LocalHudChromeV41.current
     HudProgressRow(
         title = if (type != null) "$title · ур. ${slot.effectiveLevel}" else title,
         modifier = Modifier.fillMaxWidth(),
@@ -1736,13 +1772,21 @@ private fun BaseSlotRow(
         onClick = onClick,
         trailing = if (actionLabel != null) {
             {
-                VisorSecondaryButton(
-                    label = actionLabel,
-                    accent = accent,
-                    onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
-                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
-                    modifier = Modifier.heightIn(min = if (compact) 22.dp else 26.dp),
-                )
+                if (v41) {
+                    V41ActionButton(
+                        label = actionLabel,
+                        onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
+                        height = if (compact) 24.dp else 28.dp,
+                    )
+                } else {
+                    VisorSecondaryButton(
+                        label = actionLabel,
+                        accent = accent,
+                        onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
+                        modifier = Modifier.heightIn(min = if (compact) 22.dp else 26.dp),
+                    )
+                }
             }
         } else {
             null
