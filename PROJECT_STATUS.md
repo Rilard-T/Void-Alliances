@@ -2,6 +2,20 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## `[V41a]` — каркас дизайн-системы HUD V41: верхний бар и нижний док под тумблером
+
+- **База:** ветка `work/v41a-hud-chrome` от `main` (`600abc9`, merge PR #3 / V40). Точка отката — тег `stable-pre-v41` на том же коммите. PR в `main` открыт для прогона CI (`Build & Sign APK`).
+- **Статус проверки:** Gradle-среды в сессии нет (нет JDK и `gradle`), поэтому `gradle test` и `gradle -p androidApp compileDebugKotlin` локально не запускались. Проверка статическая: импорты, сигнатуры, баланс скобок (`{ }` и `( )` = 0), `git diff --check`. Финальную компиляцию даёт CI.
+- **Новые файлы (только примитивы, старый HUD не тронут):**
+  - `ui/hud/HudTokens.kt` — палитра и типографика V41: `PanelBgTop 0xDF0E2133`, `PanelBgBottom 0xEB07111C`, `SlotBg 0xB80A1927`, `ActiveTabBgTop/Bottom`, `BorderDefault 0x882E5F7E`, `BorderActive 0xFF5CE1FF`, `TopEdgeHighlight 0x558AE8FF`, `CyanGlow 0x4438BDF8`, `TextPrimary/Secondary/Muted`, `BadgeAmber`, `BadgeAlert`. `HudType`: `tnum` для чисел, `letterSpacing 0.8–1.2 sp` для заголовков и вкладок.
+  - `ui/hud/HudShapes.kt` — скосы 45° вместо радиусов: `TopResourceTrapezoidShape(cut = 16.dp)`, `ChamferedPanelShape(topLeft, topRight, bottomRight, bottomLeft)`, `SlantedIconButtonShape(slant = 8.dp)`, `HudV41TabShape`. Реализованы через `Shape.createOutline` в координатах `dp`.
+  - `ui/hud/HudChrome.kt` — `SciFiPanel`, `SciFiTopBar` (высота `38 dp`, профиль + контекст `СИСТЕМА/БАЗА/ГАЛАКТИКА · ...`, трапеция ресурсов `MTL/GAS/CRY/VC` со свечением по нижней грани, ряд скошенных кнопок с `BadgeAlert`), `SciFiBottomDock` (высота `52 dp`: `ОПЕРАЦИИ · N` + `ДОМ` + действие БАЗЫ, `BottomDockOrb 52 dp` с двойным кольцом и `CyanGlow`, трапециевидные крылья, карточка `ФЛОТ`), `BottomDockOrb`.
+- **Тумблер и откат:** `HudChromePrefs` (`hud/HudScale.kt`) хранит `use_hud_chrome_v41` в `SharedPreferences` (по умолчанию `true`), `@Serializable`-сейвы не меняются. В `DEV MENU` (`DevMenuDialog.kt`) добавлен переключатель `HUD: V41 / LEGACY` — `V41` / `LEGACY` применяются сразу, без перезапуска. `VoidAlliancesApp.kt` держит `hudChromeV41` и чисто ветвится в точках рендера: `if (!visorVisible) … else if (hudChromeV41) { V41 } else { HudOverlay legacy }`. Ветка LEGACY оставлена байт-в-байт, старые виджеты `HudWidgets.kt` не переписаны.
+- **Подключение:** `SciFiTopBar` и `SciFiBottomDock` работают на всех трёх экранах (`СИСТЕМА`, `БАЗА`, `ГАЛАКТИКА`). Правая панель `БАЗЫ` и модалки остались прежними (их черёд — `V41b`). Всё живёт внутри `HudOverlay`/`HudScaleScope`, поэтому масштаб HUD и `fontScale` сохраняются, 3D-сцена не масштабируется.
+- **Минимальная правка вне новых файлов:** `ActiveOperationsHud` получил `expandedOverride` / `onExpandedChange` / `showChip` / `onOperationCountChange` (все с дефолтами) — кнопка `ОПЕРАЦИИ · N` переехала в док, панель осталась прежней, а счётчик дока берётся из того же списка операций.
+- **Инварианты:** ресурсы только `MTL/GAS/CRY/VC`, детерминизм по `seed` не тронут, `Math.random()` не добавлен, команды `gradle clean`, `--offline`, `assembleDebug` не запускались.
+- **Изменённые файлы:** `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudTokens.kt`, `HudShapes.kt`, `HudChrome.kt`, `HudScale.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/DevMenuDialog.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActiveOperationsHud.kt`, `PROJECT_STATUS.md`.
+
 ## `[V40-01]`…`[V40-04]` — ось планеты и пауза вращения, метки событий 1-в-1, эскорт флагмана и мелкие UI-фиксы
 
 - **База:** ветка `work/v40-fixes-4d40db6` от `main` (`4d40db6`). Изменения подготовлены, PR в `main` для прогона `Build & Sign APK`.

@@ -109,12 +109,27 @@ fun ActiveOperationsHud(
      * остаются на прежнем визорном чипе.
      */
     hudStyle: Boolean = false,
+    /**
+     * [V41a] Внешнее управление раскрытием: кнопка `ОПЕРАЦИИ · N` живёт в новом
+     * нижнем доке, а сама панель остаётся здесь. `null` — старое поведение.
+     */
+    expandedOverride: Boolean? = null,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
+    /** [V41a] Скрыть встроенный чип: в `V41` его заменяет кнопка дока. */
+    showChip: Boolean = true,
+    /** [V41a] Сообщает наружу число операций для кнопки дока. */
+    onOperationCountChange: ((Int) -> Unit)? = null,
 ) {
     // По умолчанию список операций свёрнут в компактную кнопку `OPS · N`,
     // чтобы не загромождать карту системы и галактики.
-    var expanded by remember { mutableStateOf(false) }
+    var expandedLocal by remember { mutableStateOf(false) }
+    val expanded = expandedOverride ?: expandedLocal
+    fun setExpanded(value: Boolean) {
+        expandedLocal = value
+        onExpandedChange?.invoke(value)
+    }
     LaunchedEffect(forceCollapse) {
-        if (forceCollapse) expanded = false
+        if (forceCollapse) setExpanded(false)
     }
 
     val ownPlanets = state.planets.filter { it.ownerId == state.player.id }
@@ -387,6 +402,8 @@ fun ActiveOperationsHud(
         }
     }
     val totalOps = operations.size
+    // [V41a] Счётчик для кнопки `ОПЕРАЦИИ · N` в нижнем доке.
+    LaunchedEffect(totalOps) { onOperationCountChange?.invoke(totalOps) }
 
     Column(
         modifier = modifier.wrapContentSize(if (anchorBottom) Alignment.BottomStart else Alignment.TopStart),
@@ -409,14 +426,14 @@ fun ActiveOperationsHud(
                     else -> null
                 },
                 active = expanded,
-                onClick = { expanded = !currentExpanded },
+                onClick = { setExpanded(!currentExpanded) },
             )
             return
         }
         VisorChip(
             label = if (expanded) "ОПЕРАЦИИ · $totalOps ▴" else "ОПЕРАЦИИ · $totalOps ▾",
             selected = expanded,
-            onClick = { expanded = !currentExpanded },
+            onClick = { setExpanded(!currentExpanded) },
             accent = if (hasThreat) VisorColors.PirateRaid else accent,
             enabled = true,
             leading = if (totalOps > 0) {
@@ -480,7 +497,7 @@ fun ActiveOperationsHud(
                     VisorSecondaryButton(
                         label = "✕",
                         accent = VisorColors.AccentPrimary,
-                        onClick = { expanded = false },
+                        onClick = { setExpanded(false) },
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                         modifier = Modifier.heightIn(min = 20.dp),
                     )
@@ -534,9 +551,9 @@ fun ActiveOperationsHud(
 
         if (anchorBottom) {
             OperationsPanel()
-            OperationsChip()
+            if (showChip) OperationsChip()
         } else {
-            OperationsChip()
+            if (showChip) OperationsChip()
             OperationsPanel()
         }
     }

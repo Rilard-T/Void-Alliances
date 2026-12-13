@@ -8,6 +8,9 @@ import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.SystemCameraFocus
 import com.voidalliances.app.ui.hud.HudChip
+import com.voidalliances.app.ui.hud.HudChromeAction
+import com.voidalliances.app.ui.hud.HudChromePrefs
+import com.voidalliances.app.ui.hud.HudChromeResource
 import com.voidalliances.app.ui.hud.HudColors
 import com.voidalliances.app.ui.hud.HudFleetCard
 import com.voidalliances.app.ui.hud.HudGlyph
@@ -24,6 +27,9 @@ import com.voidalliances.app.ui.hud.NavDock
 import com.voidalliances.app.ui.hud.PlayerCard
 import com.voidalliances.app.ui.hud.ResourceBar
 import com.voidalliances.app.ui.hud.ResourceUi
+import com.voidalliances.app.ui.hud.SciFiBottomDock
+import com.voidalliances.app.ui.hud.SciFiTopBar
+import com.voidalliances.app.ui.hud.HudTokens
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.balance.SimulationSpeed
 import com.voidalliances.core.fleet.FleetLoadout
@@ -190,6 +196,16 @@ fun VoidAlliancesApp(
     // [V27-05] Масштаб HUD из настроек (`85 / 95 / 105%`) живёт в активности и
     // сохраняется в `SharedPreferences`; карта и 3D-сцена не масштабируются.
     var hudScalePercent by remember { mutableIntStateOf(HudScalePrefs.load(context)) }
+    // [V41a] Тумблер каркаса HUD: новый `V41` или прежний `LEGACY`. Живёт только
+    // в локальных настройках, поэтому `@Serializable`-сейвы игры не меняются.
+    var hudChromeV41 by remember { mutableStateOf(HudChromePrefs.load(context)) }
+    // Раскрытая панель `ОПЕРАЦИИ` и счётчик операций для кнопки нижнего дока.
+    var hudOpsExpanded by remember { mutableStateOf(false) }
+    var hudOpsCount by remember { mutableIntStateOf(0) }
+    val toggleHudChrome: (Boolean) -> Unit = { enabled ->
+        hudChromeV41 = enabled
+        HudChromePrefs.save(context, enabled)
+    }
 
     var scale by remember { mutableStateOf(MapScale.BASE) }
     var selectedPlanetId by remember {
@@ -923,6 +939,18 @@ fun VoidAlliancesApp(
                 )
             }
             val speedLabel = SimulationSpeed.labelFor(state.timeScale)
+            // [V41a] Один обработчик скорости для нового верхнего бара.
+            val cycleSimulationSpeed: () -> Unit = {
+                val nextScale = SimulationSpeed.nextScale(game.state.value.timeScale)
+                val transport = game as? com.voidalliances.core.transport.LocalServerTransport
+                scope.launch {
+                    runCatching {
+                        transport?.submitCommand(
+                            com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = nextScale),
+                        )
+                    }
+                }
+            }
             if (scale == MapScale.SYSTEM) {
                 // [HUD-DESIGN] Экран «Система»: слой органов управления собран в одном
                 // `HudOverlay` из `ui/hud` поверх карты. Карта, 3D-сцена, данные и все
@@ -986,6 +1014,223 @@ fun VoidAlliancesApp(
                             modifier = Modifier.align(Alignment.Center),
                         )
                     }
+                } else if (hudChromeV41) {
+                    // [V41a] Новый каркас «Система»: верхний бар и нижний док.
+                    // Прежний HUD ниже не изменён и включается тумблером в DEV-меню.
+                    HudOverlay(
+                        modifier = Modifier.fillMaxSize().zIndex(10f),
+                        userScale = HudScalePrefs.factor(hudScalePercent),
+                        topStart = {
+                            Column(
+                                Modifier.padding(top = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (!overlayOpen && ownedPlanets.isNotEmpty()) {
+                                    HudChip(
+                                        text = "Империя · ${ownedPlanets.size}",
+                                        compact = true,
+                                        leading = { HudGlyph(HudIcons.Emblem, 16.dp) },
+                                        onClick = { showEmpireOverview = true },
+                                    )
+                                }
+                                if (systemCameraFocus != null) {
+                                    HudChip(text = "← Обзор системы", compact = true, onClick = { clearSelection() })
+                                }
+                                val v41Raid = state.activeRaids
+                                    .filter { it.arrivesAt > now }
+                                    .minByOrNull { it.arrivesAt }
+                                if (v41Raid != null) {
+                                    val raidPlanet = state.planet(v41Raid.targetPlanetId)
+                                    val raidPlanetName = (raidPlanet?.name ?: v41Raid.targetPlanetId).uppercase(Locale.US)
+                                    val raidIntel = RaidIntel.report(
+                                        v41Raid,
+                                        RaidIntel.empireScannerLevel(state.planets, state.player.id),
+                                        now,
+                                        raidPlanet?.name,
+                                    )
+                                    HudChip(
+                                        text = "Налёт · $raidPlanetName · ${raidIntel.threatLabel}",
+                                        accent = raidIntel.powerLabel,
+                                        badge = HudTokens.BadgeAlert,
+                                        compact = true,
+                                        onClick = {
+                                            if (raidPlanet != null) {
+                                                clearSelection()
+                                                selectedPlanetId = raidPlanet.id
+                                                selectedSystemId = raidPlanet.systemId
+                                                scale = MapScale.SYSTEM
+                                                planetPanelOpen = true
+                                            }
+                                        },
+                                    )
+                                }
+                                val v41Prologue = remember(state) { PrologueTracker.status(state) }
+                                if (state.profileInitialized && v41Prologue.visible) {
+                                    HudChip(
+                                        text = "Пролог · ${v41Prologue.claimedCount}/${v41Prologue.total}",
+                                        active = showPrologue,
+                                        badge = if (v41Prologue.hasClaimable) HudTokens.BadgeAmber else null,
+                                        compact = true,
+                                        onClick = { showPrologue = true },
+                                    )
+                                }
+                                battleBannerReport?.let { latestReport ->
+                                    if (battleSummaryReport == null) {
+                                        HudChip(
+                                            text = if (latestReport.winnerId == state.player.id) "Бой завершён · отчёт" else "Бой завершён",
+                                            compact = true,
+                                            onClick = { battleSummaryReport = latestReport },
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        topCenter = {
+                            SciFiTopBar(
+                                contextLabel = scaleHeaderLabel,
+                                playerTitle = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
+                                resources = listOf(
+                                    HudChromeResource(HudIcons.Metal, formatAmount(hudResources.metal), "MTL"),
+                                    HudChromeResource(HudIcons.Fuel, formatAmount(hudResources.gas), "GAS"),
+                                    HudChromeResource(HudIcons.Crystal, formatAmount(hudResources.crystals), "CRY"),
+                                    HudChromeResource(HudIcons.Core, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber),
+                                ),
+                                actions = buildList {
+                                    add(
+                                        HudChromeAction(
+                                            icon = HudIcons.Emblem,
+                                            onClick = { showAlliance = true },
+                                            alert = pendingAllianceApps > 0,
+                                        ),
+                                    )
+                                    add(
+                                        HudChromeAction(
+                                            icon = HudIcons.Tasks,
+                                            onClick = { showContracts = true },
+                                            alert = availableContracts > 0,
+                                            counter = availableContracts.takeIf { it > 0 }?.toString(),
+                                        ),
+                                    )
+                                    add(
+                                        HudChromeAction(
+                                            icon = HudIcons.Science,
+                                            onClick = { showTech = true },
+                                            alert = availableTech > 0,
+                                            counter = availableTech.takeIf { it > 0 }?.toString(),
+                                        ),
+                                    )
+                                    add(HudChromeAction(HudIcons.Crystal, onClick = { showCosmetics = true }))
+                                    add(HudChromeAction(HudIcons.Bolt, onClick = cycleSimulationSpeed, label = speedLabel))
+                                    if (BuildConfig.ENABLE_DEV_MENU) {
+                                        add(
+                                            HudChromeAction(
+                                                icon = HudIcons.Wrench,
+                                                onClick = { showAdminPanel = !showAdminPanel },
+                                                active = showAdminPanel,
+                                            ),
+                                        )
+                                    }
+                                    add(
+                                        HudChromeAction(
+                                            icon = HudIcons.Settings,
+                                            onClick = { showSettings = true },
+                                            alert = hasRaidUnread || unreadEmpireEvents > 0,
+                                        ),
+                                    )
+                                },
+                                profileAlert = pendingAllianceApps > 0,
+                                onProfileClick = { showProfile = true },
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        },
+                        topEnd = {
+                            if (!overlayOpen && highestHq < balanceConfig.capture.minimumHqLevel) {
+                                Column(Modifier.padding(top = 18.dp)) { ProtectorateBadge() }
+                            }
+                        },
+                        bottomStart = {
+                            Column(
+                                Modifier.padding(bottom = 34.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (!overlayOpen) {
+                                    val systemBeacon = state.warpBeacons[activeSystemId]
+                                    val beaconAccent = when {
+                                        systemBeacon == null -> HudTokens.TextSecondary
+                                        systemBeacon.isOperational(
+                                            state.balanceConfig.warpBeacons.operationalIntegrityFloor,
+                                        ) -> HudTokens.BorderActive
+                                        else -> HudTokens.BadgeAmber
+                                    }
+                                    val beaconLabel = when {
+                                        systemBeacon == null -> "Варп-маяк · Не построен"
+                                        systemBeacon.isOperational(
+                                            state.balanceConfig.warpBeacons.operationalIntegrityFloor,
+                                        ) -> "Варп-маяк · Активен"
+                                        else -> "Варп-маяк · Повреждён ${systemBeacon.integrity}%"
+                                    }
+                                    val beaconPlanet = state.planets.firstOrNull {
+                                        it.ownerId == state.player.id && it.systemId == activeSystemId
+                                    }
+                                    HudStatusStrip(
+                                        text = beaconLabel,
+                                        color = beaconAccent,
+                                        onClick = beaconPlanet?.let { planet ->
+                                            {
+                                                clearSelection()
+                                                selectedPlanetId = planet.id
+                                                selectedSystemId = planet.systemId
+                                                planetPanelOpen = true
+                                            }
+                                        },
+                                        modifier = Modifier.widthIn(max = 236.dp),
+                                    )
+                                }
+                                ActiveOperationsHud(
+                                    state = state,
+                                    now = now,
+                                    accent = accent,
+                                    onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
+                                    onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
+                                    onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
+                                    onSpeedUpOrbitalDefenseOrder = { pid, oid ->
+                                        run { game.speedUpOrbitalDefenseBuild(pid, oid) }
+                                    },
+                                    onCollectMission = { mid -> collectMissionSafely(mid) },
+                                    onCancelMission = { mid -> run { game.cancelMission(mid) } },
+                                    contentMaxHeight = 180.dp,
+                                    forceCollapse = modalOpen || overlayOpen,
+                                    hudStyle = true,
+                                    anchorBottom = true,
+                                    showChip = false,
+                                    expandedOverride = hudOpsExpanded,
+                                    onExpandedChange = { hudOpsExpanded = it },
+                                    onOperationCountChange = { hudOpsCount = it },
+                                    modifier = Modifier.widthIn(max = 340.dp),
+                                )
+                            }
+                        },
+                        bottomCenter = {
+                            SciFiBottomDock(
+                                selected = HudTab.SYSTEM,
+                                onSelect = { tab ->
+                                    navigateHud(
+                                        when (tab) {
+                                            HudTab.GALAXY -> MapScale.GALAXY
+                                            HudTab.SYSTEM -> MapScale.SYSTEM
+                                            HudTab.BASE -> MapScale.BASE
+                                        },
+                                    )
+                                    hudOpsExpanded = false
+                                },
+                                opsCount = hudOpsCount,
+                                opsExpanded = hudOpsExpanded,
+                                onOpsClick = { hudOpsExpanded = !hudOpsExpanded },
+                                onFleetClick = { showFleetTroops = true },
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        },
+                    )
                 } else {
                     HudOverlay(
                         modifier = Modifier.fillMaxSize().zIndex(10f),
@@ -1367,6 +1612,119 @@ fun VoidAlliancesApp(
                             modifier = Modifier.align(Alignment.Center),
                         )
                     }
+                } else if (hudChromeV41) {
+                    // [V41a] Новый каркас «База»: верхний бар, нижний док и кнопка слотов.
+                    // Правая панель колонии пока остаётся прежней (её черёд — в V41b).
+                    HudOverlay(
+                        modifier = Modifier.fillMaxSize().zIndex(10f),
+                        userScale = HudScalePrefs.factor(hudScalePercent),
+                        topStart = {},
+                        topCenter = {
+                            SciFiTopBar(
+                                contextLabel = scaleHeaderLabel,
+                                playerTitle = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
+                                resources = listOf(
+                                    HudChromeResource(HudIcons.Metal, formatAmount(basePlanet.resources.metal), "MTL"),
+                                    HudChromeResource(HudIcons.Fuel, formatAmount(basePlanet.resources.gas), "GAS"),
+                                    HudChromeResource(HudIcons.Crystal, formatAmount(basePlanet.resources.crystals), "CRY"),
+                                    HudChromeResource(HudIcons.Core, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber),
+                                ),
+                                actions = buildList {
+                                    add(
+                                        HudChromeAction(
+                                            icon = HudIcons.Emblem,
+                                            onClick = { showAlliance = true },
+                                            alert = pendingAllianceApps > 0,
+                                        ),
+                                    )
+                                    add(
+                                        HudChromeAction(
+                                            icon = HudIcons.Tasks,
+                                            onClick = { showContracts = true },
+                                            alert = availableContracts > 0,
+                                            counter = availableContracts.takeIf { it > 0 }?.toString(),
+                                        ),
+                                    )
+                                    add(
+                                        HudChromeAction(
+                                            icon = HudIcons.Science,
+                                            onClick = { showTech = true },
+                                            alert = availableTech > 0,
+                                            counter = availableTech.takeIf { it > 0 }?.toString(),
+                                        ),
+                                    )
+                                    add(HudChromeAction(HudIcons.Crystal, onClick = { showCosmetics = true }))
+                                    add(HudChromeAction(HudIcons.Bolt, onClick = cycleSimulationSpeed, label = speedLabel))
+                                    if (BuildConfig.ENABLE_DEV_MENU) {
+                                        add(
+                                            HudChromeAction(
+                                                icon = HudIcons.Wrench,
+                                                onClick = { showAdminPanel = !showAdminPanel },
+                                                active = showAdminPanel,
+                                            ),
+                                        )
+                                    }
+                                    add(
+                                        HudChromeAction(
+                                            icon = HudIcons.Settings,
+                                            onClick = { showSettings = true },
+                                            alert = hasRaidUnread || unreadEmpireEvents > 0,
+                                        ),
+                                    )
+                                },
+                                profileAlert = pendingAllianceApps > 0,
+                                onProfileClick = { showProfile = true },
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        },
+                        bottomStart = {
+                            if (!overlayOpen) {
+                                ActiveOperationsHud(
+                                    state = state,
+                                    now = now,
+                                    accent = accent,
+                                    onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
+                                    onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
+                                    onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
+                                    onSpeedUpOrbitalDefenseOrder = { pid, oid ->
+                                        run { game.speedUpOrbitalDefenseBuild(pid, oid) }
+                                    },
+                                    onCollectMission = { mid -> collectMissionSafely(mid) },
+                                    onCancelMission = { mid -> run { game.cancelMission(mid) } },
+                                    contentMaxHeight = 180.dp,
+                                    forceCollapse = modalOpen || overlayOpen,
+                                    hudStyle = true,
+                                    anchorBottom = true,
+                                    showChip = false,
+                                    expandedOverride = hudOpsExpanded,
+                                    onExpandedChange = { hudOpsExpanded = it },
+                                    onOperationCountChange = { hudOpsCount = it },
+                                    modifier = Modifier.padding(bottom = 34.dp).widthIn(max = 340.dp),
+                                )
+                            }
+                        },
+                        bottomCenter = {
+                            SciFiBottomDock(
+                                selected = HudTab.BASE,
+                                onSelect = { tab ->
+                                    navigateHud(
+                                        when (tab) {
+                                            HudTab.GALAXY -> MapScale.GALAXY
+                                            HudTab.SYSTEM -> MapScale.SYSTEM
+                                            HudTab.BASE -> MapScale.BASE
+                                        },
+                                    )
+                                    hudOpsExpanded = false
+                                },
+                                opsCount = hudOpsCount,
+                                opsExpanded = hudOpsExpanded,
+                                onOpsClick = { hudOpsExpanded = !hudOpsExpanded },
+                                baseActionLabel = "СЛОТЫ",
+                                onBaseActionClick = { showBaseSlots = true },
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        },
+                    )
                 } else {
                     HudOverlay(
                         modifier = Modifier.fillMaxSize().zIndex(10f),
@@ -1529,6 +1887,200 @@ fun VoidAlliancesApp(
                             modifier = Modifier.align(Alignment.Center),
                         )
                     }
+                } else if (hudChromeV41) {
+                    // [V41a] Новый каркас «Галактика»: верхний бар, нижний док
+                    // с кнопкой `ДОМ` и карточкой `ФЛОТ`.
+                    HudOverlay(
+                        modifier = Modifier.fillMaxSize().zIndex(10f),
+                        userScale = HudScalePrefs.factor(hudScalePercent),
+                        topStart = {
+                            Column(
+                                Modifier.padding(top = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (!overlayOpen) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        HudChip(
+                                            text = "Космос",
+                                            compact = true,
+                                            active = galaxyShowCosmos,
+                                            onClick = { galaxyShowCosmos = !galaxyShowCosmos },
+                                        )
+                                        HudChip(
+                                            text = "Альянсы",
+                                            compact = true,
+                                            active = galaxyShowAlliances,
+                                            onClick = { galaxyShowAlliances = !galaxyShowAlliances },
+                                        )
+                                        HudChip(
+                                            text = "Активность",
+                                            compact = true,
+                                            active = galaxyShowActivity,
+                                            onClick = { galaxyShowActivity = !galaxyShowActivity },
+                                        )
+                                    }
+                                }
+                                val v41Raid = state.activeRaids
+                                    .filter { it.arrivesAt > now }
+                                    .minByOrNull { it.arrivesAt }
+                                if (v41Raid != null) {
+                                    val raidPlanet = state.planet(v41Raid.targetPlanetId)
+                                    val raidPlanetName = (raidPlanet?.name ?: v41Raid.targetPlanetId).uppercase(Locale.US)
+                                    val raidIntel = RaidIntel.report(
+                                        v41Raid,
+                                        RaidIntel.empireScannerLevel(state.planets, state.player.id),
+                                        now,
+                                        raidPlanet?.name,
+                                    )
+                                    HudChip(
+                                        text = "Налёт · $raidPlanetName · ${raidIntel.threatLabel}",
+                                        accent = raidIntel.powerLabel,
+                                        badge = HudTokens.BadgeAlert,
+                                        compact = true,
+                                        onClick = {
+                                            if (raidPlanet != null) {
+                                                clearSelection()
+                                                selectedPlanetId = raidPlanet.id
+                                                selectedSystemId = raidPlanet.systemId
+                                                scale = MapScale.SYSTEM
+                                                planetPanelOpen = true
+                                            }
+                                        },
+                                    )
+                                }
+                                val v41Prologue = remember(state) { PrologueTracker.status(state) }
+                                if (state.profileInitialized && v41Prologue.visible) {
+                                    HudChip(
+                                        text = "Пролог · ${v41Prologue.claimedCount}/${v41Prologue.total}",
+                                        active = showPrologue,
+                                        badge = if (v41Prologue.hasClaimable) HudTokens.BadgeAmber else null,
+                                        compact = true,
+                                        onClick = { showPrologue = true },
+                                    )
+                                }
+                                battleBannerReport?.let { latestReport ->
+                                    if (battleSummaryReport == null) {
+                                        HudChip(
+                                            text = if (latestReport.winnerId == state.player.id) "Бой завершён · отчёт" else "Бой завершён",
+                                            compact = true,
+                                            onClick = { battleSummaryReport = latestReport },
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        topCenter = {
+                            SciFiTopBar(
+                                contextLabel = scaleHeaderLabel,
+                                playerTitle = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
+                                resources = listOf(
+                                    HudChromeResource(HudIcons.Metal, formatAmount(hudResources.metal), "MTL"),
+                                    HudChromeResource(HudIcons.Fuel, formatAmount(hudResources.gas), "GAS"),
+                                    HudChromeResource(HudIcons.Crystal, formatAmount(hudResources.crystals), "CRY"),
+                                    HudChromeResource(HudIcons.Core, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber),
+                                ),
+                                actions = buildList {
+                                    add(
+                                        HudChromeAction(
+                                            icon = HudIcons.Emblem,
+                                            onClick = { showAlliance = true },
+                                            alert = pendingAllianceApps > 0,
+                                        ),
+                                    )
+                                    add(HudChromeAction(HudIcons.Search, onClick = { galaxyMapActions.openSearch() }))
+                                    add(HudChromeAction(HudIcons.Bookmark, onClick = { galaxyMapActions.openBookmarks() }))
+                                    add(HudChromeAction(HudIcons.Bolt, onClick = cycleSimulationSpeed, label = speedLabel))
+                                    if (BuildConfig.ENABLE_DEV_MENU) {
+                                        add(
+                                            HudChromeAction(
+                                                icon = HudIcons.Wrench,
+                                                onClick = { showAdminPanel = !showAdminPanel },
+                                                active = showAdminPanel,
+                                            ),
+                                        )
+                                    }
+                                    add(
+                                        HudChromeAction(
+                                            icon = HudIcons.Settings,
+                                            onClick = { showSettings = true },
+                                            alert = hasRaidUnread || unreadEmpireEvents > 0,
+                                        ),
+                                    )
+                                },
+                                profileAlert = pendingAllianceApps > 0,
+                                onProfileClick = { showProfile = true },
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        },
+                        bottomStart = {
+                            Column(
+                                Modifier.padding(bottom = 34.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (!overlayOpen && ownedPlanets.isNotEmpty()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        HudChip(
+                                            text = "Колонии · ${ownedPlanets.size}",
+                                            compact = true,
+                                            leading = { HudGlyph(HudIcons.NavBase, 16.dp, HudTokens.BorderActive) },
+                                            onClick = { galaxyMapActions.openColonies() },
+                                        )
+                                        HudChip(
+                                            text = "Империя · ${ownedPlanets.size}",
+                                            compact = true,
+                                            leading = { HudGlyph(HudIcons.Emblem, 16.dp) },
+                                            onClick = { showEmpireOverview = true },
+                                        )
+                                    }
+                                }
+                                if (!overlayOpen) {
+                                    ActiveOperationsHud(
+                                        state = state,
+                                        now = now,
+                                        accent = accent,
+                                        onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
+                                        onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
+                                        onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
+                                        onSpeedUpOrbitalDefenseOrder = { pid, oid ->
+                                            run { game.speedUpOrbitalDefenseBuild(pid, oid) }
+                                        },
+                                        onCollectMission = { mid -> collectMissionSafely(mid) },
+                                        onCancelMission = { mid -> run { game.cancelMission(mid) } },
+                                        contentMaxHeight = 180.dp,
+                                        forceCollapse = modalOpen || overlayOpen,
+                                        hudStyle = true,
+                                        anchorBottom = true,
+                                        showChip = false,
+                                        expandedOverride = hudOpsExpanded,
+                                        onExpandedChange = { hudOpsExpanded = it },
+                                        onOperationCountChange = { hudOpsCount = it },
+                                        modifier = Modifier.widthIn(max = 340.dp),
+                                    )
+                                }
+                            }
+                        },
+                        bottomCenter = {
+                            SciFiBottomDock(
+                                selected = HudTab.GALAXY,
+                                onSelect = { tab ->
+                                    navigateHud(
+                                        when (tab) {
+                                            HudTab.GALAXY -> MapScale.GALAXY
+                                            HudTab.SYSTEM -> MapScale.SYSTEM
+                                            HudTab.BASE -> MapScale.BASE
+                                        },
+                                    )
+                                    hudOpsExpanded = false
+                                },
+                                opsCount = hudOpsCount,
+                                opsExpanded = hudOpsExpanded,
+                                onOpsClick = { hudOpsExpanded = !hudOpsExpanded },
+                                onHomeClick = { galaxyMapActions.cycleHome() },
+                                onFleetClick = { showFleetTroops = true },
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        },
+                    )
                 } else {
                     HudOverlay(
                         modifier = Modifier.fillMaxSize().zIndex(10f),
@@ -2680,6 +3232,8 @@ fun VoidAlliancesApp(
                                     scale = MapScale.GALAXY
                                 }
                             },
+                            hudChromeV41 = hudChromeV41,
+                            onToggleHudChrome = toggleHudChrome,
                         )
                     }
 
