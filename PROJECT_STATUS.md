@@ -4,7 +4,7 @@
 
 ## `[V41a]` — каркас дизайн-системы HUD V41: верхний бар и нижний док под тумблером
 
-- **База:** ветка `work/v41a-hud-chrome` от `main` (`600abc9`, merge PR #3 / V40). Точка отката — тег `stable-pre-v41` на том же коммите. PR в `main` открыт для прогона CI (`Build & Sign APK`).
+- **База:** ветка `work/v41a-hud-chrome` от `main` (`600abc9`, merge PR #3 / V40). Точка отката — тег `stable-pre-v41` на том же коммите. PR #4 (`work/v41a-hud-chrome`) влит в `main` merge-коммитом `7072022`.
 - **Статус проверки:** Gradle-среды в сессии нет (нет JDK и `gradle`), поэтому `gradle test` и `gradle -p androidApp compileDebugKotlin` локально не запускались (как и в V38). Локально — статическая проверка: импорты, сигнатуры, баланс скобок (`{ }` и `( )` = 0), `git diff --check`. CI `Build & Sign APK` #295 на `9830aca` — `completed successfully`, то есть `gradle test` и компиляция Android-модуля прошли.
 - **Новые файлы (только примитивы, старый HUD не тронут):**
   - `ui/hud/HudTokens.kt` — палитра и типографика V41: `PanelBgTop 0xDF0E2133`, `PanelBgBottom 0xEB07111C`, `SlotBg 0xB80A1927`, `ActiveTabBgTop/Bottom`, `BorderDefault 0x882E5F7E`, `BorderActive 0xFF5CE1FF`, `TopEdgeHighlight 0x558AE8FF`, `CyanGlow 0x4438BDF8`, `TextPrimary/Secondary/Muted`, `BadgeAmber`, `BadgeAlert`. `HudType`: `tnum` для чисел, `letterSpacing 0.8–1.2 sp` для заголовков и вкладок.
