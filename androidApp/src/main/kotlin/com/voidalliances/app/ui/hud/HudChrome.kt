@@ -237,11 +237,17 @@ fun SciFiPanel(
 
 // ---------- Верхний бар ----------
 
-/** Ресурс верхней плашки: иконка, значение и короткая метка (`MTL`, `GAS`, ...). */
+/**
+ * Ресурс верхней плашки: иконка и значение.
+ *
+ * [V41-polish2] Текстовая метка (`MTL`, `GAS`, `CRY`, `VC`) больше не выводится:
+ * на трапеции остаются только `[иконка MK-II] 182K`. Поле `label` сохранено
+ * для совместимости вызовов и диагностики.
+ */
 data class HudChromeResource(
     @DrawableRes val icon: Int,
     val value: String,
-    val label: String,
+    val label: String = "",
     val tint: Color = HudTokens.TextPrimary,
     /** `true` — цветная PNG-иконка без подкраски. */
     val untinted: Boolean = false,
@@ -318,14 +324,15 @@ fun SciFiTopBar(
                 modifier = Modifier.align(Alignment.Center).height(height),
             ) {
                 Row(
-                    Modifier.padding(horizontal = 16.dp).fillMaxHeight(),
+                    Modifier.padding(horizontal = 14.dp).fillMaxHeight(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     resources.forEach { resource ->
+                        // [V41-polish2] Только иконка и сумма: без `MTL/GAS/CRY/VC`.
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             if (resource.untinted) {
                                 HudAssetIcon(resource.icon, 15.dp)
@@ -333,7 +340,6 @@ fun SciFiTopBar(
                                 HudGlyph(resource.icon, 15.dp, resource.tint)
                             }
                             ChromeLabel(resource.value, HudType.ResourceValueCompact, color = resource.tint)
-                            ChromeLabel(resource.label, HudType.Micro)
                         }
                     }
                 }
@@ -366,9 +372,11 @@ fun SciFiTopBar(
                     ) {
                         HudAssetBg(asset, Modifier.matchParentSize())
                         Row(
-                            Modifier.padding(horizontal = 8.dp),
+                            // [V41-polish2] Текст `1x` больше не упирается в скос
+                            // подложки: у кнопки со значением свой отступ.
+                            Modifier.padding(horizontal = if (action.label != null) 6.dp else 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (action.label != null) 2.dp else 4.dp),
                         ) {
                             if (action.untinted) {
                                 HudAssetIcon(action.icon, 22.dp)
@@ -381,16 +389,24 @@ fun SciFiTopBar(
                             }
                             action.label?.let { ChromeLabel(it, HudType.Tab, color = HudTokens.TextPrimary) }
                         }
-                        val badge = action.counter ?: if (action.alert) "!" else null
-                        if (badge != null) {
+                        // [V41-polish2] Красная точка `BadgeAlert` без цифры:
+                        // есть непрочитанное событие. Счётчик остаётся плашкой.
+                        val counter = action.counter
+                        if (counter != null) {
                             Box(
-                                Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 5.dp)
+                                Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 5.dp)
                                     .widthIn(min = 14.dp).height(14.dp)
                                     .background(HudTokens.BadgeAlert, CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                ChromeLabel(badge, HudType.Micro, color = Color.White)
+                                ChromeLabel(counter, HudType.Micro, color = Color.White)
                             }
+                        } else if (action.alert) {
+                            Box(
+                                Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 7.dp)
+                                    .size(7.dp)
+                                    .background(HudTokens.BadgeAlert, CircleShape),
+                            )
                         }
                     }
                 }
@@ -550,11 +566,18 @@ fun SciFiBottomDock(
                     // Шар-режим выступает над линией дока, под ним — подпись.
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(1.dp),
-                        modifier = Modifier.offset(y = (-10).dp).padding(horizontal = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                        modifier = Modifier.offset(y = (-6).dp).padding(horizontal = 8.dp),
                     ) {
-                        BottomDockOrb(icon = dockIcon(selected), label = selected.label)
-                        ChromeLabel(selected.label, HudType.Micro, color = HudTokens.BorderActive)
+                        BottomDockOrb(icon = dockIcon(selected), label = selected.label, size = 52.dp)
+                        // [V41-polish2] Подпись режима — ровно под шаром и целиком
+                        // внутри дока: нижний край и Safe Area её больше не режут.
+                        ChromeLabel(
+                            selected.label,
+                            HudType.Micro,
+                            color = HudTokens.BorderActive,
+                            modifier = Modifier.padding(bottom = 1.dp),
+                        )
                     }
                     wingEnd?.let { tab ->
                         DockWing(tab = tab, active = false, onClick = { onSelect(tab) })
@@ -640,11 +663,14 @@ private fun dockIcon(tab: HudTab): Int = when (tab) {
 @Composable
 fun VisorEdges(
     modifier: Modifier = Modifier,
-    alpha: Float = 0.75f,
+    alpha: Float = 0.65f,
+    /** [V41-polish2] Нижний правый клин скрывается при открытой панели БАЗЫ. */
+    hideBottomRight: Boolean = false,
 ) {
     Box(modifier.fillMaxSize()) {
-        // [V41-fix] Вставки `464 x 46` держат своё соотношение сторон.
-        val visorModifier = Modifier.height(34.dp).aspectRatio(464f / 46f)
+        // [V41-polish2] Клинья `464 x 46` стали меньше: не налезают на
+        // `ОПЕРАЦИИ`, `ДОМ`, `← ОБЗОР СИСТЕМЫ` и правую панель `БАЗЫ`.
+        val visorModifier = Modifier.height(24.dp).width(196.dp)
         Image(
             painter = painterResource(HudAssets.VisorEdgeTopLeft),
             contentDescription = null,
@@ -666,13 +692,15 @@ fun VisorEdges(
             contentScale = ContentScale.Fit,
             alpha = alpha,
         )
-        Image(
-            painter = painterResource(HudAssets.VisorEdgeBottomRight),
-            contentDescription = null,
-            modifier = Modifier.align(Alignment.BottomEnd).then(visorModifier),
-            contentScale = ContentScale.Fit,
-            alpha = alpha,
-        )
+        if (!hideBottomRight) {
+            Image(
+                painter = painterResource(HudAssets.VisorEdgeBottomRight),
+                contentDescription = null,
+                modifier = Modifier.align(Alignment.BottomEnd).then(visorModifier),
+                contentScale = ContentScale.Fit,
+                alpha = alpha,
+            )
+        }
     }
 }
 

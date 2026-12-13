@@ -281,9 +281,10 @@ fun PlanetBaseScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         if (v41) {
-                            // [V41] Пин на готовом ассете: занятый — `hud_orbital_pin_occupied`
-                            // с двойным циановым кольцом и тёмным бейджем `УР. X`,
-                            // пустой — `hud_orbital_pin_empty` с `(+)`.
+                            // [V41-polish2] Пин на готовом ассете: занятый — иконка
+                            // здания в круге и только `УР. X` в нижней тёмной плашке;
+                            // пустой — 
+                            // только `hud_orbital_pin_empty`, без старых бейджей.
                             Box(
                                 Modifier
                                     .padding(top = 2.dp)
@@ -309,19 +310,33 @@ fun PlanetBaseScreen(
                                     if (isBuilt) HudAssets.OrbitalPinOccupied else HudAssets.OrbitalPinEmpty,
                                     40.dp,
                                 )
-                                Box(
-                                    Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .background(VisorColors.BgDeep.copy(alpha = 0.88f), RoundedCornerShape(3.dp))
-                                        .border(1.dp, markerColor.copy(alpha = 0.75f), RoundedCornerShape(3.dp))
-                                        .padding(horizontal = 4.dp, vertical = 1.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    VisorText(
-                                        if (isBuilt) "УР. ${slot.level}" else "(+)",
-                                        style = VisorType.micro,
-                                        color = VisorColors.TextPrimary,
-                                    )
+                                if (isBuilt) {
+                                    val builtType = slot.type
+                                    if (builtType != null) {
+                                        VisorIcon(
+                                            imageVector = VisorIcons.buildingIcon(builtType),
+                                            tint = if (CaptureDamage.needsRepair(slot)) {
+                                                VisorColors.ProgressAttack
+                                            } else {
+                                                HudTokens.BorderActive
+                                            },
+                                            size = 16.dp,
+                                        )
+                                    }
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .background(VisorColors.BgDeep.copy(alpha = 0.88f), RoundedCornerShape(3.dp))
+                                            .border(1.dp, markerColor.copy(alpha = 0.75f), RoundedCornerShape(3.dp))
+                                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        VisorText(
+                                            "УР. ${slot.level}",
+                                            style = VisorType.micro,
+                                            color = VisorColors.TextPrimary,
+                                        )
+                                    }
                                 }
                             }
                         } else Box(
@@ -383,7 +398,7 @@ fun PlanetBaseScreen(
                                 }
                             }
                         }
-                        if (slot.isOrbitalSlot) {
+                        if (!v41 && slot.isOrbitalSlot) {
                             Row(
                                 modifier = Modifier
                                     .padding(top = 2.dp)
@@ -408,7 +423,7 @@ fun PlanetBaseScreen(
                                     VisorText("! 50%", style = VisorType.micro, color = VisorColors.ProgressAttack)
                                 }
                             }
-                        } else if (isBuilt) {
+                        } else if (!v41 && isBuilt) {
                             val slotType = slot.type!!
                             Row(
                                 modifier = Modifier
@@ -436,7 +451,7 @@ fun PlanetBaseScreen(
                                     VisorText("! 50%", style = VisorType.micro, color = VisorColors.ProgressAttack)
                                 }
                             }
-                        } else {
+                        } else if (!v41) {
                             // [V9-09] Пустой слот — компактный `[+]` в пунктирной рамке.
                             Row(
                                 modifier = Modifier

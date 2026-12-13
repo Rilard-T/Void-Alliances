@@ -913,7 +913,12 @@ fun VoidAlliancesApp(
             // [V41] Четыре угловые визорные вставки: стекло шлема поверх сцены,
             // но под кнопками HUD (`zIndex 3f`).
             if (hudChromeV41 && visorVisible) {
-                VisorEdges(modifier = Modifier.zIndex(3f))
+                // [V41-polish2] Открытая правая панель `БАЗЫ` или шторка действий
+                // закрывает нижний правый клин: он больше не лежит под панелью.
+                VisorEdges(
+                    modifier = Modifier.zIndex(3f),
+                    hideBottomRight = drawerOpen || (scale == MapScale.BASE && basePanelVisible),
+                )
             }
 
             // --- 2. Основной адаптивный HUD визора поверх OpenGL-сцены (zIndex 10f) ---
@@ -3335,6 +3340,16 @@ fun VoidAlliancesApp(
                                 debugBiomeOverride = null
                             },
                             onResetSession = { run { game.resetSession() } },
+                            // [V41-polish2] Экраны, чьих кнопок больше нет в верхнем баре,
+                            // остаются доступны из `НАСТРОЕК`.
+                            onOpenCosmetics = {
+                                showSettings = false
+                                showCosmetics = true
+                            },
+                            onOpenAlliance = {
+                                showSettings = false
+                                showAlliance = true
+                            },
                             onDismiss = { showSettings = false },
                         )
                     }
@@ -4489,11 +4504,20 @@ private fun V41HudTopBar(
     profileAlert: Boolean,
     onProfileClick: () -> Unit,
 ) {
+    // [V41-polish2] Поиск и закладки принадлежат только `ГАЛАКТИКЕ`:
+    // на `СИСТЕМЕ` и `БАЗЕ` в верхнем баре остаются контракты, технологии,
+    // скорость и настройки (не больше шести кнопок всего).
+    val galaxyTools = contextLabel.startsWith("ГАЛАКТИКА")
+    val visibleActions = if (galaxyTools) {
+        actions
+    } else {
+        actions.filterNot { it.icon == HudAssets.TopSearch || it.icon == HudAssets.TopBookmark }
+    }
     SciFiTopBar(
         contextLabel = contextLabel,
         playerTitle = playerTitle,
         resources = resources,
-        actions = actions,
+        actions = visibleActions,
         profileAlert = profileAlert,
         onProfileClick = onProfileClick,
     )

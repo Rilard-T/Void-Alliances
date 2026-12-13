@@ -505,6 +505,10 @@ fun SettingsDialog(
     onCycleBiome: () -> Unit = {},
     onResetDebug: () -> Unit = {},
     onResetSession: () -> Unit = {},
+    /** [V41-polish2] Вход в `КОСМЕТИКУ` из `НАСТРОЕК` (кнопки нет в верхнем баре). */
+    onOpenCosmetics: (() -> Unit)? = null,
+    /** [V41-polish2] Вход в `АЛЬЯНС` из `НАСТРОЕК` (флажок скрыт на СИСТЕМЕ/БАЗЕ). */
+    onOpenAlliance: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -712,6 +716,35 @@ fun SettingsDialog(
                                     onClick = { onSelectHudScale(preset) },
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 3.dp),
                                     modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    // [V41-polish2] Экраны `КОСМЕТИКА` и `АЛЬЯНС` открываются
+                    // отсюда, чтобы остаться доступными без кнопок верхнего бара.
+                    if (onOpenCosmetics != null || onOpenAlliance != null) {
+                        VisorStatWell(Modifier.fillMaxWidth()) {
+                            VisorText(
+                                "ЭКРАНЫ",
+                                style = VisorType.micro,
+                                color = VisorColors.TextPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            onOpenCosmetics?.let { open ->
+                                VisorSecondaryButton(
+                                    label = "КОСМЕТИКА",
+                                    accent = VisorColors.AccentPrimary,
+                                    onClick = open,
+                                    modifier = Modifier.heightIn(min = 24.dp),
+                                )
+                            }
+                            onOpenAlliance?.let { open ->
+                                VisorSecondaryButton(
+                                    label = "АЛЬЯНС",
+                                    accent = VisorColors.AccentPrimary,
+                                    onClick = open,
+                                    modifier = Modifier.heightIn(min = 24.dp),
                                 )
                             }
                         }
