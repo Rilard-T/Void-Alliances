@@ -71,6 +71,10 @@ fun StarSystem3DView(
     baseApproachToken: Int = 0,
     // [V27-01] Вход из ГАЛАКТИКИ/ИМПЕРИИ: камера сразу в целевом кадре базы.
     baseSnap: Boolean = false,
+    // [V39-04] Сдвиг центра проекции под Split-панель БАЗЫ: считается из её
+    // ширины, поэтому смена ширины не даёт скачка кадра. `null` — значение
+    // рендерера по умолчанию (`BASE_SCREEN_SHIFT_NDC`).
+    baseScreenShiftNdc: Float? = null,
 ) {
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
     val activeSystemId = systemId ?: ownPlanet?.systemId
@@ -121,6 +125,7 @@ fun StarSystem3DView(
         // [V25-01] Экран БАЗА ведёт тот же рендерер: буфер слотов и
         // DEV-косметика выбранной колонии.
         renderer.baseProjection = baseProjection
+        if (baseScreenShiftNdc != null) renderer.baseScreenShiftNdc = baseScreenShiftNdc
         scene.basePlanetOverride = basePlanetOverride
     }
     // [V24-01] Смена системы: камера возвращается в обзор, GL-контекст остаётся.

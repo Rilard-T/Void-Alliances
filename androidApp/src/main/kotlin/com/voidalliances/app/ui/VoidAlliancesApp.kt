@@ -145,6 +145,15 @@ import java.util.Locale
 // кнопок видно больше, 3D-планете остаётся две трети кадра.
 private const val BASE_SPLIT_3D_FRACTION = 0.66f
 
+/**
+ * [V39-04] Сдвиг центра проекции под Split-панель БАЗЫ.
+ *
+ * `0.36` подбирался под долю `0.60`. Теперь сдвиг считается из реальной
+ * ширины панели, поэтому смена `BASE_SPLIT_3D_FRACTION` не сдвигает кадр
+ * прыжком, а рендерер ведёт его плавно.
+ */
+private const val BASE_SCREEN_SHIFT_NDC = 0.36f * (1f - BASE_SPLIT_3D_FRACTION) / 0.40f
+
 /** [V20-07] Подлёт камеры системы к планете перед открытием Split-экрана, мс. */
 private const val BASE_FLY_IN_MS = 620L
 
@@ -776,6 +785,8 @@ fun VoidAlliancesApp(
                             // [V26-03] Вход на БАЗУ из ИМПЕРИИ/ГАЛАКТИКИ подтверждает зум.
                             baseApproachToken = baseApproachToken,
                             baseSnap = baseEntrySnap,
+                            // [V39-04] Сдвиг под панель считается из её ширины.
+                            baseScreenShiftNdc = BASE_SCREEN_SHIFT_NDC,
                             modifier = Modifier.fillMaxSize().zIndex(0f),
                         )
                         if (scale == MapScale.SYSTEM) {
@@ -1176,12 +1187,6 @@ fun VoidAlliancesApp(
                                             onClick = { showAlliance = true },
                                         )
                                         HudChip(
-                                            text = "Флот",
-                                            compact = true,
-                                            leading = { HudGlyph(HudIcons.Fleet, 16.dp, HudColors.Accent) },
-                                            onClick = { showFleetTroops = true },
-                                        )
-                                        HudChip(
                                             text = "Косметика",
                                             compact = true,
                                             leading = { HudGlyph(HudIcons.Crystal, 16.dp, HudColors.Accent) },
@@ -1281,7 +1286,6 @@ fun VoidAlliancesApp(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     HudFleetCard(
                                         title = "Флот",
-                                        subtitle = "Носитель",
                                         icon = HudIcons.Fleet,
                                         onClick = { showFleetTroops = true },
                                     )
@@ -1741,7 +1745,6 @@ fun VoidAlliancesApp(
                             if (!overlayOpen) {
                                 HudFleetCard(
                                     title = "Флот",
-                                    subtitle = "Носитель",
                                     icon = HudIcons.Fleet,
                                     onClick = { showFleetTroops = true },
                                 )

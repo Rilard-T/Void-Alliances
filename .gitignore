@@ -5,3 +5,4 @@ local_server_state.json
 local.properties
 .tools/
 .signing/
+.toolchain/
