@@ -509,6 +509,11 @@ fun SettingsDialog(
     onOpenCosmetics: (() -> Unit)? = null,
     /** [V41-polish2] Вход в `АЛЬЯНС` из `НАСТРОЕК` (флажок скрыт на СИСТЕМЕ/БАЗЕ). */
     onOpenAlliance: (() -> Unit)? = null,
+    /** [V43] Вход в `DEV MENU` прямо из `НАСТРОЕК` (тумблер `HUD: V41 / LEGACY`). */
+    onOpenDevMenu: (() -> Unit)? = null,
+    /** [V43] Текущая скорость времени для переключателя в верхнем блоке. */
+    speedLabel: String? = null,
+    onCycleSpeed: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -629,6 +634,54 @@ fun SettingsDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // --- 0. [V43] Компактный верхний блок: скорость времени и
+                // `DEV MENU`. Скорость `1x` ушла из правого верхнего бара,
+                // поэтому её переключатель живёт здесь.
+                if (onOpenDevMenu != null || onCycleSpeed != null) {
+                    VisorPanelShell(accent = VisorColors.AccentPrimary) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            HudGlyph(icon = HudIcons.Bolt, size = 15.dp, tint = HudColors.Accent)
+                            VisorText("СЛУЖЕБНОЕ", style = VisorType.label, color = VisorColors.AccentHighlight)
+                        }
+                        if (onCycleSpeed != null) {
+                            VisorStatWell(Modifier.fillMaxWidth()) {
+                                VisorText(
+                                    "СКОРОСТЬ ВРЕМЕНИ",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextPrimary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                VisorChip(
+                                    label = speedLabel ?: "1x",
+                                    selected = true,
+                                    accent = VisorColors.AccentPrimary,
+                                    onClick = onCycleSpeed,
+                                    modifier = Modifier.heightIn(min = 24.dp),
+                                )
+                            }
+                        }
+                        if (onOpenDevMenu != null) {
+                            VisorStatWell(Modifier.fillMaxWidth()) {
+                                VisorText(
+                                    "DEV MENU",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextPrimary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                VisorSecondaryButton(
+                                    label = "ОТКРЫТЬ",
+                                    accent = VisorColors.AccentPrimary,
+                                    onClick = onOpenDevMenu,
+                                    modifier = Modifier.heightIn(min = 24.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // --- 1. Пользовательские параметры: интерфейс и звук ---
                 VisorPanelShell(accent = VisorColors.AccentPrimary) {
                     Row(

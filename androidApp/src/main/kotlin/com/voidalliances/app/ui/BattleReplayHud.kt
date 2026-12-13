@@ -1623,7 +1623,8 @@ fun BattleSummaryDialog(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (onWatchReplay != null) {
-                    VisorPrimaryButton(
+                    // [V43] Тёмное стекло Visor вместо сплошной яркой заливки.
+                    VisorGlassButton(
                         label = "СХЕМА БОЯ",
                         onClick = onWatchReplay,
                         accent = accent,
