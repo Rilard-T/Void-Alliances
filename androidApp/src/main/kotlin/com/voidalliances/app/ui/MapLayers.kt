@@ -47,6 +47,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import com.voidalliances.app.ui.hud.HudAssetIcon
+import com.voidalliances.app.ui.hud.HudAssets
+import com.voidalliances.app.ui.hud.HudTokens
+import com.voidalliances.app.ui.hud.LocalHudChromeV41
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -177,6 +181,8 @@ fun PlanetBaseScreen(
 ) {
     val density = LocalDensity.current
     val frame = rememberProjectionFrame(projection)
+    // [V41] Пины построек на ассетах `hud_orbital_pin_*`; LEGACY не меняется.
+    val v41 = LocalHudChromeV41.current
     val currentOnSlotSelected by rememberUpdatedState(onSlotSelected)
     // [V20-07] Маркеры слотов проявляются коротким `fadeIn` на хвосте подлёта
     // камеры и гаснут при возврате в систему, а не появляются рывком.
@@ -274,7 +280,51 @@ fun PlanetBaseScreen(
                             },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Box(
+                        if (v41) {
+                            // [V41] Пин на готовом ассете: занятый — `hud_orbital_pin_occupied`
+                            // с двойным циановым кольцом и тёмным бейджем `УР. X`,
+                            // пустой — `hud_orbital_pin_empty` с `(+)`.
+                            Box(
+                                Modifier
+                                    .padding(top = 2.dp)
+                                    .size(44.dp)
+                                    .drawBehind {
+                                        if (isBuilt) {
+                                            val r = size.minDimension / 2f
+                                            drawCircle(
+                                                color = HudTokens.BorderActive.copy(alpha = 0.55f),
+                                                radius = r * 0.96f,
+                                                style = Stroke(1.5.dp.toPx()),
+                                            )
+                                            drawCircle(
+                                                color = HudTokens.BorderActive.copy(alpha = 0.30f),
+                                                radius = r * 1.12f,
+                                                style = Stroke(1.dp.toPx()),
+                                            )
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                HudAssetIcon(
+                                    if (isBuilt) HudAssets.OrbitalPinOccupied else HudAssets.OrbitalPinEmpty,
+                                    40.dp,
+                                )
+                                Box(
+                                    Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .background(VisorColors.BgDeep.copy(alpha = 0.88f), RoundedCornerShape(3.dp))
+                                        .border(1.dp, markerColor.copy(alpha = 0.75f), RoundedCornerShape(3.dp))
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    VisorText(
+                                        if (isBuilt) "УР. ${slot.level}" else "(+)",
+                                        style = VisorType.micro,
+                                        color = VisorColors.TextPrimary,
+                                    )
+                                }
+                            }
+                        } else Box(
                             Modifier
                                 .padding(top = 6.dp)
                                 .size(20.dp)

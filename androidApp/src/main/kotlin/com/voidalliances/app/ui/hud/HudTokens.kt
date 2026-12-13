@@ -60,6 +60,15 @@ object HudType {
         fontFeatureSettings = TABULAR,
     )
 
+    /** [V41-fix] Компактное число ресурса: четыре слота помещаются в плашку. */
+    val ResourceValueCompact = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.sp,
+        letterSpacing = 0.2.sp,
+        color = HudTokens.TextPrimary,
+        fontFeatureSettings = TABULAR,
+    )
+
     /** Число в доке и счётчик операций. */
     val Numeric = TextStyle(
         fontWeight = FontWeight.SemiBold,
