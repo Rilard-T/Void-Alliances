@@ -67,6 +67,7 @@ fun Planet3DView(
             capitalFaction = planet.capitalFaction,
             initialSlots = planet.slots,
             approachDurationMs = approachDurationMs,
+            planetId = planet.id,
         )
     }
     LaunchedEffect(planet.id, projection) {

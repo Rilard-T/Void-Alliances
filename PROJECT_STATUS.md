@@ -2,6 +2,25 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## Пайплайн текстур планет в Blender и интеграция в рендер (`feat/planet-textures-pipeline`)
+
+- **Статус:** выполнен на ветке `feat/planet-textures-pipeline` (ребейз на `origin/main` `8808873`, влит fast-forward в `main`).
+- **Скрипт запекания (`tools/bake_planets.py`):** воспроизводимый headless-пайплайн для **Blender 5.3.1** (`blender -b --python tools/bake_planets.py -- ...`).
+  - Режим по умолчанию `--mode equirect-seamless`: незеркальная сшивка нулевого меридиана `0°/360°`, сферическое сглаживание полюсов, запекание `CYCLES EMIT` (`Standard` Color Management) на полную UV-сферу `128×64` без вырожденных треугольников на полюсах в `1024×512` PNG (`seam_L1 = 0.00` по всем 16 картам); также сохранён режим `--mode triplanar` (`--box-blend 0.30`).
+  - **Пилот на `planet_home_vespera.jpg`:** отрендерены 3 превью-сферы (экватор на шве, северный полюс, ночная сторона) в `C:\Temp\planet_test\`, визуально подтверждены отсутствие шва `0°/360°`, гладкая полярная шапка без звёздочки-стяжки, блики океана и огни строго на суше вне полюсов и морей.
+  - **Вспомогательные карты:** маски воды/льда (`*_specular.png`), городские огни для `AEGIS`/`VESPERA`, **редкие бирюзово-изумрудные биолюминесцентные узлы вдоль разломов и кратеров** для `XYLAR` (`planet_xylar_emissive.png`), лавовые трещины для `volcanic_01..03`, кристаллические разломы для `ice_crystal_01..02` и аванпосты для колонизированных нейтральных миров (`*_colonized_emissive.png`).
+- **Ассеты и OTA (`ota-assets/textures/planets/` + `ota/ota-manifest.json`):**
+  - 43 файла PNG (`1024×512`), суммарный вес **15.57 МБ** (`16 327 019` байт) вместо прежних ~88.5 МБ (`92.8 МБ` архив при `2048×1024`). Устаревшие неиспользуемые карты удалены; `planet_gas_giant.png`, `planet_toxic.png`, `planet_toxic_colonized_emissive.png` сжаты до `1024×512`.
+  - Манифест `ota/ota-manifest.json` обновлён (`version = 2`, `revision = 2026-12-13`, 43 записи с точными `size`/`sha256`); `ota-pack.zip` в репозиторий не добавлялся.
+- **Интеграция в `androidApp/`:**
+  - `Shaders.kt` (`PLANET_FRAG`): добавлены опциональные `uHasSpecular` и `uSpecularMap` (при `0` работает прежняя ветка `specular *= 0.35`, старые карты не ломаются); освещение `uLightDir` от звезды сохранено.
+  - `PlanetTextureCatalog.kt`: добавлен `specularMap: String? = null` в `PlanetTextures`, привязка домашних карт `AEGIS`, `VESPERA`, `XYLAR` и детерминированный выбор вариантов `01/02/03` от `planet.id` через FNV-1a (без `Math.random()`).
+  - `StarSystemRenderer.kt`, `PlanetRenderer.kt`, `Planet3DView.kt`, `AssetDataCache.kt`: загрузка, предзагрузка и биндинг `uSpecularMap` на texture unit 2, проброс `planetId`.
+- **Проверки:**
+  - Python-аудит `ota/ota-manifest.json` и `PlanetTextureCatalog.kt`: `43/43` файлов присутствуют, размеры и `SHA-256` совпадают 1-в-1, неиспользуемых/пропущенных путей нет.
+  - `git diff` чист от `Math.random()`, `git diff --check` без ошибок, `assembleDebug` не запускался.
+  - `gradle test --offline` и `gradle -p androidApp compileDebugKotlin --offline` (Gradle 8.7) на локальной Windows-машине не прошли из-за отсутствия JDK 17 (установлен только JDK 19) и офлайн-кэша AGP 8.7.3 в кэше Gradle 8.7 (сборка и тесты проверяются в CI).
+
 ## `[V41a]` — каркас дизайн-системы HUD V41: верхний бар и нижний док под тумблером
 
 - **База:** ветка `work/v41a-hud-chrome` от `main` (`600abc9`, merge PR #3 / V40). Точка отката — тег `stable-pre-v41` на том же коммите. PR #4 (`work/v41a-hud-chrome`) влит в `main` merge-коммитом `7072022`.

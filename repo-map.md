@@ -75,6 +75,11 @@
 - `res/xml/file_paths.xml` — путь `ota_update/` для `FileProvider`.
 - `MainActivity.kt`, `AndroidManifest.xml` — точка входа приложения.
 
+## Инструменты ассетов и OTA (tools, ota-assets)
+- `tools/bake_planets.py` — headless Blender (`bpy`) скрипт запекания 16 текстур планет в бесшовные `1024×512` PNG + генерация карт `*_specular.png` и ночных `*_emissive.png` (включая редкие бирюзово-изумрудные разломы/кратеры для `XYLAR`).
+- `tools/generate_ota_manifest.py` — генератор `ota/ota-manifest.json` и SHA-256 по `ota-assets/`.
+- `ota-assets/textures/planets/` — запечённые карты планет (`1024×512` PNG) для OTA-доставки без раздувания APK.
+
 ## Инструменты окружения и сборка
 - `.tools/jdk-17.0.13+11`, `.tools/gradle-8.10.2`, `.tools/android-sdk`. При запуске проверок задавать `JAVA_HOME`, `ANDROID_HOME` и путь к Gradle.
 - Локально запускаются **только** две обязательные оффлайн-проверки перед коммитом/пушем:

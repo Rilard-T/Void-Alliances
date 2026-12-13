@@ -50,11 +50,13 @@ uniform vec3  uLightDir;
 uniform vec3  uCameraPos;
 uniform vec3  uAtmosphere;
 
-// Baked 2:1 equirectangular maps: day albedo + night lights / lava fissures.
+// Baked 2:1 equirectangular maps: day albedo + night lights / lava fissures + water/ice specular.
 uniform int       uHasTexture;      // 1 = sample uDayMap instead of procedural albedo
 uniform int       uHasEmissive;     // 1 = sample uEmissiveMap on the night side
+uniform int       uHasSpecular;     // 1 = sample uSpecularMap for water/ice glint
 uniform sampler2D uDayMap;
 uniform sampler2D uEmissiveMap;
+uniform sampler2D uSpecularMap;
 uniform float     uEmissiveStrength;
 
 out vec4 fragColor;
@@ -198,7 +200,16 @@ void main() {
     if (uHasTexture == 1) {
         albedo = texture(uDayMap, texUv).rgb;
         emission *= 0.0;
-        specular *= 0.35;
+        if (uHasSpecular == 1) {
+            float specMask = texture(uSpecularMap, texUv).r;
+            vec3 Lspec = normalize(uLightDir);
+            vec3 H = normalize(Lspec + viewDir);
+            float specNdl = smoothstep(0.0, 0.25, max(dot(n, Lspec), 0.0));
+            specular = specMask * pow(max(dot(n, H), 0.0), 42.0) * 0.85 * specNdl;
+            roughness = mix(0.88, 0.20, specMask);
+        } else {
+            specular *= 0.35;
+        }
     }
 
     vec3 L = normalize(uLightDir);
