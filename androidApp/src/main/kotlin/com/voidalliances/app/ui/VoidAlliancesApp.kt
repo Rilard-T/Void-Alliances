@@ -8,6 +8,7 @@ import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.SystemCameraFocus
 import com.voidalliances.app.ui.hud.HudChip
+import com.voidalliances.app.ui.hud.HudAssets
 import com.voidalliances.app.ui.hud.HudChromeAction
 import com.voidalliances.app.ui.hud.HudChromePrefs
 import com.voidalliances.app.ui.hud.HudChromeResource
@@ -30,6 +31,8 @@ import com.voidalliances.app.ui.hud.ResourceUi
 import com.voidalliances.app.ui.hud.SciFiBottomDock
 import com.voidalliances.app.ui.hud.SciFiTopBar
 import com.voidalliances.app.ui.hud.HudTokens
+import com.voidalliances.app.ui.hud.LocalHudChromeV41
+import com.voidalliances.app.ui.hud.VisorEdges
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.balance.SimulationSpeed
 import com.voidalliances.core.fleet.FleetLoadout
@@ -702,7 +705,11 @@ fun VoidAlliancesApp(
     var galaxyShowAlliances by remember { mutableStateOf(true) }
     var galaxyShowActivity by remember { mutableStateOf(true) }
 
-    CompositionLocalProvider(LocalVisorPalette provides activePalette) {
+    CompositionLocalProvider(
+        LocalVisorPalette provides activePalette,
+        // [V41] Глубокие слои (панель БАЗА, пины планеты) читают тумблер отсюда.
+        LocalHudChromeV41 provides hudChromeV41,
+    ) {
     Box(modifier.fillMaxSize().background(VisorColors.Void)) {
         // --- 0. Холодный запуск: Key Art поверх всего (zIndex 90f) ---
         // Слой объявлен первым по порядку отрисовки (zIndex 90f), но его
@@ -903,6 +910,12 @@ fun VoidAlliancesApp(
                 }
             }
 
+            // [V41] Четыре угловые визорные вставки: стекло шлема поверх сцены,
+            // но под кнопками HUD (`zIndex 3f`).
+            if (hudChromeV41 && visorVisible) {
+                VisorEdges(modifier = Modifier.zIndex(3f))
+            }
+
             // --- 2. Основной адаптивный HUD визора поверх OpenGL-сцены (zIndex 10f) ---
             val ownedPlanets = state.planets.filter { it.ownerId == state.player.id }
             val unreadEmpireEvents = state.empireEvents.count { it.id !in seenEmpireEventIds }
@@ -940,6 +953,8 @@ fun VoidAlliancesApp(
                 )
             }
             val speedLabel = SimulationSpeed.labelFor(state.timeScale)
+            // [V41] Живой счётчик карточки `ФЛОТ` в нижнем доке.
+            val hudFleetCount = state.fleets.count { it.ownerId == state.player.id }.toString()
             // [V41a] Один обработчик скорости для нового верхнего бара.
             val cycleSimulationSpeed: () -> Unit = {
                 val nextScale = SimulationSpeed.nextScale(game.state.value.timeScale)
@@ -1091,22 +1106,24 @@ fun VoidAlliancesApp(
                                 contextLabel = scaleHeaderLabel,
                                 playerTitle = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
                                 resources = listOf(
-                                    HudChromeResource(HudIcons.Metal, formatAmount(hudResources.metal), "MTL"),
-                                    HudChromeResource(HudIcons.Fuel, formatAmount(hudResources.gas), "GAS"),
-                                    HudChromeResource(HudIcons.Crystal, formatAmount(hudResources.crystals), "CRY"),
-                                    HudChromeResource(HudIcons.Core, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber),
+                                    HudChromeResource(HudAssets.ResMetal, formatAmount(hudResources.metal), "MTL", untinted = true),
+                                    HudChromeResource(HudAssets.ResGas, formatAmount(hudResources.gas), "GAS", untinted = true),
+                                    HudChromeResource(HudAssets.ResCrystal, formatAmount(hudResources.crystals), "CRY", untinted = true),
+                                    HudChromeResource(HudAssets.ResVc, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber, untinted = true),
                                 ),
                                 actions = buildList {
                                     add(
                                         HudChromeAction(
-                                            icon = HudIcons.Emblem,
+                                            icon = HudAssets.TopBookmark,
+                                            untinted = true,
                                             onClick = { showAlliance = true },
                                             alert = pendingAllianceApps > 0,
                                         ),
                                     )
                                     add(
                                         HudChromeAction(
-                                            icon = HudIcons.Tasks,
+                                            icon = HudAssets.TopQuest,
+                                            untinted = true,
                                             onClick = { showContracts = true },
                                             alert = availableContracts > 0,
                                             counter = availableContracts.takeIf { it > 0 }?.toString(),
@@ -1114,14 +1131,15 @@ fun VoidAlliancesApp(
                                     )
                                     add(
                                         HudChromeAction(
-                                            icon = HudIcons.Science,
+                                            icon = HudAssets.TopAtom,
+                                            untinted = true,
                                             onClick = { showTech = true },
                                             alert = availableTech > 0,
                                             counter = availableTech.takeIf { it > 0 }?.toString(),
                                         ),
                                     )
-                                    add(HudChromeAction(HudIcons.Crystal, onClick = { showCosmetics = true }))
-                                    add(HudChromeAction(HudIcons.Bolt, onClick = cycleSimulationSpeed, label = speedLabel))
+                                    add(HudChromeAction(HudAssets.TopSearch, untinted = true, onClick = { showCosmetics = true }))
+                                    add(HudChromeAction(HudAssets.TopLog, untinted = true, onClick = cycleSimulationSpeed, label = speedLabel))
                                     if (BuildConfig.ENABLE_DEV_MENU) {
                                         add(
                                             HudChromeAction(
@@ -1133,7 +1151,8 @@ fun VoidAlliancesApp(
                                     }
                                     add(
                                         HudChromeAction(
-                                            icon = HudIcons.Settings,
+                                            icon = HudAssets.TopSettings,
+                                            untinted = true,
                                             onClick = { showSettings = true },
                                             alert = hasRaidUnread || unreadEmpireEvents > 0,
                                         ),
@@ -1227,6 +1246,7 @@ fun VoidAlliancesApp(
                                 opsExpanded = hudOpsExpanded,
                                 onOpsClick = { hudOpsExpanded = !hudOpsExpanded },
                                 onFleetClick = { showFleetTroops = true },
+                                fleetCount = hudFleetCount,
                                 modifier = Modifier.padding(horizontal = 4.dp),
                             )
                         },
@@ -1624,22 +1644,24 @@ fun VoidAlliancesApp(
                                 contextLabel = scaleHeaderLabel,
                                 playerTitle = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
                                 resources = listOf(
-                                    HudChromeResource(HudIcons.Metal, formatAmount(basePlanet.resources.metal), "MTL"),
-                                    HudChromeResource(HudIcons.Fuel, formatAmount(basePlanet.resources.gas), "GAS"),
-                                    HudChromeResource(HudIcons.Crystal, formatAmount(basePlanet.resources.crystals), "CRY"),
-                                    HudChromeResource(HudIcons.Core, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber),
+                                    HudChromeResource(HudAssets.ResMetal, formatAmount(basePlanet.resources.metal), "MTL", untinted = true),
+                                    HudChromeResource(HudAssets.ResGas, formatAmount(basePlanet.resources.gas), "GAS", untinted = true),
+                                    HudChromeResource(HudAssets.ResCrystal, formatAmount(basePlanet.resources.crystals), "CRY", untinted = true),
+                                    HudChromeResource(HudAssets.ResVc, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber, untinted = true),
                                 ),
                                 actions = buildList {
                                     add(
                                         HudChromeAction(
-                                            icon = HudIcons.Emblem,
+                                            icon = HudAssets.TopBookmark,
+                                            untinted = true,
                                             onClick = { showAlliance = true },
                                             alert = pendingAllianceApps > 0,
                                         ),
                                     )
                                     add(
                                         HudChromeAction(
-                                            icon = HudIcons.Tasks,
+                                            icon = HudAssets.TopQuest,
+                                            untinted = true,
                                             onClick = { showContracts = true },
                                             alert = availableContracts > 0,
                                             counter = availableContracts.takeIf { it > 0 }?.toString(),
@@ -1647,14 +1669,15 @@ fun VoidAlliancesApp(
                                     )
                                     add(
                                         HudChromeAction(
-                                            icon = HudIcons.Science,
+                                            icon = HudAssets.TopAtom,
+                                            untinted = true,
                                             onClick = { showTech = true },
                                             alert = availableTech > 0,
                                             counter = availableTech.takeIf { it > 0 }?.toString(),
                                         ),
                                     )
-                                    add(HudChromeAction(HudIcons.Crystal, onClick = { showCosmetics = true }))
-                                    add(HudChromeAction(HudIcons.Bolt, onClick = cycleSimulationSpeed, label = speedLabel))
+                                    add(HudChromeAction(HudAssets.TopSearch, untinted = true, onClick = { showCosmetics = true }))
+                                    add(HudChromeAction(HudAssets.TopLog, untinted = true, onClick = cycleSimulationSpeed, label = speedLabel))
                                     if (BuildConfig.ENABLE_DEV_MENU) {
                                         add(
                                             HudChromeAction(
@@ -1666,7 +1689,8 @@ fun VoidAlliancesApp(
                                     }
                                     add(
                                         HudChromeAction(
-                                            icon = HudIcons.Settings,
+                                            icon = HudAssets.TopSettings,
+                                            untinted = true,
                                             onClick = { showSettings = true },
                                             alert = hasRaidUnread || unreadEmpireEvents > 0,
                                         ),
@@ -1973,22 +1997,23 @@ fun VoidAlliancesApp(
                                 contextLabel = scaleHeaderLabel,
                                 playerTitle = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
                                 resources = listOf(
-                                    HudChromeResource(HudIcons.Metal, formatAmount(hudResources.metal), "MTL"),
-                                    HudChromeResource(HudIcons.Fuel, formatAmount(hudResources.gas), "GAS"),
-                                    HudChromeResource(HudIcons.Crystal, formatAmount(hudResources.crystals), "CRY"),
-                                    HudChromeResource(HudIcons.Core, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber),
+                                    HudChromeResource(HudAssets.ResMetal, formatAmount(hudResources.metal), "MTL", untinted = true),
+                                    HudChromeResource(HudAssets.ResGas, formatAmount(hudResources.gas), "GAS", untinted = true),
+                                    HudChromeResource(HudAssets.ResCrystal, formatAmount(hudResources.crystals), "CRY", untinted = true),
+                                    HudChromeResource(HudAssets.ResVc, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber, untinted = true),
                                 ),
                                 actions = buildList {
                                     add(
                                         HudChromeAction(
-                                            icon = HudIcons.Emblem,
+                                            icon = HudAssets.TopBookmark,
+                                            untinted = true,
                                             onClick = { showAlliance = true },
                                             alert = pendingAllianceApps > 0,
                                         ),
                                     )
-                                    add(HudChromeAction(HudIcons.Search, onClick = { galaxyMapActions.openSearch() }))
-                                    add(HudChromeAction(HudIcons.Bookmark, onClick = { galaxyMapActions.openBookmarks() }))
-                                    add(HudChromeAction(HudIcons.Bolt, onClick = cycleSimulationSpeed, label = speedLabel))
+                                    add(HudChromeAction(HudAssets.TopSearch, untinted = true, onClick = { galaxyMapActions.openSearch() }))
+                                    add(HudChromeAction(HudAssets.TopBookmark, untinted = true, onClick = { galaxyMapActions.openBookmarks() }))
+                                    add(HudChromeAction(HudAssets.TopLog, untinted = true, onClick = cycleSimulationSpeed, label = speedLabel))
                                     if (BuildConfig.ENABLE_DEV_MENU) {
                                         add(
                                             HudChromeAction(
@@ -2000,7 +2025,8 @@ fun VoidAlliancesApp(
                                     }
                                     add(
                                         HudChromeAction(
-                                            icon = HudIcons.Settings,
+                                            icon = HudAssets.TopSettings,
+                                            untinted = true,
                                             onClick = { showSettings = true },
                                             alert = hasRaidUnread || unreadEmpireEvents > 0,
                                         ),
@@ -2075,6 +2101,7 @@ fun VoidAlliancesApp(
                                 onOpsClick = { hudOpsExpanded = !hudOpsExpanded },
                                 onHomeClick = { galaxyMapActions.cycleHome() },
                                 onFleetClick = { showFleetTroops = true },
+                                fleetCount = hudFleetCount,
                             )
                         },
                     )
