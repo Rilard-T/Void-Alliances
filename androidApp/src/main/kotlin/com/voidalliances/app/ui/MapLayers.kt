@@ -1109,12 +1109,15 @@ fun SystemMapLayer(
                 // не наезжает на подпись планеты и на саму иконку флота.
                 val badgeWidth = 88.dp
                 val badgeHeight = 18.dp
-                val badgeX = (iconX + 10.dp)
+                // [V27-05] Плашка флота `A` отодвинута от названия планеты:
+                // больше 10 dp вправо и выше на 40 dp, затем `freeMarkerTop`
+                // добирает пересечение с прямоугольниками подписей.
+                val badgeX = (iconX + 18.dp)
                     .coerceAtMost((maxW - 92.dp).coerceAtLeast(6.dp))
                 // [V29-03] Плашка не закрывает подпись планеты: при пересечении
                 // уходит под или над ней, а не поверх текста в центре.
                 val badgeY = freeMarkerTop(
-                    desiredTop = (iconY - 34.dp).coerceAtLeast(4.dp),
+                    desiredTop = (iconY - 40.dp).coerceAtLeast(4.dp),
                     left = badgeX,
                     width = badgeWidth,
                     height = badgeHeight,

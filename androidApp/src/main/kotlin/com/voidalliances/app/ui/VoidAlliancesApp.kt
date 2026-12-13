@@ -757,7 +757,10 @@ fun VoidAlliancesApp(
                             clearSelection()
                             selectedCitadelId = citadel.id
                         },
-                        showLabels = visorVisible && !overlayOpen,
+                        // [V41-04] При открытом окне аномалии 2D-рамки событий
+                        // остаются на карте: иначе от события оставался голый
+                        // жёлтый ромб без рамки и подписи.
+                        showLabels = visorVisible && (!overlayOpen || selectedAnomalyId != null),
                         now = now,
                         modifier = Modifier
                             .fillMaxSize()

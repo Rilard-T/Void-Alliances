@@ -645,11 +645,19 @@ fun VisorModalHeader(
             .fillMaxWidth()
             .clip(headerShape)
             .background(VisorColors.BgDeep, headerShape)
-            .border(1.dp, VisorColors.BorderSubtle, headerShape)
+            .border(1.dp, VisorColors.BorderActive.copy(alpha = 0.55f), headerShape)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // [V27-07] Единый маркер Visor HUD v2.2 во всех модальных оболочках:
+        // циановая полоса слева от заголовка и активный контур шапки.
+        Box(
+            Modifier
+                .width(2.dp)
+                .height(18.dp)
+                .background(accent, RoundedCornerShape(1.dp)),
+        )
         if (hudIcon != null) {
             HudGlyph(icon = hudIcon, size = 18.dp, tint = HudColors.Accent)
         } else if (leading != null) {

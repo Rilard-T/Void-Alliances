@@ -2,6 +2,32 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## `[V42]` + `[V41-polish2]` — ночной проход: HUD v2.2, камера и баги трекера (`work/v42-overnight-hud-camera`)
+
+- **База:** ветка `work/v42-overnight-hud-camera` создана от `main` (`0dce490`/`2bbb61f`, куда уже влита `work/v41-visor-hud-assets` с 43 PNG-ассетами). В `main` напрямую ничего не пушилось.
+- **Проверка:** `gradle test` — `BUILD SUCCESSFUL`, 395+ тестов `PASSED` (включая новый `SystemCameraControllerTest`); `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. `assembleDebug` / `clean` / `--offline` не запускались. Локальная среда: Temurin JDK 17, Gradle 8.10.2, Android SDK 35.
+
+### Коммит 1 — `d2a7eb8` — `fix(v41): finish Visor HUD v2.2 polish pass`
+- **Пины планеты (`MapLayers.kt`):** в занятом пине внутри круга — иконка здания (краснеет при повреждении), в нижней тёмной плашке — только `УР. N`. Старые бейджи `[иконка] N` и `[+]` для V41 больше не рисуются (`!v41 &&`), пустой слот — только ассет `hud_orbital_pin_empty`.
+- **Подпись режима (`HudChrome.kt`):** шар дока `52 dp`, подпись `СИСТЕМА / ГАЛАКТИКА / БАЗА` — ровно под ним, внутри рамки дока, без обрезки нижним краем и Safe Area.
+- **Трапеция ресурсов:** текстовые `MTL/GAS/CRY/VC` убраны, остаётся `[иконка] формат` (`formatAmount`), ряд центрирован по вертикали трапеции, отступы `14 / 10 / 4 dp`.
+- **Верхний бар:** поиск и закладки скрываются вне `ГАЛАКТИКИ` (`V41HudTopBar` фильтрует `TopSearch`/`TopBookmark`); текст `1x` получил собственный отступ; красные точки `BadgeAlert` — отдельная точка без `!`, счётчики остались плашкой. `КОСМЕТИКА` и `АЛЬЯНС` добавлены в `НАСТРОЙКИ` (`onOpenCosmetics`, `onOpenAlliance`).
+- **Визорные клинья:** высота `24 dp`, ширина `196 dp`, `alpha 0.65f`; нижний правый скрывается при открытой панели `БАЗЫ` или шторке (`hideBottomRight`).
+
+### Коммит 2 — `d993036` — `feat(v42): one camera controller, locked base axis and light patrols`
+- **`core/render/SystemCameraController.kt`:** чистая математика без Android/GL. Один вход `CameraGoal` (`Overview`, `FocusFleet`, `BasePlanet(planetId, panelFraction)`); при смене цели текущая поза замораживается в `fromPose`, переход идёт по `t = 0..1` (ease-in-out, пиковая скорость `1.5`).
+- **`StarSystemRenderer.kt`:** переход `СИСТЕМА <-> БАЗА` ведёт контроллер (`syncBaseBlend` + `setGoal`); конфликтующие `snapToBase`/`clearFocus`/`panelShift` больше не пишут `baseBlend` напрямую. На `БАЗЕ` автоповорот выключен (`baseBlend < 0.5f`), `pitch` зажат `±22°`, `roll = 0f`.
+- **Тактический вид `СИСТЕМЫ`:** свайп в `Overview` без фокуса панорамирует по плоскости орбит (радиус до `MAX_PAN_RADIUS = 6`), 3D-вращения нет; pinch-зум без изменений.
+- **Патрули:** мелкие гарнизонные корабли убраны с карты `СИСТЕМЫ` (остаются флагманы/носители и миссии). На `БАЗЕ` 3 лёгких патруля: орбиты `1.28..1.52 × R`, разные скорости/направления/наклон, масштаб `0.20–0.24×`, проявление по `baseBlend`.
+- **Тесты:** `SystemCameraControllerTest` — переходы `Overview -> BasePlanet`, `BasePlanet -> Overview`, `FocusFleet -> BasePlanet`, `Home -> BasePlanet`, `BaseA -> BaseB`, возврат на середине выхода; шаг `16 мс`, ни один кадр не несёт больше 12% хода; экстремальные вертикальные свайпы держат `pitch` в `[-22, +22]`, `roll == 0`.
+
+### Коммит 3 — `fix(v41-bugs): anomaly frames, fleet badge, splash and modal headers`
+- **`V41-04`:** при открытом окне аномалии 2D-рамки событий остаются на карте (`showLabels` не гаснет при `selectedAnomalyId`).
+- **`V27-05`:** плашка флота `A` сдвинута на `+18 dp` вправо и `-40 dp` вверх, `freeMarkerTop` дополнительно разводит её с названием планеты.
+- **`V27-06`:** пустые `ОФЛАЙН`-записи уже отфильтрованы в `LocalAuthoritativeServer` (`hasSummaryCounters`); подтверждено, правок не потребовалось.
+- **`V27-02`:** тяжёлой виньетки по периметру нет, остался мягкий нижний градиент под строкой статуса.
+- **`V27-07`:** все модалки (`ИМПЕРИЯ`, `ФЛОТ`, `ТЕХНОЛОГИИ`, `КОНТРАКТЫ`, `ЖУРНАЛ`, `КОСМЕТИКА`) используют общий `VisorModalHeader`; в шапку добавлена циановая полоса Visor HUD v2.2 и активный контур.
+
 ## `[V41]` — Visor HUD v2.2 на готовых PNG-ассетах (`work/v41-visor-hud-assets`)
 
 - **База:** ветка `work/v41-visor-hud-assets` создана от `8619c9b` (`main` + коммит `ui 2.2`, где лежат PNG-ассеты в `androidApp/src/main/res/drawable-nodpi/`). В `main` ветка не пушилась. Цель — PR в `main` для прогона CI `Build & Sign APK` (`gradle test`, `assembleRelease`).
