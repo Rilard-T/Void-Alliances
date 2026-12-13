@@ -125,6 +125,7 @@ object AssetDataCache {
                     val textures = PlanetTextureCatalog.forPlanet(planet)
                     getOrLoadBitmap(assets, textures.dayMap)
                     textures.emissiveMap?.let { getOrLoadBitmap(assets, it) }
+                    textures.specularMap?.let { getOrLoadBitmap(assets, it) }
                 }
             }.onFailure { error ->
                 Log.w(TAG, "Planet texture preload failed: $error")

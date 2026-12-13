@@ -4,7 +4,7 @@
 
 ## `[V41a-polish]` — safe area, крупные хитбоксы HUD, ось планеты на БАЗЕ и мелкие фиксы
 
-- **База:** ветка `work/v41a-hud-chrome` заново создана от `main` (`8808873`, PR #4 уже смёржен). В `main` напрямую не пушилось: изменения ждут PR для прогона `Build & Sign APK`.
+- **База:** ветка `work/v41a-hud-chrome` заново создана от `main` (`8808873`, PR #4 уже смёржен), затем в неё влит актуальный `main` (`c616897`) и ветка влита в `main` merge-коммитом.
 - **Статус проверки:** Gradle-среды в этой сессии нет (нет JDK, `gradle` и Android SDK), поэтому `gradle test` и `gradle -p androidApp compileDebugKotlin` локально не запускались. Локально — только статическая проверка диффа. Реальный прогон — в CI после открытия PR.
 - **[V41a] Safe Area (`HudChrome.kt`).** `SciFiTopBar` и `SciFiBottomDock` получили `windowInsetsPadding(WindowInsets.safeDrawing)` плюс внешний отступ `padding(horizontal = 12.dp, vertical = 8.dp)`: угловые кнопки не упираются в скругления и вырез экрана. Внутренняя высота бара сохранена и живёт во вложенном `Box`.
 - **[V41a] Размеры и хитбоксы (`HudChrome.kt`).** Бар: высота `46 dp` (было `38`), профиль `38 dp`, правые скошенные кнопки `40 x 40 dp` с иконками `21 dp` (кнопка со значением скорости — `52 x 40 dp`), выше и читаемее трапеция ресурсов. Док: `ОПЕРАЦИИ` и `ДОМ` — `44 dp`, действие БАЗЫ — `44 x 44 dp`, крылья режимов — `46 dp`, `BottomDockOrb` — `60 dp` с подписью активного режима и выступом над линией дока, карточка `ФЛОТ` — `96 x 56 dp`, высота дока `64 dp`.
@@ -13,6 +13,25 @@
 - **[V41a] Мелкие фиксы.** `ContractsScreen.kt` печатает ресурсы компактно (`133.9K MTL`) через `formatAmount` вместо `toInt()`. `PlanetBaseSplitPanel` (`ActionDrawerPlanet.kt`) вынес подзаголовок `ТЕРРА · ОРБИТА 2 · ШТАБ УР. N` отдельной строкой на всю ширину панели: бейдж `ИНФРА 100%` больше не сжимает его.
 - **Инварианты:** тумблер `HUD: V41 / LEGACY` в `DEV MENU` не тронут, ресурсы только `MTL/GAS/CRY/VC`, детерминизм по `seed`, `@Serializable`-модели не менялись, `gradle clean` / `--offline` / `assembleDebug` не запускались.
 - **Изменённые файлы:** `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudChrome.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/StarSystem3DView.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/render/StarSystemRenderer.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ContractsScreen.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActionDrawerPlanet.kt`, `PROJECT_STATUS.md`.
+
+## Пайплайн текстур планет в Blender и интеграция в рендер (`feat/planet-textures-pipeline`)
+
+- **Статус:** выполнен на ветке `feat/planet-textures-pipeline` (ребейз на `origin/main` `8808873`, влит fast-forward в `main`).
+- **Скрипт запекания (`tools/bake_planets.py`):** воспроизводимый headless-пайплайн для **Blender 5.3.1** (`blender -b --python tools/bake_planets.py -- ...`).
+  - Режим по умолчанию `--mode equirect-seamless`: незеркальная сшивка нулевого меридиана `0°/360°`, сферическое сглаживание полюсов, запекание `CYCLES EMIT` (`Standard` Color Management) на полную UV-сферу `128×64` без вырожденных треугольников на полюсах в `1024×512` PNG (`seam_L1 = 0.00` по всем 16 картам); также сохранён режим `--mode triplanar` (`--box-blend 0.30`).
+  - **Пилот на `planet_home_vespera.jpg`:** отрендерены 3 превью-сферы (экватор на шве, северный полюс, ночная сторона) в `C:\Temp\planet_test\`, визуально подтверждены отсутствие шва `0°/360°`, гладкая полярная шапка без звёздочки-стяжки, блики океана и огни строго на суше вне полюсов и морей.
+  - **Вспомогательные карты:** маски воды/льда (`*_specular.png`), городские огни для `AEGIS`/`VESPERA`, **редкие бирюзово-изумрудные биолюминесцентные узлы вдоль разломов и кратеров** для `XYLAR` (`planet_xylar_emissive.png`), лавовые трещины для `volcanic_01..03`, кристаллические разломы для `ice_crystal_01..02` и аванпосты для колонизированных нейтральных миров (`*_colonized_emissive.png`).
+- **Ассеты и OTA (`ota-assets/textures/planets/` + `ota/ota-manifest.json`):**
+  - 43 файла PNG (`1024×512`), суммарный вес **15.14 МБ** (`15 880 004` байт) вместо прежних ~88.5 МБ (`92.8 МБ` архив при `2048×1024`). Устаревшие неиспользуемые карты удалены; `planet_gas_giant.png` и `planet_toxic.png` сжаты до `1024×512`, а `planet_toxic_colonized_emissive.png` (`100.9 КБ`) перегенерирована напрямую из `planet_toxic.png` (свечение кислотных бассейнов + аванпосты на сухой коре).
+  - Манифест `ota/ota-manifest.json` обновлён (`version = 2`, `revision = 2026-12-13`, 43 записи с точными `size`/`sha256`); `ota-pack.zip` в репозиторий не добавлялся.
+- **Интеграция в `androidApp/`:**
+  - `Shaders.kt` (`PLANET_FRAG`): добавлены опциональные `uHasSpecular` и `uSpecularMap` (при `0` работает прежняя ветка `specular *= 0.35`, старые карты не ломаются); освещение `uLightDir` от звезды сохранено.
+  - `PlanetTextureCatalog.kt`: добавлен `specularMap: String? = null` в `PlanetTextures`, привязка домашних карт `AEGIS`, `VESPERA`, `XYLAR` и детерминированный выбор вариантов `01/02/03` от `planet.id` через FNV-1a (без `Math.random()`).
+  - `StarSystemRenderer.kt`, `PlanetRenderer.kt`, `Planet3DView.kt`, `AssetDataCache.kt`: загрузка, предзагрузка и биндинг `uSpecularMap` на texture unit 2, проброс `planetId`.
+- **Проверки:**
+  - Python-аудит `ota/ota-manifest.json` и `PlanetTextureCatalog.kt`: `43/43` файлов присутствуют, размеры и `SHA-256` совпадают 1-в-1, неиспользуемых/пропущенных путей нет.
+  - `git diff` чист от `Math.random()`, `git diff --check` без ошибок, `assembleDebug` не запускался.
+  - `gradle test --offline` и `gradle -p androidApp compileDebugKotlin --offline` (Gradle 8.7) на локальной Windows-машине не прошли из-за отсутствия JDK 17 (установлен только JDK 19) и офлайн-кэша AGP 8.7.3 в кэше Gradle 8.7 (сборка и тесты проверяются в CI).
 
 ## `[V41a]` — каркас дизайн-системы HUD V41: верхний бар и нижний док под тумблером
 

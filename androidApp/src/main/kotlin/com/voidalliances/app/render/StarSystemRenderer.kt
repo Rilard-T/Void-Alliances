@@ -956,8 +956,10 @@ class StarSystemRenderer(
             val textures = texturesFor(renderPlanet)
             val dayMap = textureProvider.texture(textures.dayMap)
             val emissiveMap = textures.emissiveMap?.let(textureProvider::texture)
+            val specularMap = textures.specularMap?.let(textureProvider::texture)
             planetProgram.setInt("uHasTexture", if (dayMap != null) 1 else 0)
             planetProgram.setInt("uHasEmissive", if (emissiveMap != null) 1 else 0)
+            planetProgram.setInt("uHasSpecular", if (specularMap != null) 1 else 0)
             // [V25-01] На БАЗЕ уважаем ручной пресет свечения из настроек.
             val baseEmissive = if (index == baseIdx) PlanetLightSettings.emissive else 1f
             planetProgram.setFloat("uEmissiveStrength", textures.emissiveStrength * baseEmissive)
@@ -968,6 +970,10 @@ class StarSystemRenderer(
             if (emissiveMap != null) {
                 planetProgram.setInt("uEmissiveMap", 1)
                 emissiveMap.bind(1)
+            }
+            if (specularMap != null) {
+                planetProgram.setInt("uSpecularMap", 2)
+                specularMap.bind(2)
             }
             meshCache.get(MeshKeys.PLANET).draw()
 

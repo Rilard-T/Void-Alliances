@@ -35,11 +35,12 @@ class PlanetRenderer(
     initialSlots: List<BuildingSlot> = emptyList(),
     // [V23-02] Длительность подлёта задаётся до первого кадра.
     approachDurationMs: Long = APPROACH_DURATION_MS,
+    private val planetId: String = "",
 ) : android.opengl.GLSurfaceView.Renderer {
 
     private val meshCache = MeshCache(meshProvider)
     private val materialProvider = DefaultMaterialProvider()
-    private val planetTextures = PlanetTextureCatalog.forPlanet(biome, ownerId, capitalFaction)
+    private val planetTextures = PlanetTextureCatalog.forPlanet(biome, ownerId, capitalFaction, planetId)
 
     private var planetProgram: GlProgram? = null
     private var atmosphereProgram: GlProgram? = null
@@ -376,12 +377,14 @@ class PlanetRenderer(
         }
     }
 
-    /** Binds the day/night pair for this planet and toggles the shader texture path. */
+    /** Binds the day/night/specular maps for this planet and toggles the shader texture path. */
     private fun bindPlanetTextures(program: GlProgram) {
         val dayMap = textureProvider.texture(planetTextures.dayMap)
         val emissiveMap = planetTextures.emissiveMap?.let(textureProvider::texture)
+        val specularMap = planetTextures.specularMap?.let(textureProvider::texture)
         program.setInt("uHasTexture", if (dayMap != null) 1 else 0)
         program.setInt("uHasEmissive", if (emissiveMap != null) 1 else 0)
+        program.setInt("uHasSpecular", if (specularMap != null) 1 else 0)
         program.setFloat("uEmissiveStrength", planetTextures.emissiveStrength * PlanetLightSettings.emissive)
         if (dayMap != null) {
             program.setInt("uDayMap", 0)
@@ -390,6 +393,10 @@ class PlanetRenderer(
         if (emissiveMap != null) {
             program.setInt("uEmissiveMap", 1)
             emissiveMap.bind(1)
+        }
+        if (specularMap != null) {
+            program.setInt("uSpecularMap", 2)
+            specularMap.bind(2)
         }
     }
 
