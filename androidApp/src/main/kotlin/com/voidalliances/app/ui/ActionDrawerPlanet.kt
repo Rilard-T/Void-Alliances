@@ -14,6 +14,7 @@ import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.FlagshipLoadoutTemplate
 import com.voidalliances.core.model.FlagshipNames
 import com.voidalliances.core.model.FlagshipUpgrade
@@ -212,8 +213,17 @@ fun PlanetActionContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            VisorText("СКЛАД И ДОБЫЧА В ЧАС", style = VisorType.micro, color = accent)
-            VisorText("ЛИМИТ ${formatAmount(storageCap)}", style = VisorType.micro, color = VisorColors.TextDim)
+            // [V40-04] Правая метка `ЛИМИТ` остаётся внутри панели на 800x360:
+            // левая подпись забирает свободную ширину и режется, а не выдавливает соседа.
+            VisorText(
+                "СКЛАД И ДОБЫЧА В ЧАС",
+                style = VisorType.micro,
+                color = accent,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            VisorText("ЛИМИТ ${formatAmount(storageCap)}", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 1)
         }
         VisorStatWell(modifier = Modifier.fillMaxWidth()) {
             HudResourceReadout(VisorIcons.ResourceMetal, localResources.metal, VisorColors.Metal, 11.dp)
@@ -645,16 +655,6 @@ fun RemotePlanetActionContent(
     // Корабли или гарнизон изменились (потери, возврат флота): подрезаем выбранный
     // флот и десант по живому состоянию выбранной планеты-источника.
     val availableShips = selectedOrigin.stationedFleet.filterValues { it > 0 }
-    LaunchedEffect(selectedOrigin.id, availableShips) {
-        val clampedShips = selectedShips.mapNotNull { (ship, count) ->
-            val max = availableShips[ship] ?: 0
-            val next = count.coerceAtMost(max)
-            if (next > 0) ship to next else null
-        }.toMap()
-        if (clampedShips != selectedShips) {
-            selectedShips = clampedShips
-        }
-    }
     LaunchedEffect(selectedOrigin.id, selectedOrigin.garrison, selectedShips) {
         if (selectedTroops.isNotEmpty()) {
             val normalized = FleetLoadout.planForMission(
@@ -675,6 +675,42 @@ fun RemotePlanetActionContent(
             onFlagshipChange(selectedOrigin.id, flagship)
         }
     }
+    // [V40-03] Загруженный ангар флагмана: эти эскорты уже списаны с орбиты
+    // в `flagshipLoads`, но летят вместе с носителем. Считаем их доступными
+    // и сразу подставляем в счётчики, а не сбрасываем в 0.
+    val loadedEscorts = state.flagshipLoads
+        .firstOrNull { it.planetId == selectedOrigin.id && it.flagship == flagship }
+        ?.escorts.orEmpty()
+        .filterKeys { FlagshipHangar.isHangarCapable(it) }
+        .filterValues { it > 0 }
+    LaunchedEffect(selectedOrigin.id, flagship, loadedEscorts) {
+        if (flagship != null) {
+            var next = selectedShips
+            var changed = false
+            if ((next[flagship] ?: 0) < 1) {
+                next = next + (flagship to 1)
+                changed = true
+            }
+            loadedEscorts.forEach { (ship, count) ->
+                if ((next[ship] ?: 0) < count) {
+                    next = next + (ship to count)
+                    changed = true
+                }
+            }
+            if (changed) selectedShips = next
+        }
+    }
+    // Живые счётчики кораблей: орбита планеты + загруженный ангар флагмана.
+    LaunchedEffect(selectedOrigin.id, availableShips, loadedEscorts) {
+        val clampedShips = selectedShips.mapNotNull { (ship, count) ->
+            val max = (availableShips[ship] ?: 0) + (loadedEscorts[ship] ?: 0)
+            val next = count.coerceAtMost(max)
+            if (next > 0) ship to next else null
+        }.toMap()
+        if (clampedShips != selectedShips) {
+            selectedShips = clampedShips
+        }
+    }
     val selectedFleet = selectedShips.filterValues { it > 0 }
     val combatAvailable = FleetLoadout.combatShips(availableShips)
     val transportAvailable = FleetLoadout.transportShips(availableShips)
@@ -683,6 +719,12 @@ fun RemotePlanetActionContent(
     // [QA-02] Носитель не участвует в выборе счётчиков `− / + / MAX` ни в одном
     // режиме вылета: он закреплён в шапке ядра флота (штурм, аномалия, переброска).
     val escortAvailable = combatAvailable.filterKeys { it.hull != ShipClass.CARRIER }
+        .toMutableMap()
+        .apply {
+            loadedEscorts.forEach { (ship, count) ->
+                if (ship.hull != ShipClass.CARRIER) put(ship, (get(ship) ?: 0) + count)
+            }
+        }
     // Разведка летит без носителя: он не подставляется как `1/1` и не учитывается.
     val spyFleet = combatSelectedFleet.filterKeys { it.hull != ShipClass.CARRIER }
     val samePlanetBlocked = isOwnTarget && selectedOrigin.id == targetPlanet.id
@@ -728,7 +770,10 @@ fun RemotePlanetActionContent(
             ) {
                 selectableOrigins.forEach { origin ->
                     VisorChip(
-                        label = "${shortLabel(origin.name, 20)} · ${FleetLoadout.combatShips(origin.stationedFleet).values.sum()}",
+                        // [V40-04] Полное имя планеты без `HELIOS PRI...`;
+                        // ряд уже в горизонтальном скролле, ширина адаптивная.
+                        label = "${origin.name.uppercase(Locale.US)} · " +
+                            FleetLoadout.combatShips(origin.stationedFleet).values.sum(),
                         selected = origin.id == selectedOrigin.id,
                         accent = accent,
                         onClick = {
@@ -1304,7 +1349,7 @@ fun RemotePlanetActionContent(
             tabIndex == 1 -> "РАЗВЕДКА"
             tabIndex == 2 -> "ТРАНСПОРТ"
             targetPlanet.ownerId == null -> "КОЛОНИЗАЦИЯ"
-            else -> "ОТПРАВИТЬ ФЛОТ · АТАКА"
+            else -> "ОТПРАВИТЬ ФЛОТ • АТАКА"
         }
         VisorPrimaryButton(
             label = launchLabel,
@@ -1417,17 +1462,23 @@ fun PlanetBaseSplitPanel(
                     tint = accent,
                     size = if (compact) 13.dp else 15.dp,
                 )
+                // [V40-04] Имя колонии и подпись режутся внутри своей колонки,
+                // поэтому бейдж `ИНФРА` справа не выдавливается за панель.
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     VisorText(
                         planet.name.uppercase(Locale.US),
                         style = VisorType.label,
                         color = VisorColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                     VisorText(
                         "${planet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${planet.orbit} · " +
                             "ШТАБ УР. ${planet.hqLevel}",
                         style = VisorType.micro,
                         color = VisorColors.TextDim,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
                 if (damagedCount > 0) {

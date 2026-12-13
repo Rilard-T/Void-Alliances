@@ -75,6 +75,9 @@ fun StarSystem3DView(
     // ширины, поэтому смена ширины не даёт скачка кадра. `null` — значение
     // рендерера по умолчанию (`BASE_SCREEN_SHIFT_NDC`).
     baseScreenShiftNdc: Float? = null,
+    // [V40-01] Автоповорот планет: `false`, пока на БАЗЕ выбран слот/здание
+    // (касание сферы ставит ту же паузу внутри `applyDrag`/touch).
+    autoRotate: Boolean = true,
 ) {
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
     val activeSystemId = systemId ?: ownPlanet?.systemId
@@ -125,6 +128,7 @@ fun StarSystem3DView(
         // [V25-01] Экран БАЗА ведёт тот же рендерер: буфер слотов и
         // DEV-косметика выбранной колонии.
         renderer.baseProjection = baseProjection
+        renderer.autoRotate = autoRotate
         if (baseScreenShiftNdc != null) renderer.baseScreenShiftNdc = baseScreenShiftNdc
         scene.basePlanetOverride = basePlanetOverride
     }
@@ -279,6 +283,12 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         renderer.markActive()
+        // [V40-01] Палец на сфере останавливает автоповорот планет, чтобы пины
+        // построек не уезжали за горизонт во время жеста.
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> renderer.setTouchActive(true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> renderer.setTouchActive(false)
+        }
         scaleDetector.onTouchEvent(event)
         if (scaleDetector.isInProgress) {
             moved = true
@@ -327,6 +337,7 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                renderer.setTouchActive(false)
                 if (pinchGesture) {
                     // После зума камера должна остановиться там, где её оставили.
                     renderer.stopMomentum()

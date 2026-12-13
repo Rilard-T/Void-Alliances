@@ -787,6 +787,10 @@ fun VoidAlliancesApp(
                             baseSnap = baseEntrySnap,
                             // [V39-04] Сдвиг под панель считается из её ширины.
                             baseScreenShiftNdc = BASE_SCREEN_SHIFT_NDC,
+                            // [V40-01] На БАЗЕ автоповорот стоит, пока выбран
+                            // слот/здание: пины построек не уходят за горизонт.
+                            autoRotate = !(scale == MapScale.BASE &&
+                                (selectedSlotId != null || planetPanelOpen || showBaseSlots)),
                             modifier = Modifier.fillMaxSize().zIndex(0f),
                         )
                         if (scale == MapScale.SYSTEM) {
@@ -2138,6 +2142,19 @@ fun VoidAlliancesApp(
                                     },
                                     onLaunchMission = { origin, missionType, ships, troops, cargo ->
                                         run {
+                                            // [V40-03] Эскорт флагмана лежит в ангаре
+                                            // (`flagshipLoads`), а не на орбите:
+                                            // перед вылетом возвращаем его на планету.
+                                            ships.keys
+                                                .firstOrNull { it.hull == ShipClass.CARRIER }
+                                                ?.let { carrier ->
+                                                    val load = state.flagshipLoads.firstOrNull {
+                                                        it.planetId == origin.id && it.flagship.id == carrier.id
+                                                    }
+                                                    if (load != null && load.escorts.isNotEmpty()) {
+                                                        game.unloadFlagship(origin.id, carrier)
+                                                    }
+                                                }
                                             game.launchFleet(
                                                 LaunchFleetRequest(
                                                     originPlanetId = origin.id,
@@ -2171,6 +2188,19 @@ fun VoidAlliancesApp(
                                     },
                                     onRaid = { origin, ships ->
                                         run {
+                                            // [V40-03] Эскорт флагмана из ангара
+                                            // возвращается на планету перед вылетом
+                                            // на боевой сигнал.
+                                            ships.keys
+                                                .firstOrNull { it.hull == ShipClass.CARRIER }
+                                                ?.let { carrier ->
+                                                    val load = state.flagshipLoads.firstOrNull {
+                                                        it.planetId == origin.id && it.flagship.id == carrier.id
+                                                    }
+                                                    if (load != null && load.escorts.isNotEmpty()) {
+                                                        game.unloadFlagship(origin.id, carrier)
+                                                    }
+                                                }
                                             game.raidAnomaly(
                                                 RaidAnomalyRequest(
                                                     originPlanetId = origin.id,
@@ -2324,7 +2354,9 @@ fun VoidAlliancesApp(
                             // [V27-02] Низ панели поднят выше дока: док остаётся
                             // по центру экрана и не уходит под правую панель.
                             // [V28-02] На 800×360 отступы рассчитаны по высоте экрана.
-                            .padding(top = basePanelTop, bottom = basePanelBottom, end = 8.dp)
+                            // [V40-04] Больше отступа справа: правый край панели
+                            // (`ИНФРА`, `ЛИМИТ`) не уходит за экран при `105%` HUD.
+                            .padding(top = basePanelTop, bottom = basePanelBottom, end = 12.dp)
                             .graphicsLayer { translationX = basePanelShift * size.width }
                             .zIndex(15f),
                         fleetContent = {

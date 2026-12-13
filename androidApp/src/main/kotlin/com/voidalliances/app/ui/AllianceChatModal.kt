@@ -236,7 +236,10 @@ fun AllianceCompactModal(
                                     onMessageInputChange("")
                                 }
                             },
-                            modifier = Modifier.weight(1f, fill = false),
+                            // [V40-04] Список сообщений занимает всю свободную
+                            // высоту IME-области (`weight(1f)`), поэтому шапка
+                            // `[TAG] ...` остаётся закреплённой сверху.
+                            modifier = Modifier.weight(1f),
                         )
                     }
                     AllianceTab.MEMBERS -> {
