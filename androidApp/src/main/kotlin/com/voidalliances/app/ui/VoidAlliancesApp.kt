@@ -1138,12 +1138,12 @@ fun VoidAlliancesApp(
                                             counter = availableTech.takeIf { it > 0 }?.toString(),
                                         ),
                                     )
-                                    add(HudChromeAction(HudAssets.TopSearch, untinted = true, onClick = { showCosmetics = true }))
                                     add(HudChromeAction(HudAssets.TopLog, untinted = true, onClick = cycleSimulationSpeed, label = speedLabel))
                                     if (BuildConfig.ENABLE_DEV_MENU) {
                                         add(
                                             HudChromeAction(
-                                                icon = HudIcons.Wrench,
+                                                icon = HudAssets.TopSearch,
+                                                untinted = true,
                                                 onClick = { showAdminPanel = !showAdminPanel },
                                                 active = showAdminPanel,
                                             ),
@@ -1676,12 +1676,12 @@ fun VoidAlliancesApp(
                                             counter = availableTech.takeIf { it > 0 }?.toString(),
                                         ),
                                     )
-                                    add(HudChromeAction(HudAssets.TopSearch, untinted = true, onClick = { showCosmetics = true }))
                                     add(HudChromeAction(HudAssets.TopLog, untinted = true, onClick = cycleSimulationSpeed, label = speedLabel))
                                     if (BuildConfig.ENABLE_DEV_MENU) {
                                         add(
                                             HudChromeAction(
-                                                icon = HudIcons.Wrench,
+                                                icon = HudAssets.TopSearch,
+                                                untinted = true,
                                                 onClick = { showAdminPanel = !showAdminPanel },
                                                 active = showAdminPanel,
                                             ),
@@ -2017,7 +2017,8 @@ fun VoidAlliancesApp(
                                     if (BuildConfig.ENABLE_DEV_MENU) {
                                         add(
                                             HudChromeAction(
-                                                icon = HudIcons.Wrench,
+                                                icon = HudAssets.TopSearch,
+                                                untinted = true,
                                                 onClick = { showAdminPanel = !showAdminPanel },
                                                 active = showAdminPanel,
                                             ),

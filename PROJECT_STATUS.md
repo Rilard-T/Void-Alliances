@@ -13,8 +13,10 @@
 - **Визорные вставки:** `VisorEdges` выводит четыре угловых ассета `hud_visor_edge_*` с `alpha = 0.75f` на `zIndex(3f)` — поверх 3D-сцены и под кнопками HUD.
 - **Панель `БАЗА` (`ActionDrawerPlanet.kt`):** задник на `hud_panel_frame_bg`, вкладки `СЛОТЫ/ФЛОТ/ИНФО` на `V41HudTabs` (`hud_tab_active/inactive`), кнопки на `V41ActionButton` (`hud_btn_action_glow/normal`). В LEGACY остаются `hudPanel`, `HudTabs` и `VisorSecondaryButton`.
 - **Орбитальные пины (`MapLayers.kt`, `PlanetBaseScreen`):** занятый слот — `hud_orbital_pin_occupied` с двойным циановым кольцом и тёмным бейджем `УР. X`, пустой — `hud_orbital_pin_empty` с `(+)`. `StarSystemRenderer.kt` не менялся: фиксы V40/V41a на месте (`BASE_PITCH_LIMIT = 0.3839724f` ≈ `±22°`, `autoRotate = scale != MapScale.BASE`, мгновенная остановка вращения).
+- **Правка вёрстки (`[V41-fix]`):** `HudAssetBg` рисует PNG через `ContentScale.Fit` вместо `FillBounds`, поэтому ассеты больше не сплющиваются. Визорные вставки держат своё соотношение `464 x 46` (`height = 34.dp` + `aspectRatio`), фон дока — `623 x 203`, кнопки верхнего бара — `129 x 101` (≈`52 x 46 dp`). Плашка ресурсов идёт на всю высоту бара, числа компактные (`HudType.ResourceValueCompact`, 13 sp). Верхний бар теперь ровно на шесть кнопок (`actions.take(6)`): альянс, контракты, технологии, скорость, DEV, настройки; кнопка косметики убрана из бара, чтобы уложиться в шесть. Кнопки `DEV` и `ЛОГ` и дальше доступны в LEGACY-каркасе.
 - **Инварианты:** ресурсы только `MTL/GAS/CRY/VC`, детерминизм по `seed`, `@Serializable`-модели не менялись, `assembleDebug` локально не запускался.
-- **Изменённые файлы:** `ui/hud/HudChrome.kt`, `ui/VoidAlliancesApp.kt`, `ui/ActionDrawerPlanet.kt`, `ui/MapLayers.kt`, `PROJECT_STATUS.md`.
+- **Изменённые файлы:** `ui/hud/HudChrome.kt`, `ui/hud/HudTokens.kt`, `ui/VoidAlliancesApp.kt`, `ui/ActionDrawerPlanet.kt`, `ui/MapLayers.kt`, `PROJECT_STATUS.md`.
+- **Повторная проверка после правки:** `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL in 42s` (то же единственное старое предупреждение).
 
 ## `[V41a-polish]` — safe area, крупные хитбоксы HUD, ось планеты на БАЗЕ и мелкие фиксы
 

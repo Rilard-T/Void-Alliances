@@ -1460,7 +1460,7 @@ fun PlanetBaseSplitPanel(
                 painter = painterResource(HudAssets.PanelFrameBg),
                 contentDescription = null,
                 modifier = Modifier.matchParentSize(),
-                contentScale = ContentScale.FillBounds,
+                contentScale = ContentScale.Fit,
             )
         }
         // [V38-02] Панель построек плотнее: меньше внутренних отступов, поэтому

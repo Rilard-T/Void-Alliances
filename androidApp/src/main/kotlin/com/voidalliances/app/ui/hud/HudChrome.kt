@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -122,12 +123,18 @@ fun HudAssetIcon(
     )
 }
 
-/** Подложка-ассет растягивается по размеру контейнера, содержимое лежит сверху. */
+/**
+ * Подложка-ассет поверх контейнера.
+ *
+ * [V41-fix] По умолчанию `ContentScale.Fit`: PNG не сплющивается под размер
+ * контейнера, а сохраняет свои пропорции и центрируется в нём.
+ */
 @Composable
 fun HudAssetBg(
     @DrawableRes asset: Int,
     modifier: Modifier = Modifier,
     alpha: Float = 1f,
+    contentScale: ContentScale = ContentScale.Fit,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     Box(modifier) {
@@ -135,7 +142,8 @@ fun HudAssetBg(
             painter = painterResource(asset),
             contentDescription = null,
             modifier = Modifier.matchParentSize(),
-            contentScale = ContentScale.FillBounds,
+            contentScale = contentScale,
+            alignment = Alignment.Center,
             alpha = alpha,
         )
         content()
@@ -281,7 +289,7 @@ fun SciFiTopBar(
             // Слева: профиль на `hud_top_profile_bg` и контекстная подпись экрана.
             HudPressSurface(
                 onClick = onProfileClick,
-                modifier = Modifier.align(Alignment.CenterStart).height(height),
+                modifier = Modifier.align(Alignment.CenterStart).height(height).widthIn(min = 160.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 HudAssetBg(HudAssets.TopProfileBg, Modifier.matchParentSize())
@@ -307,12 +315,12 @@ fun SciFiTopBar(
             // Центр: плашка ресурсов на `hud_top_resources_bg`.
             HudAssetBg(
                 asset = HudAssets.TopResourcesBg,
-                modifier = Modifier.align(Alignment.Center).height(40.dp),
+                modifier = Modifier.align(Alignment.Center).height(height),
             ) {
                 Row(
-                    Modifier.padding(horizontal = 24.dp).fillMaxHeight(),
+                    Modifier.padding(horizontal = 16.dp).fillMaxHeight(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     resources.forEach { resource ->
                         Row(
@@ -320,11 +328,11 @@ fun SciFiTopBar(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             if (resource.untinted) {
-                                HudAssetIcon(resource.icon, 16.dp)
+                                HudAssetIcon(resource.icon, 15.dp)
                             } else {
                                 HudGlyph(resource.icon, 15.dp, resource.tint)
                             }
-                            ChromeLabel(resource.value, HudType.ResourceValue, color = resource.tint)
+                            ChromeLabel(resource.value, HudType.ResourceValueCompact, color = resource.tint)
                             ChromeLabel(resource.label, HudType.Micro)
                         }
                     }
@@ -337,10 +345,12 @@ fun SciFiTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                actions.forEachIndexed { index, action ->
+                // [V41-fix] Ровно шесть кнопок и ширина по пропорциям ассетов:
+                // `129 x 101` (≈`59 x 46 dp`) и `164 x 131` для активной.
+                actions.take(6).forEachIndexed { index, action ->
                     val asset = when {
                         action.active -> HudAssets.TopBtnActive
-                        index == actions.lastIndex -> HudAssets.TopBtnEndcap
+                        index == actions.take(6).lastIndex -> HudAssets.TopBtnEndcap
                         else -> HudAssets.TopBtnNormal
                     }
                     HudPressSurface(
@@ -348,8 +358,9 @@ fun SciFiTopBar(
                         modifier = Modifier
                             .height(height)
                             .then(
-                                if (action.label != null) Modifier.widthIn(min = 54.dp)
-                                else Modifier.width(46.dp),
+                                if (action.label != null) Modifier.widthIn(min = 58.dp)
+                                else if (action.active) Modifier.width(51.dp)
+                                else Modifier.width(52.dp),
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -524,6 +535,8 @@ fun SciFiBottomDock(
             // Центр: `hud_bottom_dock_bg`, крылья соседних режимов и шар.
             HudAssetBg(
                 asset = HudAssets.BottomDockBg,
+                // [V41-fix] Контейнер по содержимому (крылья + шар), сам ассет
+                // рисуется через `Fit` и сохраняет пропорции `623 x 203`.
                 modifier = Modifier.align(Alignment.Center).height(height).widthIn(min = 300.dp),
             ) {
                 Row(
@@ -630,32 +643,34 @@ fun VisorEdges(
     alpha: Float = 0.75f,
 ) {
     Box(modifier.fillMaxSize()) {
+        // [V41-fix] Вставки `464 x 46` держат своё соотношение сторон.
+        val visorModifier = Modifier.height(34.dp).aspectRatio(464f / 46f)
         Image(
             painter = painterResource(HudAssets.VisorEdgeTopLeft),
             contentDescription = null,
-            modifier = Modifier.align(Alignment.TopStart).height(46.dp).fillMaxWidth(0.34f),
-            contentScale = ContentScale.FillBounds,
+            modifier = Modifier.align(Alignment.TopStart).then(visorModifier),
+            contentScale = ContentScale.Fit,
             alpha = alpha,
         )
         Image(
             painter = painterResource(HudAssets.VisorEdgeTopRight),
             contentDescription = null,
-            modifier = Modifier.align(Alignment.TopEnd).height(46.dp).fillMaxWidth(0.34f),
-            contentScale = ContentScale.FillBounds,
+            modifier = Modifier.align(Alignment.TopEnd).then(visorModifier),
+            contentScale = ContentScale.Fit,
             alpha = alpha,
         )
         Image(
             painter = painterResource(HudAssets.VisorEdgeBottomLeft),
             contentDescription = null,
-            modifier = Modifier.align(Alignment.BottomStart).height(46.dp).fillMaxWidth(0.34f),
-            contentScale = ContentScale.FillBounds,
+            modifier = Modifier.align(Alignment.BottomStart).then(visorModifier),
+            contentScale = ContentScale.Fit,
             alpha = alpha,
         )
         Image(
             painter = painterResource(HudAssets.VisorEdgeBottomRight),
             contentDescription = null,
-            modifier = Modifier.align(Alignment.BottomEnd).height(46.dp).fillMaxWidth(0.34f),
-            contentScale = ContentScale.FillBounds,
+            modifier = Modifier.align(Alignment.BottomEnd).then(visorModifier),
+            contentScale = ContentScale.Fit,
             alpha = alpha,
         )
     }
@@ -683,6 +698,7 @@ fun V41HudTabs(
                 HudAssetBg(
                     if (active) HudAssets.TabActive else HudAssets.TabInactive,
                     Modifier.matchParentSize(),
+                    contentScale = ContentScale.Fit,
                 )
                 ChromeLabel(
                     label.uppercase(),
@@ -716,6 +732,7 @@ fun V41ActionButton(
             if (glow) HudAssets.ActionGlow else HudAssets.ActionNormal,
             Modifier.matchParentSize(),
             alpha = if (enabled) 1f else 0.45f,
+            contentScale = ContentScale.Crop,
         )
         ChromeLabel(
             label.uppercase(),
