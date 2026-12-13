@@ -274,15 +274,15 @@ fun formatWhole(value: Double): String = value.roundToLong().toString()
 
 /**
  * Единая подпись кнопок ускорения и ФОРСАЖ по динамической цене в VC.
- * [V11-06] Бесплатное дожимание (`<= 60 с`, `cost == 0`) всегда читается
- * одинаково — «ЗАВЕРШИТЬ (0 VC)» — во всех очередях и миссиях.
+ * [V40-04] Бесплатное дожимание (`cost == 0`) читается как «ЗАВЕРШИТЬ»,
+ * без лишнего `(0 VC)`, во всех очередях и миссиях.
  */
 fun formatSpeedupLabel(
     cost: Long,
     isMission: Boolean = false,
     compact: Boolean = false,
 ): String = when {
-    cost <= 0L -> "ЗАВЕРШИТЬ (0 VC)"
+    cost <= 0L -> "ЗАВЕРШИТЬ"
     isMission -> "ФОРСАЖ · $cost VC"
     compact -> "УСКОР. · $cost VC"
     else -> "УСКОРИТЬ · $cost VC"
@@ -292,7 +292,8 @@ fun formatSpeedupLabel(
  * [V9-14] Подпись завершения/форсажа миссии на орбите:
  * - если таймер уже завершён (`remainingMs <= 0`), показываем чистое действие
  *   без `(0 VC)`: «ЗАБРАТЬ ОТЧЁТ» для разведки или «ЗАВЕРШИТЬ МИССИЮ»;
- * - при активном таймере в окне 1..60 с (`cost == 0`) остаётся «ЗАВЕРШИТЬ (0 VC)»;
+ * - при активном таймере в окне 1..60 с (`cost == 0`) показывается просто
+ *   «ЗАВЕРШИТЬ» без `(0 VC)`;
  * - при `cost > 0` показывается «ФОРСАЖ · N VC».
  */
 fun formatMissionCompleteLabel(
@@ -303,7 +304,7 @@ fun formatMissionCompleteLabel(
     remainingMs <= 0L ->
         if (missionType == com.voidalliances.core.model.MissionType.SPY) "ЗАБРАТЬ ОТЧЁТ"
         else "ЗАВЕРШИТЬ МИССИЮ"
-    cost <= 0L -> "ЗАВЕРШИТЬ (0 VC)"
+    cost <= 0L -> "ЗАВЕРШИТЬ"
     else -> "ФОРСАЖ · $cost VC"
 }
 

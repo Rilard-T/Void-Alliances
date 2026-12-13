@@ -2,6 +2,20 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## `[V40-01]`…`[V40-04]` — ось планеты и пауза вращения, метки событий 1-в-1, эскорт флагмана и мелкие UI-фиксы
+
+- **База:** ветка `work/v40-fixes-4d40db6` от `main` (`4d40db6`). Изменения подготовлены, PR в `main` для прогона `Build & Sign APK`.
+- **[V40-01] Ось планеты и пауза вращения (`StarSystemRenderer.kt`, `StarSystem3DView.kt`, `VoidAlliancesApp.kt`).**
+  - Наклон камеры на `БАЗЕ` ограничен `±22°` (`BASE_PITCH_LIMIT = 0.3839724f` вместо 25°): сфера вращается пальцем строго по `yaw` вокруг вертикальной оси, полюса не заваливаются. Осевой наклон планеты (`tiltDeg`) не меняется.
+  - Новый флаг `renderer.autoRotate` (из UI при выбранном слоте, открытой панели или модалке слотов) и `renderer.setTouchActive()` (касание сферы) останавливают авто-вращение планет. Фаза вращения замораживается, после возобновления продолжается без рывка.
+  - Выход с `БАЗЫ` гасит `focusBlend` и возвращает `currentShiftNdc = FOCUS_SCREEN_SHIFT_NDC` в том же кадре, где `baseBlend` дошёл до 0, — остаточный скачок масштаба/позиции `СИСТЕМА <-> БАЗА` убран.
+  - Камера в фокусе на флоте держит безопасную дистанцию до центра звезды (`STAR_SAFE_CAMERA_RADIUS = STAR_RENDER_RADIUS * 2.6`): сквозь солнце и корону не пролетает. Плавное слежение за кораблём сохранено.
+- **[V40-02] Метки событий.** `anomalyWorldPos()` возвращает точку с `Y = 0`; 2D-рамка аномалии (`MapLayers.kt`) центрирована ровно на этой проекции, подпись смещена вниз отдельно. Значок, рамка и хит-тест тапа совпадают 1-в-1 в едином финальном проходе `drawAnomalyMarkers()` с `glDisable(GL_DEPTH_TEST)`.
+- **[V40-03] Эскорт флагмана.** `ActionDrawerPlanet.kt` и `ActionDrawerObjects.kt`: загруженный ангар (`flagshipLoads.escorts`) добавляется в счётчики доступных кораблей и автоматически подставляется при выборе флагмана; `−`, `+`, `ВСЕ` работают как ручная правка. `VoidAlliancesApp.kt` перед `launchFleet`/`raidAnomaly` выгружает ангар на планету, иначе сервер не находит эскорт в `stationedFleet`.
+- **[V40-04] Мелкие UI-фиксы.** `PlanetBaseSplitPanel` не даёт правому краю (`ИНФРА`, `ЛИМИТ`) уйти за экран (обрезка текста в колонке, `end = 12.dp`); кнопка вылета — `ОТПРАВИТЬ ФЛОТ • АТАКА`; чипы `ИСТОЧНИК ВЫЛЕТА` показывают полные имена в горизонтальном скролле; `formatSpeedupLabel`/`formatMissionCompleteLabel` при `0 VC` пишут просто `ЗАВЕРШИТЬ`; чат альянса держит шапку `[TAG] ...` над списком сообщений с `weight(1f)`.
+- **Инварианты:** ресурсы только `MTL/GAS/CRY/VC`, детерминизм по `seed`, `@Serializable`-модели не менялись (новых полей нет), HUD v2.1 (`800x360`, `fontScale 1.0/1.3`), команды `gradle clean`/`--offline`/`assembleDebug` не запускались.
+- **Изменённые файлы:** `androidApp/src/main/kotlin/com/voidalliances/app/render/StarSystemRenderer.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/StarSystem3DView.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/MapLayers.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActionDrawerPlanet.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActionDrawerObjects.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/AllianceChatModal.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/VisorStyle.kt`, `PROJECT_STATUS.md`.
+
 ## `[V39-01]`…`[V39-04]` — телепорт флота, иконки событий поверх карты, дубль `ФЛОТ` и дёргание камеры
 
 - **Коммит в `main`:** `453777f` — `V39: возврат флота без телепорта, иконки событий поверх карты, дубль ФЛОТ и камера (#2)` (merge PR #2, база `19036a1`, код `d2d70e4`).

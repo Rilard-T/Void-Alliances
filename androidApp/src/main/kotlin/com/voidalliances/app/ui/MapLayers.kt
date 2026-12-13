@@ -902,16 +902,16 @@ fun SystemMapLayer(
                 val currentAnomaly by rememberUpdatedState(a)
                 val currentOnAnomaly by rememberUpdatedState(onAnomaly)
                 Box(
-                    // [V27-11] Ромб аномалии отодвинут от сферы планеты: он
-                    // висит под диском (и под подписью над ним), а не лежит
-                    // на поверхности планеты или на её краю.
+                    // [V40-02] Рамка аномалии центрирована ровно на точке
+                    // проекции `anomalyWorldPos()`: 24-dp ромб с тем же `Y = 0`
+                    // и той же `vpMatrix`, что и 3D-значок, — совпадение 1-в-1.
                     Modifier
-                        .offset(x = posX - 36.dp, y = posY + 18.dp)
+                        .offset(x = posX - 36.dp, y = posY - 12.dp)
                         .width(72.dp)
                         .pointerInput(a.id) { detectTapGestures { currentOnAnomaly(currentAnomaly) } },
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    Canvas(Modifier.padding(top = 20.dp).size(24.dp)) {
+                    Canvas(Modifier.size(24.dp)) {
                         val path = Path().apply {
                             moveTo(size.width / 2f, 0f)
                             lineTo(size.width, size.height / 2f)
@@ -928,7 +928,7 @@ fun SystemMapLayer(
                     if (selected) {
                         Box(
                             Modifier
-                                .padding(top = 48.dp)
+                                .padding(top = 28.dp)
                                 .background(VisorColors.Panel.copy(alpha = 0.88f), RoundedCornerShape(2.dp))
                                 .border(1.dp, anomalyColor.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
                                 .padding(horizontal = 5.dp, vertical = 2.dp),

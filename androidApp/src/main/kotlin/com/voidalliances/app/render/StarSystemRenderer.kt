@@ -146,6 +146,17 @@ class StarSystemRenderer(
     @Volatile private var basePlanetId: String? = null
     // [V26-04] `baseBlend` читает и UI-поток (границы наклона камеры), поэтому volatile.
     @Volatile private var baseBlend: Float = 0f
+    /**
+     * [V40-01] Автоповорот планет. `false` на БАЗЕ, пока выбран слот/здание
+     * или палец касается сферы: пины построек остаются на видимой стороне и не
+     * уезжают за горизонт. Фаза вращения замораживается без скачка.
+     */
+    @Volatile var autoRotate: Boolean = true
+    /** [V40-01] Палец на сфере: та же пауза автоповорота, что и у выбора слота. */
+    @Volatile private var touchActive: Boolean = false
+    private var spinFreezeSeconds: Double = 0.0
+    private var spinPhaseOffsetSeconds: Double = 0.0
+    private var spinActive: Boolean = true
     /** [V26-06] Окно доворота камеры на флот «спиной к звезде» после выбора. */
     private var focusAlignUntilMs: Long = 0L
     private var baseAnimStartMs: Long = 0L
@@ -279,6 +290,13 @@ class StarSystemRenderer(
         val fresh = PlanetTextureCatalog.forPlanet(planet)
         planetTexturesById[planet.id] = signature to fresh
         return fresh
+    }
+
+    /** [V40-01] Касание сферы ставит автоповорот на паузу до отпускания пальца. */
+    fun setTouchActive(active: Boolean) {
+        if (touchActive == active) return
+        touchActive = active
+        markActive()
     }
 
     fun applyDrag(dx: Float, dy: Float) {
@@ -580,6 +598,18 @@ class StarSystemRenderer(
         lastFrameNanos = frameNanos
 
         val now = nowMs
+        // [V40-01] Переход паузы автоповорота фиксирует фазу вращения: после
+        // возобновления планеты продолжают вращение без рывка.
+        val spinShouldRun = autoRotate && !touchActive
+        if (spinShouldRun != spinActive) {
+            val nowSec = simulationSeconds(now)
+            if (spinShouldRun) {
+                spinPhaseOffsetSeconds = spinFreezeSeconds - nowSec
+            } else {
+                spinFreezeSeconds = nowSec + spinPhaseOffsetSeconds
+            }
+            spinActive = spinShouldRun
+        }
         val planets = scene.planets
         // [V24-15] Индексы проекции обязаны совпадать с индексами Compose-слоя:
         // список аномалий уже отфильтрован по активному времени в `StarSystem3DView`,
@@ -606,6 +636,11 @@ class StarSystemRenderer(
                 if (baseBlend <= 0.001f) {
                     baseBlend = 0f
                     basePlanetId = null
+                    // [V40-01] Выход с БАЗЫ без скачка кадра: сдвиг под панель
+                    // и примесь фокуса гасятся в том же кадре, в котором
+                    // `baseBlend` дошёл до нуля.
+                    focusBlend = 0f
+                    currentShiftNdc = FOCUS_SCREEN_SHIFT_NDC
                     // [V36-01] Тап по планете во время отлёта с БАЗЫ раньше
                     // терялся: `setCameraFocus` выходит по guard-у `baseBlend > 0`
                     // и больше не вызывался. Применяем такой фокус ровно один
@@ -793,9 +828,20 @@ class StarSystemRenderer(
         val lookX = camTargetX + cosY * lateralOffset
         val lookY = camTargetY
         val lookZ = camTargetZ - sinY * lateralOffset
-        val eyeX = lookX + sinY * cosP * distance
-        val eyeY = lookY + sinP * distance
-        val eyeZ = lookZ + cosY * cosP * distance
+        var eyeX = lookX + sinY * cosP * distance
+        var eyeY = lookY + sinP * distance
+        var eyeZ = lookZ + cosY * cosP * distance
+        // [V40-01] Безопасная дистанция до центральной звезды: при фокусе на
+        // летящем флоте камера не пролетает сквозь солнце и его корону.
+        if (baseBlend < BASE_STAR_FADE_END) {
+            val eyeRadial = sqrt(eyeX * eyeX + eyeY * eyeY + eyeZ * eyeZ)
+            if (eyeRadial in 1e-4f..STAR_SAFE_CAMERA_RADIUS) {
+                val push = STAR_SAFE_CAMERA_RADIUS / eyeRadial
+                eyeX *= push
+                eyeY *= push
+                eyeZ *= push
+            }
+        }
         Matrix.setLookAtM(viewMatrix, 0, eyeX, eyeY, eyeZ, lookX, lookY, lookZ, 0f, 1f, 0f)
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
@@ -862,7 +908,10 @@ class StarSystemRenderer(
             // Planet sphere.
             // Fixed axial tilt (15-23 deg) + own spin: orbital motion (px/py/pz
             // above) stays independent from the planet's rotation around its poles.
-            val spinDeg = (simulationSeconds(now) * 4.5 % 360.0).toFloat()
+            // [V40-01] Пауза автоповорота: на БАЗЕ с выбранным слотом или под
+            // пальцем сфера стоит, пины построек не уходят за горизонт.
+            val spinSeconds = if (spinActive) simulationSeconds(now) + spinPhaseOffsetSeconds else spinFreezeSeconds
+            val spinDeg = (spinSeconds * 4.5 % 360.0).toFloat()
             val tiltDeg = 15f + ((renderPlanet.id.hashCode() and 0x7fffffff) % 9)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, px, py, pz)
@@ -2193,8 +2242,10 @@ class StarSystemRenderer(
 
     /** Статичная 3D-позиция сигнала/аномалии (без орбитального движения). */
     private fun anomalyWorldPos(anomaly: SpaceAnomaly, index: Int): FloatArray {
-        val (ax, ay, az) = OrbitalMotion.staticAnomalyPosition(index, anomaly)
-        return floatArrayOf(ax, ay, az)
+        val (ax, _, az) = OrbitalMotion.staticAnomalyPosition(index, anomaly)
+        // [V40-02] Одна точка привязки для 3D-маркера, 2D-рамки и тапа:
+        // маркер события стоит строго на эклиптике (`Y = 0`).
+        return floatArrayOf(ax, 0f, az)
     }
 
     /**
@@ -2269,8 +2320,11 @@ class StarSystemRenderer(
         /** Полный оборот для кратчайшего доворота по yaw. */
         const val TWO_PI = 6.2831855f
 
-        /** [V26-04] Предел наклона камеры на БАЗЕ: 25° от экватора. */
-        const val BASE_PITCH_LIMIT = 0.4363323f
+        /** [V40-01] Предел наклона камеры на БАЗЕ: ±22° от экватора. */
+        const val BASE_PITCH_LIMIT = 0.3839724f
+
+        /** [V40-01] Минимальная дистанция камеры до центра звезды (без пролёта сквозь солнце). */
+        const val STAR_SAFE_CAMERA_RADIUS = STAR_RENDER_RADIUS * 2.6f
 
         /**
          * [V26-04] При `baseBlend >= 0.85` сфера звезды и её корона имеют
