@@ -4,8 +4,8 @@
   "archives": [
     {
       "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "sha256": "c97d403d6ad9a56a45e8b976e4f40233ab2b122cc0e3064e99c0f5bc0008a3bf",
-      "size": 16317486
+      "sha256": "a1854003cedf23e8642a7f5e0030498ec18c2ada633fb9684e4e4ef5c2792d22",
+      "size": 15869293
     }
   ],
   "assets": [
@@ -260,8 +260,8 @@
     {
       "path": "textures/planets/planet_toxic_colonized_emissive.png",
       "url": "",
-      "size": 550366,
-      "sha256": "a7d27480ed30a7c357820f6e691014b49070a6a6dbe817ca32414c08643ea03f",
+      "size": 103351,
+      "sha256": "78f3d073685614ad4601a0aac53cefaeea368122a58183b92414ebf0e3db3fa4",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
       "archivePath": "textures/planets/planet_toxic_colonized_emissive.png"
     },

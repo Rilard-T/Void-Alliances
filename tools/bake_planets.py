@@ -729,6 +729,35 @@ def generate_ice_crystal_emissive(day: np.ndarray) -> np.ndarray:
     return np.clip(sharp[:, :, None] * tint, 0.0, 1.0)
 
 
+def generate_toxic_colonized_emissive(day: np.ndarray, seed_name: str = "planet_toxic") -> np.ndarray:
+    """Generate pixel-aligned acid pool glow + dry-crust outposts directly from planet_toxic.png."""
+    r = day[:, :, 0]
+    g = day[:, :, 1]
+    b = day[:, :, 2]
+
+    # Green acid crater basins: green strongly exceeds red and blue.
+    ratio_gr = g / np.maximum(r, 1e-4)
+    acid_pool = (
+        smoothstep(1.16, 1.38, ratio_gr)
+        * smoothstep(0.26, 0.52, g)
+        * smoothstep(0.18, 0.44, g - b)
+    )
+    acid_pool_smooth = np.clip(gaussian_approx_blur(acid_pool, radius=2, passes=2), 0.0, 1.0)
+
+    # Inner bright acid vents/rims aligned directly to the green basins of planet_toxic.png
+    inner_pool = smoothstep(0.55, 0.95, acid_pool_smooth)
+    pool_center = gaussian_approx_blur(inner_pool, radius=8, passes=2)
+    acid_intensity = np.clip(inner_pool * (0.28 + 0.52 * pool_center), 0.0, 0.80)
+    acid_intensity = np.where(acid_intensity < 0.04, 0.0, acid_intensity)
+    acid_tint = np.array([0.32, 0.95, 0.22], dtype=np.float32)
+    acid_glow = acid_intensity[:, :, None] * acid_tint
+
+    # Colonized outposts strictly on dry sulfur/basalt crust outside acid basins & poles.
+    outposts = generate_city_lights(day, water_mask=acid_pool_smooth, seed_name=seed_name, density=0.45, palette="outpost")
+    combined = np.clip(acid_glow + outposts, 0.0, 1.0)
+    return np.where(combined < 0.04, 0.0, combined)
+
+
 # ---------------------------------------------------------------------------
 # Pilot 3D sphere verification renders (equator seam, pole, night side)
 # ---------------------------------------------------------------------------
@@ -960,24 +989,42 @@ def process_planet(
         print(f"[preview] rendered 3D sphere previews for {stem} in {preview_dir}")
 
 
+def rebuild_toxic_emissive(output_dir: Path, width: int, height: int) -> None:
+    """Regenerate planet_toxic_colonized_emissive.png directly from planet_toxic.png."""
+    toxic_day_path = output_dir / "planet_toxic.png"
+    if not toxic_day_path.is_file():
+        return
+    downscale_legacy_map(toxic_day_path, width, height)
+    toxic_day = load_blender_image_topdown(toxic_day_path)
+    toxic_emi = generate_toxic_colonized_emissive(toxic_day, seed_name="planet_toxic")
+    emi_path = output_dir / "planet_toxic_colonized_emissive.png"
+    write_png(emi_path, toxic_emi)
+    print(f"[legacy] rebuilt {emi_path.name} from {toxic_day_path.name} ({emi_path.stat().st_size // 1024} KB)")
+
+
 def main() -> int:
     args = parse_args(sys.argv)
     input_dir = Path(args.input_dir)
     output_dir = Path(args.output_dir)
     preview_dir = Path(args.preview_dir) if args.preview_dir else None
 
-    if not input_dir.is_dir():
-        print(f"ERROR: input-dir does not exist: {input_dir}", file=sys.stderr)
-        return 2
-
     if args.only:
-        stems = [s.strip() for s in args.only.split(",") if s.strip()]
-        unknown = [s for s in stems if s not in PLANET_SPECS]
-        if unknown:
-            print(f"ERROR: unknown planet stem(s): {unknown}", file=sys.stderr)
-            return 2
+        requested = [s.strip() for s in args.only.split(",") if s.strip()]
+        only_toxic_legacy = requested == ["planet_toxic_legacy"]
+        if not only_toxic_legacy:
+            unknown = [s for s in requested if s not in PLANET_SPECS and s != "planet_toxic_legacy"]
+            if unknown:
+                print(f"ERROR: unknown planet stem(s): {unknown}", file=sys.stderr)
+                return 2
+        stems = [s for s in requested if s in PLANET_SPECS]
+        run_toxic_legacy = "planet_toxic_legacy" in requested
     else:
         stems = list(PLANET_SPECS.keys())
+        run_toxic_legacy = False
+
+    if stems and not input_dir.is_dir():
+        print(f"ERROR: input-dir does not exist: {input_dir}", file=sys.stderr)
+        return 2
 
     output_dir.mkdir(parents=True, exist_ok=True)
     for stem in stems:
@@ -993,9 +1040,10 @@ def main() -> int:
             preview_dir=preview_dir,
         )
 
-    if args.preserve_legacy_biomes and not args.only:
-        for legacy_name in LEGACY_PRESERVED_FILES:
+    if run_toxic_legacy or (args.preserve_legacy_biomes and not args.only):
+        for legacy_name in ("planet_gas_giant.png", "planet_toxic.png"):
             downscale_legacy_map(output_dir / legacy_name, args.width, args.height)
+        rebuild_toxic_emissive(output_dir, args.width, args.height)
 
     return 0
 
