@@ -465,7 +465,8 @@ fun HudStatusStrip(
 @Composable
 fun HudFleetCard(
     title: String,
-    subtitle: String,
+    /** [V39-03] Вторая строка необязательна: нижняя кнопка теперь строго `ФЛОТ`. */
+    subtitle: String? = null,
     @DrawableRes icon: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -484,8 +485,15 @@ fun HudFleetCard(
         ) {
             HudGlyph(icon, 38.dp)
             Column {
-                HudLabel(title.uppercase(), style = HudText.Caption)
-                HudLabel(subtitle.uppercase(), style = HudText.Title)
+                // [V39-03] Без второй строки подпись читается крупно и ровно:
+                // кнопка называется `ФЛОТ`, без дубля `НОСИТЕЛЬ`.
+                HudLabel(
+                    title.uppercase(),
+                    style = if (subtitle.isNullOrBlank()) HudText.Title else HudText.Caption,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    HudLabel(subtitle.uppercase(), style = HudText.Title)
+                }
             }
         }
     }

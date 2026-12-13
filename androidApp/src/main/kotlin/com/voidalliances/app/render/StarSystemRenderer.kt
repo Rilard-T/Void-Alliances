@@ -162,6 +162,21 @@ class StarSystemRenderer(
     private val surfaceModel = FloatArray(16)
     private val surfaceMvp = FloatArray(16)
 
+    // [V39-01] Точка старта обратного рейса фиксируется в мировых координатах
+    // на момент смены фазы ARRIVED -> RETURNING. Раньше маршрут возврата
+    // начинался от центра планеты, поэтому корабль телепортировался.
+    private val returnStartByMission = HashMap<String, FloatArray>()
+    private val lastPoseByMission = HashMap<String, FloatArray>()
+
+    /**
+     * [V39-04] Сдвиг центра проекции под Split-панель БАЗЫ.
+     *
+     * Зависит от ширины 3D-зоны (`BASE_SPLIT_3D_FRACTION`), поэтому задаётся
+     * из UI, а не константой. Камера ведёт это значение плавно через
+     * `currentShiftNdc`, без сброса при смене вкладок панели.
+     */
+    @Volatile var baseScreenShiftNdc: Float = BASE_SCREEN_SHIFT_NDC
+
     // [T1] Управляемый цикл отрисовки: пока камера движется (жест, фокус,
     // догон зума, инерция), GLSurfaceView держит высокий FPS, затем спокойный.
     @Volatile private var activeUntilMs: Long = 0L
@@ -630,7 +645,7 @@ class StarSystemRenderer(
                 baseBlend = 1f
                 baseAnimEndMs = 0L
                 focusBlend = 1f
-                currentShiftNdc = BASE_SCREEN_SHIFT_NDC
+                currentShiftNdc = baseScreenShiftNdc
                 camTargetX = p[0]
                 camTargetY = p[1]
                 camTargetZ = p[2]
@@ -647,11 +662,15 @@ class StarSystemRenderer(
         // [V25-01] «Шум» системы плавно гаснет на ближнем зуме.
         val systemDetail = 1f - baseBlend
 
+        // [V39-01] Точку старта возврата фиксируем ДО расчёта поз: иначе
+        // первый кадр `RETURNING` считался от центра планеты, и флот прыгал.
+        captureReturnStarts(missions)
         val missionPoses = missionPosesBuf
         missionPoses.clear()
         missions.forEach { mission ->
             missionPoses += computeMissionPose(mission, planets, planetPositions, anomalies, now)
         }
+        rememberMissionPoses(missions, missionPoses)
         // [V26-01] Взвод варп-вспышек в реальных 3D-точках старта и прибытия.
         updateWarpEffects(now, missions, missionPoses)
 
@@ -683,7 +702,7 @@ class StarSystemRenderer(
         val focusResolution = if (baseIdx >= 0) {
             // [V25-01] На БАЗЕ камера жёстко ведёт выбранную планету в её
             // актуальных мировых координатах: сфера не уплывает из-под пальца.
-            Triple(planetPositions[baseIdx], BASE_SCREEN_SHIFT_NDC, 16f)
+            Triple(planetPositions[baseIdx], baseScreenShiftNdc, 16f)
         } else when (activeFocus) {
             is SystemCameraFocus.PlanetFocus -> {
                 val idx = planets.indexOfFirst { it.id == activeFocus.planetId }
@@ -708,9 +727,20 @@ class StarSystemRenderer(
         // системы. Сглаживание экспоненциальное, поэтому нет «рывков» от кадра к кадру.
         val targetRate = focusResolution?.third ?: 5f
         val targetK = 1f - kotlin.math.exp(-targetRate * dtSec)
-        camTargetX += (focusPos[0] - camTargetX) * targetK
-        camTargetY += (focusPos[1] - camTargetY) * targetK
-        camTargetZ += (focusPos[2] - camTargetZ) * targetK
+        // [V39-04] Фокус на планете: target берётся из позиции ЭТОГО кадра без
+        // отстающего догоняния. Позиция планеты уже посчитана в этом же тике
+        // `onDrawFrame`, поэтому камера не отстаёт на кадр и сфера не дёргается.
+        val hardPlanetFocus = hasFocusTarget && baseIdx < 0 &&
+            activeFocus is SystemCameraFocus.PlanetFocus
+        if (hardPlanetFocus) {
+            camTargetX = focusPos[0]
+            camTargetY = focusPos[1]
+            camTargetZ = focusPos[2]
+        } else {
+            camTargetX += (focusPos[0] - camTargetX) * targetK
+            camTargetY += (focusPos[1] - camTargetY) * targetK
+            camTargetZ += (focusPos[2] - camTargetZ) * targetK
+        }
         val focusTarget = if (hasFocusTarget) 1f else 0f
         focusBlend += (focusTarget - focusBlend) * targetK
         currentShiftNdc += (targetShiftNdc - currentShiftNdc) * targetK
@@ -947,54 +977,9 @@ class StarSystemRenderer(
             drawOrbitRing(OrbitalMotion.radius(planet.orbit), alpha = 0.32f * systemDetail)
         }
 
-        // Anomalies: static octahedron markers with glow (no orbital rotation).
-        // [V25-01] На ближнем зуме БАЗЫ маркеры системы гаснут.
-        if (systemDetail > 0.4f) anomalies.forEachIndexed { index, anomaly ->
-            if (!anomaly.isActiveAt(now)) return@forEachIndexed
-            val pos = anomalyWorldPos(anomaly, index)
-            val ax = pos[0]
-            val ay = pos[1]
-            val az = pos[2]
-            // Размер маркера привязан к дистанции камеры: при сильном
-            // приближении (фокус на корабле) он ужимается и не раздувается на
-            // четверть экрана, а в широком обзоре остаётся заметным.
-            val camDx = ax - eyeX
-            val camDy = ay - eyeY
-            val camDz = az - eyeZ
-            val camDistance = sqrt(camDx * camDx + camDy * camDy + camDz * camDz)
-            val markerScale = (ANOMALY_MARKER_BASE_SCALE * (camDistance / ANOMALY_MARKER_REFERENCE_DISTANCE))
-                .coerceIn(ANOMALY_MARKER_MIN_SCALE, ANOMALY_MARKER_MAX_SCALE)
-            Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, ax, ay, az)
-            Matrix.scaleM(modelMatrix, 0, markerScale, markerScale, markerScale)
-            Matrix.multiplyMM(anomalyMvp, 0, vpMatrix, 0, modelMatrix, 0)
-            shipProgram.use()
-            shipProgram.setMat4("uMvp", anomalyMvp)
-            shipProgram.setMat4("uModel", modelMatrix)
-            shipProgram.setInt("uHasTexture", 0)
-            shipProgram.setVec3("uColor", 1f, 0.78f, 0.28f)
-            shipProgram.setVec3("uAccent", 1f, 0.55f, 0.12f)
-            shipProgram.setVec3("uLightDir", 0.5f, 0.7f, 0.4f)
-            shipProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
-            shipProgram.setFloat("uGlow", 0.35f)
-            shipProgram.setFloat("uEmissive", 0.4f)
-            meshCache.get(MeshKeys.OCTAHEDRON).draw()
-
-            GLES30.glEnable(GLES30.GL_BLEND)
-            GLES30.glDepthMask(false)
-            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
-            drawGlowBillboard(
-                center = floatArrayOf(ax, ay, az),
-                size = markerScale * ANOMALY_MARKER_GLOW_RATIO,
-                color = Rgba(1f, 0.72f, 0.22f),
-                intensity = 0.9f,
-                falloff = 2.6f,
-                viewProj = vpMatrix,
-                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-            )
-            GLES30.glDepthMask(true)
-            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
-        }
+        // [V39-02] Маркеры аномалий больше не рисуются в этом проходе: раньше
+        // они лежали на эклиптике и проваливались под орбиты и планеты.
+        // Теперь это финальный проход без теста глубины (см. ниже).
 
         // Moving 3D fleet ships (missions + stationed orbital patrol) + screen projection for labels.
         if (systemDetail > 0.4f) {
@@ -1088,6 +1073,14 @@ class StarSystemRenderer(
 
         // [V26-01] Фракционные варп-вспышки: аддитивные, без записи глубины.
         drawWarpEffects(now, baseBlend, eyeX, eyeY, eyeZ)
+
+        // [V39-02] Иконки событий/аномалий — последний проход поверх карты:
+        // без теста глубины они не проваливаются под эклиптику, орбиты и
+        // планеты. Проекция для Compose-слоя берётся из тех же координат и
+        // той же матрицы, поэтому тап совпадает с иконкой 1-в-1.
+        if (systemDetail > 0.4f) {
+            drawAnomalyMarkers(shipProgram, anomalies, now, eyeX, eyeY, eyeZ)
+        }
 
         // [V25-01] 2D-выноски слотов выбранной планеты на экране БАЗА:
         // публикуются в том же кадре и теми же матрицами, что сфера.
@@ -1300,6 +1293,9 @@ class StarSystemRenderer(
         now: Long,
     ): ShipPose? {
         val isReturning = mission.status == MissionStatus.RETURNING
+        // [V39-01] Замороженная точка старта обратного рейса (мировые координаты,
+        // где флот фактически был в момент смены фазы).
+        val frozenReturnStart = if (isReturning) returnStartByMission[mission.missionId] else null
         val origin = planets.firstOrNull { it.id == mission.originPlanetId }
         val targetPlanet = mission.targetPlanetId?.let { tid -> planets.firstOrNull { it.id == tid } }
         val targetAnomaly = mission.targetAnomalyId?.let { aid -> anomalies.firstOrNull { it.id == aid } }
@@ -1359,12 +1355,20 @@ class StarSystemRenderer(
             val to = targetPos ?: return null
             val targetIsPlanet = targetPlanet != null
             val targetIsAnomaly = targetPlanet == null && mission.targetAnomalyId != null
-            rawStart = if (isReturning) to else from
+            // [V39-01] Возврат начинается строго с зафиксированной точки, а
+            // летит к ЖИВОЙ позиции планеты текущего кадра.
             rawEnd = if (isReturning) from else to
-            startIsPlanet = if (isReturning) targetIsPlanet else true
             endIsPlanet = if (isReturning) true else targetIsPlanet
-            startIsAnomaly = isReturning && targetIsAnomaly
             endIsAnomaly = !isReturning && targetIsAnomaly
+            if (frozenReturnStart != null) {
+                rawStart = frozenReturnStart
+                startIsPlanet = false
+                startIsAnomaly = false
+            } else {
+                rawStart = if (isReturning) to else from
+                startIsPlanet = if (isReturning) targetIsPlanet else true
+                startIsAnomaly = isReturning && targetIsAnomaly
+            }
         }
 
         val combatant = missionCombatantFor(mission)
@@ -1798,6 +1802,10 @@ class StarSystemRenderer(
         for (i in missions.indices) {
             val mission = missions[i]
             val pose = poses.getOrNull(i) ?: continue
+            // [V39-01] Внутрисистемный перелёт идёт субсветом: варп-разрыв,
+            // вспышка входа/выхода и растяжение остаются только у
+            // межсистемных прыжков (у них есть участок `crossSystemLegs`).
+            if (!scene.crossSystemLegs.containsKey(mission.missionId)) continue
             val sinceDeparture = nowMs - mission.departureTime
             if (sinceDeparture >= 0L && sinceDeparture <= WARP_ENTER_MS) {
                 spawnWarpEffect(mission.missionId, true, pose, nowMs, warpKindFor(mission))
@@ -2083,6 +2091,104 @@ class StarSystemRenderer(
         out[0] = (cos(angle) * radius).toFloat()
         out[1] = (0.15 * sin(angle * 0.7 + index)).toFloat()
         out[2] = (sin(angle) * radius).toFloat()
+    }
+
+    /**
+     * [V39-02] Иконки событий/аномалий финальным проходом без теста глубины.
+     *
+     * Маркеры стоят на эклиптике и раньше проваливались под линии орбит и
+     * диски планет. Глубина отключается только на этот проход и сразу
+     * включается обратно, чтобы следующий кадр начинался с обычного состояния.
+     */
+    private fun drawAnomalyMarkers(
+        shipProgram: GlProgram,
+        anomalies: List<SpaceAnomaly>,
+        now: Long,
+        eyeX: Float,
+        eyeY: Float,
+        eyeZ: Float,
+    ) {
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthMask(false)
+        anomalies.forEachIndexed { index, anomaly ->
+            if (!anomaly.isActiveAt(now)) return@forEachIndexed
+            val pos = anomalyWorldPos(anomaly, index)
+            val ax = pos[0]
+            val ay = pos[1]
+            val az = pos[2]
+            // Размер маркера привязан к дистанции камеры: при сильном
+            // приближении (фокус на корабле) он ужимается и не раздувается на
+            // четверть экрана, а в широком обзоре остаётся заметным.
+            val camDx = ax - eyeX
+            val camDy = ay - eyeY
+            val camDz = az - eyeZ
+            val camDistance = sqrt(camDx * camDx + camDy * camDy + camDz * camDz)
+            val markerScale = (ANOMALY_MARKER_BASE_SCALE * (camDistance / ANOMALY_MARKER_REFERENCE_DISTANCE))
+                .coerceIn(ANOMALY_MARKER_MIN_SCALE, ANOMALY_MARKER_MAX_SCALE)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, ax, ay, az)
+            Matrix.scaleM(modelMatrix, 0, markerScale, markerScale, markerScale)
+            Matrix.multiplyMM(anomalyMvp, 0, vpMatrix, 0, modelMatrix, 0)
+            shipProgram.use()
+            shipProgram.setMat4("uMvp", anomalyMvp)
+            shipProgram.setMat4("uModel", modelMatrix)
+            shipProgram.setInt("uHasTexture", 0)
+            shipProgram.setVec3("uColor", 1f, 0.78f, 0.28f)
+            shipProgram.setVec3("uAccent", 1f, 0.55f, 0.12f)
+            shipProgram.setVec3("uLightDir", 0.5f, 0.7f, 0.4f)
+            shipProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
+            shipProgram.setFloat("uGlow", 0.35f)
+            shipProgram.setFloat("uEmissive", 0.4f)
+            meshCache.get(MeshKeys.OCTAHEDRON).draw()
+
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glDepthMask(false)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            drawGlowBillboard(
+                center = floatArrayOf(ax, ay, az),
+                size = markerScale * ANOMALY_MARKER_GLOW_RATIO,
+                color = Rgba(1f, 0.72f, 0.22f),
+                intensity = 0.9f,
+                falloff = 2.6f,
+                viewProj = vpMatrix,
+                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+            )
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        }
+        GLES30.glDepthMask(true)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+    }
+
+    /**
+     * [V39-01] Запоминает точку старта обратного рейса по прошлому кадру.
+     *
+     * Вызывается ДО расчёта поз текущего кадра: в кадре смены фазы берётся
+     * позиция флотов из предыдущего кадра, то есть ровно то место, где корабль
+     * был на орбите. Пары живут, пока живёт миссия.
+     */
+    private fun captureReturnStarts(missions: List<FleetMission>) {
+        for (mission in missions) {
+            if (mission.status != MissionStatus.RETURNING) continue
+            if (returnStartByMission.containsKey(mission.missionId)) continue
+            val previous = lastPoseByMission[mission.missionId] ?: continue
+            returnStartByMission[mission.missionId] = floatArrayOf(previous[0], previous[1], previous[2])
+        }
+        if (returnStartByMission.size > missions.size || lastPoseByMission.size > missions.size) {
+            val alive = missions.mapTo(HashSet(missions.size)) { it.missionId }
+            returnStartByMission.keys.retainAll(alive)
+            lastPoseByMission.keys.retainAll(alive)
+        }
+    }
+
+    /** [V39-01] Кэш позиций флотов прошлого кадра (без аллокаций на кадр). */
+    private fun rememberMissionPoses(missions: List<FleetMission>, poses: List<ShipPose?>) {
+        for (i in missions.indices) {
+            val pose = poses.getOrNull(i) ?: continue
+            val buf = lastPoseByMission.getOrPut(missions[i].missionId) { FloatArray(3) }
+            buf[0] = pose.pos[0]
+            buf[1] = pose.pos[1]
+            buf[2] = pose.pos[2]
+        }
     }
 
     /** Статичная 3D-позиция сигнала/аномалии (без орбитального движения). */
