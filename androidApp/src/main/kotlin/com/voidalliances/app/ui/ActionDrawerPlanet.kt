@@ -1465,8 +1465,16 @@ fun PlanetBaseSplitPanel(
         }
         // [V38-02] Панель построек плотнее: меньше внутренних отступов, поэтому
         // в тот же кадр влезает больше слотов и карточек.
+        // [V43] В V41 внутри `hud_panel_frame_bg` есть верхний отступ `14 dp`:
+        // заголовок планеты и бейдж `ИНФРА 100%` больше не лежат на верхней
+        // линии рамки.
+        val framePadding = if (v41) {
+            PaddingValues(start = 10.dp, end = 12.dp, top = 14.dp, bottom = 10.dp)
+        } else {
+            PaddingValues(if (compact) 6.dp else 10.dp)
+        }
         Column(
-            Modifier.fillMaxSize().padding(if (compact) 6.dp else 10.dp),
+            Modifier.fillMaxSize().padding(framePadding),
             verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp),
         ) {
             Row(
@@ -1529,7 +1537,9 @@ fun PlanetBaseSplitPanel(
             // экономика колонии видна без перехода на вкладку `ИНФО`.
             // [V28-02] На низком экране строка уступает место списку:
             // те же цифры остаются на вкладке `ИНФО`.
-            if (!compact) {
+            // [V43] В V41 строка `ДОБЫЧА / СКЛАД` возвращается и на 800×360:
+            // концепт `Planet Base` держит её под вкладками на любом размере.
+            if (!compact || v41) {
                 val production = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
                 Row(
                     Modifier.fillMaxWidth(),

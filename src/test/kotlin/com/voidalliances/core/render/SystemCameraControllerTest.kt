@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * [V42] Жёсткие проверки `SystemCameraController`.
+ * [V43] Жёсткие проверки `SystemCameraController`.
  *
  * Каждый переход прогоняется шагом 16 мс (один кадр при 60 FPS). Соседние
  * кадры не имеют права прыгать, а наклон на `БАЗЕ` не может выйти из
@@ -282,6 +282,89 @@ class SystemCameraControllerTest {
         val ex = pose.position.x - center.x
         val ez = pose.position.z - center.z
         assertTrue(kotlin.math.sqrt(ex * ex + ez * ez) > 0.5f, "камера стоит в центре планеты")
+    }
+
+    /**
+     * [V43] Панорамирование в `Overview`: серия вызовов `onPan` шагом 16 мс.
+     * Наклон не меняется, `roll = 0`, цель идёт монотонно в плоскости `Y = 0`,
+     * без откатов и без раскачки назад.
+     */
+    @Test
+    fun overviewPanIsSmoothAndMonotonic() {
+        val controller = SystemCameraController(scene)
+        controller.setAspect(16f / 9f)
+        val start = controller.pose
+        var previous = start
+        var previousRadius = 0f
+        repeat(40) { frame ->
+            controller.onPan(-6f, 0f)
+            controller.step(16L)
+            val current = controller.pose
+            assertSmooth("Overview pan #$frame", previous, current)
+            assertEquals(start.pitchDeg, current.pitchDeg, 0.0001f)
+            assertEquals(0f, current.rollDeg, 0f)
+            assertEquals(0f, current.target.y, 0.0001f)
+            val radius = kotlin.math.sqrt(
+                current.target.x * current.target.x + current.target.z * current.target.z,
+            )
+            assertTrue(radius >= previousRadius - 0.0001f, "панорама откатилась назад на кадре $frame")
+            previousRadius = radius
+            previous = current
+        }
+        assertTrue(previousRadius > 0.05f, "панорамирование не сдвинуло цель")
+        // После отпускания пальца камера стоит на месте: нет отката к звезде.
+        controller.onPan(0f, 0f)
+        controller.step(16L)
+        assertEquals(previous.target.x, controller.pose.target.x, 0.0001f)
+        assertEquals(previous.target.z, controller.pose.target.z, 0.0001f)
+    }
+
+    /**
+     * [V43] Все переходы без скачка в начале и в конце: первый кадр продолжает
+     * `fromPose`, последний — приходит в `toPose`, а следующий шаг его не меняет.
+     */
+    @Test
+    fun transitionsHaveNoEdgeFrameJump() {
+        val paths = listOf(
+            CameraGoal.Overview to CameraGoal.BasePlanet("baseA"),
+            CameraGoal.BasePlanet("baseA") to CameraGoal.Overview,
+            CameraGoal.FocusFleet("fleet-1") to CameraGoal.BasePlanet("baseA"),
+            CameraGoal.BasePlanet("baseA") to CameraGoal.BasePlanet("baseB"),
+        )
+        paths.forEach { (from, to) ->
+            val controller = SystemCameraController(scene)
+            controller.snapTo(from)
+            val before = controller.pose
+            controller.setGoal(to)
+            assertEquals(before, controller.pose, "$from -> $to: setGoal сдвинул готовый кадр")
+            controller.step(16L)
+            val first = controller.pose
+            assertSmooth("$from -> $to: первый кадр", before, first)
+            var previous = first
+            var guard = 0
+            while (controller.isTransitioning && guard++ < 200) {
+                controller.step(16L)
+                val current = controller.pose
+                if (!controller.isTransitioning) {
+                    assertSmooth("$from -> $to: последний кадр", previous, current)
+                }
+                previous = current
+            }
+            assertTrue(!controller.isTransitioning, "$from -> $to не завершился")
+            assertEquals(0f, controller.pose.rollDeg, 0f)
+            val settled = controller.pose
+            controller.step(16L)
+            assertSamePose("$from -> $to: дёрганье после завершения", settled, controller.pose)
+        }
+    }
+
+    private fun assertSamePose(name: String, a: CameraPose, b: CameraPose) {
+        assertEquals(a.distance, b.distance, 0.0005f, "$name: дистанция")
+        assertEquals(a.target.x, b.target.x, 0.0005f, "$name: target.x")
+        assertEquals(a.target.y, b.target.y, 0.0005f, "$name: target.y")
+        assertEquals(a.target.z, b.target.z, 0.0005f, "$name: target.z")
+        assertEquals(a.baseBlend, b.baseBlend, 0.0005f, "$name: baseBlend")
+        assertEquals(a.pitchDeg, b.pitchDeg, 0.0005f, "$name: питч")
     }
 
     private companion object {

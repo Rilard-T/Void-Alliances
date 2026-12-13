@@ -2,6 +2,27 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## `[V43]` — UI-ремонт Visor HUD v2.2 и единый `SystemCameraController` (`work/v43-ui-and-camera-fix`)
+
+- **База:** ветка `work/v43-ui-and-camera-fix` от `main` (`484ce49`). Два логических коммита, проверка после каждого.
+- **Проверка:** `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`; `gradle test` — `BUILD SUCCESSFUL`, 401 тест, 0 падений. `clean`, `--offline` и `assembleDebug` не запускались. Локальная среда: Temurin JDK 17, Gradle 8.9, Android SDK 35. На устройстве визуально не проверялось.
+
+### Коммит 1 — `fix(hud): Visor HUD v2.2 layout per concepts and DEV access back`
+- **Верхний бар (`HudChrome.kt`, `VoidAlliancesApp.kt`):** на `СИСТЕМЕ` и `БАЗЕ` строго 4 скошенные кнопки (`Контракты → Технологии → Журнал событий → Настройки`), на `ГАЛАКТИКЕ` — 6 (плюс `Поиск` и `Закладки`). Порядок задают сами вызовы `HudChromeAction`, `V41HudTopBar` режет список до `4`/`6`. Кнопка скорости `1x` из бара убрана; `TopLog` теперь открывает `ЖУРНАЛ СОБЫТИЙ` (`showDebugLog`).
+- **Геометрия кнопок:** плотный ряд параллелограммов (`46 dp`, последняя `50 dp`), зазор `3 dp`, `ContentScale.FillBounds`, прижат к правому краю внутри Safe Area.
+- **`НАСТРОЙКИ` (`TopTelemetryBar.kt`):** новый верхний блок `СЛУЖЕБНОЕ` — переключатель скорости времени (`speedLabel` + `onCycleSpeed`) и кнопка `DEV MENU` (`onOpenDevMenu`, только при `ENABLE_DEV_MENU`), поэтому тумблер `HUD: V41 / LEGACY` и Демо 300 систем всегда доступны.
+- **Нижний док:** `BottomDockOrb` поднят на `11 dp` над крыльями, подпись режима — ниже кольца с зазором `5 dp` на тёмной круглой подложке, крылья `40 dp` со скосом `14 dp`, `ОПЕРАЦИИ · N` и ключ слотов — `38 dp`.
+- **Трапеция ресурсов:** `Σ` (суммарный склад империи) слева от `MTL` на `СИСТЕМЕ` и `ГАЛАКТИКЕ`; тап ведёт в `ИМПЕРИЮ`. На `БАЗЕ` значка нет — там склад планеты. Плоская кнопка `ИМПЕРИЯ · N` из-под профиля убрана, подзаголовок профиля получил вертикальный зазор.
+- **Панель `БАЗА` (`ActionDrawerPlanet.kt`, `VoidAlliancesApp.kt`):** внутренний `paddingTop = 14 dp` внутри `hud_panel_frame_bg`, вкладки только `hud_tab_active/inactive`, строка `ДОБЫЧА / СКЛАД` возвращена и на 800×360, `УЛУЧШИТЬ/УСКОРИТЬ` — на `hud_btn_action_*`, выезд панели без обрезки правого края (`translationX` по полной ширине, `clip = false`).
+- **Модалки:** новый `VisorGlassButton` (тёмное стекло, циановая рамка, светлый текст) для `ПРИНЯТЬ` в `КОНТРАКТАХ` и `СХЕМА БОЯ` в отчёте боя.
+
+### Коммит 2 — `fix(camera): single-source camera controller`
+- **`SystemCameraController` — единственный источник правды.** Сам хранит `yawDeg`, `pitchDeg`, `distanceNow/distanceTarget`, точку взгляда, `baseBlend`, сдвиг под панель и цель слежения. Новые входы: `onPan`, `onZoom`, `onPlanetRotate`, `setFollowTarget`, `snapTarget`, `setShiftTarget`, `approachYaw`, `saveZoom/restoreSavedZoom/forgetSavedZoom`, `prepareBasePitch`, `resetOverview`, `isSettling`.
+- **`StarSystemRenderer` больше не хранит полей камеры.** Удалены `yaw/pitch/distance/desiredDistance/camTarget*/yawVel/pitchVel/focusBlend/currentShiftNdc/baseBlend` и `adoptControllerPose()`; матрица `setLookAtM` строится строго из `cameraController.pose`. Рендерер передаёт только сырые дельты жестов и мировые координаты планет/флотов.
+- **Угол обзора `СИСТЕМЫ`:** фиксированный тактический наклон `43°` (коридор `40°–46°`), `roll = 0f`, без завала. Свайп панорамирует `targetX/targetZ` строго в плоскости орбит (`Y = 0`) с ограничением радиуса `6`; без цели слежения точка взгляда больше не откатывается к звезде.
+- **Переходы `СИСТЕМА <-> БАЗА`:** только `setGoal` от фактической `fromPose`; на `БАЗЕ` жёсткий `pitch` в `[-22°, +22°]`, `roll = 0f`, `autoRotate = false`. Кадр окончания выхода снимает режим и применяет отложенный тап в том же кадре.
+- **Тесты:** добавлены `overviewPanIsSmoothAndMonotonic` (40 кадров по 16 мс: `pitch` неизменен, цель монотонна, нет отката) и `transitionsHaveNoEdgeFrameJump` (`Overview <-> BasePlanet`, `FocusFleet -> BasePlanet`, `BaseA -> BaseB`: нет скачка в первом и последнем кадре, после завершения поза стоит).
+
 ## `[V42-camera-pose]` — реальная поза камеры и рамки событий при движении камеры
 
 - **`SystemCameraController`:** добавлены `follow(...)` и `setAspect(...)`. Контроллер сам строит и хранит позу кадра (`orbitPose`): точка взгляда с боковым сдвигом под панель, позиция глаза, дистанция, `yaw`/`pitch`, `baseBlend`. Пока идёт переход, команды рендерера игнорируются — поза принадлежит переходу.

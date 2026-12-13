@@ -656,7 +656,8 @@ private fun ContractCard(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    VisorPrimaryButton(
+                    // [V43] Тёмное стекло Visor вместо сплошной яркой заливки.
+                    VisorGlassButton(
                         label = "ПРИНЯТЬ",
                         accent = VisorColors.AccentPrimary,
                         enabled = !expired && planet != null,

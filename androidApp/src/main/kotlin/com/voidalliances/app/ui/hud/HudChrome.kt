@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -54,6 +55,9 @@ import com.voidalliances.app.R
  * Ставится один раз в `VoidAlliancesApp`; по умолчанию `true`.
  */
 val LocalHudChromeV41 = staticCompositionLocalOf { true }
+
+/** [V43] Максимум скошенных кнопок в правом верхнем баре (ГАЛАКТИКА). */
+private const val MAX_TOP_ACTIONS = 6
 
 /** [V41] Все графические ассеты HUD v2.2 в одном месте. */
 object HudAssets {
@@ -284,6 +288,10 @@ fun SciFiTopBar(
     profileAlert: Boolean = false,
     height: Dp = 46.dp,
     onProfileClick: () -> Unit = {},
+    /** `Σ`: суммарный склад империи. `null` — значка нет (`БАЗА`). */
+    onSigmaClick: (() -> Unit)? = null,
+    /** [V43] Сколько скошенных кнопок помещается: `4` на `СИСТЕМЕ`/`БАЗЕ`, `6` на `ГАЛАКТИКЕ`. */
+    maxActions: Int = MAX_TOP_ACTIONS,
 ) {
     Box(
         modifier = modifier
@@ -305,7 +313,12 @@ fun SciFiTopBar(
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     HudGlyph(HudIcons.Emblem, 20.dp, HudTokens.TextPrimary)
-                    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    // [V43] Подзаголовок `СИСТЕМА · SOL` больше не прилипает к
+                    // нижней грани плашки: у колонки свой вертикальный зазор.
+                    Column(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         ChromeLabel(playerTitle, HudType.Heading)
                         ChromeLabel(contextLabel, HudType.Micro, color = HudTokens.TextSecondary)
                     }
@@ -328,6 +341,23 @@ fun SciFiTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    // [V43] `Σ` слева от `MTL`: суммарный склад империи на
+                    // `СИСТЕМЕ` и `ГАЛАКТИКЕ`. Тап ведёт в `ИМПЕРИЮ`.
+                    if (onSigmaClick != null) {
+                        HudPressSurface(
+                            onClick = onSigmaClick,
+                            modifier = Modifier.size(22.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ChromeLabel("Σ", HudType.Tab, color = HudTokens.BorderActive)
+                        }
+                        Box(
+                            Modifier
+                                .width(1.dp)
+                                .height(16.dp)
+                                .background(HudTokens.BorderDefault),
+                        )
+                    }
                     resources.forEach { resource ->
                         // [V41-polish2] Только иконка и сумма: без `MTL/GAS/CRY/VC`.
                         Row(
@@ -345,32 +375,31 @@ fun SciFiTopBar(
                 }
             }
 
-            // Справа: 6 скошенных кнопок на `hud_top_btn_*`.
+            // Справа: плотный ряд скошенных кнопок на `hud_top_btn_*`.
             Row(
                 modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                // [V41-fix] Ровно шесть кнопок и ширина по пропорциям ассетов:
-                // `129 x 101` (≈`59 x 46 dp`) и `164 x 131` для активной.
-                actions.take(6).forEachIndexed { index, action ->
+                // [V43] Геометрия по концептам: параллелограммы `46 dp` с
+                // выраженным скосом `\` и ровным зазором `3 dp`, прижатые к
+                // правому краю. Ассет растягивается по контейнеру (`FillBounds`),
+                // поэтому скос виден, а не спрятан в центре квадрата.
+                val shown = actions.take(maxActions)
+                shown.forEachIndexed { index, action ->
                     val asset = when {
                         action.active -> HudAssets.TopBtnActive
-                        index == actions.take(6).lastIndex -> HudAssets.TopBtnEndcap
+                        index == shown.lastIndex -> HudAssets.TopBtnEndcap
                         else -> HudAssets.TopBtnNormal
                     }
                     HudPressSurface(
                         onClick = action.onClick,
                         modifier = Modifier
                             .height(height)
-                            .then(
-                                if (action.label != null) Modifier.widthIn(min = 58.dp)
-                                else if (action.active) Modifier.width(51.dp)
-                                else Modifier.width(52.dp),
-                            ),
+                            .width(if (index == shown.lastIndex) 50.dp else 46.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        HudAssetBg(asset, Modifier.matchParentSize())
+                        HudAssetBg(asset, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
                         Row(
                             // [V41-polish2] Текст `1x` больше не упирается в скос
                             // подложки: у кнопки со значением свой отступ.
@@ -379,11 +408,11 @@ fun SciFiTopBar(
                             horizontalArrangement = Arrangement.spacedBy(if (action.label != null) 2.dp else 4.dp),
                         ) {
                             if (action.untinted) {
-                                HudAssetIcon(action.icon, 22.dp)
+                                HudAssetIcon(action.icon, 21.dp)
                             } else {
                                 HudGlyph(
                                     action.icon,
-                                    21.dp,
+                                    20.dp,
                                     if (action.active) HudTokens.BorderActive else HudTokens.TextPrimary,
                                 )
                             }
@@ -499,7 +528,9 @@ fun SciFiBottomDock(
             ) {
                 HudPressSurface(
                     onClick = onOpsClick,
-                    modifier = Modifier.height(44.dp),
+                    // [V43] Уверенная скошенная кнопка: высота `38 dp`, как у
+                    // реестра слотов и кнопок действий панели.
+                    modifier = Modifier.height(38.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     HudAssetBg(HudAssets.OpsBtnBg, Modifier.matchParentSize())
@@ -522,7 +553,7 @@ fun SciFiBottomDock(
                 if (onHomeClick != null) {
                     HudPressSurface(
                         onClick = onHomeClick,
-                        modifier = Modifier.height(44.dp),
+                        modifier = Modifier.height(38.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         HudAssetBg(HudAssets.HomeBtnBg, Modifier.matchParentSize())
@@ -539,7 +570,7 @@ fun SciFiBottomDock(
                 if (baseActionLabel != null && onBaseActionClick != null) {
                     HudPressSurface(
                         onClick = onBaseActionClick,
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(38.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         HudAssetBg(HudAssets.UtilSquareBg, Modifier.matchParentSize())
@@ -563,21 +594,29 @@ fun SciFiBottomDock(
                     wingStart?.let { tab ->
                         DockWing(tab = tab, active = false, onClick = { onSelect(tab) })
                     }
-                    // Шар-режим выступает над линией дока, под ним — подпись.
+                    // [V43] Шар поднят над крыльями на 11 dp, а подпись режима
+                    // стоит ниже светящегося кольца с чистым зазором 5 dp на
+                    // тёмной подложке: текст не лезет на дугу кольца и не
+                    // обрезается нижней границей дока.
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(0.dp),
-                        modifier = Modifier.offset(y = (-6).dp).padding(horizontal = 8.dp),
+                        modifier = Modifier.offset(y = (-11).dp).padding(horizontal = 8.dp),
                     ) {
                         BottomDockOrb(icon = dockIcon(selected), label = selected.label, size = 52.dp)
-                        // [V41-polish2] Подпись режима — ровно под шаром и целиком
-                        // внутри дока: нижний край и Safe Area её больше не режут.
-                        ChromeLabel(
-                            selected.label,
-                            HudType.Micro,
-                            color = HudTokens.BorderActive,
-                            modifier = Modifier.padding(bottom = 1.dp),
-                        )
+                        Spacer(Modifier.height(5.dp))
+                        Box(
+                            Modifier
+                                .background(HudTokens.PanelBgBottom.copy(alpha = 0.92f), CircleShape)
+                                .padding(horizontal = 7.dp, vertical = 1.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ChromeLabel(
+                                selected.label,
+                                HudType.Micro,
+                                color = HudTokens.BorderActive,
+                            )
+                        }
                     }
                     wingEnd?.let { tab ->
                         DockWing(tab = tab, active = false, onClick = { onSelect(tab) })
@@ -615,9 +654,11 @@ fun SciFiBottomDock(
 private fun DockWing(tab: HudTab, active: Boolean, onClick: () -> Unit) {
     HudPressSurface(
         onClick = onClick,
-        modifier = Modifier.height(46.dp)
+        // [V43] Скос крыла выражен сильнее, высота ниже шара: док читается
+        // как трапеция с кругом в центре, а не как ряд равных коробок.
+        modifier = Modifier.height(40.dp)
             .sciFiChrome(
-                ChamferedPanelShape(topLeft = 10.dp, topRight = 0.dp, bottomRight = 10.dp, bottomLeft = 0.dp),
+                ChamferedPanelShape(topLeft = 14.dp, topRight = 0.dp, bottomRight = 14.dp, bottomLeft = 0.dp),
                 active = active,
             )
             .drawBehind {

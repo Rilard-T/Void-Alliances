@@ -1067,14 +1067,9 @@ fun VoidAlliancesApp(
                                 Modifier.padding(top = 18.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                if (!overlayOpen && ownedPlanets.isNotEmpty()) {
-                                    HudChip(
-                                        text = "Империя · ${ownedPlanets.size}",
-                                        compact = true,
-                                        leading = { HudGlyph(HudIcons.Emblem, 16.dp) },
-                                        onClick = { showEmpireOverview = true },
-                                    )
-                                }
+                                // [V43] Плоская кнопка `ИМПЕРИЯ · N` убрана: угол
+                                // перегружен, на концепте её нет. Вход в `ИМПЕРИЮ`
+                                // остаётся по тапу на `Σ` в капсуле ресурсов.
                                 if (systemCameraFocus != null) {
                                     HudChip(text = "← Обзор системы", compact = true, onClick = { clearSelection() })
                                 }
@@ -1137,15 +1132,10 @@ fun VoidAlliancesApp(
                                     HudChromeResource(HudAssets.ResCrystal, formatAmount(hudResources.crystals), "CRY", untinted = true),
                                     HudChromeResource(HudAssets.ResVc, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber, untinted = true),
                                 ),
+                                // [V43] Строгий порядок по концептам:
+                                // Контракты → Технологии → Журнал событий → Настройки.
+                                // Скорость `1x` ушла в диалог `НАСТРОЙКИ`.
                                 actions = buildList {
-                                    add(
-                                        HudChromeAction(
-                                            icon = HudAssets.TopBookmark,
-                                            untinted = true,
-                                            onClick = { showAlliance = true },
-                                            alert = pendingAllianceApps > 0,
-                                        ),
-                                    )
                                     add(
                                         HudChromeAction(
                                             icon = HudAssets.TopQuest,
@@ -1164,17 +1154,14 @@ fun VoidAlliancesApp(
                                             counter = availableTech.takeIf { it > 0 }?.toString(),
                                         ),
                                     )
-                                    add(HudChromeAction(HudAssets.TopLog, untinted = true, onClick = cycleSimulationSpeed, label = speedLabel))
-                                    if (BuildConfig.ENABLE_DEV_MENU) {
-                                        add(
-                                            HudChromeAction(
-                                                icon = HudAssets.TopSearch,
-                                                untinted = true,
-                                                onClick = { showAdminPanel = !showAdminPanel },
-                                                active = showAdminPanel,
-                                            ),
-                                        )
-                                    }
+                                    add(
+                                        HudChromeAction(
+                                            icon = HudAssets.TopLog,
+                                            untinted = true,
+                                            onClick = { showDebugLog = true },
+                                            alert = unreadEmpireEvents > 0,
+                                        ),
+                                    )
                                     add(
                                         HudChromeAction(
                                             icon = HudAssets.TopSettings,
@@ -1186,6 +1173,8 @@ fun VoidAlliancesApp(
                                 },
                                 profileAlert = pendingAllianceApps > 0,
                                 onProfileClick = { showProfile = true },
+                                // [V43] `Σ` в трапеции ресурсов ведёт в `ИМПЕРИЮ`.
+                                onSigmaClick = { showEmpireOverview = true },
                             )
                         },
                         topEnd = {
@@ -1675,15 +1664,10 @@ fun VoidAlliancesApp(
                                     HudChromeResource(HudAssets.ResCrystal, formatAmount(basePlanet.resources.crystals), "CRY", untinted = true),
                                     HudChromeResource(HudAssets.ResVc, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber, untinted = true),
                                 ),
+                                // [V43] Строгий порядок по концептам:
+                                // Контракты → Технологии → Журнал событий → Настройки.
+                                // Скорость `1x` ушла в диалог `НАСТРОЙКИ`.
                                 actions = buildList {
-                                    add(
-                                        HudChromeAction(
-                                            icon = HudAssets.TopBookmark,
-                                            untinted = true,
-                                            onClick = { showAlliance = true },
-                                            alert = pendingAllianceApps > 0,
-                                        ),
-                                    )
                                     add(
                                         HudChromeAction(
                                             icon = HudAssets.TopQuest,
@@ -1702,17 +1686,14 @@ fun VoidAlliancesApp(
                                             counter = availableTech.takeIf { it > 0 }?.toString(),
                                         ),
                                     )
-                                    add(HudChromeAction(HudAssets.TopLog, untinted = true, onClick = cycleSimulationSpeed, label = speedLabel))
-                                    if (BuildConfig.ENABLE_DEV_MENU) {
-                                        add(
-                                            HudChromeAction(
-                                                icon = HudAssets.TopSearch,
-                                                untinted = true,
-                                                onClick = { showAdminPanel = !showAdminPanel },
-                                                active = showAdminPanel,
-                                            ),
-                                        )
-                                    }
+                                    add(
+                                        HudChromeAction(
+                                            icon = HudAssets.TopLog,
+                                            untinted = true,
+                                            onClick = { showDebugLog = true },
+                                            alert = unreadEmpireEvents > 0,
+                                        ),
+                                    )
                                     add(
                                         HudChromeAction(
                                             icon = HudAssets.TopSettings,
@@ -1724,6 +1705,8 @@ fun VoidAlliancesApp(
                                 },
                                 profileAlert = pendingAllianceApps > 0,
                                 onProfileClick = { showProfile = true },
+                                // [V43] `Σ` в трапеции ресурсов ведёт в `ИМПЕРИЮ`.
+                                onSigmaClick = { showEmpireOverview = true },
                             )
                         },
                         bottomStart = {
@@ -2028,28 +2011,37 @@ fun VoidAlliancesApp(
                                     HudChromeResource(HudAssets.ResCrystal, formatAmount(hudResources.crystals), "CRY", untinted = true),
                                     HudChromeResource(HudAssets.ResVc, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber, untinted = true),
                                 ),
+                                // [V43] `ГАЛАКТИКА`: шесть кнопок по концептам —
+                                // Контракты → Технологии → Журнал → Поиск → Закладки → Настройки.
                                 actions = buildList {
                                     add(
                                         HudChromeAction(
-                                            icon = HudAssets.TopBookmark,
+                                            icon = HudAssets.TopQuest,
                                             untinted = true,
-                                            onClick = { showAlliance = true },
-                                            alert = pendingAllianceApps > 0,
+                                            onClick = { showContracts = true },
+                                            alert = availableContracts > 0,
+                                            counter = availableContracts.takeIf { it > 0 }?.toString(),
+                                        ),
+                                    )
+                                    add(
+                                        HudChromeAction(
+                                            icon = HudAssets.TopAtom,
+                                            untinted = true,
+                                            onClick = { showTech = true },
+                                            alert = availableTech > 0,
+                                            counter = availableTech.takeIf { it > 0 }?.toString(),
+                                        ),
+                                    )
+                                    add(
+                                        HudChromeAction(
+                                            icon = HudAssets.TopLog,
+                                            untinted = true,
+                                            onClick = { showDebugLog = true },
+                                            alert = unreadEmpireEvents > 0,
                                         ),
                                     )
                                     add(HudChromeAction(HudAssets.TopSearch, untinted = true, onClick = { galaxyMapActions.openSearch() }))
                                     add(HudChromeAction(HudAssets.TopBookmark, untinted = true, onClick = { galaxyMapActions.openBookmarks() }))
-                                    add(HudChromeAction(HudAssets.TopLog, untinted = true, onClick = cycleSimulationSpeed, label = speedLabel))
-                                    if (BuildConfig.ENABLE_DEV_MENU) {
-                                        add(
-                                            HudChromeAction(
-                                                icon = HudAssets.TopSearch,
-                                                untinted = true,
-                                                onClick = { showAdminPanel = !showAdminPanel },
-                                                active = showAdminPanel,
-                                            ),
-                                        )
-                                    }
                                     add(
                                         HudChromeAction(
                                             icon = HudAssets.TopSettings,
@@ -2061,6 +2053,8 @@ fun VoidAlliancesApp(
                                 },
                                 profileAlert = pendingAllianceApps > 0,
                                 onProfileClick = { showProfile = true },
+                                // [V43] `Σ` в трапеции ресурсов ведёт в `ИМПЕРИЮ`.
+                                onSigmaClick = { showEmpireOverview = true },
                             )
                         },
                         bottomStart = {
@@ -2960,7 +2954,13 @@ fun VoidAlliancesApp(
                             // [V40-04] Больше отступа справа: правый край панели
                             // (`ИНФРА`, `ЛИМИТ`) не уходит за экран при `105%` HUD.
                             .padding(top = basePanelTop, bottom = basePanelBottom, end = 12.dp)
-                            .graphicsLayer { translationX = basePanelShift * size.width }
+                            // [V43] Выезд без обрезки правого края: сдвиг считается
+                            // по полной ширине панели с её правым отступом, а клип
+                            // слоя выключен.
+                            .graphicsLayer {
+                                translationX = basePanelShift * (size.width + 12.dp.toPx())
+                                clip = false
+                            }
                             .zIndex(15f),
                         fleetContent = {
                             StationedFleetFocusContent(
@@ -3371,6 +3371,18 @@ fun VoidAlliancesApp(
                                 showSettings = false
                                 showAlliance = true
                             },
+                            // [V43] Быстрый доступ к `DEV MENU` и скорости
+                            // времени без кнопки `1x` в верхнем баре.
+                            onOpenDevMenu = if (BuildConfig.ENABLE_DEV_MENU) {
+                                {
+                                    showSettings = false
+                                    showAdminPanel = true
+                                }
+                            } else {
+                                null
+                            },
+                            speedLabel = speedLabel,
+                            onCycleSpeed = cycleSimulationSpeed,
                             onDismiss = { showSettings = false },
                         )
                     }
@@ -4524,15 +4536,18 @@ private fun V41HudTopBar(
     actions: List<HudChromeAction>,
     profileAlert: Boolean,
     onProfileClick: () -> Unit,
+    onSigmaClick: (() -> Unit)? = null,
 ) {
-    // [V41-polish2] Поиск и закладки принадлежат только `ГАЛАКТИКЕ`:
-    // на `СИСТЕМЕ` и `БАЗЕ` в верхнем баре остаются контракты, технологии,
-    // скорость и настройки (не больше шести кнопок всего).
-    val galaxyTools = contextLabel.startsWith("ГАЛАКТИКА")
-    val visibleActions = if (galaxyTools) {
-        actions
+    // [V43] Строго по концептам: на `СИСТЕМЕ` и `БАЗЕ` — 4 кнопки
+    // (Контракты, Технологии, Журнал событий, Настройки), на `ГАЛАКТИКЕ` — 6
+    // (плюс Поиск и Закладки). Скорости `1x` в баре больше нет.
+    val galaxyScreen = contextLabel.startsWith("ГАЛАКТИКА")
+    val baseScreen = contextLabel.startsWith("БАЗА")
+    val visibleActions = if (galaxyScreen) {
+        actions.take(6)
     } else {
         actions.filterNot { it.icon == HudAssets.TopSearch || it.icon == HudAssets.TopBookmark }
+            .take(4)
     }
     SciFiTopBar(
         contextLabel = contextLabel,
@@ -4541,5 +4556,7 @@ private fun V41HudTopBar(
         actions = visibleActions,
         profileAlert = profileAlert,
         onProfileClick = onProfileClick,
+        onSigmaClick = onSigmaClick.takeUnless { baseScreen },
+        maxActions = if (galaxyScreen) 6 else 4,
     )
 }

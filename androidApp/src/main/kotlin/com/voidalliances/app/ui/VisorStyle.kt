@@ -1628,6 +1628,51 @@ fun VisorPrimaryButton(
     }
 }
 
+/**
+ * [V43] Основное действие в стиле Visor: тёмное стекло с циановой рамкой и
+ * светлым текстом. Заменяет сплошную яркую заливку с чёрным текстом в
+ * модалках `КОНТРАКТЫ` и `БОЙ`.
+ */
+@Composable
+fun VisorGlassButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    accent: Color = VisorColors.AccentPrimary,
+    leading: (@Composable () -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+    style: TextStyle = VisorType.micro,
+) {
+    val shape = remember { CutCornerShape(5.dp) }
+    VisorPressSurface(
+        enabled = enabled,
+        shape = shape,
+        fill = VisorColors.AccentSoftFill,
+        pressedFill = accent.copy(alpha = 0.28f),
+        border = accent.copy(alpha = 0.80f),
+        pressedBorder = accent,
+        onClick = onClick,
+        modifier = modifier,
+        contentPadding = contentPadding,
+        disabledAlpha = 0.92f,
+        disabledFill = VisorColors.Surface,
+        disabledBorder = VisorColors.TextSecondary.copy(alpha = 0.45f),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            leading?.invoke()
+            VisorText(
+                label.uppercase(Locale.US),
+                style = style,
+                color = if (enabled) VisorColors.TextPrimary else VisorColors.TextSecondary,
+            )
+        }
+    }
+}
+
 /** Второстепенное действие: тёмная заливка `SurfaceElevated` и чёткая рамка `1.dp`. */
 @Composable
 fun VisorSecondaryButton(
