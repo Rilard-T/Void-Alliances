@@ -50,3 +50,32 @@ object HudScalePrefs {
         else -> "СТАНДАРТ (95%)"
     }
 }
+
+/**
+ * [V41a] Тумблер HUD: новый каркас `V41` или прежний `LEGACY`.
+ *
+ * Хранится только в локальных `SharedPreferences`: `@Serializable`-сейвы игры
+ * не меняются, поэтому старые сохранения загружаются как раньше. По умолчанию
+ * включён `V41`; переключатель в `DEV`-меню меняет HUD без перезапуска.
+ */
+object HudChromePrefs {
+
+    private const val PREFS = "void_alliances_hud"
+    private const val KEY_USE_V41 = "use_hud_chrome_v41"
+
+    const val DEFAULT: Boolean = true
+
+    fun load(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_USE_V41, DEFAULT)
+
+    fun save(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_USE_V41, enabled)
+            .apply()
+    }
+
+    /** Подпись для переключателя в `DEV`-меню. */
+    fun label(enabled: Boolean): String = if (enabled) "HUD: V41" else "HUD: LEGACY"
+}

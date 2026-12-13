@@ -71,6 +71,9 @@ fun DevMenuDialog(
     /** [V24-20] Демо-галактика на 300 систем поверх экрана `ГАЛАКТИКА`. */
     galaxyDemoEnabled: Boolean = false,
     onToggleGalaxyDemo: (Boolean) -> Unit = {},
+    /** [V41a] Текущий HUD: `true` — новый каркас `V41`, `false` — прежний `LEGACY`. */
+    hudChromeV41: Boolean = true,
+    onToggleHudChrome: (Boolean) -> Unit = {},
 ) {
     val transport = game as? LocalServerTransport
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -174,6 +177,27 @@ fun DevMenuDialog(
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
                     maxLines = 1,
+                )
+            }
+            // [V41a] Мгновенное переключение каркаса HUD без перезапуска игры.
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorText("HUD", style = VisorType.micro, color = VisorColors.TextDim)
+                VisorButton(
+                    label = "V41",
+                    accent = if (hudChromeV41) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+                    onClick = { onToggleHudChrome(true) },
+                    modifier = Modifier.weight(1f).height(26.dp),
+                )
+                VisorButton(
+                    label = "LEGACY",
+                    accent = if (!hudChromeV41) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+                    onClick = { onToggleHudChrome(false) },
+                    modifier = Modifier.weight(1f).height(26.dp),
                 )
             }
             statusMessage?.let { msg ->
