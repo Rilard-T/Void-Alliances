@@ -2,6 +2,18 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## `[V41a-polish]` — safe area, крупные хитбоксы HUD, ось планеты на БАЗЕ и мелкие фиксы
+
+- **База:** ветка `work/v41a-hud-chrome` заново создана от `main` (`8808873`, PR #4 уже смёржен). В `main` напрямую не пушилось: изменения ждут PR для прогона `Build & Sign APK`.
+- **Статус проверки:** Gradle-среды в этой сессии нет (нет JDK, `gradle` и Android SDK), поэтому `gradle test` и `gradle -p androidApp compileDebugKotlin` локально не запускались. Локально — только статическая проверка диффа. Реальный прогон — в CI после открытия PR.
+- **[V41a] Safe Area (`HudChrome.kt`).** `SciFiTopBar` и `SciFiBottomDock` получили `windowInsetsPadding(WindowInsets.safeDrawing)` плюс внешний отступ `padding(horizontal = 12.dp, vertical = 8.dp)`: угловые кнопки не упираются в скругления и вырез экрана. Внутренняя высота бара сохранена и живёт во вложенном `Box`.
+- **[V41a] Размеры и хитбоксы (`HudChrome.kt`).** Бар: высота `46 dp` (было `38`), профиль `38 dp`, правые скошенные кнопки `40 x 40 dp` с иконками `21 dp` (кнопка со значением скорости — `52 x 40 dp`), выше и читаемее трапеция ресурсов. Док: `ОПЕРАЦИИ` и `ДОМ` — `44 dp`, действие БАЗЫ — `44 x 44 dp`, крылья режимов — `46 dp`, `BottomDockOrb` — `60 dp` с подписью активного режима и выступом над линией дока, карточка `ФЛОТ` — `96 x 56 dp`, высота дока `64 dp`.
+- **[V41a] Один верхний бар (`VoidAlliancesApp.kt`).** Дублирующийся вызов `SciFiTopBar` из трёх V41-веток заменён общим composable-хелпером `V41HudTopBar`; ветки передают только контекст, ресурсы и действия.
+- **[V41a] Ось планеты на БАЗЕ (`StarSystemRenderer.kt`, `VoidAlliancesApp.kt`).** Наклон камеры на БАЗЕ ограничен жёстко `±BASE_PITCH_LIMIT` (22°) и в вертикальном свайпе (`applyDrag`), и в кадре (`onDrawFrame`), без плавной примеси: сфера не заваливается к полюсу с первого кадра. Вход на БАЗУ (`setBasePlanet`, `snapToBase`) сразу ставит наклон в этот коридор. Авто-вращение планет выключается на всём экране `БАЗА` (`autoRotate = scale != MapScale.BASE`), а не только после выбора слота, поэтому пины построек не уходят за горизонт.
+- **[V41a] Мелкие фиксы.** `ContractsScreen.kt` печатает ресурсы компактно (`133.9K MTL`) через `formatAmount` вместо `toInt()`. `PlanetBaseSplitPanel` (`ActionDrawerPlanet.kt`) вынес подзаголовок `ТЕРРА · ОРБИТА 2 · ШТАБ УР. N` отдельной строкой на всю ширину панели: бейдж `ИНФРА 100%` больше не сжимает его.
+- **Инварианты:** тумблер `HUD: V41 / LEGACY` в `DEV MENU` не тронут, ресурсы только `MTL/GAS/CRY/VC`, детерминизм по `seed`, `@Serializable`-модели не менялись, `gradle clean` / `--offline` / `assembleDebug` не запускались.
+- **Изменённые файлы:** `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudChrome.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/StarSystem3DView.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/render/StarSystemRenderer.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ContractsScreen.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActionDrawerPlanet.kt`, `PROJECT_STATUS.md`.
+
 ## `[V41a]` — каркас дизайн-системы HUD V41: верхний бар и нижний док под тумблером
 
 - **База:** ветка `work/v41a-hud-chrome` от `main` (`600abc9`, merge PR #3 / V40). Точка отката — тег `stable-pre-v41` на том же коммите. PR #4 (`work/v41a-hud-chrome`) влит в `main` merge-коммитом `7072022`.

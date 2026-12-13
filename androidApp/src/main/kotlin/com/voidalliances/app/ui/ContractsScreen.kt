@@ -638,9 +638,9 @@ private fun ContractCard(
             )
             VisorStatWell(Modifier.fillMaxWidth()) {
                 VisorText("НАГРАДА:", style = VisorType.micro, color = VisorColors.TextSecondary)
-                if (contract.reward.metal > 0.5) HudStatTag(HudIcons.Metal, "MTL ${contract.reward.metal.toInt()}", textColor = HudColors.TextPrimary)
-                if (contract.reward.gas > 0.5) HudStatTag(HudIcons.Fuel, "GAS ${contract.reward.gas.toInt()}", textColor = HudColors.TextPrimary)
-                if (contract.reward.crystals > 0.5) HudStatTag(HudIcons.Crystal, "CRY ${contract.reward.crystals.toInt()}", textColor = HudColors.TextPrimary)
+                if (contract.reward.metal > 0.5) HudStatTag(HudIcons.Metal, "MTL ${formatAmount(contract.reward.metal)}", textColor = HudColors.TextPrimary)
+                if (contract.reward.gas > 0.5) HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(contract.reward.gas)}", textColor = HudColors.TextPrimary)
+                if (contract.reward.crystals > 0.5) HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(contract.reward.crystals)}", textColor = HudColors.TextPrimary)
                 if (contract.rewardVoidCores > 0L) HudStatTag(HudIcons.Core, "VC ${contract.rewardVoidCores}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
                 VisorBadge(text = "+${contract.reputationGain} РЕП.", color = VisorColors.AccentHighlight)
             }
@@ -745,9 +745,10 @@ private fun Resources.amountOf(resource: ContractResource): Double = when (resou
 /** Награда компактно: только ненулевые ресурсы. */
 private fun formatResources(resources: Resources): String {
     val parts = buildList {
-        if (resources.metal > 0.5) add("${resources.metal.toInt()} MTL")
-        if (resources.gas > 0.5) add("${resources.gas.toInt()} GAS")
-        if (resources.crystals > 0.5) add("${resources.crystals.toInt()} CRY")
+        // [V41a] Компактный вид (`133.9K MTL`): длинная строка не рвёт вёрстку.
+        if (resources.metal > 0.5) add("${formatAmount(resources.metal)} MTL")
+        if (resources.gas > 0.5) add("${formatAmount(resources.gas)} GAS")
+        if (resources.crystals > 0.5) add("${formatAmount(resources.crystals)} CRY")
     }
     return if (parts.isEmpty()) "—" else parts.joinToString(" · ")
 }

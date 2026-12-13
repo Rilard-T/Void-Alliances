@@ -805,8 +805,9 @@ fun VoidAlliancesApp(
                             baseScreenShiftNdc = BASE_SCREEN_SHIFT_NDC,
                             // [V40-01] На БАЗЕ автоповорот стоит, пока выбран
                             // слот/здание: пины построек не уходят за горизонт.
-                            autoRotate = !(scale == MapScale.BASE &&
-                                (selectedSlotId != null || planetPanelOpen || showBaseSlots)),
+                            // [V41a] На БАЗЕ автоповорот выключен сразу при
+                            // открытии экрана, а не только после выбора слота.
+                            autoRotate = scale != MapScale.BASE,
                             modifier = Modifier.fillMaxSize().zIndex(0f),
                         )
                         if (scale == MapScale.SYSTEM) {
@@ -1086,7 +1087,7 @@ fun VoidAlliancesApp(
                             }
                         },
                         topCenter = {
-                            SciFiTopBar(
+                            V41HudTopBar(
                                 contextLabel = scaleHeaderLabel,
                                 playerTitle = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
                                 resources = listOf(
@@ -1140,7 +1141,6 @@ fun VoidAlliancesApp(
                                 },
                                 profileAlert = pendingAllianceApps > 0,
                                 onProfileClick = { showProfile = true },
-                                modifier = Modifier.padding(horizontal = 4.dp),
                             )
                         },
                         topEnd = {
@@ -1620,7 +1620,7 @@ fun VoidAlliancesApp(
                         userScale = HudScalePrefs.factor(hudScalePercent),
                         topStart = {},
                         topCenter = {
-                            SciFiTopBar(
+                            V41HudTopBar(
                                 contextLabel = scaleHeaderLabel,
                                 playerTitle = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
                                 resources = listOf(
@@ -1674,7 +1674,6 @@ fun VoidAlliancesApp(
                                 },
                                 profileAlert = pendingAllianceApps > 0,
                                 onProfileClick = { showProfile = true },
-                                modifier = Modifier.padding(horizontal = 4.dp),
                             )
                         },
                         bottomStart = {
@@ -1970,7 +1969,7 @@ fun VoidAlliancesApp(
                             }
                         },
                         topCenter = {
-                            SciFiTopBar(
+                            V41HudTopBar(
                                 contextLabel = scaleHeaderLabel,
                                 playerTitle = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
                                 resources = listOf(
@@ -2009,7 +2008,6 @@ fun VoidAlliancesApp(
                                 },
                                 profileAlert = pendingAllianceApps > 0,
                                 onProfileClick = { showProfile = true },
-                                modifier = Modifier.padding(horizontal = 4.dp),
                             )
                         },
                         bottomStart = {
@@ -2077,7 +2075,6 @@ fun VoidAlliancesApp(
                                 onOpsClick = { hudOpsExpanded = !hudOpsExpanded },
                                 onHomeClick = { galaxyMapActions.cycleHome() },
                                 onFleetClick = { showFleetTroops = true },
-                                modifier = Modifier.padding(horizontal = 4.dp),
                             )
                         },
                     )
@@ -4447,4 +4444,29 @@ private fun PreviewExitConfirmDialog() {
     Box(Modifier.fillMaxSize().background(VisorColors.BgDeep)) {
         ExitConfirmDialog(accent = VisorColors.AccentPrimary, onDismiss = {}, onExit = {})
     }
+}
+
+/**
+ * [V41a] Единый верхний бар V41 для трёх режимов (`СИСТЕМА`, `БАЗА`, `ГАЛАКТИКА`).
+ *
+ * Раньше полный вызов `SciFiTopBar` дублировался в каждой V41-ветке, и общие
+ * размеры приходилось править трижды. Теперь ветки передают только данные.
+ */
+@Composable
+private fun V41HudTopBar(
+    contextLabel: String,
+    playerTitle: String,
+    resources: List<HudChromeResource>,
+    actions: List<HudChromeAction>,
+    profileAlert: Boolean,
+    onProfileClick: () -> Unit,
+) {
+    SciFiTopBar(
+        contextLabel = contextLabel,
+        playerTitle = playerTitle,
+        resources = resources,
+        actions = actions,
+        profileAlert = profileAlert,
+        onProfileClick = onProfileClick,
+    )
 }

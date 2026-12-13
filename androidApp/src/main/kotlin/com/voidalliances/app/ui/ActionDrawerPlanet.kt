@@ -1462,21 +1462,13 @@ fun PlanetBaseSplitPanel(
                     tint = accent,
                     size = if (compact) 13.dp else 15.dp,
                 )
-                // [V40-04] Имя колонии и подпись режутся внутри своей колонки,
+                // [V40-04] Имя колонии режется внутри своей колонки,
                 // поэтому бейдж `ИНФРА` справа не выдавливается за панель.
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     VisorText(
                         planet.name.uppercase(Locale.US),
                         style = VisorType.label,
                         color = VisorColors.TextPrimary,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    )
-                    VisorText(
-                        "${planet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${planet.orbit} · " +
-                            "ШТАБ УР. ${planet.hqLevel}",
-                        style = VisorType.micro,
-                        color = VisorColors.TextDim,
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
@@ -1487,6 +1479,17 @@ fun PlanetBaseSplitPanel(
                     VisorBadge(text = "ИНФРА 100%", color = VisorColors.Gas)
                 }
             }
+            // [V41a] Подзаголовок идёт отдельной строкой на всю ширину панели:
+            // бейдж `ИНФРА 100%` больше не сжимает его и не обрезает текст.
+            VisorText(
+                "${planet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${planet.orbit} · " +
+                    "ШТАБ УР. ${planet.hqLevel}",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
             HudTabs(
                 labels = BasePlanetTab.values().map { it.title },

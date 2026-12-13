@@ -77,6 +77,7 @@ fun StarSystem3DView(
     baseScreenShiftNdc: Float? = null,
     // [V40-01] Автоповорот планет: `false`, пока на БАЗЕ выбран слот/здание
     // (касание сферы ставит ту же паузу внутри `applyDrag`/touch).
+    // [V41a] Экран БАЗА выключает автоповорот сразу при открытии.
     autoRotate: Boolean = true,
 ) {
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }

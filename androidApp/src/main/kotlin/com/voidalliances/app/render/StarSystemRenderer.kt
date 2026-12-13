@@ -306,20 +306,35 @@ class StarSystemRenderer(
         focusAlignUntilMs = 0L
         val s = 0.0022f
         yaw -= dx * s
-        // [V26-04] На БАЗЕ коридор наклона сужается до [-25°, +25°]: сфера не
+        // [V26-04] На БАЗЕ коридор наклона сужается до [-22°, +22°]: сфера не
         // переворачивается через полюса и не даёт полярных искажений.
-        pitch = (pitch + dy * s).coerceIn(pitchMin(), pitchMax())
+        // [V41a] Ограничение жёсткое: вертикальный свайп держит наклон сферы в
+        // коридоре уже с первого кадра БАЗЫ, а не только после подлёта.
+        pitch = clampPitch(pitch + dy * s)
         // Камера следует за пальцем напрямую: после отпускания она остаётся
         // ровно там, где её оставили, а не продолжает «прокручиваться».
         yawVel = 0f
         pitchVel = 0f
     }
 
-    /** [V26-04] Нижняя граница наклона камеры: на БАЗЕ плавно сходится к -25°. */
-    private fun pitchMin(): Float = 0.15f + (-BASE_PITCH_LIMIT - 0.15f) * baseBlend
+    /** [V26-04] Нижняя граница наклона камеры в обзоре системы. */
+    private fun pitchMin(): Float = 0.15f
 
-    /** [V26-04] Верхняя граница наклона камеры: на БАЗЕ плавно сходится к +25°. */
-    private fun pitchMax(): Float = 1.2f + (BASE_PITCH_LIMIT - 1.2f) * baseBlend
+    /** [V26-04] Верхняя граница наклона камеры в обзоре системы. */
+    private fun pitchMax(): Float = 1.2f
+
+    /** [V41a] БАЗА активна: наклон камеры держится в коридоре ±22°. */
+    private fun basePitchActive(): Boolean = basePlanetId != null || baseBlend > 0.001f
+
+    /**
+     * [V41a] Жёсткий предел наклона: на БАЗЕ — всегда `±BASE_PITCH_LIMIT` (22°),
+     * в системе — обычный коридор обзора.
+     */
+    private fun clampPitch(value: Float): Float = if (basePitchActive()) {
+        value.coerceIn(-BASE_PITCH_LIMIT, BASE_PITCH_LIMIT)
+    } else {
+        value.coerceIn(pitchMin(), pitchMax())
+    }
 
     fun fling(vx: Float, vy: Float) {
         markActive()
@@ -367,6 +382,9 @@ class StarSystemRenderer(
             preFocusDistance = null
             yawVel = 0f
             pitchVel = 0f
+            // [V41a] Наклон сразу в коридор ±22°: подлёт не «заваливает» сцену
+            // к полюсу из-за прежнего ракурса обзора системы.
+            pitch = pitch.coerceIn(-BASE_PITCH_LIMIT, BASE_PITCH_LIMIT)
             desiredDistance = BASE_ORBIT_DISTANCE
             startBaseAnim(1f, BASE_APPROACH_MS)
         } else if (basePlanetId != null) {
@@ -390,6 +408,8 @@ class StarSystemRenderer(
         desiredDistance = BASE_ORBIT_DISTANCE
         yawVel = 0f
         pitchVel = 0f
+        // [V41a] Мгновенная посадка тоже входит в коридор ±22°.
+        pitch = pitch.coerceIn(-BASE_PITCH_LIMIT, BASE_PITCH_LIMIT)
         // [V38-03] Мгновенная посадка отменяет все прежние цели камеры:
         // старая цель фокуса или отлёт больше не тянут кадр в сторону и не
         // дают второго движения на первом кадре БАЗЫ.
@@ -810,8 +830,9 @@ class StarSystemRenderer(
         if (settling) markActive()
 
         yaw += yawVel
-        // [V26-04] На БАЗЕ коридор наклона сужается до [-25°, +25°].
-        pitch = (pitch + pitchVel).coerceIn(pitchMin(), pitchMax())
+        // [V26-04] На БАЗЕ коридор наклона сужается до [-22°, +22°].
+        // [V41a] Та же жёсткая граница, что и в `applyDrag`.
+        pitch = clampPitch(pitch + pitchVel)
         val yawDamp = kotlin.math.exp(-7f * dtSec)
         val pitchDamp = kotlin.math.exp(-8f * dtSec)
         yawVel = if (kotlin.math.abs(yawVel) < 1e-5f) 0f else yawVel * yawDamp
