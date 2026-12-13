@@ -81,9 +81,16 @@ class SystemCameraController(
     var goal: CameraGoal = CameraGoal.Overview
         private set
 
-    /** Текущая фактическая поза: её и читает рендерер каждый кадр. */
+    /**
+     * Текущая фактическая поза: её и читает рендерер каждый кадр.
+     * [V42] Её пишет только контроллер, поэтому `@Volatile` для GL-потока.
+     */
+    @Volatile
     var pose: CameraPose = overviewPose(scene)
         private set
+
+    /** Соотношение сторон кадра: через него считается боковой сдвиг под панель. */
+    private var aspect: Float = DEFAULT_ASPECT
 
     private var fromPose: CameraPose = pose
     private var toPose: CameraPose = pose
@@ -120,6 +127,42 @@ class SystemCameraController(
         pose = pose.copy(baseBlend = safe)
         fromPose = fromPose.copy(baseBlend = safe)
         toPose = toPose.copy(baseBlend = safe)
+    }
+
+    /**
+     * [V42] Кадр рендерера: `aspect` нужен для бокового сдвига под панель.
+     */
+    fun setAspect(value: Float) {
+        aspect = value.coerceIn(0.5f, 3.5f)
+    }
+
+    /**
+     * [V42] Готовая поза кадра из команд рендерера.
+     *
+     * Рендерер передаёт точку взгляда, `yaw`/`pitch`, дистанцию и сдвиг, а
+     * позу (позицию глаза, точку взгляда, сдвиг, `baseBlend`) строит и хранит
+     * контроллер. Пока идёт переход, команды игнорируются: поза полностью
+     * принадлежит переходу.
+     */
+    fun follow(
+        target: CameraVec,
+        yawDeg: Float,
+        pitchDeg: Float,
+        distance: Float,
+        shiftNdc: Float,
+        baseBlend: Float,
+    ) {
+        if (isTransitioning) return
+        pose = orbitPose(
+            target = target,
+            yawDeg = yawDeg,
+            pitchDeg = pitchDeg,
+            distance = distance.coerceAtLeast(MIN_DISTANCE),
+            shiftNdc = shiftNdc,
+            baseBlend = baseBlend,
+        )
+        fromPose = pose
+        toPose = pose
     }
 
     /** Мгновенная постановка цели: вход на `БАЗУ` из другого режима без подлёта. */
@@ -173,57 +216,70 @@ class SystemCameraController(
     }
 
     private fun goalPose(next: CameraGoal, current: CameraPose): CameraPose = when (next) {
-        CameraGoal.Overview -> overviewPose(scene).copy(
+        CameraGoal.Overview -> orbitPose(
+            target = CameraVec.ZERO,
             yawDeg = current.yawDeg,
             pitchDeg = clampOverviewPitch(current.pitchDeg),
+            distance = scene.overviewDistance(),
+            shiftNdc = 0f,
+            baseBlend = 0f,
         )
-        is CameraGoal.FocusFleet -> {
-            val center = scene.fleetPosition(next.fleetId) ?: CameraVec.ZERO
-            val distance = scene.overviewDistance() * 0.45f
-            val yawRad = Math.toRadians(current.yawDeg.toDouble())
-            val pitchDeg = clampOverviewPitch(current.pitchDeg)
-            val pitchRad = Math.toRadians(pitchDeg.toDouble())
-            val cp = cos(pitchRad).toFloat()
-            val position = CameraVec(
-                center.x + sin(yawRad).toFloat() * cp * distance,
-                center.y + sin(pitchRad).toFloat() * distance,
-                center.z + cos(yawRad).toFloat() * cp * distance,
-            )
-            CameraPose(
-                position = position,
-                target = center,
-                distance = distance,
-                yawDeg = current.yawDeg,
-                pitchDeg = pitchDeg,
-                rollDeg = 0f,
-                shiftNdc = FOCUS_SHIFT_NDC,
-                baseBlend = 0f,
-            )
-        }
-        is CameraGoal.BasePlanet -> {
-            val center = scene.planetCenter(next.planetId)
-            val radius = scene.planetRadius(next.planetId).coerceAtLeast(0.05f)
-            val distance = radius * BASE_DISTANCE_FACTOR
-            val yawRad = Math.toRadians(current.yawDeg.toDouble())
-            val pitchDeg = current.pitchDeg.coerceIn(-BASE_PITCH_LIMIT_DEG, BASE_PITCH_LIMIT_DEG)
-            val pitchRad = Math.toRadians(pitchDeg.toDouble())
-            val cp = cos(pitchRad).toFloat()
-            val position = CameraVec(
-                center.x + sin(yawRad).toFloat() * cp * distance,
-                center.y + sin(pitchRad).toFloat() * distance,
-                center.z + cos(yawRad).toFloat() * cp * distance,
-            )
-            CameraPose(
-                position = position,
-                target = center,
-                distance = distance,
-                yawDeg = current.yawDeg,
-                pitchDeg = pitchDeg,
-                rollDeg = 0f,
-                shiftNdc = panelShift(next.panelFraction),
-                baseBlend = 1f,
-            )
-        }
+        is CameraGoal.FocusFleet -> orbitPose(
+            target = scene.fleetPosition(next.fleetId) ?: CameraVec.ZERO,
+            yawDeg = current.yawDeg,
+            pitchDeg = clampOverviewPitch(current.pitchDeg),
+            distance = scene.overviewDistance() * 0.45f,
+            shiftNdc = FOCUS_SHIFT_NDC,
+            baseBlend = 0f,
+        )
+        is CameraGoal.BasePlanet -> orbitPose(
+            target = scene.planetCenter(next.planetId),
+            yawDeg = current.yawDeg,
+            pitchDeg = current.pitchDeg.coerceIn(-BASE_PITCH_LIMIT_DEG, BASE_PITCH_LIMIT_DEG),
+            distance = scene.planetRadius(next.planetId).coerceAtLeast(0.05f) * BASE_DISTANCE_FACTOR,
+            shiftNdc = panelShift(next.panelFraction),
+            baseBlend = 1f,
+        )
+    }
+
+    /**
+     * [V42] Единственное место, где строится поза: `target` уже с боковым
+     * сдвигом под правую панель, `position` — точка глаза над ним.
+     */
+    private fun orbitPose(
+        target: CameraVec,
+        yawDeg: Float,
+        pitchDeg: Float,
+        distance: Float,
+        shiftNdc: Float,
+        baseBlend: Float,
+    ): CameraPose {
+        val yawRad = Math.toRadians(yawDeg.toDouble())
+        val pitchRad = Math.toRadians(pitchDeg.toDouble())
+        val sinY = sin(yawRad).toFloat()
+        val cosY = cos(yawRad).toFloat()
+        val cosP = cos(pitchRad).toFloat()
+        val sinP = sin(pitchRad).toFloat()
+        val lateral = shiftNdc.coerceIn(0f, 0.5f) * distance * TAN_HALF_FOV * aspect
+        val look = CameraVec(
+            target.x + cosY * lateral,
+            target.y,
+            target.z - sinY * lateral,
+        )
+        return CameraPose(
+            position = CameraVec(
+                look.x + sinY * cosP * distance,
+                look.y + sinP * distance,
+                look.z + cosY * cosP * distance,
+            ),
+            target = look,
+            distance = distance,
+            yawDeg = normalizeDeg(yawDeg),
+            pitchDeg = pitchDeg,
+            rollDeg = 0f,
+            shiftNdc = shiftNdc.coerceIn(0f, 0.5f),
+            baseBlend = baseBlend.coerceIn(0f, 1f),
+        )
     }
 
     companion object {
@@ -234,8 +290,17 @@ class SystemCameraController(
         /** [V42] Жёсткий коридор наклона на `БАЗЕ`: `±22°`. */
         const val BASE_PITCH_LIMIT_DEG = 22f
 
-        /** Дистанция камеры на `БАЗЕ`: `3.4 × R` — сфера ~70% высоты HUD. */
-        const val BASE_DISTANCE_FACTOR = 3.4f
+        /** Дистанция камеры на `БАЗЕ`: `3.3 × R` — сфера ~70% высоты HUD. */
+        const val BASE_DISTANCE_FACTOR = 3.3f
+
+        /** Соотношение сторон кадра по умолчанию (ландшафт 16:9). */
+        const val DEFAULT_ASPECT = 16f / 9f
+
+        /** Минимальная дистанция камеры до точки взгляда. */
+        private const val MIN_DISTANCE = 0.05f
+
+        /** tan(22.5°) для перспективной камеры с FOV = 45°. */
+        const val TAN_HALF_FOV = 0.41421356f
 
         const val OVERVIEW_PITCH_MIN_DEG = 8f
         const val OVERVIEW_PITCH_MAX_DEG = 42f

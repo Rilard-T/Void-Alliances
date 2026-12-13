@@ -204,6 +204,86 @@ class SystemCameraControllerTest {
         assertTrue(controller.pose.baseBlend < 0.01f, "выход в обзор должен завершиться")
     }
 
+    @Test
+    fun followBuildsPoseFromRendererCommands() {
+        val controller = SystemCameraController(scene)
+        controller.setAspect(2f)
+        controller.follow(
+            target = CameraVec(1f, 0.5f, 2f),
+            yawDeg = 90f,
+            pitchDeg = 20f,
+            distance = 5f,
+            shiftNdc = 0f,
+            baseBlend = 0f,
+        )
+        val pose = controller.pose
+        assertEquals(90f, pose.yawDeg, 0.001f)
+        assertEquals(5f, pose.distance, 0.001f)
+        assertEquals(1f, pose.target.x, 0.001f)
+        assertEquals(0.5f, pose.target.y, 0.001f)
+        assertEquals(2f, pose.target.z, 0.001f)
+        // yaw = 90°: глаз стоит над осью X на `cos(20°) × 5` от цели.
+        assertEquals(1f + kotlin.math.cos(Math.toRadians(20.0)).toFloat() * 5f, pose.position.x, 0.01f)
+        assertEquals(0.5f + kotlin.math.sin(Math.toRadians(20.0)).toFloat() * 5f, pose.position.y, 0.01f)
+        assertEquals(0f, pose.rollDeg, 0f)
+    }
+
+    @Test
+    fun followShiftMovesLookPointAside() {
+        val controller = SystemCameraController(scene)
+        controller.setAspect(16f / 9f)
+        controller.follow(
+            target = CameraVec.ZERO,
+            yawDeg = 0f,
+            pitchDeg = 20f,
+            distance = 10f,
+            shiftNdc = 0.34f,
+            baseBlend = 0f,
+        )
+        assertEquals(0.34f, controller.pose.shiftNdc, 0.001f)
+        // Сдвиг под правую панель уводит точку взгляда по +X, глубина не меняется.
+        assertTrue(controller.pose.target.x > 1f, "сдвиг не применился: ${controller.pose.target.x}")
+        assertEquals(0f, controller.pose.target.z, 0.001f)
+    }
+
+    @Test
+    fun rendererCommandsDoNotInterruptTransition() {
+        val controller = SystemCameraController(scene)
+        controller.setGoal(CameraGoal.BasePlanet("baseA"))
+        val start = controller.pose
+        repeat(5) { controller.step(16L) }
+        val mid = controller.pose
+        assertTrue(mid != start, "переход не начался")
+        controller.follow(
+            target = CameraVec(9f, 0f, 9f),
+            yawDeg = 123f,
+            pitchDeg = 40f,
+            distance = 1f,
+            shiftNdc = 0f,
+            baseBlend = 0f,
+        )
+        assertEquals(mid, controller.pose, "команды рендерера не прерывают переход")
+    }
+
+    @Test
+    fun baseGoalUsesRealPlanetCenter() {
+        val controller = SystemCameraController(scene)
+        controller.snapTo(CameraGoal.BasePlanet("baseB"))
+        val center = scene.planetCenter("baseB")
+        val pose = controller.pose
+        assertEquals(center.y, pose.target.y, 0.001f)
+        val dx = pose.target.x - center.x
+        val dz = pose.target.z - center.z
+        // Боковой сдвиг под панель меньше половины дистанции камеры.
+        assertTrue(
+            kotlin.math.sqrt(dx * dx + dz * dz) < pose.distance * 0.5f,
+            "цель камеры ушла от планеты",
+        )
+        val ex = pose.position.x - center.x
+        val ez = pose.position.z - center.z
+        assertTrue(kotlin.math.sqrt(ex * ex + ez * ez) > 0.5f, "камера стоит в центре планеты")
+    }
+
     private companion object {
         // [V42] Абсолютные страховки одного кадра (60 FPS) и доля полного хода.
         const val MAX_POSITION_STEP = 1.1f

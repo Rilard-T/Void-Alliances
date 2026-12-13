@@ -201,11 +201,28 @@ class StarSystemRenderer(
      */
     private val cameraController = SystemCameraController(
         scene = object : CameraScene {
-            override fun planetCenter(planetId: String): CameraVec = CameraVec.ZERO
+            override fun planetCenter(planetId: String): CameraVec {
+                val idx = scene.planets.indexOfFirst { it.id == planetId }
+                val pos = planetPositionsBuf.getOrNull(idx) ?: return CameraVec.ZERO
+                return CameraVec(pos[0], pos[1], pos[2])
+            }
 
             override fun planetRadius(planetId: String): Float = PLANET_RENDER_RADIUS
 
-            override fun fleetPosition(fleetId: String): CameraVec? = null
+            /** Мировой центр флота: летящего по миссии или патрульного. */
+            override fun fleetPosition(fleetId: String): CameraVec? {
+                val missionIdx = scene.missions.indexOfFirst { it.missionId == fleetId }
+                val missionPos = missionPosesBuf.getOrNull(missionIdx)
+                if (missionIdx >= 0 && missionPos != null) {
+                    return CameraVec(missionPos.pos[0], missionPos.pos[1], missionPos.pos[2])
+                }
+                val planetIdx = scene.stationedFleetPlanets.indexOfFirst { it.id == fleetId }
+                val fleetPos = stationedPosesBuf.getOrNull(planetIdx)
+                if (planetIdx >= 0 && fleetPos != null) {
+                    return CameraVec(fleetPos.pos[0], fleetPos.pos[1], fleetPos.pos[2])
+                }
+                return null
+            }
 
             override fun overviewDistance(): Float = OVERVIEW_DISTANCE
         },
@@ -467,6 +484,21 @@ class StarSystemRenderer(
         focusAlignUntilMs = 0L
     }
 
+    /**
+     * [V42] Переносит готовую позу контроллера в поля рендерера в кадре
+     * окончания перехода: без скачка `yaw`/`pitch`/дистанции/точки взгляда.
+     */
+    private fun adoptControllerPose() {
+        val p = cameraController.pose
+        yaw = Math.toRadians(p.yawDeg.toDouble()).toFloat()
+        pitch = Math.toRadians(p.pitchDeg.toDouble()).toFloat()
+        distance = p.distance
+        desiredDistance = p.distance
+        camTargetX = p.target.x
+        camTargetY = p.target.y
+        camTargetZ = p.target.z
+    }
+
     private fun startBaseAnim(to: Float, durationMs: Long) {
         // [V42] Переход ведёт `SystemCameraController`: поза замораживается на
         // текущем кадре и плавно идёт к новой цели без промежуточных скачков.
@@ -511,6 +543,8 @@ class StarSystemRenderer(
         currentShiftNdc = FOCUS_SCREEN_SHIFT_NDC
         yawVel = 0f
         pitchVel = 0f
+        // [V42] Новая система начинается с обзорной позы контроллера.
+        cameraController.snapTo(CameraGoal.Overview)
         // [V26-03] Вход на БАЗУ может прийти в одном кадре со сменой системы:
         // сброс обзора не должен «съесть» уже запрошенный зум к колонии.
         if (pendingBasePlanetId != null) {
@@ -714,6 +748,9 @@ class StarSystemRenderer(
             if (baseNowMs >= baseAnimEndMs) {
                 baseBlend = baseAnimTo
                 baseAnimEndMs = 0L
+                // [V42] Конец перехода: поля рендерера принимают позу
+                // контроллера, поэтому следующий кадр продолжается ровно с неё.
+                adoptControllerPose()
                 if (baseBlend <= 0.001f) {
                     baseBlend = 0f
                     basePlanetId = null
@@ -901,20 +938,37 @@ class StarSystemRenderer(
         yawVel = if (kotlin.math.abs(yawVel) < 1e-5f) 0f else yawVel * yawDamp
         pitchVel = if (kotlin.math.abs(pitchVel) < 1e-5f) 0f else pitchVel * pitchDamp
 
-        val cosP = cos(pitch)
-        val sinP = sin(pitch)
-        val cosY = cos(yaw)
-        val sinY = sin(yaw)
         val aspect = width.coerceAtLeast(1).toFloat() / height.coerceAtLeast(1).toFloat()
-        // Сдвиг под Split-панель растёт пропорционально `baseBlend`.
-        val shiftNdc = if (baseIdx >= 0) currentShiftNdc * baseBlend else currentShiftNdc
-        val lateralOffset = shiftNdc * distance * TAN_HALF_FOV * aspect * focusBlend
-        val lookX = camTargetX + cosY * lateralOffset
-        val lookY = camTargetY
-        val lookZ = camTargetZ - sinY * lateralOffset
-        var eyeX = lookX + sinY * cosP * distance
-        var eyeY = lookY + sinP * distance
-        var eyeZ = lookZ + cosY * cosP * distance
+        // [V42] Поза кадра целиком из контроллера: он держит точку взгляда,
+        // дистанцию, `yaw`/`pitch` и боковой сдвиг под панель. Старые поля
+        // рендерера (`yaw`, `pitch`, `distance`, `camTarget*`) остались только
+        // командами ввода, матрица строится из `cameraController.pose`.
+        val poseShiftNdc = if (baseIdx >= 0) {
+            currentShiftNdc * baseBlend
+        } else {
+            currentShiftNdc * focusBlend
+        }
+        cameraController.setAspect(aspect)
+        if (baseAnimEndMs == 0L) {
+            cameraController.follow(
+                target = CameraVec(camTargetX, camTargetY, camTargetZ),
+                yawDeg = Math.toDegrees(yaw.toDouble()).toFloat(),
+                pitchDeg = Math.toDegrees(pitch.toDouble()).toFloat(),
+                distance = distance,
+                shiftNdc = poseShiftNdc,
+                baseBlend = baseBlend,
+            )
+        } else {
+            // Во время перехода поза принадлежит контроллеру.
+            distance = cameraController.pose.distance
+        }
+        val camPose = cameraController.pose
+        val lookX = camPose.target.x
+        val lookY = camPose.target.y
+        val lookZ = camPose.target.z
+        var eyeX = camPose.position.x
+        var eyeY = camPose.position.y
+        var eyeZ = camPose.position.z
         // [V40-01] Безопасная дистанция до центральной звезды: при фокусе на
         // летящем флоте камера не пролетает сквозь солнце и его корону.
         if (baseBlend < BASE_STAR_FADE_END) {

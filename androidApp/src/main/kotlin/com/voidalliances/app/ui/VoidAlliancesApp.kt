@@ -868,6 +868,24 @@ fun VoidAlliancesApp(
                                         .zIndex(2f),
                                 )
                             }
+                            // [V41-04] Рамки событий живут в отдельном слое и не
+                            // гаснут вместе с подписями: при движении камеры,
+                            // выбранном слоте и открытой карточке события рамка
+                            // остаётся на карте и не оставляет голый 3D-ромб.
+                            if (visorVisible && (!overlayOpen || selectedAnomalyId != null)) {
+                                SystemAnomalyLayer(
+                                    state = uiState,
+                                    systemId = activeSystemId,
+                                    projection = projection,
+                                    selectedAnomalyId = selectedAnomalyId,
+                                    onAnomaly = { anomaly ->
+                                        clearSelection()
+                                        selectedAnomalyId = anomaly.id
+                                    },
+                                    now = now,
+                                    modifier = Modifier.fillMaxSize().zIndex(2f),
+                                )
+                            }
                         } else {
                             val planet = ownPlanet
                             if (planet != null) {

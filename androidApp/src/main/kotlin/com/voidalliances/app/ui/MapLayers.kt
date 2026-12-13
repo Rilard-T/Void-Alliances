@@ -949,64 +949,8 @@ fun SystemMapLayer(
                 }
             }
 
-            anomalies.forEachIndexed { index, a ->
-                val projectionIndex = planets.size + index
-                val hasProjection = projection != null && frame.size >= projectionIndex * 3 + 3
-                if (hasProjection && frame[projectionIndex * 3 + 2] <= 0.5f) return@forEachIndexed
-                val posX: Dp
-                val posY: Dp
-                if (hasProjection) {
-                    posX = with(density) { frame[projectionIndex * 3].toDp() }
-                    posY = with(density) { frame[projectionIndex * 3 + 1].toDp() }
-                } else {
-                    posX = maxW * 0.75f
-                    posY = maxH * (0.25f + index * 0.15f)
-                }
-                val selected = selectedAnomalyId == a.id
-                val anomalyColor = if (a.isPeaceful) VisorColors.XylarAccent else VisorColors.VesperaAccent
-                val currentAnomaly by rememberUpdatedState(a)
-                val currentOnAnomaly by rememberUpdatedState(onAnomaly)
-                Box(
-                    // [V40-02] Рамка аномалии центрирована ровно на точке
-                    // проекции `anomalyWorldPos()`: 24-dp ромб с тем же `Y = 0`
-                    // и той же `vpMatrix`, что и 3D-значок, — совпадение 1-в-1.
-                    Modifier
-                        .offset(x = posX - 36.dp, y = posY - 12.dp)
-                        .width(72.dp)
-                        .pointerInput(a.id) { detectTapGestures { currentOnAnomaly(currentAnomaly) } },
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    Canvas(Modifier.size(24.dp)) {
-                        val path = Path().apply {
-                            moveTo(size.width / 2f, 0f)
-                            lineTo(size.width, size.height / 2f)
-                            lineTo(size.width / 2f, size.height)
-                            lineTo(0f, size.height / 2f)
-                            close()
-                        }
-                        drawPath(path, color = anomalyColor.copy(alpha = 0.16f))
-                        drawPath(path, color = anomalyColor, style = Stroke(1.4.dp.toPx()))
-                        if (!a.isPeaceful) {
-                            drawCircle(color = VisorColors.ProgressAttack, radius = 2.5.dp.toPx(), center = Offset(size.width * 0.75f, size.height * 0.25f))
-                        }
-                    }
-                    if (selected) {
-                        Box(
-                            Modifier
-                                .padding(top = 28.dp)
-                                .background(VisorColors.Panel.copy(alpha = 0.88f), RoundedCornerShape(2.dp))
-                                .border(1.dp, anomalyColor.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
-                                .padding(horizontal = 5.dp, vertical = 2.dp),
-                        ) {
-                            VisorText(
-                                a.type.displayName,
-                                style = VisorType.micro,
-                                color = anomalyColor,
-                            )
-                        }
-                    }
-                }
-            }
+            // [V41-04] Рамки событий рисует отдельный `SystemAnomalyLayer`: он
+            // не гаснет вместе с подписями планет при движении камеры.
 
             missions.forEachIndexed { mIdx, mission ->
                 val projIdx = planets.size + anomalies.size + mIdx
@@ -1228,6 +1172,96 @@ fun SystemMapLayer(
                         style = VisorType.micro,
                         color = VisorColors.TextDim,
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * [V41-04] Рамки событий на карте системы — отдельным слоем без затухания.
+ *
+ * Слой не гаснет при движении камеры (`systemCameraFocus`), открытой карточке
+ * события или выбранном слоте: иначе от события оставался голый 3D-ромб без
+ * рамки и подписи. Индексы проекции те же, что у `SystemMapLayer`: аномалии
+ * идут сразу после планет.
+ */
+@Composable
+fun SystemAnomalyLayer(
+    state: GameState,
+    systemId: String?,
+    projection: ScreenProjection?,
+    now: Long = System.currentTimeMillis(),
+    selectedAnomalyId: String? = null,
+    onAnomaly: (SpaceAnomaly) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
+    val activeSystemId = systemId ?: ownPlanet?.systemId
+    val density = LocalDensity.current
+    val frame = rememberProjectionFrame(projection)
+
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val maxW = maxWidth
+        val maxH = maxHeight
+        val planets = state.planets.filter { it.systemId == activeSystemId }
+        val anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
+
+        anomalies.forEachIndexed { index, a ->
+            val projectionIndex = planets.size + index
+            val hasProjection = projection != null && frame.size >= projectionIndex * 3 + 3
+            if (hasProjection && frame[projectionIndex * 3 + 2] <= 0.5f) return@forEachIndexed
+            val posX: Dp
+            val posY: Dp
+            if (hasProjection) {
+                posX = with(density) { frame[projectionIndex * 3].toDp() }
+                posY = with(density) { frame[projectionIndex * 3 + 1].toDp() }
+            } else {
+                posX = maxW * 0.75f
+                posY = maxH * (0.25f + index * 0.15f)
+            }
+            val selected = selectedAnomalyId == a.id
+            val anomalyColor = if (a.isPeaceful) VisorColors.XylarAccent else VisorColors.VesperaAccent
+            val currentAnomaly by rememberUpdatedState(a)
+            val currentOnAnomaly by rememberUpdatedState(onAnomaly)
+            Box(
+                // [V40-02] Рамка аномалии центрирована ровно на точке
+                // проекции `anomalyWorldPos()`: 24-dp ромб с тем же `Y = 0`
+                // и той же `vpMatrix`, что и 3D-значок, — совпадение 1-в-1.
+                Modifier
+                    .offset(x = posX - 36.dp, y = posY - 12.dp)
+                    .width(72.dp)
+                    .pointerInput(a.id) { detectTapGestures { currentOnAnomaly(currentAnomaly) } },
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Canvas(Modifier.size(24.dp)) {
+                    val path = Path().apply {
+                        moveTo(size.width / 2f, 0f)
+                        lineTo(size.width, size.height / 2f)
+                        lineTo(size.width / 2f, size.height)
+                        lineTo(0f, size.height / 2f)
+                        close()
+                    }
+                    drawPath(path, color = anomalyColor.copy(alpha = 0.16f))
+                    drawPath(path, color = anomalyColor, style = Stroke(1.4.dp.toPx()))
+                    if (!a.isPeaceful) {
+                        drawCircle(color = VisorColors.ProgressAttack, radius = 2.5.dp.toPx(), center = Offset(size.width * 0.75f, size.height * 0.25f))
+                    }
+                }
+                if (selected) {
+                    Box(
+                        Modifier
+                            .padding(top = 28.dp)
+                            .background(VisorColors.Panel.copy(alpha = 0.88f), RoundedCornerShape(2.dp))
+                            .border(1.dp, anomalyColor.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    ) {
+                        VisorText(
+                            a.type.displayName,
+                            style = VisorType.micro,
+                            color = anomalyColor,
+                        )
+                    }
                 }
             }
         }
