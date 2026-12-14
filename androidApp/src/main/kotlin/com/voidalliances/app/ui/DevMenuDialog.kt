@@ -71,6 +71,8 @@ fun DevMenuDialog(
     /** [V24-20] Демо-галактика на 300 систем поверх экрана `ГАЛАКТИКА`. */
     galaxyDemoEnabled: Boolean = false,
     onToggleGalaxyDemo: (Boolean) -> Unit = {},
+    /** [V43] Технический `DEBUG LOG` живёт только внутри `DEV MENU`. */
+    onOpenDebugLog: (() -> Unit)? = null,
     /** [V41a] Текущий HUD: `true` — новый каркас `V41`, `false` — прежний `LEGACY`. */
     hudChromeV41: Boolean = true,
     onToggleHudChrome: (Boolean) -> Unit = {},
@@ -198,6 +200,15 @@ fun DevMenuDialog(
                     accent = if (!hudChromeV41) VisorColors.VesperaAccent else VisorColors.AegisAccent,
                     onClick = { onToggleHudChrome(false) },
                     modifier = Modifier.weight(1f).height(26.dp),
+                )
+            }
+            if (onOpenDebugLog != null) {
+                Spacer(Modifier.height(6.dp))
+                VisorButton(
+                    label = "DEBUG LOG",
+                    accent = VisorColors.TextDim,
+                    onClick = onOpenDebugLog,
+                    modifier = Modifier.fillMaxWidth().height(24.dp),
                 )
             }
             statusMessage?.let { msg ->

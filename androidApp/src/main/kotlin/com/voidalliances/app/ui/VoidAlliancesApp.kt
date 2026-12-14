@@ -1070,7 +1070,9 @@ fun VoidAlliancesApp(
                                 // [V43] Плоская кнопка `ИМПЕРИЯ · N` убрана: угол
                                 // перегружен, на концепте её нет. Вход в `ИМПЕРИЮ`
                                 // остаётся по тапу на `Σ` в капсуле ресурсов.
-                                if (systemCameraFocus != null) {
+                                // [V43] Чип виден только при закрытой шторке: иначе он
+                                // мелькает на входе в планету, пока открывается панель.
+                                if (systemCameraFocus != null && !overlayOpen) {
                                     HudChip(text = "← Обзор системы", compact = true, onClick = { clearSelection() })
                                 }
                                 val v41Raid = state.activeRaids
@@ -1158,7 +1160,12 @@ fun VoidAlliancesApp(
                                         HudChromeAction(
                                             icon = HudAssets.TopLog,
                                             untinted = true,
-                                            onClick = { showDebugLog = true },
+                                            // [V43] Третья кнопка открывает игровой
+                                            // `ЖУРНАЛ СОБЫТИЙ`, а не технический `DEBUG LOG`.
+                                            onClick = {
+                                                showEmpireLog = true
+                                                seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
+                                            },
                                             alert = unreadEmpireEvents > 0,
                                         ),
                                     )
@@ -1304,7 +1311,8 @@ fun VoidAlliancesApp(
                                         onClick = { showEmpireOverview = true },
                                     )
                                 }
-                                if (systemCameraFocus != null) {
+                                // [V43] Чип виден только при закрытой шторке.
+                                if (systemCameraFocus != null && !overlayOpen) {
                                     HudChip(text = "← Обзор системы", onClick = { clearSelection() })
                                 }
                                 val soonestRaid = state.activeRaids
@@ -1420,6 +1428,7 @@ fun VoidAlliancesApp(
                         },
                         topCenter = {
                             ResourceBar(
+                                sigma = true,
                                 items = listOf(
                                     ResourceUi(HudIcons.Metal, formatAmount(hudResources.metal), HudColors.TextPrimary),
                                     ResourceUi(HudIcons.Fuel, formatAmount(hudResources.gas), HudColors.TextPrimary),
@@ -1573,16 +1582,8 @@ fun VoidAlliancesApp(
                                         icon = HudIcons.Fleet,
                                         onClick = { showFleetTroops = true },
                                     )
-                                    if (BuildConfig.ENABLE_DEV_MENU) {
-                                        // [V33-09] Та же высота нажатия, что и у
-                                        // карточки `ФЛОТ · НОСИТЕЛЬ` рядом.
-                                        HudChip(
-                                            text = "Лог",
-                                            leading = { HudGlyph(HudIcons.Codex, 16.dp, HudColors.Accent) },
-                                            onClick = { showDebugLog = true },
-                                            modifier = Modifier.heightIn(min = 48.dp),
-                                        )
-                                    }
+                                    // [V43] Технический `DEBUG LOG` перенесён в `DEV MENU`:
+                                    // в нижнем баре его больше нет.
                                 }
                             }
                         },
@@ -1690,7 +1691,12 @@ fun VoidAlliancesApp(
                                         HudChromeAction(
                                             icon = HudAssets.TopLog,
                                             untinted = true,
-                                            onClick = { showDebugLog = true },
+                                            // [V43] Третья кнопка открывает игровой
+                                            // `ЖУРНАЛ СОБЫТИЙ`, а не технический `DEBUG LOG`.
+                                            onClick = {
+                                                showEmpireLog = true
+                                                seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
+                                            },
                                             alert = unreadEmpireEvents > 0,
                                         ),
                                     )
@@ -2036,7 +2042,12 @@ fun VoidAlliancesApp(
                                         HudChromeAction(
                                             icon = HudAssets.TopLog,
                                             untinted = true,
-                                            onClick = { showDebugLog = true },
+                                            // [V43] Третья кнопка открывает игровой
+                                            // `ЖУРНАЛ СОБЫТИЙ`, а не технический `DEBUG LOG`.
+                                            onClick = {
+                                                showEmpireLog = true
+                                                seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
+                                            },
                                             alert = unreadEmpireEvents > 0,
                                         ),
                                     )
@@ -2237,6 +2248,7 @@ fun VoidAlliancesApp(
                         },
                         topCenter = {
                             ResourceBar(
+                                sigma = true,
                                 items = listOf(
                                     ResourceUi(HudIcons.Metal, formatAmount(hudResources.metal), HudColors.TextPrimary),
                                     ResourceUi(HudIcons.Fuel, formatAmount(hudResources.gas), HudColors.TextPrimary),
@@ -3192,6 +3204,10 @@ fun VoidAlliancesApp(
                                 },
                             )
                         },
+                        // [V43] Кнопка `УЛУЧШИТЬ` закреплена внизу панели слота.
+                        onStartUpgrade = { slot, type ->
+                            run { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
+                        },
                         slotDetailContent = { slot ->
                             SlotActionContent(
                                 planet = ownPlanet,
@@ -3279,6 +3295,11 @@ fun VoidAlliancesApp(
                             scope = scope,
                             accent = accent,
                             galaxyDemoEnabled = galaxyDemoEnabled,
+                            // [V43] Технический `DEBUG LOG` живёт только в `DEV MENU`.
+                            onOpenDebugLog = {
+                                showAdminPanel = false
+                                showDebugLog = true
+                            },
                             onToggleGalaxyDemo = { enabled ->
                                 galaxyDemoEnabled = enabled
                                 if (enabled) {

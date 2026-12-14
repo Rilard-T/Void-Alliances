@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -30,6 +31,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -508,6 +511,8 @@ fun ResourceBar(
     items: List<ResourceUi>,
     modifier: Modifier = Modifier,
     onSigmaClick: (() -> Unit)? = null,
+    /** [V43] `Σ` в светящемся кружке слева от `MTL`. */
+    sigma: Boolean = false,
 ) {
     Row(
         modifier
@@ -525,7 +530,30 @@ fun ResourceBar(
         horizontalArrangement = Arrangement.spacedBy(24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (onSigmaClick != null) {
+        // [V43] `Σ` в светящемся кружке слева от `MTL`: суммарный склад
+        // империи на «СИСТЕМЕ» и «ГАЛАКТИКЕ».
+        if (sigma) {
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .then(
+                        if (onSigmaClick != null) {
+                            Modifier.clickable { onSigmaClick() }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .drawBehind {
+                        drawCircle(HudColors.Accent.copy(alpha = 0.14f), radius = size.minDimension / 2f)
+                        drawCircle(
+                            color = HudColors.Accent.copy(alpha = 0.75f),
+                            radius = size.minDimension / 2f - 1.dp.toPx(),
+                            style = Stroke(width = 1.4.dp.toPx()),
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) { HudLabel("Σ", style = HudText.Value.copy(color = HudColors.Accent)) }
+        } else if (onSigmaClick != null) {
             HudRoundButton(onSigmaClick) { HudLabel("Σ", style = HudText.Caption.copy(color = HudColors.TextPrimary)) }
         }
         items.forEach { r ->
@@ -568,7 +596,34 @@ class TapThrottle(private val windowMs: Long = 280L) {
 
 enum class HudTab(val label: String) { GALAXY("ГАЛАКТИКА"), SYSTEM("СИСТЕМА"), BASE("БАЗА") }
 
-/** Активная вкладка всегда в центре, две остальные по бокам. */
+/**
+ * Трапеция боковой кнопки дока со скосом к центру.
+ * `towardRight = true` — левая кнопка, косая грань справа.
+ */
+private fun dockTrapezoidShape(towardRight: Boolean): Shape = GenericShape { size, _ ->
+    // Скос — 22% ширины кнопки: он читается как трапеция при любом HUD-масштабе.
+    val c = size.width * 0.22f
+    if (towardRight) {
+        moveTo(0f, 0f)
+        lineTo(size.width - c, 0f)
+        lineTo(size.width, size.height)
+        lineTo(0f, size.height)
+    } else {
+        moveTo(c, 0f)
+        lineTo(size.width, 0f)
+        lineTo(size.width, size.height)
+        lineTo(0f, size.height)
+    }
+    close()
+}
+
+/**
+ * [V43] Нижний док `СИСТЕМА / ГАЛАКТИКА / БАЗА` строго по концепту:
+ * 1) центральный активный Orb 58 dp с двойным циановым кольцом, крупной
+ *    иконкой и подписью через 4 dp под кольцом;
+ * 2) две боковые скошенные трапеции с иконкой сверху и подписью внизу.
+ * Нижний отступ 6 dp держит подпись внутри экрана даже при масштабе HUD 105%.
+ */
 @Composable
 fun NavDock(
     selected: HudTab,
@@ -581,46 +636,48 @@ fun NavDock(
     // [V29-01] Один тап — один переход по этой вкладке: общее окно на весь док
     // блокировало быстрое переключение между разными вкладками.
     val tapThrottle = remember { TapThrottle() }
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+    Row(
+        modifier.padding(bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
         ordered.forEach { tab ->
             if (tab == selected) {
-                Column(
-                    Modifier.padding(bottom = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
-                        Modifier.size(96.dp)
+                        Modifier.size(58.dp)
                             .drawBehind {
-                                for (i in 1..5) {
+                                for (i in 1..3) {
                                     drawCircle(
-                                        HudColors.Accent.copy(alpha = 0.10f / i),
-                                        radius = size.minDimension / 2 + (i * 5).dp.toPx(),
+                                        HudColors.Accent.copy(alpha = 0.09f / i),
+                                        radius = size.minDimension / 2 + (i * 4).dp.toPx(),
                                     )
                                 }
                             }
                             .clip(CircleShape)
                             .background(Brush.radialGradient(listOf(Color(0xFF123A5A), HudColors.PanelBottom)))
+                            // Внешнее и внутреннее кольца — двойной циановый свет.
                             .border(2.dp, HudColors.Accent, CircleShape)
-                            .padding(7.dp)
-                            .border(1.dp, HudColors.Accent.copy(alpha = 0.45f), CircleShape),
+                            .padding(4.dp)
+                            .border(1.dp, HudColors.Accent.copy(alpha = 0.55f), CircleShape),
                         contentAlignment = Alignment.Center,
-                    ) { HudGlyph(icons.getValue(tab), 44.dp) }
+                    ) { HudGlyph(icons.getValue(tab), 30.dp, HudColors.Accent) }
+                    Spacer(Modifier.height(4.dp))
                     HudLabel(tab.label, style = HudText.Caption.copy(color = HudColors.Accent))
                 }
             } else {
                 HudPressSurface(
                     onClick = { if (tapThrottle.accept(tab.name)) onSelect(tab) },
                     modifier = Modifier.width(84.dp)
-                        .hudPanel(shape = hudTopCutShape(12.dp)),
+                        .hudPanel(shape = dockTrapezoidShape(towardRight = tab.ordinal < selected.ordinal)),
                 ) {
                     Column(
-                        Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
+                        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        HudGlyph(icons.getValue(tab), 28.dp, HudColors.TextSecondary)
-                        HudLabel(tab.label, style = HudText.Caption)
+                        HudGlyph(icons.getValue(tab), 26.dp, HudColors.TextSecondary)
+                        HudLabel(tab.label, style = HudText.Caption.copy(color = HudColors.TextSecondary))
                     }
                 }
             }

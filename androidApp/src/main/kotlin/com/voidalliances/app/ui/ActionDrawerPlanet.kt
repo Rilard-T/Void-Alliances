@@ -1435,6 +1435,8 @@ fun PlanetBaseSplitPanel(
     /** [V27-07] Компактные действия прямо в строке слота списка `СЛОТЫ`. */
     onSpeedUpSlot: (BuildingSlot) -> Unit = {},
     onUpgradeSlot: (BuildingSlot) -> Unit = {},
+    /** [V43] Закреплённая кнопка `УЛУЧШИТЬ` под содержимым слота. */
+    onStartUpgrade: ((BuildingSlot, BuildingType) -> Unit)? = null,
 ) {
     val damagedCount = planet.slots.count { CaptureDamage.needsRepair(it) }
     val selectedSlot = selectedSlotId?.let { planet.slot(it) }
@@ -1541,26 +1543,29 @@ fun PlanetBaseSplitPanel(
             // концепт `Planet Base` держит её под вкладками на любом размере.
             if (!compact || v41) {
                 val production = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
+                // [V43] Цифры добычи и склада одной строкой в две части: без
+                // обрезки `ДОБЫЧ…` / `СКЛАД: …` на узкой панели.
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // [V27-07] Каждый чип — строго одна строка (`singleLine`),
-                    // «Склад» больше не переносится на вторую строку.
-                    HudChip(
-                        text = "Добыча: +${formatAmount(production.metal * Economy.SECONDS_PER_HOUR)}/ч",
-                        compact = true,
-                        singleLine = true,
-                        leading = { HudGlyph(HudIcons.Pickaxe, 16.dp, HudColors.Accent) },
-                        modifier = Modifier.weight(1f),
+                    HudGlyph(HudIcons.Pickaxe, 13.dp, HudColors.Accent)
+                    VisorText(
+                        "+${formatAmount(production.metal * Economy.SECONDS_PER_HOUR)}/ч",
+                        style = VisorType.micro,
+                        color = accent,
+                        maxLines = 1,
                     )
-                    HudChip(
-                        text = "Склад: ${formatAmount(planet.resources.metal)} / " +
-                            "${formatAmount(planet.resources.gas)} / ${formatAmount(planet.resources.crystals)}",
-                        compact = true,
-                        singleLine = true,
-                        leading = { HudGlyph(HudIcons.Box, 16.dp, HudColors.Accent) },
+                    HudGlyph(HudIcons.Box, 13.dp, HudColors.Accent)
+                    VisorText(
+                        "MTL ${formatAmount(planet.resources.metal)} · " +
+                            "GAS ${formatAmount(planet.resources.gas)} · " +
+                            "CRY ${formatAmount(planet.resources.crystals)}",
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -1615,6 +1620,17 @@ fun PlanetBaseSplitPanel(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             slotDetailContent(selectedSlot)
+                        }
+                        // [V43] Кнопка действия закреплена внизу панели: она
+                        // видна всегда, даже если описание слота прокручено.
+                        if (onStartUpgrade != null) {
+                            SlotStickyUpgrade(
+                                planet = planet,
+                                slot = selectedSlot,
+                                accent = accent,
+                                balanceConfig = balanceConfig,
+                                onStartUpgrade = onStartUpgrade,
+                            )
                         }
                     } else {
                         Column(
@@ -1767,8 +1783,12 @@ private fun BaseSlotRow(
         else -> null
     }
     val v41 = LocalHudChromeV41.current
+    // [V43] Название без хвоста `· ур. N`: уровень уходит в бейдж-подпись,
+    // поэтому `МЕТАЛЛ`, `КРИСТАЛЛ`, `СКЛАД` больше не обрезаются.
+    val levelCaption = if (type != null) "УР. ${slot.effectiveLevel}" else null
+    val rowCaption = listOfNotNull(levelCaption, caption).joinToString(" · ").ifBlank { null }
     HudProgressRow(
-        title = if (type != null) "$title · ур. ${slot.effectiveLevel}" else title,
+        title = title,
         modifier = Modifier.fillMaxWidth(),
         dense = compact,
         vectorIcon = type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
@@ -1777,7 +1797,7 @@ private fun BaseSlotRow(
             type == null -> HudColors.TextSecondary
             else -> accent
         },
-        caption = caption,
+        caption = rowCaption,
         progress = upgradeProgress,
         onClick = onClick,
         trailing = if (actionLabel != null) {
@@ -1801,6 +1821,51 @@ private fun BaseSlotRow(
         } else {
             null
         },
+    )
+}
+
+/**
+ * [V43] Закреплённая кнопка действия слота.
+ *
+ * Раньше `УЛУЧШИТЬ` стояла в конце прокручиваемого содержимого и уезжала
+ * за нижний край панели — под ценой оставался пустой тёмный блок.
+ */
+@Composable
+private fun SlotStickyUpgrade(
+    planet: Planet,
+    slot: BuildingSlot,
+    accent: Color,
+    balanceConfig: BalanceConfig,
+    onStartUpgrade: (BuildingSlot, BuildingType) -> Unit,
+) {
+    val type = slot.type ?: return
+    if (slot.isUpgrading) return
+    val levelCap = balanceConfig.levels.maxLevelFor(type)
+    if (slot.level >= levelCap) {
+        VisorText(
+            "МАКС. УР. $levelCap · ДАЛЬШЕ НЕ ПРОКАЧИВАЕТСЯ",
+            style = VisorType.micro,
+            color = VisorColors.Warning,
+            maxLines = 1,
+        )
+        return
+    }
+    val targetLevel = slot.level + 1
+    val blockedByHq = type != BuildingType.HQ && targetLevel > planet.hqLevel
+    val cost = Economy.upgradeCost(type, slot.level)
+    val hasRes = planet.resources.metal >= cost.metal &&
+        planet.resources.gas >= cost.gas &&
+        planet.resources.crystals >= cost.crystals
+    VisorButton(
+        label = when {
+            slot.damaged -> "СНАЧАЛА РЕМОНТ"
+            blockedByHq -> "НУЖЕН ШТАБ УР. $targetLevel"
+            else -> "УЛУЧШИТЬ · УР. $targetLevel"
+        },
+        accent = accent,
+        enabled = !slot.damaged && !blockedByHq && hasRes,
+        onClick = { onStartUpgrade(slot, type) },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
     )
 }
 
