@@ -84,6 +84,30 @@ enum class TunerTarget(
         "КАРТОЧКА ФЛОТ",
         listOf("fleetCardWidthDp", "fleetCardHeightDp", "fleetOffsetX", "fleetOffsetY"),
     ),
+    DOCK_ORB(
+        "ЦЕНТРАЛЬНЫЙ ШАР ДОКА",
+        listOf("dockOrbOffsetX", "dockOrbOffsetY", "dockOrbSizeDp", "dockOrbScale", "dockOrbLiftDp", "dockOrbLabelGapDp"),
+    ),
+    DOCK_LEFT_WING(
+        "ЛЕВОЕ КРЫЛО ДОКА",
+        listOf("dockLeftWingOffsetX", "dockLeftWingOffsetY", "dockWingWidthDp", "dockWingHeightDp", "dockWingScale", "dockWingIconSizeDp"),
+    ),
+    DOCK_RIGHT_WING(
+        "ПРАВОЕ КРЫЛО ДОКА",
+        listOf("dockRightWingOffsetX", "dockRightWingOffsetY", "dockWingWidthDp", "dockWingHeightDp", "dockWingScale", "dockWingIconSizeDp"),
+    ),
+    PROLOGUE_BADGE(
+        "ПЛАШКА ПРОЛОГ",
+        listOf("prologueOffsetX", "prologueOffsetY", "prologueScale"),
+    ),
+    WARP_BEACON_BADGE(
+        "ПЛАШКА ВАРП-МАЯК",
+        listOf("warpBeaconOffsetX", "warpBeaconOffsetY", "warpBeaconScale"),
+    ),
+    MODAL_WINDOW(
+        "МОДАЛЬНОЕ ОКНО",
+        listOf("modalOffsetX", "modalOffsetY", "modalWidthScale", "modalHeightScale", "modalWidthFraction"),
+    ),
     PLANET_DRAWER(
         "ПАНЕЛЬ БАЗЫ",
         listOf(
@@ -237,6 +261,30 @@ fun TunerTarget.applyDragDelta(cfg: HudTunerConfig, dx: Float, dy: Float): HudTu
     TunerTarget.PLANET_DRAWER -> cfg.copy(
         planetDrawerOffsetX = (cfg.planetDrawerOffsetX + dx).coerceIn(-250f, 250f),
         planetDrawerOffsetY = (cfg.planetDrawerOffsetY + dy).coerceIn(-250f, 250f),
+    )
+    TunerTarget.DOCK_ORB -> cfg.copy(
+        dockOrbOffsetX = (cfg.dockOrbOffsetX + dx).coerceIn(-250f, 250f),
+        dockOrbOffsetY = (cfg.dockOrbOffsetY + dy).coerceIn(-250f, 250f),
+    )
+    TunerTarget.DOCK_LEFT_WING -> cfg.copy(
+        dockLeftWingOffsetX = (cfg.dockLeftWingOffsetX + dx).coerceIn(-250f, 250f),
+        dockLeftWingOffsetY = (cfg.dockLeftWingOffsetY + dy).coerceIn(-250f, 250f),
+    )
+    TunerTarget.DOCK_RIGHT_WING -> cfg.copy(
+        dockRightWingOffsetX = (cfg.dockRightWingOffsetX + dx).coerceIn(-250f, 250f),
+        dockRightWingOffsetY = (cfg.dockRightWingOffsetY + dy).coerceIn(-250f, 250f),
+    )
+    TunerTarget.PROLOGUE_BADGE -> cfg.copy(
+        prologueOffsetX = (cfg.prologueOffsetX + dx).coerceIn(-250f, 250f),
+        prologueOffsetY = (cfg.prologueOffsetY + dy).coerceIn(-250f, 250f),
+    )
+    TunerTarget.WARP_BEACON_BADGE -> cfg.copy(
+        warpBeaconOffsetX = (cfg.warpBeaconOffsetX + dx).coerceIn(-250f, 250f),
+        warpBeaconOffsetY = (cfg.warpBeaconOffsetY + dy).coerceIn(-250f, 250f),
+    )
+    TunerTarget.MODAL_WINDOW -> cfg.copy(
+        modalOffsetX = (cfg.modalOffsetX + dx).coerceIn(-250f, 250f),
+        modalOffsetY = (cfg.modalOffsetY + dy).coerceIn(-250f, 250f),
     )
     else -> cfg
 }

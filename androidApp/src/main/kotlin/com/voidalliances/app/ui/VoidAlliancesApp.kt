@@ -37,6 +37,7 @@ import com.voidalliances.app.ui.hud.LocalHudTunerUpdate
 import com.voidalliances.app.ui.hud.LocalTunerPicker
 import com.voidalliances.app.ui.hud.TunerPickerState
 import com.voidalliances.app.ui.hud.TunerTarget
+import com.voidalliances.app.ui.hud.tunerTarget
 import com.voidalliances.app.ui.hud.HudTunerConfig
 import com.voidalliances.app.ui.hud.HudTunerOverlay
 import com.voidalliances.app.ui.hud.HudTunerPrefs
@@ -105,6 +106,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -3315,7 +3317,13 @@ fun VoidAlliancesApp(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .zIndex(40f),
+                        .zIndex(40f)
+                        .offset(x = LocalHudTuner.current.modalOffsetX.dp, y = LocalHudTuner.current.modalOffsetY.dp)
+                        .graphicsLayer(
+                            scaleX = LocalHudTuner.current.modalWidthScale,
+                            scaleY = LocalHudTuner.current.modalHeightScale,
+                        )
+                        .tunerTarget(TunerTarget.MODAL_WINDOW),
                 ) {
                     if (showExitConfirm) {
                         ExitConfirmDialog(

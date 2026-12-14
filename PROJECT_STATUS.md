@@ -1,5 +1,14 @@
 # PROJECT_STATUS.md — Void Alliances: Starlight
 
+## `[V44h]` — расширение тюнера: ПРОЛОГ, ВАРП-МАЯК, модальные окна, рамки кнопок HUD
+
+- **Проверка:** `gradle test` — BUILD SUCCESSFUL; `gradle -p androidApp compileDebugKotlin` — BUILD SUCCESSFUL. Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.
+- **Конфиг (`HudTunerConfig.kt`):** добавлены `prologueOffsetX/Y`, `prologueScale`, `warpBeaconOffsetX/Y`, `warpBeaconScale`, `modalOffsetX/Y`, `modalWidthScale`, `modalHeightScale`, `hudButtonBorderAlpha`. Все в каталоге с русскими подписями и диапазонами.
+- **Цели (`HudTunerPick.kt`):** добавлены `DOCK_ORB`, `DOCK_LEFT_WING`, `DOCK_RIGHT_WING`, `PROLOGUE_BADGE`, `WARP_BEACON_BADGE`, `MODAL_WINDOW`; для них реализовано `applyDragDelta`.
+- **Док (`HudChrome.kt`):** шар и крылья получили `.tunerTarget(...)`; обводка/фон крыльев и Σ умножаются на `hudButtonBorderAlpha`.
+- **Модалки (`VoidAlliancesApp.kt`):** общий контейнер `zIndex(40f)` получил `.offset(modalOffsetX, modalOffsetY)`, `.graphicsLayer(modalWidth/HeightScale)` и `.tunerTarget(MODAL_WINDOW)`.
+- **Слой тюнера:** остаётся `zIndex(100f)` поверх модалок.
+
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
 ## `[V44f]` — верхний бар и док растут под крупные элементы тюнера

@@ -76,6 +76,7 @@ data class HudTunerConfig(
     val trapezoidGlowAlpha: Float = 0.30f,
     val panelBorderAlpha: Float = 1f,
     val panelBgAlpha: Float = 1f,
+    val hudButtonBorderAlpha: Float = 0f,
 
     // ---------- 4. МЕНЮ: панель БАЗЫ, шторки, модалки ----------
     val planetDrawerWidthFraction: Float = 0.42f,
@@ -87,6 +88,16 @@ data class HudTunerConfig(
     val modalWidthFraction: Float = 0.92f,
     val planetDrawerOffsetX: Float = 0f,
     val planetDrawerOffsetY: Float = 0f,
+    val prologueOffsetX: Float = 0f,
+    val prologueOffsetY: Float = 0f,
+    val prologueScale: Float = 1f,
+    val warpBeaconOffsetX: Float = 0f,
+    val warpBeaconOffsetY: Float = 0f,
+    val warpBeaconScale: Float = 1f,
+    val modalOffsetX: Float = 0f,
+    val modalOffsetY: Float = 0f,
+    val modalWidthScale: Float = 1f,
+    val modalHeightScale: Float = 1f,
 
     // ---------- 5. ТЕКСТ: все текстовые модули HUD и меню ----------
     val hudLabelTextScale: Float = 1f,
@@ -341,6 +352,8 @@ object HudTunerSpec {
             { it.panelBorderAlpha }, { c, v -> c.copy(panelBorderAlpha = v) }),
         p("panelBgAlpha", "Плотность фона панелей", HudTunerTab.DECOR, 0f, 1f, 0.02f,
             { it.panelBgAlpha }, { c, v -> c.copy(panelBgAlpha = v) }),
+        p("hudButtonBorderAlpha", "Рамки кнопок внутри HUD", HudTunerTab.DECOR, 0f, 1f, 0.02f,
+            { it.hudButtonBorderAlpha }, { c, v -> c.copy(hudButtonBorderAlpha = v) }),
 
         // ---------- МЕНЮ ----------
         p("planetDrawerWidthFraction", "Ширина панели БАЗЫ", HudTunerTab.MENU, 0.22f, 0.80f, 0.01f,
@@ -361,6 +374,26 @@ object HudTunerSpec {
             { it.planetDrawerOffsetX }, { c, v -> c.copy(planetDrawerOffsetX = v) }),
         p("planetDrawerOffsetY", "Сдвиг Y панели БАЗЫ", HudTunerTab.MENU, -250f, 250f, 1f,
             { it.planetDrawerOffsetY }, { c, v -> c.copy(planetDrawerOffsetY = v) }),
+        p("prologueOffsetX", "Сдвиг X ПРОЛОГ", HudTunerTab.MENU, -250f, 250f, 1f,
+            { it.prologueOffsetX }, { c, v -> c.copy(prologueOffsetX = v) }),
+        p("prologueOffsetY", "Сдвиг Y ПРОЛОГ", HudTunerTab.MENU, -250f, 250f, 1f,
+            { it.prologueOffsetY }, { c, v -> c.copy(prologueOffsetY = v) }),
+        p("prologueScale", "Масштаб ПРОЛОГ", HudTunerTab.MENU, 0.5f, 2.0f, 0.05f,
+            { it.prologueScale }, { c, v -> c.copy(prologueScale = v) }),
+        p("warpBeaconOffsetX", "Сдвиг X ВАРП-МАЯК", HudTunerTab.MENU, -250f, 250f, 1f,
+            { it.warpBeaconOffsetX }, { c, v -> c.copy(warpBeaconOffsetX = v) }),
+        p("warpBeaconOffsetY", "Сдвиг Y ВАРП-МАЯК", HudTunerTab.MENU, -250f, 250f, 1f,
+            { it.warpBeaconOffsetY }, { c, v -> c.copy(warpBeaconOffsetY = v) }),
+        p("warpBeaconScale", "Масштаб ВАРП-МАЯК", HudTunerTab.MENU, 0.5f, 2.0f, 0.05f,
+            { it.warpBeaconScale }, { c, v -> c.copy(warpBeaconScale = v) }),
+        p("modalOffsetX", "Сдвиг X модальных окон", HudTunerTab.MENU, -250f, 250f, 1f,
+            { it.modalOffsetX }, { c, v -> c.copy(modalOffsetX = v) }),
+        p("modalOffsetY", "Сдвиг Y модальных окон", HudTunerTab.MENU, -250f, 250f, 1f,
+            { it.modalOffsetY }, { c, v -> c.copy(modalOffsetY = v) }),
+        p("modalWidthScale", "Масштаб ширины модальных окон", HudTunerTab.MENU, 0.5f, 2.0f, 0.05f,
+            { it.modalWidthScale }, { c, v -> c.copy(modalWidthScale = v) }),
+        p("modalHeightScale", "Масштаб высоты модальных окон", HudTunerTab.MENU, 0.5f, 2.0f, 0.05f,
+            { it.modalHeightScale }, { c, v -> c.copy(modalHeightScale = v) }),
 
         // ---------- ТЕКСТ ----------
         p("hudLabelTextScale", "Масштаб подписей HUD", HudTunerTab.TEXT, 0.4f, 2.5f, 0.05f,

@@ -435,11 +435,11 @@ fun SciFiTopBar(
                                         val r = size.minDimension / 2f
                                         drawCircle(HudTokens.CyanGlow, radius = r * 1.35f)
                                         drawCircle(
-                                            HudTokens.BorderActive.copy(alpha = 0.35f),
+                                            HudTokens.BorderActive.copy(alpha = 0.35f * tuner.hudButtonBorderAlpha),
                                             radius = r,
                                         )
                                     }
-                                    .border(1.5.dp, HudTokens.BorderActive, CircleShape),
+                                    .border(1.5.dp, HudTokens.BorderActive.copy(alpha = tuner.hudButtonBorderAlpha), CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 ChromeLabel("Σ", HudType.Tab, color = HudTokens.BorderActive, scale = resText)
@@ -770,6 +770,7 @@ fun SciFiBottomDock(
                             offsetX = tuner.dockLeftWingOffsetX,
                             offsetY = tuner.dockLeftWingOffsetY,
                             wingScale = tuner.dockWingScale,
+                            target = TunerTarget.DOCK_LEFT_WING,
                         )
                     }
                     // [V43-final] Орб `58 dp` с двойным кольцом, подпись режима
@@ -781,6 +782,7 @@ fun SciFiBottomDock(
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                         modifier = Modifier
                             .offset(x = tuner.dockOrbOffsetX.dp, y = (tuner.dockOrbOffsetY - tuner.dockOrbLiftDp).dp)
+                            .tunerTarget(TunerTarget.DOCK_ORB)
                             .padding(horizontal = (8f + tuner.dockWingGapDp).dp)
                             .graphicsLayer(scaleX = tuner.dockOrbScale, scaleY = tuner.dockOrbScale),
                     ) {
@@ -812,6 +814,7 @@ fun SciFiBottomDock(
                             offsetX = tuner.dockRightWingOffsetX,
                             offsetY = tuner.dockRightWingOffsetY,
                             wingScale = tuner.dockWingScale,
+                            target = TunerTarget.DOCK_RIGHT_WING,
                         )
                     }
                 }
@@ -871,6 +874,7 @@ private fun DockWing(
     offsetX: Float = 0f,
     offsetY: Float = 0f,
     wingScale: Float = 1f,
+    target: TunerTarget = TunerTarget.DOCK,
 ) {
     val tuner = LocalHudTuner.current
     HudPressSurface(
@@ -879,19 +883,22 @@ private fun DockWing(
         // [V44] Размеры трапеции и иконки — из `HUD & 3D TUNER`.
         modifier = Modifier
             .offset(x = offsetX.dp, y = offsetY.dp)
+            .tunerTarget(target)
             .graphicsLayer(scaleX = wingScale, scaleY = wingScale)
             .height((tuner.dockWingHeightDp * wingScale).dp)
             .widthIn(min = (tuner.dockWingWidthDp * wingScale).dp)
             .sciFiChrome(
                 ChamferedPanelShape(topLeft = 14.dp, topRight = 0.dp, bottomRight = 14.dp, bottomLeft = 0.dp),
                 active = active,
+                borderAlpha = if (active) 1f else tuner.hudButtonBorderAlpha,
+                bgAlpha = if (active) 1f else tuner.hudButtonBorderAlpha,
             )
             .drawBehind {
                 val inset = 5.dp.toPx()
                 repeat(2) { line ->
                     val y = size.height * (0.5f + (line - 0.5f) * 0.7f)
                     drawLine(
-                        color = HudTokens.BorderDefault,
+                        color = HudTokens.BorderDefault.copy(alpha = tuner.hudButtonBorderAlpha),
                         start = Offset(inset, y),
                         end = Offset(size.width - inset, y),
                         strokeWidth = 1.dp.toPx(),
