@@ -49,6 +49,7 @@ uniform float uSeed;
 uniform vec3  uLightDir;      // свет звезды в системе
 uniform vec3  uLightDirBase;  // [V43-final] «геройский» свет БАЗЫ в мире
 uniform float uBaseBlend;     // [V43-final] 0 = СИСТЕМА, 1 = БАЗА
+uniform float uAmbient;       // [V44] ambient БАЗЫ из тюнера (0 = дефолт 0.14)
 uniform vec3  uCameraPos;
 uniform vec3  uAtmosphere;
 
@@ -224,6 +225,9 @@ void main() {
     vec3 L = lightMix <= 0.001
         ? Lsys
         : normalize(mix(Lsys, normalize(uLightDirBase + vec3(0.0001)), lightMix));
+    // [V44] Свет БАЗЫ обязан падать на лицевую сторону: если вектор смотрит
+    // от камеры вглубь, он разворачивается. Лицо планеты не бывает чёрным.
+    if (lightMix > 0.001 && dot(L, viewDir) < 0.0) L = -L;
     float ndl = max(dot(n, L), 0.0);
     // Мягкий терминатор вместо жёсткого обреза: тень объёмная, не «дыра».
     float term = smoothstep(-0.12, 0.85, ndl);
@@ -233,8 +237,13 @@ void main() {
     float nightSide = smoothstep(0.0, 0.35, -dot(n, L));
 
     // Холодный ambient: ночная сторона не проваливается в чёрный, слоты видны.
-    vec3 ambient = vec3(0.12, 0.13, 0.16);
+    // [V44] Значение `uAmbient` приходит из тюнера; `0` — старый дефолт 0.14.
+    float ambientScale = uAmbient > 0.0001 ? clamp(uAmbient / 0.14, 0.2, 3.0) : 1.0;
+    vec3 ambient = vec3(0.12, 0.13, 0.16) * ambientScale;
     vec3 color = albedo * (ambient + 0.92 * term);
+    // Мягкая подсветка лицевой стороны: видимый диск любой планеты читается
+    // даже при самой тёмной текстуре (UMBRA REACH).
+    color += albedo * max(dot(n, viewDir), 0.0) * lightMix * 0.16;
     color += vec3(0.9, 0.95, 1.0) * specular * (1.0 - roughness * 0.6) * term;
     color += emission;
     if (uHasEmissive == 1) {

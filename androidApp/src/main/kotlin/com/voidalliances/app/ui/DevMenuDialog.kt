@@ -76,6 +76,9 @@ fun DevMenuDialog(
     /** [V41a] Текущий HUD: `true` — новый каркас `V41`, `false` — прежний `LEGACY`. */
     hudChromeV41: Boolean = true,
     onToggleHudChrome: (Boolean) -> Unit = {},
+    /** [V44] Универсальный Live-тюнер HUD и 3D. */
+    hudTunerEnabled: Boolean = false,
+    onToggleHudTuner: (Boolean) -> Unit = {},
 ) {
     val transport = game as? LocalServerTransport
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -138,7 +141,11 @@ fun DevMenuDialog(
             consumeClicks = true,
             contentPadding = PaddingValues(14.dp),
             modifier = Modifier
-                .fillMaxWidth(0.92f)
+                // [V44] Ширина модалки — из `HUD & 3D TUNER` (`МЕНЮ`).
+                .fillMaxWidth(
+                    com.voidalliances.app.ui.hud.LocalHudTuner.current.modalWidthFraction
+                        .coerceIn(0.6f, 1f),
+                )
                 .widthIn(max = spec.modalMaxWidth.coerceAtMost(480.dp))
                 .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(220.dp)),
         ) {
@@ -202,6 +209,15 @@ fun DevMenuDialog(
                     modifier = Modifier.weight(1f).height(26.dp),
                 )
             }
+            // [V44] Универсальный Live-тюнер: включён — в свободном углу висит
+            // чип `TUNER` с ползунками всех HUD-модулей и 3D-камер.
+            Spacer(Modifier.height(6.dp))
+            VisorButton(
+                label = if (hudTunerEnabled) "HUD & 3D TUNER · ВКЛ" else "HUD & 3D TUNER · ВЫКЛ",
+                accent = if (hudTunerEnabled) VisorColors.VesperaAccent else VisorColors.AegisAccent,
+                onClick = { onToggleHudTuner(!hudTunerEnabled) },
+                modifier = Modifier.fillMaxWidth().height(26.dp),
+            )
             if (onOpenDebugLog != null) {
                 Spacer(Modifier.height(6.dp))
                 VisorButton(

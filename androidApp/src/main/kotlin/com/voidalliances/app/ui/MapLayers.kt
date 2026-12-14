@@ -773,6 +773,12 @@ fun SystemMapLayer(
     val system = activeSystemId?.let { state.system(it) }
     // Ступень разведки налётов по лучшему сканеру империи ([RaidIntel]).
     val raidScannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id)
+    // [V44] Размер подписей планет и флотов карты системы из `HUD & 3D TUNER`.
+    val mapLabelScale = com.voidalliances.app.ui.hud.LocalHudTuner.current
+        .mapLabelTextScale.coerceIn(0.5f, 2.5f)
+    val mapLabelStyle = VisorType.micro.copy(
+        fontSize = VisorType.micro.fontSize * mapLabelScale,
+    )
 
     val density = LocalDensity.current
     val frame = rememberProjectionFrame(projection)
@@ -926,7 +932,7 @@ fun SystemMapLayer(
                         }
                         VisorText(
                             shortLabel(p.name, 18).uppercase(Locale.US),
-                            style = VisorType.micro,
+                            style = mapLabelStyle,
                             color = when {
                                 incomingRaid != null -> VisorColors.PirateRaid
                                 isOwn -> VisorColors.TextPrimary
@@ -937,7 +943,7 @@ fun SystemMapLayer(
                         if (isOwn) {
                             VisorText(
                                 "Ш${p.hqLevel}",
-                                style = VisorType.micro,
+                                style = mapLabelStyle,
                                 color = accent,
                                 maxLines = 1,
                             )
@@ -1413,14 +1419,19 @@ private fun DrawScope.drawSpectralStar(
     hasOwnColony: Boolean,
     selected: Boolean,
     isHome: Boolean,
+    /** [V44] Масштаб узлов из `HUD & 3D TUNER`. */
+    nodeScale: Float = 1f,
+    /** [V44] Прозрачность контуров системы из `HUD & 3D TUNER`. */
+    borderAlpha: Float = 1f,
 ) {
     val scale = when (lod) {
         GalaxyLod.FAR -> 0.85f
         GalaxyLod.MID -> 1.15f
         GalaxyLod.NEAR -> 1.5f
-    }
+    } * nodeScale.coerceIn(0.3f, 3f)
     val haloR = starClass.haloRadius * scale
     val coreR = starClass.coreRadius * scale
+    val ringAlpha = borderAlpha.coerceIn(0f, 1f)
 
     // Дальний зум: только компактная цветная точка и слабый ореол.
     if (lod == GalaxyLod.FAR) {
@@ -1483,13 +1494,13 @@ private fun DrawScope.drawSpectralStar(
     }
 
     if (hasOwnColony) {
-        drawCircle(color = ownerColor.copy(alpha = 0.8f), radius = coreR + 3.5f, center = center, style = Stroke(1.2f))
+        drawCircle(color = ownerColor.copy(alpha = 0.8f * ringAlpha), radius = coreR + 3.5f, center = center, style = Stroke(1.2f))
     }
     if (isHome) {
-        drawCircle(color = ownerColor.copy(alpha = 0.55f), radius = coreR + 7f, center = center, style = Stroke(1.4f))
+        drawCircle(color = ownerColor.copy(alpha = 0.55f * ringAlpha), radius = coreR + 7f, center = center, style = Stroke(1.4f))
     }
     if (selected) {
-        drawCircle(color = ownerColor.copy(alpha = 0.9f), radius = coreR + 11f, center = center, style = Stroke(1.2f))
+        drawCircle(color = ownerColor.copy(alpha = 0.9f * ringAlpha), radius = coreR + 11f, center = center, style = Stroke(1.2f))
     }
 }
 
@@ -1583,6 +1594,8 @@ fun GalaxyMapLayer(
     val currentOnCoordsChange by rememberUpdatedState(onViewportCoordsChange)
     val currentOnSystem by rememberUpdatedState(onSystem)
     val currentOnCitadel by rememberUpdatedState(onCitadel)
+    // [V44] Экран Галактики читает масштабы из `HUD & 3D TUNER`.
+    val tuner = com.voidalliances.app.ui.hud.LocalHudTuner.current
 
     // [V27-06] Рамка карты считается только по валидным координатам. Раньше
     // одна система с `NaN` в `x/y` делала `bounds` нечисловым: все проекции
@@ -2119,7 +2132,8 @@ fun GalaxyMapLayer(
             // [V25-03] Жёсткий безопасный вьюпорт: подписи и теги рисуются только
             // внутри него и дополнительно обрезаются `clipRect`.
             val safeLeft = GALAXY_SAFE_SIDE_DP.dp.toPx()
-            val safeTop = GALAXY_SAFE_TOP_DP.dp.toPx()
+            val safeTop = (GALAXY_SAFE_TOP_DP + tuner.galaxyTabsTopOffsetDp)
+                .coerceAtLeast(0f).dp.toPx()
             val safeRight = (w - safeLeft).coerceAtLeast(safeLeft + 1f)
             val safeBottom = (h - GALAXY_SAFE_BOTTOM_DP.dp.toPx()).coerceAtLeast(safeTop + 1f)
             val topLimit = safeTop
@@ -2284,7 +2298,7 @@ fun GalaxyMapLayer(
                 val gridStep = (56.dp.toPx() * zoom).coerceIn(28.dp.toPx(), 110.dp.toPx())
                 val offsetX = ((pan.x % gridStep) + gridStep) % gridStep
                 val offsetY = ((pan.y % gridStep) + gridStep) % gridStep
-                val gridInk = VisorColors.Hairline.copy(alpha = 0.30f)
+                val gridInk = VisorColors.Hairline.copy(alpha = 0.30f * tuner.galaxyLineAlpha)
                 val gridShadow = VisorColors.BgDeep.copy(alpha = 0.55f)
                 var gx = offsetX
                 while (gx < w) {
@@ -2425,6 +2439,8 @@ fun GalaxyMapLayer(
                     hasOwnColony = own,
                     selected = isSelected,
                     isHome = system.id == homeSystemId,
+                    nodeScale = tuner.galaxyNodeScale,
+                    borderAlpha = tuner.galaxyBorderAlpha,
                 )
                 if (hasIncomingRaid) {
                     drawCircle(
@@ -2559,7 +2575,9 @@ fun GalaxyMapLayer(
                             text = system.name.uppercase(Locale.US),
                             centerX = p.x,
                             topY = labelTop,
-                            style = nameStyle,
+                            style = nameStyle.copy(
+                                fontSize = nameStyle.fontSize * tuner.galaxyLabelScale,
+                            ),
                             color = when {
                                 isSelected -> ownerColor
                                 raidsBySystem[system.id]?.any { it.arrivesAt > now } == true -> VisorColors.PirateRaid

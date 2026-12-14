@@ -32,6 +32,10 @@ import com.voidalliances.app.ui.hud.SciFiBottomDock
 import com.voidalliances.app.ui.hud.SciFiTopBar
 import com.voidalliances.app.ui.hud.HudTokens
 import com.voidalliances.app.ui.hud.LocalHudChromeV41
+import com.voidalliances.app.ui.hud.LocalHudTuner
+import com.voidalliances.app.ui.hud.HudTunerConfig
+import com.voidalliances.app.ui.hud.HudTunerOverlay
+import com.voidalliances.app.ui.hud.HudTunerPrefs
 import com.voidalliances.app.ui.hud.VisorEdges
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.balance.SimulationSpeed
@@ -202,6 +206,18 @@ fun VoidAlliancesApp(
     // [V41a] Тумблер каркаса HUD: новый `V41` или прежний `LEGACY`. Живёт только
     // в локальных настройках, поэтому `@Serializable`-сейвы игры не меняются.
     var hudChromeV41 by remember { mutableStateOf(HudChromePrefs.load(context)) }
+    // [V44] Live-тюнер HUD и 3D: включение и конфиг живут в `SharedPreferences`
+    // и применяются мгновенно ко всем экранам, меню и 3D-камерам.
+    var hudTunerEnabled by remember { mutableStateOf(HudTunerPrefs.loadEnabled(context)) }
+    var hudTunerConfig by remember { mutableStateOf(HudTunerPrefs.load(context)) }
+    val updateHudTuner: (HudTunerConfig) -> Unit = { next ->
+        hudTunerConfig = next
+        HudTunerPrefs.save(context, next)
+    }
+    val toggleHudTuner: (Boolean) -> Unit = { enabled ->
+        hudTunerEnabled = enabled
+        HudTunerPrefs.saveEnabled(context, enabled)
+    }
     // Раскрытая панель `ОПЕРАЦИИ` и счётчик операций для кнопки нижнего дока.
     var hudOpsExpanded by remember { mutableStateOf(false) }
     var hudOpsCount by remember { mutableIntStateOf(0) }
@@ -709,6 +725,8 @@ fun VoidAlliancesApp(
         LocalVisorPalette provides activePalette,
         // [V41] Глубокие слои (панель БАЗА, пины планеты) читают тумблер отсюда.
         LocalHudChromeV41 provides hudChromeV41,
+        // [V44] Конфиг тюнера для HUD, меню, карты и 3D-сцены.
+        LocalHudTuner provides hudTunerConfig,
     ) {
     Box(modifier.fillMaxSize().background(VisorColors.Void)) {
         // --- 0. Холодный запуск: Key Art поверх всего (zIndex 90f) ---
@@ -818,6 +836,8 @@ fun VoidAlliancesApp(
                             // [V41a] На БАЗЕ автоповорот выключен сразу при
                             // открытии экрана, а не только после выбора слота.
                             autoRotate = scale != MapScale.BASE,
+                            // [V44] Живые параметры 3D из `HUD & 3D TUNER`.
+                            tuner = hudTunerConfig,
                             modifier = Modifier.fillMaxSize().zIndex(0f),
                         )
                         if (scale == MapScale.SYSTEM) {
@@ -2523,7 +2543,12 @@ fun VoidAlliancesApp(
                         accent = accent,
                         onClose = { clearSelection() },
                         scrollable = drawerOpen && !planetPanelOwnsScroll && remotePlanet == null && selectedAnomaly == null && selectedCitadel == null,
-                        widthFraction = if (isCompactSystemFocusDrawer) spec.ownPlanetDrawerFraction else spec.drawerMaxWidthFraction,
+                        // [V44] Ширина дровера — из `HUD & 3D TUNER` (`МЕНЮ`).
+                        widthFraction = if (isCompactSystemFocusDrawer) {
+                            hudTunerConfig.planetDrawerWidthFraction
+                        } else {
+                            spec.drawerMaxWidthFraction
+                        },
                         minWidth = if (isCompactSystemFocusDrawer) 220.dp else 260.dp,
                         maxWidth = 350.dp,
                         // [QA-08] Заголовок слота постройки (или ПВО) закреплён
@@ -3286,6 +3311,16 @@ fun VoidAlliancesApp(
                             },
                         )
                     }
+                    // [V44] Развёрнутая панель тюнера поверх HUD; чип `TUNER`
+                    // висит в свободном углу, пока тюнер включён.
+                    if (hudTunerEnabled && BuildConfig.ENABLE_DEV_MENU) {
+                        HudTunerOverlay(
+                            config = hudTunerConfig,
+                            onChange = updateHudTuner,
+                            onReset = { updateHudTuner(HudTunerConfig.DEFAULT) },
+                            modifier = Modifier.zIndex(70f),
+                        )
+                    }
                     if (showAdminPanel && BuildConfig.ENABLE_DEV_MENU) {
                         DevMenuDialog(
                             game = game,
@@ -3309,6 +3344,8 @@ fun VoidAlliancesApp(
                             },
                             hudChromeV41 = hudChromeV41,
                             onToggleHudChrome = toggleHudChrome,
+                            hudTunerEnabled = hudTunerEnabled,
+                            onToggleHudTuner = toggleHudTuner,
                         )
                     }
 

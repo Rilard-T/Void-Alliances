@@ -1442,6 +1442,8 @@ fun PlanetBaseSplitPanel(
     val selectedSlot = selectedSlotId?.let { planet.slot(it) }
     // [V41] Задник панели — `hud_panel_frame_bg`; в LEGACY остаётся `hudPanel`.
     val v41 = LocalHudChromeV41.current
+    // [V44] Отступы и типы текста — из `HUD & 3D TUNER` (`МЕНЮ`, `ТЕКСТ`).
+    val tuner = com.voidalliances.app.ui.hud.LocalHudTuner.current
     // [HUD v2.1] Панель колонии — скошенный `hudPanel`; пустой `clickable`
     // сохраняет прежнее поведение `consumeClicks` (тики не уходят на карту).
     // [V28-02] На 800×360 панель сжимается: на док остаётся место, а список
@@ -1471,7 +1473,12 @@ fun PlanetBaseSplitPanel(
         // боковой `14 dp`: имя колонии и бейдж `ИНФРА 100%` сидят внутри
         // рамки и не залезают на скос.
         val framePadding = if (v41) {
-            PaddingValues(start = 14.dp, end = 14.dp, top = 20.dp, bottom = 10.dp)
+            PaddingValues(
+                start = tuner.planetDrawerPaddingDp.dp,
+                end = tuner.planetDrawerPaddingDp.dp,
+                top = (tuner.planetDrawerPaddingDp + tuner.planetDrawerTopOffsetDp).dp,
+                bottom = (10f + tuner.planetDrawerBottomOffsetDp).dp,
+            )
         } else {
             PaddingValues(if (compact) 6.dp else 10.dp)
         }
@@ -1494,7 +1501,9 @@ fun PlanetBaseSplitPanel(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     VisorText(
                         planet.name.uppercase(Locale.US),
-                        style = VisorType.label,
+                        style = VisorType.label.copy(
+                            fontSize = VisorType.label.fontSize * tuner.panelTitleTextScale,
+                        ),
                         color = VisorColors.TextPrimary,
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -1511,7 +1520,9 @@ fun PlanetBaseSplitPanel(
             VisorText(
                 "${planet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${planet.orbit} · " +
                     "ШТАБ УР. ${planet.hqLevel}",
-                style = VisorType.micro,
+                style = VisorType.micro.copy(
+                    fontSize = VisorType.micro.fontSize * tuner.panelBodyTextScale,
+                ),
                 color = VisorColors.TextDim,
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -1806,7 +1817,9 @@ private fun BaseSlotRow(
                     V41ActionButton(
                         label = actionLabel,
                         onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
-                        height = if (compact) 24.dp else 28.dp,
+                        // [V44] Высота строки панели — из `HUD & 3D TUNER` (`МЕНЮ`).
+                        height = com.voidalliances.app.ui.hud.LocalHudTuner.current
+                            .drawerRowHeightDp.dp.coerceAtLeast(if (compact) 22.dp else 24.dp),
                     )
                 } else {
                     VisorSecondaryButton(

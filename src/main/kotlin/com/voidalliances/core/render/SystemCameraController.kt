@@ -79,9 +79,24 @@ class SystemCameraController(
     private val scene: CameraScene,
     private val defaultTransitionMs: Long = TRANSITION_MS,
     /** Пределы ручного зума в системе. */
-    private val minDistance: Float = MIN_ZOOM_DISTANCE,
-    private val maxDistance: Float = MAX_ZOOM_DISTANCE,
+    var minDistance: Float = MIN_ZOOM_DISTANCE,
+    var maxDistance: Float = MAX_ZOOM_DISTANCE,
 ) {
+    /**
+     * [V44] Живые 3D-метрики из `HUD & 3D TUNER`. Рендерер пишет их каждый
+     * кадр, поэтому ползунок меняет камеру мгновенно.
+     */
+    var baseDistanceFactor: Float = BASE_DISTANCE_FACTOR
+
+    /** Наклон тактического обзора `СИСТЕМЫ`, градусы. */
+    var overviewPitchDeg: Float = OVERVIEW_PITCH_DEG
+
+    /** Переопределение обзорной дистанции; `null` — значение сцены. */
+    var overviewDistanceOverride: Float? = null
+
+    /** Текущая обзорная дистанция с учётом тюнера. */
+    fun overviewDistanceValue(): Float = overviewDistanceOverride ?: scene.overviewDistance()
+
     var goal: CameraGoal = CameraGoal.Overview
         private set
 
@@ -125,7 +140,7 @@ class SystemCameraController(
     private var durationMs: Long = 0L
 
     init {
-        distanceNow = scene.overviewDistance().coerceIn(minDistance, maxDistance)
+        distanceNow = overviewDistanceValue().coerceIn(minDistance, maxDistance)
         distanceTarget = distanceNow
         pose = orbitPose(target, yawDeg, pitchDeg, distanceNow, shiftNow, blendNow)
         fromPose = pose
@@ -228,9 +243,9 @@ class SystemCameraController(
     fun resetOverview() {
         goal = CameraGoal.Overview
         yawDeg = OVERVIEW_YAW_DEG
-        pitchDeg = OVERVIEW_PITCH_DEG
+        pitchDeg = overviewPitchDeg
         target = CameraVec.ZERO
-        distanceNow = scene.overviewDistance().coerceIn(minDistance, maxDistance)
+        distanceNow = overviewDistanceValue().coerceIn(minDistance, maxDistance)
         distanceTarget = distanceNow
         savedDistance = null
         shiftNow = 0f
@@ -244,6 +259,18 @@ class SystemCameraController(
         elapsedMs = 0L
         durationMs = 0L
         isSettling = false
+    }
+
+    /**
+     * [V44] Живой наклон обзора из тюнера: применяется сразу, без перехода.
+     * На `БАЗЕ` (`baseBlend > 0`) наклон не трогается.
+     */
+    fun applyOverviewPitch() {
+        if (isTransitioning || blendNow > 0.001f) return
+        val safe = overviewPitchDeg.coerceIn(15f, 85f)
+        if (abs(safe - pitchDeg) < 0.01f) return
+        pitchDeg = safe
+        pose = orbitPose(target, yawDeg, pitchDeg, distanceNow, shiftNow, blendNow)
     }
 
     /** Шаг времени: 16 мс в тестах, `dt` кадра в рендерере. */
@@ -407,7 +434,7 @@ class SystemCameraController(
         val radius = (goal as? CameraGoal.BasePlanet)
             ?.let { scene.planetRadius(it.planetId) }
             ?: DEFAULT_PLANET_RADIUS
-        val base = radius * BASE_DISTANCE_FACTOR
+        val base = radius * baseDistanceFactor
         return (base * 0.90f) to (base * 1.34f)
     }
 
@@ -423,8 +450,8 @@ class SystemCameraController(
             // `pitch = 43°`, без остатков ручных жестов.
             target = CameraVec.ZERO,
             yawDeg = OVERVIEW_YAW_DEG,
-            pitchDeg = OVERVIEW_PITCH_DEG,
-            distance = (savedDistance ?: scene.overviewDistance()).coerceIn(minDistance, maxDistance),
+            pitchDeg = overviewPitchDeg,
+            distance = (savedDistance ?: overviewDistanceValue()).coerceIn(minDistance, maxDistance),
             shiftNdc = 0f,
             baseBlend = 0f,
         )
@@ -432,7 +459,7 @@ class SystemCameraController(
             target = scene.fleetPosition(next.fleetId) ?: CameraVec.ZERO,
             yawDeg = current.yawDeg,
             pitchDeg = clampOverviewPitch(current.pitchDeg),
-            distance = scene.overviewDistance() * 0.45f,
+            distance = overviewDistanceValue() * 0.45f,
             shiftNdc = FOCUS_SHIFT_NDC,
             baseBlend = 0f,
         )
@@ -440,7 +467,7 @@ class SystemCameraController(
             target = scene.planetCenter(next.planetId),
             yawDeg = current.yawDeg,
             pitchDeg = current.pitchDeg.coerceIn(-BASE_PITCH_LIMIT_DEG, BASE_PITCH_LIMIT_DEG),
-            distance = scene.planetRadius(next.planetId).coerceAtLeast(0.05f) * BASE_DISTANCE_FACTOR,
+            distance = scene.planetRadius(next.planetId).coerceAtLeast(0.05f) * baseDistanceFactor,
             shiftNdc = panelShift(next.panelFraction),
             baseBlend = 1f,
         )

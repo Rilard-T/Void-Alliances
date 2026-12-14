@@ -9,6 +9,7 @@ import com.voidalliances.app.render.CrossSystemLeg
 import com.voidalliances.app.render.StarSystemRenderer
 import com.voidalliances.app.render.StarSystemScene
 import com.voidalliances.app.render.SystemCameraFocus
+import com.voidalliances.app.ui.hud.HudTunerConfig
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.ShipClass
@@ -79,6 +80,8 @@ fun StarSystem3DView(
     // (касание сферы ставит ту же паузу внутри `applyDrag`/touch).
     // [V41a] Экран БАЗА выключает автоповорот сразу при открытии.
     autoRotate: Boolean = true,
+    // [V44] Живой конфиг `HUD & 3D TUNER`: камера, орбиты, планеты и свет.
+    tuner: HudTunerConfig = HudTunerConfig(),
 ) {
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
     val activeSystemId = systemId ?: ownPlanet?.systemId
@@ -130,6 +133,8 @@ fun StarSystem3DView(
         // DEV-косметика выбранной колонии.
         renderer.baseProjection = baseProjection
         renderer.autoRotate = autoRotate
+        // [V44] Ползунки тюнера применяются сразу: рендерер читает конфиг.
+        renderer.tuner = tuner
         if (baseScreenShiftNdc != null) renderer.baseScreenShiftNdc = baseScreenShiftNdc
         scene.basePlanetOverride = basePlanetOverride
     }

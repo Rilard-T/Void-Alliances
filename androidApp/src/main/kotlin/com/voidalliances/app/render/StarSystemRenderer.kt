@@ -21,6 +21,8 @@ import com.voidalliances.core.render.CameraScene
 import com.voidalliances.core.render.CameraVec
 import com.voidalliances.core.render.SystemCameraController
 import com.voidalliances.app.debug.DevLog
+import com.voidalliances.app.ui.hud.HudTunerConfig
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -181,6 +183,27 @@ class StarSystemRenderer(
     @Volatile var baseScreenShiftNdc: Float = BASE_SCREEN_SHIFT_NDC
 
     /**
+     * [V44] Живые параметры `HUD & 3D TUNER`: камера, масштаб орбит, свет и
+     * скорость движения планет. Рендерер не хранит копий — читает конфиг.
+     */
+    @Volatile var tuner: HudTunerConfig = HudTunerConfig()
+
+    /** Игровое время текущего кадра для орбитального движения. */
+    @Volatile private var frameNowMs: Long = 0L
+
+    /** Последняя применённая обзорная дистанция тюнера. */
+    private var lastOverviewDistance: Float = -1f
+
+    /** [V44] Смещение планеты `БАЗЫ` с учётом тюнера (положительное — влево). */
+    private fun baseShiftNdc(): Float =
+        (baseScreenShiftNdc + tuner.basePlanetOffsetX * 0.5f).coerceIn(0f, 0.5f)
+
+    /** [V44] Дистанция камеры `БАЗЫ` в радиусах планеты. */
+    private fun baseOrbitDistance(): Float =
+        PLANET_RENDER_RADIUS * tuner.baseCameraDistanceR.coerceIn(2.2f, 5f) *
+            tuner.basePlanetScale.coerceIn(0.5f, 2f)
+
+    /**
      * [V42] Единый контроллер камеры: цель (`CameraGoal`) и плавная поза.
      *
      * Рендерер больше не смешивает `snapToBase` + `clearFocus` + `panelShift`
@@ -212,7 +235,7 @@ class StarSystemRenderer(
                 return null
             }
 
-            override fun overviewDistance(): Float = OVERVIEW_DISTANCE
+            override fun overviewDistance(): Float = OVERVIEW_DISTANCE * tuner.systemCameraDistance
         },
     )
 
@@ -385,7 +408,7 @@ class StarSystemRenderer(
             basePlanetPitchDeg = 0f
             // [V43] Наклон сразу в коридор ±22°, дистанция — в кадр колонии.
             cameraController.prepareBasePitch()
-            cameraController.zoomTo(BASE_ORBIT_DISTANCE)
+            cameraController.zoomTo(baseOrbitDistance())
             startBaseAnim(1f, BASE_APPROACH_MS)
         } else if (basePlanetId != null) {
             baseExiting = true
@@ -410,7 +433,7 @@ class StarSystemRenderer(
         basePlanetPitchDeg = 0f
         // [V43] Мгновенная посадка тоже входит в коридор ±22°.
         cameraController.prepareBasePitch()
-        cameraController.zoomTo(BASE_ORBIT_DISTANCE)
+        cameraController.zoomTo(baseOrbitDistance())
         // [V38-03] Мгновенная посадка отменяет все прежние цели камеры:
         // старая цель фокуса или отлёт больше не тянут кадр в сторону.
         cameraFocus = null
@@ -427,7 +450,7 @@ class StarSystemRenderer(
     private fun startBaseAnim(to: Float, durationMs: Long) {
         // [V43] Переход ведёт `SystemCameraController`: поза замораживается на
         // текущем кадре и плавно идёт к новой цели без промежуточных скачков.
-        val panelFraction = (baseScreenShiftNdc / 0.9f).coerceIn(0.2f, 0.5f)
+        val panelFraction = (baseShiftNdc() / 0.9f).coerceIn(0.2f, 0.5f)
         if (to >= 0.5f && basePlanetId != null) {
             cameraController.setGoal(
                 CameraGoal.BasePlanet(basePlanetId!!, panelFraction),
@@ -459,7 +482,7 @@ class StarSystemRenderer(
         // сброс обзора не должен «съесть» уже запрошенный зум к колонии.
         if (pendingBasePlanetId != null) {
             basePlanetId = pendingBasePlanetId
-            cameraController.zoomTo(BASE_ORBIT_DISTANCE)
+            cameraController.zoomTo(baseOrbitDistance())
             startBaseAnim(1f, BASE_APPROACH_MS)
         }
     }
@@ -611,6 +634,22 @@ class StarSystemRenderer(
         lastFrameNanos = frameNanos
 
         val now = nowMs
+        // [V44] Тюнер пишется в камеру каждый кадр: ползунок меняет наклон
+        // обзора, дистанцию и масштаб орбит мгновенно.
+        frameNowMs = now
+        cameraController.baseDistanceFactor = tuner.baseCameraDistanceR
+        cameraController.overviewPitchDeg = tuner.systemCameraPitchDeg
+        cameraController.overviewDistanceOverride =
+            OVERVIEW_DISTANCE * tuner.systemCameraDistance
+        cameraController.minDistance = tuner.systemCameraMinZoom
+        cameraController.maxDistance = tuner.systemCameraMaxZoom
+        // Живые изменения дистанции и наклона обзора без перезапуска экрана.
+        val tunedOverviewDistance = OVERVIEW_DISTANCE * tuner.systemCameraDistance
+        if (abs(lastOverviewDistance - tunedOverviewDistance) > 1e-4f) {
+            lastOverviewDistance = tunedOverviewDistance
+            if (basePlanetId == null) cameraController.zoomTo(tunedOverviewDistance)
+        }
+        cameraController.applyOverviewPitch()
         // [V40-01] Переход паузы автоповорота фиксирует фазу вращения: после
         // возобновления планеты продолжают вращение без рывка.
         // [V42] На `БАЗЕ` автоповорот полностью выключен: планета стоит смирно
@@ -638,7 +677,7 @@ class StarSystemRenderer(
         planetPositions.clear()
         planets.forEachIndexed { index, planet ->
             while (planetPositions.size <= index) planetPositions.add(FloatArray(3))
-            planetWorldPosInto(planet, index, planetPositions[index])
+            planetWorldPosInto(planet, index, now, planetPositions[index])
         }
 
         val baseIdx = basePlanetId?.let { id -> planets.indexOfFirst { it.id == id } } ?: -1
@@ -648,7 +687,7 @@ class StarSystemRenderer(
         if (basePlanetId != null && !cameraController.isTransitioning &&
             cameraController.pose.baseBlend < 0.999f && !baseExiting
         ) {
-            cameraController.zoomTo(BASE_ORBIT_DISTANCE)
+            cameraController.zoomTo(baseOrbitDistance())
             startBaseAnim(1f, BASE_APPROACH_MS)
         }
         // [V27-01] Мгновенная посадка на колонию: все параметры кадра ставятся
@@ -660,7 +699,7 @@ class StarSystemRenderer(
                 cameraController.snapTo(
                     CameraGoal.BasePlanet(basePlanetId ?: "", 0.34f),
                 )
-                cameraController.setShiftTarget(baseScreenShiftNdc)
+                cameraController.setShiftTarget(baseShiftNdc())
             }
         }
         // [V25-01] DEV-косметика: на БАЗЕ разрешена подмена модели колонии.
@@ -715,7 +754,7 @@ class StarSystemRenderer(
         val focusResolution = if (baseIdx >= 0) {
             // [V25-01] На БАЗЕ камера жёстко ведёт выбранную планету в её
             // актуальных мировых координатах: сфера не уплывает из-под пальца.
-            Triple(planetPositions[baseIdx], baseScreenShiftNdc, 16f)
+            Triple(planetPositions[baseIdx], baseShiftNdc(), 16f)
         } else when (activeFocus) {
             is SystemCameraFocus.PlanetFocus -> {
                 val idx = planets.indexOfFirst { it.id == activeFocus.planetId }
@@ -756,7 +795,7 @@ class StarSystemRenderer(
         }
         cameraController.setShiftTarget(
             when {
-                baseIdx >= 0 -> baseScreenShiftNdc * cameraController.pose.baseBlend
+                baseIdx >= 0 -> baseShiftNdc() * cameraController.pose.baseBlend
                 hasFocusTarget -> targetShiftNdc
                 else -> 0f
             },
@@ -827,9 +866,11 @@ class StarSystemRenderer(
             val ux = ry * fz - rz * fy
             val uy = rz * fx - rx * fz
             val uz = rx * fy - ry * fx
-            var hx = -0.60f * rx + 0.45f * ux + 0.65f * fx
-            var hy = -0.60f * ry + 0.45f * uy + 0.65f * fy
-            var hz = -0.60f * rz + 0.45f * uz + 0.65f * fz
+            // [V44] Направление света БАЗЫ — из тюнера (азимут/высота).
+            val (basisRight, basisUp, basisForward) = tuner.heroLightBasis()
+            var hx = basisRight * rx + basisUp * ux + basisForward * fx
+            var hy = basisRight * ry + basisUp * uy + basisForward * fy
+            var hz = basisRight * rz + basisUp * uz + basisForward * fz
             val hl = sqrt(hx * hx + hy * hy + hz * hz).coerceAtLeast(1e-4f)
             heroLightDir[0] = hx / hl
             heroLightDir[1] = hy / hl
@@ -855,7 +896,8 @@ class StarSystemRenderer(
         if (starVisibility > 0.01f) {
             // Star.
             Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.scaleM(modelMatrix, 0, STAR_RENDER_RADIUS, STAR_RENDER_RADIUS, STAR_RENDER_RADIUS)
+            val starRadius = STAR_RENDER_RADIUS * tuner.systemStarScale.coerceIn(0.5f, 2f)
+            Matrix.scaleM(modelMatrix, 0, starRadius, starRadius, starRadius)
             Matrix.multiplyMM(starMvp, 0, vpMatrix, 0, modelMatrix, 0)
             starProgram.use()
             starProgram.setMat4("uMvp", starMvp)
@@ -926,7 +968,10 @@ class StarSystemRenderer(
                 Matrix.rotateM(modelMatrix, 0, tiltDeg, 1f, 0f, 0f)
                 Matrix.rotateM(modelMatrix, 0, spinDeg, 0f, 1f, 0f)
             }
-            Matrix.scaleM(modelMatrix, 0, PLANET_RENDER_RADIUS, PLANET_RENDER_RADIUS, PLANET_RENDER_RADIUS)
+            // [V44] Крупные планеты: радиус из тюнера. На `БАЗЕ` масштаб
+            // плавно возвращается к `1`, пока камера летит к планете.
+            val planetRadius = planetRenderRadius(index == baseIdx, baseBlend)
+            Matrix.scaleM(modelMatrix, 0, planetRadius, planetRadius, planetRadius)
             Matrix.multiplyMM(planetMvp, 0, vpMatrix, 0, modelMatrix, 0)
             planetProgram.use()
             planetProgram.setMat4("uMvp", planetMvp)
@@ -955,6 +1000,8 @@ class StarSystemRenderer(
             // [V25-01] На БАЗЕ уважаем ручной пресет свечения из настроек.
             val baseEmissive = if (index == baseIdx) PlanetLightSettings.emissive else 1f
             planetProgram.setFloat("uEmissiveStrength", textures.emissiveStrength * baseEmissive)
+            // [V44] Ambient из тюнера: `0.14` по умолчанию, теневая треть читается.
+            planetProgram.setFloat("uAmbient", tuner.baseAmbient)
             if (dayMap != null) {
                 planetProgram.setInt("uDayMap", 0)
                 dayMap.bind(0)
@@ -1012,7 +1059,7 @@ class StarSystemRenderer(
             val tiltRad = Math.toRadians(tiltDeg.toDouble())
             val axisY = kotlin.math.cos(tiltRad).toFloat()
             val axisZ = kotlin.math.sin(tiltRad).toFloat()
-            val pole = PLANET_RENDER_RADIUS * 1.45f
+            val pole = planetRenderRadius(index == baseIdx, baseBlend) * 1.45f
             val axisStart = floatArrayOf(px, py + axisY * pole, pz + axisZ * pole)
             val axisEnd = floatArrayOf(px, py - axisY * pole, pz - axisZ * pole)
             GLES30.glEnable(GLES30.GL_BLEND)
@@ -1028,7 +1075,8 @@ class StarSystemRenderer(
                 GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
                 Matrix.setIdentityM(planetModel, 0)
                 Matrix.translateM(planetModel, 0, px, py, pz)
-                Matrix.scaleM(planetModel, 0, PLANET_RENDER_RADIUS, PLANET_RENDER_RADIUS, PLANET_RENDER_RADIUS)
+                val haloRadius = planetRenderRadius(index == baseIdx, baseBlend)
+                Matrix.scaleM(planetModel, 0, haloRadius, haloRadius, haloRadius)
                 System.arraycopy(planetModel, 0, atmosphereModel, 0, 16)
                 Matrix.scaleM(atmosphereModel, 0, 1.08f, 1.08f, 1.08f)
                 Matrix.multiplyMM(atmosphereMvp, 0, vpMatrix, 0, atmosphereModel, 0)
@@ -1049,7 +1097,7 @@ class StarSystemRenderer(
         // проходящие за ней и внутри неё участки орбиты.
         planets.forEach { planet ->
             // [V25-01] Орбиты плавно гаснут по мере подлёта к колонии.
-            drawOrbitRing(OrbitalMotion.radius(planet.orbit), alpha = 0.32f * systemDetail)
+            drawOrbitRing(orbitRadiusFor(planet.orbit), alpha = 0.32f * systemDetail)
         }
 
         // [V39-02] Маркеры аномалий больше не рисуются в этом проходе: раньше
@@ -1165,7 +1213,9 @@ class StarSystemRenderer(
         // без теста глубины они не проваливаются под эклиптику, орбиты и
         // планеты. Проекция для Compose-слоя берётся из тех же координат и
         // той же матрицы, поэтому тап совпадает с иконкой 1-в-1.
-        if (systemDetail > 0.4f) {
+        // [V44] Маркеры аномалий не рисуются во время переходов `СИСТЕМА`
+        // `↔` `БАЗА`: жёлтые ромбы больше не вспыхивают на один кадр.
+        if (systemDetail > 0.98f && overviewReveal > 0.99f) {
             drawAnomalyMarkers(shipProgram, anomalies, now, eyeX, eyeY, eyeZ)
         }
 
@@ -1277,7 +1327,9 @@ class StarSystemRenderer(
                 Matrix.rotateM(surfaceModel, 0, 180f, 1f, 0f, 0f)
             }
 
-            val levelScale = 0.08f + (slot.level.coerceIn(1, 10) - 1) * 0.005f
+            // [V44] Размер пинов слотов на сфере — из `HUD & 3D TUNER`.
+            val levelScale = (0.08f + (slot.level.coerceIn(1, 10) - 1) * 0.005f) *
+                tuner.basePinScale.coerceIn(0.4f, 2.5f)
             Matrix.scaleM(surfaceModel, 0, levelScale, levelScale, levelScale)
             Matrix.multiplyMM(surfaceMvp, 0, vpMatrix, 0, surfaceModel, 0)
 
@@ -2168,13 +2220,59 @@ class StarSystemRenderer(
      * поэтому в режиме системы планеты не смещаются во время просмотра.
      * Живое вращение оставлено флотам и аномалиям.
      */
-    private fun orbitAngle(planet: Planet, index: Int): Double =
-        OrbitalMotion.staticAngleRad(index, planet.id)
+    /**
+     * [V44] Медленное орбитальное движение: плонный оборот `15–29 минут`
+     * (период растёт с номером орбиты). Фаза детерминирована от `id` планеты,
+     * поэтому два клиента видят одну картину. `systemOrbitSpeedMultiplier = 0`
+     * останавливает планеты.
+     */
+    private fun orbitAngle(planet: Planet, index: Int, nowMs: Long): Double {
+        val phase = OrbitalMotion.staticAngleRad(index, planet.id)
+        val speed = tuner.systemOrbitSpeedMultiplier
+        if (speed <= 0.001f) return phase
+        val orbitStep = (planet.orbit - 1).coerceAtLeast(0)
+        val periodSec = ORBIT_PERIOD_BASE_SEC + ORBIT_PERIOD_STEP_SEC * orbitStep
+        return phase + OrbitalMotion.seconds(nowMs) * (2.0 * Math.PI) * speed / periodSec
+    }
 
-    /** Позиция планеты в 3D-пространстве системы (статичный орбитальный угол). */
-    private fun planetWorldPosInto(planet: Planet, index: Int, out: FloatArray) {
-        val radius = OrbitalMotion.radius(planet.orbit)
-        val angle = orbitAngle(planet, index)
+    /**
+     * [V44] Визуальный радиус планеты: крупный в `СИСТЕМЕ`, базовый на `БАЗЕ`.
+     * На переходе в `БАЗУ` масштаб интерполируется по `baseBlend`, поэтому
+     * огромная планета не вспыхивает одним кадром.
+     */
+    private fun planetRenderRadius(isBase: Boolean, baseBlend: Float): Float {
+        val systemScale = tuner.systemPlanetScale.coerceIn(1f, 4f)
+        return if (isBase) {
+            PLANET_RENDER_RADIUS *
+                (1f + (systemScale - 1f) * (1f - smoothstep01(baseBlend))) *
+                tuner.basePlanetScale.coerceIn(0.5f, 2f)
+        } else {
+            PLANET_RENDER_RADIUS * systemScale
+        }
+    }
+
+    /**
+     * [V44] Тактическая геометрия `СИСТЕМЫ` по GoF:A: сжатый нелинейный шаг
+     * орбит. `systemOrbitStepCompression < 1` даёт широкий внутренний шаг и
+     * плотный внешний, поэтому вся система вписывается в безопасный овал
+     * между верхним баром и нижним доком.
+     */
+    private fun orbitRadiusFor(orbit: Int): Float {
+        val orbits = scene.planets.map { it.orbit }.distinct().sorted()
+        val scale = tuner.systemOrbitScale.coerceIn(0.5f, 1.6f)
+        if (orbits.size <= 1) return ORBIT_INNER_RADIUS * scale
+        val idx = orbits.indexOf(orbit).coerceAtLeast(0).toFloat()
+        val maxIdx = (orbits.size - 1).toFloat().coerceAtLeast(1f)
+        val t = (idx / maxIdx).coerceIn(0f, 1f)
+        val p = tuner.systemOrbitStepCompression.coerceIn(0.5f, 1.2f)
+        val shaped = Math.pow(t.toDouble(), p.toDouble()).toFloat()
+        return (ORBIT_INNER_RADIUS + (ORBIT_OUTER_RADIUS - ORBIT_INNER_RADIUS) * shaped) * scale
+    }
+
+    /** Позиция планеты в 3D-пространстве системы (живой орбитальный угол). */
+    private fun planetWorldPosInto(planet: Planet, index: Int, nowMs: Long, out: FloatArray) {
+        val radius = orbitRadiusFor(planet.orbit)
+        val angle = orbitAngle(planet, index, nowMs)
         out[0] = (cos(angle) * radius).toFloat()
         out[1] = (0.15 * sin(angle * 0.7 + index)).toFloat()
         out[2] = (sin(angle) * radius).toFloat()
@@ -2329,6 +2427,18 @@ class StarSystemRenderer(
          * остаётся ~0.5f на поверхности планеты.
          */
         const val STAR_RENDER_RADIUS = 0.55f
+
+        /** [V44] Внутренний радиус тактической карты `СИСТЕМЫ` (единицы сцены). */
+        const val ORBIT_INNER_RADIUS = 1.95f
+
+        /** [V44] Внешний радиус тактической карты `СИСТЕМЫ`. */
+        const val ORBIT_OUTER_RADIUS = 4.4f
+
+        /** [V44] Период полного оборота внутренней орбиты, секунды (`15 минут`). */
+        const val ORBIT_PERIOD_BASE_SEC = 900.0
+
+        /** [V44] Шаг периода на орбиту: внешние планеты оборачиваются медленнее. */
+        const val ORBIT_PERIOD_STEP_SEC = 150.0
 
         /** Безопасный орбитальный радиус выхода/подлёта кораблей (`planetRadius * 1.85f`). */
         const val SAFE_ORBIT_RADIUS = PLANET_RENDER_RADIUS * 1.85f
