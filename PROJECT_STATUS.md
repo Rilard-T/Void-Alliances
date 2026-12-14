@@ -1,5 +1,13 @@
 # PROJECT_STATUS.md — Void Alliances: Starlight
 
+## `[V44i]` — Live-тюнер: сетка, сброс блока, чистый экран, импорт JSON
+
+- **Проверка:** `gradle test` — BUILD SUCCESSFUL; `gradle -p androidApp compileDebugKotlin` — BUILD SUCCESSFUL. Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.
+- **Сетка (`HudTunerOverlay.kt`):** локальный переключатель `# СЕТКА` в шапке и на чипе; Canvas без перехвата кликов: центральные оси `alpha=0.45`, сетка `32 dp` `alpha=0.14`, пунктирная рамка безопасной зоны с учётом `safeLeftDp`/`safeRightDp` и скруглённых углов.
+- **Сброс блока:** кнопка `↺ СБРОСИТЬ БЛОК` в карточке выбранной цели сбрасывает только её параметры к `HudTunerConfig()`.
+- **Чистый экран:** кнопка `👁` скрывает панель, чип, сетку и подсветки; остаётся полупрозрачная кнопка-глаз `alpha=0.35` для возврата.
+- **Импорт JSON:** кнопка `ВСТАВИТЬ JSON` читает буфер через `LocalClipboardManager`, парсит частичный JSON через `HudTunerConfig.fromJson`, игнорируя неизвестные ключи и не падая на битой строке; статус `JSON применён` / `Ошибка JSON`.
+
 ## `[V44h]` — расширение тюнера: ПРОЛОГ, ВАРП-МАЯК, модальные окна, рамки кнопок HUD
 
 - **Проверка:** `gradle test` — BUILD SUCCESSFUL; `gradle -p androidApp compileDebugKotlin` — BUILD SUCCESSFUL. Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.

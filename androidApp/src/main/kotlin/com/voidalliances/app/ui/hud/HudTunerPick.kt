@@ -221,6 +221,9 @@ class TunerPickerState {
 /** Состояние выбора для всех слоёв HUD; `null` — режима выбора нет. */
 val LocalTunerPicker = compositionLocalOf<TunerPickerState?> { null }
 
+/** Локальный флаг «Чистый экран»: скрывает подсветки и рамки тюнера. */
+val LocalTunerCleanPreview = compositionLocalOf { false }
+
 /**
  * [V44e] Помечает блок HUD как цель `🎯 ВЫБОР`.
  *
@@ -294,8 +297,9 @@ fun Modifier.tunerTarget(target: TunerTarget): Modifier = composed {
     if (picker == null) {
         Modifier
     } else {
-        val activePick = picker.pickMode
-        val activeDrag = picker.dragMode
+        val cleanPreview = LocalTunerCleanPreview.current
+        val activePick = if (cleanPreview) false else picker.pickMode
+        val activeDrag = if (cleanPreview) false else picker.dragMode
         val tuner = LocalHudTuner.current
         val updater = LocalHudTunerUpdate.current
         val density = LocalDensity.current

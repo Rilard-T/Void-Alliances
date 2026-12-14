@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,12 +39,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 /**
@@ -86,10 +94,83 @@ fun HudTunerOverlay(
     val tabs = HudTunerTab.entries
     val listState = rememberLazyListState()
     val picked = picker?.target
+    var showGrid by remember { mutableStateOf(false) }
+    var cleanPreview by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(status) {
+        if (status != null) {
+            delay(2000)
+            status = null
+        }
+    }
     // Новая вкладка или новая цель начинается с первого параметра.
     LaunchedEffect(tabIndex, picked) { listState.scrollToItem(0) }
 
+    CompositionLocalProvider(LocalTunerCleanPreview provides cleanPreview) {
+    if (cleanPreview) {
+        Box(modifier.fillMaxWidth().fillMaxHeight()) {
+            HudPressSurface(
+                onClick = { cleanPreview = false },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(12.dp)
+                    .background(HudTokens.PanelBgBottom.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
+                    .border(1.dp, HudTokens.BorderActive.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    text = "👁",
+                    style = HudType.Micro.copy(fontSize = 11.sp, color = HudTokens.BorderActive.copy(alpha = 0.35f)),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        return@CompositionLocalProvider
+    }
+
     Box(modifier.fillMaxWidth().fillMaxHeight()) {
+        if (showGrid) {
+            val density = LocalDensity.current
+            Canvas(Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val step = with(density) { 32.dp.toPx() }
+                val gridColor = HudTokens.BorderDefault.copy(alpha = 0.14f)
+                var x = 0f
+                while (x <= w) {
+                    drawLine(gridColor, Offset(x, 0f), Offset(x, h), 1f)
+                    x += step
+                }
+                var y = 0f
+                while (y <= h) {
+                    drawLine(gridColor, Offset(0f, y), Offset(w, y), 1f)
+                    y += step
+                }
+                val accent = HudTokens.BorderActive.copy(alpha = 0.45f)
+                drawLine(accent, Offset(w / 2f, 0f), Offset(w / 2f, h), 1.5f)
+                drawLine(accent, Offset(0f, h / 2f), Offset(w, h / 2f), 1.5f)
+                val left = with(density) { config.safeLeftDp.dp.toPx() }
+                val right = with(density) { config.safeRightDp.dp.toPx() }
+                val top = with(density) { 12.dp.toPx() }
+                val bottom = with(density) { 12.dp.toPx() }
+                val rectLeft = left
+                val rectTop = top
+                val rectWidth = (w - left - right).coerceAtLeast(0f)
+                val rectHeight = (h - top - bottom).coerceAtLeast(0f)
+                drawRoundRect(
+                    color = HudTokens.BorderActive.copy(alpha = 0.25f),
+                    topLeft = Offset(rectLeft, rectTop),
+                    size = androidx.compose.ui.geometry.Size(rectWidth, rectHeight),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(with(density) { 20.dp.toPx() }),
+                    style = Stroke(
+                        width = 1f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)),
+                    ),
+                )
+            }
+        }
         // [V44e] Полноэкранный слой выбора: лежит над HUD и под панелью, поэтому
         // в режиме выбора ни один тап не уходит в игровую логику.
         picker?.let { state ->
@@ -162,6 +243,42 @@ fun HudTunerOverlay(
                     }
                 }
                 HudPressSurface(
+                    onClick = { showGrid = !showGrid },
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            if (showGrid) HudTokens.BorderActive.copy(alpha = 0.25f)
+                            else HudTokens.PanelBgBottom.copy(alpha = 0.84f),
+                            RoundedCornerShape(4.dp),
+                        )
+                        .border(1.dp, HudTokens.BorderActive.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        text = "#",
+                        style = HudType.Micro.copy(fontSize = 11.sp, color = HudTokens.BorderActive),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                HudPressSurface(
+                    onClick = { cleanPreview = true },
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(HudTokens.PanelBgBottom.copy(alpha = 0.84f), RoundedCornerShape(4.dp))
+                        .border(1.dp, HudTokens.BorderActive.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        text = "👁",
+                        style = HudType.Micro.copy(fontSize = 11.sp, color = HudTokens.BorderActive),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                HudPressSurface(
                     onClick = { expanded = true },
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
@@ -227,6 +344,8 @@ fun HudTunerOverlay(
                 } else {
                     Spacer(Modifier.weight(1f))
                 }
+                TunerButton(if (showGrid) "# СЕТКА" else "# СЕТКА", active = showGrid) { showGrid = !showGrid }
+                TunerButton("👁") { cleanPreview = true }
                 TunerButton("СБРОС") { onReset() }
                 TunerButton("✕") { expanded = false }
             }
@@ -236,10 +355,27 @@ fun HudTunerOverlay(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val clipboardManager = LocalClipboardManager.current
                 TunerButton("КОПИРОВАТЬ JSON", modifier = Modifier.weight(1f)) {
                     copyToClipboard(context, HudTunerConfig.toJson(config))
                 }
+                TunerButton("ВСТАВИТЬ JSON", modifier = Modifier.weight(1f)) {
+                    val text = clipboardManager.getText()?.text.orEmpty()
+                    runCatching {
+                        val imported = HudTunerConfig.fromJson(text, config)
+                        onChange(imported)
+                        status = "JSON применён"
+                    }.onFailure {
+                        status = "Ошибка JSON"
+                    }
+                }
                 if (picked != null && picker != null) {
+                    TunerButton("↺ СБРОСИТЬ БЛОК") {
+                        val def = HudTunerConfig.DEFAULT
+                        var cfg = config
+                        picked.params().forEach { p -> cfg = p.set(cfg, p.get(def)) }
+                        onChange(cfg)
+                    }
                     TunerButton("ВСЕ ВКЛАДКИ") { picker.clearTarget() }
                 }
             }
@@ -254,6 +390,14 @@ fun HudTunerOverlay(
                 maxLines = 1,
                 softWrap = false,
             )
+            status?.let {
+                BasicText(
+                    text = it,
+                    style = HudType.Micro.copy(fontSize = 9.sp, color = HudTokens.BorderActive),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
             Spacer(Modifier.height(4.dp))
             if (picked == null) {
                 // Вкладки: две строки по четыре, крупные для пальца.
@@ -291,6 +435,7 @@ fun HudTunerOverlay(
                 }
             }
         }
+    }
     }
 }
 

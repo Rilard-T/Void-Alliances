@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import java.util.Locale
+import org.json.JSONObject
 
 /**
  * [V44] Единый источник правды для Live-тюнера `HUD & 3D TUNER`.
@@ -166,6 +167,26 @@ data class HudTunerConfig(
                 val raw = map[param.key] ?: return@forEach
                 if (!raw.isFinite()) return@forEach
                 cfg = param.set(cfg, raw)
+            }
+            return cfg
+        }
+
+        /** Прочитать конфиг из JSON: частичный JSON допустим, неизвестные ключи игнорируются. */
+        fun fromJson(json: String, base: HudTunerConfig = DEFAULT): HudTunerConfig {
+            val cleaned = json.lines()
+                .map { line -> line.substringBefore("//") }
+                .joinToString("\n")
+            val obj = JSONObject(cleaned)
+            var cfg = base
+            HudTunerSpec.catalog.forEach { param ->
+                if (obj.has(param.key)) {
+                    val raw = when (val v = obj.opt(param.key)) {
+                        is Number -> v.toFloat()
+                        is Boolean -> if (v) 1f else 0f
+                        else -> param.get(cfg)
+                    }
+                    if (raw.isFinite()) cfg = param.set(cfg, raw)
+                }
             }
             return cfg
         }
