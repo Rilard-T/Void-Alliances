@@ -2132,7 +2132,7 @@ fun GalaxyMapLayer(
             // [V25-03] Жёсткий безопасный вьюпорт: подписи и теги рисуются только
             // внутри него и дополнительно обрезаются `clipRect`.
             val safeLeft = GALAXY_SAFE_SIDE_DP.dp.toPx()
-            val safeTop = (GALAXY_SAFE_TOP_DP + tuner.galaxyTabsTopOffsetDp)
+            val safeTop = (GALAXY_SAFE_TOP_DP + tuner.galaxyTabsTopOffsetDp + tuner.galaxyTabsOffsetY)
                 .coerceAtLeast(0f).dp.toPx()
             val safeRight = (w - safeLeft).coerceAtLeast(safeLeft + 1f)
             val safeBottom = (h - GALAXY_SAFE_BOTTOM_DP.dp.toPx()).coerceAtLeast(safeTop + 1f)

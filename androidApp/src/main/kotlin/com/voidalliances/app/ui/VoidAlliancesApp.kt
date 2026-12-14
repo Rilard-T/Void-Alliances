@@ -33,6 +33,7 @@ import com.voidalliances.app.ui.hud.SciFiTopBar
 import com.voidalliances.app.ui.hud.HudTokens
 import com.voidalliances.app.ui.hud.LocalHudChromeV41
 import com.voidalliances.app.ui.hud.LocalHudTuner
+import com.voidalliances.app.ui.hud.LocalHudTunerUpdate
 import com.voidalliances.app.ui.hud.LocalTunerPicker
 import com.voidalliances.app.ui.hud.TunerPickerState
 import com.voidalliances.app.ui.hud.TunerTarget
@@ -743,6 +744,8 @@ fun VoidAlliancesApp(
         LocalHudChromeV41 provides hudChromeV41,
         // [V44] Конфиг тюнера для HUD, меню, карты и 3D-сцены.
         LocalHudTuner provides hudTunerConfig,
+        // [V45] Колбэк обновления конфига для drag-режима тюнера.
+        LocalHudTunerUpdate provides updateHudTuner,
         // [V44e] Состояние режима `🎯 ВЫБОР` для всех помеченных блоков HUD.
         LocalTunerPicker provides tunerPicker,
     ) {
@@ -1068,7 +1071,6 @@ fun VoidAlliancesApp(
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .safeDrawingPadding()
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                             .zIndex(10f),
                     ) {
@@ -1660,7 +1662,6 @@ fun VoidAlliancesApp(
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .safeDrawingPadding()
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                             .zIndex(10f),
                     ) {
@@ -1937,7 +1938,6 @@ fun VoidAlliancesApp(
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .safeDrawingPadding()
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                             .zIndex(10f),
                     ) {
@@ -2508,7 +2508,6 @@ fun VoidAlliancesApp(
                 BoxWithConstraints(
                     Modifier
                         .fillMaxSize()
-                        .safeDrawingPadding()
                         .zIndex(14f),
                 ) {
                     val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
@@ -2948,7 +2947,6 @@ fun VoidAlliancesApp(
                 BoxWithConstraints(
                     Modifier
                         .fillMaxSize()
-                        .safeDrawingPadding()
                         .zIndex(14f),
                 ) {
                     HudScaleScope(HudScalePrefs.factor(hudScalePercent)) {

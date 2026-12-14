@@ -18,7 +18,7 @@ import java.util.Locale
 @Immutable
 data class HudTunerConfig(
     // ---------- 1. ВЕРХ: верхний бар и отступы ----------
-    val safeLeftDp: Float = 14f,
+    val safeLeftDp: Float = 8f,
     val safeRightDp: Float = 14f,
     val topMarginDp: Float = 8f,
     val topBarHeightDp: Float = 52f,
@@ -30,6 +30,12 @@ data class HudTunerConfig(
     val resSigmaSizeDp: Float = 24f,
     val topButtonsSizeDp: Float = 46f,
     val topButtonsGapDp: Float = 3f,
+    val profileOffsetX: Float = 0f,
+    val profileOffsetY: Float = 0f,
+    val resOffsetX: Float = 0f,
+    val resOffsetY: Float = 0f,
+    val topButtonsOffsetX: Float = 0f,
+    val topButtonsOffsetY: Float = 0f,
 
     // ---------- 2. ДОК: нижний док и нижние модули ----------
     val bottomMarginDp: Float = 8f,
@@ -44,6 +50,21 @@ data class HudTunerConfig(
     val opsChipHeightDp: Float = 38f,
     val fleetCardWidthDp: Float = 96f,
     val fleetCardHeightDp: Float = 56f,
+    val opsOffsetX: Float = 0f,
+    val opsOffsetY: Float = 0f,
+    val fleetOffsetX: Float = 0f,
+    val fleetOffsetY: Float = 0f,
+    val dockOffsetX: Float = 0f,
+    val dockOffsetY: Float = 0f,
+    val dockOrbOffsetX: Float = 0f,
+    val dockOrbOffsetY: Float = 0f,
+    val dockLeftWingOffsetX: Float = 0f,
+    val dockLeftWingOffsetY: Float = 0f,
+    val dockRightWingOffsetX: Float = 0f,
+    val dockRightWingOffsetY: Float = 0f,
+    val dockWingGapDp: Float = 0f,
+    val dockOrbScale: Float = 1f,
+    val dockWingScale: Float = 1f,
 
     // ---------- 3. ДЕКОР: визор, рамки, рейлы, свечение ----------
     val visorEnabled: Boolean = true,
@@ -64,6 +85,8 @@ data class HudTunerConfig(
     val drawerRowHeightDp: Float = 40f,
     val drawerCardRadiusDp: Float = 6f,
     val modalWidthFraction: Float = 0.92f,
+    val planetDrawerOffsetX: Float = 0f,
+    val planetDrawerOffsetY: Float = 0f,
 
     // ---------- 5. ТЕКСТ: все текстовые модули HUD и меню ----------
     val hudLabelTextScale: Float = 1f,
@@ -100,6 +123,8 @@ data class HudTunerConfig(
     val galaxyLabelScale: Float = 1f,
     val galaxyBorderAlpha: Float = 1f,
     val galaxyLineAlpha: Float = 1f,
+    val galaxyTabsOffsetX: Float = 0f,
+    val galaxyTabsOffsetY: Float = 0f,
 ) {
     /** Псевдоним `resTrapezoidHeightDp` для совместимости с HUD-кодом. */
     val resHeightDp: Float get() = resTrapezoidHeightDp
@@ -227,6 +252,18 @@ object HudTunerSpec {
             { it.topButtonsSizeDp }, { c, v -> c.copy(topButtonsSizeDp = v) }),
         p("topButtonsGapDp", "Зазор правых кнопок", HudTunerTab.TOP, 0f, 60f, 1f,
             { it.topButtonsGapDp }, { c, v -> c.copy(topButtonsGapDp = v) }),
+        p("profileOffsetX", "Сдвиг X профиля", HudTunerTab.TOP, -250f, 250f, 1f,
+            { it.profileOffsetX }, { c, v -> c.copy(profileOffsetX = v) }),
+        p("profileOffsetY", "Сдвиг Y профиля", HudTunerTab.TOP, -250f, 250f, 1f,
+            { it.profileOffsetY }, { c, v -> c.copy(profileOffsetY = v) }),
+        p("resOffsetX", "Сдвиг X ресурсов", HudTunerTab.TOP, -250f, 250f, 1f,
+            { it.resOffsetX }, { c, v -> c.copy(resOffsetX = v) }),
+        p("resOffsetY", "Сдвиг Y ресурсов", HudTunerTab.TOP, -250f, 250f, 1f,
+            { it.resOffsetY }, { c, v -> c.copy(resOffsetY = v) }),
+        p("topButtonsOffsetX", "Сдвиг X кнопок верха", HudTunerTab.TOP, -250f, 250f, 1f,
+            { it.topButtonsOffsetX }, { c, v -> c.copy(topButtonsOffsetX = v) }),
+        p("topButtonsOffsetY", "Сдвиг Y кнопок верха", HudTunerTab.TOP, -250f, 250f, 1f,
+            { it.topButtonsOffsetY }, { c, v -> c.copy(topButtonsOffsetY = v) }),
 
         // ---------- ДОК ----------
         p("bottomMarginDp", "Отступ дока снизу", HudTunerTab.DOCK, 0f, 120f, 1f,
@@ -253,6 +290,36 @@ object HudTunerSpec {
             { it.fleetCardWidthDp }, { c, v -> c.copy(fleetCardWidthDp = v) }),
         p("fleetCardHeightDp", "Высота карточки ФЛОТ", HudTunerTab.DOCK, 24f, 140f, 1f,
             { it.fleetCardHeightDp }, { c, v -> c.copy(fleetCardHeightDp = v) }),
+        p("opsOffsetX", "Сдвиг X операций", HudTunerTab.DOCK, -250f, 250f, 1f,
+            { it.opsOffsetX }, { c, v -> c.copy(opsOffsetX = v) }),
+        p("opsOffsetY", "Сдвиг Y операций", HudTunerTab.DOCK, -250f, 250f, 1f,
+            { it.opsOffsetY }, { c, v -> c.copy(opsOffsetY = v) }),
+        p("fleetOffsetX", "Сдвиг X карточки ФЛОТ", HudTunerTab.DOCK, -250f, 250f, 1f,
+            { it.fleetOffsetX }, { c, v -> c.copy(fleetOffsetX = v) }),
+        p("fleetOffsetY", "Сдвиг Y карточки ФЛОТ", HudTunerTab.DOCK, -250f, 250f, 1f,
+            { it.fleetOffsetY }, { c, v -> c.copy(fleetOffsetY = v) }),
+        p("dockOffsetX", "Сдвиг X дока", HudTunerTab.DOCK, -250f, 250f, 1f,
+            { it.dockOffsetX }, { c, v -> c.copy(dockOffsetX = v) }),
+        p("dockOffsetY", "Сдвиг Y дока", HudTunerTab.DOCK, -250f, 250f, 1f,
+            { it.dockOffsetY }, { c, v -> c.copy(dockOffsetY = v) }),
+        p("dockOrbOffsetX", "Сдвиг X шара дока", HudTunerTab.DOCK, -250f, 250f, 1f,
+            { it.dockOrbOffsetX }, { c, v -> c.copy(dockOrbOffsetX = v) }),
+        p("dockOrbOffsetY", "Сдвиг Y шара дока", HudTunerTab.DOCK, -250f, 250f, 1f,
+            { it.dockOrbOffsetY }, { c, v -> c.copy(dockOrbOffsetY = v) }),
+        p("dockLeftWingOffsetX", "Сдвиг X левого крыла", HudTunerTab.DOCK, -250f, 250f, 1f,
+            { it.dockLeftWingOffsetX }, { c, v -> c.copy(dockLeftWingOffsetX = v) }),
+        p("dockLeftWingOffsetY", "Сдвиг Y левого крыла", HudTunerTab.DOCK, -250f, 250f, 1f,
+            { it.dockLeftWingOffsetY }, { c, v -> c.copy(dockLeftWingOffsetY = v) }),
+        p("dockRightWingOffsetX", "Сдвиг X правого крыла", HudTunerTab.DOCK, -250f, 250f, 1f,
+            { it.dockRightWingOffsetX }, { c, v -> c.copy(dockRightWingOffsetX = v) }),
+        p("dockRightWingOffsetY", "Сдвиг Y правого крыла", HudTunerTab.DOCK, -250f, 250f, 1f,
+            { it.dockRightWingOffsetY }, { c, v -> c.copy(dockRightWingOffsetY = v) }),
+        p("dockWingGapDp", "Зазор крыльев", HudTunerTab.DOCK, -40f, 80f, 1f,
+            { it.dockWingGapDp }, { c, v -> c.copy(dockWingGapDp = v) }),
+        p("dockOrbScale", "Масштаб шара", HudTunerTab.DOCK, 0.5f, 2.0f, 0.05f,
+            { it.dockOrbScale }, { c, v -> c.copy(dockOrbScale = v) }),
+        p("dockWingScale", "Масштаб крыльев", HudTunerTab.DOCK, 0.5f, 2.0f, 0.05f,
+            { it.dockWingScale }, { c, v -> c.copy(dockWingScale = v) }),
 
         // ---------- ДЕКОР ----------
         p("visorEnabled", "Рамка визора", HudTunerTab.DECOR, 0f, 1f, 1f,
@@ -290,6 +357,10 @@ object HudTunerSpec {
             { it.drawerCardRadiusDp }, { c, v -> c.copy(drawerCardRadiusDp = v) }),
         p("modalWidthFraction", "Ширина модальных окон", HudTunerTab.MENU, 0.40f, 1f, 0.01f,
             { it.modalWidthFraction }, { c, v -> c.copy(modalWidthFraction = v) }),
+        p("planetDrawerOffsetX", "Сдвиг X панели БАЗЫ", HudTunerTab.MENU, -250f, 250f, 1f,
+            { it.planetDrawerOffsetX }, { c, v -> c.copy(planetDrawerOffsetX = v) }),
+        p("planetDrawerOffsetY", "Сдвиг Y панели БАЗЫ", HudTunerTab.MENU, -250f, 250f, 1f,
+            { it.planetDrawerOffsetY }, { c, v -> c.copy(planetDrawerOffsetY = v) }),
 
         // ---------- ТЕКСТ ----------
         p("hudLabelTextScale", "Масштаб подписей HUD", HudTunerTab.TEXT, 0.4f, 2.5f, 0.05f,
@@ -354,6 +425,10 @@ object HudTunerSpec {
             { it.galaxyBorderAlpha }, { c, v -> c.copy(galaxyBorderAlpha = v) }),
         p("galaxyLineAlpha", "Яркость линий маршрутов", HudTunerTab.GALAXY, 0f, 1f, 0.02f,
             { it.galaxyLineAlpha }, { c, v -> c.copy(galaxyLineAlpha = v) }),
+        p("galaxyTabsOffsetX", "Сдвиг X вкладок галактики", HudTunerTab.GALAXY, -250f, 250f, 1f,
+            { it.galaxyTabsOffsetX }, { c, v -> c.copy(galaxyTabsOffsetX = v) }),
+        p("galaxyTabsOffsetY", "Сдвиг Y вкладок галактики", HudTunerTab.GALAXY, -250f, 250f, 1f,
+            { it.galaxyTabsOffsetY }, { c, v -> c.copy(galaxyTabsOffsetY = v) }),
     )
 
     fun paramsFor(tab: HudTunerTab): List<HudTunerParam> = catalog.filter { it.tab == tab }
@@ -406,3 +481,6 @@ object HudTunerPrefs {
 
 /** Конфиг тюнера для всех слоёв HUD, меню и 3D. */
 val LocalHudTuner = staticCompositionLocalOf { HudTunerConfig() }
+
+/** Колбэк обновления конфига тюнера из любого слоя HUD (drag-режим). */
+val LocalHudTunerUpdate = staticCompositionLocalOf<(HudTunerConfig) -> Unit> { {} }

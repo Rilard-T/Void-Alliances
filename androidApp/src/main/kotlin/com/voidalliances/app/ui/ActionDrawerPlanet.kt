@@ -73,6 +73,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -1465,6 +1466,7 @@ fun PlanetBaseSplitPanel(
                 onClick = {},
             )
             // [V44e] Цель режима `🎯 ВЫБОР`: панель БАЗЫ открывает свои параметры.
+            .offset(x = tuner.planetDrawerOffsetX.dp, y = tuner.planetDrawerOffsetY.dp)
             .tunerTarget(TunerTarget.PLANET_DRAWER),
     ) {
         val compact = maxHeight < 330.dp

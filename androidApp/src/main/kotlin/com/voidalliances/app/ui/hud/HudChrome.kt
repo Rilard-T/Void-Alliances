@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -336,7 +337,7 @@ fun SciFiTopBar(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            // [V45] Без системного safeDrawing: отступ HUD только через tuner.safeLeftDp.
             // [V44] Регулируемый safe-area: левый слот прижат к левому краю,
             // правый — ровно к правому, без пустой дыры справа.
             .padding(
@@ -367,6 +368,7 @@ fun SciFiTopBar(
                         max = tuner.profileWidthDp.dp,
                     )
                     .height(barHeight)
+                    .offset(x = tuner.profileOffsetX.dp, y = tuner.profileOffsetY.dp)
                     .tunerTarget(TunerTarget.PROFILE),
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -411,6 +413,7 @@ fun SciFiTopBar(
                 modifier = Modifier
                     .height(resHeight)
                     .widthIn(min = tuner.resTrapezoidMinWidthDp.dp)
+                    .offset(x = tuner.resOffsetX.dp, y = tuner.resOffsetY.dp)
                     .tunerTarget(TunerTarget.RESOURCES),
             ) {
                 Row(
@@ -477,6 +480,10 @@ fun SciFiTopBar(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .offset(
+                        x = (if (maxActions > 4) tuner.galaxyTabsOffsetX else tuner.topButtonsOffsetX).dp,
+                        y = (if (maxActions > 4) tuner.galaxyTabsOffsetY else tuner.topButtonsOffsetY).dp,
+                    )
                     .tunerTarget(
                         if (maxActions > 4) TunerTarget.GALAXY_TABS else TunerTarget.TOP_BUTTONS,
                     ),
@@ -645,7 +652,7 @@ fun SciFiBottomDock(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            // [V45] Без системного safeDrawing: отступ HUD только через tuner.safeLeftDp.
             .padding(
                 start = tuner.safeLeftDp.dp,
                 end = tuner.safeRightDp.dp,
@@ -677,6 +684,7 @@ fun SciFiBottomDock(
                     modifier = Modifier
                         .widthIn(min = tuner.opsChipWidthDp.dp)
                         .height(tuner.opsChipHeightDp.dp)
+                        .offset(x = tuner.opsOffsetX.dp, y = tuner.opsOffsetY.dp)
                         .tunerTarget(TunerTarget.OPS_CHIP),
                     contentAlignment = Alignment.CenterStart,
                 ) {
@@ -746,6 +754,7 @@ fun SciFiBottomDock(
                 modifier = Modifier
                     .height(dockHeight)
                     .widthIn(min = if (compact) 272.dp else 300.dp)
+                    .offset(x = tuner.dockOffsetX.dp, y = tuner.dockOffsetY.dp)
                     .tunerTarget(TunerTarget.DOCK),
             ) {
                 Row(
@@ -754,7 +763,14 @@ fun SciFiBottomDock(
                     horizontalArrangement = Arrangement.Center,
                 ) {
                     wingStart?.let { tab ->
-                        DockWing(tab = tab, active = false, onClick = { onSelect(tab) })
+                        DockWing(
+                            tab = tab,
+                            active = false,
+                            onClick = { onSelect(tab) },
+                            offsetX = tuner.dockLeftWingOffsetX,
+                            offsetY = tuner.dockLeftWingOffsetY,
+                            wingScale = tuner.dockWingScale,
+                        )
                     }
                     // [V43-final] Орб `58 dp` с двойным кольцом, подпись режима
                     // строго через `4 dp` под кольцом. Колонка поднята на
@@ -764,13 +780,14 @@ fun SciFiBottomDock(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                         modifier = Modifier
-                            .offset(y = (-tuner.dockOrbLiftDp).dp)
-                            .padding(horizontal = 8.dp),
+                            .offset(x = tuner.dockOrbOffsetX.dp, y = (tuner.dockOrbOffsetY - tuner.dockOrbLiftDp).dp)
+                            .padding(horizontal = (8f + tuner.dockWingGapDp).dp)
+                            .graphicsLayer(scaleX = tuner.dockOrbScale, scaleY = tuner.dockOrbScale),
                     ) {
                         BottomDockOrb(
                             icon = dockIcon(selected),
                             label = selected.label,
-                            size = tuner.dockOrbSizeDp.dp,
+                            size = (tuner.dockOrbSizeDp * tuner.dockOrbScale).dp,
                         )
                         Spacer(Modifier.height(tuner.dockOrbLabelGapDp.dp))
                         Box(
@@ -788,7 +805,14 @@ fun SciFiBottomDock(
                         }
                     }
                     wingEnd?.let { tab ->
-                        DockWing(tab = tab, active = false, onClick = { onSelect(tab) })
+                        DockWing(
+                            tab = tab,
+                            active = false,
+                            onClick = { onSelect(tab) },
+                            offsetX = tuner.dockRightWingOffsetX,
+                            offsetY = tuner.dockRightWingOffsetY,
+                            wingScale = tuner.dockWingScale,
+                        )
                     }
                 }
             }
@@ -803,7 +827,8 @@ fun SciFiBottomDock(
                     modifier = Modifier.align(Alignment.CenterEnd).size(
                         width = tuner.fleetCardWidthDp.dp,
                         height = tuner.fleetCardHeightDp.dp,
-                    ).tunerTarget(TunerTarget.FLEET_CARD),
+                    ).offset(x = tuner.fleetOffsetX.dp, y = tuner.fleetOffsetY.dp)
+                        .tunerTarget(TunerTarget.FLEET_CARD),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     HudAssetBg(HudAssets.FleetCardBg, Modifier.matchParentSize())
@@ -839,14 +864,24 @@ fun SciFiBottomDock(
 
 /** Трапециевидное крыло соседнего режима с тонкими горизонтальными линиями. */
 @Composable
-private fun DockWing(tab: HudTab, active: Boolean, onClick: () -> Unit) {
+private fun DockWing(
+    tab: HudTab,
+    active: Boolean,
+    onClick: () -> Unit,
+    offsetX: Float = 0f,
+    offsetY: Float = 0f,
+    wingScale: Float = 1f,
+) {
+    val tuner = LocalHudTuner.current
     HudPressSurface(
         onClick = onClick,
         // [V43-final] Трапеция `46 dp`: крупная иконка сверху и подпись внутри.
         // [V44] Размеры трапеции и иконки — из `HUD & 3D TUNER`.
         modifier = Modifier
-            .height(LocalHudTuner.current.dockWingHeightDp.dp)
-            .widthIn(min = LocalHudTuner.current.dockWingWidthDp.dp)
+            .offset(x = offsetX.dp, y = offsetY.dp)
+            .graphicsLayer(scaleX = wingScale, scaleY = wingScale)
+            .height((tuner.dockWingHeightDp * wingScale).dp)
+            .widthIn(min = (tuner.dockWingWidthDp * wingScale).dp)
             .sciFiChrome(
                 ChamferedPanelShape(topLeft = 14.dp, topRight = 0.dp, bottomRight = 14.dp, bottomLeft = 0.dp),
                 active = active,
@@ -913,7 +948,7 @@ fun VisorEdges(
     Box(
         modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            // [V45] Без системного safeDrawing: визор на всю ширину.
             .padding(tuner.visorRailMarginDp.dp)
             .tunerTarget(TunerTarget.VISOR_DECOR),
     ) {

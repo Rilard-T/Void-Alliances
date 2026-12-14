@@ -133,6 +133,33 @@ fun HudTunerOverlay(
                             softWrap = false,
                         )
                     }
+                    HudPressSurface(
+                        onClick = { picker.changeDragMode(!picker.dragMode) },
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(
+                                if (picker.dragMode) {
+                                    HudTokens.BorderActive.copy(alpha = 0.25f)
+                                } else {
+                                    HudTokens.PanelBgBottom.copy(alpha = 0.84f)
+                                },
+                                RoundedCornerShape(4.dp),
+                            )
+                            .border(
+                                1.dp,
+                                HudTokens.BorderActive.copy(alpha = 0.7f),
+                                RoundedCornerShape(4.dp),
+                            )
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            text = "✋",
+                            style = HudType.Micro.copy(fontSize = 11.sp, color = HudTokens.BorderActive),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
                 HudPressSurface(
                     onClick = { expanded = true },
@@ -190,6 +217,12 @@ fun HudTunerOverlay(
                         modifier = Modifier.weight(1f),
                         active = picker.pickMode,
                         onClick = { picker.changePickMode(!picker.pickMode) },
+                    )
+                    TunerButton(
+                        text = "✋ ДВИГАТЬ",
+                        modifier = Modifier.weight(1f),
+                        active = picker.dragMode,
+                        onClick = { picker.changeDragMode(!picker.dragMode) },
                     )
                 } else {
                     Spacer(Modifier.weight(1f))

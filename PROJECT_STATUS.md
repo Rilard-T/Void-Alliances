@@ -1143,3 +1143,11 @@
 - **`KeyArtSplashOverlay`:** убраны мёртвые `checking`, `blocking` и `LaunchedEffect(blocking)`. Гейт держится тем, что `visible = false` ставит только `quiet`; при найденной версии, проверке, загрузке и готовом APK таймера закрытия нет.
 - **`VisorStyle`:** KDoc `VisorPanelShell` оказался над `scrollEdgeFade` (две KDoc подряд, подпись описывала чужую функцию). Документация возвращена к `VisorPanelShell`.
 - **`MapLayers`:** вкладка `Колонии` сбрасывает строку поиска, иначе координаты из «Поиска» показывали «НИЧЕГО НЕ НАЙДЕНО»; список закладок рисуется по явному условию `navTab == BOOKMARKS` вместо `!= COLONIES`.
+
+## `[V45]` — Live-тюнер: перетаскивание блоков пальцем, X/Y-сдвиги, edge-to-edge под вырез
+
+- **Проверка:** `gradle test` — `BUILD SUCCESSFUL`; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.
+- **Edge-to-edge (`MainActivity.kt`, `VoidAlliancesApp.kt`, `HudChrome.kt`):** `WindowCompat.setDecorFitsSystemWindows(window, false)` + `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS/SHORT_EDGES` + `WindowInsetsControllerCompat` со `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE` и скрытием системных баров. Убраны `safeDrawingPadding()`/`windowInsetsPadding(WindowInsets.safeDrawing)` с корневых контейнеров HUD; отступ слева только через `tuner.safeLeftDp` (дефолт `8f`).
+- **Смещения (`HudTunerConfig.kt`):** добавлены `profileOffsetX/Y`, `resOffsetX/Y`, `topButtonsOffsetX/Y`, `opsOffsetX/Y`, `fleetOffsetX/Y`, `planetDrawerOffsetX/Y`, `galaxyTabsOffsetX/Y`, `dockOffsetX/Y`, `dockOrbOffsetX/Y`, `dockLeftWingOffsetX/Y`, `dockRightWingOffsetX/Y`, `dockWingGapDp`, `dockOrbScale`, `dockWingScale` (диапазоны `-250..250`, `-40..80`, `0.5..2.0`). Все поля в каталоге, `SharedPreferences` и JSON.
+- **Применение (`HudChrome.kt`, `ActionDrawerPlanet.kt`, `MapLayers.kt`):** `.offset(...)` к блокам профиля, ресурсов, кнопок верха, ОПЕРАЦИЙ, дока (целиком, шар, крылья, зазор, масштабы), карточки ФЛОТ, панели БАЗЫ, вкладок галактики.
+- **Drag-режим (`HudTunerPick.kt`, `HudTunerOverlay.kt`):** кнопка `✋ ДВИГАТЬ` рядом с `🎯 ВЫБОР` на чипе `TUNER` и в шапке панели. В режиме перетаскивания блоки подсвечиваются тонкой рамкой, `detectDragGestures` меняет `offsetX/Y` с учётом `Density`; короткий тап открывает ползунки.

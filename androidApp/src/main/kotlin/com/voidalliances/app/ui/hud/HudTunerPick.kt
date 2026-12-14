@@ -1,6 +1,7 @@
 package com.voidalliances.app.ui.hud
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -9,6 +10,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -18,10 +20,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
+import com.voidalliances.app.ui.hud.LocalHudTuner
+import com.voidalliances.app.ui.hud.LocalHudTunerUpdate
 
 /**
  * [V44e] Цель интерактивного выбора `🎯 ВЫБОР`.
@@ -41,13 +46,14 @@ enum class TunerTarget(
 ) {
     PROFILE(
         "ПРОФИЛЬ",
-        listOf("profileWidthDp", "profileScale", "profileTextScale", "safeLeftDp"),
+        listOf("profileWidthDp", "profileScale", "profileTextScale", "safeLeftDp", "profileOffsetX", "profileOffsetY"),
     ),
     RESOURCES(
         "РЕСУРСЫ",
         listOf(
             "resTrapezoidMinWidthDp", "resTrapezoidHeightDp",
             "resIconSizeDp", "resSigmaSizeDp", "resValueTextScale",
+            "resOffsetX", "resOffsetY",
         ),
     ),
     TOP_BUTTONS(
@@ -55,11 +61,12 @@ enum class TunerTarget(
         listOf(
             "topBarHeightDp", "topButtonsSizeDp", "topButtonsGapDp",
             "hudLabelTextScale", "topMarginDp", "safeRightDp",
+            "topButtonsOffsetX", "topButtonsOffsetY",
         ),
     ),
     OPS_CHIP(
         "ОПЕРАЦИИ",
-        listOf("opsChipWidthDp", "opsChipHeightDp", "bottomMarginDp"),
+        listOf("opsChipWidthDp", "opsChipHeightDp", "bottomMarginDp", "opsOffsetX", "opsOffsetY"),
     ),
     DOCK(
         "ДОК",
@@ -67,11 +74,15 @@ enum class TunerTarget(
             "dockHeightDp", "dockOrbSizeDp", "dockOrbLiftDp", "dockOrbLabelGapDp",
             "dockWingWidthDp", "dockWingHeightDp", "dockWingIconSizeDp",
             "hudLabelTextScale", "bottomMarginDp", "safeLeftDp",
+            "opsOffsetX", "opsOffsetY", "fleetOffsetX", "fleetOffsetY",
+            "dockOffsetX", "dockOffsetY", "dockOrbOffsetX", "dockOrbOffsetY",
+            "dockLeftWingOffsetX", "dockLeftWingOffsetY", "dockRightWingOffsetX", "dockRightWingOffsetY",
+            "dockWingGapDp", "dockOrbScale", "dockWingScale",
         ),
     ),
     FLEET_CARD(
         "КАРТОЧКА ФЛОТ",
-        listOf("fleetCardWidthDp", "fleetCardHeightDp"),
+        listOf("fleetCardWidthDp", "fleetCardHeightDp", "fleetOffsetX", "fleetOffsetY"),
     ),
     PLANET_DRAWER(
         "ПАНЕЛЬ БАЗЫ",
@@ -80,6 +91,7 @@ enum class TunerTarget(
             "planetDrawerTopOffsetDp", "planetDrawerBottomOffsetDp",
             "drawerRowHeightDp", "drawerCardRadiusDp", "modalWidthFraction",
             "panelTitleTextScale", "panelBodyTextScale",
+            "planetDrawerOffsetX", "planetDrawerOffsetY",
         ),
     ),
     VISOR_DECOR(
@@ -95,6 +107,7 @@ enum class TunerTarget(
         listOf(
             "galaxyTabsScale", "topButtonsSizeDp", "topButtonsGapDp",
             "hudLabelTextScale", "topMarginDp",
+            "galaxyTabsOffsetX", "galaxyTabsOffsetY",
         ),
     ),
 
@@ -127,6 +140,9 @@ class TunerPickerState {
     /** `true` — включён режим `🎯 ВЫБОР`. */
     var pickMode by mutableStateOf(false)
 
+    /** `true` — включён режим `✋ ДВИГАТЬ` (перетаскивание блоков). */
+    var dragMode by mutableStateOf(false)
+
     /** Выбранная цель: панель показывает только её параметры. */
     var target by mutableStateOf<TunerTarget?>(null)
         private set
@@ -143,6 +159,16 @@ class TunerPickerState {
     fun changePickMode(enabled: Boolean) {
         pickMode = enabled
         if (!enabled) bounds.clear()
+    }
+
+    fun changeDragMode(enabled: Boolean) {
+        dragMode = enabled
+        if (!enabled) bounds.clear()
+    }
+
+    fun selectTarget(target: TunerTarget) {
+        this.target = target
+        expandSignal++
     }
 
     fun register(target: TunerTarget, rect: Rect) {
@@ -162,7 +188,7 @@ class TunerPickerState {
             ?.key
         val picked = hit ?: sceneTarget()
         target = picked
-        pickMode = false
+        if (pickMode) pickMode = false
         expandSignal++
         return picked
     }
@@ -178,24 +204,92 @@ val LocalTunerPicker = compositionLocalOf<TunerPickerState?> { null }
  * полноэкранный слой тюнера и разрешает их по этим границам, поэтому клик не
  * уходит в игровую логику.
  */
+fun TunerTarget.applyDragDelta(cfg: HudTunerConfig, dx: Float, dy: Float): HudTunerConfig = when (this) {
+    TunerTarget.PROFILE -> cfg.copy(
+        profileOffsetX = (cfg.profileOffsetX + dx).coerceIn(-250f, 250f),
+        profileOffsetY = (cfg.profileOffsetY + dy).coerceIn(-250f, 250f),
+    )
+    TunerTarget.RESOURCES -> cfg.copy(
+        resOffsetX = (cfg.resOffsetX + dx).coerceIn(-250f, 250f),
+        resOffsetY = (cfg.resOffsetY + dy).coerceIn(-250f, 250f),
+    )
+    TunerTarget.TOP_BUTTONS, TunerTarget.GALAXY_TABS -> {
+        if (this == TunerTarget.GALAXY_TABS) cfg.copy(
+            galaxyTabsOffsetX = (cfg.galaxyTabsOffsetX + dx).coerceIn(-250f, 250f),
+            galaxyTabsOffsetY = (cfg.galaxyTabsOffsetY + dy).coerceIn(-250f, 250f),
+        ) else cfg.copy(
+            topButtonsOffsetX = (cfg.topButtonsOffsetX + dx).coerceIn(-250f, 250f),
+            topButtonsOffsetY = (cfg.topButtonsOffsetY + dy).coerceIn(-250f, 250f),
+        )
+    }
+    TunerTarget.OPS_CHIP -> cfg.copy(
+        opsOffsetX = (cfg.opsOffsetX + dx).coerceIn(-250f, 250f),
+        opsOffsetY = (cfg.opsOffsetY + dy).coerceIn(-250f, 250f),
+    )
+    TunerTarget.DOCK -> cfg.copy(
+        dockOffsetX = (cfg.dockOffsetX + dx).coerceIn(-250f, 250f),
+        dockOffsetY = (cfg.dockOffsetY + dy).coerceIn(-250f, 250f),
+    )
+    TunerTarget.FLEET_CARD -> cfg.copy(
+        fleetOffsetX = (cfg.fleetOffsetX + dx).coerceIn(-250f, 250f),
+        fleetOffsetY = (cfg.fleetOffsetY + dy).coerceIn(-250f, 250f),
+    )
+    TunerTarget.PLANET_DRAWER -> cfg.copy(
+        planetDrawerOffsetX = (cfg.planetDrawerOffsetX + dx).coerceIn(-250f, 250f),
+        planetDrawerOffsetY = (cfg.planetDrawerOffsetY + dy).coerceIn(-250f, 250f),
+    )
+    else -> cfg
+}
+
 fun Modifier.tunerTarget(target: TunerTarget): Modifier = composed {
     val picker = LocalTunerPicker.current
     if (picker == null) {
         Modifier
     } else {
-        val active = picker.pickMode
+        val activePick = picker.pickMode
+        val activeDrag = picker.dragMode
+        val tuner = LocalHudTuner.current
+        val updater = LocalHudTunerUpdate.current
+        val density = LocalDensity.current
+        val currentTuner by rememberUpdatedState(tuner)
+        val currentUpdater by rememberUpdatedState(updater)
         this
             .onGloballyPositioned { picker.register(target, it.boundsInRoot()) }
             .then(
-                if (active) {
+                if (activePick || activeDrag) {
                     Modifier
                         .drawBehind {
                             drawRect(
                                 color = HudTokens.BorderActive,
-                                style = Stroke(width = 1.5.dp.toPx()),
+                                style = Stroke(width = if (activePick) 1.5.dp.toPx() else 1.dp.toPx()),
                             )
                         }
-                        .background(HudTokens.BorderActive.copy(alpha = 0.06f))
+                        .background(HudTokens.BorderActive.copy(alpha = if (activePick) 0.06f else 0.03f))
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                if (activeDrag) {
+                    Modifier.pointerInput(target, activeDrag) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            val dx = dragAmount.x / density.density
+                            val dy = dragAmount.y / density.density
+                            currentUpdater(target.applyDragDelta(currentTuner, dx, dy))
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                if (activeDrag) {
+                    Modifier.pointerInput(target, activeDrag) {
+                        detectTapGestures {
+                            picker.selectTarget(target)
+                        }
+                    }
                 } else {
                     Modifier
                 },
@@ -209,7 +303,7 @@ fun Modifier.tunerTarget(target: TunerTarget): Modifier = composed {
  */
 @Composable
 fun TunerPickCatcher(picker: TunerPickerState, modifier: Modifier = Modifier) {
-    if (!picker.pickMode) return
+    if (!picker.pickMode && !picker.dragMode) return
     var origin by remember { mutableStateOf(Offset.Zero) }
     Box(
         modifier
