@@ -140,6 +140,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.ContentScale
@@ -1024,6 +1025,19 @@ fun VoidAlliancesApp(
             val speedLabel = SimulationSpeed.labelFor(state.timeScale)
             // [V41] Живой счётчик карточки `ФЛОТ` в нижнем доке.
             val hudFleetCount = state.fleets.count { it.ownerId == state.player.id }.toString()
+            // [V46] Единый верхний/нижний запас от верхнего бара и блока `ОПЕРАЦИИ`:
+            // HudOverlay уже добавляет `24 dp` по периметру для угловых слотов.
+            val safeTopBelowBar = (hudTunerConfig.topMarginDp +
+                maxOf(
+                    hudTunerConfig.topBarHeightDp,
+                    hudTunerConfig.resTrapezoidHeightDp,
+                    hudTunerConfig.topButtonsSizeDp,
+                ) + 8f).dp
+            val hudTopInsetBelowBar = (safeTopBelowBar - 24.dp).coerceAtLeast(0.dp)
+            val safeBottomAboveOps = (hudTunerConfig.bottomMarginDp + 4f +
+                hudTunerConfig.opsChipHeightDp +
+                (-hudTunerConfig.opsOffsetY).coerceAtLeast(0f) + 8f).dp
+            val hudBottomInsetAboveOps = (safeBottomAboveOps - 24.dp).coerceAtLeast(0.dp)
             // [V41a] Один обработчик скорости для нового верхнего бара.
             val cycleSimulationSpeed: () -> Unit = {
                 val nextScale = SimulationSpeed.nextScale(game.state.value.timeScale)
@@ -1106,7 +1120,7 @@ fun VoidAlliancesApp(
                         userScale = HudScalePrefs.factor(hudScalePercent),
                         topStart = {
                             Column(
-                                Modifier.padding(top = 18.dp),
+                                Modifier.padding(top = hudTopInsetBelowBar),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 // [V43] Плоская кнопка `ИМПЕРИЯ · N` убрана: угол
@@ -1153,6 +1167,17 @@ fun VoidAlliancesApp(
                                         badge = if (v41Prologue.hasClaimable) HudTokens.BadgeAmber else null,
                                         compact = true,
                                         onClick = { showPrologue = true },
+                                        modifier = Modifier
+                                            .offset(
+                                                x = hudTunerConfig.prologueOffsetX.dp,
+                                                y = hudTunerConfig.prologueOffsetY.dp,
+                                            )
+                                            .graphicsLayer(
+                                                scaleX = hudTunerConfig.prologueScale,
+                                                scaleY = hudTunerConfig.prologueScale,
+                                                transformOrigin = TransformOrigin(0f, 0.5f),
+                                            )
+                                            .tunerTarget(TunerTarget.PROLOGUE_BADGE),
                                     )
                                 }
                                 battleBannerReport?.let { latestReport ->
@@ -1228,12 +1253,15 @@ fun VoidAlliancesApp(
                         },
                         topEnd = {
                             if (!overlayOpen && highestHq < balanceConfig.capture.minimumHqLevel) {
-                                Column(Modifier.padding(top = 18.dp)) { ProtectorateBadge() }
+                                Column(
+                                    modifier = Modifier.padding(top = hudTopInsetBelowBar),
+                                    horizontalAlignment = Alignment.End,
+                                ) { ProtectorateBadge() }
                             }
                         },
                         bottomStart = {
                             Column(
-                                Modifier.padding(bottom = 34.dp),
+                                Modifier.padding(bottom = hudBottomInsetAboveOps),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 if (!overlayOpen) {
@@ -1266,7 +1294,18 @@ fun VoidAlliancesApp(
                                                 planetPanelOpen = true
                                             }
                                         },
-                                        modifier = Modifier.widthIn(max = 236.dp),
+                                        modifier = Modifier
+                                            .widthIn(max = 236.dp)
+                                            .offset(
+                                                x = hudTunerConfig.warpBeaconOffsetX.dp,
+                                                y = hudTunerConfig.warpBeaconOffsetY.dp,
+                                            )
+                                            .graphicsLayer(
+                                                scaleX = hudTunerConfig.warpBeaconScale,
+                                                scaleY = hudTunerConfig.warpBeaconScale,
+                                                transformOrigin = TransformOrigin(0f, 1f),
+                                            )
+                                            .tunerTarget(TunerTarget.WARP_BEACON_BADGE),
                                     )
                                 }
                                 ActiveOperationsHud(
@@ -1778,7 +1817,7 @@ fun VoidAlliancesApp(
                                     expandedOverride = hudOpsExpanded,
                                     onExpandedChange = { hudOpsExpanded = it },
                                     onOperationCountChange = { hudOpsCount = it },
-                                    modifier = Modifier.padding(bottom = 34.dp).widthIn(max = 340.dp),
+                                    modifier = Modifier.padding(bottom = hudBottomInsetAboveOps).widthIn(max = 340.dp),
                                 )
                             }
                         },
@@ -1973,11 +2012,24 @@ fun VoidAlliancesApp(
                         userScale = HudScalePrefs.factor(hudScalePercent),
                         topStart = {
                             Column(
-                                Modifier.padding(top = 18.dp),
+                                Modifier.padding(top = hudTopInsetBelowBar),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 if (!overlayOpen) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .offset(
+                                                x = hudTunerConfig.galaxyTabsOffsetX.dp,
+                                                y = (hudTunerConfig.galaxyTabsTopOffsetDp + hudTunerConfig.galaxyTabsOffsetY).dp,
+                                            )
+                                            .graphicsLayer(
+                                                scaleX = hudTunerConfig.galaxyTabsScale.coerceIn(0.4f, 2.5f),
+                                                scaleY = hudTunerConfig.galaxyTabsScale.coerceIn(0.4f, 2.5f),
+                                                transformOrigin = TransformOrigin(0f, 0.5f),
+                                            )
+                                            .tunerTarget(TunerTarget.GALAXY_TABS),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
                                         HudChip(
                                             text = "Космос",
                                             compact = true,
@@ -2034,6 +2086,17 @@ fun VoidAlliancesApp(
                                         badge = if (v41Prologue.hasClaimable) HudTokens.BadgeAmber else null,
                                         compact = true,
                                         onClick = { showPrologue = true },
+                                        modifier = Modifier
+                                            .offset(
+                                                x = hudTunerConfig.prologueOffsetX.dp,
+                                                y = hudTunerConfig.prologueOffsetY.dp,
+                                            )
+                                            .graphicsLayer(
+                                                scaleX = hudTunerConfig.prologueScale,
+                                                scaleY = hudTunerConfig.prologueScale,
+                                                transformOrigin = TransformOrigin(0f, 0.5f),
+                                            )
+                                            .tunerTarget(TunerTarget.PROLOGUE_BADGE),
                                     )
                                 }
                                 battleBannerReport?.let { latestReport ->
@@ -2110,7 +2173,7 @@ fun VoidAlliancesApp(
                         },
                         bottomStart = {
                             Column(
-                                Modifier.padding(bottom = 34.dp),
+                                Modifier.padding(bottom = hudBottomInsetAboveOps),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 if (!overlayOpen && ownedPlanets.isNotEmpty()) {

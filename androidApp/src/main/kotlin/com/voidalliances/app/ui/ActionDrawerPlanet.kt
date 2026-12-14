@@ -1766,23 +1766,41 @@ private fun BaseSlotRow(
     } else {
         null
     }
-    // Текущий эффект постройки (если есть данные в стейте): короткая строка
-    // вместо длинного описания, чтобы не ломать одну строку панели.
+    // [V46] Компактная выработка в карточках построек без обрезки `...`
+    // (`2640 MTL/ч`, `990 GAS/ч`, `495 CRY/ч`, `+50% доб. · +30% стр.`).
     val effectLine: String? = if (type != null && slot.effectiveLevel > 0) {
-        val techLabLevel = planet.slots
-            .filter { it.type == BuildingType.TECH_LAB }
-            .maxOfOrNull { it.effectiveLevel } ?: 0
-        val tradeHubLevel = planet.slots
-            .filter { it.type == BuildingType.TRADE_HUB }
-            .sumOf { it.effectiveLevel }
-        BuildingEffects.describe(
-            type = type,
-            level = slot.effectiveLevel,
-            hqLevel = planet.hqLevel,
-            techLabLevel = techLabLevel,
-            tradeHubLevel = tradeHubLevel.coerceAtLeast(slot.effectiveLevel),
-            config = balanceConfig,
-        ).current
+        val lvl = slot.effectiveLevel
+        when (type) {
+            BuildingType.METAL_MINE ->
+                "${formatAmount(Economy.productionPerHour(type, lvl, planet.hqLevel))} MTL/ч"
+            BuildingType.GAS_EXTRACTOR ->
+                "${formatAmount(Economy.productionPerHour(type, lvl, planet.hqLevel))} GAS/ч"
+            BuildingType.CRYSTAL_SYNTHESIZER ->
+                "${formatAmount(Economy.productionPerHour(type, lvl, planet.hqLevel))} CRY/ч"
+            BuildingType.HQ -> {
+                val prodPct = kotlin.math.round(Economy.HQ_PRODUCTION_BONUS_PER_LEVEL * lvl * 100.0).toInt()
+                val buildPct = kotlin.math.round(Economy.HQ_BUILD_SPEED_BONUS_PER_LEVEL * lvl * 100.0).toInt()
+                "+$prodPct% доб. · +$buildPct% стр."
+            }
+            BuildingType.STORAGE ->
+                "склад ${formatAmount(Economy.storageCapacityFor(lvl, planet.hqLevel))}"
+            else -> {
+                val techLabLevel = planet.slots
+                    .filter { it.type == BuildingType.TECH_LAB }
+                    .maxOfOrNull { it.effectiveLevel } ?: 0
+                val tradeHubLevel = planet.slots
+                    .filter { it.type == BuildingType.TRADE_HUB }
+                    .sumOf { it.effectiveLevel }
+                BuildingEffects.describe(
+                    type = type,
+                    level = lvl,
+                    hqLevel = planet.hqLevel,
+                    techLabLevel = techLabLevel,
+                    tradeHubLevel = tradeHubLevel.coerceAtLeast(lvl),
+                    config = balanceConfig,
+                ).current
+            }
+        }
     } else {
         null
     }
@@ -1812,7 +1830,7 @@ private fun BaseSlotRow(
     HudProgressRow(
         title = title,
         modifier = Modifier.fillMaxWidth(),
-        dense = compact,
+        dense = true,
         vectorIcon = type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
         iconTint = when {
             needsRepair -> HudColors.Warning

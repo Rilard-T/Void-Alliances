@@ -1,5 +1,18 @@
 # PROJECT_STATUS.md — Void Alliances: Starlight
 
+## `[V46]` — исправление 5 структурных багов вёрстки Visor HUD
+
+- **Проверка:** `gradle test` — `BUILD SUCCESSFUL` (0 FAILED); `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.
+- **Нет наложений под верхним баром (`VoidAlliancesApp.kt`, `MapLayers.kt`, `HudChrome.kt`):**
+  - Введён единый отступ `safeTopBelowBar = (topMarginDp + maxOf(topBarHeightDp, resTrapezoidHeightDp, topButtonsSizeDp) + 8f).dp` (с учётом `24 dp` рамки `HudOverlay`) для `ПРОЛОГ · 0/7`, вкладок `КОСМОС / АЛЬЯНСЫ / АКТИВНОСТЬ`, плашки `ПРОТЕКТОРАТ` (выровнена по правому краю ниже правых кнопок) и безопасной зоны подписей `MapLayers.kt`.
+  - Подключены реальные `.offset(...)`, `.graphicsLayer(scale)` и `.tunerTarget(...)` для `PROLOGUE_BADGE` и `WARP_BEACON_BADGE`; `galaxyTabsTopOffsetDp`, `galaxyTabsOffsetX/Y` и `TunerTarget.GALAXY_TABS` привязаны к ряду вкладок `КОСМОС / АЛЬЯНСЫ / АКТИВНОСТЬ`, а правые кнопки всегда используют `TOP_BUTTONS`.
+- **Пропорции правых кнопок верхнего бара (`HudChrome.kt`):** зафиксировано соотношение сторон `1.06 : 0.88` (`width = topButtonsSizeDp * 1.06f`, `height = topButtonsSizeDp * 0.88f`), на `ГАЛАКТИКЕ` (6 кнопок) пропорционально масштабируются через `galaxyTabsScale` и ужимаются без вертикального вытягивания.
+- **Нижний док Visor HUD v2.2 (`HudChrome.kt`, `VoidAlliancesApp.kt`):**
+  - Боковые крылья (`DockWing`) сохраняют скошенный корпус, полупрозрачную заливку и голубую обводку независимо от `hudButtonBorderAlpha` (параметр гасит только внутренние линии).
+  - Центральный шар: иконка увеличена до `46%` от диаметра, подпись активного экрана выровнена по одной линии с подписями крыльев, добавлен нижний запас высоты, чтобы нижнее светящееся кольцо не обрезалось краем экрана.
+  - Блок `ОПЕРАЦИИ · N` (на всех трёх экранах) и карточка `ФЛОТ` (в `СИСТЕМЕ` и `ГАЛАКТИКЕ`) выровнены по единой нижней линии; `ВАРП-МАЯК` и `КОЛОНИИ / ИМПЕРИЯ` размещены строго над `ОПЕРАЦИИ` (`safeBottomAboveOps`).
+- **Шторка `БАЗЫ` (`ActionDrawerPlanet.kt`, `HudWidgets.kt`, `HudChrome.kt`):** компактный формат выработки в карточках построек (`2640 MTL/ч`, `990 GAS/ч`, `495 CRY/ч`, `+50% доб. · +30% стр.`), уменьшенные отступы внутри `HudProgressRow` и `V41ActionButton` без обрезки `...`.
+
 ## `[V44i]` — Live-тюнер: сетка, сброс блока, чистый экран, импорт JSON
 
 - **Проверка:** `gradle test` — BUILD SUCCESSFUL; `gradle -p androidApp compileDebugKotlin` — BUILD SUCCESSFUL. Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.

@@ -779,13 +779,13 @@ fun HudProgressRow(
     ) {
         Row(
             Modifier.padding(
-                horizontal = if (dense) 8.dp else 10.dp,
+                horizontal = if (dense) 6.dp else 10.dp,
                 vertical = if (dense) 4.dp else 6.dp,
             ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (dense) 6.dp else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (dense) 5.dp else 8.dp),
         ) {
-            val glyphSize = if (dense) 22.dp else 24.dp
+            val glyphSize = if (dense) 20.dp else 24.dp
             if (icon != null) {
                 HudGlyph(icon, glyphSize, iconTint)
             } else if (vectorIcon != null) {
@@ -799,7 +799,7 @@ fun HudProgressRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (caption != null) {
-                    HudLabel(caption.uppercase(), style = HudText.Tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    HudLabel(caption.uppercase(), style = HudText.Tiny, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 if (progress != null) {
                     Box(
