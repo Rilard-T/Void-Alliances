@@ -1458,16 +1458,15 @@ fun PlanetBaseSplitPanel(
     // построек и действий не выпадает за низ панели.
     BoxWithConstraints(
         modifier
-            .fillMaxSize()
+            .offset(x = tuner.planetDrawerOffsetX.dp, y = tuner.planetDrawerOffsetY.dp)
             .then(if (v41) Modifier else Modifier.hudPanel(cut = 12.dp))
+            // [V44e] Цель режима `🎯 ВЫБОР` / `✋ ДВИГАТЬ`: рамка и сдвиг двигаются вместе с панелью.
+            .tunerTarget(TunerTarget.PLANET_DRAWER)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {},
-            )
-            // [V44e] Цель режима `🎯 ВЫБОР`: панель БАЗЫ открывает свои параметры.
-            .offset(x = tuner.planetDrawerOffsetX.dp, y = tuner.planetDrawerOffsetY.dp)
-            .tunerTarget(TunerTarget.PLANET_DRAWER),
+            ),
     ) {
         val compact = maxHeight < 330.dp
         if (v41) {
@@ -1475,20 +1474,17 @@ fun PlanetBaseSplitPanel(
                 painter = painterResource(HudAssets.PanelFrameBg),
                 contentDescription = null,
                 modifier = Modifier.matchParentSize(),
-                contentScale = ContentScale.Fit,
+                contentScale = ContentScale.FillBounds,
             )
         }
-        // [V38-02] Панель построек плотнее: меньше внутренних отступов, поэтому
-        // в тот же кадр влезает больше слотов и карточек.
-        // [V43-final] Внутри `hud_panel_frame_bg` верхний отступ `20 dp` и
-        // боковой `14 dp`: имя колонии и бейдж `ИНФРА 100%` сидят внутри
-        // рамки и не залезают на скос.
+        // [V46c] Внешние отступы сверху/снизу уже заданы на контейнере панели в
+        // `VoidAlliancesApp`, здесь остаётся только внутренний `planetDrawerPaddingDp`.
         val framePadding = if (v41) {
             PaddingValues(
                 start = tuner.planetDrawerPaddingDp.dp,
                 end = tuner.planetDrawerPaddingDp.dp,
-                top = (tuner.planetDrawerPaddingDp + tuner.planetDrawerTopOffsetDp).dp,
-                bottom = (10f + tuner.planetDrawerBottomOffsetDp).dp,
+                top = tuner.planetDrawerPaddingDp.dp,
+                bottom = (tuner.planetDrawerPaddingDp * 0.7f).coerceAtLeast(8f).dp,
             )
         } else {
             PaddingValues(if (compact) 6.dp else 10.dp)
@@ -1827,9 +1823,11 @@ private fun BaseSlotRow(
     // поэтому `МЕТАЛЛ`, `КРИСТАЛЛ`, `СКЛАД` больше не обрезаются.
     val levelCaption = if (type != null) "УР. ${slot.effectiveLevel}" else null
     val rowCaption = listOfNotNull(levelCaption, caption).joinToString(" · ").ifBlank { null }
+    val rowHeightDp = com.voidalliances.app.ui.hud.LocalHudTuner.current
+        .drawerRowHeightDp.dp.coerceAtLeast(if (compact) 28.dp else 32.dp)
     HudProgressRow(
         title = title,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = rowHeightDp),
         dense = true,
         vectorIcon = type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
         iconTint = when {
@@ -1846,9 +1844,9 @@ private fun BaseSlotRow(
                     V41ActionButton(
                         label = actionLabel,
                         onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
-                        // [V44] Высота строки панели — из `HUD & 3D TUNER` (`МЕНЮ`).
-                        height = com.voidalliances.app.ui.hud.LocalHudTuner.current
-                            .drawerRowHeightDp.dp.coerceAtLeast(if (compact) 22.dp else 24.dp),
+                        // [V46c] Кнопка чуть ниже строки, чтобы итоговая высота строки
+                        // точно соответствовала `drawerRowHeightDp`.
+                        height = (rowHeightDp - 8.dp).coerceAtLeast(if (compact) 22.dp else 24.dp),
                     )
                 } else {
                     VisorSecondaryButton(

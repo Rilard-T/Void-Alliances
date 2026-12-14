@@ -1,5 +1,16 @@
 # PROJECT_STATUS.md — Void Alliances: Starlight
 
+## `[V46c]` — сняты потолки ширины и высоты правой панели на экране `БАЗА`
+
+- **Проверка:** `gradle test` — `BUILD SUCCESSFUL` (0 FAILED); `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.
+- **Ширина по `planetDrawerWidthFraction` (`VoidAlliancesApp.kt`, `HudTunerConfig.kt`):**
+  - У `PlanetBaseSplitPanel` убраны жёсткие `.fillMaxWidth(1f - BASE_SPLIT_3D_FRACTION)` и потолок `.widthIn(max = 320.dp)` (а у компактного системного `ActionDrawer` снят потолок `350.dp`).
+  - Ширина панели на `БАЗЕ` задаётся строго через `.fillMaxWidth(hudTunerConfig.planetDrawerWidthFraction)`; в `HudTunerConfig.kt` диапазон параметра установлен `0.30f..0.56f`, дефолт — `0.45f`.
+- **Высота до нижнего края экрана (`VoidAlliancesApp.kt`, `ActionDrawerPlanet.kt`):**
+  - Верхняя граница контейнера: `(safeTopBelowBar + planetDrawerTopOffsetDp) * hudToScreen` (строго ниже правых кнопок верхнего бара); нижняя — `(bottomMarginDp + planetDrawerBottomOffsetDp) * hudToScreen` (без вычета `dockHeightDp`); правый отступ — `safeRightDp * hudToScreen`.
+  - Подложка `PanelFrameBg` переведена на `ContentScale.FillBounds`, убрано дублирование `planetDrawerTopOffsetDp`/`planetDrawerBottomOffsetDp` во внутреннем `framePadding`, а `BaseSlotRow` привязан к `drawerRowHeightDp` (кнопка действия `rowHeightDp - 8.dp`).
+- **Тюнер (`ActionDrawerPlanet.kt`):** `.offset(planetDrawerOffsetX, planetDrawerOffsetY)` и `.tunerTarget(TunerTarget.PLANET_DRAWER)` стоят до фона и клика, поэтому в `🎯 ВЫБОР` и `✋ ДВИГАТЬ` рамка и панель сдвигаются синхронно.
+
 ## `[V46b]` — визуал 3D-сцен (`БАЗА`, `СИСТЕМА`) и карты `ГАЛАКТИКИ` под Visor HUD v2.2
 
 - **Проверка:** `gradle test` — `BUILD SUCCESSFUL` (0 FAILED); `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.

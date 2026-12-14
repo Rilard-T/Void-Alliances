@@ -2632,7 +2632,7 @@ fun VoidAlliancesApp(
                             spec.drawerMaxWidthFraction
                         },
                         minWidth = if (isCompactSystemFocusDrawer) 220.dp else 260.dp,
-                        maxWidth = 350.dp,
+                        maxWidth = if (isCompactSystemFocusDrawer) androidx.compose.ui.unit.Dp.Unspecified else 350.dp,
                         // [QA-08] Заголовок слота постройки (или ПВО) закреплён
                         // в шапке дровера вместе с `[ X ]` снаружи прокрутки.
                         headerTitle = when {
@@ -3024,15 +3024,18 @@ fun VoidAlliancesApp(
                         flagshipPlans[ownPlanet.id],
                     )
                     val splitSystemName = state.system(ownPlanet.systemId)?.name ?: ownPlanet.systemId
-                    // [V28-02] На 800×360 панель не забирает высоту у дока:
-                    // отступы сверху/снизу меньше, а док остаётся по центру.
-                    val shortBaseScreen = maxHeight < 420.dp
-                    val basePanelTop = if (shortBaseScreen) 42.dp else 60.dp
-                    val basePanelBottom = if (shortBaseScreen) {
-                        (maxHeight * 0.18f).coerceIn(52.dp, 66.dp)
-                    } else {
-                        96.dp
-                    }
+                    // [V46c] Реальные границы панели БАЗЫ от экрана и тюнера:
+                    // ширина строго по `planetDrawerWidthFraction` (без потолка `320 dp`),
+                    // верх — ниже правых кнопок бара (`safeTopBelowBar + planetDrawerTopOffsetDp`),
+                    // низ — до нижнего края (`bottomMarginDp + planetDrawerBottomOffsetDp`,
+                    // без вычета высоты центрального дока), справа — `safeRightDp`.
+                    val hudToScreen = (maxHeight / 640.dp).coerceIn(0.5f, 1.25f)
+                    val drawerWidthFraction = hudTunerConfig.planetDrawerWidthFraction.coerceIn(0.30f, 0.56f)
+                    val basePanelTop = (safeTopBelowBar + hudTunerConfig.planetDrawerTopOffsetDp.dp) * hudToScreen
+                    val basePanelBottom = (
+                        hudTunerConfig.bottomMarginDp.dp + hudTunerConfig.planetDrawerBottomOffsetDp.dp
+                    ) * hudToScreen
+                    val basePanelEnd = hudTunerConfig.safeRightDp.dp * hudToScreen
                     // [V20-07] Панель выезжает слева→вправо 0 = на месте,
                     // 1 = полностью за правым краем. Анимация та же при уходе.
                     val basePanelShift by animateFloatAsState(
@@ -3064,19 +3067,10 @@ fun VoidAlliancesApp(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .fillMaxHeight()
-                            .fillMaxWidth(1f - BASE_SPLIT_3D_FRACTION)
-                            .widthIn(max = 320.dp)
-                            // [V27-02] Низ панели поднят выше дока: док остаётся
-                            // по центру экрана и не уходит под правую панель.
-                            // [V28-02] На 800×360 отступы рассчитаны по высоте экрана.
-                            // [V40-04] Больше отступа справа: правый край панели
-                            // (`ИНФРА`, `ЛИМИТ`) не уходит за экран при `105%` HUD.
-                            .padding(top = basePanelTop, bottom = basePanelBottom, end = 12.dp)
-                            // [V43] Выезд без обрезки правого края: сдвиг считается
-                            // по полной ширине панели с её правым отступом, а клип
-                            // слоя выключен.
+                            .fillMaxWidth(drawerWidthFraction)
+                            .padding(top = basePanelTop, bottom = basePanelBottom, end = basePanelEnd)
                             .graphicsLayer {
-                                translationX = basePanelShift * (size.width + 12.dp.toPx())
+                                translationX = basePanelShift * (size.width + basePanelEnd.toPx())
                                 clip = false
                             }
                             .zIndex(15f),

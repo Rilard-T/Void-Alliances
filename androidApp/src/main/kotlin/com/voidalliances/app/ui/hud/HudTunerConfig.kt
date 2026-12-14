@@ -80,7 +80,7 @@ data class HudTunerConfig(
     val hudButtonBorderAlpha: Float = 0f,
 
     // ---------- 4. МЕНЮ: панель БАЗЫ, шторки, модалки ----------
-    val planetDrawerWidthFraction: Float = 0.42f,
+    val planetDrawerWidthFraction: Float = 0.45f,
     val planetDrawerPaddingDp: Float = 14f,
     val planetDrawerTopOffsetDp: Float = 8f,
     val planetDrawerBottomOffsetDp: Float = 8f,
@@ -377,7 +377,7 @@ object HudTunerSpec {
             { it.hudButtonBorderAlpha }, { c, v -> c.copy(hudButtonBorderAlpha = v) }),
 
         // ---------- МЕНЮ ----------
-        p("planetDrawerWidthFraction", "Ширина панели БАЗЫ", HudTunerTab.MENU, 0.22f, 0.80f, 0.01f,
+        p("planetDrawerWidthFraction", "Ширина панели БАЗЫ", HudTunerTab.MENU, 0.30f, 0.56f, 0.01f,
             { it.planetDrawerWidthFraction }, { c, v -> c.copy(planetDrawerWidthFraction = v) }),
         p("planetDrawerPaddingDp", "Отступ внутри панели", HudTunerTab.MENU, 0f, 60f, 1f,
             { it.planetDrawerPaddingDp }, { c, v -> c.copy(planetDrawerPaddingDp = v) }),
