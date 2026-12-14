@@ -103,6 +103,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 
+/** [V44c] Скругление карточек шторки `БАЗЫ` — из `HUD & 3D TUNER` (`МЕНЮ`). */
+@Composable
+private fun drawerCardRadius(): Dp =
+    com.voidalliances.app.ui.hud.LocalHudTuner.current.drawerCardRadiusDp.dp
+
 @Composable
 fun PlanetActionContent(
     planet: Planet,
@@ -210,8 +215,8 @@ fun PlanetActionContent(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(VisorColors.Void.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
-            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+            .background(VisorColors.Void.copy(alpha = 0.65f), RoundedCornerShape(drawerCardRadius()))
+            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(drawerCardRadius()))
             .padding(7.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -353,8 +358,8 @@ fun PlanetActionContent(
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(VisorColors.Warning.copy(alpha = 0.08f), RoundedCornerShape(2.dp))
-                .border(1.dp, VisorColors.Warning.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                .background(VisorColors.Warning.copy(alpha = 0.08f), RoundedCornerShape(drawerCardRadius()))
+                .border(1.dp, VisorColors.Warning.copy(alpha = 0.65f), RoundedCornerShape(drawerCardRadius()))
                 .padding(7.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -382,8 +387,8 @@ fun PlanetActionContent(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(VisorColors.BgDeep.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
-                        .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
+                        .background(VisorColors.BgDeep.copy(alpha = 0.72f), RoundedCornerShape(drawerCardRadius()))
+                        .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(drawerCardRadius()))
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
@@ -470,8 +475,8 @@ fun PlanetActionContent(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(VisorColors.Void.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
-            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+            .background(VisorColors.Void.copy(alpha = 0.65f), RoundedCornerShape(drawerCardRadius()))
+            .border(1.dp, VisorColors.Hairline, RoundedCornerShape(drawerCardRadius()))
             .padding(7.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -809,8 +814,8 @@ fun RemotePlanetActionContent(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .background(VisorColors.VoidCores.copy(alpha = 0.08f), RoundedCornerShape(2.dp))
-                    .border(1.dp, VisorColors.VoidCores.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
+                    .background(VisorColors.VoidCores.copy(alpha = 0.08f), RoundedCornerShape(drawerCardRadius()))
+                    .border(1.dp, VisorColors.VoidCores.copy(alpha = 0.55f), RoundedCornerShape(drawerCardRadius()))
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,

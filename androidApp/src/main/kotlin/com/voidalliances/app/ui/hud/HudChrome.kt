@@ -330,6 +330,9 @@ fun SciFiTopBar(
     val profileText = tuner.profileTextScale
     val resText = tuner.resValueTextScale
     val labelText = tuner.hudLabelTextScale
+    // [V44c] Ряд кнопок экрана `ГАЛАКТИКА` (6 кнопок) — масштаб из вкладки
+    // `ГАЛАКТИКА`; на 4 кнопках `СИСТЕМЫ`/`БАЗЫ` масштаб не меняется.
+    val tabsScale = if (maxActions > 4) tuner.galaxyTabsScale.coerceIn(0.6f, 1.6f) else 1f
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
@@ -494,11 +497,8 @@ fun SciFiTopBar(
                             .height(barHeight)
                             .weight(1f, fill = false)
                             .widthIn(
-                                max = if (index == shown.lastIndex) {
-                                    (tuner.topButtonsSizeDp + 4f).dp
-                                } else {
-                                    tuner.topButtonsSizeDp.dp
-                                },
+                                max = ((tuner.topButtonsSizeDp +
+                                    if (index == shown.lastIndex) 4f else 0f) * tabsScale).dp,
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -511,11 +511,11 @@ fun SciFiTopBar(
                             horizontalArrangement = Arrangement.spacedBy(if (action.label != null) 2.dp else 4.dp),
                         ) {
                             if (action.untinted) {
-                                HudAssetIcon(action.icon, 21.dp)
+                                HudAssetIcon(action.icon, 21.dp * tabsScale)
                             } else {
                                 HudGlyph(
                                     action.icon,
-                                    20.dp,
+                                    20.dp * tabsScale,
                                     if (action.active) HudTokens.BorderActive else HudTokens.TextPrimary,
                                 )
                             }

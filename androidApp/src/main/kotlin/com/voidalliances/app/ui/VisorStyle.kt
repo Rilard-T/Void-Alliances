@@ -640,6 +640,9 @@ fun VisorModalHeader(
     trailingExtra: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val headerShape = remember { CutCornerShape(6.dp) }
+    // [V44c] Заголовок и подпись модалки — из вкладки `ТЕКСТ` тюнера.
+    // Панель `БАЗЫ` читает те же поля из `ActionDrawerPlanet.kt`.
+    val tuner = com.voidalliances.app.ui.hud.LocalHudTuner.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -666,14 +669,18 @@ fun VisorModalHeader(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             VisorText(
                 title,
-                style = VisorType.title,
+                style = VisorType.title.copy(
+                    fontSize = VisorType.title.fontSize * tuner.panelTitleTextScale,
+                ),
                 color = VisorColors.TextPrimary,
                 maxLines = 1,
             )
             if (!subtitle.isNullOrBlank()) {
                 VisorText(
                     subtitle,
-                    style = VisorType.micro,
+                    style = VisorType.micro.copy(
+                        fontSize = VisorType.micro.fontSize * tuner.panelBodyTextScale,
+                    ),
                     color = VisorColors.TextSecondary,
                     maxLines = 2,
                 )

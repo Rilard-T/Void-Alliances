@@ -2,6 +2,13 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## `[V44c]` — последние ползунки тюнера подключены к интерфейсу
+
+- **Проверка:** `gradle test` и `gradle -p androidApp compileDebugKotlin` — см. итог задачи; без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.
+- **`galaxyTabsScale` (`HudChrome.kt`):** масштаб ряда из шести скошенных кнопок верхнего бара на экране `ГАЛАКТИКА`. Ряд `СИСТЕМЫ`/`БАЗЫ` (четыре кнопки) масштаб не берёт и остаётся прежним.
+- **`drawerCardRadiusDp` (`ActionDrawerPlanet.kt`):** скругление карточек шторки `БАЗЫ` — блок ремонта построек, карточки повреждённых слотов, блок `ФЛОТ НА ОРБИТЕ` и блок носителя/флагмана. Помощник `drawerCardRadius()` читает `LocalHudTuner`, поэтому ползунок срабатывает мгновенно.
+- **`panelTitleTextScale` / `panelBodyTextScale` (`VisorStyle.kt`):** подключены вне панели `БАЗЫ` — в общем заголовке модалок `VisorModalHeader` (заголовок и подпись). Через него идут `ТЕХНОЛОГИИ`, `КОНТРАКТЫ`, `ФЛОТ И ДЕСАНТ`, `ИМПЕРИЯ`, `ЖУРНАЛ`, `ЧАТ АЛЬЯНСА`, `ОТЧЁТ БОЯ` и остальные модалки.
+
 ## `[V44b]` — тюнер `HUD & 3D TUNER` реально включается и сразу применяется
 
 - **Проверка:** `gradle test` — `BUILD SUCCESSFUL` (exit 0); `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL` (exit 0). Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.
