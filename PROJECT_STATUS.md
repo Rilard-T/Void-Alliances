@@ -1,5 +1,25 @@
 # PROJECT_STATUS.md — Void Alliances: Starlight
 
+## `[A1-3D]` — жёсткая ось планеты на `БАЗЕ`, стабильный фон, синхронные орбиты и сброс камеры `СИСТЕМЫ`
+
+- **Проверка:** `gradle test` и `gradle -p androidApp compileDebugKotlin` **не запускались**: в рабочей машине нет JDK, Gradle и Android SDK (`java: command not found`). Код проверен чтением и балансом скобок. На устройстве и в Preview не смотрел.
+- **Ось планеты `БАЗЫ` (`StarSystemRenderer.kt`):**
+  - Введён постоянный осевой наклон `BASE_AXIAL_TILT_DEG = 14f`, `roll = 0`. Спин идёт строго вокруг локальной оси `Y` (`rotateM(tilt, X) -> rotateM(yaw, Y)`).
+  - `basePlanetYawDeg` больше не нормализуется: угол непрерывный (unwrapped), без перескока на `±180°`. Источник истины — поля рендерера, рекомпозиции Compose их не перетирают.
+  - Вертикальный свайп ограничен микро-наклоном `±8°` (`BASE_PLANET_PITCH_LIMIT_DEG`), полюс в камеру больше не заваливается.
+  - Угол спина сбрасывается только при реальном входе на `БАЗУ` (другая планета или выход из системы), а не на каждом повторном `setBasePlanet`.
+- **Звёздный фон (`StarSystemRenderer.kt`):** на `БАЗЕ` параллакс отвязан от жеста: только медленный непрерывный дрейф `sin/cos` по времени. `uTime` считается без частой обрезки (сутки вместо 100 с), поэтому мерцание звёзд не прыгает.
+- **Орбиты и корабли патруля (`StarSystemRenderer.kt`):**
+  - Добавлена единая матрица `basePlanetRot` (наклон `14°` + спин). По ней считаются позиции и тангенсы патрульных кораблей и новые кольца `drawLocalOrbitRing` в экваториальной плоскости планеты.
+  - Угол патруля берётся из непрерывного игрового времени: без wrap-скачка раз в ~16 минут.
+  - Патруль БАЗЫ получил тёмно-стальной корпус `PATROL_HULL_COLOR`, свет `heroLightDir` и умеренное свечение (`uGlow 0.10`, `uEmissive 0.06`) вместо яркой заливки.
+- **Камера `СИСТЕМЫ` (`StarSystemRenderer.kt`, `StarSystem3DView.kt`, `VoidAlliancesApp.kt`):**
+  - Закрытие панели (`setCameraFocus(null)`) теперь ставит цель `CameraGoal.Overview`: точка взгляда строго `(0, 0, 0)`, зум — дефолт тюнера. Солнце больше не остаётся смещённым за доком.
+  - Новый `resetSystemView()` и токен `systemResetToken`: камера жёстко сбрасывается при любом входе в `СИСТЕМУ` (из `БАЗЫ` или `ГАЛАКТИКИ`) и при закрытии панелей (`BackHandler`, `onClose` дровера).
+  - Зум фокуса на объекте ограничен снизу `45%` обзорной дистанции (`FOCUS_ZOOM_FLOOR_FACTOR`): Солнце не срезается верхним баром.
+- **Дефолты `СИСТЕМЫ` (`HudTunerConfig.kt`):** `systemCameraPitchDeg = 24f`, `systemOrbitScale = 1.48f`, `systemOrbitStepCompression = 0.78f`, `systemPlanetScale = 1.12f`, `systemStarScale = 0.58f`, `systemCameraDistance = 1.18f`. Добавлена версия дефолтов `HudTunerPrefs.DEFAULTS_VERSION = 2`: старый сохранённый конфиг один раз сбрасывается на новые дефолты.
+- **Мелкие правки:** в `ActionDrawer` заголовок `ПАНЕЛЬ` заменён реальным именем выбранной планеты, аномалии, цитадели, миссии или планеты с флотом (`VoidAlliancesApp.kt`). В `EmpireOverviewDialog` добавлена строка добычи в час с десятичной долей (`+MTL/GAS/CRY …/ч`), а флот и транспорты разнесены на отдельные строки — обрезки справа на `105%` больше нет.
+
 ## `[V46e]` — процедурный тактический звук UI (`TacticalAudioEngine`), haptics и 100-цикловая стресс-симуляция `core`
 
 - **Проверка:** `gradle test` — `BUILD SUCCESSFUL` (413 PASSED, 0 FAILED, 0 SKIPPED); `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.

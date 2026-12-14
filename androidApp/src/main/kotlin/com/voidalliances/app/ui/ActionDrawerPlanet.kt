@@ -1591,57 +1591,67 @@ fun PlanetBaseSplitPanel(
             when (selectedTab) {
                 BasePlanetTab.BUILDINGS -> {
                     if (selectedSlot != null) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (v41) {
-                                V41ActionButton(
-                                    label = "← СЛОТЫ",
-                                    onClick = { onSlotSelect(null) },
-                                    height = 28.dp,
-                                )
-                            } else {
-                                VisorSecondaryButton(
-                                    label = "← СЛОТЫ",
-                                    accent = accent,
-                                    onClick = { onSlotSelect(null) },
-                                    modifier = Modifier.heightIn(min = 24.dp),
-                                )
-                            }
-                            VisorText(
-                                selectedSlot.type?.let { shortName(it) } ?: "ПУСТОЙ СЛОТ",
-                                style = VisorType.micro,
-                                color = VisorColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (selectedSlot.integrity < 100) {
-                                VisorBadge(
-                                    text = "${selectedSlot.integrity}%",
-                                    color = if (selectedSlot.integrity < BuildingSlot.DAMAGED_INTEGRITY_THRESHOLD) {
-                                        VisorColors.Danger
-                                    } else {
-                                        VisorColors.Warning
-                                    },
-                                )
-                            }
-                        }
+                        // [A1] Верх карточки (шапка слота и прокрутка) — в одной
+                        // колонке с `weight(1f)`. Футер `УЛУЧШИТЬ` стоит отдельно
+                        // и всегда получает своё место: нижняя кромка панели его
+                        // больше не срезает.
                         Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .verticalScroll(rememberScrollState())
-                                .padding(bottom = 6.dp),
+                            Modifier.fillMaxWidth().weight(1f),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            slotDetailContent(selectedSlot)
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (v41) {
+                                    V41ActionButton(
+                                        label = "← СЛОТЫ",
+                                        onClick = { onSlotSelect(null) },
+                                        height = 28.dp,
+                                    )
+                                } else {
+                                    VisorSecondaryButton(
+                                        label = "← СЛОТЫ",
+                                        accent = accent,
+                                        onClick = { onSlotSelect(null) },
+                                        modifier = Modifier.heightIn(min = 24.dp),
+                                    )
+                                }
+                                VisorText(
+                                    selectedSlot.type?.let { shortName(it) } ?: "ПУСТОЙ СЛОТ",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (selectedSlot.integrity < 100) {
+                                    VisorBadge(
+                                        text = "${selectedSlot.integrity}%",
+                                        color = if (selectedSlot.integrity < BuildingSlot.DAMAGED_INTEGRITY_THRESHOLD) {
+                                            VisorColors.Danger
+                                        } else {
+                                            VisorColors.Warning
+                                        },
+                                    )
+                                }
+                            }
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(bottom = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                slotDetailContent(selectedSlot)
+                            }
                         }
-                        // [V43] Кнопка действия закреплена внизу панели: она
-                        // видна всегда, даже если описание слота прокручено.
+                        // [A1] Закреплённый нижний футер карточки: тонкая линия
+                        // и кнопка `УЛУЧШИТЬ · УР. N` вне прокрутки.
                         if (onStartUpgrade != null) {
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
                             SlotStickyUpgrade(
                                 planet = planet,
                                 slot = selectedSlot,
@@ -1905,7 +1915,8 @@ private fun SlotStickyUpgrade(
         accent = accent,
         enabled = !slot.damaged && !blockedByHq && hasRes,
         onClick = { onStartUpgrade(slot, type) },
-        modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+        // [A1] Футер карточки: высота не меньше `30 dp`, кнопка не режется.
+        modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
     )
 }
 

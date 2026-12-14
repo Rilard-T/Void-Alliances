@@ -11,6 +11,7 @@ import com.voidalliances.app.debug.DevLog
 import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.SystemCameraFocus
+import com.voidalliances.app.ui.hud.HudBackButton
 import com.voidalliances.app.ui.hud.HudChip
 import com.voidalliances.app.ui.hud.HudAssets
 import com.voidalliances.app.ui.hud.HudChromeAction
@@ -258,6 +259,8 @@ fun VoidAlliancesApp(
     // [V27-01] Вход на БАЗУ из ГАЛАКТИКИ/ИМПЕРИИ: камера ставится сразу, без подлёта.
     var baseEntrySnap by remember { mutableStateOf(false) }
     var systemPullBackToken by remember { mutableIntStateOf(0) }
+    // [A4] Жёсткий сброс камеры `СИСТЕМЫ` в центр звезды и дефолтный зум.
+    var systemResetToken by remember { mutableIntStateOf(0) }
     // [17a] Активная вкладка закреплённой панели БАЗЫ (Split-экран).
     var baseTab by remember { mutableStateOf(BasePlanetTab.BUILDINGS) }
     // [17a] Стартовая вкладка карточки своей колонии (0 переброска / 1 транспорт).
@@ -672,8 +675,19 @@ fun VoidAlliancesApp(
         if (showEmpireOverview) { showEmpireOverview = false; return true }
         if (orbitFlagshipRenameTarget != null) { orbitFlagshipRenameTarget = null; return true }
         // 2) Шторка действий или фокус объекта.
-        if (drawerOpen) { clearSelection(); return true }
+        // [A4] Закрытие панели в `СИСТЕМЕ` возвращает камеру в центр звезды.
+        if (drawerOpen) {
+            clearSelection()
+            if (scale == MapScale.SYSTEM) systemResetToken++
+            return true
+        }
         return false
+    }
+
+    // [A4] Любой вход в `СИСТЕМУ` (из `БАЗЫ` или `ГАЛАКТИКИ`) возвращает
+    // камеру в центр звезды `(0, 0, 0)` с дефолтным зумом тюнера.
+    LaunchedEffect(scale) {
+        if (scale == MapScale.SYSTEM) systemResetToken++
     }
 
     // [V24-08] Один обработчик вместо трёх конкурирующих `BackHandler`:
@@ -868,6 +882,7 @@ fun VoidAlliancesApp(
                             renderPaused = modalOpen,
                             // [V20-07] Возврат с планеты в обзор системы.
                             pullBackToken = systemPullBackToken,
+                            systemResetToken = systemResetToken,
                             pullBackPlanetId = ownPlanet?.id,
                             // [V25-01] Тот же рендерер сам летит к своей колонии.
                             basePlanetId = if (scale == MapScale.BASE) ownPlanet?.id else null,
@@ -1758,7 +1773,25 @@ fun VoidAlliancesApp(
                     HudOverlay(
                         modifier = Modifier.fillMaxSize().zIndex(10f),
                         userScale = HudScalePrefs.factor(hudScalePercent),
-                        topStart = {},
+                        // [A1] `← СИСТЕМА`: компактная кнопка строго ниже плашки
+                        // профиля (`safeTopBelowBar`) с отступом `safeLeftDp`.
+                        // Возвращает на `СИСТЕМУ` и сбрасывает камеру к центру звезды.
+                        topStart = {
+                            Column(
+                                Modifier.padding(
+                                    top = hudTopInsetBelowBar,
+                                    start = hudTunerConfig.safeLeftDp.dp,
+                                ),
+                            ) {
+                                HudBackButton(
+                                    label = "СИСТЕМА",
+                                    onClick = {
+                                        clearSelection()
+                                        leaveBaseForSystem()
+                                    },
+                                )
+                            }
+                        },
                         topCenter = {
                             V41HudTopBar(
                                 contextLabel = scaleHeaderLabel,
@@ -2051,6 +2084,10 @@ fun VoidAlliancesApp(
                                                 scaleY = hudTunerConfig.galaxyTabsScale.coerceIn(0.4f, 2.5f),
                                                 transformOrigin = TransformOrigin(0f, 0.5f),
                                             )
+                                            // [A1] Прокрутка вместо сжатия: при `85 / 95%`
+                                            // вкладки держат натуральную ширину и не
+                                            // налезают друг на друга.
+                                            .horizontalScroll(rememberScrollState())
                                             .tunerTarget(TunerTarget.GALAXY_TABS),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
@@ -2647,7 +2684,11 @@ fun VoidAlliancesApp(
                     ActionDrawer(
                         visible = drawerOpen,
                         accent = accent,
-                        onClose = { clearSelection() },
+                        onClose = {
+                            clearSelection()
+                            // [A4] Закрытие карточки: камера снова в центре звезды.
+                            if (scale == MapScale.SYSTEM) systemResetToken++
+                        },
                         scrollable = drawerOpen && !planetPanelOwnsScroll && remotePlanet == null && selectedAnomaly == null && selectedCitadel == null,
                         // [V44] Ширина дровера — из `HUD & 3D TUNER` (`МЕНЮ`).
                         widthFraction = if (isCompactSystemFocusDrawer) {
@@ -2665,6 +2706,18 @@ fun VoidAlliancesApp(
                             slot != null -> slot.type?.displayName?.uppercase(java.util.Locale.US)
                                 ?: if (slot.isOrbitalSlot) "ПУСТОЙ ОРБИТАЛЬНЫЙ СЛОТ" else "ПУСТОЙ СЛОТ"
                             planetPanelOwnsScroll -> ownPlanet.name.uppercase(java.util.Locale.US)
+                            // [A5] Реальное имя выбранного объекта вместо `ПАНЕЛЬ`.
+                            remotePlanet != null -> remotePlanet.name.uppercase(java.util.Locale.US)
+                            selectedAnomaly != null ->
+                                selectedAnomaly.type.displayName.uppercase(java.util.Locale.US)
+                            selectedCitadel != null ->
+                                selectedCitadel.name.ifBlank { "ПИРАТСКАЯ ЦИТАДЕЛЬ" }
+                                    .uppercase(java.util.Locale.US)
+                            selectedMission != null ->
+                                (selectedMission.targetName ?: selectedMission.missionType.name)
+                                    .uppercase(java.util.Locale.US)
+                            selectedStationedPlanet != null ->
+                                selectedStationedPlanet.name.uppercase(java.util.Locale.US)
                             else -> null
                         },
                         headerBadge = when {
@@ -3059,7 +3112,10 @@ fun VoidAlliancesApp(
                     val basePanelBottom = (
                         hudTunerConfig.bottomMarginDp.dp + hudTunerConfig.planetDrawerBottomOffsetDp.dp
                     ) * hudToScreen
-                    val basePanelEnd = hudTunerConfig.safeRightDp.dp * hudToScreen
+                    // [A1] Правый отступ = рамка `HudOverlay` (`24 dp`) + `safeRightDp`:
+                    // при `85 / 95 / 100%` панель сидит в той же безопасной зоне,
+                    // что верхний бар и док, и не уезжает под правый рейл визора.
+                    val basePanelEnd = (24.dp + hudTunerConfig.safeRightDp.dp) * hudToScreen
                     // [V20-07] Панель выезжает слева→вправо 0 = на месте,
                     // 1 = полностью за правым краем. Анимация та же при уходе.
                     val basePanelShift by animateFloatAsState(

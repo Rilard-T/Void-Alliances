@@ -26,7 +26,10 @@ import com.voidalliances.app.ui.hud.HudColors
 import com.voidalliances.app.ui.hud.HudGlyph
 import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.app.ui.hud.HudStatTag
+import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.economy.CaptureDamage
+import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.tech.TechTreeState
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
@@ -139,6 +142,8 @@ fun EmpireOverviewDialog(
                                 incomingRaid = activeRaid,
                                 accent = VisorColors.AccentPrimary,
                                 now = now,
+                                balanceConfig = state.balanceConfig,
+                                techTree = state.techTree,
                                 onClick = { onSelectColony(planet) },
                             )
                         }
@@ -149,6 +154,18 @@ fun EmpireOverviewDialog(
     }
 }
 
+/**
+ * [A5] Добыча в час с десятичной долей для малых значений: `GAS 12.4/ч`
+ * вместо округлённого до нуля `0`.
+ */
+private fun formatRatePerHour(perHour: Double): String = when {
+    perHour >= 10_000.0 -> String.format(Locale.US, "%.1fK", perHour / 1000.0)
+    perHour >= 1_000.0 -> String.format(Locale.US, "%.2fK", perHour / 1000.0)
+    perHour >= 100.0 -> String.format(Locale.US, "%.0f", perHour)
+    perHour >= 10.0 -> String.format(Locale.US, "%.1f", perHour)
+    else -> String.format(Locale.US, "%.2f", perHour)
+}
+
 @Composable
 private fun EmpireColonyRow(
     planet: Planet,
@@ -157,6 +174,9 @@ private fun EmpireColonyRow(
     incomingRaid: ActiveRaid?,
     accent: Color,
     now: Long,
+    /** [A5] Баланс и техи для расчёта добычи в час. */
+    balanceConfig: BalanceConfig = BalanceConfig.default(),
+    techTree: TechTreeState = TechTreeState(),
     onClick: () -> Unit,
 ) {
     val damagedCount = planet.slots.count { CaptureDamage.needsRepair(it) }
@@ -225,6 +245,31 @@ private fun EmpireColonyRow(
                 HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(planet.resources.crystals)}", textColor = HudColors.TextPrimary)
             }
 
+            // [A5] Строка добычи в час: `GAS` и `CRY` больше не показываются
+            // как `0` из-за округления до целого.
+            val production = Economy.productionPerSecond(planet, player.faction, balanceConfig, techTree)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HudStatTag(
+                    HudIcons.Metal,
+                    "+${formatRatePerHour(production.metal * Economy.SECONDS_PER_HOUR)}/ч",
+                    textColor = HudColors.TextPrimary,
+                )
+                HudStatTag(
+                    HudIcons.Fuel,
+                    "+${formatRatePerHour(production.gas * Economy.SECONDS_PER_HOUR)}/ч",
+                    textColor = HudColors.TextPrimary,
+                )
+                HudStatTag(
+                    HudIcons.Crystal,
+                    "+${formatRatePerHour(production.crystals * Economy.SECONDS_PER_HOUR)}/ч",
+                    textColor = HudColors.TextPrimary,
+                )
+            }
+
             val buildStatus = buildList {
                 if (activeSlot != null) {
                     val rem = ((activeSlot.upgradeCompletesAt ?: now) - now).coerceAtLeast(0L)
@@ -256,14 +301,15 @@ private fun EmpireColonyRow(
             }
 
             if (carriers.isNotEmpty() || transportCount > 0) {
-                Row(
+                // [A5] Флот и транспорты идут отдельными строками: на масштабе
+                // `105%` строка `MTL ... · ФЛОТ ...` больше не режется справа.
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     if (carriers.isNotEmpty()) {
                         Row(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -282,6 +328,8 @@ private fun EmpireColonyRow(
                                 style = VisorType.micro,
                                 color = VisorColors.TextPrimary,
                                 maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }

@@ -156,8 +156,16 @@ class StarSystemRenderer(
     // [V43] СИСТЕМА: yaw и pitch камеры заморожены. Свайп одним пальцем
     // панорамирует только цель камеры в плоскости Y = 0 (это делает контроллер).
     // [V43] БАЗА: собственное вращение планеты. `roll` всегда 0.
+    // [A1] `basePlanetYawDeg` — непрерывный (unwrapped) угол спина вокруг
+    // локальной оси `Y`. Он живёт только здесь, поэтому тики ресурсов и
+    // рекомпозиции Compose не могут откатить поворот планеты.
     private var basePlanetYawDeg: Float = 0f
+    // [A1] Вертикальный свайп больше не заваливает полюс: микро-наклон
+    // ограничен `±8°`, а ось планеты задаёт постоянный `axialTiltDeg`.
     private var basePlanetPitchDeg: Float = 0f
+    // [A1] Матрица поворота планеты БАЗЫ (наклон + спин). По ней же считаются
+    // орбитальные кольца и корабли патруля, поэтому сцена едина.
+    private val basePlanetRot = FloatArray(16)
     // [V43] Идёт выход с БАЗЫ: страховка повторного подлёта не срабатывает.
     private var baseExiting: Boolean = false
     // [V27-01] Вход на БАЗУ без подлёта (из ГАЛАКТИКИ/ИМПЕРИИ): камера
@@ -286,6 +294,7 @@ class StarSystemRenderer(
     private val beamMvp = FloatArray(16)
     private val ringModel = FloatArray(16)
     private val ringMvp = FloatArray(16)
+    private val ringTmp = FloatArray(16)
     private val glowRight = FloatArray(3)
     private val glowUp = FloatArray(3)
     private val glowCenter = FloatArray(3)
@@ -363,24 +372,18 @@ class StarSystemRenderer(
         markActive()
         // [V43] БАЗА: жест вращает только планету. Камера (`yaw/pitch`) стоит.
         if (cameraController.pose.baseBlend > 0.001f || basePlanetId != null) {
-            // [V44e] «Глобус под пальцем»: свайп вправо (`dx > 0`) увеличивает
-            // `yaw`, и лицевая точка сферы едет вправо; свайп вниз (`dy > 0`)
-            // увеличивает `pitch`, и лицевая точка едет вниз. Проверено
-            // матрицами `rotateM(pitch, X) -> rotateM(yaw, Y)`: прежний знак
-            // `yaw` был обратным, поэтому вращение казалось инвертированным.
-            basePlanetYawDeg = normalizeDegrees(basePlanetYawDeg + dx * BASE_PLANET_YAW_DEG_PER_PX)
+            // [A1] «Глобус под пальцем»: свайп вправо (`dx > 0`) вращает
+            // планету вокруг её локальной оси `Y`. Угол непрерывный: без
+            // `normalizeDegrees`, поэтому на `±180°` нет перескока.
+            basePlanetYawDeg += dx * BASE_PLANET_YAW_DEG_PER_PX
+            // [A1] Вертикальный свайп даёт только микро-наклон камеры
+            // (`±8°`), полюс в камеру больше не заваливается.
             basePlanetPitchDeg = (basePlanetPitchDeg + dy * BASE_PLANET_PITCH_DEG_PER_PX)
                 .coerceIn(-BASE_PLANET_PITCH_LIMIT_DEG, BASE_PLANET_PITCH_LIMIT_DEG)
             return
         }
         // [V43-final] СИСТЕМА: свайп не двигает камеру вообще. Центр жёстко
         // на звезде, `yaw`/`pitch = 43°` заморожены, масштаб — только pinch.
-    }
-
-    /** [V43] Приводит угол к диапазону `[0, 360)` без накопления. */
-    private fun normalizeDegrees(value: Float): Float {
-        val wrapped = value % 360f
-        return if (wrapped < 0f) wrapped + 360f else wrapped
     }
 
     fun fling(vx: Float, vy: Float) {
@@ -412,11 +415,17 @@ class StarSystemRenderer(
                 (cameraController.pose.baseBlend >= 0.999f || cameraController.isTransitioning)
             ) return
             if (cameraController.pose.baseBlend <= 0.001f) cameraController.saveZoom()
+            // [A1] Угол спина сбрасывается только при реальном входе на
+            // БАЗУ (другая планета или выход из системы). Повторный вызов с
+            // той же планетой не откатывает текущий поворот.
+            val enteringBase = basePlanetId != planetId ||
+                cameraController.pose.baseBlend <= 0.001f
             basePlanetId = planetId
             baseExiting = false
-            // [V43] Ось планеты стартует нейтрально: roll = 0, pitch = 0.
-            basePlanetYawDeg = 0f
-            basePlanetPitchDeg = 0f
+            if (enteringBase) {
+                basePlanetYawDeg = 0f
+                basePlanetPitchDeg = 0f
+            }
             // [V43] Наклон сразу в коридор ±22°, дистанция — в кадр колонии.
             cameraController.prepareBasePitch()
             cameraController.zoomTo(baseOrbitDistance())
@@ -440,6 +449,7 @@ class StarSystemRenderer(
         basePlanetId = planetId
         pendingBaseSnap = true
         baseExiting = false
+        // [A1] Мгновенная посадка — это вход на БАЗУ: спин начинается с нуля.
         basePlanetYawDeg = 0f
         basePlanetPitchDeg = 0f
         // [V43] Мгновенная посадка тоже входит в коридор ±22°.
@@ -530,10 +540,16 @@ class StarSystemRenderer(
     }
 
     /** Дистанция камеры для каждого вида фокуса. */
-    private fun focusZoomDistance(focus: SystemCameraFocus): Float = when (focus) {
-        is SystemCameraFocus.PlanetFocus -> FOCUS_ZOOM_DISTANCE
-        is SystemCameraFocus.MissionFocus,
-        is SystemCameraFocus.StationedFleetFocus -> SHIP_FOCUS_ZOOM_DISTANCE
+    private fun focusZoomDistance(focus: SystemCameraFocus): Float {
+        val base = when (focus) {
+            is SystemCameraFocus.PlanetFocus -> FOCUS_ZOOM_DISTANCE
+            is SystemCameraFocus.MissionFocus,
+            is SystemCameraFocus.StationedFleetFocus -> SHIP_FOCUS_ZOOM_DISTANCE
+        }
+        // [A4] Предел зума при клике на объект: Солнце не срезается верхним
+        // баром, а соседние планеты не врезаются в нижний док.
+        val floor = cameraController.overviewDistanceValue() * FOCUS_ZOOM_FLOOR_FACTOR
+        return maxOf(base, floor)
     }
 
     /**
@@ -564,8 +580,27 @@ class StarSystemRenderer(
             cameraController.zoomTo(minOf(cameraController.desiredDistance, focusZoomDistance(focus)))
             // [V43] Автодоворот камеры по `yaw` убран: в СИСТЕМЕ yaw заморожен.
         } else if (previous != null) {
-            cameraController.restoreSavedZoom(OVERVIEW_DISTANCE)
+            // [A4] Закрытие панели: цель строго в центр звезды `(0, 0, 0)` и
+            // зум к дефолту тюнера. Раньше цель оставалась на последней
+            // планете, и Солнце уезжало вниз за док.
+            cameraController.forgetSavedZoom()
+            cameraController.setGoal(CameraGoal.Overview, 1L)
         }
+    }
+
+    /**
+     * [A4] Жёсткий возврат камеры `СИСТЕМЫ` в обзор: цель `(0, 0, 0)`,
+     * дефолтный зум из `HudTunerConfig`, без фокуса и остатков БАЗЫ.
+     */
+    fun resetSystemView() {
+        markActive()
+        cameraFocus = null
+        focusPlanetId = null
+        pullBackPlanetId = null
+        basePlanetId = null
+        baseExiting = false
+        cameraController.forgetSavedZoom()
+        cameraController.resetOverview()
     }
 
     override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
@@ -722,6 +757,14 @@ class StarSystemRenderer(
             scene.basePlanetOverride?.takeIf { it.id == planets[baseIdx].id } ?: planets[baseIdx]
         } else {
             null
+        }
+        // [A1] Единая матрица поворота планеты БАЗЫ: постоянный наклон `14°`
+        // и спин вокруг локальной оси `Y`. Её же читают орбитальные кольца и
+        // корабли патруля, поэтому планета и её орбиты — одна система.
+        Matrix.setIdentityM(basePlanetRot, 0)
+        if (baseIdx >= 0) {
+            Matrix.rotateM(basePlanetRot, 0, BASE_AXIAL_TILT_DEG, 1f, 0f, 0f)
+            Matrix.rotateM(basePlanetRot, 0, basePlanetYawDeg, 0f, 1f, 0f)
         }
 
         // [V39-01] Точку старта возврата фиксируем ДО расчёта поз: иначе
@@ -901,8 +944,12 @@ class StarSystemRenderer(
             GLES30.glDepthMask(false)
             GLES30.glDisable(GLES30.GL_BLEND)
             GLES30.glDisable(GLES30.GL_CULL_FACE)
-            val basePx = basePlanetYawDeg * 0.0022f
-            val basePy = basePlanetPitchDeg * 0.0022f
+            // [A2] На БАЗЕ фон не следует за жестом: только медленный
+            // непрерывный дрейф по времени. Свайп по планете больше не
+            // дёргает звёзды, а `sin/cos` не дают wrap-скачка.
+            val driftSec = now / 1000.0
+            val basePx = (sin(driftSec * 0.012) * 0.05).toFloat()
+            val basePy = (cos(driftSec * 0.009) * 0.03).toFloat()
             val sysPx = (lookX * 0.015f).coerceIn(-0.4f, 0.4f)
             val sysPy = (lookZ * 0.015f).coerceIn(-0.4f, 0.4f)
             val parX = sysPx * (1f - baseBlend) + basePx * baseBlend
@@ -913,7 +960,9 @@ class StarSystemRenderer(
             spaceBgProgram.setVec2("uParallax", parX, parY)
             spaceBgProgram.setFloat("uAspect", aspect.coerceAtLeast(0.5f))
             spaceBgProgram.setFloat("uZoom", bgZoom)
-            spaceBgProgram.setFloat("uTime", (now % 100000L) / 1000f)
+            // [A2] `uTime` без частой обрезки: мерцание звёзд не прыгает
+            // каждые 100 секунд.
+            spaceBgProgram.setFloat("uTime", (now / 1000.0 % 86_400.0).toFloat())
             meshCache.get(MeshKeys.QUAD).draw()
             GLES30.glEnable(GLES30.GL_DEPTH_TEST)
             GLES30.glDepthMask(true)
@@ -1004,9 +1053,10 @@ class StarSystemRenderer(
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, px, py, pz)
             if (index == baseIdx) {
-                // [V43] Ось планеты на БАЗЕ: сначала pitch вокруг X, затем yaw
-                // вокруг Y. Без наклона, прецессии и авто-спина, roll = 0.
+                // [A1] Жёсткая ось: микро-наклон камеры `±8°`, постоянный
+                // осевой наклон `14°` и спин вокруг локальной `Y`. `roll = 0`.
                 Matrix.rotateM(modelMatrix, 0, basePlanetPitchDeg, 1f, 0f, 0f)
+                Matrix.rotateM(modelMatrix, 0, BASE_AXIAL_TILT_DEG, 1f, 0f, 0f)
                 Matrix.rotateM(modelMatrix, 0, basePlanetYawDeg, 0f, 1f, 0f)
             } else {
                 Matrix.rotateM(modelMatrix, 0, tiltDeg, 1f, 0f, 0f)
@@ -1188,23 +1238,45 @@ class StarSystemRenderer(
                     ids = Array(PATROL_COUNT) { "patrol_${patrolPlanet.id}_$it" }
                     escortIdsByPlanet[patrolPlanet.id] = ids
                 }
+                // [A3] Кольца патруля лежат в экваториальной плоскости
+                // планеты: та же матрица наклона и спина, что у сферы.
+                for (i in 0 until PATROL_COUNT) {
+                    val ringRadius = PLANET_RENDER_RADIUS * (1.28f + 0.06f * i)
+                    drawLocalOrbitRing(
+                        center = pPos,
+                        rotation = basePlanetRot,
+                        radius = ringRadius,
+                        alpha = 0.20f * appear,
+                    )
+                }
+                val patrolSec = simulationSeconds(now)
                 for (i in 0 until PATROL_COUNT) {
                     val orbitRadius = PLANET_RENDER_RADIUS * (1.28f + 0.06f * i)
                     val direction = if (i % 2 == 0) 1f else -1f
                     val speed = 0.16f + 0.045f * i
                     val incl = 0.16f + 0.05f * i
-                    val angle = (now % 1_000_000L) / 1000f * speed * direction + i * 1.7f
+                    // [A3] Непрерывное время: без wrap-скачка раз в ~16 минут.
+                    val angle = (patrolSec * speed * direction + i * 1.7).toFloat()
                     val cosA = cos(angle)
                     val sinA = sin(angle)
+                    // Локальные координаты кольца вокруг оси `Y` планеты.
+                    val localX = cosA * orbitRadius
+                    val localY = sinA * orbitRadius * incl
+                    val localZ = sinA * orbitRadius
                     val escort = escortPoses[i]
-                    escort.pos[0] = pPos[0] + cosA * orbitRadius
-                    escort.pos[1] = pPos[1] + sinA * orbitRadius * incl
-                    escort.pos[2] = pPos[2] + sinA * orbitRadius
-                    // Тангенс траектории + лёгкий крен корпуса на наклонном витке.
-                    escort.fwd[0] = -sinA * direction
-                    escort.fwd[1] = cosA * incl * direction
-                    escort.fwd[2] = cosA * direction
-                    escort.color = currentAccent
+                    // [A3] Мир = центр планеты + матрица поворота планеты.
+                    escort.pos[0] = pPos[0] + basePlanetRot[0] * localX + basePlanetRot[4] * localY + basePlanetRot[8] * localZ
+                    escort.pos[1] = pPos[1] + basePlanetRot[1] * localX + basePlanetRot[5] * localY + basePlanetRot[9] * localZ
+                    escort.pos[2] = pPos[2] + basePlanetRot[2] * localX + basePlanetRot[6] * localY + basePlanetRot[10] * localZ
+                    // Тангенс траектории в тех же локальных осях.
+                    val fwdX = -sinA * direction
+                    val fwdY = cosA * incl * direction
+                    val fwdZ = cosA * direction
+                    escort.fwd[0] = basePlanetRot[0] * fwdX + basePlanetRot[4] * fwdY + basePlanetRot[8] * fwdZ
+                    escort.fwd[1] = basePlanetRot[1] * fwdX + basePlanetRot[5] * fwdY + basePlanetRot[9] * fwdZ
+                    escort.fwd[2] = basePlanetRot[2] * fwdX + basePlanetRot[6] * fwdY + basePlanetRot[10] * fwdZ
+                    // [A3] Тёмно-стальной корпус вместо яркого пятна.
+                    escort.color = PATROL_HULL_COLOR
                     val patrolScale = systemShipScale(CombatantType.FIGHTER) * (0.20f + 0.02f * i)
                     val drawScale = patrolScale * appear
                     if (drawScale < 0.001f) continue
@@ -1215,6 +1287,9 @@ class StarSystemRenderer(
                         eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
                         nowMs = now,
                         scaleOverride = drawScale,
+                        // [A3] Свет БАЗЫ и металлический материал вместо заливки.
+                        lightOverride = heroLightDir,
+                        basePatrol = true,
                     )
                 }
             }
@@ -1699,6 +1774,10 @@ class StarSystemRenderer(
         nowMs: Long,
         /** [V26-09] Явный масштаб для декоративных кораблей гарнизона. */
         scaleOverride: Float = 0f,
+        /** [A3] Готовый свет сцены БАЗЫ (`heroLightDir`) вместо звезды. */
+        lightOverride: FloatArray? = null,
+        /** [A3] Патруль БАЗЫ: тёмно-стальной корпус и умеренное свечение. */
+        basePatrol: Boolean = false,
     ) {
         val fwd = pose.fwd
         val worldUp = if (kotlin.math.abs(fwd[1]) > 0.98f) {
@@ -1749,20 +1828,29 @@ class StarSystemRenderer(
         val ldy = -pose.pos[1]
         val ldz = -pose.pos[2]
         val lightLen = sqrt(ldx * ldx + ldy * ldy + ldz * ldz)
-        val lx = if (lightLen > 1e-3f) ldx / lightLen else 0.5f
-        val ly = if (lightLen > 1e-3f) ldy / lightLen else 0.7f
-        val lz = if (lightLen > 1e-3f) ldz / lightLen else 0.4f
+        // [A3] На БАЗЕ свет тот же, что у сферы и построек (`heroLightDir`).
+        val lx = lightOverride?.get(0) ?: if (lightLen > 1e-3f) ldx / lightLen else 0.5f
+        val ly = lightOverride?.get(1) ?: if (lightLen > 1e-3f) ldy / lightLen else 0.7f
+        val lz = lightOverride?.get(2) ?: if (lightLen > 1e-3f) ldz / lightLen else 0.4f
+        // [A3] Патруль БАЗЫ — тёмная сталь с холодным оттенком, а не яркое пятно.
+        val hull = if (basePatrol) PATROL_HULL_COLOR else pose.color
         shipProgram.use()
         shipProgram.setMat4("uMvp", mmvp)
         shipProgram.setMat4("uModel", sm)
-        shipProgram.setVec3("uColor", pose.color.r, pose.color.g, pose.color.b)
+        shipProgram.setVec3("uColor", hull.r, hull.g, hull.b)
         shipProgram.setVec3("uAccent", currentAccent.r, currentAccent.g, currentAccent.b)
         shipProgram.setVec3("uLightDir", lx, ly, lz)
         shipProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
         // [V20-09] Корабль в полёте должен читаться, а не уходить в тёмный
         // силуэт: немного сильнее собственное свечение корпуса.
-        shipProgram.setFloat("uGlow", if (pose.flying) 0.34f else 0.26f)
-        shipProgram.setFloat("uEmissive", if (pose.flying) 0.28f else 0.20f)
+        shipProgram.setFloat(
+            "uGlow",
+            if (basePatrol) 0.10f else if (pose.flying) 0.34f else 0.26f,
+        )
+        shipProgram.setFloat(
+            "uEmissive",
+            if (basePatrol) 0.06f else if (pose.flying) 0.28f else 0.20f,
+        )
         shipProgram.setInt("uHasTexture", if (shipDiffuse != null) 1 else 0)
         if (shipDiffuse != null) {
             shipProgram.setInt("uDiffuse", 0)
@@ -2441,6 +2529,41 @@ class StarSystemRenderer(
      * Depth-тест включён (диск планеты перекрывает дальнюю часть кольца),
      * глубина не пишется, чтобы линии не спорили друг с другом.
      */
+    /**
+     * [A3] Кольцо в локальной плоскости планеты: центр + матрица поворота
+     * планеты (`наклон + спин`). Корабли патруля считаются той же матрицей.
+     */
+    private fun drawLocalOrbitRing(
+        center: FloatArray,
+        rotation: FloatArray,
+        radius: Float,
+        alpha: Float,
+    ) {
+        if (alpha <= 0.01f) return
+        val ringProgram = programs?.ring ?: return
+        val m = ringModel
+        Matrix.setIdentityM(m, 0)
+        Matrix.translateM(m, 0, center[0], center[1], center[2])
+        // `multiplyMM` не принимает результат, совпадающий с аргументами.
+        Matrix.multiplyMM(ringTmp, 0, m, 0, rotation, 0)
+        System.arraycopy(ringTmp, 0, m, 0, 16)
+        Matrix.scaleM(m, 0, radius, 1f, radius)
+        val mvp = ringMvp
+        Matrix.multiplyMM(mvp, 0, vpMatrix, 0, m, 0)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthMask(false)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        ringProgram.use()
+        ringProgram.setMat4("uMvp", mvp)
+        ringProgram.setMat4("uModel", m)
+        ringProgram.setVec3("uColor", accent.r, accent.g, accent.b)
+        ringProgram.setFloat("uAlpha", alpha)
+        ringProgram.setFloat("uDash", 0f)
+        meshCache.get(MeshKeys.RING).draw()
+        GLES30.glDepthMask(true)
+    }
+
     private fun drawOrbitRing(radius: Float, alpha: Float = 0.32f, dash: Float = 0f) {
         val ringProgram = programs?.ring ?: return
         val m = ringModel
@@ -2517,14 +2640,20 @@ class StarSystemRenderer(
         /** [V26-06] Окно доворота камеры на выбранный флот (мс). */
         const val FOCUS_ALIGN_MS = 900L
 
+        /** [A4] Нижний предел зума фокуса: не ближе `45%` обзорной дистанции. */
+        const val FOCUS_ZOOM_FLOOR_FACTOR = 0.45f
+
         /** [V43] БАЗА: свободный поворот планеты по `yaw`, градус на пиксель. */
         const val BASE_PLANET_YAW_DEG_PER_PX = 0.32f
 
         /** [V43] БАЗА: наклон планеты по `pitch`, градус на пиксель. */
         const val BASE_PLANET_PITCH_DEG_PER_PX = 0.20f
 
-        /** [V43] БАЗА: коридор наклона планеты `pitch ∈ [-22°, +22°]`. */
-        const val BASE_PLANET_PITCH_LIMIT_DEG = 22f
+        /** [A1] БАЗА: постоянный осевой наклон планеты, градусы (`roll = 0`). */
+        const val BASE_AXIAL_TILT_DEG = 14f
+
+        /** [A1] БАЗА: микро-наклон камеры `pitch ∈ [-8°, +8°]`, без кувырка. */
+        const val BASE_PLANET_PITCH_LIMIT_DEG = 8f
 
         /** [V43] Фокус на колонии отпускается, когда камера отлетела на 60% обзора. */
         const val BASE_EXIT_RELEASE_FACTOR = 0.60f
@@ -2552,6 +2681,9 @@ class StarSystemRenderer(
 
         /** [V42] Количество лёгких патрулей на орбите своей колонии (`БАЗА`). */
         const val PATROL_COUNT = ESCORT_DECOR_COUNT
+
+        /** [A3] Корпус патруля БАЗЫ: тёмная сталь с холодным голубым оттенком. */
+        val PATROL_HULL_COLOR = Rgba(0.34f, 0.42f, 0.52f)
 
         /** [V26-09] Масштаб декоративного корабля от масштаба носителя (~0.48×). */
         const val ESCORT_SCALE_FACTOR = 0.48f

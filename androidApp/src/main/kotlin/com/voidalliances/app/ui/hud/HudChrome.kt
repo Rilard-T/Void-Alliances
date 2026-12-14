@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -43,6 +44,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.voidalliances.app.R
+import com.voidalliances.app.audio.TacticalAudioEngine
+import com.voidalliances.app.audio.TacticalSound
 
 /**
  * [V41] Новый каркас HUD на готовых PNG-ассетах (`res/drawable-nodpi/`).
@@ -60,6 +63,9 @@ val LocalHudChromeV41 = staticCompositionLocalOf { true }
 
 /** [V43] Максимум скошенных кнопок в правом верхнем баре (ГАЛАКТИКА). */
 private const val MAX_TOP_ACTIONS = 6
+
+/** [A1] Опорная высота чипа `ОПЕРАЦИИ` для пропорции ширины `150 : 38`. */
+private const val OPS_CHIP_REFERENCE_HEIGHT_DP = 38f
 
 /** [V41] Все графические ассеты HUD v2.2 в одном месте. */
 object HudAssets {
@@ -680,14 +686,21 @@ fun SciFiBottomDock(
             // Слева: операции, `ДОМ` и утилита БАЗЫ.
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 Row(
-                    modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 4.dp),
+                    // [A1] Небольшой зазор от угла рамки визора: чип `ОПЕРАЦИИ`
+                    // больше не липнет к скошенному углу.
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     HudPressSurface(
                         onClick = onOpsClick,
                         modifier = Modifier
-                            .widthIn(min = tuner.opsChipWidthDp.dp)
+                            // [A1] Ширина следует за высотой (пропорция `150 : 38`):
+                            // при любом пресете HUD плашка держит форму и не сплющивается.
+                            .width(
+                                (tuner.opsChipHeightDp *
+                                    (tuner.opsChipWidthDp / OPS_CHIP_REFERENCE_HEIGHT_DP)).dp,
+                            )
                             .height(tuner.opsChipHeightDp.dp)
                             .offset(x = tuner.opsOffsetX.dp, y = tuner.opsOffsetY.dp)
                             .tunerTarget(TunerTarget.OPS_CHIP),
@@ -1120,5 +1133,58 @@ fun V41ActionButton(
             modifier = Modifier.padding(horizontal = 7.dp),
             scale = LocalHudTuner.current.panelBodyTextScale,
         )
+    }
+}
+
+/**
+ * [A1] Компактная кнопка возврата `← СИСТЕМА` в стиле Visor HUD v2.2.
+ *
+ * Скошенная рамка `ChamferedPanelShape`, высота и тач-таргет не меньше `40 dp`.
+ * Тап даёт звук `UI_TAP`; обработчик перехода передаёт вызывающий экран.
+ */
+@Composable
+fun HudBackButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tuner = LocalHudTuner.current
+    HudPressSurface(
+        onClick = {
+            TacticalAudioEngine.play(TacticalSound.UI_TAP)
+            onClick()
+        },
+        modifier = modifier
+            .heightIn(min = 40.dp)
+            .sciFiChrome(
+                ChamferedPanelShape(
+                    topLeft = 10.dp,
+                    topRight = 0.dp,
+                    bottomRight = 10.dp,
+                    bottomLeft = 0.dp,
+                ),
+                borderAlpha = tuner.hudButtonBorderAlpha.coerceAtLeast(0.55f),
+                bgAlpha = tuner.panelBgAlpha.coerceIn(0.65f, 1f),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ChromeLabel(
+                "←",
+                HudType.Tab,
+                color = HudTokens.BorderActive,
+                scale = tuner.hudLabelTextScale,
+            )
+            ChromeLabel(
+                label.uppercase(),
+                HudType.Tab,
+                color = HudTokens.TextPrimary,
+                scale = tuner.hudLabelTextScale,
+            )
+        }
     }
 }

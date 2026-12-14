@@ -58,6 +58,9 @@ fun StarSystem3DView(
     // [V20-07] Ненулевое значение запускает плавный отлёт камеры в обзор
     // системы (возврат с планеты / Split-экрана колонии).
     pullBackToken: Int = 0,
+    // [A4] Жёсткий сброс камеры `СИСТЕМЫ`: цель `(0, 0, 0)` и дефолтный зум
+    // из `HudTunerConfig`. Растёт при входе в `СИСТЕМУ` и закрытии панелей.
+    systemResetToken: Int = 0,
     // [V23-01] Планета, у которой начинается отлёт: камера не показывает
     // крупный план звезды перед уходом в обзор.
     pullBackPlanetId: String? = null,
@@ -160,6 +163,10 @@ fun StarSystem3DView(
     LaunchedEffect(cameraFocus) { renderer.setCameraFocus(cameraFocus) }
     LaunchedEffect(renderer, pullBackToken) {
         if (pullBackToken > 0) renderer.beginPullBack(pullBackPlanetId)
+    }
+    // [A4] Вход в `СИСТЕМУ` и закрытие панелей: камера строго в центр звезды.
+    LaunchedEffect(renderer, systemResetToken) {
+        if (systemResetToken > 0) renderer.resetSystemView()
     }
     var glView by remember { mutableStateOf<StarSystemGlSurfaceView?>(null) }
     // [V44b] Ползунки тюнера применяются на GL-потоке и сразу просят кадр:

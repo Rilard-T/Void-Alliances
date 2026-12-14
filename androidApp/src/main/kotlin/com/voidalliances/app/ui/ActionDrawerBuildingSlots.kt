@@ -343,7 +343,9 @@ fun SlotActionContent(
                     accent = accent,
                     enabled = !slot.damaged && !blockedByHq && hasRes,
                     onClick = { onStartUpgrade(slot.type) },
-                    modifier = Modifier.fillMaxWidth().height(24.dp),
+                    // [A1] Кнопка не тоньше `30 dp`: нижняя кромка прокрутки
+                    // больше не срезает её наполовину.
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
                 )
             }
         } else {
@@ -362,7 +364,7 @@ fun SlotActionContent(
                     accent = accent,
                     enabled = false,
                     onClick = {},
-                    modifier = Modifier.fillMaxWidth().height(24.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
                     // [QA-08] Заблокированная кнопка потолка остаётся читаемой.
                     disabledLabelColor = VisorColors.TextSecondary,
                 )

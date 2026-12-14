@@ -118,12 +118,14 @@ data class HudTunerConfig(
     val basePinScale: Float = 1f,
 
     // ---------- 7. 3D СИСТЕМА: карта системы по GoF:A ----------
-    val systemOrbitScale: Float = 1f,
-    val systemOrbitStepCompression: Float = 0.75f,
-    val systemPlanetScale: Float = 2.3f,
-    val systemStarScale: Float = 1f,
-    val systemCameraPitchDeg: Float = 43f,
-    val systemCameraDistance: Float = 1.35f,
+    // [A4] Сбалансированные дефолты `СИСТЕМЫ` под концепт: широкие пологие
+    // эллипсы ~72% ширины экрана, без наезда `HELIOS PRIME` на Солнце.
+    val systemOrbitScale: Float = 1.48f,
+    val systemOrbitStepCompression: Float = 0.78f,
+    val systemPlanetScale: Float = 1.12f,
+    val systemStarScale: Float = 0.58f,
+    val systemCameraPitchDeg: Float = 24f,
+    val systemCameraDistance: Float = 1.18f,
     val systemCameraMinZoom: Float = 1.36f,
     val systemCameraMaxZoom: Float = 18f,
     val systemOrbitSpeedMultiplier: Float = 1f,
@@ -498,10 +500,26 @@ object HudTunerPrefs {
     private const val PREFS = "void_alliances_hud"
     private const val KEY_CONFIG = "hud_tuner_config"
     private const val KEY_ENABLED = "hud_tuner_enabled"
+    private const val KEY_DEFAULTS_VERSION = "hud_tuner_defaults_version"
+
+    /**
+     * [A4] Версия дефолтов тюнера. Старые сохранённые значения сбрасываются,
+     * чтобы новые дефолты `СИСТЕМЫ` применились без ручной чистки настроек.
+     */
+    const val DEFAULTS_VERSION = 2
 
     fun load(context: Context): HudTunerConfig {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_CONFIG, null) ?: return HudTunerConfig.DEFAULT
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val storedVersion = prefs.getInt(KEY_DEFAULTS_VERSION, 0)
+        if (storedVersion < DEFAULTS_VERSION) {
+            // Старый конфиг несовместим с новыми дефолтами: чистим один раз.
+            prefs.edit()
+                .putInt(KEY_DEFAULTS_VERSION, DEFAULTS_VERSION)
+                .remove(KEY_CONFIG)
+                .apply()
+            return HudTunerConfig.DEFAULT
+        }
+        val raw = prefs.getString(KEY_CONFIG, null) ?: return HudTunerConfig.DEFAULT
         val map = raw.split(';').mapNotNull { entry ->
             val parts = entry.split('=')
             if (parts.size != 2) return@mapNotNull null
@@ -518,6 +536,7 @@ object HudTunerPrefs {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_CONFIG, raw)
+            .putInt(KEY_DEFAULTS_VERSION, DEFAULTS_VERSION)
             .apply()
     }
 
