@@ -35,13 +35,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.voidalliances.app.R
 import com.voidalliances.app.audio.TacticalAudioEngine
@@ -359,10 +366,39 @@ fun SciFiTopBar(
         // раздуться на весь экран. Строка растёт под крупнейший элемент тюнера.
         val btnScale = if (maxActions > 4) tuner.galaxyTabsScale.coerceIn(0.4f, 2.5f) else 1f
         val topBtnHeightDp = tuner.topButtonsSizeDp * 0.88f * btnScale
+        // [A1-visual] Ширина трапеции: `~38–42%` кадра, но не больше свободного
+        // места, чтобы не наехать на профиль и 6 правых кнопок `ГАЛАКТИКИ`.
+        val resMaxWidth = (maxWidth.value * 0.42f).coerceAtLeast(360f)
+        val resWidth = tuner.resTrapezoidMinWidthDp.coerceIn(360f, resMaxWidth)
         Row(
-            Modifier.fillMaxWidth().height(
-                maxOf(tuner.topBarHeightDp, tuner.resHeightDp, tuner.topButtonsSizeDp, topBtnHeightDp).dp,
-            ),
+            Modifier
+                .fillMaxWidth()
+                .height(
+                    maxOf(tuner.topBarHeightDp, tuner.resHeightDp, tuner.topButtonsSizeDp, topBtnHeightDp).dp,
+                )
+                // [A1-visual] Верхние декоративные крылья визора: идут от внешних
+                // скосов трапеции почти по верхнему краю экрана, строго над
+                // профилем и правыми кнопками.
+                .drawBehind {
+                    val stroke = 1.2.dp.toPx()
+                    val color = HudTokens.BorderActive.copy(alpha = 0.22f * tuner.panelBorderAlpha)
+                    // Строка начинается на `topMarginDp` ниже края экрана.
+                    val yLine = -tuner.topMarginDp.dp.toPx() + 2.dp.toPx()
+                    val outer = 12.dp.toPx()
+                    val resHalfPx = resWidth.dp.toPx() / 2f
+                    val innerLeft = size.width / 2f - resHalfPx
+                    val innerRight = size.width / 2f + resHalfPx
+                    drawLine(color, Offset(innerLeft, yLine), Offset(outer, yLine), stroke)
+                    drawLine(color, Offset(innerRight, yLine), Offset(size.width - outer, yLine), stroke)
+                    // Малые скосы вниз к углам, без разрыва с трапецией.
+                    drawLine(color, Offset(outer, yLine), Offset(outer * 0.6f, yLine + 5.dp.toPx()), stroke)
+                    drawLine(
+                        color,
+                        Offset(size.width - outer, yLine),
+                        Offset(size.width - outer * 0.6f, yLine + 5.dp.toPx()),
+                        stroke,
+                    )
+                },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Слева: профиль на `hud_top_profile_bg` и контекстная подпись экрана.
@@ -422,14 +458,19 @@ fun SciFiTopBar(
                 asset = HudAssets.TopResourcesBg,
                 modifier = Modifier
                     .height(resHeight)
-                    .widthIn(min = tuner.resTrapezoidMinWidthDp.dp)
-                    .offset(x = tuner.resOffsetX.dp, y = tuner.resOffsetY.dp)
+                    .width(resWidth.dp)
+                    // [A1-visual] Трапеция сидит вплотную к верхнему краю экрана:
+                    // `resOffsetY = 0` плюс компенсация `topMarginDp` строки.
+                    .offset(
+                        x = tuner.resOffsetX.dp,
+                        y = (tuner.resOffsetY - tuner.topMarginDp).dp,
+                    )
                     .tunerTarget(TunerTarget.RESOURCES),
             ) {
                 Row(
-                    Modifier.padding(horizontal = 16.dp).fillMaxHeight(),
+                    Modifier.padding(horizontal = 14.dp).fillMaxHeight(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     // [V43-final] `Σ` в светящемся кружке слева от `MTL`.
                     if (onSigmaClick != null) {
@@ -462,23 +503,31 @@ fun SciFiTopBar(
                                 .background(HudTokens.BorderDefault),
                         )
                     }
-                    resources.forEach { resource ->
-                        // [V41-polish2] Только иконка и сумма: без `MTL/GAS/CRY/VC`.
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            if (resource.untinted) {
-                                HudAssetIcon(resource.icon, tuner.resIconSizeDp.dp)
-                            } else {
-                                HudGlyph(resource.icon, tuner.resIconSizeDp.dp, resource.tint)
+                    // [A1-visual] `MTL`, `GAS`, `CRY`, `VC` распределены
+                    // равномерно по всей ширине трапеции.
+                    Row(
+                        Modifier.weight(1f).fillMaxHeight(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        resources.forEach { resource ->
+                            // [V41-polish2] Только иконка и сумма: без `MTL/GAS/CRY/VC`.
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (resource.untinted) {
+                                    HudAssetIcon(resource.icon, tuner.resIconSizeDp.dp)
+                                } else {
+                                    HudGlyph(resource.icon, tuner.resIconSizeDp.dp, resource.tint)
+                                }
+                                ChromeLabel(
+                                    resource.value,
+                                    HudType.ResourceValue,
+                                    color = resource.tint,
+                                    scale = resText,
+                                )
                             }
-                            ChromeLabel(
-                                resource.value,
-                                HudType.ResourceValue,
-                                color = resource.tint,
-                                scale = resText,
-                            )
                         }
                     }
                 }
@@ -592,10 +641,12 @@ fun BottomDockOrb(
 ) {
     HudPressSurface(
         onClick = null,
+        // [A1-visual] Свечение шара поджато: оно больше не забивает подпись
+        // под шаром и нижнюю базовую линию дока.
         modifier = modifier.size(size).drawBehind {
             val r = this.size.minDimension / 2f
-            drawCircle(HudTokens.CyanGlow, radius = r * 1.28f)
-            drawCircle(HudTokens.CyanGlow.copy(alpha = 0.55f), radius = r * 1.10f)
+            drawCircle(HudTokens.CyanGlow.copy(alpha = 0.55f), radius = r * 1.12f)
+            drawCircle(HudTokens.CyanGlow.copy(alpha = 0.45f), radius = r * 1.04f)
         },
         contentAlignment = Alignment.Center,
     ) {
@@ -777,7 +828,12 @@ fun SciFiBottomDock(
                 modifier = Modifier
                     .height(dockRowHeightDp.dp)
                     .widthIn(min = if (compact) 272.dp else 300.dp)
-                    .offset(x = tuner.dockOffsetX.dp, y = tuner.dockOffsetY.dp)
+                    // [A1-visual] Компенсация нижнего отступа контейнера: корпус
+                    // крыльев стоит вплотную к нижней кромке экрана.
+                    .offset(
+                        x = tuner.dockOffsetX.dp,
+                        y = (tuner.dockOffsetY + tuner.bottomMarginDp).dp,
+                    )
                     .tunerTarget(TunerTarget.DOCK),
                 contentAlignment = Alignment.BottomCenter,
             ) {
@@ -793,7 +849,7 @@ fun SciFiBottomDock(
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.Center,
                 ) {
@@ -806,6 +862,9 @@ fun SciFiBottomDock(
                             offsetY = tuner.dockLeftWingOffsetY,
                             wingScale = tuner.dockWingScale,
                             target = TunerTarget.DOCK_LEFT_WING,
+                            // [A1-visual] Арка на правой (внутренней) грани.
+                            cutOnRight = true,
+                            cutRadius = (orbSizeDp / 2f + tuner.dockWingGapDp).dp,
                         )
                     }
                     Column(
@@ -817,7 +876,10 @@ fun SciFiBottomDock(
                                 y = (tuner.dockOrbOffsetY - orbLiftExtraDp).dp,
                             )
                             .tunerTarget(TunerTarget.DOCK_ORB)
-                            .padding(horizontal = (8f + tuner.dockWingGapDp).dp),
+                            .padding(start = (8f + tuner.dockWingGapDp).dp, end = (8f + tuner.dockWingGapDp).dp)
+                            // [A1-visual] Подпись шара на той же нижней базовой
+                            // линии, что подписи крыльев: `8 dp` от края экрана.
+                            .padding(bottom = 8.dp),
                     ) {
                         BottomDockOrb(
                             icon = dockIcon(selected),
@@ -848,6 +910,9 @@ fun SciFiBottomDock(
                             offsetY = tuner.dockRightWingOffsetY,
                             wingScale = tuner.dockWingScale,
                             target = TunerTarget.DOCK_RIGHT_WING,
+                            // [A1-visual] Арка на левой (внутренней) грани.
+                            cutOnRight = false,
+                            cutRadius = (orbSizeDp / 2f + tuner.dockWingGapDp).dp,
                         )
                     }
                 }
@@ -867,40 +932,81 @@ fun SciFiBottomDock(
                             )
                             .offset(x = tuner.fleetOffsetX.dp, y = tuner.fleetOffsetY.dp)
                             .tunerTarget(TunerTarget.FLEET_CARD),
-                        contentAlignment = Alignment.CenterStart,
+                        // [A1-visual] Подпись `ФЛОТ` — в левом нижнем углу:
+                        // текст и иконка больше не лежат поверх голограммы.
+                        contentAlignment = Alignment.BottomStart,
                     ) {
                         HudAssetBg(
                             HudAssets.FleetCardBg,
                             Modifier.matchParentSize(),
                             contentScale = ContentScale.FillBounds,
                         )
-                        Row(
-                            Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        Column(
+                            Modifier.padding(start = 10.dp, end = 8.dp, bottom = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
                         ) {
-                            HudGlyph(HudIcons.Fleet, 24.dp, HudTokens.BorderActive)
-                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            ChromeLabel(
+                                "ФЛОТ",
+                                HudType.Tab,
+                                color = HudTokens.TextPrimary,
+                                scale = labelText,
+                            )
+                            fleetCount?.let {
                                 ChromeLabel(
-                                    "ФЛОТ",
-                                    HudType.Tab,
-                                    color = HudTokens.TextPrimary,
+                                    it,
+                                    HudType.Numeric,
+                                    color = HudTokens.TextSecondary,
                                     scale = labelText,
                                 )
-                                fleetCount?.let {
-                                    ChromeLabel(
-                                        it,
-                                        HudType.Numeric,
-                                        color = HudTokens.TextSecondary,
-                                        scale = labelText,
-                                    )
-                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * [A1-visual] Скошенное крыло дока с вогнутым дуговым вырезом (аркой) на
+ * внутренней грани. Арка огибает внешнее кольцо центрального шара с ровным
+ * зазором `dockWingGapDp`.
+ */
+private class DockWingShape(
+    private val chamfer: Dp,
+    private val cutRadius: Dp,
+    /** `true` — вырез справа (левое крыло), `false` — слева (правое крыло). */
+    private val cutOnRight: Boolean,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val ch = with(density) { chamfer.toPx() }
+        val body = Path().apply {
+            moveTo(ch, 0f)
+            lineTo(size.width, 0f)
+            lineTo(size.width, size.height - ch)
+            lineTo(size.width - ch, size.height)
+            lineTo(0f, size.height)
+            close()
+        }
+        val r = with(density) { cutRadius.toPx() }
+        if (r <= 0.01f) return Outline.Generic(body)
+        // Круг с центром во внутреннем верхнем углу: сверху срезается
+        // полукруглая арка под кольцо шара.
+        val cut = Path().apply {
+            addOval(
+                Rect(
+                    left = if (cutOnRight) size.width - r else -r,
+                    top = -r,
+                    right = if (cutOnRight) size.width + r else r,
+                    bottom = r,
+                ),
+            )
+        }
+        return Outline.Generic(Path.combine(PathOperation.Difference, body, cut))
     }
 }
 
@@ -914,8 +1020,17 @@ private fun DockWing(
     offsetY: Float = 0f,
     wingScale: Float = 1f,
     target: TunerTarget = TunerTarget.DOCK,
+    /** [A1-visual] Дуговой вырез на правой (внутренней) грани. */
+    cutOnRight: Boolean = false,
+    /** [A1-visual] Радиус арки; `0` — обычная скошенная трапеция. */
+    cutRadius: Dp = 0.dp,
 ) {
     val tuner = LocalHudTuner.current
+    val wingShape = DockWingShape(
+        chamfer = 14.dp,
+        cutRadius = cutRadius,
+        cutOnRight = cutOnRight,
+    )
     HudPressSurface(
         onClick = onClick,
         // [V43-final] Трапеция `46 dp`: крупная иконка сверху и подпись внутри.
@@ -926,7 +1041,7 @@ private fun DockWing(
             .height((tuner.dockWingHeightDp * wingScale).dp)
             .widthIn(min = (tuner.dockWingWidthDp * wingScale).dp)
             .sciFiChrome(
-                ChamferedPanelShape(topLeft = 14.dp, topRight = 0.dp, bottomRight = 14.dp, bottomLeft = 0.dp),
+                wingShape,
                 active = active,
                 // [V46] Корпус крыльев дока всегда сохраняет скошенную форму, тёмную
                 // заливку и голубую обводку — `hudButtonBorderAlpha` гасит только
@@ -946,10 +1061,11 @@ private fun DockWing(
                     )
                 }
             },
-        contentAlignment = Alignment.Center,
+        // [A1-visual] Подпись крыла на общей нижней базовой линии дока.
+        contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
-            Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+            Modifier.padding(horizontal = 10.dp, vertical = 6.dp).padding(bottom = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -985,6 +1101,8 @@ fun VisorEdges(
     alpha: Float = 0.65f,
     /** [V41-polish2] Нижний правый клин скрывается при открытой панели БАЗЫ. */
     hideBottomRight: Boolean = false,
+    /** [A1-visual] Пресет масштаба HUD: разрыв нижнего канта идёт по доку. */
+    userScale: Float = 1f,
 ) {
     // [V44] Все параметры визора — из `HUD & 3D TUNER`: включение, альфа,
     // толщина канта, ширина и прозрачность рейлов.
@@ -993,13 +1111,18 @@ fun VisorEdges(
     val visorAlpha = tuner.visorAlpha
     // [V43-final] Рамку визора держим внутри safe-area: углы скруглённого
     // экрана не срезают боковые рейлы и угловые вставки.
-    Box(
+    BoxWithConstraints(
         modifier
             .fillMaxSize()
             // [V45] Без системного safeDrawing: визор на всю ширину.
             .padding(tuner.visorRailMarginDp.dp)
             .tunerTarget(TunerTarget.VISOR_DECOR),
     ) {
+        // [A1-visual] Ширина вырезa под док в экранных dp: док живёт внутри
+        // `HudOverlay` со своим плотным масштабом.
+        val hudScale = (maxHeight.value / 640f) * userScale.coerceIn(0.85f, 1.05f)
+        val dockHalfWidthDp =
+            ((tuner.dockWingWidthDp * 2f + tuner.dockOrbSizeDp) * 0.5f + 14f) * hudScale
         // Боковые рейлы по периметру экрана.
         Image(
             painter = painterResource(HudAssets.VisorRailLeft),
@@ -1019,17 +1142,29 @@ fun VisorEdges(
             contentScale = ContentScale.Crop,
             alpha = visorAlpha * tuner.visorRailAlpha,
         )
-        // Тонкий циановый кант по всему периметру связывает рейлы и углы.
+        // [A1-visual] Кант визора по периметру с разрывом в центре нижнего
+        // края: линия стыкуется с внешними скосами крыльев дока и позади
+        // самого дока НЕ рисуется.
         if (tuner.visorBorderWidthDp > 0f) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .border(
-                        tuner.visorBorderWidthDp.dp,
-                        HudTokens.BorderActive.copy(alpha = 0.16f),
-                        HudChamferedPanel,
-                    ),
-            )
+            val borderWidth = tuner.visorBorderWidthDp.dp
+            Box(Modifier.matchParentSize().drawBehind {
+                val t = borderWidth.toPx()
+                val c = HudTokens.BorderActive.copy(alpha = 0.16f)
+                val half = size.width / 2f
+                val dockHalfWidth = dockHalfWidthDp.dp.toPx()
+                // Верх, левый и правый рейлы.
+                drawLine(c, Offset(0f, t / 2f), Offset(size.width, t / 2f), t)
+                drawLine(c, Offset(t / 2f, 0f), Offset(t / 2f, size.height), t)
+                drawLine(c, Offset(size.width - t / 2f, 0f), Offset(size.width - t / 2f, size.height), t)
+                // Низ двумя сегментами с зазором под док.
+                drawLine(c, Offset(0f, size.height - t / 2f), Offset(half - dockHalfWidth, size.height - t / 2f), t)
+                drawLine(
+                    c,
+                    Offset(half + dockHalfWidth, size.height - t / 2f),
+                    Offset(size.width, size.height - t / 2f),
+                    t,
+                )
+            })
         }
         // [V41-polish2] Клинья `464 x 46` стали меньше: не налезают на
         // `ОПЕРАЦИИ`, `ДОМ`, `← ОБЗОР СИСТЕМЫ` и правую панель `БАЗЫ`.

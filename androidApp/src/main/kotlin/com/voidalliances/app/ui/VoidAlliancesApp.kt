@@ -1022,6 +1022,8 @@ fun VoidAlliancesApp(
                 VisorEdges(
                     modifier = Modifier.zIndex(3f),
                     hideBottomRight = drawerOpen || (scale == MapScale.BASE && basePanelVisible),
+                    // [A1-visual] Разрыв нижнего канта считается в масштабе HUD.
+                    userScale = HudScalePrefs.factor(hudScalePercent),
                 )
             }
 
@@ -3107,7 +3109,15 @@ fun VoidAlliancesApp(
                     // низ — до нижнего края (`bottomMarginDp + planetDrawerBottomOffsetDp`,
                     // без вычета высоты центрального дока), справа — `safeRightDp`.
                     val hudToScreen = (maxHeight / 640.dp).coerceIn(0.5f, 1.25f)
-                    val drawerWidthFraction = hudTunerConfig.planetDrawerWidthFraction.coerceIn(0.30f, 0.56f)
+                    // [A1-visual] Шторка `HELIOS PRIME` не пересекает правое крыло дока:
+                    // ширина ограничена свободным местом справа от дока + `14 dp`.
+                    val dockHalfScreenDp = (hudTunerConfig.dockWingWidthDp +
+                        hudTunerConfig.dockOrbSizeDp * 0.5f) * (maxHeight / 640.dp)
+                    val freeRightFraction = 0.5f +
+                        ((dockHalfScreenDp.dp + 14.dp) / maxWidth).coerceAtLeast(0f)
+                    val drawerWidthFraction = hudTunerConfig.planetDrawerWidthFraction
+                        .coerceIn(0.30f, 0.56f)
+                        .coerceAtMost(freeRightFraction.coerceAtLeast(0.30f))
                     val basePanelTop = (safeTopBelowBar + hudTunerConfig.planetDrawerTopOffsetDp.dp) * hudToScreen
                     val basePanelBottom = (
                         hudTunerConfig.bottomMarginDp.dp + hudTunerConfig.planetDrawerBottomOffsetDp.dp

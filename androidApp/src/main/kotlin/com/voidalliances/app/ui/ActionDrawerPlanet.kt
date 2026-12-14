@@ -1582,7 +1582,9 @@ fun PlanetBaseSplitPanel(
                             "CRY ${formatAmount(planet.resources.crystals)}",
                         style = VisorType.micro,
                         color = VisorColors.TextPrimary,
-                        maxLines = 2,
+                        // [A1-visual] Сводка склада всегда в одну строку:
+                        // на `105%` число `CRY` не падает на вторую строку.
+                        maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
