@@ -10,6 +10,120 @@ package com.voidalliances.app.render
  */
 object Shaders {
 
+    // ------------------------------------------------------------- space backdrop
+
+    const val SPACE_BG_VERT = """#version 300 es
+layout(location = 0) in vec3 aPos;
+
+out vec2 vUv;
+
+void main() {
+    vUv = aPos.xy * 0.5 + 0.5;
+    gl_Position = vec4(aPos.xy, 0.9999, 1.0);
+}
+"""
+
+    const val SPACE_BG_FRAG = """#version 300 es
+precision highp float;
+
+in vec2 vUv;
+
+uniform vec2  uParallax;
+uniform float uAspect;
+uniform float uZoom;
+uniform float uTime;
+
+out vec4 fragColor;
+
+float bgHash21(vec2 p) {
+    p = fract(p * vec2(234.34, 435.345));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+}
+
+vec2 bgHash22(vec2 p) {
+    float n = bgHash21(p);
+    return vec2(n, bgHash21(p + n * 19.37 + 7.13));
+}
+
+float bgNoise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = bgHash21(i);
+    float b = bgHash21(i + vec2(1.0, 0.0));
+    float c = bgHash21(i + vec2(0.0, 1.0));
+    float d = bgHash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float bgFbm(vec2 p) {
+    float sum = 0.0;
+    float amp = 0.55;
+    for (int i = 0; i < 3; i++) {
+        sum += amp * bgNoise2(p);
+        p = p * 2.03 + vec2(11.7, 5.3);
+        amp *= 0.48;
+    }
+    return sum;
+}
+
+vec3 starTint(float t) {
+    if (t < 0.64) return vec3(0.88, 0.94, 1.00);
+    if (t < 0.90) return vec3(0.56, 0.80, 1.00);
+    return vec3(1.00, 0.88, 0.68);
+}
+
+vec3 starLayer(vec2 coord, float density, float threshold, float sizeBase, float brightness, float twinkleAmt) {
+    vec2 g = coord * density;
+    vec2 id = floor(g);
+    vec2 gv = fract(g);
+    float rnd = bgHash21(id + density * 0.13);
+    if (rnd < threshold) return vec3(0.0);
+
+    vec2 jitter = 0.18 + 0.64 * bgHash22(id + vec2(13.7, 29.1));
+    float d = length(gv - jitter);
+    float size = sizeBase * (0.55 + 0.85 * fract(rnd * 37.3));
+    float core = exp(-d * d / max(size * size * 0.22, 1e-5));
+    float halo = exp(-d / max(size * 0.95, 1e-4)) * 0.28;
+    float tw = 1.0 - twinkleAmt + twinkleAmt * (0.5 + 0.5 * sin(uTime * (0.7 + fract(rnd * 17.0) * 1.1) + rnd * 62.8));
+    float lum = (core + halo) * brightness * (0.55 + 0.45 * fract(rnd * 91.7)) * tw;
+    return starTint(fract(rnd * 53.1)) * lum;
+}
+
+void main() {
+    vec2 centered = (vUv - 0.5) * vec2(uAspect, 1.0);
+
+    // Глубокий космический градиент (#030812 -> #081628) с мягкой виньеткой.
+    vec3 deepDark = vec3(0.0118, 0.0314, 0.0706);
+    vec3 deepMid  = vec3(0.0314, 0.0863, 0.1569);
+    float diagGrad = clamp(vUv.x * 0.55 + (1.0 - vUv.y) * 0.45, 0.0, 1.0);
+    float radialVig = 1.0 - smoothstep(0.25, 1.15, length(vUv - vec2(0.52, 0.48)) * 1.35);
+    vec3 color = mix(deepDark, deepMid, diagGrad * 0.65 + radialVig * 0.35);
+
+    // Мягкая диагональная холодная туманность (#102B48 / #183D5E), без шума.
+    vec2 nebCoord = centered * (0.85 + 0.15 * uZoom) + uParallax * 0.04;
+    float diagAxis = dot(nebCoord, vec2(0.56, -0.83));
+    float diagBand = exp(-diagAxis * diagAxis * 3.4);
+    float cloudA = bgFbm(nebCoord * 1.45 + vec2(2.3, -1.7));
+    float cloudB = bgFbm(nebCoord * 2.65 - vec2(4.1, 3.2) + cloudA * 0.45);
+    float nebulaMask = diagBand * smoothstep(0.26, 0.84, cloudA * 0.65 + cloudB * 0.35);
+    vec3 nebDeep = vec3(0.0627, 0.1686, 0.2824);   // #102B48
+    vec3 nebSoft = vec3(0.0941, 0.2392, 0.3686);   // #183D5E
+    color += mix(nebDeep, nebSoft, smoothstep(0.35, 0.78, cloudB)) * nebulaMask * 0.52;
+
+    // 3 слоя детерминированных звёзд разного размера и глубины параллакса.
+    vec2 pFar  = centered * (0.94 + 0.06 * uZoom) + uParallax * 0.05;
+    vec2 pMid  = centered * (0.88 + 0.12 * uZoom) + uParallax * 0.11;
+    vec2 pNear = centered * (0.82 + 0.18 * uZoom) + uParallax * 0.18;
+    color += starLayer(pFar,  28.0, 0.78, 0.055, 0.34, 0.06);
+    color += starLayer(pMid,  15.5, 0.85, 0.060, 0.62, 0.12);
+    color += starLayer(pNear,  7.5, 0.91, 0.072, 0.95, 0.20);
+
+    fragColor = vec4(color, 1.0);
+}
+"""
+
     // ------------------------------------------------------------------ planet
 
     const val PLANET_VERT = """#version 300 es
@@ -101,6 +215,15 @@ void main() {
     vec3 n = normalize(vNormal);
     vec3 p = normalize(vLocalPos);
     vec3 viewDir = normalize(uCameraPos - vWorldPos);
+    // [V46] Единое направление света L для диффузии, блика, терминатора и
+    // атмосферного ореола: в СИСТЕМЕ — звезда (`uLightDir`), на БАЗЕ —
+    // динамический свет тюнера (`uLightDirBase`, без принудительного переворота).
+    float lightMix = smoothstep(0.0, 1.0, clamp(uBaseBlend, 0.0, 1.0));
+    vec3 Lsys = normalize(uLightDir);
+    vec3 L = lightMix <= 0.001
+        ? Lsys
+        : normalize(mix(Lsys, normalize(uLightDirBase + vec3(0.0001)), lightMix));
+
     vec3 albedo = vec3(0.2);
     vec3 emission = vec3(0.0);
     float specular = 0.0;
@@ -117,7 +240,7 @@ void main() {
         albedo = mix(ocean, ground, land);
         float ice = smoothstep(0.78, 0.92, abs(p.y) + hi * 0.05);
         albedo = mix(albedo, vec3(0.88, 0.93, 1.0), ice);
-        specular = (1.0 - land) * pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 48.0);
+        specular = (1.0 - land) * pow(max(dot(reflect(-L, n), viewDir), 0.0), 48.0);
         roughness = mix(0.25, 0.9, land);
     } else if (uBiome == 1) {
         // ---- VOLCANIC: basalt crust + emissive lava fissures ----------------
@@ -129,7 +252,7 @@ void main() {
         albedo = mix(vec3(0.055, 0.045, 0.05), vec3(0.20, 0.13, 0.11), crust);
         emission = vec3(1.0, 0.24, 0.03) * fissure * 2.6 * glowPulse;
         albedo = mix(albedo, vec3(0.35, 0.06, 0.02), fissure * 0.7);
-        specular = pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 24.0) * 0.5;
+        specular = pow(max(dot(reflect(-L, n), viewDir), 0.0), 24.0) * 0.5;
         roughness = 0.85;
     } else if (uBiome == 2) {
         // ---- ICE: pale blue sheet with cracks and frost ---------------------
@@ -139,7 +262,7 @@ void main() {
         albedo = mix(albedo, vec3(0.30, 0.50, 0.72), cracks * 0.7);
         float frost = smoothstep(0.55, 0.9, sheet);
         albedo += vec3(0.08) * frost;
-        specular = pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 64.0) * 1.2;
+        specular = pow(max(dot(reflect(-L, n), viewDir), 0.0), 64.0) * 1.2;
         roughness = 0.2;
     } else if (uBiome == 3) {
         // ---- GAS GIANT: banded atmosphere with storm vortices ---------------
@@ -163,7 +286,7 @@ void main() {
         albedo = mix(albedo, vec3(0.62, 0.42, 0.23), stripes * 0.35);
         float rock = smoothstep(0.7, 0.95, fbm3(p * 7.0 + 3.0));
         albedo = mix(albedo, vec3(0.30, 0.20, 0.14), rock * 0.5);
-        specular = pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 12.0) * 0.15;
+        specular = pow(max(dot(reflect(-L, n), viewDir), 0.0), 12.0) * 0.15;
         roughness = 0.9;
     } else if (uBiome == 5) {
         // ---- TOXIC: acid seas, corrosive haze and bubbling pools ------------
@@ -174,7 +297,7 @@ void main() {
         albedo = mix(albedo, vec3(0.16, 0.34, 0.10), veins * 0.45);
         float glowPulse = 0.7 + 0.3 * sin(uTime * 1.2 + goo * 9.0);
         emission = vec3(0.35, 0.95, 0.18) * smoothstep(0.78, 0.97, goo) * 0.7 * glowPulse;
-        specular = pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 30.0) * 0.35;
+        specular = pow(max(dot(reflect(-L, n), viewDir), 0.0), 30.0) * 0.35;
         roughness = 0.55;
     } else if (uBiome == 6) {
         // ---- BARREN: cratered grey rock with fine regolith dust -------------
@@ -183,7 +306,7 @@ void main() {
         albedo = mix(vec3(0.20, 0.20, 0.21), vec3(0.52, 0.50, 0.48), rock);
         albedo = mix(albedo, vec3(0.12, 0.12, 0.13), craters * 0.55);
         albedo += vec3(0.05) * smoothstep(0.55, 0.9, fbm3(p * 13.0));
-        specular = pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 8.0) * 0.08;
+        specular = pow(max(dot(reflect(-L, n), viewDir), 0.0), 8.0) * 0.08;
         roughness = 0.95;
     } else {
         // ---- CRYSTAL: faceted crystal fields lit from within ----------------
@@ -193,7 +316,7 @@ void main() {
         albedo = mix(albedo, vec3(0.78, 0.88, 1.0), veins * 0.55);
         float shimmer = 0.7 + 0.3 * sin(uTime * 2.0 + facets * 14.0);
         emission = vec3(0.38, 0.62, 1.0) * veins * 0.85 * shimmer;
-        specular = pow(max(dot(reflect(-normalize(uLightDir), n), viewDir), 0.0), 90.0) * 1.1;
+        specular = pow(max(dot(reflect(-L, n), viewDir), 0.0), 90.0) * 1.1;
         roughness = 0.15;
     }
 
@@ -205,9 +328,8 @@ void main() {
         emission *= 0.0;
         if (uHasSpecular == 1) {
             float specMask = texture(uSpecularMap, texUv).r;
-            vec3 Lspec = normalize(uLightDir);
-            vec3 H = normalize(Lspec + viewDir);
-            float specNdl = smoothstep(0.0, 0.25, max(dot(n, Lspec), 0.0));
+            vec3 H = normalize(L + viewDir);
+            float specNdl = smoothstep(0.0, 0.25, max(dot(n, L), 0.0));
             specular = specMask * pow(max(dot(n, H), 0.0), 42.0) * 0.85 * specNdl;
             roughness = mix(0.88, 0.20, specMask);
         } else {
@@ -215,45 +337,31 @@ void main() {
         }
     }
 
-    // [V43-final] Плавный переход света по `baseBlend`: в СИСТЕМЕ — звезда,
-    // на БАЗЕ — неподвижный «геройский» свет камеры. Нормаль уже повёрнута
-    // вместе с моделью планеты, поэтому материки идут через терминатор.
-    float lightMix = smoothstep(0.0, 1.0, clamp(uBaseBlend, 0.0, 1.0));
-    vec3 Lsys = normalize(uLightDir);
-    // Вне БАЗЫ (`uBaseBlend = 0`) ветка не читает `uLightDirBase` вообще:
-    // старые вызовы `PlanetRenderer` не задают этот uniform.
-    vec3 L = lightMix <= 0.001
-        ? Lsys
-        : normalize(mix(Lsys, normalize(uLightDirBase + vec3(0.0001)), lightMix));
-    // [V44] Свет БАЗЫ обязан падать на лицевую сторону: если вектор смотрит
-    // от камеры вглубь, он разворачивается. Лицо планеты не бывает чёрным.
-    if (lightMix > 0.001 && dot(L, viewDir) < 0.0) L = -L;
-    float ndl = max(dot(n, L), 0.0);
-    // Мягкий терминатор вместо жёсткого обреза: тень объёмная, не «дыра».
-    float term = smoothstep(-0.12, 0.85, ndl);
-    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
+    float rawNdl = dot(n, L);
+    // Глубокий мягкий терминатор: тень выразительна и естественно огибает сферу.
+    float term = smoothstep(-0.10, 0.82, rawNdl);
+    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.2);
     // 0 on the day side, 1 once the surface turns past the terminator.
     // Written with ascending edges: smoothstep(edge0 > edge1) is undefined in GLSL ES.
-    float nightSide = smoothstep(0.0, 0.35, -dot(n, L));
+    float nightSide = smoothstep(-0.02, 0.34, -rawNdl);
 
-    // Холодный ambient: ночная сторона не проваливается в чёрный, слоты видны.
-    // [V44] Значение `uAmbient` приходит из тюнера; `0` — старый дефолт 0.14.
-    float ambientScale = uAmbient > 0.0001 ? clamp(uAmbient / 0.14, 0.2, 3.0) : 1.0;
-    vec3 ambient = vec3(0.12, 0.13, 0.16) * ambientScale;
-    vec3 color = albedo * (ambient + 0.92 * term);
-    // Мягкая подсветка лицевой стороны: видимый диск любой планеты читается
-    // даже при самой тёмной текстуре (UMBRA REACH).
-    color += albedo * max(dot(n, viewDir), 0.0) * lightMix * 0.16;
+    // Холодный ambient из тюнера (`0.11` по умолчанию): теневая сторона глубокая,
+    // ночные огни контрастируют с терминатором.
+    float amb = uAmbient > 0.0001 ? clamp(uAmbient, 0.01, 0.65) : 0.11;
+    vec3 ambient = vec3(0.76, 0.94, 1.24) * amb;
+    vec3 color = albedo * (ambient + 0.96 * term);
     color += vec3(0.9, 0.95, 1.0) * specular * (1.0 - roughness * 0.6) * term;
     color += emission;
     if (uHasEmissive == 1) {
         vec3 lights = texture(uEmissiveMap, texUv).rgb;
         // Огни колонии горят строго на теневой стороне.
-        float lightsMask = 1.65 * nightSide;
+        float lightsMask = 1.85 * nightSide;
         color += lights * uEmissiveStrength * lightsMask;
     }
-    // Атмосферный контур отделяет ночной край планеты от космоса.
-    color += uAtmosphere * rim * 0.65;
+    // [V46] Атмосферный контур модулируется освещённостью: мягко светится со
+    // стороны солнца и почти растворяется на ночной стороне.
+    float atmoSun = smoothstep(-0.2, 0.7, rawNdl);
+    color += uAtmosphere * rim * (0.04 + 0.52 * atmoSun);
 
     fragColor = vec4(color, 1.0);
 }
@@ -286,6 +394,8 @@ in vec3 vNormal;
 uniform vec3 uColor;
 uniform vec3 uCameraPos;
 uniform float uIntensity;
+uniform vec3 uLightDir;
+uniform int uHasLightDir;
 
 out vec4 fragColor;
 
@@ -293,9 +403,16 @@ void main() {
     float nLen = length(vNormal);
     vec3 n = nLen > 1e-5 ? vNormal / nLen : vec3(0.0, 1.0, 0.0);
     vec3 viewDir = normalize(uCameraPos - vWorldPos);
-    float fresnel = pow(1.0 - abs(dot(n, viewDir)), 3.0);
-    float alpha = fresnel * uIntensity;
-    fragColor = vec4(uColor * (0.7 + fresnel * 1.8), alpha);
+    // [V46] Модуляция атмосферного ореола по освещённости: яркий со стороны
+    // солнца и почти растворяется на теневой стороне планеты.
+    float lightMod = 1.0;
+    if (uHasLightDir == 1) {
+        float rawNdl = dot(n, normalize(uLightDir + vec3(0.0001)));
+        lightMod = mix(0.05, 1.0, smoothstep(-0.2, 0.7, rawNdl));
+    }
+    float fresnel = pow(1.0 - abs(dot(n, viewDir)), 3.4);
+    float alpha = fresnel * uIntensity * lightMod;
+    fragColor = vec4(uColor * (0.65 + fresnel * 1.25) * lightMod, alpha);
 }
 """
 

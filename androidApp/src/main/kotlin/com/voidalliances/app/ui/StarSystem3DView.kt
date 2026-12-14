@@ -281,8 +281,14 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
 
     /** [V44b] Новый конфиг `HUD & 3D TUNER`: GL-поток + мгновенный кадр. */
     fun applyTuner(config: HudTunerConfig) {
-        queueEvent { renderer.tuner = config }
-        if (!renderPaused) loop.start()
+        queueEvent {
+            renderer.tuner = config
+            renderer.markActive()
+        }
+        if (!renderPaused) {
+            loop.start()
+            requestRender()
+        }
     }
 
     override fun onAttachedToWindow() {

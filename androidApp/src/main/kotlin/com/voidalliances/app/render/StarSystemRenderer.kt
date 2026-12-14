@@ -104,6 +104,7 @@ class StarSystemRenderer(
     private val materialProvider = DefaultMaterialProvider()
 
     private class Programs {
+        val spaceBg = GlProgram(Shaders.SPACE_BG_VERT, Shaders.SPACE_BG_FRAG)
         val star = GlProgram(Shaders.STAR_VERT, Shaders.STAR_FRAG)
         val planet = GlProgram(Shaders.PLANET_VERT, Shaders.PLANET_FRAG)
         val atmosphere = GlProgram(Shaders.ATMOSPHERE_VERT, Shaders.ATMOSPHERE_FRAG)
@@ -114,6 +115,7 @@ class StarSystemRenderer(
         val warp = GlProgram(Shaders.WARP_VERT, Shaders.WARP_FRAG)
 
         fun release() {
+            spaceBg.delete()
             star.delete()
             planet.delete()
             atmosphere.delete()
@@ -567,7 +569,7 @@ class StarSystemRenderer(
     }
 
     override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
-        GLES30.glClearColor(0f, 0f, 0f, 0f)
+        GLES30.glClearColor(0.012f, 0.031f, 0.071f, 1f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -623,6 +625,7 @@ class StarSystemRenderer(
         textureProvider.syncOtaGeneration()
 
         val progs = programs ?: return
+        val spaceBgProgram = progs.spaceBg
         val starProgram = progs.star
         val planetProgram = progs.planet
         val atmosphereProgram = progs.atmosphere
@@ -878,15 +881,44 @@ class StarSystemRenderer(
             val ux = ry * fz - rz * fy
             val uy = rz * fx - rx * fz
             val uz = rx * fy - ry * fx
-            // [V44] Направление света БАЗЫ — из тюнера (азимут/высота).
+            // [V46] Направление света БАЗЫ в базисе камеры (right, up, toCamera).
+            // `forward = normalize(look - eye)` смотрит ОТ камеры к планете,
+            // поэтому вектор К камере (`+Z_cam`) равен `-forward`.
             val (basisRight, basisUp, basisForward) = tuner.heroLightBasis()
-            var hx = basisRight * rx + basisUp * ux + basisForward * fx
-            var hy = basisRight * ry + basisUp * uy + basisForward * fy
-            var hz = basisRight * rz + basisUp * uz + basisForward * fz
+            val hx = basisRight * rx + basisUp * ux - basisForward * fx
+            val hy = basisRight * ry + basisUp * uy - basisForward * fy
+            val hz = basisRight * rz + basisUp * uz - basisForward * fz
             val hl = sqrt(hx * hx + hy * hy + hz * hz).coerceAtLeast(1e-4f)
             heroLightDir[0] = hx / hl
             heroLightDir[1] = hy / hl
             heroLightDir[2] = hz / hl
+        }
+
+        // [V46] Космический фон со звёздами и мягкой диагональной туманностью:
+        // рисуется полноэкранным пассом ДО звезды, орбит и планет без записи глубины.
+        run {
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+            GLES30.glDepthMask(false)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glDisable(GLES30.GL_CULL_FACE)
+            val basePx = basePlanetYawDeg * 0.0022f
+            val basePy = basePlanetPitchDeg * 0.0022f
+            val sysPx = (lookX * 0.015f).coerceIn(-0.4f, 0.4f)
+            val sysPy = (lookZ * 0.015f).coerceIn(-0.4f, 0.4f)
+            val parX = sysPx * (1f - baseBlend) + basePx * baseBlend
+            val parY = sysPy * (1f - baseBlend) + basePy * baseBlend
+            val bgZoom = (1f + ((OVERVIEW_DISTANCE - camPose.distance) * 0.014f).coerceIn(-0.18f, 0.24f)) *
+                (1f - baseBlend) + 1.08f * baseBlend
+            spaceBgProgram.use()
+            spaceBgProgram.setVec2("uParallax", parX, parY)
+            spaceBgProgram.setFloat("uAspect", aspect.coerceAtLeast(0.5f))
+            spaceBgProgram.setFloat("uZoom", bgZoom)
+            spaceBgProgram.setFloat("uTime", (now % 100000L) / 1000f)
+            meshCache.get(MeshKeys.QUAD).draw()
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+            GLES30.glDepthMask(true)
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         }
 
         // [V43-final] Чистый кадр выхода с БАЗЫ: звезда и остальные планеты
@@ -1092,12 +1124,20 @@ class StarSystemRenderer(
                 System.arraycopy(planetModel, 0, atmosphereModel, 0, 16)
                 Matrix.scaleM(atmosphereModel, 0, 1.08f, 1.08f, 1.08f)
                 Matrix.multiplyMM(atmosphereMvp, 0, vpMatrix, 0, atmosphereModel, 0)
+                val ln = sqrt(px * px + py * py + pz * pz).coerceAtLeast(1e-3f)
+                val atmBlend = if (index == baseIdx) smoothstep01(baseBlend) else 0f
+                val atmLx = (-px / ln) + (heroLightDir[0] - (-px / ln)) * atmBlend
+                val atmLy = (-py / ln) + (heroLightDir[1] - (-py / ln)) * atmBlend
+                val atmLz = (-pz / ln) + (heroLightDir[2] - (-pz / ln)) * atmBlend
+                val atmLen = sqrt(atmLx * atmLx + atmLy * atmLy + atmLz * atmLz).coerceAtLeast(1e-4f)
                 atmosphereProgram.use()
                 atmosphereProgram.setMat4("uMvp", atmosphereMvp)
                 atmosphereProgram.setMat4("uModel", atmosphereModel)
                 atmosphereProgram.setVec3("uColor", currentAccent.r, currentAccent.g, currentAccent.b)
                 atmosphereProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
-                atmosphereProgram.setFloat("uIntensity", 0.5f)
+                atmosphereProgram.setFloat("uIntensity", 0.42f)
+                atmosphereProgram.setVec3("uLightDir", atmLx / atmLen, atmLy / atmLen, atmLz / atmLen)
+                atmosphereProgram.setInt("uHasLightDir", 1)
                 meshCache.get(MeshKeys.PLANET).draw()
                 GLES30.glDepthMask(true)
                 GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)

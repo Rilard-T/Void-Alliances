@@ -42,6 +42,10 @@ class GlProgram(
         GLES30.glUniform1i(uniform(name), v)
     }
 
+    fun setVec2(name: String, x: Float, y: Float) {
+        GLES30.glUniform2f(uniform(name), x, y)
+    }
+
     fun setVec3(name: String, x: Float, y: Float, z: Float) {
         GLES30.glUniform3f(uniform(name), x, y, z)
     }

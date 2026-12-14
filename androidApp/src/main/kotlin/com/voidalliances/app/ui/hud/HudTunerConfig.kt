@@ -112,9 +112,9 @@ data class HudTunerConfig(
     val baseCameraDistanceR: Float = 3.3f,
     val basePlanetOffsetX: Float = 0f,
     val basePlanetScale: Float = 1f,
-    val baseLightAzimuthDeg: Float = -40f,
-    val baseLightElevationDeg: Float = 25f,
-    val baseAmbient: Float = 0.14f,
+    val baseLightAzimuthDeg: Float = 38f,
+    val baseLightElevationDeg: Float = 28f,
+    val baseAmbient: Float = 0.11f,
     val basePinScale: Float = 1f,
 
     // ---------- 7. 3D СИСТЕМА: карта системы по GoF:A ----------
