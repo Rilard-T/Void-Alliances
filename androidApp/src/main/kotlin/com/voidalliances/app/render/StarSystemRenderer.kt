@@ -233,6 +233,9 @@ class StarSystemRenderer(
     @Volatile var isReleased: Boolean = false
 
     private val viewMatrix = FloatArray(16)
+
+    /** [V43-final] «Геройский» свет БАЗЫ в мировых координатах (базис камеры). */
+    private val heroLightDir = floatArrayOf(0f, 0.55f, 0.84f)
     private val projMatrix = FloatArray(16)
     private val vpMatrix = FloatArray(16)
     private val modelMatrix = FloatArray(16)
@@ -336,9 +339,8 @@ class StarSystemRenderer(
                 .coerceIn(-BASE_PLANET_PITCH_LIMIT_DEG, BASE_PLANET_PITCH_LIMIT_DEG)
             return
         }
-        // [V43] СИСТЕМА: yaw и pitch не меняются ни одним жестом. Один палец
-        // панорамирует цель камеры в плоскости орбит (`Y = 0`).
-        cameraController.onPan(dx, dy)
+        // [V43-final] СИСТЕМА: свайп не двигает камеру вообще. Центр жёстко
+        // на звезде, `yaw`/`pitch = 43°` заморожены, масштаб — только pinch.
     }
 
     /** [V43] Приводит угол к диапазону `[0, 360)` без накопления. */
@@ -414,6 +416,12 @@ class StarSystemRenderer(
         cameraFocus = null
         focusPlanetId = null
         pullBackPlanetId = null
+    }
+
+    /** [V43-final] Сглаженный `t` для смешивания света (`smoothstep(0,1,t)`). */
+    private fun smoothstep01(t: Float): Float {
+        val x = t.coerceIn(0f, 1f)
+        return x * x * (3f - 2f * x)
     }
 
     private fun startBaseAnim(to: Float, durationMs: Long) {
@@ -800,11 +808,50 @@ class StarSystemRenderer(
         Matrix.setLookAtM(viewMatrix, 0, eyeX, eyeY, eyeZ, lookX, lookY, lookZ, 0f, 1f, 0f)
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
+        // [V43-final] «Геройский» свет БАЗЫ в базисе камеры: спереди-сверху-слева
+        // (`-0.60, 0.45, 0.65`). Переводим в мировые координаты через forward/
+        // right/up камеры, поэтому ~68% диска всегда освещено, а тень читается.
+        run {
+            var fx = lookX - eyeX
+            var fy = lookY - eyeY
+            var fz = lookZ - eyeZ
+            val fl = sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-4f)
+            fx /= fl; fy /= fl; fz /= fl
+            // right = normalize(cross(forward, worldUp)); worldUp = (0, 1, 0).
+            var rx = -fz
+            var ry = 0f
+            var rz = fx
+            val rl = sqrt(rx * rx + rz * rz).coerceAtLeast(1e-4f)
+            rx /= rl; rz /= rl
+            // up = cross(right, forward).
+            val ux = ry * fz - rz * fy
+            val uy = rz * fx - rx * fz
+            val uz = rx * fy - ry * fx
+            var hx = -0.60f * rx + 0.45f * ux + 0.65f * fx
+            var hy = -0.60f * ry + 0.45f * uy + 0.65f * fy
+            var hz = -0.60f * rz + 0.45f * uz + 0.65f * fz
+            val hl = sqrt(hx * hx + hy * hy + hz * hz).coerceAtLeast(1e-4f)
+            heroLightDir[0] = hx / hl
+            heroLightDir[1] = hy / hl
+            heroLightDir[2] = hz / hl
+        }
+
+        // [V43-final] Чистый кадр выхода с БАЗЫ: звезда и остальные планеты
+        // проявляются только когда камера уже отлетела на обзорную дистанцию.
+        // Иначе на первом кадре мелькает огромная звезда/планета.
+        val overviewReveal = if (basePlanetId != null) {
+            ((camPose.distance - OVERVIEW_DISTANCE * 0.72f) /
+                (OVERVIEW_DISTANCE * 0.28f)).coerceIn(0f, 1f)
+        } else {
+            1f
+        }
+
         // [V26-04] Сфера звезды и её корона полностью скрываются на БАЗЕ:
         // при `baseBlend >= 0.85` альфа равна нулю. Терминатор день/ночь у
         // планеты остаётся живым — он считается от вектора на звезду
         // (`uLightDir = normalize(starPos - planetPos)`), а не от модели звезды.
-        val starVisibility = ((BASE_STAR_FADE_END - baseBlend) / BASE_STAR_FADE_END).coerceIn(0f, 1f)
+        val starVisibility =
+            ((BASE_STAR_FADE_END - baseBlend) / BASE_STAR_FADE_END).coerceIn(0f, 1f) * overviewReveal
         if (starVisibility > 0.01f) {
             // Star.
             Matrix.setIdentityM(modelMatrix, 0)
@@ -852,7 +899,7 @@ class StarSystemRenderer(
         planets.forEachIndexed { index, planet ->
             // [V25-01] На ближнем зуме остальные планеты уже вне кадра:
             // их не рисуем, чтобы оставить чистый космос.
-            if (index != baseIdx && baseBlend > 0.7f) return@forEachIndexed
+            if (index != baseIdx && (baseBlend > 0.7f || overviewReveal < 0.5f)) return@forEachIndexed
             // [V25-01] На БАЗЕ выбранная планета может идти с DEV-косметикой.
             val renderPlanet = if (index == baseIdx && basePlanet != null) basePlanet else planet
             val pos = planetPositions[index]
@@ -892,6 +939,10 @@ class StarSystemRenderer(
             // сторона оказывалась отвёрнутой от звезды.
             val ln = sqrt(px * px + py * py + pz * pz).coerceAtLeast(1e-3f)
             planetProgram.setVec3("uLightDir", -px / ln, -py / ln, -pz / ln)
+            // [V43-final] На БАЗЕ свет плавно уходит в «геройский» по `baseBlend`.
+            val planetBaseBlend = if (index == baseIdx) baseBlend else 0f
+            planetProgram.setVec3("uLightDirBase", heroLightDir[0], heroLightDir[1], heroLightDir[2])
+            planetProgram.setFloat("uBaseBlend", planetBaseBlend)
             planetProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
             planetProgram.setVec3("uAtmosphere", currentAccent.r, currentAccent.g, currentAccent.b)
             val textures = texturesFor(renderPlanet)
@@ -922,13 +973,20 @@ class StarSystemRenderer(
             // той же моделью сферы, без отдельного GLSurfaceView.
             if (index == baseIdx && basePlanet != null && baseBlend > 0.1f) {
                 System.arraycopy(modelMatrix, 0, focusedPlanetModel, 0, 16)
+                // [V43-final] Постройки освещены тем же смешанным светом, что
+                // и сфера: на БАЗЕ терминатор идёт одинаково по всей сцене.
+                val heroMix = smoothstep01(baseBlend)
+                val mixX = (-px / ln) + (heroLightDir[0] - (-px / ln)) * heroMix
+                val mixY = (-py / ln) + (heroLightDir[1] - (-py / ln)) * heroMix
+                val mixZ = (-pz / ln) + (heroLightDir[2] - (-pz / ln)) * heroMix
+                val mixLen = sqrt(mixX * mixX + mixY * mixY + mixZ * mixZ).coerceAtLeast(1e-4f)
                 drawFocusedPlanetSurface(
                     shipProgram = shipProgram,
                     planet = basePlanet,
                     planetModel = focusedPlanetModel,
-                    lightX = -px / ln,
-                    lightY = -py / ln,
-                    lightZ = -pz / ln,
+                    lightX = mixX / mixLen,
+                    lightY = mixY / mixLen,
+                    lightZ = mixZ / mixLen,
                     eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
                     alpha = ((baseBlend - 0.1f) / 0.9f).coerceIn(0f, 1f),
                 )
@@ -941,7 +999,7 @@ class StarSystemRenderer(
         // Ось вращения и атмосфера читают глубину, но не пишут её: сфера планеты
         // честно перекрывает всё, что за ней.
         planets.forEachIndexed { index, planet ->
-            if (index != baseIdx && baseBlend > 0.7f) return@forEachIndexed
+            if (index != baseIdx && (baseBlend > 0.7f || overviewReveal < 0.5f)) return@forEachIndexed
             val pos = planetPositions[index]
             val px = pos[0]
             val py = pos[1]

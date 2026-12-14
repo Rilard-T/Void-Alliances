@@ -69,6 +69,9 @@ object HudAssets {
     val PanelFrameBg = R.drawable.hud_panel_frame_bg
 
     // Визорные вставки
+    val VisorRailLeft = R.drawable.hud_visor_rail_left
+    val VisorRailRight = R.drawable.hud_visor_rail_right
+    val VisorTopConnector = R.drawable.hud_visor_top_connector
     val VisorEdgeTopLeft = R.drawable.hud_visor_edge_top_left
     val VisorEdgeTopRight = R.drawable.hud_visor_edge_top_right
     val VisorEdgeBottomLeft = R.drawable.hud_visor_edge_bottom_left
@@ -286,7 +289,8 @@ fun SciFiTopBar(
     actions: List<HudChromeAction>,
     modifier: Modifier = Modifier,
     profileAlert: Boolean = false,
-    height: Dp = 46.dp,
+    /** [V43-final] Выше роль `46 dp`: трапеция ресурсов читается крупнее. */
+    height: Dp = 52.dp,
     onProfileClick: () -> Unit = {},
     /** `Σ`: суммарный склад империи. `null` — значка нет (`БАЗА`). */
     onSigmaClick: (() -> Unit)? = null,
@@ -332,29 +336,45 @@ fun SciFiTopBar(
             }
 
             // Центр: плашка ресурсов на `hud_top_resources_bg`.
+            // [V43-final] Выровнена по одной линии с профилем и кнопками:
+            // одна высота `height`, крупные иконки и нижняя подсветка ассета.
             HudAssetBg(
                 asset = HudAssets.TopResourcesBg,
-                modifier = Modifier.align(Alignment.Center).height(height),
+                modifier = Modifier.align(Alignment.Center).height(height).widthIn(min = 330.dp),
             ) {
                 Row(
-                    Modifier.padding(horizontal = 14.dp).fillMaxHeight(),
+                    Modifier.padding(horizontal = 16.dp).fillMaxHeight(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // [V43] `Σ` слева от `MTL`: суммарный склад империи на
-                    // `СИСТЕМЕ` и `ГАЛАКТИКЕ`. Тап ведёт в `ИМПЕРИЮ`.
+                    // [V43-final] `Σ` в светящемся кружке слева от `MTL`.
                     if (onSigmaClick != null) {
                         HudPressSurface(
                             onClick = onSigmaClick,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(26.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            ChromeLabel("Σ", HudType.Tab, color = HudTokens.BorderActive)
+                            Box(
+                                Modifier
+                                    .size(24.dp)
+                                    .drawBehind {
+                                        val r = size.minDimension / 2f
+                                        drawCircle(HudTokens.CyanGlow, radius = r * 1.35f)
+                                        drawCircle(
+                                            HudTokens.BorderActive.copy(alpha = 0.35f),
+                                            radius = r,
+                                        )
+                                    }
+                                    .border(1.5.dp, HudTokens.BorderActive, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                ChromeLabel("Σ", HudType.Tab, color = HudTokens.BorderActive)
+                            }
                         }
                         Box(
                             Modifier
                                 .width(1.dp)
-                                .height(16.dp)
+                                .height(20.dp)
                                 .background(HudTokens.BorderDefault),
                         )
                     }
@@ -362,14 +382,14 @@ fun SciFiTopBar(
                         // [V41-polish2] Только иконка и сумма: без `MTL/GAS/CRY/VC`.
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             if (resource.untinted) {
-                                HudAssetIcon(resource.icon, 15.dp)
+                                HudAssetIcon(resource.icon, 18.dp)
                             } else {
-                                HudGlyph(resource.icon, 15.dp, resource.tint)
+                                HudGlyph(resource.icon, 18.dp, resource.tint)
                             }
-                            ChromeLabel(resource.value, HudType.ResourceValueCompact, color = resource.tint)
+                            ChromeLabel(resource.value, HudType.ResourceValue, color = resource.tint)
                         }
                     }
                 }
@@ -507,7 +527,8 @@ fun SciFiBottomDock(
     onBaseActionClick: (() -> Unit)? = null,
     fleetCount: String? = null,
     onFleetClick: (() -> Unit)? = null,
-    height: Dp = 60.dp,
+    /** [V43-final] Док крупнее: орб `58 dp` заметно выступает над крыльями. */
+    height: Dp = 64.dp,
 ) {
     val others = HudTab.entries.filter { it != selected }
     val wingStart = others.getOrNull(0)
@@ -594,17 +615,17 @@ fun SciFiBottomDock(
                     wingStart?.let { tab ->
                         DockWing(tab = tab, active = false, onClick = { onSelect(tab) })
                     }
-                    // [V43] Шар поднят над крыльями на 11 dp, а подпись режима
-                    // стоит ниже светящегося кольца с чистым зазором 5 dp на
-                    // тёмной подложке: текст не лезет на дугу кольца и не
-                    // обрезается нижней границей дока.
+                    // [V43-final] Орб `58 dp` с двойным кольцом, подпись режима
+                    // строго через `4 dp` под кольцом. Колонка поднята на
+                    // `12 dp`, поэтому подпись видна при HUD 95–105% и не
+                    // обрезается нижним краем дока.
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(0.dp),
-                        modifier = Modifier.offset(y = (-11).dp).padding(horizontal = 8.dp),
+                        modifier = Modifier.offset(y = (-12).dp).padding(horizontal = 8.dp),
                     ) {
-                        BottomDockOrb(icon = dockIcon(selected), label = selected.label, size = 52.dp)
-                        Spacer(Modifier.height(5.dp))
+                        BottomDockOrb(icon = dockIcon(selected), label = selected.label, size = 58.dp)
+                        Spacer(Modifier.height(4.dp))
                         Box(
                             Modifier
                                 .background(HudTokens.PanelBgBottom.copy(alpha = 0.92f), CircleShape)
@@ -654,9 +675,8 @@ fun SciFiBottomDock(
 private fun DockWing(tab: HudTab, active: Boolean, onClick: () -> Unit) {
     HudPressSurface(
         onClick = onClick,
-        // [V43] Скос крыла выражен сильнее, высота ниже шара: док читается
-        // как трапеция с кругом в центре, а не как ряд равных коробок.
-        modifier = Modifier.height(40.dp)
+        // [V43-final] Трапеция `46 dp`: крупная иконка сверху и подпись внутри.
+        modifier = Modifier.height(46.dp).widthIn(min = 84.dp)
             .sciFiChrome(
                 ChamferedPanelShape(topLeft = 14.dp, topRight = 0.dp, bottomRight = 14.dp, bottomLeft = 0.dp),
                 active = active,
@@ -675,12 +695,12 @@ private fun DockWing(tab: HudTab, active: Boolean, onClick: () -> Unit) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        Column(
+            Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            HudAssetIcon(dockIcon(tab), 18.dp)
+            HudAssetIcon(dockIcon(tab), 22.dp)
             ChromeLabel(tab.label, HudType.Tab)
         }
     }
@@ -708,7 +728,35 @@ fun VisorEdges(
     /** [V41-polish2] Нижний правый клин скрывается при открытой панели БАЗЫ. */
     hideBottomRight: Boolean = false,
 ) {
-    Box(modifier.fillMaxSize()) {
+    // [V43-final] Рамку визора держим внутри safe-area: углы скруглённого
+    // экрана не срезают боковые рейлы и угловые вставки.
+    Box(
+        modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(4.dp),
+    ) {
+        // Боковые рейлы по периметру экрана.
+        Image(
+            painter = painterResource(HudAssets.VisorRailLeft),
+            contentDescription = null,
+            modifier = Modifier.align(Alignment.CenterStart).fillMaxHeight().width(8.dp),
+            contentScale = ContentScale.FillBounds,
+            alpha = alpha * 0.7f,
+        )
+        Image(
+            painter = painterResource(HudAssets.VisorRailRight),
+            contentDescription = null,
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(8.dp),
+            contentScale = ContentScale.FillBounds,
+            alpha = alpha * 0.7f,
+        )
+        // Тонкий циановый кант по всему периметру связывает рейлы и углы.
+        Box(
+            Modifier
+                .matchParentSize()
+                .border(1.dp, HudTokens.BorderActive.copy(alpha = 0.16f), HudChamferedPanel),
+        )
         // [V41-polish2] Клинья `464 x 46` стали меньше: не налезают на
         // `ОПЕРАЦИИ`, `ДОМ`, `← ОБЗОР СИСТЕМЫ` и правую панель `БАЗЫ`.
         val visorModifier = Modifier.height(24.dp).width(196.dp)

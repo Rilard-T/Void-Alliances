@@ -285,38 +285,34 @@ class SystemCameraControllerTest {
     }
 
     /**
-     * [V43] Панорамирование в `Overview`: серия вызовов `onPan` шагом 16 мс.
-     * Наклон не меняется, `roll = 0`, цель идёт монотонно в плоскости `Y = 0`,
-     * без откатов и без раскачки назад.
+     * [V43-final] Обзор `СИСТЕМЫ` жёстко закреплён на звезде: свайп не
+     * двигает цель, `yaw` и `pitch = 43°` не меняются, `roll = 0`.
      */
     @Test
-    fun overviewPanIsSmoothAndMonotonic() {
+    fun overviewIsFrozenOnStar() {
         val controller = SystemCameraController(scene)
         controller.setAspect(16f / 9f)
         val start = controller.pose
-        var previous = start
-        var previousRadius = 0f
+        assertEquals(SystemCameraController.OVERVIEW_YAW_DEG, start.yawDeg, 0.0001f)
+        assertEquals(SystemCameraController.OVERVIEW_PITCH_DEG, start.pitchDeg, 0.0001f)
         repeat(40) { frame ->
-            controller.onPan(-6f, 0f)
+            controller.onPan(if (frame % 2 == 0) -18f else 14f, 9f)
             controller.step(16L)
             val current = controller.pose
-            assertSmooth("Overview pan #$frame", previous, current)
+            assertSmooth("Overview pan #$frame", start, current)
+            assertEquals(0f, current.target.x, 0.0001f)
+            assertEquals(0f, current.target.z, 0.0001f)
             assertEquals(start.pitchDeg, current.pitchDeg, 0.0001f)
+            assertEquals(start.yawDeg, current.yawDeg, 0.0001f)
             assertEquals(0f, current.rollDeg, 0f)
-            assertEquals(0f, current.target.y, 0.0001f)
-            val radius = kotlin.math.sqrt(
-                current.target.x * current.target.x + current.target.z * current.target.z,
-            )
-            assertTrue(radius >= previousRadius - 0.0001f, "панорама откатилась назад на кадре $frame")
-            previousRadius = radius
-            previous = current
         }
-        assertTrue(previousRadius > 0.05f, "панорамирование не сдвинуло цель")
-        // После отпускания пальца камера стоит на месте: нет отката к звезде.
-        controller.onPan(0f, 0f)
-        controller.step(16L)
-        assertEquals(previous.target.x, controller.pose.target.x, 0.0001f)
-        assertEquals(previous.target.z, controller.pose.target.z, 0.0001f)
+        // Pinch меняет только дистанцию, звезда остаётся в центре.
+        controller.onZoom(1.4f)
+        repeat(40) { controller.step(16L) }
+        assertEquals(0f, controller.pose.target.x, 0.0001f)
+        assertEquals(0f, controller.pose.target.z, 0.0001f)
+        assertEquals(SystemCameraController.OVERVIEW_YAW_DEG, controller.pose.yawDeg, 0.0001f)
+        assertEquals(SystemCameraController.OVERVIEW_PITCH_DEG, controller.pose.pitchDeg, 0.0001f)
     }
 
     /**

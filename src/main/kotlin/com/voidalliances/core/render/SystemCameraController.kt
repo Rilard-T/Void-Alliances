@@ -291,30 +291,14 @@ class SystemCameraController(
     // ---------- Жесты и внешние команды ----------
 
     /**
-     * Свайп в обзоре: сдвиг `targetX/targetZ` плавно в плоскости орбит
-     * (`Y = 0`) по текущему зуму и направлению камеры.
+     * [V43-final] Свайп в `СИСТЕМЕ` ничего не двигает: центр камеры жёстко
+     * закреплён на звезде, `yaw` и `pitch = 43°` заморожены. На `БАЗЕ` жест
+     * вращает только сферу планеты (это делает рендерер).
      */
     fun onPan(dx: Float, dy: Float) {
         if (blendNow > 0.001f) {
             onPlanetRotate(dx, dy)
-            return
         }
-        val pan = distanceNow * PAN_SCALE
-        val yawRad = Math.toRadians(yawDeg.toDouble())
-        val cosY = cos(yawRad).toFloat()
-        val sinY = sin(yawRad).toFloat()
-        var x = target.x - cosY * dx * pan - sinY * dy * pan
-        var z = target.z + sinY * dx * pan - cosY * dy * pan
-        val radius = kotlin.math.sqrt(x * x + z * z)
-        if (radius > PAN_MAX_RADIUS) {
-            val k = PAN_MAX_RADIUS / radius
-            x *= k
-            z *= k
-        }
-        target = CameraVec(x, 0f, z)
-        followTarget = null
-        followDelta = 0f
-        pose = orbitPose(target, yawDeg, pitchDeg, distanceNow, shiftNow, blendNow)
     }
 
     /** Pinch: меняется только желаемая дистанция, кадр догоняет плавно. */
@@ -435,9 +419,11 @@ class SystemCameraController(
 
     private fun goalPose(next: CameraGoal, current: CameraPose): CameraPose = when (next) {
         CameraGoal.Overview -> orbitPose(
+            // [V43-final] Обзор строго по центру звезды: `yaw = 20°`,
+            // `pitch = 43°`, без остатков ручных жестов.
             target = CameraVec.ZERO,
-            yawDeg = current.yawDeg,
-            pitchDeg = clampOverviewPitch(current.pitchDeg),
+            yawDeg = OVERVIEW_YAW_DEG,
+            pitchDeg = OVERVIEW_PITCH_DEG,
             distance = (savedDistance ?: scene.overviewDistance()).coerceIn(minDistance, maxDistance),
             shiftNdc = 0f,
             baseBlend = 0f,

@@ -46,7 +46,9 @@ in vec2 vUv;
 uniform int   uBiome;      // 0 terran, 1 volcanic, 2 ice, 3 gas, 4 desert, 5 toxic, 6 barren, 7 crystal
 uniform float uTime;
 uniform float uSeed;
-uniform vec3  uLightDir;
+uniform vec3  uLightDir;      // свет звезды в системе
+uniform vec3  uLightDirBase;  // [V43-final] «геройский» свет БАЗЫ в мире
+uniform float uBaseBlend;     // [V43-final] 0 = СИСТЕМА, 1 = БАЗА
 uniform vec3  uCameraPos;
 uniform vec3  uAtmosphere;
 
@@ -212,29 +214,37 @@ void main() {
         }
     }
 
-    vec3 L = normalize(uLightDir);
+    // [V43-final] Плавный переход света по `baseBlend`: в СИСТЕМЕ — звезда,
+    // на БАЗЕ — неподвижный «геройский» свет камеры. Нормаль уже повёрнута
+    // вместе с моделью планеты, поэтому материки идут через терминатор.
+    float lightMix = smoothstep(0.0, 1.0, clamp(uBaseBlend, 0.0, 1.0));
+    vec3 Lsys = normalize(uLightDir);
+    // Вне БАЗЫ (`uBaseBlend = 0`) ветка не читает `uLightDirBase` вообще:
+    // старые вызовы `PlanetRenderer` не задают этот uniform.
+    vec3 L = lightMix <= 0.001
+        ? Lsys
+        : normalize(mix(Lsys, normalize(uLightDirBase + vec3(0.0001)), lightMix));
     float ndl = max(dot(n, L), 0.0);
-    float wrap = ndl * 0.92 + 0.08;
-    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.2);
-    // 0 on the day side, 1 once the surface turns well past the terminator.
+    // Мягкий терминатор вместо жёсткого обреза: тень объёмная, не «дыра».
+    float term = smoothstep(-0.12, 0.85, ndl);
+    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
+    // 0 on the day side, 1 once the surface turns past the terminator.
     // Written with ascending edges: smoothstep(edge0 > edge1) is undefined in GLSL ES.
-    float nightFactor = 1.0 - smoothstep(-0.08, 0.08, dot(normalize(vNormal), L));
+    float nightSide = smoothstep(0.0, 0.35, -dot(n, L));
 
-    vec3 color = albedo * wrap;
-    color += vec3(0.9, 0.95, 1.0) * specular * (1.0 - roughness * 0.6);
+    // Холодный ambient: ночная сторона не проваливается в чёрный, слоты видны.
+    vec3 ambient = vec3(0.12, 0.13, 0.16);
+    vec3 color = albedo * (ambient + 0.92 * term);
+    color += vec3(0.9, 0.95, 1.0) * specular * (1.0 - roughness * 0.6) * term;
     color += emission;
     if (uHasEmissive == 1) {
         vec3 lights = texture(uEmissiveMap, texUv).rgb;
-        // Cities and lava fissures read strongest in the dark; the small day-side
-        // base keeps the authored map from washing out the lit surface, while the
-        // power curve pushes the glow past the terminator instead of at it.
-        float lightsMask = 0.06 + 1.55 * pow(nightFactor, 1.35);
+        // Огни колонии горят строго на теневой стороне.
+        float lightsMask = 1.65 * nightSide;
         color += lights * uEmissiveStrength * lightsMask;
     }
-    color += uAtmosphere * rim * 0.55;
-    // Slight cool ambient on the night side keeps the silhouette readable
-    // without a second light source.
-    color += albedo * 0.06 * (1.0 - ndl);
+    // Атмосферный контур отделяет ночной край планеты от космоса.
+    color += uAtmosphere * rim * 0.65;
 
     fragColor = vec4(color, 1.0);
 }

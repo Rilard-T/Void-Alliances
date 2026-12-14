@@ -2,6 +2,15 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## `[V43-final]` — заморозка камеры `СИСТЕМЫ`, свет БАЗЫ и активный Visor HUD
+
+- **Проверка:** `gradle test` — `BUILD SUCCESSFUL`, 0 `FAILED`; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве визуально не проверялось.
+- **Камера `СИСТЕМЫ` (`src/main/kotlin/com/voidalliances/core/render/SystemCameraController.kt`, `.../app/render/StarSystemRenderer.kt`):** свайп не двигает камеру; центр жёстко на звезде `(0,0,0)`, `yaw = 20°`, `pitch = 43°` заморожены, остаётся только `pinch-to-zoom`. Цель `Overview` всегда строится с этими константами.
+- **Чистый выход `БАЗА → СИСТЕМА` (`StarSystemRenderer.kt`):** звезда и остальные планеты проявляются только когда камера отлетела на `72–100%` обзорной дистанции (`overviewReveal`), поэтому огромная звезда/планета не мелькает одним кадром.
+- **Ось и свет планеты на `БАЗЕ` (`StarSystemRenderer.kt`, `.../app/render/Shaders.kt`):** свайп вращает только сферу (`pitch(X)` затем `yaw(Y)`, `pitch` в `±22°`, `roll = 0`). Свет `L = normalize(mix(L_star, L_hero, smoothstep(baseBlend)))`, где `L_hero = normalize(-0.60 right + 0.45 up + 0.65 forward)` в базисе камеры. Терминатор мягкий `smoothstep(-0.12, 0.85, dot(N,L))`, холодный ambient `0.12–0.13`, Fresnel-контур, огни колонии только на теневой стороне. Постройки освещены тем же смешанным светом.
+- **Активный Visor HUD (`androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudChrome.kt`):** `SciFiTopBar` вырос до `52 dp`, трапеция ресурсов `min 330 dp`, иконки `18 dp`, `Σ` в светящемся кружке `24 dp`. `SciFiBottomDock` — `64 dp`, орб `58 dp` с двойным кольцом, подпись через `4 dp`; крылья — трапеции `46 dp` с иконкой `22 dp` сверху и подписью внутри. `VisorEdges` получил боковые рейлы `hud_visor_rail_*` и периметр-кант с `safeDrawing`. `HudWidgets.kt` (LEGACY) не тронут.
+- **Рамка панели `БАЗЫ` (`androidApp/src/main/kotlin/com/voidalliances/app/ui/ActionDrawerPlanet.kt`):** внутренние отступы `14/14/20/10 dp` — `HELIOS PRIME` и `ИНФРА 100%` внутри рамки, без наезда на скос.
+
 ## `[V43-hard-fix]` — возврат всех пяти пунктов камеры, кораблей, дока и панели БАЗЫ в `main`
 
 - **База:** `main` (`d4419ca`), поверх него без отката Visor HUD v2.2 и `SystemCameraController`. При сведении конфликтов ранее были взяты стороны `main`, поэтому правки ветки `work/v43-hard-fix` в 6 файлах потерялись. Все пять пунктов перенесены заново.

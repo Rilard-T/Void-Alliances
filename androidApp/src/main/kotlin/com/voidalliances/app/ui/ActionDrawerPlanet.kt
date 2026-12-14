@@ -1467,11 +1467,11 @@ fun PlanetBaseSplitPanel(
         }
         // [V38-02] Панель построек плотнее: меньше внутренних отступов, поэтому
         // в тот же кадр влезает больше слотов и карточек.
-        // [V43] В V41 внутри `hud_panel_frame_bg` есть верхний отступ `14 dp`:
-        // заголовок планеты и бейдж `ИНФРА 100%` больше не лежат на верхней
-        // линии рамки.
+        // [V43-final] Внутри `hud_panel_frame_bg` верхний отступ `20 dp` и
+        // боковой `14 dp`: имя колонии и бейдж `ИНФРА 100%` сидят внутри
+        // рамки и не залезают на скос.
         val framePadding = if (v41) {
-            PaddingValues(start = 10.dp, end = 12.dp, top = 14.dp, bottom = 10.dp)
+            PaddingValues(start = 14.dp, end = 14.dp, top = 20.dp, bottom = 10.dp)
         } else {
             PaddingValues(if (compact) 6.dp else 10.dp)
         }
