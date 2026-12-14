@@ -33,6 +33,9 @@ import com.voidalliances.app.ui.hud.SciFiTopBar
 import com.voidalliances.app.ui.hud.HudTokens
 import com.voidalliances.app.ui.hud.LocalHudChromeV41
 import com.voidalliances.app.ui.hud.LocalHudTuner
+import com.voidalliances.app.ui.hud.LocalTunerPicker
+import com.voidalliances.app.ui.hud.TunerPickerState
+import com.voidalliances.app.ui.hud.TunerTarget
 import com.voidalliances.app.ui.hud.HudTunerConfig
 import com.voidalliances.app.ui.hud.HudTunerOverlay
 import com.voidalliances.app.ui.hud.HudTunerPrefs
@@ -213,6 +216,8 @@ fun VoidAlliancesApp(
     // [V44b] Счётчик «тюнер только что включили»: панель разворачивается сама
     // сразу после переключателя `HUD & 3D TUNER` в `DEV MENU`.
     var hudTunerExpandSignal by remember { mutableIntStateOf(0) }
+    // [V44e] Режим `🎯 ВЫБОР`: тап по блоку HUD открывает только его параметры.
+    val tunerPicker = remember { TunerPickerState() }
     val updateHudTuner: (HudTunerConfig) -> Unit = { next ->
         hudTunerConfig = next
         HudTunerPrefs.save(context, next)
@@ -724,12 +729,22 @@ fun VoidAlliancesApp(
     var galaxyShowAlliances by remember { mutableStateOf(true) }
     var galaxyShowActivity by remember { mutableStateOf(true) }
 
+    // [V44e] Тап по фону открывает параметры текущей сцены.
+    tunerPicker.sceneTarget = {
+        when (scale) {
+            MapScale.BASE -> TunerTarget.SCENE_BASE
+            MapScale.GALAXY -> TunerTarget.SCENE_GALAXY
+            else -> TunerTarget.SCENE_SYSTEM
+        }
+    }
     CompositionLocalProvider(
         LocalVisorPalette provides activePalette,
         // [V41] Глубокие слои (панель БАЗА, пины планеты) читают тумблер отсюда.
         LocalHudChromeV41 provides hudChromeV41,
         // [V44] Конфиг тюнера для HUD, меню, карты и 3D-сцены.
         LocalHudTuner provides hudTunerConfig,
+        // [V44e] Состояние режима `🎯 ВЫБОР` для всех помеченных блоков HUD.
+        LocalTunerPicker provides tunerPicker,
     ) {
     Box(modifier.fillMaxSize().background(VisorColors.Void)) {
         // --- 0. Холодный запуск: Key Art поверх всего (zIndex 90f) ---
@@ -3883,7 +3898,9 @@ fun VoidAlliancesApp(
                 config = hudTunerConfig,
                 onChange = updateHudTuner,
                 onReset = { updateHudTuner(HudTunerConfig.DEFAULT) },
-                expandSignal = hudTunerExpandSignal,
+                // [V44e] Выбор элемента тоже разворачивает панель.
+                expandSignal = hudTunerExpandSignal + tunerPicker.expandSignal,
+                picker = tunerPicker,
                 modifier = Modifier.zIndex(100f),
             )
         }

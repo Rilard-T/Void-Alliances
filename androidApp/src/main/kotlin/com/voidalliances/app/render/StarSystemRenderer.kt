@@ -194,14 +194,18 @@ class StarSystemRenderer(
     /** Последняя применённая обзорная дистанция тюнера. */
     private var lastOverviewDistance: Float = -1f
 
-    /** [V44] Смещение планеты `БАЗЫ` с учётом тюнера (положительное — влево). */
+    /**
+     * [V44] Смещение планеты `БАЗЫ` с учётом тюнера (положительное — влево).
+     * [V44e] Диапазон `-0.5..0.5`: ползунок `basePlanetOffsetX` двигает сферу
+     * в обе стороны, а не только влево.
+     */
     private fun baseShiftNdc(): Float =
-        (baseScreenShiftNdc + tuner.basePlanetOffsetX * 0.5f).coerceIn(0f, 0.5f)
+        (baseScreenShiftNdc + tuner.basePlanetOffsetX * 0.5f).coerceIn(-0.5f, 0.5f)
 
     /** [V44] Дистанция камеры `БАЗЫ` в радиусах планеты. */
     private fun baseOrbitDistance(): Float =
-        PLANET_RENDER_RADIUS * tuner.baseCameraDistanceR.coerceIn(2.2f, 5f) *
-            tuner.basePlanetScale.coerceIn(0.5f, 2f)
+        PLANET_RENDER_RADIUS * tuner.baseCameraDistanceR.coerceIn(1.4f, 6f) *
+            tuner.basePlanetScale.coerceIn(0.4f, 2.5f)
 
     /**
      * [V42] Единый контроллер камеры: цель (`CameraGoal`) и плавная поза.
@@ -357,7 +361,12 @@ class StarSystemRenderer(
         markActive()
         // [V43] БАЗА: жест вращает только планету. Камера (`yaw/pitch`) стоит.
         if (cameraController.pose.baseBlend > 0.001f || basePlanetId != null) {
-            basePlanetYawDeg = normalizeDegrees(basePlanetYawDeg - dx * BASE_PLANET_YAW_DEG_PER_PX)
+            // [V44e] «Глобус под пальцем»: свайп вправо (`dx > 0`) увеличивает
+            // `yaw`, и лицевая точка сферы едет вправо; свайп вниз (`dy > 0`)
+            // увеличивает `pitch`, и лицевая точка едет вниз. Проверено
+            // матрицами `rotateM(pitch, X) -> rotateM(yaw, Y)`: прежний знак
+            // `yaw` был обратным, поэтому вращение казалось инвертированным.
+            basePlanetYawDeg = normalizeDegrees(basePlanetYawDeg + dx * BASE_PLANET_YAW_DEG_PER_PX)
             basePlanetPitchDeg = (basePlanetPitchDeg + dy * BASE_PLANET_PITCH_DEG_PER_PX)
                 .coerceIn(-BASE_PLANET_PITCH_LIMIT_DEG, BASE_PLANET_PITCH_LIMIT_DEG)
             return
@@ -450,7 +459,7 @@ class StarSystemRenderer(
     private fun startBaseAnim(to: Float, durationMs: Long) {
         // [V43] Переход ведёт `SystemCameraController`: поза замораживается на
         // текущем кадре и плавно идёт к новой цели без промежуточных скачков.
-        val panelFraction = (baseShiftNdc() / 0.9f).coerceIn(0.2f, 0.5f)
+        val panelFraction = (abs(baseShiftNdc()) / 0.9f).coerceIn(0.2f, 0.5f)
         if (to >= 0.5f && basePlanetId != null) {
             cameraController.setGoal(
                 CameraGoal.BasePlanet(basePlanetId!!, panelFraction),
@@ -641,8 +650,11 @@ class StarSystemRenderer(
         cameraController.overviewPitchDeg = tuner.systemCameraPitchDeg
         cameraController.overviewDistanceOverride =
             OVERVIEW_DISTANCE * tuner.systemCameraDistance
-        cameraController.minDistance = tuner.systemCameraMinZoom
-        cameraController.maxDistance = tuner.systemCameraMaxZoom
+        // [V44d] Широкие пределы зума: ближний никогда не больше дальнего.
+        val minZoom = tuner.systemCameraMinZoom.coerceIn(0.4f, 10f)
+        cameraController.minDistance = minZoom
+        cameraController.maxDistance =
+            tuner.systemCameraMaxZoom.coerceIn(4f, 60f).coerceAtLeast(minZoom + 0.01f)
         // Живые изменения дистанции и наклона обзора без перезапуска экрана.
         val tunedOverviewDistance = OVERVIEW_DISTANCE * tuner.systemCameraDistance
         if (abs(lastOverviewDistance - tunedOverviewDistance) > 1e-4f) {
@@ -896,7 +908,7 @@ class StarSystemRenderer(
         if (starVisibility > 0.01f) {
             // Star.
             Matrix.setIdentityM(modelMatrix, 0)
-            val starRadius = STAR_RENDER_RADIUS * tuner.systemStarScale.coerceIn(0.5f, 2f)
+            val starRadius = STAR_RENDER_RADIUS * tuner.systemStarScale.coerceIn(0.4f, 2.5f)
             Matrix.scaleM(modelMatrix, 0, starRadius, starRadius, starRadius)
             Matrix.multiplyMM(starMvp, 0, vpMatrix, 0, modelMatrix, 0)
             starProgram.use()
@@ -2241,11 +2253,11 @@ class StarSystemRenderer(
      * огромная планета не вспыхивает одним кадром.
      */
     private fun planetRenderRadius(isBase: Boolean, baseBlend: Float): Float {
-        val systemScale = tuner.systemPlanetScale.coerceIn(1f, 4f)
+        val systemScale = tuner.systemPlanetScale.coerceIn(0.4f, 2.5f)
         return if (isBase) {
             PLANET_RENDER_RADIUS *
                 (1f + (systemScale - 1f) * (1f - smoothstep01(baseBlend))) *
-                tuner.basePlanetScale.coerceIn(0.5f, 2f)
+                tuner.basePlanetScale.coerceIn(0.4f, 2.5f)
         } else {
             PLANET_RENDER_RADIUS * systemScale
         }
@@ -2259,12 +2271,12 @@ class StarSystemRenderer(
      */
     private fun orbitRadiusFor(orbit: Int): Float {
         val orbits = scene.planets.map { it.orbit }.distinct().sorted()
-        val scale = tuner.systemOrbitScale.coerceIn(0.5f, 1.6f)
+        val scale = tuner.systemOrbitScale.coerceIn(0.3f, 3f)
         if (orbits.size <= 1) return ORBIT_INNER_RADIUS * scale
         val idx = orbits.indexOf(orbit).coerceAtLeast(0).toFloat()
         val maxIdx = (orbits.size - 1).toFloat().coerceAtLeast(1f)
         val t = (idx / maxIdx).coerceIn(0f, 1f)
-        val p = tuner.systemOrbitStepCompression.coerceIn(0.5f, 1.2f)
+        val p = tuner.systemOrbitStepCompression.coerceIn(0.3f, 1.5f)
         val shaped = Math.pow(t.toDouble(), p.toDouble()).toFloat()
         return (ORBIT_INNER_RADIUS + (ORBIT_OUTER_RADIUS - ORBIT_INNER_RADIUS) * shaped) * scale
     }

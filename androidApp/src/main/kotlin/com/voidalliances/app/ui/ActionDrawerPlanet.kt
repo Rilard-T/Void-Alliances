@@ -43,6 +43,8 @@ import com.voidalliances.app.ui.hud.HudTabs
 import com.voidalliances.app.ui.hud.LocalHudChromeV41
 import com.voidalliances.app.ui.hud.V41ActionButton
 import com.voidalliances.app.ui.hud.V41HudTabs
+import com.voidalliances.app.ui.hud.TunerTarget
+import com.voidalliances.app.ui.hud.tunerTarget
 import com.voidalliances.app.ui.hud.HudText
 import com.voidalliances.app.ui.hud.hudPanel
 import com.voidalliances.core.raid.ActiveRaid
@@ -1461,7 +1463,9 @@ fun PlanetBaseSplitPanel(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {},
-            ),
+            )
+            // [V44e] Цель режима `🎯 ВЫБОР`: панель БАЗЫ открывает свои параметры.
+            .tunerTarget(TunerTarget.PLANET_DRAWER),
     ) {
         val compact = maxHeight < 330.dp
         if (v41) {

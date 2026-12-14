@@ -210,7 +210,7 @@ class SystemCameraController(
         this.pitchDeg = pitchDeg
         distanceNow = distance.coerceAtLeast(MIN_DISTANCE)
         distanceTarget = distanceNow
-        shiftNow = shiftNdc.coerceIn(0f, 0.5f)
+        shiftNow = shiftNdc.coerceIn(-MAX_SHIFT_NDC, MAX_SHIFT_NDC)
         shiftTarget = shiftNow
         blendNow = baseBlend.coerceIn(0f, 1f)
         followTarget = null
@@ -374,7 +374,8 @@ class SystemCameraController(
 
     /** Сдвиг точки взгляда под правую панель/карточку. */
     fun setShiftTarget(ndc: Float) {
-        shiftTarget = ndc.coerceIn(0f, 0.5f)
+        // [V44e] Сдвиг подписан: тюнер уводит планету `БАЗЫ` в обе стороны.
+        shiftTarget = ndc.coerceIn(-MAX_SHIFT_NDC, MAX_SHIFT_NDC)
     }
 
     /** Запомнить дистанцию обзора перед входом на `БАЗУ`. */
@@ -489,8 +490,8 @@ class SystemCameraController(
 
     /** Обратный сдвиг: из точки взгляда в чистую цель орбиты. */
     private fun unshift(look: CameraVec, yaw: Float, distance: Float, shiftNdc: Float): CameraVec {
-        if (shiftNdc <= 0f || distance <= 0f) return look
-        val lateral = shiftNdc.coerceIn(0f, 0.5f) * distance * TAN_HALF_FOV * aspect
+        if (shiftNdc == 0f || distance <= 0f) return look
+        val lateral = shiftNdc.coerceIn(-MAX_SHIFT_NDC, MAX_SHIFT_NDC) * distance * TAN_HALF_FOV * aspect
         val yawRad = Math.toRadians(yaw.toDouble())
         return CameraVec(
             look.x - cos(yawRad).toFloat() * lateral,
@@ -517,7 +518,7 @@ class SystemCameraController(
         val cosY = cos(yawRad).toFloat()
         val cosP = cos(pitchRad).toFloat()
         val sinP = sin(pitchRad).toFloat()
-        val lateral = shiftNdc.coerceIn(0f, 0.5f) * distance * TAN_HALF_FOV * aspect
+        val lateral = shiftNdc.coerceIn(-MAX_SHIFT_NDC, MAX_SHIFT_NDC) * distance * TAN_HALF_FOV * aspect
         val look = CameraVec(
             target.x + cosY * lateral,
             target.y,
@@ -534,7 +535,7 @@ class SystemCameraController(
             yawDeg = normalizeDeg(yawDeg),
             pitchDeg = pitchDeg,
             rollDeg = 0f,
-            shiftNdc = shiftNdc.coerceIn(0f, 0.5f),
+            shiftNdc = shiftNdc.coerceIn(-MAX_SHIFT_NDC, MAX_SHIFT_NDC),
             baseBlend = baseBlend.coerceIn(0f, 1f),
         )
     }
@@ -559,6 +560,9 @@ class SystemCameraController(
 
         /** Минимальная дистанция камеры до точки взгляда. */
         private const val MIN_DISTANCE = 0.05f
+
+        /** [V44e] Предел бокового сдвига в NDC: тюнер двигает планету в обе стороны. */
+        private const val MAX_SHIFT_NDC = 0.5f
 
         /** tan(22.5°) для перспективной камеры с FOV = 45°. */
         const val TAN_HALF_FOV = 0.41421356f

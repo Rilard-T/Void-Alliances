@@ -332,7 +332,7 @@ fun SciFiTopBar(
     val labelText = tuner.hudLabelTextScale
     // [V44c] Ряд кнопок экрана `ГАЛАКТИКА` (6 кнопок) — масштаб из вкладки
     // `ГАЛАКТИКА`; на 4 кнопках `СИСТЕМЫ`/`БАЗЫ` масштаб не меняется.
-    val tabsScale = if (maxActions > 4) tuner.galaxyTabsScale.coerceIn(0.6f, 1.6f) else 1f
+    val tabsScale = if (maxActions > 4) tuner.galaxyTabsScale.coerceIn(0.4f, 2.5f) else 1f
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
@@ -364,7 +364,8 @@ fun SciFiTopBar(
                         min = (tuner.profileWidthDp * 0.8f).dp,
                         max = tuner.profileWidthDp.dp,
                     )
-                    .height(barHeight),
+                    .height(barHeight)
+                    .tunerTarget(TunerTarget.PROFILE),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 HudAssetBg(HudAssets.TopProfileBg, Modifier.matchParentSize())
@@ -405,7 +406,10 @@ fun SciFiTopBar(
             // остаются компактные числа, но профиль и кнопки не перекрываются.
             HudAssetBg(
                 asset = HudAssets.TopResourcesBg,
-                modifier = Modifier.height(resHeight).widthIn(min = tuner.resTrapezoidMinWidthDp.dp),
+                modifier = Modifier
+                    .height(resHeight)
+                    .widthIn(min = tuner.resTrapezoidMinWidthDp.dp)
+                    .tunerTarget(TunerTarget.RESOURCES),
             ) {
                 Row(
                     Modifier.padding(horizontal = 16.dp).fillMaxHeight(),
@@ -467,7 +471,14 @@ fun SciFiTopBar(
 
             // Справа: плотный ряд скошенных кнопок на `hud_top_btn_*`.
             // Слот с весом прижимает кнопки к краю и держит их вне трапеции.
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .tunerTarget(
+                        if (maxActions > 4) TunerTarget.GALAXY_TABS else TunerTarget.TOP_BUTTONS,
+                    ),
+            ) {
             Row(
                 // [V44] Кнопки прижаты строго к правому краю слота: раньше ряд
                 // начинался от левой грани и справа оставалась пустая дыра.
@@ -662,7 +673,8 @@ fun SciFiBottomDock(
                     // своего текста: на узком экране сжимается, а не вылезает.
                     modifier = Modifier
                         .widthIn(min = tuner.opsChipWidthDp.dp)
-                        .height(tuner.opsChipHeightDp.dp),
+                        .height(tuner.opsChipHeightDp.dp)
+                        .tunerTarget(TunerTarget.OPS_CHIP),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     HudAssetBg(HudAssets.OpsBtnBg, Modifier.matchParentSize())
@@ -728,7 +740,10 @@ fun SciFiBottomDock(
                 asset = HudAssets.BottomDockBg,
                 // [V41-fix] Контейнер по содержимому (крылья + шар), сам ассет
                 // рисуется через `Fit` и сохраняет пропорции `623 x 203`.
-                modifier = Modifier.height(dockHeight).widthIn(min = if (compact) 272.dp else 300.dp),
+                modifier = Modifier
+                    .height(dockHeight)
+                    .widthIn(min = if (compact) 272.dp else 300.dp)
+                    .tunerTarget(TunerTarget.DOCK),
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
@@ -785,7 +800,7 @@ fun SciFiBottomDock(
                     modifier = Modifier.align(Alignment.CenterEnd).size(
                         width = tuner.fleetCardWidthDp.dp,
                         height = tuner.fleetCardHeightDp.dp,
-                    ),
+                    ).tunerTarget(TunerTarget.FLEET_CARD),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     HudAssetBg(HudAssets.FleetCardBg, Modifier.matchParentSize())
@@ -896,7 +911,8 @@ fun VisorEdges(
         modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(tuner.visorRailMarginDp.dp),
+            .padding(tuner.visorRailMarginDp.dp)
+            .tunerTarget(TunerTarget.VISOR_DECOR),
     ) {
         // Боковые рейлы по периметру экрана.
         Image(
