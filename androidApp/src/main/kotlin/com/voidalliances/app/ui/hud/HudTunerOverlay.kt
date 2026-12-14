@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,8 +60,13 @@ fun HudTunerOverlay(
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
     initiallyExpanded: Boolean = false,
+    /** [V44b] Растёт при включении тюнера: панель разворачивается сама. */
+    expandSignal: Int = 0,
 ) {
     var expanded by remember { mutableStateOf(initiallyExpanded) }
+    LaunchedEffect(expandSignal) {
+        if (expandSignal > 0) expanded = true
+    }
     var onRight by remember { mutableStateOf(true) }
     var tabIndex by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
@@ -69,8 +75,10 @@ fun HudTunerOverlay(
     Box(modifier.fillMaxWidth().fillMaxHeight()) {
         if (!expanded) {
             // Чип `TUNER`: маленький, полупрозрачный, в свободном углу.
+            // [V44b] Чип висит в правом нижнем углу (при переносе панели — в левом),
+            // выше нижнего дока, чтобы его было видно поверх любого экрана.
             val chipModifier = Modifier
-                .align(if (onRight) Alignment.BottomStart else Alignment.BottomEnd)
+                .align(if (onRight) Alignment.BottomEnd else Alignment.BottomStart)
                 .padding(start = 8.dp, end = 8.dp, bottom = 96.dp)
             HudPressSurface(
                 onClick = { expanded = true },

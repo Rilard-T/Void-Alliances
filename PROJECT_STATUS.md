@@ -2,6 +2,15 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## `[V44b]` — тюнер `HUD & 3D TUNER` реально включается и сразу применяется
+
+- **Проверка:** `gradle test` — `BUILD SUCCESSFUL` (exit 0); `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL` (exit 0). Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.
+- **Где был обрыв:** `HudTunerOverlay` стоял внутри `if (modalOpen)` в модальном слое. Пока `DEV MENU` открыт, панель рисовалась под его фоном, а после закрытия меню `modalOpen` становился `false` — и чип `TUNER` вместе с панелью исчезал. Переключатель при этом честно менял состояние, но на экране не оставалось ничего.
+- **Корневой слой (`VoidAlliancesApp.kt`):** `hudTunerEnabled` и `hudTunerConfig` живут в `remember` в корне и сохраняются в `SharedPreferences` (`HudTunerPrefs`). `HudTunerOverlay` перенесён из модального слоя в корневой `Box` с `zIndex(100f)`, поэтому чип и панель видны на `СИСТЕМЕ`, `БАЗЕ`, `ГАЛАКТИКЕ` и поверх `HudOverlay` и шторок.
+- **`DEV MENU` (`DevMenuDialog.kt` → `VoidAlliancesApp.kt`):** `onToggleHudTuner` при включении закрывает `DEV MENU` (`showAdminPanel = false`) и поднимает `expandSignal`, поэтому панель тюнера разворачивается сама.
+- **`HudTunerOverlay.kt`:** новый параметр `expandSignal` (`LaunchedEffect` разворачивает панель), чип `TUNER` стоит в правом нижнем углу (при переносе `◄/►` — в левом), выше дока.
+- **Применение конфига:** весь контент уже обёрнут в `CompositionLocalProvider(LocalHudTuner provides hudTunerConfig)`, HUD-модули читают `LocalHudTuner`. Для 3D добавлен `LaunchedEffect(tuner, glView)` → `StarSystemGlSurfaceView.applyTuner(config)`: `queueEvent { renderer.tuner = config }` и запуск цикла отрисовки. Раньше 3D-ползунки меняли поле, но кадр не запрашивался и сцена обновлялась только на следующем жесте или переходе камеры.
+
 ## `[V44]` — структурные багфиксы Visor HUD и 3D, геометрия `СИСТЕМЫ` по GoF:A и Live-тюнер
 
 - **Проверка:** `gradle test` — `BUILD SUCCESSFUL`; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. Без `clean`, без `--offline`, `assembleDebug` не запускался. Среда собрана вручную: Temurin JDK 17, Gradle 8.10.2, Android SDK 35. На устройстве и в Preview не смотрел.

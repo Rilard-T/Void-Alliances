@@ -210,6 +210,9 @@ fun VoidAlliancesApp(
     // и применяются мгновенно ко всем экранам, меню и 3D-камерам.
     var hudTunerEnabled by remember { mutableStateOf(HudTunerPrefs.loadEnabled(context)) }
     var hudTunerConfig by remember { mutableStateOf(HudTunerPrefs.load(context)) }
+    // [V44b] Счётчик «тюнер только что включили»: панель разворачивается сама
+    // сразу после переключателя `HUD & 3D TUNER` в `DEV MENU`.
+    var hudTunerExpandSignal by remember { mutableIntStateOf(0) }
     val updateHudTuner: (HudTunerConfig) -> Unit = { next ->
         hudTunerConfig = next
         HudTunerPrefs.save(context, next)
@@ -3311,16 +3314,6 @@ fun VoidAlliancesApp(
                             },
                         )
                     }
-                    // [V44] Развёрнутая панель тюнера поверх HUD; чип `TUNER`
-                    // висит в свободном углу, пока тюнер включён.
-                    if (hudTunerEnabled && BuildConfig.ENABLE_DEV_MENU) {
-                        HudTunerOverlay(
-                            config = hudTunerConfig,
-                            onChange = updateHudTuner,
-                            onReset = { updateHudTuner(HudTunerConfig.DEFAULT) },
-                            modifier = Modifier.zIndex(70f),
-                        )
-                    }
                     if (showAdminPanel && BuildConfig.ENABLE_DEV_MENU) {
                         DevMenuDialog(
                             game = game,
@@ -3345,7 +3338,15 @@ fun VoidAlliancesApp(
                             hudChromeV41 = hudChromeV41,
                             onToggleHudChrome = toggleHudChrome,
                             hudTunerEnabled = hudTunerEnabled,
-                            onToggleHudTuner = toggleHudTuner,
+                            // [V44b] Включение сразу закрывает `DEV MENU`: чип и
+                            // панель тюнера живут в корневом слое, а не в модалке.
+                            onToggleHudTuner = { enabled ->
+                                toggleHudTuner(enabled)
+                                if (enabled) {
+                                    hudTunerExpandSignal++
+                                    showAdminPanel = false
+                                }
+                            },
                         )
                     }
 
@@ -3874,6 +3875,18 @@ fun VoidAlliancesApp(
                 }
                 }
             }
+        // [V44b] Тюнер живёт в корневом слое поверх HUD и шторок: он не
+        // зависит от `modalOpen`, поэтому чип и панель не исчезают вместе
+        // с `DEV MENU`.
+        if (hudTunerEnabled && BuildConfig.ENABLE_DEV_MENU) {
+            HudTunerOverlay(
+                config = hudTunerConfig,
+                onChange = updateHudTuner,
+                onReset = { updateHudTuner(HudTunerConfig.DEFAULT) },
+                expandSignal = hudTunerExpandSignal,
+                modifier = Modifier.zIndex(100f),
+            )
+        }
         // [V27-10] Сплэш/гейт объявлен последним в корневом `Box`: его
         // `BackHandler` регистрируется после общего, поэтому «Назад» под
         // гейтом обновления ничего не закрывает. Отрисовка — по zIndex 90f.

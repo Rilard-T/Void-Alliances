@@ -162,6 +162,9 @@ fun StarSystem3DView(
         if (pullBackToken > 0) renderer.beginPullBack(pullBackPlanetId)
     }
     var glView by remember { mutableStateOf<StarSystemGlSurfaceView?>(null) }
+    // [V44b] Ползунки тюнера применяются на GL-потоке и сразу просят кадр:
+    // без этого изменения 3D ждали ближайшего жеста или перехода камеры.
+    LaunchedEffect(tuner, glView) { glView?.applyTuner(tuner) }
     val currentOnBackgroundTap by rememberUpdatedState(onBackgroundTap)
     val currentOnPlanetTap by rememberUpdatedState(onPlanetTap)
     // [V24-01] Освобождаем ровно тот рендерер, который принадлежит этому view.
@@ -275,6 +278,12 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
         }
 
     internal val loop = AdaptiveRenderLoop(this, isActive = { renderer.isCameraActive() })
+
+    /** [V44b] Новый конфиг `HUD & 3D TUNER`: GL-поток + мгновенный кадр. */
+    fun applyTuner(config: HudTunerConfig) {
+        queueEvent { renderer.tuner = config }
+        if (!renderPaused) loop.start()
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
