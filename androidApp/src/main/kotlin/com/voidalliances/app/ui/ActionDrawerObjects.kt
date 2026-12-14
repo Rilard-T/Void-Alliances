@@ -248,7 +248,9 @@ fun AnomalyActionContent(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(bodyScroll),
+                .scrollEdgeFade()
+                .verticalScroll(bodyScroll)
+                .padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (originOptions.size > 1) {
@@ -486,12 +488,12 @@ fun AnomalyActionContent(
         if (anomalyHint != null) {
             VisorText(anomalyHint, style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
         }
-        VisorButton(
+        VisorPrimaryButton(
             label = if (peaceful) "СБОР / ИССЛЕДОВАНИЕ" else "БОЕВОЙ ВЫЛЕТ (PvE)",
             accent = if (peaceful) VisorColors.XylarAccent else accent,
             enabled = canLaunch && !missingRequired && (peacefulWithoutFlagship || (hasFlagship && hasCombatShip)),
             onClick = { onRaid(selectedOrigin, selectedFleet) },
-            modifier = Modifier.fillMaxWidth().height(26.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
         )
     }
 }
@@ -524,7 +526,8 @@ fun CitadelActionContent(
             maxLines = 2,
         )
         LazyColumn(
-            Modifier.fillMaxWidth().weight(1f),
+            Modifier.fillMaxWidth().weight(1f).scrollEdgeFade(),
+            contentPadding = PaddingValues(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item {

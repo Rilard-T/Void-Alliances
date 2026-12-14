@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import com.voidalliances.app.ui.hud.LocalHudTuner
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -460,17 +462,14 @@ fun ActiveOperationsHud(
         @Composable
         fun OperationsPanel() {
         if (expanded && !forceCollapse) {
-            // [V33-08] Окно `ОПЕРАЦИИ` шире и выше: строки налётов, цели и
-            // таймеры читаются без прокрутки, а кнопки `ВЕРНУТЬ`/ускорения
-            // получают комфортную зону нажатия. Высоту всё равно ограничивает
-            // родитель (`contentMaxHeight`) или безопасная зона экрана.
+            val tuner = LocalHudTuner.current
+            // [V33-08] Окно `ОПЕРАЦИИ` в едином стиле Visor HUD v2.2:
+            // единая скошенная шапка `VisorModalHeader` с кнопкой закрытия >= 40 dp.
             VisorPanel(
-                // [V27-06] Раскрытое окно `ОПЕРАЦИИ` стало крупным и информативным:
-                // ~440–500 dp в ширину и до 250 dp по высоте со скроллом.
                 modifier = if (hudStyle) {
-                    Modifier.widthIn(min = 440.dp, max = 500.dp).heightIn(max = 250.dp)
+                    Modifier.widthIn(min = 340.dp, max = 500.dp).heightIn(max = 270.dp)
                 } else {
-                    Modifier.widthIn(min = 300.dp, max = 380.dp).heightIn(max = 260.dp)
+                    Modifier.widthIn(min = 300.dp, max = 380.dp).heightIn(max = 270.dp)
                 },
                 accent = VisorColors.AccentPrimary,
                 containerAlpha = 0.97f,
@@ -478,70 +477,58 @@ fun ActiveOperationsHud(
                 consumeClicks = true,
                 contentPadding = PaddingValues(10.dp),
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                CompositionLocalProvider(
+                    LocalVisorModalBodyScale provides tuner.panelBodyTextScale.coerceIn(0.4f, 2.5f),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        HudGlyph(HudIcons.Tasks, 14.dp, HudColors.Accent)
-                        VisorText(
-                            "ОПЕРАЦИИ [$totalOps]",
-                            style = VisorType.micro,
-                            color = if (totalOps > 0) VisorColors.AccentHighlight else VisorColors.TextSecondary,
-                        )
-                    }
-                    VisorSecondaryButton(
-                        label = "✕",
+                    VisorModalHeader(
+                        title = "ОПЕРАЦИИ · $totalOps",
+                        hudIcon = HudIcons.Tasks,
                         accent = VisorColors.AccentPrimary,
-                        onClick = { setExpanded(false) },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                        modifier = Modifier.heightIn(min = 20.dp),
+                        onClose = { setExpanded(false) },
                     )
-                }
 
-                val resolvedMaxHeight = if (contentMaxHeight != Dp.Unspecified) {
-                    contentMaxHeight.coerceAtMost(if (hudStyle) 208.dp else 236.dp)
-                } else {
-                    if (hudStyle) 208.dp else 236.dp
-                }
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                        .heightIn(max = resolvedMaxHeight)
-                        .verticalScroll(rememberScrollState(), reverseScrolling = false),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (operations.isEmpty()) {
-                        // Короткое аккуратное состояние вместо громоздкой пустоты.
-                        VisorText(
-                            "АКТИВНЫХ ОПЕРАЦИЙ НЕТ",
-                            style = VisorType.micro,
-                            color = VisorColors.TextSecondary,
-                            modifier = Modifier.padding(vertical = 4.dp),
-                        )
+                    val resolvedMaxHeight = if (contentMaxHeight != Dp.Unspecified) {
+                        contentMaxHeight.coerceAtMost(if (hudStyle) 216.dp else 236.dp)
                     } else {
-                        operations.forEach { op ->
-                            OperationRow(
-                                tag = op.tag,
-                                tagColor = op.tagColor,
-                                icon = op.icon,
-                                title = op.title,
-                                status = op.status,
-                                detail = op.detail,
-                                progress = op.progress,
-                                actionLabel = op.actionLabel,
-                                actionShowVcIcon = op.actionShowVcIcon,
-                                actionEnabled = op.actionEnabled,
-                                recallLabel = op.recallLabel,
-                                onRecall = op.onRecall,
-                                accent = op.accent,
-                                onAction = op.onAction,
+                        if (hudStyle) 216.dp else 236.dp
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .heightIn(max = resolvedMaxHeight)
+                            .scrollEdgeFade()
+                            .verticalScroll(rememberScrollState(), reverseScrolling = false)
+                            .padding(bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (operations.isEmpty()) {
+                            // Короткое аккуратное состояние вместо громоздкой пустоты.
+                            VisorText(
+                                "АКТИВНЫХ ОПЕРАЦИЙ НЕТ",
+                                style = VisorType.micro,
+                                color = VisorColors.TextSecondary,
+                                modifier = Modifier.padding(vertical = 4.dp),
                             )
+                        } else {
+                            operations.forEach { op ->
+                                OperationRow(
+                                    tag = op.tag,
+                                    tagColor = op.tagColor,
+                                    icon = op.icon,
+                                    title = op.title,
+                                    status = op.status,
+                                    detail = op.detail,
+                                    progress = op.progress,
+                                    actionLabel = op.actionLabel,
+                                    actionShowVcIcon = op.actionShowVcIcon,
+                                    actionEnabled = op.actionEnabled,
+                                    recallLabel = op.recallLabel,
+                                    onRecall = op.onRecall,
+                                    accent = op.accent,
+                                    onAction = op.onAction,
+                                )
+                            }
                         }
                     }
                 }
@@ -611,7 +598,7 @@ private fun OperationRow(
                 detail,
                 style = VisorType.micro,
                 color = VisorColors.TextSecondary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

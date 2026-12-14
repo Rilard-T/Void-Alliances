@@ -615,7 +615,7 @@ fun SettingsDialog(
             consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
             modifier = Modifier
-                .fillMaxWidth(0.94f)
+                .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = spec.modalMaxWidth.coerceAtMost(specFallbackWidth))
                 .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(220.dp)),
         ) {
@@ -631,7 +631,9 @@ fun SettingsDialog(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
+                    .scrollEdgeFade()
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // --- 0. [V43] Компактный верхний блок: скорость времени и
@@ -749,12 +751,12 @@ fun SettingsDialog(
                             "МАСШТАБ HUD",
                             style = VisorType.micro,
                             color = VisorColors.TextPrimary,
-                            maxLines = 1,
-                            modifier = Modifier.widthIn(max = 88.dp),
+                            maxLines = 2,
+                            modifier = Modifier.widthIn(min = 76.dp, max = 112.dp),
                         )
                         Row(
                             Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             HudScalePrefs.PRESETS.forEach { preset ->
                                 val label = when (preset) {
@@ -767,8 +769,8 @@ fun SettingsDialog(
                                     selected = hudScale == preset,
                                     accent = VisorColors.AccentPrimary,
                                     onClick = { onSelectHudScale(preset) },
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 3.dp),
-                                    modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 28.dp),
                                 )
                             }
                         }
@@ -1035,7 +1037,7 @@ fun SettingsDialog(
                         VisorText("ЖУРНАЛ, СОХРАНЕНИЯ И СЦЕНА", style = VisorType.label, color = VisorColors.AccentHighlight)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             VisorSecondaryButton(
-                                label = "СКОПИРОВАТЬ ЛОГ",
+                                label = "КОПИР. ЛОГ",
                                 accent = VisorColors.AccentPrimary,
                                 onClick = {
                                     val entries = DevLog.entries.value
@@ -1045,10 +1047,11 @@ fun SettingsDialog(
                                     )
                                     reportDiagnostics("ЛОГ СКОПИРОВАН · ${entries.size} СТРОК")
                                 },
-                                modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 28.dp),
                             )
                             VisorSecondaryButton(
-                                label = "ЭКСПОРТ СЕЙВА",
+                                label = "ЭКСПОРТ",
                                 accent = VisorColors.AccentPrimary,
                                 onClick = {
                                     if (saveFile.exists()) {
@@ -1057,13 +1060,15 @@ fun SettingsDialog(
                                         reportDiagnostics("СЕЙВ ЕЩЁ НЕ СОЗДАН", true)
                                     }
                                 },
-                                modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 28.dp),
                             )
                             VisorSecondaryButton(
-                                label = "ИМПОРТ СЕЙВА",
+                                label = "ИМПОРТ",
                                 accent = VisorColors.AccentPrimary,
                                 onClick = { importSaveLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                                modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 28.dp),
                             )
                         }
                         diagStatus?.let { message ->
@@ -1084,22 +1089,25 @@ fun SettingsDialog(
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             VisorSecondaryButton(
-                                label = "СЛЕД. ПЛАНЕТА",
+                                label = "ПЛАНЕТА →",
                                 accent = VisorColors.AccentPrimary,
                                 onClick = onCyclePlanet,
-                                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 28.dp),
                             )
                             VisorSecondaryButton(
-                                label = "СЛЕД. БИОМ",
+                                label = "БИОМ →",
                                 accent = VisorColors.AccentPrimary,
                                 onClick = onCycleBiome,
-                                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 28.dp),
                             )
                             VisorSecondaryButton(
-                                label = "СБРОС СЦЕНЫ",
+                                label = "СБРОС",
                                 accent = VisorColors.AccentPrimary,
                                 onClick = onResetDebug,
-                                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 28.dp),
                             )
                         }
 
@@ -1124,7 +1132,7 @@ fun SettingsDialog(
                     "СБОРКА ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · $shaLabel · ВЫПУСК ${BuildConfig.BUILD_RUN}",
                     style = VisorType.micro,
                     color = VisorColors.TextSecondary.copy(alpha = 0.75f),
-                    maxLines = 1,
+                    maxLines = 2,
                 )
             }
         }

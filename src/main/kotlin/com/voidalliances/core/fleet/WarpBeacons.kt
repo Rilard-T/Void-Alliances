@@ -114,7 +114,7 @@ object WarpBeaconOps {
             builtAtMs = now
         )
         return state
-            .replaceWarpPlanet(planet.copy(resources = planet.resources - cost))
+            .replaceWarpPlanet(planet.copy(resources = (planet.resources - cost).nonNegative()))
             .copy(warpBeacons = state.warpBeacons + (planet.systemId to beacon))
     }
 
@@ -148,7 +148,7 @@ object WarpBeaconOps {
             active = true
         )
         return state
-            .replaceWarpPlanet(planet.copy(resources = planet.resources - cost))
+            .replaceWarpPlanet(planet.copy(resources = (planet.resources - cost).nonNegative()))
             .copy(warpBeacons = state.warpBeacons + (planet.systemId to repaired))
     }
 

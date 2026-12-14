@@ -2,6 +2,7 @@ package com.voidalliances.app.ui
 
 import com.voidalliances.core.combat.BattleOperationKind
 import com.voidalliances.core.combat.BattleReplay
+import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.combat.BattleVisualEvent
 import com.voidalliances.core.combat.BuildingDamageReport
@@ -160,6 +161,7 @@ fun BattleReplayHud(
         VisorModalHeader(
             title = reportHeaderTitle(report),
             subtitle = "${report.operationKind.title} · ${outcome}",
+            hudIcon = HudIcons.Target,
             onClose = onSkip,
             accent = headlineColor,
         )
@@ -1534,25 +1536,34 @@ fun BattleSummaryDialog(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         modifier = Modifier.zIndex(40f),
     ) {
-        VisorPanelShell(
+        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+        VisorPanel(
             accent = headlineColor,
-            containerAlpha = 0.97f,
+            containerAlpha = 0.98f,
+            consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 540.dp)
-                .heightIn(max = 320.dp),
+                .fillMaxWidth(visorModalWidthFraction())
+                .widthIn(max = spec.modalMaxWidth.coerceAtMost(560.dp))
+                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
         ) {
-            VisorModalHeader(
-                title = reportHeaderTitle(report),
-                subtitle = "${report.operationKind.title} · $outcome",
-                onClose = onDismiss,
-                accent = headlineColor,
-            )
-            Column(
-                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                VisorModalHeader(
+                    title = reportHeaderTitle(report),
+                    subtitle = "${report.operationKind.title} · $outcome",
+                    hudIcon = HudIcons.Target,
+                    onClose = onDismiss,
+                    accent = headlineColor,
+                )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .scrollEdgeFade()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                 VisorText(
                     "РАУНДЫ: ${report.spaceRounds} КОСМ. / ${report.groundRounds} НАЗ.",
                     style = VisorType.micro,
@@ -1621,22 +1632,23 @@ fun BattleSummaryDialog(
                     )
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (onWatchReplay != null) {
-                    // [V43] Тёмное стекло Visor вместо сплошной яркой заливки.
-                    VisorGlassButton(
-                        label = "СХЕМА БОЯ",
-                        onClick = onWatchReplay,
-                        accent = accent,
-                        modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (onWatchReplay != null) {
+                        // [V43] Тёмное стекло Visor вместо сплошной яркой заливки.
+                        VisorGlassButton(
+                            label = "СХЕМА БОЯ",
+                            onClick = onWatchReplay,
+                            accent = accent,
+                            modifier = Modifier.weight(1f).heightIn(min = 32.dp),
+                        )
+                    }
+                    VisorSecondaryButton(
+                        label = "ЗАКРЫТЬ",
+                        onClick = onDismiss,
+                        accent = VisorColors.TextSecondary,
+                        modifier = Modifier.weight(1f).heightIn(min = 32.dp),
                     )
                 }
-                VisorSecondaryButton(
-                    label = "ЗАКРЫТЬ",
-                    onClick = onDismiss,
-                    accent = VisorColors.TextSecondary,
-                    modifier = Modifier.weight(1f).heightIn(min = 26.dp),
-                )
             }
         }
     }

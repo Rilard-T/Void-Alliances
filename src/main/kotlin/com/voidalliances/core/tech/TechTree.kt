@@ -160,13 +160,18 @@ object TechTree {
         var next = state
         val seed = next.seed.takeIf { it != 0L } ?: worldSeed.takeIf { it != 0L } ?: 1L
         if (next.seed != seed) next = next.copy(seed = seed)
-        // Автозавершение, если исследование уже должно было закончиться.
+        // Автозавершение, если исследование уже должно было закончиться,
+        // или очистка битой/неизвестной записи исследования (защита от вечно зависшего таймера).
         val research = next.research
-        if (research != null && research.completesAt in 1..now) {
-            next = next.copy(
-                completed = next.completed + research.techId,
-                research = null
-            )
+        if (research != null) {
+            if (byId(research.techId) == null) {
+                next = next.copy(research = null)
+            } else if (research.completesAt <= now) {
+                next = next.copy(
+                    completed = next.completed + research.techId,
+                    research = null
+                )
+            }
         }
         return next
     }

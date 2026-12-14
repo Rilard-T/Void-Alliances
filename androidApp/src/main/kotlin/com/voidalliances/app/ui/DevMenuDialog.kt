@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.app.debug.DevLog
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.model.AnomalyType
@@ -139,34 +140,31 @@ fun DevMenuDialog(
             accent = accent,
             containerAlpha = 0.98f,
             consumeClicks = true,
-            contentPadding = PaddingValues(14.dp),
+            contentPadding = PaddingValues(12.dp),
             modifier = Modifier
                 // [V44] Ширина модалки — из `HUD & 3D TUNER` (`МЕНЮ`).
-                .fillMaxWidth(
-                    com.voidalliances.app.ui.hud.LocalHudTuner.current.modalWidthFraction
-                        .coerceIn(0.6f, 1f),
-                )
-                .widthIn(max = spec.modalMaxWidth.coerceAtMost(480.dp))
-                .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(220.dp)),
+                .fillMaxWidth(visorModalWidthFraction())
+                .widthIn(max = spec.modalMaxWidth.coerceAtMost(520.dp))
+                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(220.dp)),
         ) {
             VisorModalHeader(
                 title = "DEV MENU",
+                subtitle = "ИНСТРУМЕНТЫ ОТЛАДКИ И БАЛАНСА",
+                hudIcon = HudIcons.Wrench,
                 onClose = onDismiss,
                 accent = accent,
             )
             Spacer(Modifier.height(6.dp))
 
             // Вкладки закреплены в шапке
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                tabs.forEachIndexed { idx, title ->
-                    VisorButton(
-                        label = title,
-                        accent = if (selectedTab == idx) VisorColors.VesperaAccent else VisorColors.AegisAccent,
-                        onClick = { selectedTab = idx },
-                        modifier = Modifier.weight(1f).height(26.dp),
-                    )
-                }
-            }
+            VisorTabStrip(
+                tabs = tabs.map { it to null },
+                selectedIndex = selectedTab,
+                accent = accent,
+                onSelect = { selectedTab = it },
+                height = 26.dp,
+                modifier = Modifier.fillMaxWidth(),
+            )
             // [V24-20] Демо-карта живёт только в памяти и не трогает сейв:
             // выключение мгновенно возвращает обычную галактику игрока.
             Spacer(Modifier.height(6.dp))
@@ -176,16 +174,17 @@ fun DevMenuDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 VisorChip(
-                    label = "Демо Галактики · 300 систем",
+                    label = "Демо 300 систем",
                     selected = galaxyDemoEnabled,
                     accent = VisorColors.VesperaAccent,
                     onClick = { onToggleGalaxyDemo(!galaxyDemoEnabled) },
                 )
                 VisorText(
-                    if (galaxyDemoEnabled) "ВКЛ · ВХОД В СИСТЕМУ ЗАБЛОКИРОВАН" else "ВЫКЛ · РЕАЛЬНЫЙ СЕЙВ",
+                    if (galaxyDemoEnabled) "ВКЛ · ВХОД ЗАБЛОКИРОВАН" else "ВЫКЛ · РЕАЛЬНЫЙ СЕЙВ",
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
-                    maxLines = 1,
+                    maxLines = 2,
+                    modifier = Modifier.weight(1f),
                 )
             }
             // [V41a] Мгновенное переключение каркаса HUD без перезапуска игры.
@@ -242,7 +241,9 @@ fun DevMenuDialog(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
+                    .scrollEdgeFade()
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 14.dp),
             ) {
                 when (selectedTab) {
                     0 -> DevResourcesTab(

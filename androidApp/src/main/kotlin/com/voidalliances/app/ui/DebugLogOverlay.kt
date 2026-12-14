@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.voidalliances.app.debug.DevLog
+import com.voidalliances.app.ui.hud.HudIcons
 
 @Composable
 fun DebugLogOverlay(
@@ -51,38 +52,42 @@ fun DebugLogOverlay(
             accent = VisorColors.AccentPrimary,
             containerAlpha = 0.98f,
             consumeClicks = true,
-            contentPadding = PaddingValues(14.dp),
+            contentPadding = PaddingValues(12.dp),
             modifier = Modifier
-                .fillMaxWidth(0.92f)
+                .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = spec.modalMaxWidth)
-                .heightIn(max = (maxHeight * 0.88f).coerceAtLeast(220.dp)),
+                .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(220.dp)),
         ) {
             VisorModalHeader(
                 title = "DEBUG LOG",
+                subtitle = "СТРОК В БУФЕРЕ: ${entries.size}",
+                hudIcon = HudIcons.Codex,
                 onClose = onClose,
                 accent = VisorColors.AccentPrimary,
                 trailingExtra = {
-                    VisorButton(
+                    VisorSecondaryButton(
                         label = "ОЧИСТИТЬ",
-                        accent = VisorColors.TextSecondary,
+                        accent = VisorColors.AccentPrimary,
                         onClick = { DevLog.clear() },
-                        modifier = Modifier.width(84.dp).height(24.dp),
+                        modifier = Modifier.heightIn(min = 32.dp),
                     )
                 },
             )
             LazyColumn(
                 state = listState,
+                contentPadding = PaddingValues(top = 6.dp, bottom = 14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(top = 8.dp),
+                    .scrollEdgeFade(),
             ) {
                 items(entries) { line ->
                     VisorText(
                         line,
                         style = VisorType.micro,
                         color = VisorColors.TextDim,
-                        modifier = Modifier.padding(bottom = 2.dp),
+                        maxLines = 3,
+                        modifier = Modifier.padding(bottom = 3.dp),
                     )
                 }
             }

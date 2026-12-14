@@ -2,6 +2,7 @@ package com.voidalliances.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -75,7 +77,7 @@ fun EmpireOverviewDialog(
             consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
             modifier = Modifier
-                .fillMaxWidth(0.94f)
+                .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = cardMaxWidth)
                 .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
         ) {
@@ -94,17 +96,27 @@ fun EmpireOverviewDialog(
                 if (ownedPlanets.isNotEmpty()) {
                     VisorStatWell(Modifier.fillMaxWidth()) {
                         VisorText("КАЗНА:", style = VisorType.micro, color = VisorColors.TextSecondary)
-                        HudStatTag(HudIcons.Metal, "MTL ${formatAmount(totalMetal)}", textColor = HudColors.TextPrimary)
-                        HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(totalGas)}", textColor = HudColors.TextPrimary)
-                        HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(totalCrystals)}", textColor = HudColors.TextPrimary)
-                        HudStatTag(HudIcons.Core, "VC ${state.player.voidCores}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            HudStatTag(HudIcons.Metal, "MTL ${formatAmount(totalMetal)}", textColor = HudColors.TextPrimary)
+                            HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(totalGas)}", textColor = HudColors.TextPrimary)
+                            HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(totalCrystals)}", textColor = HudColors.TextPrimary)
+                            HudStatTag(HudIcons.Core, "VC ${state.player.voidCores}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
+                        }
                     }
                 }
 
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false),
+                        .weight(1f, fill = false)
+                        .scrollEdgeFade(),
+                    contentPadding = PaddingValues(bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (ownedPlanets.isEmpty()) {
@@ -189,6 +201,7 @@ private fun EmpireColonyRow(
                     planet.name.uppercase(Locale.US),
                     style = VisorType.label,
                     color = if (selected) VisorColors.AccentHighlight else VisorColors.TextPrimary,
+                    maxLines = 2,
                     modifier = Modifier.weight(1f),
                 )
                 VisorBadge(
@@ -268,7 +281,7 @@ private fun EmpireColonyRow(
                                 carrierText.uppercase(Locale.US),
                                 style = VisorType.micro,
                                 color = VisorColors.TextPrimary,
-                                maxLines = 1,
+                                maxLines = 2,
                             )
                         }
                     }

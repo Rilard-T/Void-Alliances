@@ -1,5 +1,21 @@
 # PROJECT_STATUS.md — Void Alliances: Starlight
 
+## `[V46d]` — ночной аудит модальных окон (Visor HUD v2.2), укрепление `core` и расширение тестов
+
+- **Проверка:** `gradle test` — `BUILD SUCCESSFUL` (411 PASSED, 0 FAILED, 0 SKIPPED); `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.
+- **Нетронутые файлы утренней проверки:** `HudChrome.kt`, `StarSystemRenderer.kt`, `Shaders.kt`, `GlProgram.kt`, `ActionDrawerPlanet.kt`, `MapLayers.kt`, `HudTunerConfig.kt` не изменялись.
+- **Единый стиль Visor HUD v2.2 и тюнер во всех модалках (`VisorStyle.kt`, `VoidAlliancesApp.kt`, `TechScreen.kt`, `ContractsScreen.kt`, `FleetTroopScreen.kt`, `EmpireOverviewDialog.kt`, `PrologueDialog.kt`, `TopTelemetryBar.kt`, `AllianceChatModal.kt`, `ActiveOperationsHud.kt`, `BattleReplayHud.kt`, `DevMenuDialog.kt`, `DebugLogOverlay.kt`, `ActionDrawer.kt`, `ActionDrawerBuildingSlots.kt`, `ActionDrawerObjects.kt`):**
+  - `VisorPanel`, `VisorPanelShell`, `VisorStatWell` и `VisorModalHeader` подключены к `HudTunerConfig.panelBgAlpha` и `panelBorderAlpha`; в `VisorModalHeader` добавлена скошенная тактическая шапка v2.2, масштабирование `fontSize`/`lineHeight` по `panelTitleTextScale`/`panelBodyTextScale`, перенос длинных заголовков до 2 строк и кнопка закрытия `✕` с тач-таргетом `>= 40 dp`.
+  - В `VisorModalBackdrop` перенесены `modalOffsetX/Y`, `modalWidthScale/HeightScale` и `.tunerTarget(MODAL_WINDOW)` на контейнер окна (без сжатия полноэкранного scrim и без двойного сдвига во вложенных подтверждениях), а через `LocalVisorModalBodyScale` и `visorModalWidthFraction()` все модалки честно применяют `panelBodyTextScale` и `modalWidthFraction`.
+  - Унифицированы шапки и корпуса окон `ОПЕРАЦИИ`, `ActionDrawer`, `ПРОЛОГ`, `ПОКА ВАС НЕ БЫЛО` (со скроллом и закреплённой кнопкой `OK`), `СЛОТЫ КОЛОНИИ`, `ВЫХОД ИЗ ПРИЛОЖЕНИЯ`, `ОТЧЁТ БОЯ`, `НОВЫЙ КОМАНДИР`.
+  - Устранена обрезка текста и кнопок на мобильном ландшафте (`referenceHeight = 640f`): вынесены в отдельные строки требования технологий и кнопки активного исследования (`TechScreen`), расширен блок склада и наград без `124 dp` сжатия (`ContractsScreen`), разнесены кнопки дипломатии в 2-строчные карточки (`AllianceChatModal`), снята теснота шапки флагмана (`FleetTroopScreen`) и ускорения стройки (`ActionDrawerBuildingSlots`), добавлен нижний запас прокрутки и `.scrollEdgeFade()` во все длинные списки.
+- **Аудит и багфиксы `core` (`Resources.kt`, `Economy.kt`, `PrologueTracker.kt`, `CombatEngine.kt`, `LocalAuthoritativeServer.kt`, `TechTree.kt`, `WarpBeacons.kt`):**
+  - `Resources`: добавлен `nonNegative()`, защита `accrued` от отрицательного/NaN времени и отрицательных ставок без уничтожения уже имеющегося избытка склада; `covers` отклоняет нечисловые цены.
+  - `Economy`: нулевые карты флота (`count <= 0`) дают `0L` в `travelSeconds`/`anomalyTravelSeconds`; защита от деления на ноль и отрицательных уровней/количеств в `upgradeCost`, `upgradeDurationSeconds`, `shipCost`, `orbitalDefenseCost`, `productionPerSecond`.
+  - `PrologueTracker`: чужие и пиратские флоты в `state.fleets` больше не закрывают шаги `expedition_sent`, `first_ship` и `barracks_marines`; эскорт в ангаре флагмана (`flagshipLoads`) учитывается в `first_ship`.
+  - `CombatEngine`, `LocalAuthoritativeServer`, `TechTree`, `WarpBeacons`: защита от отрицательных остатков на границе `EPSILON` и нулевого `hpPerUnit`; в `advancePlanet` истёкшие стройки завершаются даже при `planet.resources.serverTimestamp == now`; `completeProduction` игнорирует отрицательные заказы; `TechTree.normalize` самовосстанавливается от битых/нулевых таймеров исследований.
+- **Новые детерминированные тесты (`src/test/kotlin/com/voidalliances/core/CorePreV44AuditTest.kt`):** 10 тестов на экономику/склады (`MTL`, `GAS`, `CRY`, `VC`), асимметричные бонусы фракций (`Эгида`, `Пакт Весперы`, `Ксилар`, `Пираты`), тактический бой и реплеи, варп-перелёты/маяки, пролог и очереди улучшений/исследований.
+
 ## `[V46c]` — сняты потолки ширины и высоты правой панели на экране `БАЗА`
 
 - **Проверка:** `gradle test` — `BUILD SUCCESSFUL` (0 FAILED); `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.

@@ -234,7 +234,7 @@ class CombatEngine {
         val updatedPlanet = if (isPlanetCaptured) {
             groundOutcome.planet.copy(
                 ownerId = setup.attacker.playerId,
-                resources = setup.planet.resources - lootedResources,
+                resources = (setup.planet.resources - lootedResources).nonNegative(),
                 garrison = attackerTroopSurvivors,
                 stationedFleet = attackerShipSurvivors
             )
@@ -401,7 +401,7 @@ class CombatEngine {
             )
 
             if (outcome.unitsLost > 0) {
-                val explosionScale = (outcome.unitsLost.toDouble() / volley.target.initialUnitCount)
+                val explosionScale = (outcome.unitsLost.toDouble() / volley.target.initialUnitCount.coerceAtLeast(1))
                     .coerceIn(0.15, 1.0)
                 events += UnitDestroyed(
                     timestampMs = at + 60L + index,
@@ -610,17 +610,18 @@ class CombatEngine {
      * кораблей. Если груз не помещается, все ресурсы урезаются пропорционально.
      */
     private fun calculateLoot(planetResources: Resources, survivingShips: Map<ShipType, Int>): Resources {
-        if (planetResources.metal <= 0.0 && planetResources.gas <= 0.0 && planetResources.crystals <= 0.0) {
+        val clean = planetResources.nonNegative()
+        if (clean.totalUnits <= 0.0) {
             return Resources()
         }
-        val desired = planetResources * CombatRules.LOOT_FRACTION
+        val desired = clean * CombatRules.LOOT_FRACTION
         // Трофейный отсек носителя считается отдельно от ресурсного трюма:
         // у флагмана его нет, но добыча с захваченной планеты возвращается.
         val capacity = FleetLoadout.lootCapacity(survivingShips)
-        if (capacity <= 0.0) return Resources()
+        if (capacity <= 0.0 || desired.totalUnits <= 0.0) return Resources()
 
         val ratio = if (desired.totalUnits > capacity) capacity / desired.totalUnits else 1.0
-        return desired * ratio
+        return (desired * ratio).nonNegative()
     }
 
     private fun turretLevel(planet: Planet): Int =
@@ -697,12 +698,13 @@ class CombatEngine {
         val shieldPerUnit: Double,
         val damagePerUnit: Double
     ) {
-        val initialUnitCount: Int = initialCount
-        var unitCount: Int = initialCount
+        val safeHpPerUnit: Double = hpPerUnit.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
+        val initialUnitCount: Int = initialCount.coerceAtLeast(0)
+        var unitCount: Int = initialUnitCount
             private set
-        var hpPool: Double = initialCount * hpPerUnit
+        var hpPool: Double = initialUnitCount * safeHpPerUnit
             private set
-        var shieldPool: Double = initialCount * shieldPerUnit
+        var shieldPool: Double = initialUnitCount * (shieldPerUnit.takeIf { it.isFinite() && it > 0.0 } ?: 0.0)
             private set
 
         val initialHpPool: Double = hpPool
@@ -712,7 +714,7 @@ class CombatEngine {
             get() = unitCount > 0
 
         fun applyDamage(incoming: Double): DamageOutcome {
-            if (!alive || incoming <= 0.0) {
+            if (!alive || !incoming.isFinite() || incoming <= 0.0) {
                 return DamageOutcome(0, remainingShieldRatio())
             }
 
@@ -720,7 +722,7 @@ class CombatEngine {
                 // 75% гасит щит, 25% всегда проходит в корпус — так щит не делает
                 // отряд неуязвимым и одновременно сохраняет смысл его пула.
                 val absorbed = min(shieldPool, incoming * CombatRules.SHIELD_ABSORPTION_RATIO)
-                shieldPool -= absorbed
+                shieldPool = (shieldPool - absorbed).coerceAtLeast(0.0)
                 hpPool -= incoming * CombatRules.SHIELD_LEAK_RATIO
             } else {
                 hpPool -= incoming
@@ -730,7 +732,7 @@ class CombatEngine {
             unitCount = if (hpPool <= 0.0) {
                 0
             } else {
-                ceil(hpPool / hpPerUnit).toInt().coerceAtMost(previousCount)
+                ceil(hpPool / safeHpPerUnit).toInt().coerceAtMost(previousCount)
             }
             if (unitCount == 0) {
                 hpPool = 0.0

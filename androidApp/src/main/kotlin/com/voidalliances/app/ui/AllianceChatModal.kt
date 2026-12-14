@@ -149,7 +149,7 @@ fun AllianceCompactModal(
             consumeClicks = true,
             contentPadding = PaddingValues(10.dp),
             modifier = Modifier
-                .fillMaxWidth(0.94f)
+                .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = spec.modalMaxWidth.coerceAtMost(560.dp))
                 .heightIn(max = maxPanelHeight),
         ) {
@@ -248,7 +248,9 @@ fun AllianceCompactModal(
                             Modifier
                                 .fillMaxWidth()
                                 .weight(1f, fill = false)
-                                .verticalScroll(rememberScrollState()),
+                                .scrollEdgeFade()
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             PendingApplicationsSection(
@@ -336,7 +338,9 @@ private fun AllianceDiplomacyTab(
     Column(
         modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
+            .scrollEdgeFade()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
@@ -425,54 +429,67 @@ private fun DiplomacyTargetRow(
         DiplomaticStatus.NEUTRAL -> VisorColors.TextSecondary
         DiplomaticStatus.ENEMY -> VisorColors.Danger
     }
-    VisorStatWell(
+    VisorPanelShell(
+        accent = statusColor,
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
     ) {
-        HudGlyph(
-            icon = HudIcons.Emblem,
-            tint = statusColor,
-            size = 14.dp,
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            VisorText(title, style = VisorType.micro, color = VisorColors.TextPrimary, maxLines = 1)
-            VisorText(subtitle, style = VisorType.micro, color = VisorColors.TextSecondary, maxLines = 1)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HudGlyph(
+                icon = HudIcons.Emblem,
+                tint = statusColor,
+                size = 14.dp,
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                VisorText(title, style = VisorType.micro, color = VisorColors.TextPrimary, maxLines = 2)
+                VisorText(subtitle, style = VisorType.micro, color = VisorColors.TextSecondary, maxLines = 1)
+            }
+            VisorBadge(text = status.displayName.uppercase(Locale.US), color = statusColor)
         }
-        VisorBadge(text = status.displayName.uppercase(Locale.US), color = statusColor)
-        if (canManage) {
-            VisorChip(
-                label = "СОЮЗ",
-                selected = status == DiplomaticStatus.ALLY,
-                accent = VisorColors.AccentPrimary,
-                onClick = { onSetStatus(DiplomaticStatus.ALLY) },
-                modifier = Modifier.heightIn(min = 22.dp),
-            )
-            VisorChip(
-                label = "НЕЙТР",
-                selected = status == DiplomaticStatus.NEUTRAL,
-                accent = VisorColors.AccentPrimary,
-                onClick = { onSetStatus(DiplomaticStatus.NEUTRAL) },
-                modifier = Modifier.heightIn(min = 22.dp),
-            )
-            VisorChip(
-                label = "ВРАГ",
-                selected = status == DiplomaticStatus.ENEMY,
-                accent = VisorColors.Danger,
-                onClick = { onSetStatus(DiplomaticStatus.ENEMY) },
-                modifier = Modifier.heightIn(min = 22.dp),
-            )
-        } else {
-            VisorSecondaryButton(
-                label = "ЗАПРОС СОЮЗА",
-                accent = VisorColors.AccentPrimary,
-                onClick = onRequestAlly,
-                modifier = Modifier.heightIn(min = 22.dp),
-            )
-            VisorDangerButton(
-                label = "ТРЕВОГА",
-                onClick = onRequestEnemy,
-                modifier = Modifier.heightIn(min = 22.dp),
-            )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (canManage) {
+                VisorChip(
+                    label = "СОЮЗ",
+                    selected = status == DiplomaticStatus.ALLY,
+                    accent = VisorColors.AccentPrimary,
+                    onClick = { onSetStatus(DiplomaticStatus.ALLY) },
+                    modifier = Modifier.weight(1f).heightIn(min = 28.dp),
+                )
+                VisorChip(
+                    label = "НЕЙТР",
+                    selected = status == DiplomaticStatus.NEUTRAL,
+                    accent = VisorColors.AccentPrimary,
+                    onClick = { onSetStatus(DiplomaticStatus.NEUTRAL) },
+                    modifier = Modifier.weight(1f).heightIn(min = 28.dp),
+                )
+                VisorChip(
+                    label = "ВРАГ",
+                    selected = status == DiplomaticStatus.ENEMY,
+                    accent = VisorColors.Danger,
+                    onClick = { onSetStatus(DiplomaticStatus.ENEMY) },
+                    modifier = Modifier.weight(1f).heightIn(min = 28.dp),
+                )
+            } else {
+                VisorSecondaryButton(
+                    label = "ЗАПРОС СОЮЗА",
+                    accent = VisorColors.AccentPrimary,
+                    onClick = onRequestAlly,
+                    modifier = Modifier.weight(1f).heightIn(min = 28.dp),
+                )
+                VisorDangerButton(
+                    label = "ТРЕВОГА",
+                    onClick = onRequestEnemy,
+                    modifier = Modifier.weight(1f).heightIn(min = 28.dp),
+                )
+            }
         }
     }
 }
@@ -829,7 +846,9 @@ private fun NoAllianceBody(
     Column(
         modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
+            .scrollEdgeFade()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         VisorText("ВЫ НЕ СОСТОИТЕ В АЛЬЯНСЕ", style = VisorType.micro, color = VisorColors.TextSecondary)

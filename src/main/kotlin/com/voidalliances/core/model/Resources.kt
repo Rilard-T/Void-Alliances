@@ -47,23 +47,45 @@ data class Resources(
         serverTimestamp = serverTimestamp
     )
 
+    /** Приводит ресурсы к неотрицательным конечным значениям (защита от `-1e-7` и `NaN`). */
+    fun nonNegative(): Resources = Resources(
+        metal = metal.takeIf { it.isFinite() && it > 0.0 } ?: 0.0,
+        gas = gas.takeIf { it.isFinite() && it > 0.0 } ?: 0.0,
+        crystals = crystals.takeIf { it.isFinite() && it > 0.0 } ?: 0.0,
+        serverTimestamp = serverTimestamp
+    )
+
     /** Хватает ли ресурсов на оплату [cost]. Эпсилон гасит ошибку Double. */
     fun covers(cost: Resources): Boolean =
-        metal + EPSILON >= cost.metal &&
+        cost.metal.isFinite() && cost.gas.isFinite() && cost.crystals.isFinite() &&
+            metal + EPSILON >= cost.metal &&
             gas + EPSILON >= cost.gas &&
             crystals + EPSILON >= cost.crystals
 
     /**
      * Начисление добычи за [seconds] секунд с интенсивностью [ratePerSecond].
-     * Каждый ресурс отдельно ограничивается вместимостью склада [capacityPerResource].
+     * Каждый ресурс отдельно ограничивается вместимостью склада [capacityPerResource],
+     * не теряя уже имеющийся избыток (награды, трофеи, контракты) и не уходя в минус.
      */
-    fun accrued(ratePerSecond: Resources, seconds: Double, capacityPerResource: Double): Resources =
-        Resources(
-            metal = (metal + ratePerSecond.metal * seconds).coerceAtMost(capacityPerResource),
-            gas = (gas + ratePerSecond.gas * seconds).coerceAtMost(capacityPerResource),
-            crystals = (crystals + ratePerSecond.crystals * seconds).coerceAtMost(capacityPerResource),
+    fun accrued(ratePerSecond: Resources, seconds: Double, capacityPerResource: Double): Resources {
+        val safeSeconds = if (seconds.isFinite() && seconds > 0.0) seconds else 0.0
+        val cap = if (capacityPerResource.isFinite() && capacityPerResource > 0.0) capacityPerResource else 0.0
+
+        fun accrueOne(current: Double, rate: Double): Double {
+            val base = current.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+            val safeRate = rate.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+            if (safeSeconds <= 0.0 || safeRate <= 0.0) return base
+            val ceiling = maxOf(base, cap)
+            return (base + safeRate * safeSeconds).coerceAtMost(ceiling)
+        }
+
+        return Resources(
+            metal = accrueOne(metal, ratePerSecond.metal),
+            gas = accrueOne(gas, ratePerSecond.gas),
+            crystals = accrueOne(crystals, ratePerSecond.crystals),
             serverTimestamp = serverTimestamp
         )
+    }
 
     companion object {
         const val EPSILON = 1e-6

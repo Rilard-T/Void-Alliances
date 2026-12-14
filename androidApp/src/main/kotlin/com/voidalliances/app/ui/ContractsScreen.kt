@@ -96,9 +96,9 @@ fun ContractsScreen(
             accent = accent,
             containerAlpha = 0.98f,
             consumeClicks = true,
-            contentPadding = PaddingValues(14.dp),
+            contentPadding = PaddingValues(12.dp),
             modifier = Modifier
-                .fillMaxWidth(0.94f)
+                .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = cardMaxWidth)
                 .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
         ) {
@@ -141,17 +141,10 @@ fun ContractsScreen(
                 val targetContracts = expandedId
                     ?.let { id -> offers.firstOrNull { it.id == id }?.let(::listOf) }
                     ?: offers.ifEmpty { listOfNotNull(activeContract) }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // [V24-12] Чипы склада живут в своей клипованной полосе:
-                    // они больше не рисуются поверх правого блока остатков
-                    // (артефакт «UА СКЛАД») и не режутся о край экрана.
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .clipToBounds()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -161,7 +154,7 @@ fun ContractsScreen(
                             if (activeContract != null) {
                                 "АКТИВ: " + shortLabel(
                                     activeContract.title.ifBlank { activeContract.kind.displayName },
-                                    18,
+                                    22,
                                 )
                             } else {
                                 "АКТИВ: НЕТ"
@@ -186,44 +179,44 @@ fun ContractsScreen(
                                 contract.remainingAmount > 0 &&
                                     planet.resources.amountOf(contract.resource) >= contract.remainingAmount
                             }
-                        VisorChip(
-                            label = planet.name.uppercase(Locale.US),
-                            selected = planet.id == selectedPlanet?.id,
-                            accent = VisorColors.AccentPrimary,
-                            leading = {
-                                Box(
-                                    Modifier
-                                        .size(6.dp)
-                                        .background(
-                                            if (hasEnough) VisorColors.AccentHighlight else VisorColors.TextSecondary.copy(alpha = 0.45f),
-                                            CircleShape,
-                                        ),
-                                )
-                            },
-                            onClick = { planetId = planet.id },
-                            // [V33-14] Компактный чип: в полосу помещается больше
-                            // колоний (`UMBRA REACH` целиком), а прокрутка остаётся
-                            // горизонтальной и без обрезки по словам.
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
-                            modifier = Modifier.heightIn(min = 22.dp),
-                        )
+                            VisorChip(
+                                label = planet.name.uppercase(Locale.US),
+                                selected = planet.id == selectedPlanet?.id,
+                                accent = VisorColors.AccentPrimary,
+                                leading = {
+                                    Box(
+                                        Modifier
+                                            .size(6.dp)
+                                            .background(
+                                                if (hasEnough) VisorColors.AccentHighlight else VisorColors.TextSecondary.copy(alpha = 0.45f),
+                                                CircleShape,
+                                            ),
+                                    )
+                                },
+                                onClick = { planetId = planet.id },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                                modifier = Modifier.heightIn(min = 24.dp),
+                            )
                         }
                     }
                     if (selectedPlanet != null) {
                         VisorStatWell(
-                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         ) {
                             HudGlyph(HudIcons.Box, 13.dp, HudColors.Accent)
-                            // [V33-14] `СКЛАД` компактный: одна строка ресурсов
-                            // с переносом, чтобы правый край не уезжал за экран.
-                            VisorText(
-                                formatResources(selectedPlanet.resources),
-                                style = VisorType.micro,
-                                color = VisorColors.TextPrimary,
-                                maxLines = 2,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 124.dp),
-                            )
+                            Row(
+                                Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                HudStatTag(HudIcons.Metal, "MTL ${formatAmount(selectedPlanet.resources.metal)}", textColor = HudColors.TextPrimary)
+                                HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(selectedPlanet.resources.gas)}", textColor = HudColors.TextPrimary)
+                                HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(selectedPlanet.resources.crystals)}", textColor = HudColors.TextPrimary)
+                                HudStatTag(HudIcons.Core, "VC ${state.player.voidCores}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
+                            }
                         }
                     }
                 }
@@ -233,7 +226,9 @@ fun ContractsScreen(
                 LazyColumn(
                     Modifier
                         .fillMaxWidth()
-                        .weight(1f),
+                        .weight(1f)
+                        .scrollEdgeFade(),
+                    contentPadding = PaddingValues(bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     item(key = "refresh") {
@@ -459,12 +454,13 @@ private fun RefreshRow(
         )
         if (!windowOpen && anyBrokerFree) {
             VisorSecondaryButton(
-                label = "УСКОРИТЬ · $cost VC",
+                label = "УСКОР. · $cost VC",
                 accent = VisorColors.AccentPrimary,
                 enabled = voidCores >= cost,
                 leading = { HudGlyph(HudIcons.Core, 12.dp, VisorColors.VoidCores) },
                 onClick = onSpeedUpRefresh,
-                modifier = Modifier.heightIn(min = 24.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+                modifier = Modifier.heightIn(min = 28.dp),
             )
         }
     }
@@ -582,7 +578,7 @@ private fun ContractCard(
                     contract.title,
                     style = VisorType.label,
                     color = VisorColors.TextPrimary,
-                    maxLines = 1,
+                    maxLines = 2,
                     modifier = Modifier.weight(1f),
                 )
                 VisorBadge(
@@ -638,17 +634,25 @@ private fun ContractCard(
             )
             VisorStatWell(Modifier.fillMaxWidth()) {
                 VisorText("НАГРАДА:", style = VisorType.micro, color = VisorColors.TextSecondary)
-                if (contract.reward.metal > 0.5) HudStatTag(HudIcons.Metal, "MTL ${formatAmount(contract.reward.metal)}", textColor = HudColors.TextPrimary)
-                if (contract.reward.gas > 0.5) HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(contract.reward.gas)}", textColor = HudColors.TextPrimary)
-                if (contract.reward.crystals > 0.5) HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(contract.reward.crystals)}", textColor = HudColors.TextPrimary)
-                if (contract.rewardVoidCores > 0L) HudStatTag(HudIcons.Core, "VC ${contract.rewardVoidCores}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (contract.reward.metal > 0.5) HudStatTag(HudIcons.Metal, "MTL ${formatAmount(contract.reward.metal)}", textColor = HudColors.TextPrimary)
+                    if (contract.reward.gas > 0.5) HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(contract.reward.gas)}", textColor = HudColors.TextPrimary)
+                    if (contract.reward.crystals > 0.5) HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(contract.reward.crystals)}", textColor = HudColors.TextPrimary)
+                    if (contract.rewardVoidCores > 0L) HudStatTag(HudIcons.Core, "VC ${contract.rewardVoidCores}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
+                }
                 VisorBadge(text = "+${contract.reputationGain} РЕП.", color = VisorColors.AccentHighlight)
             }
             VisorText(
-                "НА СКЛАДЕ КОЛОНИИ: ${available.toInt()} ${contract.resource.shortLabel}",
+                "НА СКЛАДЕ КОЛОНИИ: ${formatAmount(available)} ${contract.resource.shortLabel}",
                 style = VisorType.micro,
                 color = if (available >= 1.0) VisorColors.TextSecondary else VisorColors.Danger,
-                maxLines = 1,
+                maxLines = 2,
             )
 
             if (contract.status == com.voidalliances.core.contracts.ContractStatus.OFFERED) {
@@ -662,19 +666,22 @@ private fun ContractCard(
                         accent = VisorColors.AccentPrimary,
                         enabled = !expired && planet != null,
                         onClick = onAccept,
-                        modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 30.dp),
                     )
                     VisorSecondaryButton(
                         label = "ЗАМЕНИТЬ",
                         accent = VisorColors.AccentPrimary,
                         enabled = !expired,
                         onClick = onReplace,
-                        modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 30.dp),
                     )
                     VisorDangerButton(
                         label = "ОТКАЗАТЬСЯ",
                         onClick = onDeclineRequest,
-                        modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 30.dp),
                     )
                 }
             } else {
@@ -687,12 +694,14 @@ private fun ContractCard(
                         accent = VisorColors.AccentPrimary,
                         enabled = available >= 1.0 && !expired,
                         onClick = onDeliver,
-                        modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 30.dp),
                     )
                     VisorDangerButton(
                         label = "ОТКАЗАТЬСЯ",
                         onClick = onDeclineRequest,
-                        modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 30.dp),
                     )
                 }
             }

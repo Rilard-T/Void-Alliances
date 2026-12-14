@@ -3369,18 +3369,14 @@ fun VoidAlliancesApp(
             }
 
             // --- 4. Единый верхний модальный слой строго поверх всего HUD и шторок (zIndex 40f) ---
+            // Сдвиг и масштаб тюнера (`modalOffsetX/Y`, `modalWidthScale/HeightScale`) применяются
+            // внутри `VisorModalBackdrop` строго к содержимому окна, чтобы scrim всегда закрывал весь экран.
             if (modalOpen) {
                 HudScaleScope(HudScalePrefs.factor(hudScalePercent)) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .zIndex(40f)
-                        .offset(x = LocalHudTuner.current.modalOffsetX.dp, y = LocalHudTuner.current.modalOffsetY.dp)
-                        .graphicsLayer(
-                            scaleX = LocalHudTuner.current.modalWidthScale,
-                            scaleY = LocalHudTuner.current.modalHeightScale,
-                        )
-                        .tunerTarget(TunerTarget.MODAL_WINDOW),
+                        .zIndex(40f),
                 ) {
                     if (showExitConfirm) {
                         ExitConfirmDialog(
@@ -3804,42 +3800,43 @@ fun VoidAlliancesApp(
                         )
                     }
                     if (showOfflineSummary) {
+                        BackHandler(onBack = { showOfflineSummary = false })
                         VisorModalBackdrop(
                             onDismiss = { showOfflineSummary = false },
                         ) {
                             val summary = state.lastOfflineSummary
                             val elapsed = game.offlineElapsedMs
-                            val panelMaxHeight = maxHeight * 0.92f
-                            val contentMaxHeight = (panelMaxHeight - 28.dp).coerceAtLeast(80.dp)
+                            val panelMaxHeight = (maxHeight * 0.92f).coerceAtLeast(220.dp)
                             VisorPanel(
                                 accent = accent,
                                 containerAlpha = 0.98f,
                                 consumeClicks = true,
-                                contentPadding = PaddingValues(14.dp),
+                                contentPadding = PaddingValues(12.dp),
                                 modifier = Modifier
-                                    .fillMaxWidth(0.94f)
-                                    .widthIn(max = 420.dp)
+                                    .fillMaxWidth(visorModalWidthFraction())
+                                    .widthIn(max = 460.dp)
                                     .heightIn(max = panelMaxHeight),
                             ) {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = contentMaxHeight),
+                                Column(
+                                    Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
+                                    VisorModalHeader(
+                                        title = "ПОКА ВАС НЕ БЫЛО",
+                                        subtitle = "ПРОШЛО: ${formatDuration(elapsed)}",
+                                        hudIcon = HudIcons.Codex,
+                                        accent = accent,
+                                        onClose = { showOfflineSummary = false },
+                                    )
                                     Column(
                                         Modifier
                                             .fillMaxWidth()
+                                            .weight(1f, fill = false)
+                                            .scrollEdgeFade()
                                             .verticalScroll(rememberScrollState())
-                                            .padding(bottom = 44.dp),
+                                            .padding(bottom = 10.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
                                     ) {
-                                        VisorText("ПОКА ВАС НЕ БЫЛО", style = VisorType.label, color = VisorColors.TextPrimary)
-                                        VisorText(
-                                            "Прошло: ${formatDuration(elapsed)}",
-                                            style = VisorType.micro,
-                                            color = VisorColors.TextDim,
-                                        )
                                         if (summary != null && summary.caughtUpMs in 1L until elapsed) {
                                             VisorText(
                                                 "Догнано: ${formatDuration(summary.caughtUpMs)} из ${formatDuration(elapsed)}",
@@ -3848,104 +3845,105 @@ fun VoidAlliancesApp(
                                                 maxLines = 2,
                                             )
                                         }
-                                        Column(
-                                            Modifier.fillMaxWidth(),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            if (summary == null || !summary.hasChanges) {
-                                                VisorText(
-                                                    "Крупных событий не произошло",
-                                                    style = VisorType.micro,
-                                                    color = VisorColors.TextDim,
-                                                )
-                                            } else {
-                                                val hasGains = summary.metalGained > 0.0 ||
-                                                    summary.gasGained > 0.0 || summary.crystalsGained > 0.0
-                                                if (hasGains || summary.voidCoresGained > 0L) {
-                                                    VisorText("ДОБЫЧА", style = VisorType.label, color = accent)
-                                                    if (hasGains) {
+                                        if (summary == null || !summary.hasChanges) {
+                                            VisorText(
+                                                "Крупных событий не произошло",
+                                                style = VisorType.micro,
+                                                color = VisorColors.TextDim,
+                                                maxLines = 2,
+                                            )
+                                        } else {
+                                            val hasGains = summary.metalGained > 0.0 ||
+                                                summary.gasGained > 0.0 || summary.crystalsGained > 0.0
+                                            if (hasGains || summary.voidCoresGained > 0L) {
+                                                VisorText("ДОБЫЧА", style = VisorType.label, color = accent)
+                                                if (hasGains) {
+                                                    VisorStatWell(Modifier.fillMaxWidth()) {
                                                         VisorText(
-                                                            "MTL ${formatWhole(summary.metalGained)} · " +
-                                                                "GAS ${formatWhole(summary.gasGained)} · " +
-                                                                "CRY ${formatWhole(summary.crystalsGained)}",
+                                                            "MTL ${formatAmount(summary.metalGained)} · " +
+                                                                "GAS ${formatAmount(summary.gasGained)} · " +
+                                                                "CRY ${formatAmount(summary.crystalsGained)}",
                                                             style = VisorType.micro,
                                                             color = VisorColors.TextPrimary,
                                                             maxLines = 2,
-                                                        )
-                                                    }
-                                                    if (summary.voidCoresGained > 0L) {
-                                                        VisorText(
-                                                            "VC +${summary.voidCoresGained}",
-                                                            style = VisorType.micro,
-                                                            color = VisorColors.VoidCores,
+                                                            modifier = Modifier.weight(1f),
                                                         )
                                                     }
                                                 }
-                                                if (summary.buildingsCompleted > 0 || summary.shipsBuilt > 0 || summary.troopsBuilt > 0) {
+                                                if (summary.voidCoresGained > 0L) {
                                                     VisorText(
-                                                        "СТРОЙКИ: ${summary.buildingsCompleted} · " +
-                                                            "КОРАБЛИ: ${summary.shipsBuilt} · ДЕСАНТ: ${summary.troopsBuilt}",
+                                                        "VC +${summary.voidCoresGained}",
                                                         style = VisorType.micro,
-                                                        color = VisorColors.TextPrimary,
+                                                        color = VisorColors.VoidCores,
+                                                    )
+                                                }
+                                            }
+                                            if (summary.buildingsCompleted > 0 || summary.shipsBuilt > 0 || summary.troopsBuilt > 0) {
+                                                VisorText(
+                                                    "СТРОЙКИ: ${summary.buildingsCompleted} · " +
+                                                        "КОРАБЛИ: ${summary.shipsBuilt} · ДЕСАНТ: ${summary.troopsBuilt}",
+                                                    style = VisorType.micro,
+                                                    color = VisorColors.TextPrimary,
+                                                    maxLines = 2,
+                                                )
+                                                summary.buildingHighlights.forEach { line ->
+                                                    VisorText(
+                                                        "· $line",
+                                                        style = VisorType.micro,
+                                                        color = VisorColors.TextDim,
                                                         maxLines = 2,
                                                     )
-                                                    summary.buildingHighlights.forEach { line ->
-                                                        VisorText(
-                                                            "· $line",
-                                                            style = VisorType.micro,
-                                                            color = VisorColors.TextDim,
-                                                            maxLines = 1,
-                                                        )
-                                                    }
                                                 }
-                                                if (summary.missionsCompleted > 0) {
+                                            }
+                                            if (summary.missionsCompleted > 0) {
+                                                VisorText(
+                                                    "МИССИИ ФЛОТА: ${summary.missionsCompleted}",
+                                                    style = VisorType.micro,
+                                                    color = VisorColors.TextPrimary,
+                                                )
+                                                summary.missionHighlights.forEach { line ->
                                                     VisorText(
-                                                        "МИССИИ ФЛОТА: ${summary.missionsCompleted}",
+                                                        "· $line",
                                                         style = VisorType.micro,
-                                                        color = VisorColors.TextPrimary,
-                                                    )
-                                                    summary.missionHighlights.forEach { line ->
-                                                        VisorText(
-                                                            "· $line",
-                                                            style = VisorType.micro,
-                                                            color = VisorColors.TextDim,
-                                                            maxLines = 1,
-                                                        )
-                                                    }
-                                                }
-                                                if (summary.raids > 0) {
-                                                    VisorText(
-                                                        "НАЛЁТЫ: ${summary.raids} · ОТБИТО ${summary.raidsRepelled} · " +
-                                                            "ПРОРВАНО ${summary.raidsBreached}",
-                                                        style = VisorType.micro,
-                                                        color = VisorColors.TextPrimary,
+                                                        color = VisorColors.TextDim,
                                                         maxLines = 2,
                                                     )
-                                                    val lost = summary.metalLost > 0.0 ||
-                                                        summary.gasLost > 0.0 || summary.crystalsLost > 0.0
-                                                    if (lost) {
-                                                        VisorText(
-                                                            "ПОТЕРИ СКЛАДА: MTL ${formatWhole(summary.metalLost)} · " +
-                                                                "GAS ${formatWhole(summary.gasLost)} · " +
-                                                                "CRY ${formatWhole(summary.crystalsLost)}",
-                                                            style = VisorType.micro,
-                                                            color = VisorColors.Danger,
-                                                            maxLines = 2,
-                                                        )
-                                                    }
+                                                }
+                                            }
+                                            if (summary.raids > 0) {
+                                                VisorText(
+                                                    "НАЛЁТЫ: ${summary.raids} · ОТБИТО ${summary.raidsRepelled} · " +
+                                                        "ПРОРВАНО ${summary.raidsBreached}",
+                                                    style = VisorType.micro,
+                                                    color = VisorColors.TextPrimary,
+                                                    maxLines = 2,
+                                                )
+                                                val lost = summary.metalLost > 0.0 ||
+                                                    summary.gasLost > 0.0 || summary.crystalsLost > 0.0
+                                                if (lost) {
+                                                    VisorText(
+                                                        "ПОТЕРИ СКЛАДА: MTL ${formatAmount(summary.metalLost)} · " +
+                                                            "GAS ${formatAmount(summary.gasLost)} · " +
+                                                            "CRY ${formatAmount(summary.crystalsLost)}",
+                                                        style = VisorType.micro,
+                                                        color = VisorColors.Danger,
+                                                        maxLines = 2,
+                                                    )
                                                 }
                                             }
                                         }
                                     }
-                                    VisorPrimaryButton(
-                                        label = "OK",
-                                        accent = VisorColors.AccentPrimary,
-                                        onClick = { showOfflineSummary = false },
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .width(96.dp)
-                                            .heightIn(min = 30.dp),
-                                    )
+                                    // Закреплённая кнопка `OK` всегда видна внизу окна.
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                                        VisorPrimaryButton(
+                                            label = "OK",
+                                            accent = VisorColors.AccentPrimary,
+                                            onClick = { showOfflineSummary = false },
+                                            modifier = Modifier
+                                                .widthIn(min = 120.dp)
+                                                .heightIn(min = 34.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -4360,7 +4358,7 @@ private fun EmpireLogDialog(
             consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
             modifier = Modifier
-                .fillMaxWidth(0.94f)
+                .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = spec.modalMaxWidth)
                 .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
         ) {
@@ -4378,8 +4376,9 @@ private fun EmpireLogDialog(
                 LazyColumn(
                     Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    contentPadding = PaddingValues(vertical = 2.dp),
+                        .weight(1f)
+                        .scrollEdgeFade(),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (visibleEvents.isEmpty()) {
@@ -4497,46 +4496,53 @@ private fun ColonySlotsRegistryModal(
 ) {
     BackHandler(onBack = onClose)
     VisorModalBackdrop(onDismiss = onClose, modifier = modifier) {
-        VisorPanelShell(
+        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+        VisorPanel(
             accent = accent,
             containerAlpha = 0.98f,
-            // [V27-05] Реестр слотов шире: две колонки данных читаются без
-            // ощущения «узкой полоски» по центру, шапка без лишних отступов.
-            contentPadding = PaddingValues(6.dp),
+            consumeClicks = true,
+            contentPadding = PaddingValues(10.dp),
             modifier = Modifier
-                .widthIn(max = 560.dp)
-                .fillMaxWidth(0.96f),
+                .fillMaxWidth(visorModalWidthFraction())
+                .widthIn(max = spec.modalMaxWidth.coerceAtMost(560.dp))
+                .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(220.dp)),
         ) {
-            VisorModalHeader(
-                title = "СЛОТЫ КОЛОНИИ",
-                subtitle = planet.name.uppercase(java.util.Locale.US),
-                accent = accent,
-                onClose = onClose,
-            )
-            val damagedCount = planet.slots.count { it.integrity < 100 || it.damaged }
-            VisorText(
-                buildString {
-                    append("${planet.slots.size} СЛОТОВ")
-                    if (damagedCount > 0) append(" · ПОВРЕЖДЕНО $damagedCount")
-                },
-                style = VisorType.micro,
-                color = if (damagedCount > 0) VisorColors.Warning else VisorColors.TextDim,
-            )
-            // [V38-02] Список слотов ниже и плотнее: модалка не занимает
-            // почти весь экран телефона в ландшафте.
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 216.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(planet.slots, key = { it.slotId }) { slot ->
-                    ColonySlotRegistryItem(
-                        slot = slot,
-                        accent = accent,
-                        now = now,
-                        onClick = { onPickSlot(slot.slotId) },
-                    )
+                VisorModalHeader(
+                    title = "СЛОТЫ КОЛОНИИ",
+                    subtitle = planet.name.uppercase(java.util.Locale.US),
+                    hudIcon = HudIcons.NavBase,
+                    accent = accent,
+                    onClose = onClose,
+                )
+                val damagedCount = planet.slots.count { it.integrity < 100 || it.damaged }
+                VisorText(
+                    buildString {
+                        append("${planet.slots.size} СЛОТОВ")
+                        if (damagedCount > 0) append(" · ПОВРЕЖДЕНО $damagedCount")
+                    },
+                    style = VisorType.micro,
+                    color = if (damagedCount > 0) VisorColors.Warning else VisorColors.TextDim,
+                )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .scrollEdgeFade(),
+                    contentPadding = PaddingValues(bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(planet.slots, key = { it.slotId }) { slot ->
+                        ColonySlotRegistryItem(
+                            slot = slot,
+                            accent = accent,
+                            now = now,
+                            onClick = { onPickSlot(slot.slotId) },
+                        )
+                    }
                 }
             }
         }
@@ -4626,42 +4632,46 @@ private fun ExitConfirmDialog(
     onDismiss: () -> Unit,
     onExit: () -> Unit,
 ) {
+    BackHandler(onBack = onDismiss)
     VisorModalBackdrop(onDismiss = onDismiss) {
-        VisorPanelShell(
+        VisorPanel(
             accent = accent,
             containerAlpha = 0.98f,
+            consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
             modifier = Modifier
-                .fillMaxWidth(0.9f)
+                .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = 420.dp),
         ) {
-            VisorModalHeader(
-                title = "ВЫХОД ИЗ ПРИЛОЖЕНИЯ",
-                accent = accent,
-                onClose = onDismiss,
-            )
-            VisorText(
-                "Текущая сессия будет закрыта. Прогресс колоний и флотов сохранён.",
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
-                maxLines = 4,
-            )
-            Spacer(Modifier.height(2.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                VisorSecondaryButton(
-                    label = "ОСТАТЬСЯ",
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                VisorModalHeader(
+                    title = "ВЫХОД ИЗ ПРИЛОЖЕНИЯ",
+                    hudIcon = HudIcons.Settings,
                     accent = accent,
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f).heightIn(min = 30.dp),
+                    onClose = onDismiss,
                 )
-                // Контрастная тёмная подпись `#080D16` на светлой циановой заливке.
-                VisorPrimaryButton(
-                    label = "ВЫЙТИ",
-                    accent = accent,
-                    onClick = onExit,
-                    labelColor = Color(0xFF080D16),
-                    modifier = Modifier.weight(1f).heightIn(min = 30.dp),
+                VisorText(
+                    "Текущая сессия будет закрыта. Прогресс колоний и флотов сохранён.",
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 4,
                 )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    VisorSecondaryButton(
+                        label = "ОСТАТЬСЯ",
+                        accent = accent,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f).heightIn(min = 32.dp),
+                    )
+                    // Контрастная тёмная подпись `#080D16` на светлой циановой заливке.
+                    VisorPrimaryButton(
+                        label = "ВЫЙТИ",
+                        accent = accent,
+                        onClick = onExit,
+                        labelColor = Color(0xFF080D16),
+                        modifier = Modifier.weight(1f).heightIn(min = 32.dp),
+                    )
+                }
             }
         }
     }

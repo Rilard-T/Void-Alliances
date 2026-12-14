@@ -245,7 +245,7 @@ fun FleetTroopScreen(
             consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
             modifier = Modifier
-                .fillMaxWidth(0.94f)
+                .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = cardMaxWidth)
                 .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
         ) {
@@ -279,7 +279,7 @@ fun FleetTroopScreen(
                                 .fillMaxWidth()
                                 .weight(1f)
                                 .scrollEdgeFade(),
-                            contentPadding = PaddingValues(bottom = 6.dp),
+                            contentPadding = PaddingValues(bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
                             item(key = "fleet-summary") {
@@ -415,7 +415,7 @@ fun FleetTroopScreen(
                                 .weight(1f)
                                 .scrollEdgeFade(),
                             state = transportListState,
-                            contentPadding = PaddingValues(bottom = 6.dp),
+                            contentPadding = PaddingValues(bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
                             item(key = "cargo-auto-routes") {
@@ -833,7 +833,8 @@ private fun FlagshipEntryCard(
                                 name.uppercase(Locale.US),
                                 style = VisorType.label,
                                 color = VisorColors.TextPrimary,
-                                maxLines = 1,
+                                maxLines = 2,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                             VisorBadge(text = entry.ship.tier.name, color = VisorColors.AccentHighlight)
                             VisorBadge(
@@ -884,29 +885,31 @@ private fun FlagshipEntryCard(
                     }
                 }
             }
-            if (targets.isNotEmpty() && !condition.damaged) {
-                VisorSecondaryButton(
-                    label = "ПЕРЕБРОСИТЬ",
-                    accent = VisorColors.AccentPrimary,
-                    onClick = {
-                        if (!expanded) onToggleExpanded()
-                        moving = true
-                    },
-                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
-                    modifier = Modifier.heightIn(min = 24.dp),
-                )
-            }
             VisorIconButton(
                 icon = VisorIcons.Edit,
                 contentDescription = "ПЕРЕИМЕНОВАТЬ ФЛАГМАН",
                 onClick = onRequestRename,
                 accent = VisorColors.AccentPrimary,
+                size = 32.dp,
             )
             VisorIconButton(
                 icon = if (expanded) VisorIcons.ChevronUp else VisorIcons.ChevronDown,
                 contentDescription = if (expanded) "СВЕРНУТЬ КАРТОЧКУ" else "РАСКРЫТЬ КАРТОЧКУ",
                 onClick = onToggleExpanded,
                 accent = VisorColors.AccentPrimary,
+                size = 32.dp,
+            )
+        }
+        if (targets.isNotEmpty() && !condition.damaged && !expanded) {
+            VisorSecondaryButton(
+                label = "ПЕРЕБРОСИТЬ",
+                accent = VisorColors.AccentPrimary,
+                onClick = {
+                    onToggleExpanded()
+                    moving = true
+                },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
             )
         }
 
@@ -934,16 +937,22 @@ private fun FlagshipEntryCard(
                 val affordableRepair = entry.planetResources.covers(repairCost)
                 VisorStatWell(Modifier.fillMaxWidth()) {
                     HudGlyph(HudIcons.Wrench, 14.dp, HudColors.Warning)
-                    HudStatTag(HudIcons.Metal, "MTL ${repairCost.metal.toLong()}", textColor = HudColors.TextPrimary)
-                    HudStatTag(HudIcons.Fuel, "GAS ${repairCost.gas.toLong()}", textColor = HudColors.TextPrimary)
-                    HudStatTag(HudIcons.Crystal, "CRY ${repairCost.crystals.toLong()}", textColor = HudColors.TextPrimary)
+                    Row(
+                        Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HudStatTag(HudIcons.Metal, "MTL ${formatAmount(repairCost.metal)}", textColor = HudColors.TextPrimary)
+                        HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(repairCost.gas)}", textColor = HudColors.TextPrimary)
+                        HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(repairCost.crystals)}", textColor = HudColors.TextPrimary)
+                    }
                 }
                 VisorPrimaryButton(
                     label = "РЕМОНТИРОВАТЬ",
                     onClick = onRepair,
                     enabled = affordableRepair,
                     accent = VisorColors.AccentPrimary,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
                 )
             }
         }
@@ -1025,16 +1034,22 @@ private fun FlagshipEntryCard(
         } else if (nextTier != null && upgradeCost != null) {
             VisorStatWell(Modifier.fillMaxWidth()) {
                 VisorText("ДО ${nextTier.name}:", style = VisorType.micro, color = VisorColors.TextSecondary)
-                HudStatTag(HudIcons.Metal, "MTL ${upgradeCost.metal.toLong()}", textColor = HudColors.TextPrimary)
-                HudStatTag(HudIcons.Fuel, "GAS ${upgradeCost.gas.toLong()}", textColor = HudColors.TextPrimary)
-                HudStatTag(HudIcons.Crystal, "CRY ${upgradeCost.crystals.toLong()}", textColor = HudColors.TextPrimary)
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HudStatTag(HudIcons.Metal, "MTL ${formatAmount(upgradeCost.metal)}", textColor = HudColors.TextPrimary)
+                    HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(upgradeCost.gas)}", textColor = HudColors.TextPrimary)
+                    HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(upgradeCost.crystals)}", textColor = HudColors.TextPrimary)
+                }
             }
             VisorSecondaryButton(
                 label = "УЛУЧШИТЬ ДО ${nextTier.name}",
                 accent = VisorColors.AccentPrimary,
                 enabled = affordable,
                 onClick = onUpgrade,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
             )
             if (!affordable) {
                 VisorText(
@@ -1821,7 +1836,7 @@ private fun TransportColonyCard(
                     resetDraft()
                 }
             },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
         )
         // Тот же выбранный маршрут и груз превращаются в повторяемый рейс:
         // отдельные списки планет и объёмов не дублируются.
@@ -1834,7 +1849,7 @@ private fun TransportColonyCard(
                     onCreateAutoRoute(selected, cargo)
                     resetDraft()
                 },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
             )
         }
     }

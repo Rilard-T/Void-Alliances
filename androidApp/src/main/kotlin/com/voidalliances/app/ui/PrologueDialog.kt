@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.core.balance.PrologueRules
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameState
@@ -67,72 +68,76 @@ fun PrologueDialog(
         modifier = modifier.zIndex(40f),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
     ) {
-        VisorPanelShell(
+        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
+        val cardMaxWidth = if (spec.drawerTwoColumns) maxOf(spec.modalMaxWidth, 640.dp) else spec.modalMaxWidth
+        VisorPanel(
             accent = accent,
             containerAlpha = 0.98f,
-            contentPadding = PaddingValues(10.dp),
+            consumeClicks = true,
+            contentPadding = PaddingValues(12.dp),
             modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = 680.dp)
-                .fillMaxHeight(0.94f),
+                .fillMaxWidth(visorModalWidthFraction())
+                .widthIn(max = cardMaxWidth)
+                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
         ) {
-            VisorModalHeader(
-                title = liaisonTitle(state.player.faction),
-                subtitle = "СВЯЗНОЙ · НЕОБЯЗАТЕЛЬНЫЙ ПРОЛОГ",
-                onClose = onClose,
-                accent = accent,
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                VisorText(
-                    "ЗАБРАНО ${status.claimedCount} / ${status.total}",
-                    style = VisorType.micro,
-                    color = VisorColors.TextSecondary,
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                VisorModalHeader(
+                    title = liaisonTitle(state.player.faction),
+                    subtitle = "СВЯЗНОЙ · НЕОБЯЗАТЕЛЬНЫЙ ПРОЛОГ",
+                    hudIcon = HudIcons.Tasks,
+                    onClose = onClose,
+                    accent = accent,
                 )
-                VisorProgressBar(
-                    fraction = status.fraction,
-                    modifier = Modifier.weight(1f),
-                    fillColor = VisorColors.AccentHighlight,
-                )
-            }
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(top = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(status.steps, key = { it.step.id }) { item ->
-                    PrologueStepCard(
-                        item = item,
-                        accent = accent,
-                        onClaim = {
-                            onClaim(item.step.id)
-                            toast = "Награда получена · ${sentenceCase(item.step.title)}"
-                        },
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        "ЗАБРАНО ${status.claimedCount} / ${status.total}",
+                        style = VisorType.micro,
+                        color = VisorColors.TextSecondary,
+                    )
+                    VisorProgressBar(
+                        fraction = status.fraction,
+                        modifier = Modifier.weight(1f),
+                        fillColor = VisorColors.AccentHighlight,
                     )
                 }
-            }
-            toast?.let { message ->
-                VisorToast(
-                    message = message,
-                    tone = accent,
-                    prefix = "OK",
-                    modifier = Modifier.padding(top = 6.dp),
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .scrollEdgeFade(),
+                    contentPadding = PaddingValues(bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(status.steps, key = { it.step.id }) { item ->
+                        PrologueStepCard(
+                            item = item,
+                            accent = accent,
+                            onClaim = {
+                                onClaim(item.step.id)
+                                toast = "Награда получена · ${sentenceCase(item.step.title)}"
+                            },
+                        )
+                    }
+                }
+                toast?.let { message ->
+                    VisorToast(
+                        message = message,
+                        tone = accent,
+                        prefix = "OK",
+                    )
+                }
+                VisorSecondaryButton(
+                    label = "СКРЫТЬ ПРОЛОГ",
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 32.dp),
                 )
             }
-            VisorSecondaryButton(
-                label = "СКРЫТЬ ПРОЛОГ",
-                onClick = onDismiss,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-            )
         }
     }
 }
@@ -153,52 +158,55 @@ private fun PrologueStepCard(
         item.done -> VisorColors.AccentHighlight
         else -> VisorColors.TextSecondary
     }
-    val shape = remember { RoundedCornerShape(2.dp) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(VisorColors.BgDeep, shape)
-            .border(1.dp, VisorColors.BorderSubtle, shape)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    VisorPanelShell(
+        accent = if (item.done && !item.claimed) VisorColors.AccentHighlight else VisorColors.BorderSubtle,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        sentenceCase(item.step.title),
+                        style = VisorType.label,
+                        color = VisorColors.TextPrimary,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f),
+                    )
+                    VisorBadge(text = statusText, color = statusColor)
+                }
                 VisorText(
-                    sentenceCase(item.step.title),
+                    sentenceCase(item.step.description),
                     style = VisorType.micro,
-                    color = VisorColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    color = VisorColors.TextSecondary,
+                    maxLines = 3,
                 )
-                VisorBadge(text = statusText, color = statusColor)
+                VisorText(
+                    rewardLabel(item.step),
+                    style = VisorType.micro,
+                    color = VisorColors.VoidCores,
+                    maxLines = 2,
+                )
             }
-            VisorText(
-                sentenceCase(item.step.description),
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
-                maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
-            VisorText(
-                rewardLabel(item.step),
-                style = VisorType.micro,
-                color = VisorColors.VoidCores,
-            )
-        }
-        if (item.claimable) {
-            VisorPrimaryButton(
-                label = "ЗАБРАТЬ",
-                onClick = onClaim,
-                accent = accent,
-                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
-                modifier = Modifier.heightIn(min = 28.dp),
-            )
+            if (item.claimable) {
+                VisorPrimaryButton(
+                    label = "ЗАБРАТЬ",
+                    onClick = onClaim,
+                    accent = accent,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier.heightIn(min = 32.dp),
+                )
+            }
         }
     }
 }

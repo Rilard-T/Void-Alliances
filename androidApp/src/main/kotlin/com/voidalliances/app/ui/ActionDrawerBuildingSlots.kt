@@ -147,6 +147,7 @@ fun SlotActionContent(
                 "СТРОЙКА УР. $upgradeTargetLevel · ОСТАЛОСЬ ${formatDuration(remaining)}",
                 style = VisorType.label,
                 color = VisorColors.VesperaAccent,
+                maxLines = 2,
             )
             Row(
                 Modifier.fillMaxWidth(),
@@ -165,25 +166,25 @@ fun SlotActionContent(
                     style = VisorType.micro,
                     color = accent,
                 )
-                VisorPrimaryButton(
-                    label = formatSpeedupLabel(cost),
-                    accent = if (cost > 0L) VisorColors.VoidCores else accent,
-                    enabled = voidCores >= cost,
-                    leading = if (cost > 0L) {
-                        {
-                            VisorIcon(
-                                imageVector = VisorIcons.ResourceVoidCores,
-                                tint = VisorColors.BgDeep,
-                                size = 10.dp,
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                    onClick = onSpeedUp,
-                    modifier = Modifier.widthIn(min = 96.dp).heightIn(min = 24.dp),
-                )
             }
+            VisorPrimaryButton(
+                label = formatSpeedupLabel(cost),
+                accent = if (cost > 0L) VisorColors.VoidCores else accent,
+                enabled = voidCores >= cost,
+                leading = if (cost > 0L) {
+                    {
+                        VisorIcon(
+                            imageVector = VisorIcons.ResourceVoidCores,
+                            tint = VisorColors.BgDeep,
+                            size = 10.dp,
+                        )
+                    }
+                } else {
+                    null
+                },
+                onClick = onSpeedUp,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
+            )
         }
     } else if (slot.type != null) {
         val levelCap = balanceConfig.levels.maxLevelFor(slot.type)
@@ -311,15 +312,16 @@ fun SlotActionContent(
             maxLines = 3,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
-        VisorText("Сейчас: ${effect.current}", style = VisorType.micro, color = accent)
+        VisorText("Сейчас: ${effect.current}", style = VisorType.micro, color = accent, maxLines = 2)
         if (!blockedByCap) {
-            VisorText("След. ур.: ${effect.next}", style = VisorType.micro, color = VisorColors.VesperaAccent)
+            VisorText("След. ур.: ${effect.next}", style = VisorType.micro, color = VisorColors.VesperaAccent, maxLines = 2)
             // Стоимость платится со склада этой планеты, а не из общего котла.
             val hasRes = localResources.covers(cost)
             VisorText(
                 "Стоимость: ${formatAmount(cost.metal)} MTL · ${formatAmount(cost.gas)} GAS · ${formatAmount(cost.crystals)} CRY",
                 style = VisorType.micro,
                 color = if (hasRes) VisorColors.TextDim else VisorColors.ProgressAttack,
+                maxLines = 2,
             )
             if (!hasRes) {
                 VisorText(
@@ -452,7 +454,7 @@ fun SlotActionContent(
                     "${formatAmount(buildCost.metal)} MTL · ${formatAmount(buildCost.gas)} GAS · ${formatAmount(buildCost.crystals)} CRY",
                     style = VisorType.micro,
                     color = if (canAfford) VisorColors.TextPrimary else VisorColors.ProgressAttack,
-                    maxLines = 1,
+                    maxLines = 2,
                 )
                 if (blockedByHq || !canAfford) {
                     VisorText(
@@ -460,7 +462,7 @@ fun SlotActionContent(
                         else "НЕ ХВАТАЕТ РЕСУРСОВ НА СКЛАДЕ ПЛАНЕТЫ",
                         style = VisorType.micro,
                         color = VisorColors.ProgressAttack,
-                        maxLines = 1,
+                        maxLines = 2,
                     )
                 }
                 VisorPrimaryButton(
@@ -468,7 +470,7 @@ fun SlotActionContent(
                     accent = accent,
                     enabled = !blockedByHq && canAfford,
                     onClick = { onStartUpgrade(previewType) },
-                    modifier = Modifier.fillMaxWidth().height(28.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
                 )
             }
         }
@@ -497,8 +499,8 @@ fun SlotActionContent(
                 VisorChip(
                     label = "${tier.name}${
                         when {
-                            maxYardLevel < reqLevel -> " · ВЕРФЬ УР. $reqLevel"
-                            techLabLevel < reqLab -> " · ЛАБ УР. $reqLab"
+                            maxYardLevel < reqLevel -> " · В$reqLevel"
+                            techLabLevel < reqLab -> " · Л$reqLab"
                             else -> ""
                         }
                     }",
@@ -509,7 +511,8 @@ fun SlotActionContent(
                         // Ошибка прошлой вкладки не должна висеть на новой.
                         onClearError()
                     },
-                    modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 28.dp),
                 )
             }
         }

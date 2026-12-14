@@ -30,7 +30,7 @@ data class PrologueTrackerStatus(
     val doneCount: Int get() = steps.count { it.done }
     val hasClaimable: Boolean get() = steps.any { it.claimable }
     val allClaimed: Boolean get() = steps.isNotEmpty() && steps.all { it.claimed }
-    val fraction: Float get() = if (total == 0) 1f else claimedCount.toFloat() / total
+    val fraction: Float get() = if (total == 0) 1f else (claimedCount.toFloat() / total).coerceIn(0f, 1f)
 
     /** Чип пролога виден, пока награды не собраны и пролог не скрыт. */
     val visible: Boolean get() = !dismissed && !allClaimed
@@ -87,9 +87,10 @@ object PrologueTracker {
             } && troopUnits(state) >= 5
             "first_ship" -> shipUnits(state) > STARTING_FLEET_UNITS
             "research_started" -> state.techTree.research != null || state.techTree.completed.isNotEmpty()
-            // Шаг 6 не откатывается после возврата флота: хватает флота в полёте
+            // Шаг 6 не откатывается после возврата флота: хватает СВОЕГО флота в полёте
             // ИЛИ отметки сервера, что игрок уже отправлял хотя бы один вылет.
-            "expedition_sent" -> state.fleets.isNotEmpty() || state.player.hasDispatchedFleet
+            "expedition_sent" -> state.fleets.any { it.ownerId == state.player.id } ||
+                state.player.hasDispatchedFleet
             "hq_upgrade" -> owned.any { it.hqLevel >= 2 } ||
                 state.contracts.standings.any { it.completed > 0 }
             else -> false
@@ -100,10 +101,21 @@ object PrologueTracker {
         state.planets.filter { it.ownerId == state.player.id }
 
     private fun troopUnits(state: GameState): Int =
-        ownedPlanets(state).sumOf { planet -> planet.garrison.values.sum() } +
-            state.fleets.sumOf { mission -> mission.troops.values.sum() }
+        ownedPlanets(state).sumOf { planet -> planet.garrison.values.sumOf { it.coerceAtLeast(0) } } +
+            state.fleets
+                .filter { it.ownerId == state.player.id }
+                .sumOf { mission -> mission.troops.values.sumOf { it.coerceAtLeast(0) } }
 
-    private fun shipUnits(state: GameState): Int =
-        ownedPlanets(state).sumOf { planet -> planet.stationedFleet.values.sum() } +
-            state.fleets.sumOf { mission -> mission.ships.values.sum() }
+    private fun shipUnits(state: GameState): Int {
+        val owned = ownedPlanets(state)
+        val ownedIds = owned.mapTo(HashSet()) { it.id }
+        val stationed = owned.sumOf { planet -> planet.stationedFleet.values.sumOf { it.coerceAtLeast(0) } }
+        val embarked = state.flagshipLoads
+            .filter { it.planetId in ownedIds }
+            .sumOf { load -> load.escorts.values.sumOf { it.coerceAtLeast(0) } }
+        val inFlight = state.fleets
+            .filter { it.ownerId == state.player.id }
+            .sumOf { mission -> mission.ships.values.sumOf { it.coerceAtLeast(0) } }
+        return stationed + embarked + inFlight
+    }
 }

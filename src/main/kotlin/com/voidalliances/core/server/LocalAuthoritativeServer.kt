@@ -2057,7 +2057,7 @@ class LocalAuthoritativeServer(
                 "Нужно ${tech.vcCost} VC, доступно ${current.player.voidCores}"
             )
         }
-        val updatedPlanet = target.copy(resources = target.resources - tech.cost)
+        val updatedPlanet = target.copy(resources = (target.resources - tech.cost).nonNegative())
         val updatedPlayer = if (tech.vcCost > 0L) {
             current.player.copy(voidCores = current.player.voidCores - tech.vcCost)
         } else {
@@ -3824,9 +3824,22 @@ class LocalAuthoritativeServer(
         worldSeed: Long = 0L,
     ): Planet {
         var current = completeProduction(planet, now)
-        // Точка, с которой ещё не начислена добыча.
+        // Стройки, чей таймер уже истёк к моменту now, не должны зависать,
+        // даже если serverTimestamp планеты равен now (нулевая дельта добычи).
+        val completedThreshold = now
         var cursor = current.resources.serverTimestamp.takeIf { it > 0L }?.coerceAtLeast(from) ?: from
-        if (now <= cursor) return current
+        if (now <= cursor) {
+            return current.copy(
+                slots = current.slots.map { slot ->
+                    val completesAt = slot.upgradeCompletesAt
+                    if (completesAt != null && completesAt <= completedThreshold) {
+                        slot.copy(level = slot.level + 1, upgradeCompletesAt = null)
+                    } else {
+                        slot
+                    }
+                }
+            )
+        }
 
         // Стройки, которые уже завершились к моменту cursor, применяем сразу:
         // их время истекло до начала начисления.
@@ -3897,7 +3910,10 @@ class LocalAuthoritativeServer(
         val pendingShipOrders = mutableListOf<ShipBuildOrder>()
         planet.shipBuildQueue.sortedBy { it.completesAt }.forEach { order ->
             if (order.completesAt <= now) {
-                fleet = mergeShips(fleet, mapOf(order.shipType to order.remainingCount))
+                val count = order.remainingCount.coerceAtLeast(0)
+                if (count > 0) {
+                    fleet = mergeShips(fleet, mapOf(order.shipType to count))
+                }
             } else {
                 pendingShipOrders += order
             }
@@ -3907,7 +3923,10 @@ class LocalAuthoritativeServer(
         val pendingTroopOrders = mutableListOf<TroopBuildOrder>()
         planet.troopBuildQueue.sortedBy { it.completesAt }.forEach { order ->
             if (order.completesAt <= now) {
-                garrison = mergeTroops(garrison, mapOf(order.troopType to order.remainingCount))
+                val count = order.remainingCount.coerceAtLeast(0)
+                if (count > 0) {
+                    garrison = mergeTroops(garrison, mapOf(order.troopType to count))
+                }
             } else {
                 pendingTroopOrders += order
             }
@@ -3917,10 +3936,13 @@ class LocalAuthoritativeServer(
         val pendingOrbitalOrders = mutableListOf<OrbitalDefenseBuildOrder>()
         planet.orbitalDefenseBuildQueue.sortedBy { it.completesAt }.forEach { order ->
             if (order.completesAt <= now) {
-                slots = slots.map { slot ->
-                    if (slot.type == BuildingType.ORBITAL_DEFENSE) {
-                        slot.copy(level = slot.level + order.remainingCount)
-                    } else slot
+                val count = order.remainingCount.coerceAtLeast(0)
+                if (count > 0) {
+                    slots = slots.map { slot ->
+                        if (slot.type == BuildingType.ORBITAL_DEFENSE) {
+                            slot.copy(level = slot.level + count)
+                        } else slot
+                    }
                 }
             } else {
                 pendingOrbitalOrders += order

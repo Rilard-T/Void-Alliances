@@ -66,7 +66,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import com.voidalliances.app.ui.hud.LocalHudTuner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,6 +111,7 @@ fun ActionDrawer(
         // Контент рендерится только в открытом состоянии: при закрытии не
         // остаётся пустой чёрной рамки, которая мелькала на анимации.
         if (!visible) return@AnimatedVisibility
+        val tuner = LocalHudTuner.current
         VisorPanel(
             accent = accent,
             containerAlpha = 0.97f,
@@ -120,63 +123,57 @@ fun ActionDrawer(
                 .widthIn(min = minWidth, max = maxWidth)
                 .fillMaxHeight(),
         ) {
-            Column(
-                Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            CompositionLocalProvider(
+                LocalVisorModalBodyScale provides tuner.panelBodyTextScale.coerceIn(0.4f, 2.5f),
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = if (headerTitle != null) Arrangement.spacedBy(6.dp) else Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (headerTitle != null) {
-                        if (headerIcon != null) {
-                            VisorIcon(
-                                imageVector = headerIcon,
-                                tint = accent,
-                                size = 14.dp,
-                            )
-                        }
-                        VisorText(
-                            headerTitle,
-                            style = VisorType.label,
-                            color = VisorColors.TextPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (headerBadge != null) {
-                            VisorBadge(text = headerBadge, color = headerBadgeColor)
-                        }
-                    }
-                    VisorButton(
-                        label = "[ X ]",
-                        accent = VisorColors.TextDim,
-                        onClick = onClose,
-                        modifier = Modifier.width(48.dp).height(22.dp),
+                    VisorModalHeader(
+                        title = headerTitle ?: "ПАНЕЛЬ",
+                        accent = accent,
+                        onClose = onClose,
+                        leading = if (headerIcon != null) {
+                            {
+                                VisorIcon(
+                                    imageVector = headerIcon,
+                                    tint = accent,
+                                    size = 16.dp,
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        trailingExtra = if (headerBadge != null) {
+                            {
+                                VisorBadge(text = headerBadge, color = headerBadgeColor)
+                            }
+                        } else {
+                            null
+                        },
                     )
-                }
-                if (headerTitle != null) {
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-                }
-                // Bounded region: a scrollable body, or content that pins its own action bar.
-                val contentModifier = Modifier.fillMaxWidth().weight(1f)
-                if (scrollable) {
-                    // [V33-13] Нижний отступ внутри прокрутки: последняя строка
-                    // (`Стоимость: ... MTL · ... GAS · ... CRY` у `ГЛУБОКОГО
-                    // СКАНЕРА`) не режется нижним краем панели пополам.
-                    Column(
-                        contentModifier
-                            // [V34-05] Фейд стоит до `verticalScroll`, иначе
-                            // градиенты кромки прокручиваются вместе с контентом.
-                            .scrollEdgeFade()
-                            .verticalScroll(rememberScrollState())
-                            .padding(bottom = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        content()
-                    }
-                } else {
-                    Column(contentModifier) {
-                        content()
+                    // Bounded region: a scrollable body, or content that pins its own action bar.
+                    val contentModifier = Modifier.fillMaxWidth().weight(1f)
+                    if (scrollable) {
+                        // [V33-13] Нижний отступ внутри прокрутки: последняя строка
+                        // (`Стоимость: ... MTL · ... GAS · ... CRY` у `ГЛУБОКОГО
+                        // СКАНЕРА`) не режется нижним краем панели пополам.
+                        Column(
+                            contentModifier
+                                // [V34-05] Фейд стоит до `verticalScroll`, иначе
+                                // градиенты кромки прокручиваются вместе с контентом.
+                                .scrollEdgeFade()
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            content()
+                        }
+                    } else {
+                        Column(contentModifier) {
+                            content()
+                        }
                     }
                 }
             }

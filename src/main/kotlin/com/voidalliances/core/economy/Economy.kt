@@ -190,7 +190,7 @@ object Economy {
         config: BalanceConfig = BalanceConfig.default(),
         techTree: TechTreeState = TechTreeState(),
     ): Resources {
-        val hqMultiplier = 1.0 + HQ_PRODUCTION_BONUS_PER_LEVEL * planet.hqLevel
+        val hqMultiplier = 1.0 + HQ_PRODUCTION_BONUS_PER_LEVEL * planet.hqLevel.coerceAtLeast(0)
         val factionMultiplier = FactionBonus.productionMultiplier(faction)
         val bonus = planet.resourceBonus
         val biomeMultiplier = biomeProductionMultiplier(planet.biome, config)
@@ -198,9 +198,12 @@ object Economy {
         fun rate(type: BuildingType, planetBonus: Double, resourceMultiplier: Double): Double {
             val base = baseProductionPerHour[type] ?: return 0.0
             // Повреждённые при захвате здания работают вполсилы.
-            val levels = planet.slots.filter { it.type == type }.sumOf { it.effectiveLevel }
+            val levels = planet.slots.filter { it.type == type }.sumOf { it.effectiveLevel.coerceAtLeast(0) }
             if (levels <= 0) return 0.0
-            return base * levels * (1.0 + planetBonus) * hqMultiplier * factionMultiplier * resourceMultiplier / SECONDS_PER_HOUR
+            val bonusMult = (1.0 + planetBonus).takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+            val resMult = resourceMultiplier.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+            return (base * levels * bonusMult * hqMultiplier * factionMultiplier * resMult / SECONDS_PER_HOUR)
+                .coerceAtLeast(0.0)
         }
 
         return Resources(
@@ -249,7 +252,7 @@ object Economy {
      */
     fun upgradeCost(type: BuildingType, currentLevel: Int): Resources {
         val base = upgradeBaseCost.getValue(type)
-        val factor = UPGRADE_COST_GROWTH.pow(currentLevel.toDouble())
+        val factor = UPGRADE_COST_GROWTH.pow(currentLevel.coerceAtLeast(0).toDouble())
         return Resources(
             metal = ceil(base.metal * factor),
             gas = ceil(base.gas * factor),
@@ -271,11 +274,12 @@ object Economy {
         techTree: TechTreeState = TechTreeState(),
     ): Long {
         val baseSeconds = upgradeBaseSeconds.getValue(type)
-        val growth = UPGRADE_TIME_GROWTH.pow(currentLevel.toDouble())
-        val hqBonus = 1.0 + HQ_BUILD_SPEED_BONUS_PER_LEVEL * hqLevel
+        val growth = UPGRADE_TIME_GROWTH.pow(currentLevel.coerceAtLeast(0).toDouble())
+        val hqBonus = 1.0 + HQ_BUILD_SPEED_BONUS_PER_LEVEL * hqLevel.coerceAtLeast(0)
         val techBonus = 1.0 + techLabUpgradeSpeedBonus(techLabLevel)
-        val techResearchBonus = TechTree.buildSpeedMultiplier(techTree)
-        return (baseSeconds * growth / (hqBonus * techBonus * techResearchBonus)).toLong().coerceAtLeast(MIN_UPGRADE_SECONDS)
+        val techResearchBonus = TechTree.buildSpeedMultiplier(techTree).coerceAtLeast(1e-6)
+        val divisor = (hqBonus * techBonus * techResearchBonus).coerceAtLeast(1e-6)
+        return (baseSeconds * growth / divisor).toLong().coerceAtLeast(MIN_UPGRADE_SECONDS)
     }
 
     /**
@@ -289,21 +293,25 @@ object Economy {
 
     /** Стоимость постройки [count] кораблей. */
     fun shipCost(ship: ShipType, count: Int): Resources =
-        ShipCatalog.cost(ship.hull, ship.tier) * count.toDouble()
+        ShipCatalog.cost(ship.hull, ship.tier) * count.coerceAtLeast(0).toDouble()
 
     fun shipBuildSeconds(ship: ShipType): Long = ShipCatalog.buildSeconds(ship.hull, ship.tier)
 
     /** Стоимость постройки [count] орбитальных турелей на уровне [level]. */
     fun orbitalDefenseCost(level: Int, count: Int): Resources =
-        upgradeCost(BuildingType.ORBITAL_DEFENSE, level) * count.toDouble()
+        upgradeCost(BuildingType.ORBITAL_DEFENSE, level.coerceAtLeast(0)) * count.coerceAtLeast(0).toDouble()
 
     /** Время постройки [count] орбитальных турелей на уровне [level]. */
     fun orbitalDefenseBuildSeconds(
         level: Int,
         count: Int,
         techTree: TechTreeState = TechTreeState(),
-    ): Long =
-        upgradeDurationSeconds(BuildingType.ORBITAL_DEFENSE, level, level, techTree = techTree) * count.toLong()
+    ): Long {
+        val safeCount = count.coerceAtLeast(0)
+        if (safeCount == 0) return 0L
+        val safeLevel = level.coerceAtLeast(0)
+        return upgradeDurationSeconds(BuildingType.ORBITAL_DEFENSE, safeLevel, safeLevel, techTree = techTree) * safeCount.toLong()
+    }
 
     /** Шаг между соседними орбитами внутри одной системы (условные единицы карты). */
     const val ORBIT_SPACING_UNITS = 2.0
@@ -398,16 +406,19 @@ object Economy {
         config: BalanceConfig = BalanceConfig.default(),
         techTree: TechTreeState = TechTreeState(),
     ): Long {
-        if (ships.isEmpty()) return 0L
-        val slowest = ships.keys.minOf { it.stats.speed }
+        val activeShips = ships.filterValues { it > 0 }
+        if (activeShips.isEmpty()) return 0L
+        val slowest = activeShips.keys.minOf { it.stats.speed }
         val speedMult = config.missions.travelSpeedMultiplier
             .takeIf { it.isFinite() && it > 0.0 }
             ?: DEFAULT_TRAVEL_SPEED_MULTIPLIER
         val minSeconds = config.missions.minTravelSeconds.coerceAtLeast(1L)
+        if (!distanceUnits.isFinite() || distanceUnits <= 0.0) return minSeconds
         val effectiveSpeed = slowest *
             FactionBonus.speedMultiplier(faction) *
             speedMult *
             TechTree.flightSpeedMultiplier(techTree)
+        if (!effectiveSpeed.isFinite() || effectiveSpeed <= 0.0) return minSeconds
         return (distanceUnits / effectiveSpeed * SECONDS_PER_HOUR).toLong()
             .coerceAtLeast(minSeconds)
     }
@@ -422,6 +433,7 @@ object Economy {
         config: BalanceConfig = BalanceConfig.default(),
         techTree: TechTreeState = TechTreeState(),
     ): Long {
+        if (ships.values.none { it > 0 }) return 0L
         val minSeconds = config.missions.minTravelSeconds.coerceAtLeast(1L)
         val maxSeconds = config.missions.maxAnomalyTravelSeconds.coerceAtLeast(minSeconds)
         return travelSeconds(distanceUnits, ships, faction, config, techTree)

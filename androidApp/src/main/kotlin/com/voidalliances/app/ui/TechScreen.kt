@@ -105,7 +105,7 @@ fun TechScreen(
             consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
             modifier = Modifier
-                .fillMaxWidth(0.94f)
+                .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = cardMaxWidth)
                 .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
         ) {
@@ -154,9 +154,18 @@ fun TechScreen(
                     if (selectedPlanet != null) {
                         VisorStatWell(Modifier.fillMaxWidth()) {
                             HudGlyph(HudIcons.Box, 14.dp, HudColors.Accent)
-                            HudStatTag(HudIcons.Metal, "MTL ${selectedPlanet.resources.metal.toInt()}", textColor = HudColors.TextPrimary)
-                            HudStatTag(HudIcons.Fuel, "GAS ${selectedPlanet.resources.gas.toInt()}", textColor = HudColors.TextPrimary)
-                            HudStatTag(HudIcons.Crystal, "CRY ${selectedPlanet.resources.crystals.toInt()}", textColor = HudColors.TextPrimary)
+                            Row(
+                                Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                HudStatTag(HudIcons.Metal, "MTL ${formatAmount(selectedPlanet.resources.metal)}", textColor = HudColors.TextPrimary)
+                                HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(selectedPlanet.resources.gas)}", textColor = HudColors.TextPrimary)
+                                HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(selectedPlanet.resources.crystals)}", textColor = HudColors.TextPrimary)
+                                HudStatTag(HudIcons.Core, "VC ${state.player.voidCores}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
+                            }
                         }
                     } else {
                         VisorText(
@@ -174,6 +183,7 @@ fun TechScreen(
                     // [V27-11] Мягкие края прокрутки: карточки не режутся
                     // жёсткой линией панели сверху и снизу.
                     Modifier.fillMaxWidth().weight(1f).scrollEdgeFade(),
+                    contentPadding = PaddingValues(bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (activeResearch != null) {
@@ -295,27 +305,26 @@ private fun ActiveResearchCard(
             fillColor = VisorColors.AccentHighlight,
             height = 4.dp,
         )
+        val detail = buildString {
+            if (tech != null) append(tech.effect.displayName)
+            if (sourcePlanetName != null) {
+                if (isNotEmpty()) append(" · ")
+                append("ОПЛАТА: ${sourcePlanetName.uppercase(Locale.US)}")
+            }
+        }
+        if (detail.isNotEmpty()) {
+            VisorText(
+                detail,
+                style = VisorType.micro,
+                color = VisorColors.TextSecondary,
+                maxLines = 2,
+            )
+        }
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val detail = buildString {
-                if (tech != null) append(tech.effect.displayName)
-                if (sourcePlanetName != null) {
-                    if (isNotEmpty()) append(" · ")
-                    append("ОПЛАТА: ${sourcePlanetName.uppercase(Locale.US)}")
-                }
-            }
-            if (detail.isNotEmpty()) {
-                VisorText(
-                    detail,
-                    style = VisorType.micro,
-                    color = VisorColors.TextSecondary,
-                    maxLines = 2,
-                    modifier = Modifier.weight(1f),
-                )
-            }
             if (onSpeedUp != null) {
                 VisorSecondaryButton(
                     label = formatSpeedupLabel(speedupCost, compact = true),
@@ -327,13 +336,13 @@ private fun ActiveResearchCard(
                         null
                     },
                     onClick = onSpeedUp,
-                    modifier = Modifier.heightIn(min = 26.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 30.dp),
                 )
             }
             VisorDangerButton(
                 label = "ОТМЕНИТЬ",
                 onClick = onCancel,
-                modifier = Modifier.widthIn(min = 84.dp).heightIn(min = 26.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 30.dp),
             )
         }
     }
@@ -418,20 +427,27 @@ private fun TechCard(
         )
 
         VisorStatWell(Modifier.fillMaxWidth()) {
-            if (tech.cost.metal > 0.5) HudStatTag(HudIcons.Metal, "MTL ${tech.cost.metal.toInt()}", textColor = HudColors.TextPrimary)
-            if (tech.cost.gas > 0.5) HudStatTag(HudIcons.Fuel, "GAS ${tech.cost.gas.toInt()}", textColor = HudColors.TextPrimary)
-            if (tech.cost.crystals > 0.5) HudStatTag(HudIcons.Crystal, "CRY ${tech.cost.crystals.toInt()}", textColor = HudColors.TextPrimary)
-            if (tech.vcCost > 0L) HudStatTag(HudIcons.Core, "VC ${tech.vcCost}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
-            if (tech.prerequisites.isNotEmpty()) {
-                val names = tech.prerequisites.joinToString(", ") { TechTree.byId(it)?.name ?: it }
-                VisorText(
-                    "ТРЕБУЕТ: $names",
-                    style = VisorType.micro,
-                    color = VisorColors.TextSecondary,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
+            Row(
+                Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (tech.cost.metal > 0.5) HudStatTag(HudIcons.Metal, "MTL ${formatAmount(tech.cost.metal)}", textColor = HudColors.TextPrimary)
+                if (tech.cost.gas > 0.5) HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(tech.cost.gas)}", textColor = HudColors.TextPrimary)
+                if (tech.cost.crystals > 0.5) HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(tech.cost.crystals)}", textColor = HudColors.TextPrimary)
+                if (tech.vcCost > 0L) HudStatTag(HudIcons.Core, "VC ${tech.vcCost}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
             }
+        }
+        if (tech.prerequisites.isNotEmpty()) {
+            val names = tech.prerequisites.joinToString(", ") { TechTree.byId(it)?.name ?: it }
+            VisorText(
+                "ТРЕБУЕТ: $names",
+                style = VisorType.micro,
+                color = VisorColors.TextSecondary,
+                maxLines = 2,
+            )
         }
 
         if (!completed && !inProgress) {
@@ -464,7 +480,7 @@ private fun TechCard(
                 accent = VisorColors.AccentPrimary,
                 enabled = canStart,
                 onClick = onStart,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
             )
         }
     }
