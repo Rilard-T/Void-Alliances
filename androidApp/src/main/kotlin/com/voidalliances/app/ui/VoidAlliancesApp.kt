@@ -930,7 +930,9 @@ fun VoidAlliancesApp(
                                         onClick = { showEmpireOverview = true },
                                     )
                                 }
-                                if (systemCameraFocus != null) {
+                                // [V43] Чип виден только при закрытой шторке: иначе он
+                                // мелькает на входе в планету, пока открывается панель.
+                                if (systemCameraFocus != null && !drawerOpen) {
                                     HudChip(text = "← Обзор системы", onClick = { clearSelection() })
                                 }
                                 val soonestRaid = state.activeRaids
@@ -1046,6 +1048,8 @@ fun VoidAlliancesApp(
                                     ResourceUi(HudIcons.Crystal, formatAmount(hudResources.crystals), HudColors.TextPrimary),
                                     ResourceUi(HudIcons.Core, state.player.voidCores.toString(), HudColors.Warning),
                                 ),
+                                // [V43] `Σ` в светящемся кружке слева от `MTL`.
+                                sigma = true,
                             )
                         },
                         topEnd = {
@@ -1196,13 +1200,8 @@ fun VoidAlliancesApp(
                                     icon = HudIcons.Fleet,
                                     onClick = { showFleetTroops = true },
                                 )
-                                if (BuildConfig.ENABLE_DEV_MENU) {
-                                    HudChip(
-                                        text = "Лог",
-                                        leading = { HudGlyph(HudIcons.Codex, 16.dp, HudColors.Accent) },
-                                        onClick = { showDebugLog = true },
-                                    )
-                                }
+                                // [V43] Технический `DEBUG LOG` перенесён в `DEV MENU`:
+                                // в нижнем баре его больше нет.
                             }
                         },
                     )
@@ -1286,6 +1285,7 @@ fun VoidAlliancesApp(
                                     ResourceUi(HudIcons.Crystal, formatAmount(basePlanet.resources.crystals), HudColors.TextPrimary),
                                     ResourceUi(HudIcons.Core, state.player.voidCores.toString(), HudColors.Warning),
                                 ),
+                                // [V43] На БАЗЕ склад конкретной планеты, поэтому `Σ` нет.
                             )
                         },
                         topEnd = {
@@ -1530,6 +1530,8 @@ fun VoidAlliancesApp(
                                     ResourceUi(HudIcons.Crystal, formatAmount(hudResources.crystals), HudColors.TextPrimary),
                                     ResourceUi(HudIcons.Core, state.player.voidCores.toString(), HudColors.Warning),
                                 ),
+                                // [V43] `Σ` в светящемся кружке слева от `MTL`.
+                                sigma = true,
                             )
                         },
                         topEnd = {
@@ -2376,6 +2378,10 @@ fun VoidAlliancesApp(
                                 },
                             )
                         },
+                        // [V43] Кнопка `УЛУЧШИТЬ` закреплена внизу панели слота.
+                        onStartUpgrade = { slot, type ->
+                            run { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
+                        },
                         slotDetailContent = { slot ->
                             SlotActionContent(
                                 planet = ownPlanet,
@@ -2458,6 +2464,10 @@ fun VoidAlliancesApp(
                             scope = scope,
                             accent = accent,
                             galaxyDemoEnabled = galaxyDemoEnabled,
+                            onOpenDebugLog = {
+                                showAdminPanel = false
+                                showDebugLog = true
+                            },
                             onToggleGalaxyDemo = { enabled ->
                                 galaxyDemoEnabled = enabled
                                 if (enabled) {

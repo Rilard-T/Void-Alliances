@@ -71,6 +71,8 @@ fun DevMenuDialog(
     /** [V24-20] Демо-галактика на 300 систем поверх экрана `ГАЛАКТИКА`. */
     galaxyDemoEnabled: Boolean = false,
     onToggleGalaxyDemo: (Boolean) -> Unit = {},
+    /** [V43] Технический `DEBUG LOG` живёт только внутри `DEV MENU`. */
+    onOpenDebugLog: (() -> Unit)? = null,
 ) {
     val transport = game as? LocalServerTransport
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -174,6 +176,15 @@ fun DevMenuDialog(
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
                     maxLines = 1,
+                )
+            }
+            if (onOpenDebugLog != null) {
+                Spacer(Modifier.height(6.dp))
+                VisorButton(
+                    label = "DEBUG LOG",
+                    accent = VisorColors.TextDim,
+                    onClick = onOpenDebugLog,
+                    modifier = Modifier.fillMaxWidth().height(24.dp),
                 )
             }
             statusMessage?.let { msg ->
