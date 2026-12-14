@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.voidalliances.app.audio.TacticalAudioEngine
 import com.voidalliances.app.ota.OtaAssets
 import com.voidalliances.app.ota.OtaUpdater
 import com.voidalliances.app.render.AssetDataCache
@@ -23,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -39,6 +41,7 @@ class MainActivity : ComponentActivity() {
         OtaAssets.initialize(applicationContext)
         OtaUpdater.initialize(applicationContext)
         PlanetLightSettings.load(applicationContext)
+        preloadScope.launch { TacticalAudioEngine.initialize() }
         OtaAssets.checkForUpdates(preloadScope)
         AssetDataCache.preloadAllAsync(applicationContext.assets, preloadScope)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -70,6 +73,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        TacticalAudioEngine.release()
         preloadScope.cancel()
         super.onDestroy()
     }

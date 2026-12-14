@@ -252,10 +252,12 @@ object AllianceAi {
         }
 
         if (!changed) return state
+        val existingEventIds = state.empireEvents.mapTo(HashSet()) { it.id }
+        val uniqueNewEvents = events.filter { it.id !in existingEventIds }.distinctBy { it.id }
         return state.copy(
             alliances = alliances,
-            planets = planets.values.toList(),
-            empireEvents = (state.empireEvents + events).takeLast(MAX_EVENTS)
+            planets = state.planets.map { planets[it.id] ?: it },
+            empireEvents = (state.empireEvents + uniqueNewEvents).takeLast(MAX_EVENTS)
         )
     }
 

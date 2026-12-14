@@ -51,6 +51,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -78,6 +79,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import com.voidalliances.app.audio.TacticalAudioEngine
+import com.voidalliances.app.audio.TacticalSound
 import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.ui.hud.TapThrottle
 import androidx.compose.ui.text.PlatformTextStyle
@@ -616,6 +619,14 @@ fun VisorModalBackdrop(
     LaunchedEffect(Unit) {
         delay(280)
         dismissArmed = true
+    }
+    if (!nested) {
+        DisposableEffect(Unit) {
+            TacticalAudioEngine.play(TacticalSound.MODAL_OPEN)
+            onDispose {
+                TacticalAudioEngine.play(TacticalSound.MODAL_CLOSE)
+            }
+        }
     }
     Box(
         modifier = modifier
@@ -1523,7 +1534,7 @@ private fun VisorPressSurface(
         label = "visorPressScale",
     )
     LaunchedEffect(pressed, enabled) {
-        if (pressed && enabled) {
+        if (pressed && enabled && PlanetLightSettings.vibrationEnabled) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
@@ -1556,7 +1567,10 @@ private fun VisorPressSurface(
                 interactionSource = interactionSource,
                 indication = if (enabled) LocalIndication.current else null,
                 enabled = enabled,
-                onClick = { currentOnClick() },
+                onClick = {
+                    TacticalAudioEngine.play(TacticalSound.UI_TAP)
+                    currentOnClick()
+                },
             )
             .padding(contentPadding),
         contentAlignment = contentAlignment,
@@ -2283,7 +2297,9 @@ fun VisorTabStrip(
                 label = "visorTabPressScale",
             )
             LaunchedEffect(pressed) {
-                if (pressed) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (pressed && PlanetLightSettings.vibrationEnabled) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
             }
             if (index > 0) {
                 Box(
@@ -2317,7 +2333,10 @@ fun VisorTabStrip(
                         indication = LocalIndication.current,
                         onClick = {
                             // [V29-01] Окно защиты отдельное для каждой вкладки.
-                            if (index != selectedIndex && tapThrottle.accept("seg$index")) currentOnSelect(index)
+                            if (index != selectedIndex && tapThrottle.accept("seg$index")) {
+                                TacticalAudioEngine.play(TacticalSound.UI_TAP)
+                                currentOnSelect(index)
+                            }
                         },
                     )
                     .padding(horizontal = resolvedPadding),

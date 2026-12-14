@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import com.voidalliances.app.BuildConfig
+import com.voidalliances.app.audio.TacticalAudioEngine
+import com.voidalliances.app.audio.TacticalSound
 import com.voidalliances.app.debug.DevLog
 import com.voidalliances.app.ota.ApkOtaPhase
 import com.voidalliances.app.ota.ApkOtaState
@@ -807,7 +809,10 @@ fun SettingsDialog(
 
                     toggleRow("МАРКЕРЫ НА КАРТЕ", markers, PlanetLightSettings.KEY_MARKERS) { markers = it }
                     toggleRow("ВИЗУАЛЬНЫЕ ЭФФЕКТЫ", effects, PlanetLightSettings.KEY_EFFECTS) { effects = it }
-                    toggleRow("ЗВУК", sound, PlanetLightSettings.KEY_SOUND) { sound = it }
+                    toggleRow("ТАКТИЧЕСКИЕ ЗВУКИ UI", sound, PlanetLightSettings.KEY_SOUND) {
+                        sound = it
+                        if (it) TacticalAudioEngine.play(TacticalSound.UI_TAP)
+                    }
                     toggleRow("ВИБРООТКЛИК", vibro, PlanetLightSettings.KEY_VIBRO) { vibro = it }
                 }
 

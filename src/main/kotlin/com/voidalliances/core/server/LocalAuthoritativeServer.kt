@@ -3549,6 +3549,16 @@ class LocalAuthoritativeServer(
             ).warpBeacons
         }
 
+        val existingEventIds = state.empireEvents.mapTo(HashSet()) { it.id }
+        val uniqueNewEvents = empireEventsToAdd
+            .filter { it.id !in existingEventIds }
+            .distinctBy { it.id }
+        val boundedClearedCitadels = (state.clearedCitadelIds + clearedCitadels)
+            .toList()
+            .takeLast(64)
+            .toSet()
+        val activeScanCooldowns = state.deepScanCooldowns.filterValues { it > now }
+
         val advanced = state.copy(
             player = player,
             planets = planets.values.toList(),
@@ -3557,7 +3567,7 @@ class LocalAuthoritativeServer(
             ownedCosmetics = ownedCosmetics,
             battleReports = reports.takeLast(MAX_BATTLE_REPORTS),
             spyReports = state.spyReports + spyReportsToAdd,
-            empireEvents = (state.empireEvents + empireEventsToAdd).takeLast(80),
+            empireEvents = (state.empireEvents + uniqueNewEvents).takeLast(80),
             serverTimestamp = now,
             timeScale = scale,
             // Сводка живёт до нового офлайн-догона (её читает журнал/HUD).
@@ -3571,9 +3581,10 @@ class LocalAuthoritativeServer(
             contracts = Contracts.advance(state.contracts, now, state.worldSeed),
             // Дерево технологий: завершение текущего исследования при догоне.
             techTree = com.voidalliances.core.tech.TechTree.advance(state.techTree, now, state.worldSeed),
-            // Зачищенные цитадели уходят из мира и больше не спавнятся.
+            // Зачищенные цитадели уходят из мира и больше не спавнятся (история ограничена 64 ID).
             pirateCitadels = state.pirateCitadels.filterNot { it.id in clearedCitadels },
-            clearedCitadelIds = state.clearedCitadelIds + clearedCitadels,
+            clearedCitadelIds = boundedClearedCitadels,
+            deepScanCooldowns = activeScanCooldowns,
             warpBeacons = warpBeacons
         )
         // Авто-маршруты грузовых транспортов: детерминированный тик после
@@ -3717,15 +3728,17 @@ class LocalAuthoritativeServer(
         }
         if (raids < rules.maxPerOfflineSession) {
             val homeSystemId = state.homeSystemIdOf(state.player.id)
+            val pendingTargets = pending.mapTo(HashSet()) { it.targetPlanetId }
             val colonies = planets.values
                 .filter { it.ownerId == state.player.id && (homeSystemId == null || it.systemId != homeSystemId) }
-                .filter { !RaidShield.isActive(it, now) }
+                .filter { !RaidShield.isActive(it, now) && it.id !in pendingTargets }
                 .sortedBy { it.id }
             var interval = RaidResolver.nextInterval(last, now, rules)
             while (interval != null && raids < rules.maxPerOfflineSession) {
-                val roll = Random(interval / rules.intervalMs * 97L + colonies.size)
-                if (colonies.isNotEmpty() && roll.nextDouble() <= rules.chance) {
-                    val colony = RaidResolver.pickTarget(colonies, roll.nextLong())
+                val eligible = colonies.filter { it.id !in pendingTargets }
+                val roll = Random(interval / rules.intervalMs * 97L + eligible.size)
+                if (eligible.isNotEmpty() && roll.nextDouble() <= rules.chance) {
+                    val colony = RaidResolver.pickTarget(eligible, roll.nextLong())
                     if (colony != null) {
                         val planned = RaidResolver.plan(
                             colony = colony,
@@ -3751,6 +3764,7 @@ class LocalAuthoritativeServer(
                             events += raidEvent(planned.arrivesAt, outcome)
                         } else {
                             pending += planned
+                            pendingTargets += colony.id
                             events += warningEvent(now, planned, colony.name, scannerLevel)
                         }
                         raids++

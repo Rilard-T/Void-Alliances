@@ -111,10 +111,10 @@ object RaidResolver {
         techTree: TechTreeState = TechTreeState(),
     ): Defense {
         val rawGarrison = colony.garrison.entries.sumOf { (troop, count) ->
-            troopWeight(troop) * count * 2
+            troopWeight(troop) * count.coerceAtLeast(0) * 2
         }
         val rawStation = colony.stationedFleet.entries.sumOf { (ship, count) ->
-            (ship.stats.damage * count).toInt()
+            (ship.stats.damage * count.coerceAtLeast(0)).toInt()
         }
         val rawTurret = turretLevel(colony) * TURRET_POWER
         val mult = TechTree.defenseMultiplier(techTree)
@@ -197,9 +197,10 @@ object RaidResolver {
     ): Resources {
         val share = lootShare(broken, turretLevel, rules)
         val protected = protectedShare(colony, rules)
-        fun take(amount: Double): Double =
-            (amount * (1.0 - protected) * share)
-                .coerceIn(0.0, amount)
+        fun take(amount: Double): Double {
+            val safe = amount.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+            return (safe * (1.0 - protected) * share).coerceIn(0.0, safe)
+        }
         val loot = Resources(
             metal = take(colony.resources.metal),
             gas = take(colony.resources.gas),
@@ -227,8 +228,10 @@ object RaidResolver {
         homeShare: Double = 0.10,
     ): Resources {
         val protected = maxOf(protectedShare(colony, rules), 1.0 - homeShare.coerceIn(0.0, 1.0))
-        fun take(amount: Double): Double =
-            (amount * (1.0 - protected)).coerceAtLeast(0.0).coerceAtMost(amount)
+        fun take(amount: Double): Double {
+            val safe = amount.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+            return (safe * (1.0 - protected)).coerceIn(0.0, safe)
+        }
         val loot = Resources(
             metal = take(colony.resources.metal),
             gas = take(colony.resources.gas),
@@ -283,7 +286,7 @@ object RaidResolver {
         // Гарнизон и владелец не меняются: налёт — потери склада, не захват.
         return Outcome(
             planetId = colony.id,
-            colony = colony.copy(resources = colony.resources - looted),
+            colony = colony.copy(resources = (colony.resources - looted).nonNegative()),
             defense = defense,
             raidPower = raidPower,
             repelled = !broken,

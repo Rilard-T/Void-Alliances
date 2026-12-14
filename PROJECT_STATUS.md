@@ -1,5 +1,19 @@
 # PROJECT_STATUS.md — Void Alliances: Starlight
 
+## `[V46e]` — процедурный тактический звук UI (`TacticalAudioEngine`), haptics и 100-цикловая стресс-симуляция `core`
+
+- **Проверка:** `gradle test` — `BUILD SUCCESSFUL` (413 PASSED, 0 FAILED, 0 SKIPPED); `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.
+- **Нетронутые файлы утренней проверки:** `HudChrome.kt`, `StarSystemRenderer.kt`, `Shaders.kt`, `GlProgram.kt`, `ActionDrawerPlanet.kt`, `MapLayers.kt`, `HudTunerConfig.kt` не изменялись.
+- **Процедурный звук UI и Haptics (`TacticalAudioEngine.kt`, `MainActivity.kt`, `VisorStyle.kt`, `TopTelemetryBar.kt`, `VoidAlliancesApp.kt`):**
+  - Добавлен движок `TacticalAudioEngine` (`AudioTrack.MODE_STATIC`, 22050 Гц, 16-bit mono PCM, кэш в памяти без внешних бинарных ассетов, косинусные `fade-in / fade-out` и нулевые крайние отсчёты без щелчков) с 6 событиями: `UI_TAP` (48 мс), `MODAL_OPEN` (120 мс), `MODAL_CLOSE` (110 мс), `BUILD_START` (165 мс), `WARP_ENGAGE` (180 мс), `ALERT_PING` (140 мс).
+  - Звуки и `LocalHapticFeedback` подключены к нажатиям примитивов (`VisorPressSurface`, `VisorTabStrip`), открытию/закрытию модалок (`VisorModalBackdrop`), запуску строек/верфи/казармы/исследований/варп-маяка (`BUILD_START`), отправке флотов/рейдов/цитаделей/перебросок (`WARP_ENGAGE`), а также боевым отчётам, налётам и ошибкам (`ALERT_PING`).
+  - В `НАСТРОЙКИ` (`TopTelemetryBar.kt`) уточнены переключатели «ТАКТИЧЕСКИЕ ЗВУКИ UI» и «ВИБРООТКЛИК» (сохраняются в `SharedPreferences` через `PlanetLightSettings`, включены по умолчанию); виброотклик в `VisorPressSurface`/`VisorTabStrip` теперь строго уважает `PlanetLightSettings.vibrationEnabled`.
+  - В `MainActivity.kt` добавлена фоновая инициализация `TacticalAudioEngine.initialize()` при старте и безопасный `TacticalAudioEngine.release()` в `onDestroy()`.
+- **Стабильность долгой сессии `core` (`RaidResolver.kt`, `PirateCitadels.kt`, `AllianceAi.kt`, `LocalAuthoritativeServer.kt`):**
+  - `RaidResolver`: защита `lootOf`/`homeLootOf` от `IllegalArgumentException` при отрицательных/NaN ресурсах, `.nonNegative()` в `resolveArrival` и `.coerceAtLeast(0)` в расчёте обороны.
+  - `PirateCitadels` и `LocalAuthoritativeServer`: история `clearedCitadelIds` ограничена последними 64 ID, просроченные `deepScanCooldowns` очищаются, `maybePirateRaid` не ставит два одновременных налёта на одну колонию, а `empireEvents` дедуплицируются по `id` в сервере и `AllianceAi`.
+- **Стресс-симуляция 100 циклов (`src/test/kotlin/com/voidalliances/core/LongSessionStressSimulationTest.kt`):** детерминированный прогон 100 игровых циклов (~16.7 ч) по фракциям `Эгида`, `Пакт Весперы`, `Ксилар` с активными `Пиратами`, ИИ-альянсом, контрактами, очередями строек/исследований и варп-перелётами + проверки детерминизма и ограничений роста списков.
+
 ## `[V46d]` — ночной аудит модальных окон (Visor HUD v2.2), укрепление `core` и расширение тестов
 
 - **Проверка:** `gradle test` — `BUILD SUCCESSFUL` (411 PASSED, 0 FAILED, 0 SKIPPED); `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.

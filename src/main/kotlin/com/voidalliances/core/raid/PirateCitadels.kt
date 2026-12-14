@@ -164,11 +164,13 @@ object PirateCitadelOps {
             it.id == citadelId && it.discoveredByPlayer && it.isActiveAt(now)
         }
 
-    /** Пометить цитадель зачищенной и убрать её из мира. */
+    /** Пометить цитадель зачищенной и убрать её из мира (с ограничением истории до 64 ID). */
     fun clear(state: GameState, citadelId: String): GameState = state.copy(
         pirateCitadels = state.pirateCitadels.filterNot { it.id == citadelId },
-        clearedCitadelIds = state.clearedCitadelIds + citadelId
+        clearedCitadelIds = (state.clearedCitadelIds + citadelId).toList().takeLast(MAX_CLEARED_HISTORY).toSet()
     )
+
+    private const val MAX_CLEARED_HISTORY = 64
 
     /**
      * Детерминированный флот охраны цитадели по её силе.

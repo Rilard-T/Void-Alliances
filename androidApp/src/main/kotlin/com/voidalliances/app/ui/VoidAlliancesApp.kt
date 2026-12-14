@@ -1,8 +1,12 @@
 package com.voidalliances.app.ui
 
 import android.app.Activity
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.voidalliances.app.BuildConfig
 import com.voidalliances.app.R
+import com.voidalliances.app.audio.TacticalAudioEngine
+import com.voidalliances.app.audio.TacticalSound
 import com.voidalliances.app.debug.DevLog
 import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.render.ScreenProjection
@@ -356,6 +360,7 @@ fun VoidAlliancesApp(
         state.battleReports.forEach { seenReportIds += it.battleId }
         if (newest != null) {
             DevLog.info("Battle", "Report ${newest.battleId}: winner=${newest.winnerId ?: "none"}, captured=${newest.isPlanetCaptured}")
+            TacticalAudioEngine.play(TacticalSound.ALERT_PING)
             battleBannerReport = newest
             if (newest.isPlanetCaptured) {
                 val capturedPlanet = state.planet(newest.planetId)
@@ -500,12 +505,31 @@ fun VoidAlliancesApp(
         selectedStationedFleetPlanetId = null
     }
 
-    fun run(block: suspend () -> Unit) {
+    val appHaptics = LocalHapticFeedback.current
+    val seenRaidIds = remember { mutableSetOf<String>() }
+    LaunchedEffect(state.activeRaids) {
+        val hasNewRaid = state.activeRaids.any { it.id !in seenRaidIds && it.arrivesAt > now }
+        state.activeRaids.forEach { if (it.id !in seenRaidIds) seenRaidIds += it.id }
+        if (hasNewRaid) {
+            TacticalAudioEngine.play(TacticalSound.ALERT_PING)
+        }
+    }
+
+    fun run(successSound: TacticalSound? = null, block: suspend () -> Unit) {
         scope.launch {
             runCatching { block() }
+                .onSuccess {
+                    if (successSound != null) {
+                        TacticalAudioEngine.play(successSound)
+                        if (PlanetLightSettings.vibrationEnabled) {
+                            appHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                    }
+                }
                 .onFailure { err ->
                     val msg = (err as? GameException)?.message ?: err.message ?: "Неизвестная ошибка"
                     DevLog.warn("Action", msg)
+                    TacticalAudioEngine.play(TacticalSound.ALERT_PING)
                     error = msg
                 }
         }
@@ -2857,7 +2881,7 @@ fun VoidAlliancesApp(
                                         run { game.saveFlagshipTemplate(name, troops, emptyMap()) }
                                     },
                                     onLaunchMission = { origin, missionType, ships, troops, cargo ->
-                                        run {
+                                        run(TacticalSound.WARP_ENGAGE) {
                                             // [V40-03] Эскорт флагмана лежит в ангаре
                                             // (`flagshipLoads`), а не на орбите:
                                             // перед вылетом возвращаем его на планету.
@@ -2903,7 +2927,7 @@ fun VoidAlliancesApp(
                                         }
                                     },
                                     onRaid = { origin, ships ->
-                                        run {
+                                        run(TacticalSound.WARP_ENGAGE) {
                                             // [V40-03] Эскорт флагмана из ангара
                                             // возвращается на планету перед вылетом
                                             // на боевой сигнал.
@@ -2940,7 +2964,7 @@ fun VoidAlliancesApp(
                                         val ships = planet.stationedFleet
                                             .filterKeys { it.hull != com.voidalliances.core.model.ShipClass.CARGO }
                                         if (ships.isNotEmpty()) {
-                                            run {
+                                            run(TacticalSound.WARP_ENGAGE) {
                                                 game.attackPirateCitadel(
                                                     originPlanetId = planet.id,
                                                     citadelId = selectedCitadel.id,
@@ -2993,10 +3017,10 @@ fun VoidAlliancesApp(
                                     warpBeacon = state.warpBeacons[ownPlanet.systemId],
                                     warpBeaconRules = balanceConfig.warpBeacons,
                                     onBuildWarpBeacon = {
-                                        run { game.buildWarpBeacon(ownPlanet.id) }
+                                        run(TacticalSound.BUILD_START) { game.buildWarpBeacon(ownPlanet.id) }
                                     },
                                     onRepairWarpBeacon = {
-                                        run { game.repairWarpBeacon(ownPlanet.id) }
+                                        run(TacticalSound.BUILD_START) { game.repairWarpBeacon(ownPlanet.id) }
                                     },
                                 )
                             }
@@ -3297,16 +3321,16 @@ fun VoidAlliancesApp(
                                 warpBeacon = state.warpBeacons[ownPlanet.systemId],
                                 warpBeaconRules = balanceConfig.warpBeacons,
                                 onBuildWarpBeacon = {
-                                    run { game.buildWarpBeacon(ownPlanet.id) }
+                                    run(TacticalSound.BUILD_START) { game.buildWarpBeacon(ownPlanet.id) }
                                 },
                                 onRepairWarpBeacon = {
-                                    run { game.repairWarpBeacon(ownPlanet.id) }
+                                    run(TacticalSound.BUILD_START) { game.repairWarpBeacon(ownPlanet.id) }
                                 },
                             )
                         },
                         // [V43] Кнопка `УЛУЧШИТЬ` закреплена внизу панели слота.
                         onStartUpgrade = { slot, type ->
-                            run { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
+                            run(TacticalSound.BUILD_START) { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
                         },
                         slotDetailContent = { slot ->
                             SlotActionContent(
@@ -3316,25 +3340,25 @@ fun VoidAlliancesApp(
                                 voidCores = state.player.voidCores,
                                 accent = accent,
                                 onStartUpgrade = { type ->
-                                    run { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
+                                    run(TacticalSound.BUILD_START) { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
                                 },
                                 onSpeedUp = {
                                     run { game.speedUpWithCores(ownPlanet.id, slot.slotId) }
                                 },
                                 onBuildShip = { shipType ->
-                                    run { game.buildShips(ownPlanet.id, shipType, count = 1) }
+                                    run(TacticalSound.BUILD_START) { game.buildShips(ownPlanet.id, shipType, count = 1) }
                                 },
                                 onSpeedUpShipOrder = { orderId ->
                                     run { game.speedUpShipBuild(ownPlanet.id, orderId) }
                                 },
                                 onBuildTroop = { troop, count ->
-                                    run { game.buildTroops(ownPlanet.id, troop, count) }
+                                    run(TacticalSound.BUILD_START) { game.buildTroops(ownPlanet.id, troop, count) }
                                 },
                                 onSpeedUpTroopOrder = { orderId ->
                                     run { game.speedUpTroopBuild(ownPlanet.id, orderId) }
                                 },
                                 onBuildOrbitalDefense = { count ->
-                                    run { game.buildOrbitalDefense(ownPlanet.id, count) }
+                                    run(TacticalSound.BUILD_START) { game.buildOrbitalDefense(ownPlanet.id, count) }
                                 },
                                 onSpeedUpOrbitalDefenseOrder = { orderId ->
                                     run { game.speedUpOrbitalDefenseBuild(ownPlanet.id, orderId) }
@@ -3674,7 +3698,9 @@ fun VoidAlliancesApp(
                             accent = accent,
                             now = now,
                             initialPlanetId = ownPlanet?.id,
-                            onStartResearch = { techId, planetId -> run { game.startResearch(techId, planetId) } },
+                            onStartResearch = { techId, planetId ->
+                                run(TacticalSound.BUILD_START) { game.startResearch(techId, planetId) }
+                            },
                             onCancelResearch = { run { game.cancelResearch() } },
                             onSpeedUpResearch = { run { game.speedUpResearch() } },
                             onClose = { showTech = false },
@@ -3738,7 +3764,7 @@ fun VoidAlliancesApp(
                                 run { game.deleteCargoAutoRoute(routeId) }
                             },
                             onRelocateFlagship = { originId, targetId, flagship, ships, troops ->
-                                run {
+                                run(TacticalSound.WARP_ENGAGE) {
                                     // Личное имя носителя кочует на ключ планеты назначения:
                                     // иначе после переброски флагман потерял бы своё название.
                                     val relocateName = FlagshipNames.nameOf(state.player, originId, flagship)
@@ -3764,7 +3790,7 @@ fun VoidAlliancesApp(
                                 }
                             },
                             onLaunchTransport = { originId, targetId, ships, cargo ->
-                                run {
+                                run(TacticalSound.WARP_ENGAGE) {
                                     game.launchFleet(
                                         LaunchFleetRequest(
                                             originPlanetId = originId,
