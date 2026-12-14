@@ -118,6 +118,8 @@ fun SlotActionContent(
     deepScanReadyAt: Long = 0L,
     /** Сколько пиратских цитаделей уже раскрыто. */
     revealedCitadelCount: Int = 0,
+    /** [V43] Скрывает кнопку `УЛУЧШИТЬ` в прокрутке: её место занимает закреплённая внизу панели. */
+    showUpgradeButton: Boolean = true,
 ) {
     // [V11-07] Заголовок слота (с номером) и `[ X ]` закреплены в шапке
     // `ActionDrawer` снаружи прокрутки, а склад планеты виден в верхнем HUD.
@@ -330,16 +332,18 @@ fun SlotActionContent(
             if (blockedByHq) {
                 VisorText("ТРЕБУЕТСЯ ШТАБ УР. $targetLevel", style = VisorType.micro, color = VisorColors.VesperaAccent)
             }
-            VisorButton(
-                label = when {
-                    slot.damaged -> "СНАЧАЛА РЕМОНТ"
-                    else -> "УЛУЧШИТЬ · УР. $targetLevel"
-                },
-                accent = accent,
-                enabled = !slot.damaged && !blockedByHq && hasRes,
-                onClick = { onStartUpgrade(slot.type) },
-                modifier = Modifier.fillMaxWidth().height(24.dp),
-            )
+            if (showUpgradeButton) {
+                VisorButton(
+                    label = when {
+                        slot.damaged -> "СНАЧАЛА РЕМОНТ"
+                        else -> "УЛУЧШИТЬ · УР. $targetLevel"
+                    },
+                    accent = accent,
+                    enabled = !slot.damaged && !blockedByHq && hasRes,
+                    onClick = { onStartUpgrade(slot.type) },
+                    modifier = Modifier.fillMaxWidth().height(24.dp),
+                )
+            }
         } else {
             VisorText(
                 if (aboveCap) {
@@ -350,15 +354,17 @@ fun SlotActionContent(
                 style = VisorType.micro,
                 color = VisorColors.Warning,
             )
-            VisorButton(
-                label = if (slot.damaged) "СНАЧАЛА РЕМОНТ" else "МАКС. УР. $levelCap",
-                accent = accent,
-                enabled = false,
-                onClick = {},
-                modifier = Modifier.fillMaxWidth().height(24.dp),
-                // [QA-08] Заблокированная кнопка потолка остаётся читаемой.
-                disabledLabelColor = VisorColors.TextSecondary,
-            )
+            if (showUpgradeButton) {
+                VisorButton(
+                    label = if (slot.damaged) "СНАЧАЛА РЕМОНТ" else "МАКС. УР. $levelCap",
+                    accent = accent,
+                    enabled = false,
+                    onClick = {},
+                    modifier = Modifier.fillMaxWidth().height(24.dp),
+                    // [QA-08] Заблокированная кнопка потолка остаётся читаемой.
+                    disabledLabelColor = VisorColors.TextSecondary,
+                )
+            }
         }
     } else {
         val types = if (slot.isOrbitalSlot) {

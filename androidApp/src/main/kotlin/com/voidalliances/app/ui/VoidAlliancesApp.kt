@@ -2432,6 +2432,8 @@ fun VoidAlliancesApp(
                                 revealedCitadelCount = state.pirateCitadels.count {
                                     it.discoveredByPlayer && it.isActiveAt(now)
                                 },
+                                // [V43] В панели слота остаётся только закреплённая внизу кнопка.
+                                showUpgradeButton = false,
                             )
                         },
                     )

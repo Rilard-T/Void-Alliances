@@ -128,8 +128,6 @@ class StarSystemRenderer(
     @Volatile var distance: Float = 12.0f
     @Volatile var desiredDistance: Float = 12.0f
     @Volatile private var preFocusDistance: Float? = null
-    @Volatile var yawVel: Float = 0f
-    @Volatile var pitchVel: Float = 0f
     @Volatile var focusPlanetId: String? = null
     @Volatile private var cameraFocus: SystemCameraFocus? = null
     /** [V23-01] Планета, у которой начинается отлёт в обзор системы (один кадр). */
@@ -156,8 +154,6 @@ class StarSystemRenderer(
     @Volatile private var basePlanetId: String? = null
     // [V26-04] `baseBlend` читает и UI-поток (границы наклона камеры), поэтому volatile.
     @Volatile private var baseBlend: Float = 0f
-    /** [V26-06] Окно доворота камеры на флот «спиной к звезде» после выбора. */
-    private var focusAlignUntilMs: Long = 0L
     private var baseAnimStartMs: Long = 0L
     private var baseAnimEndMs: Long = 0L
     private var baseAnimFrom: Float = 0f
@@ -218,11 +214,10 @@ class StarSystemRenderer(
     private val missionPosesBuf = ArrayList<ShipPose?>(8)
     private val stationedPosesBuf = ArrayList<ShipPose?>(8)
     // [V26-09] Декоративные корабли гарнизона (без флагмана): фиксированный
-    // пул поз и кэш id, поэтому в `onDrawFrame` нет аллокаций матриц/буферов.
+    // пул поз, поэтому в `onDrawFrame` нет аллокаций матриц/буферов.
     private val escortPoses = Array(ESCORT_DECOR_COUNT) {
         ShipPose(FloatArray(3), FloatArray(3), Rgba(0.35f, 0.85f, 1f), CombatantType.FIGHTER)
     }
-    private val escortIdsByPlanet = HashMap<String, Array<String>>()
     private val nozzleWorld = FloatArray(EngineGlowCatalog.MAX_NOZZLES * 3)
     private val beamStart = FloatArray(3)
     private val beamEnd = FloatArray(3)
@@ -281,15 +276,11 @@ class StarSystemRenderer(
 
     fun applyDrag(dx: Float, dy: Float) {
         markActive()
-        // [V43] Ручное перетаскивание отменяет окно автодоворота на флот.
-        focusAlignUntilMs = 0L
         if (isBaseMode()) {
             // [V43] БАЗА: жест вращает только планету. Камера (yaw/pitch) стоит.
             basePlanetYawDeg = normalizeDegrees(basePlanetYawDeg - dx * BASE_PLANET_YAW_DEG_PER_PX)
             basePlanetPitchDeg = (basePlanetPitchDeg + dy * BASE_PLANET_PITCH_DEG_PER_PX)
                 .coerceIn(-BASE_PLANET_PITCH_LIMIT_DEG, BASE_PLANET_PITCH_LIMIT_DEG)
-            yawVel = 0f
-            pitchVel = 0f
             return
         }
         // [V43] СИСТЕМА: yaw и pitch не меняются ни одним жестом. Один палец
@@ -306,8 +297,6 @@ class StarSystemRenderer(
             panX *= f
             panZ *= f
         }
-        yawVel = 0f
-        pitchVel = 0f
     }
 
     /** [V43] Приводит угол к диапазону `[0, 360)` без накопления. */
@@ -318,20 +307,16 @@ class StarSystemRenderer(
 
     fun fling(vx: Float, vy: Float) {
         markActive()
-        yawVel = 0f
-        pitchVel = 0f
+        // [V43] Инерции нет: yaw и pitch заморожены, панорама идёт только за пальцем.
     }
 
     /** Гасит инерцию камеры, чтобы после pinch-жеста вид не уезжал. */
     fun stopMomentum() {
-        yawVel = 0f
-        pitchVel = 0f
+        // [V43] Инерции нет: после pinch вид не уезжает.
     }
 
     fun applyZoom(scaleFactor: Float) {
         markActive()
-        // [V20-10] Pinch тоже отменяет автодоворот камеры на флот.
-        focusAlignUntilMs = 0L
         // Масштаб меняет только желаемую дистанцию; фактическая дистанция
         // догоняет её плавно в onDrawFrame, поэтому после отпускания жеста
         // камера не «откатывается» и не прыгает. Ручной pinch отменяет автооткат.
@@ -367,8 +352,6 @@ class StarSystemRenderer(
             panX = 0f
             panZ = 0f
             preFocusDistance = null
-            yawVel = 0f
-            pitchVel = 0f
             desiredDistance = BASE_ORBIT_DISTANCE
             startBaseAnim(1f, BASE_APPROACH_MS)
         } else if (basePlanetId != null) {
@@ -396,8 +379,6 @@ class StarSystemRenderer(
         panX = 0f
         panZ = 0f
         desiredDistance = BASE_ORBIT_DISTANCE
-        yawVel = 0f
-        pitchVel = 0f
     }
 
     private fun startBaseAnim(to: Float, durationMs: Long) {
@@ -417,7 +398,6 @@ class StarSystemRenderer(
         focusPlanetId = null
         preFocusDistance = null
         pullBackPlanetId = null
-        focusAlignUntilMs = 0L
         basePlanetId = null
         baseBlend = 0f
         baseAnimEndMs = 0L
@@ -438,8 +418,6 @@ class StarSystemRenderer(
         // [V43] Обзор системы всегда в одном кадре: yaw и pitch заморожены.
         yaw = SYSTEM_YAW_RAD
         pitch = SYSTEM_PITCH_RAD
-        yawVel = 0f
-        pitchVel = 0f
         // [V26-03] Вход на БАЗУ может прийти в одном кадре со сменой системы:
         // сброс обзора не должен «съесть» уже запрошенный зум к колонии.
         if (pendingBasePlanetId != null) {
@@ -511,8 +489,6 @@ class StarSystemRenderer(
                 is SystemCameraFocus.StationedFleetFocus -> SHIP_FOCUS_ZOOM_DISTANCE
             }
             desiredDistance = minOf(desiredDistance, targetDistance)
-            // [V43] Автодоворот камеры по `yaw` убран: в СИСТЕМЕ yaw заморожен.
-            focusAlignUntilMs = 0L
         } else if (previous != null) {
             preFocusDistance?.let { saved ->
                 desiredDistance = saved.coerceIn(MIN_ZOOM_DISTANCE, MAX_ZOOM_DISTANCE)
@@ -754,19 +730,14 @@ class StarSystemRenderer(
         val settling = kotlin.math.abs(desiredDistance - distance) > 0.002f ||
             kotlin.math.abs(focusTarget - focusBlend) > 0.002f ||
             kotlin.math.abs(targetShiftNdc - currentShiftNdc) > 0.002f ||
-            kotlin.math.abs(yawVel) > 0f || kotlin.math.abs(pitchVel) > 0f ||
             (hasFocusTarget && (
                 kotlin.math.abs(focusPos[0] - camTargetX) + kotlin.math.abs(focusPos[2] - camTargetZ)
                 ) > 0.01f)
         if (settling) markActive()
 
-        // [V43] Жестикулы не меняют yaw/pitch: инерция всегда нулевая.
+        // [V43] Жесты не меняют yaw/pitch: вид стоит всегда.
         yaw = SYSTEM_YAW_RAD
         pitch = SYSTEM_PITCH_RAD
-        val yawDamp = kotlin.math.exp(-7f * dtSec)
-        val pitchDamp = kotlin.math.exp(-8f * dtSec)
-        yawVel = if (kotlin.math.abs(yawVel) < 1e-5f) 0f else yawVel * yawDamp
-        pitchVel = if (kotlin.math.abs(pitchVel) < 1e-5f) 0f else pitchVel * pitchDamp
 
         val cosP = cos(pitch)
         val sinP = sin(pitch)
@@ -2188,12 +2159,6 @@ class StarSystemRenderer(
          */
         const val SHIP_FOCUS_ZOOM_DISTANCE = PLANET_RENDER_RADIUS * 6.5f
 
-        /** [V26-06] Окно доворота камеры на выбранный флот (мс). */
-        const val FOCUS_ALIGN_MS = 900L
-
-        /** Полный оборот для кратчайшего доворота по yaw. */
-        const val TWO_PI = 6.2831855f
-
         /**
          * [V43] Обзор СИСТЕМЫ: yaw и pitch жёстко зафиксированы. Жест меняет
          * только панораму (`panX / panZ`) в плоскости Y = 0 и дистанцию.
@@ -2238,12 +2203,6 @@ class StarSystemRenderer(
 
         /** [V26-09] Количество декоративных кораблей гарнизона без флагмана. */
         const val ESCORT_DECOR_COUNT = 3
-
-        /** [V26-09] Масштаб декоративного корабля от масштаба носителя (~0.48×). */
-        const val ESCORT_SCALE_FACTOR = 0.48f
-
-        /** [V26-09] Орбита декоративных кораблей (без пересечения сферы). */
-        const val ESCORT_ORBIT_FACTOR = 1.12f
 
         /**
          * Обзорная дистанция камеры системы: штатные 12.0f с учётом стартового
