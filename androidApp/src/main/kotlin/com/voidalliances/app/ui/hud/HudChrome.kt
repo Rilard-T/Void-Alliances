@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -297,17 +298,28 @@ fun SciFiTopBar(
     /** [V43] Сколько скошенных кнопок помещается: `4` на `СИСТЕМЕ`/`БАЗЕ`, `6` на `ГАЛАКТИКЕ`. */
     maxActions: Int = MAX_TOP_ACTIONS,
 ) {
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
-        Box(Modifier.fillMaxWidth().height(height)) {
+        // [V43-fit] Профиль, трапеция ресурсов и кнопки стоят в одном `Row`:
+        // ширина делится слотами с весом, поэтому они не перекрываются.
+        Row(
+            Modifier.fillMaxWidth().height(height),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             // Слева: профиль на `hud_top_profile_bg` и контекстная подпись экрана.
+            // Слот с весом не даёт профилю заехать под трапецию.
+            Box(Modifier.weight(1f).fillMaxHeight()) {
             HudPressSurface(
                 onClick = onProfileClick,
-                modifier = Modifier.align(Alignment.CenterStart).height(height).widthIn(min = 160.dp),
+                // Ширина по тексту, но не шире слота: длинное имя не заходит
+                // под трапецию ресурсов.
+                modifier = Modifier.align(Alignment.CenterStart)
+                    .widthIn(min = 160.dp, max = 220.dp)
+                    .height(height),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 HudAssetBg(HudAssets.TopProfileBg, Modifier.matchParentSize())
@@ -334,13 +346,16 @@ fun SciFiTopBar(
                     )
                 }
             }
+            }
 
             // Центр: плашка ресурсов на `hud_top_resources_bg`.
             // [V43-final] Выровнена по одной линии с профилем и кнопками:
             // одна высота `height`, крупные иконки и нижняя подсветка ассета.
+            // [V43-fit] Ширина по содержимому; на узком экране на трапеции
+            // остаются компактные числа, но профиль и кнопки не перекрываются.
             HudAssetBg(
                 asset = HudAssets.TopResourcesBg,
-                modifier = Modifier.align(Alignment.Center).height(height).widthIn(min = 330.dp),
+                modifier = Modifier.height(height).widthIn(min = 330.dp),
             ) {
                 Row(
                     Modifier.padding(horizontal = 16.dp).fillMaxHeight(),
@@ -396,8 +411,10 @@ fun SciFiTopBar(
             }
 
             // Справа: плотный ряд скошенных кнопок на `hud_top_btn_*`.
+            // Слот с весом прижимает кнопки к краю и держит их вне трапеции.
+            Box(Modifier.weight(1f).fillMaxHeight()) {
             Row(
-                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
@@ -412,11 +429,14 @@ fun SciFiTopBar(
                         index == shown.lastIndex -> HudAssets.TopBtnEndcap
                         else -> HudAssets.TopBtnNormal
                     }
+                    // [V43-fit] Кнопка берёт долю слота и не шире `46 dp`: на
+                    // узком экране ряд сжимается, а не наезжает на трапецию.
                     HudPressSurface(
                         onClick = action.onClick,
                         modifier = Modifier
                             .height(height)
-                            .width(if (index == shown.lastIndex) 50.dp else 46.dp),
+                            .weight(1f, fill = false)
+                            .widthIn(max = if (index == shown.lastIndex) 50.dp else 46.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         HudAssetBg(asset, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
@@ -459,6 +479,7 @@ fun SciFiTopBar(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -534,14 +555,21 @@ fun SciFiBottomDock(
     val wingStart = others.getOrNull(0)
     val wingEnd = others.getOrNull(1)
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
-        Box(Modifier.fillMaxWidth().height(height)) {
+        // [V43-fit] Один `Row` вместо трёх наложенных слоёв: кнопки слева,
+        // трапеция дока и карточка `ФЛОТ` делят ширину и не перекрываются.
+        val compact = maxWidth < 900.dp
+        Row(
+            Modifier.fillMaxWidth().height(height),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             // Слева: операции, `ДОМ` и утилита БАЗЫ.
+            Box(Modifier.weight(1f).fillMaxHeight()) {
             Row(
                 modifier = Modifier.align(Alignment.CenterStart).fillMaxHeight(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -551,7 +579,9 @@ fun SciFiBottomDock(
                     onClick = onOpsClick,
                     // [V43] Уверенная скошенная кнопка: высота `38 dp`, как у
                     // реестра слотов и кнопок действий панели.
-                    modifier = Modifier.height(38.dp),
+                    // [V43-fit] Занимает свободное место слота, но не больше
+                    // своего текста: на узком экране сжимается, а не вылезает.
+                    modifier = Modifier.weight(1f, fill = false).height(38.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     HudAssetBg(HudAssets.OpsBtnBg, Modifier.matchParentSize())
@@ -600,12 +630,14 @@ fun SciFiBottomDock(
                 }
             }
 
+            }
+
             // Центр: `hud_bottom_dock_bg`, крылья соседних режимов и шар.
             HudAssetBg(
                 asset = HudAssets.BottomDockBg,
                 // [V41-fix] Контейнер по содержимому (крылья + шар), сам ассет
                 // рисуется через `Fit` и сохраняет пропорции `623 x 203`.
-                modifier = Modifier.align(Alignment.Center).height(height).widthIn(min = 300.dp),
+                modifier = Modifier.height(height).widthIn(min = if (compact) 272.dp else 300.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
@@ -646,10 +678,14 @@ fun SciFiBottomDock(
             }
 
             // Справа: голографическая карточка `ФЛОТ` (только СИСТЕМА и ГАЛАКТИКА).
+            Box(Modifier.weight(1f).fillMaxHeight()) {
             if (selected != HudTab.BASE && onFleetClick != null) {
                 HudPressSurface(
                     onClick = onFleetClick,
-                    modifier = Modifier.align(Alignment.CenterEnd).size(width = 96.dp, height = 56.dp),
+                    modifier = Modifier.align(Alignment.CenterEnd).size(
+                        width = if (compact) 88.dp else 96.dp,
+                        height = 56.dp,
+                    ),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     HudAssetBg(HudAssets.FleetCardBg, Modifier.matchParentSize())
@@ -665,6 +701,7 @@ fun SciFiBottomDock(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -740,15 +777,17 @@ fun VisorEdges(
         Image(
             painter = painterResource(HudAssets.VisorRailLeft),
             contentDescription = null,
+            // [V43-fit] `Crop` вместо `FillBounds`: рейл больше не растянут по
+            // высоте, а обрезан по своей пропорции `108 x 711`.
             modifier = Modifier.align(Alignment.CenterStart).fillMaxHeight().width(8.dp),
-            contentScale = ContentScale.FillBounds,
+            contentScale = ContentScale.Crop,
             alpha = alpha * 0.7f,
         )
         Image(
             painter = painterResource(HudAssets.VisorRailRight),
             contentDescription = null,
             modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(8.dp),
-            contentScale = ContentScale.FillBounds,
+            contentScale = ContentScale.Crop,
             alpha = alpha * 0.7f,
         )
         // Тонкий циановый кант по всему периметру связывает рейлы и углы.

@@ -2,6 +2,14 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## `[V43-fit]` — верхний бар и док без перекрытий, рейлы визора без растяжения
+
+- **Проверка:** `gradle test` — `BUILD SUCCESSFUL` (exit 0); `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL` (exit 0). Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве и в Preview не смотрел.
+- **Верхний бар (`androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudChrome.kt`, `SciFiTopBar`):** три наложенных слоя `Box` заменены одним `Row` из трёх слотов. Профиль — `widthIn(160..220 dp)` в слоте с весом `1f`; трапеция ресурсов — по содержимому (`min 330 dp`); кнопки — слот с весом `1f`, каждая кнопка `weight(1f, fill = false).widthIn(max = 46/50 dp)`. При нехватке ширины ряд кнопок сжимается, а не наезжает на трапецию.
+- **Нижний док (`HudChrome.kt`, `SciFiBottomDock`):** тоже один `Row` (`BoxWithConstraints`): левая группа с весом `1f` (`ОПЕРАЦИИ` сжимается по слоту), трапеция дока `min 272–300 dp`, карточка `ФЛОТ` `88–96 dp` в правом слоте. Компактный порог — `900 dp` HUD-ширины.
+- **Рейлы визора (`HudChrome.kt`, `VisorEdges`):** `ContentScale.FillBounds` заменён на `ContentScale.Crop`, поэтому `hud_visor_rail_left/right` (`108 x 711`) больше не растянуты по высоте, а обрезаны по пропорции. Полоса остаётся `8 dp`.
+- **Масштаб:** `HudOverlay` ставит `Density(scale, 1f)`, то есть системный `fontScale 1.3` внутрь активного Visor HUD не попадает. При `800 x 360` и HUD `105%` `scale = 0.5906`, ширина HUD-слоя — около `1354 dp`, перекрытий нет с большим запасом.
+
 ## `[V43-final]` — заморозка камеры `СИСТЕМЫ`, свет БАЗЫ и активный Visor HUD
 
 - **Проверка:** `gradle test` — `BUILD SUCCESSFUL`, 0 `FAILED`; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. Без `clean`, без `--offline`, `assembleDebug` не запускался. На устройстве визуально не проверялось.
