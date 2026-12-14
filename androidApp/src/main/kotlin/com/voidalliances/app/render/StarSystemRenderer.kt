@@ -16,6 +16,10 @@ import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.WarpJumpWindow
+import com.voidalliances.core.render.CameraGoal
+import com.voidalliances.core.render.CameraScene
+import com.voidalliances.core.render.CameraVec
+import com.voidalliances.core.render.SystemCameraController
 import com.voidalliances.app.debug.DevLog
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -122,43 +126,31 @@ class StarSystemRenderer(
     private var programs: Programs? = null
     private var lastGlRecreateMs: Long = 0L
 
-    // Camera (spherical orbit around the star).
-    @Volatile var yaw: Float = 0.35f
-    @Volatile var pitch: Float = 0.55f
-    @Volatile var distance: Float = 12.0f
-    @Volatile var desiredDistance: Float = 12.0f
-    @Volatile private var preFocusDistance: Float? = null
+    // [V43] Камера живёт только в `SystemCameraController`: рендерер больше не
+    // хранит дублирующих полей `yaw/pitch/distance/camTarget*`. Здесь остаются
+    // только выбор объекта, период кадра и режим `БАЗЫ`.
     @Volatile var focusPlanetId: String? = null
     @Volatile private var cameraFocus: SystemCameraFocus? = null
     /** [V23-01] Планета, у которой начинается отлёт в обзор системы (один кадр). */
     @Volatile private var pullBackPlanetId: String? = null
-    private var camTargetX: Float = 0f
-    private var camTargetY: Float = 0f
-    private var camTargetZ: Float = 0f
-    private var focusBlend: Float = 0f
-    private var currentShiftNdc: Float = FOCUS_SCREEN_SHIFT_NDC
     private var lastFrameNanos: Long = 0L
-
-    // [V43] СИСТЕМА: yaw и pitch камеры заморожены. Свайп одним пальцем
-    // панорамирует только цель камеры в плоскости Y = 0 (`panX / panZ`).
-    @Volatile private var panX: Float = 0f
-    @Volatile private var panZ: Float = 0f
-    // [V43] БАЗА: собственное вращение планеты. `roll` всегда 0.
-    private var basePlanetYawDeg: Float = 0f
-    private var basePlanetPitchDeg: Float = 0f
-    // [V43] Идёт выход с БАЗЫ: страховка повторного подлёта не срабатывает.
-    private var baseExiting: Boolean = false
 
     // [V25-01] Режим камеры PLANET_BASE: единый бесшовный зум к выбранной
     // планете внутри сцены системы (без второго GLSurfaceView).
     @Volatile private var basePlanetId: String? = null
-    // [V26-04] `baseBlend` читает и UI-поток (границы наклона камеры), поэтому volatile.
-    @Volatile private var baseBlend: Float = 0f
-    private var baseAnimStartMs: Long = 0L
-    private var baseAnimEndMs: Long = 0L
-    private var baseAnimFrom: Float = 0f
-    private var baseAnimTo: Float = 0f
-    private var preBaseDistance: Float = 0f
+    /**
+     * [V40-01] Автоповорот планет. `false` на БАЗЕ, пока выбран слот/здание
+     * или палец касается сферы: пины построек остаются на видимой стороне и не
+     * уезжают за горизонт. Фаза вращения замораживается без скачка.
+     */
+    @Volatile var autoRotate: Boolean = true
+    /** [V40-01] Палец на сфере: та же пауза автоповорота, что и у выбора слота. */
+    @Volatile private var touchActive: Boolean = false
+    private var spinFreezeSeconds: Double = 0.0
+    private var spinPhaseOffsetSeconds: Double = 0.0
+    private var spinActive: Boolean = true
+    /** [V26-06] Окно доворота камеры на флот «спиной к звезде» после выбора. */
+    private var focusAlignUntilMs: Long = 0L
     // [V27-01] Вход на БАЗУ без подлёта (из ГАЛАКТИКИ/ИМПЕРИИ): камера
     // встаёт в целевой кадр до первой отрисовки, без кадра с мелкой планетой.
     private var pendingBaseSnap: Boolean = false
@@ -167,6 +159,57 @@ class StarSystemRenderer(
     private val focusedPlanetModel = FloatArray(16)
     private val surfaceModel = FloatArray(16)
     private val surfaceMvp = FloatArray(16)
+
+    // [V39-01] Точка старта обратного рейса фиксируется в мировых координатах
+    // на момент смены фазы ARRIVED -> RETURNING. Раньше маршрут возврата
+    // начинался от центра планеты, поэтому корабль телепортировался.
+    private val returnStartByMission = HashMap<String, FloatArray>()
+    private val lastPoseByMission = HashMap<String, FloatArray>()
+
+    /**
+     * [V39-04] Сдвиг центра проекции под Split-панель БАЗЫ.
+     *
+     * Зависит от ширины 3D-зоны (`BASE_SPLIT_3D_FRACTION`), поэтому задаётся
+     * из UI, а не константой. Камера ведёт это значение плавно через
+     * `currentShiftNdc`, без сброса при смене вкладок панели.
+     */
+    @Volatile var baseScreenShiftNdc: Float = BASE_SCREEN_SHIFT_NDC
+
+    /**
+     * [V42] Единый контроллер камеры: цель (`CameraGoal`) и плавная поза.
+     *
+     * Рендерер больше не смешивает `snapToBase` + `clearFocus` + `panelShift`
+     * вручную: переход `СИСТЕМА <-> БАЗА` ведёт один прогресс `baseBlend`, а
+     * наклон на `БАЗЕ` берётся из того же контроллера.
+     */
+    private val cameraController = SystemCameraController(
+        scene = object : CameraScene {
+            override fun planetCenter(planetId: String): CameraVec {
+                val idx = scene.planets.indexOfFirst { it.id == planetId }
+                val pos = planetPositionsBuf.getOrNull(idx) ?: return CameraVec.ZERO
+                return CameraVec(pos[0], pos[1], pos[2])
+            }
+
+            override fun planetRadius(planetId: String): Float = PLANET_RENDER_RADIUS
+
+            /** Мировой центр флота: летящего по миссии или патрульного. */
+            override fun fleetPosition(fleetId: String): CameraVec? {
+                val missionIdx = scene.missions.indexOfFirst { it.missionId == fleetId }
+                val missionPos = missionPosesBuf.getOrNull(missionIdx)
+                if (missionIdx >= 0 && missionPos != null) {
+                    return CameraVec(missionPos.pos[0], missionPos.pos[1], missionPos.pos[2])
+                }
+                val planetIdx = scene.stationedFleetPlanets.indexOfFirst { it.id == fleetId }
+                val fleetPos = stationedPosesBuf.getOrNull(planetIdx)
+                if (planetIdx >= 0 && fleetPos != null) {
+                    return CameraVec(fleetPos.pos[0], fleetPos.pos[1], fleetPos.pos[2])
+                }
+                return null
+            }
+
+            override fun overviewDistance(): Float = OVERVIEW_DISTANCE
+        },
+    )
 
     // [T1] Управляемый цикл отрисовки: пока камера движется (жест, фокус,
     // догон зума, инерция), GLSurfaceView держит высокий FPS, затем спокойный.
@@ -214,10 +257,11 @@ class StarSystemRenderer(
     private val missionPosesBuf = ArrayList<ShipPose?>(8)
     private val stationedPosesBuf = ArrayList<ShipPose?>(8)
     // [V26-09] Декоративные корабли гарнизона (без флагмана): фиксированный
-    // пул поз, поэтому в `onDrawFrame` нет аллокаций матриц/буферов.
+    // пул поз и кэш id, поэтому в `onDrawFrame` нет аллокаций матриц/буферов.
     private val escortPoses = Array(ESCORT_DECOR_COUNT) {
         ShipPose(FloatArray(3), FloatArray(3), Rgba(0.35f, 0.85f, 1f), CombatantType.FIGHTER)
     }
+    private val escortIdsByPlanet = HashMap<String, Array<String>>()
     private val nozzleWorld = FloatArray(EngineGlowCatalog.MAX_NOZZLES * 3)
     private val beamStart = FloatArray(3)
     private val beamEnd = FloatArray(3)
@@ -271,64 +315,45 @@ class StarSystemRenderer(
         return fresh
     }
 
-    /** [V43] Режим БАЗА: камерой управляет подлёт к колонии, а не обзор. */
-    private fun isBaseMode(): Boolean = basePlanetId != null
+    /** [V40-01] Касание сферы ставит автоповорот на паузу до отпускания пальца. */
+    fun setTouchActive(active: Boolean) {
+        if (touchActive == active) return
+        touchActive = active
+        markActive()
+    }
 
     fun applyDrag(dx: Float, dy: Float) {
         markActive()
-        if (isBaseMode()) {
-            // [V43] БАЗА: жест вращает только планету. Камера (yaw/pitch) стоит.
-            basePlanetYawDeg = normalizeDegrees(basePlanetYawDeg - dx * BASE_PLANET_YAW_DEG_PER_PX)
-            basePlanetPitchDeg = (basePlanetPitchDeg + dy * BASE_PLANET_PITCH_DEG_PER_PX)
-                .coerceIn(-BASE_PLANET_PITCH_LIMIT_DEG, BASE_PLANET_PITCH_LIMIT_DEG)
-            return
+        // [V20-10] Ручное перетаскивание сразу отменяет 900-мс окно
+        // автодоворота на выбранный флот: камера не спорит с пальцем.
+        focusAlignUntilMs = 0L
+        // [V43] Обзор `СИСТЕМЫ`: панорамирование в плоскости орбит (`Y = 0`).
+        // На `БАЗЕ` и в фокусе — поворот сцены. Решение принимает контроллер
+        // по своему `baseBlend`, поэтому нет второго источника истины.
+        if (cameraController.pose.baseBlend <= 0.001f && cameraFocus == null) {
+            cameraController.onPan(dx, dy)
+        } else {
+            cameraController.onPlanetRotate(dx, dy)
         }
-        // [V43] СИСТЕМА: yaw и pitch не меняются ни одним жестом. Один палец
-        // панорамирует цель камеры в плоскости Y = 0: движение совпадает с
-        // пальцем и не даёт улёта звезды в угол.
-        val cosY = cos(yaw)
-        val sinY = sin(yaw)
-        val k = distance * SYSTEM_PAN_PER_PX
-        panX -= (dx * cosY + dy * sinY) * k
-        panZ += (dx * sinY - dy * cosY) * k
-        val panLen = sqrt(panX * panX + panZ * panZ)
-        if (panLen > SYSTEM_PAN_LIMIT) {
-            val f = SYSTEM_PAN_LIMIT / panLen
-            panX *= f
-            panZ *= f
-        }
-    }
-
-    /** [V43] Приводит угол к диапазону `[0, 360)` без накопления. */
-    private fun normalizeDegrees(value: Float): Float {
-        val wrapped = value % 360f
-        return if (wrapped < 0f) wrapped + 360f else wrapped
     }
 
     fun fling(vx: Float, vy: Float) {
+        // [V43] Инерции нет: после отпускания камера стоит там, где её оставили.
         markActive()
-        // [V43] Инерции нет: yaw и pitch заморожены, панорама идёт только за пальцем.
     }
 
     /** Гасит инерцию камеры, чтобы после pinch-жеста вид не уезжал. */
-    fun stopMomentum() {
-        // [V43] Инерции нет: после pinch вид не уезжает.
-    }
+    fun stopMomentum() = Unit
 
     fun applyZoom(scaleFactor: Float) {
         markActive()
+        // [V20-10] Pinch тоже отменяет автодоворот камеры на флот.
+        focusAlignUntilMs = 0L
+        val onBase = cameraController.pose.baseBlend > 0.001f || basePlanetId != null
+        if (!onBase) cameraController.forgetSavedZoom()
         // Масштаб меняет только желаемую дистанцию; фактическая дистанция
-        // догоняет её плавно в onDrawFrame, поэтому после отпускания жеста
-        // камера не «откатывается» и не прыгает. Ручной pinch отменяет автооткат.
-        preFocusDistance = null
-        if (baseBlend > 0.001f || basePlanetId != null) {
-            // [V25-01] На БАЗЕ ручной зум остаётся в безопасных пределах:
-            // ближняя плоскость не срезает сферу, а отлёт не выкидывает в обзор.
-            desiredDistance = (desiredDistance / scaleFactor)
-                .coerceIn(BASE_ZOOM_MIN_DISTANCE, BASE_ZOOM_MAX_DISTANCE)
-            return
-        }
-        desiredDistance = (desiredDistance / scaleFactor).coerceIn(MIN_ZOOM_DISTANCE, MAX_ZOOM_DISTANCE)
+        // догоняет её плавно в кадре, поэтому камера не «откатывается».
+        cameraController.onZoom(scaleFactor, onBase = onBase)
     }
 
     /**
@@ -339,25 +364,17 @@ class StarSystemRenderer(
     fun setBasePlanet(planetId: String?) {
         markActive()
         if (planetId != null) {
-            if (planetId == basePlanetId && baseBlend >= 0.999f) return
-            // [V26-03] Уже летим к этой же колонии: повторный запрос не сбрасывает зум.
-            if (planetId == basePlanetId && baseAnimEndMs != 0L) return
-            if (baseBlend <= 0.001f) preBaseDistance = desiredDistance
+            if (planetId == basePlanetId &&
+                (cameraController.pose.baseBlend >= 0.999f || cameraController.isTransitioning)
+            ) return
+            if (cameraController.pose.baseBlend <= 0.001f) cameraController.saveZoom()
             basePlanetId = planetId
-            baseExiting = false
-            // [V43] Ось планеты стартует нейтрально: roll = 0, pitch = 0.
-            basePlanetYawDeg = 0f
-            basePlanetPitchDeg = 0f
-            // [V43] Панорама системы не переносится на БАЗУ.
-            panX = 0f
-            panZ = 0f
-            preFocusDistance = null
-            desiredDistance = BASE_ORBIT_DISTANCE
+            // [V43] Наклон сразу в коридор ±22°, дистанция — в кадр колонии.
+            cameraController.prepareBasePitch()
+            cameraController.zoomTo(BASE_ORBIT_DISTANCE)
             startBaseAnim(1f, BASE_APPROACH_MS)
         } else if (basePlanetId != null) {
-            baseExiting = true
-            desiredDistance = (if (preBaseDistance > 0f) preBaseDistance else OVERVIEW_DISTANCE)
-                .coerceIn(MIN_ZOOM_DISTANCE, MAX_ZOOM_DISTANCE)
+            cameraController.restoreSavedZoom(OVERVIEW_DISTANCE)
             startBaseAnim(0f, BASE_EXIT_MS)
         }
     }
@@ -373,19 +390,30 @@ class StarSystemRenderer(
         if (planetId == null) return
         basePlanetId = planetId
         pendingBaseSnap = true
-        baseExiting = false
-        basePlanetYawDeg = 0f
-        basePlanetPitchDeg = 0f
-        panX = 0f
-        panZ = 0f
-        desiredDistance = BASE_ORBIT_DISTANCE
+        // [V43] Мгновенная посадка тоже входит в коридор ±22°.
+        cameraController.prepareBasePitch()
+        cameraController.zoomTo(BASE_ORBIT_DISTANCE)
+        // [V38-03] Мгновенная посадка отменяет все прежние цели камеры:
+        // старая цель фокуса или отлёт больше не тянут кадр в сторону.
+        cameraFocus = null
+        focusPlanetId = null
+        pullBackPlanetId = null
+        focusAlignUntilMs = 0L
     }
 
     private fun startBaseAnim(to: Float, durationMs: Long) {
-        baseAnimStartMs = android.os.SystemClock.uptimeMillis()
-        baseAnimEndMs = baseAnimStartMs + durationMs.coerceAtLeast(1L)
-        baseAnimFrom = baseBlend
-        baseAnimTo = to
+        // [V43] Переход ведёт `SystemCameraController`: поза замораживается на
+        // текущем кадре и плавно идёт к новой цели без промежуточных скачков.
+        val panelFraction = (baseScreenShiftNdc / 0.9f).coerceIn(0.2f, 0.5f)
+        if (to >= 0.5f && basePlanetId != null) {
+            cameraController.setGoal(
+                CameraGoal.BasePlanet(basePlanetId!!, panelFraction),
+                durationMs,
+            )
+        } else {
+            cameraController.setGoal(CameraGoal.Overview, durationMs)
+        }
+        markActive()
     }
 
     /**
@@ -396,33 +424,17 @@ class StarSystemRenderer(
         markActive()
         cameraFocus = null
         focusPlanetId = null
-        preFocusDistance = null
         pullBackPlanetId = null
+        focusAlignUntilMs = 0L
         basePlanetId = null
-        baseBlend = 0f
-        baseAnimEndMs = 0L
-        baseAnimTo = 0f
-        baseExiting = false
-        basePlanetYawDeg = 0f
-        basePlanetPitchDeg = 0f
-        preBaseDistance = 0f
-        distance = OVERVIEW_DISTANCE
-        desiredDistance = OVERVIEW_DISTANCE
-        camTargetX = 0f
-        camTargetY = 0f
-        camTargetZ = 0f
-        panX = 0f
-        panZ = 0f
-        focusBlend = 0f
-        currentShiftNdc = FOCUS_SCREEN_SHIFT_NDC
-        // [V43] Обзор системы всегда в одном кадре: yaw и pitch заморожены.
-        yaw = SYSTEM_YAW_RAD
-        pitch = SYSTEM_PITCH_RAD
+        // [V43] Новая система начинается с чистого обзора контроллера:
+        // без остатков `yaw`, `pitch`, дистанции и точки взгляда.
+        cameraController.resetOverview()
         // [V26-03] Вход на БАЗУ может прийти в одном кадре со сменой системы:
         // сброс обзора не должен «съесть» уже запрошенный зум к колонии.
         if (pendingBasePlanetId != null) {
             basePlanetId = pendingBasePlanetId
-            desiredDistance = BASE_ORBIT_DISTANCE
+            cameraController.zoomTo(BASE_ORBIT_DISTANCE)
             startBaseAnim(1f, BASE_APPROACH_MS)
         }
     }
@@ -438,24 +450,30 @@ class StarSystemRenderer(
         markActive()
         cameraFocus = null
         focusPlanetId = null
-        preFocusDistance = null
         // [V25-01] Возврат с БАЗЫ уже начат режимом PLANET_BASE: не прыгаем
         // повторно к планете, а просто уходим в обзор системы.
-        if (baseBlend > 0.001f || basePlanetId != null) {
+        if (cameraController.pose.baseBlend > 0.001f || basePlanetId != null) {
             pullBackPlanetId = null
-            baseExiting = true
-            desiredDistance = OVERVIEW_DISTANCE
-            preBaseDistance = 0f
-            // [V43] Выход с БАЗЫ идёт одним плавным кадром: базовая примесь
-            // гасится, звезда проявляется, дистанция растёт до обзора.
-            if (baseAnimEndMs == 0L) startBaseAnim(0f, BASE_EXIT_MS)
+            // [V27-01] Выход с БАЗЫ идёт одним плавным кадром: базовая
+            // примесь гасится, звезда проявляется, дистанция растёт до обзора.
+            if (!cameraController.isTransitioning) {
+                cameraController.restoreSavedZoom(OVERVIEW_DISTANCE)
+                startBaseAnim(0f, BASE_EXIT_MS)
+            }
             return
         }
         // [V23-01] Отлёт начинается у самой планеты, а не у звезды: на первом
         // кадре камера наводится на неё, затем уезжает в обзор системы.
         pullBackPlanetId = planetId
-        distance = (FOCUS_ZOOM_DISTANCE * 1.1f).coerceIn(MIN_ZOOM_DISTANCE, MAX_ZOOM_DISTANCE)
-        desiredDistance = OVERVIEW_DISTANCE
+        cameraController.zoomTo(FOCUS_ZOOM_DISTANCE * 1.1f)
+        cameraController.setShiftTarget(FOCUS_SCREEN_SHIFT_NDC)
+    }
+
+    /** Дистанция камеры для каждого вида фокуса. */
+    private fun focusZoomDistance(focus: SystemCameraFocus): Float = when (focus) {
+        is SystemCameraFocus.PlanetFocus -> FOCUS_ZOOM_DISTANCE
+        is SystemCameraFocus.MissionFocus,
+        is SystemCameraFocus.StationedFleetFocus -> SHIP_FOCUS_ZOOM_DISTANCE
     }
 
     /**
@@ -478,22 +496,21 @@ class StarSystemRenderer(
         focusPlanetId = (focus as? SystemCameraFocus.PlanetFocus)?.planetId
         // [V25-01] На БАЗЕ дистанцией управляет режим PLANET_BASE: смена
         // системного фокуса не должна откатывать камеру в обзор.
-        if (baseBlend > 0.001f || basePlanetId != null) return
+        // [V38-03] Та же защёлка работает для запрошенной мгновенной посадки:
+        // снятие фокуса не возвращает обзорную дистанцию перед посадкой.
+        if (cameraController.pose.baseBlend > 0.001f || basePlanetId != null || pendingBaseSnap) return
         if (focus != null) {
-            if (previous == null) {
-                preFocusDistance = desiredDistance
+            if (previous == null) cameraController.saveZoom()
+            cameraController.zoomTo(minOf(cameraController.desiredDistance, focusZoomDistance(focus)))
+            // [V26-06] Флот выбран: короткое окно, в котором камера
+            // доворачивается на корабль со стороны, противоположной звезде.
+            if (focus is SystemCameraFocus.MissionFocus ||
+                focus is SystemCameraFocus.StationedFleetFocus
+            ) {
+                focusAlignUntilMs = android.os.SystemClock.uptimeMillis() + FOCUS_ALIGN_MS
             }
-            val targetDistance = when (focus) {
-                is SystemCameraFocus.PlanetFocus -> FOCUS_ZOOM_DISTANCE
-                is SystemCameraFocus.MissionFocus,
-                is SystemCameraFocus.StationedFleetFocus -> SHIP_FOCUS_ZOOM_DISTANCE
-            }
-            desiredDistance = minOf(desiredDistance, targetDistance)
         } else if (previous != null) {
-            preFocusDistance?.let { saved ->
-                desiredDistance = saved.coerceIn(MIN_ZOOM_DISTANCE, MAX_ZOOM_DISTANCE)
-            }
-            preFocusDistance = null
+            cameraController.restoreSavedZoom(OVERVIEW_DISTANCE)
         }
     }
 
@@ -574,6 +591,20 @@ class StarSystemRenderer(
         lastFrameNanos = frameNanos
 
         val now = nowMs
+        // [V40-01] Переход паузы автоповорота фиксирует фазу вращения: после
+        // возобновления планеты продолжают вращение без рывка.
+        // [V42] На `БАЗЕ` автоповорот полностью выключен: планета стоит смирно
+        // и крутится только от пальца, маркеры слотов не уезжают за горизонт.
+        val spinShouldRun = autoRotate && !touchActive && cameraController.pose.baseBlend < 0.5f
+        if (spinShouldRun != spinActive) {
+            val nowSec = simulationSeconds(now)
+            if (spinShouldRun) {
+                spinPhaseOffsetSeconds = spinFreezeSeconds - nowSec
+            } else {
+                spinFreezeSeconds = nowSec + spinPhaseOffsetSeconds
+            }
+            spinActive = spinShouldRun
+        }
         val planets = scene.planets
         // [V24-15] Индексы проекции обязаны совпадать с индексами Compose-слоя:
         // список аномалий уже отфильтрован по активному времени в `StarSystem3DView`,
@@ -590,51 +621,26 @@ class StarSystemRenderer(
             planetWorldPosInto(planet, index, planetPositions[index])
         }
 
-        // [V25-01] `baseBlend` ведётся по времени кадра (cubicOut), поэтому
-        // переход СИСТЕМА -> БАЗА идёт ровно 500 мс, а обратный — 320 мс.
-        val baseNowMs = android.os.SystemClock.uptimeMillis()
-        if (baseAnimEndMs > 0L) {
-            if (baseNowMs >= baseAnimEndMs) {
-                baseBlend = baseAnimTo
-                baseAnimEndMs = 0L
-                if (baseBlend <= 0.001f) {
-                    baseBlend = 0f
-                }
-            } else {
-                val raw = ((baseNowMs - baseAnimStartMs).toFloat() /
-                    (baseAnimEndMs - baseAnimStartMs).toFloat()).coerceIn(0f, 1f)
-                val inv = 1f - raw
-                val eased = 1f - inv * inv * inv
-                baseBlend = baseAnimFrom + (baseAnimTo - baseAnimFrom) * eased
-            }
-            markActive()
-        }
+        val baseIdx = basePlanetId?.let { id -> planets.indexOfFirst { it.id == id } } ?: -1
         // [V26-03] Страховка перехода: цель БАЗЫ есть, но анимация не идёт.
         // Это бывает при входе из ГАЛАКТИКИ/ИМПЕРИИ, когда сброс обзора и
         // запрос зума приходят в одном кадре. Зум взводится заново.
-        if (basePlanetId != null && baseAnimEndMs == 0L && baseBlend < 0.999f && !baseExiting) {
-            desiredDistance = BASE_ORBIT_DISTANCE
-            baseBlend = 0f
+        if (basePlanetId != null && !cameraController.isTransitioning &&
+            cameraController.pose.baseBlend < 0.999f
+        ) {
+            cameraController.zoomTo(BASE_ORBIT_DISTANCE)
             startBaseAnim(1f, BASE_APPROACH_MS)
-            markActive()
         }
-        val baseIdx = basePlanetId?.let { id -> planets.indexOfFirst { it.id == id } } ?: -1
         // [V27-01] Мгновенная посадка на колонию: все параметры кадра ставятся
         // до расчёта матриц, поэтому первый же нарисованный кадр совпадает с
         // целевым (нет мелкой/смещённой планеты и пустого кадра).
         if (pendingBaseSnap) {
             pendingBaseSnap = false
             if (baseIdx >= 0) {
-                val p = planetPositions[baseIdx]
-                baseBlend = 1f
-                baseAnimEndMs = 0L
-                focusBlend = 1f
-                currentShiftNdc = BASE_SCREEN_SHIFT_NDC
-                camTargetX = p[0]
-                camTargetY = p[1]
-                camTargetZ = p[2]
-                distance = BASE_ORBIT_DISTANCE
-                desiredDistance = BASE_ORBIT_DISTANCE
+                cameraController.snapTo(
+                    CameraGoal.BasePlanet(basePlanetId ?: "", 0.34f),
+                )
+                cameraController.setShiftTarget(baseScreenShiftNdc)
             }
         }
         // [V25-01] DEV-косметика: на БАЗЕ разрешена подмена модели колонии.
@@ -643,14 +649,16 @@ class StarSystemRenderer(
         } else {
             null
         }
-        // [V25-01] «Шум» системы плавно гаснет на ближнем зуме.
-        val systemDetail = 1f - baseBlend
 
+        // [V39-01] Точку старта возврата фиксируем ДО расчёта поз: иначе
+        // первый кадр `RETURNING` считался от центра планеты, и флот прыгал.
+        captureReturnStarts(missions)
         val missionPoses = missionPosesBuf
         missionPoses.clear()
         missions.forEach { mission ->
             missionPoses += computeMissionPose(mission, planets, planetPositions, anomalies, now)
         }
+        rememberMissionPoses(missions, missionPoses)
         // [V26-01] Взвод варп-вспышек в реальных 3D-точках старта и прибытия.
         updateWarpEffects(now, missions, missionPoses)
 
@@ -666,14 +674,19 @@ class StarSystemRenderer(
             }
         }
 
-        // [V23-01] Возврат с базы: первый кадр смотрит на планету, с которой
-        // начался отлёт, чтобы не показать крупный план звезды.
+        // [V43] Возврат с базы: первый кадр смотрит на планету, с которой
+        // начался отлёт, чтобы не показать крупный план звезды. Точку взгляда
+        // ставит контроллер, полей рендерера больше нет.
         pullBackPlanetId?.let { id ->
             val idx = planets.indexOfFirst { it.id == id }
             if (idx >= 0) {
-                camTargetX = planetPositions[idx][0]
-                camTargetY = planetPositions[idx][1]
-                camTargetZ = planetPositions[idx][2]
+                cameraController.snapTarget(
+                    CameraVec(
+                        planetPositions[idx][0],
+                        planetPositions[idx][1],
+                        planetPositions[idx][2],
+                    ),
+                )
             }
             pullBackPlanetId = null
         }
@@ -682,7 +695,7 @@ class StarSystemRenderer(
         val focusResolution = if (baseIdx >= 0) {
             // [V25-01] На БАЗЕ камера жёстко ведёт выбранную планету в её
             // актуальных мировых координатах: сфера не уплывает из-под пальца.
-            Triple(planetPositions[baseIdx], BASE_SCREEN_SHIFT_NDC, 16f)
+            Triple(planetPositions[baseIdx], baseScreenShiftNdc, 16f)
         } else when (activeFocus) {
             is SystemCameraFocus.PlanetFocus -> {
                 val idx = planets.indexOfFirst { it.id == activeFocus.planetId }
@@ -703,57 +716,85 @@ class StarSystemRenderer(
         val focusPos = focusResolution?.first ?: floatArrayOf(0f, 0f, 0f)
         val hasFocusTarget = focusResolution != null
         val targetShiftNdc = focusResolution?.second ?: FOCUS_SCREEN_SHIFT_NDC
-        // Фокус ведёт камеру за планетой или 3D-кораблём, свободный обзор остаётся в центре
-        // системы. Сглаживание экспоненциальное, поэтому нет «рывков» от кадра к кадру.
+        // Фокус ведёт камеру за планетой или 3D-кораблём, свободный обзор
+        // остаётся там, куда его поставил палец.
         val targetRate = focusResolution?.third ?: 5f
-        val targetK = 1f - kotlin.math.exp(-targetRate * dtSec)
-        camTargetX += (focusPos[0] - camTargetX) * targetK
-        camTargetY += (focusPos[1] - camTargetY) * targetK
-        camTargetZ += (focusPos[2] - camTargetZ) * targetK
-        val focusTarget = if (hasFocusTarget) 1f else 0f
-        focusBlend += (focusTarget - focusBlend) * targetK
-        currentShiftNdc += (targetShiftNdc - currentShiftNdc) * targetK
-        val zoomK = 1f - kotlin.math.exp(-8f * dtSec)
-        distance += (desiredDistance - distance) * zoomK
-        // [V43] Фокус на колонии отпускается только после отлёта камеры:
-        // иначе огромная планета прыгает в центр экрана на выходе СИСТЕМА ← БАЗА.
-        if (baseExiting && basePlanetId != null && baseBlend <= 0.001f &&
-            distance >= OVERVIEW_DISTANCE * BASE_EXIT_RELEASE_FACTOR
+        // [V39-04] Фокус на планете: target берётся из позиции ЭТОГО кадра без
+        // отстающего догоняния, поэтому сфера не дёргается.
+        val hardPlanetFocus = hasFocusTarget && baseIdx < 0 &&
+            activeFocus is SystemCameraFocus.PlanetFocus
+        // [V43] Цель слежения и сдвиг отдаются контроллеру: он сам ведёт
+        // догон, зум и точку взгляда. Панорама без цели не откатывается.
+        if (hasFocusTarget) {
+            cameraController.setFollowTarget(
+                CameraVec(focusPos[0], focusPos[1], focusPos[2]),
+                targetRate,
+                hardPlanetFocus,
+            )
+        } else {
+            cameraController.setFollowTarget(null)
+        }
+        cameraController.setShiftTarget(
+            when {
+                baseIdx >= 0 -> baseScreenShiftNdc * cameraController.pose.baseBlend
+                hasFocusTarget -> targetShiftNdc
+                else -> 0f
+            },
+        )
+
+        // [V26-06] Доворот на флот: камера встаёт между звездой и кораблём
+        // так, чтобы солнце осталось за спиной, а не диском сбоку кадра.
+        val alignNowMs = android.os.SystemClock.uptimeMillis()
+        if (hasFocusTarget && focusAlignUntilMs > alignNowMs &&
+            (activeFocus is SystemCameraFocus.MissionFocus ||
+                activeFocus is SystemCameraFocus.StationedFleetFocus)
         ) {
-            basePlanetId = null
-            baseExiting = false
+            val tx = focusPos[0]
+            val tz = focusPos[2]
+            if (tx * tx + tz * tz > 1e-6f) {
+                val targetYawDeg = Math.toDegrees(atan2(tx, tz).toDouble()).toFloat()
+                cameraController.approachYaw(targetYawDeg, 1f - kotlin.math.exp(-6f * dtSec))
+            }
         }
 
-        // Пока камера догоняет цель, цикл остаётся в режиме высокого FPS.
-        // [V43] Автодоворот по `yaw` на выбранный флот убран: `yaw` заморожен.
-
-        val settling = kotlin.math.abs(desiredDistance - distance) > 0.002f ||
-            kotlin.math.abs(focusTarget - focusBlend) > 0.002f ||
-            kotlin.math.abs(targetShiftNdc - currentShiftNdc) > 0.002f ||
-            (hasFocusTarget && (
-                kotlin.math.abs(focusPos[0] - camTargetX) + kotlin.math.abs(focusPos[2] - camTargetZ)
-                ) > 0.01f)
-        if (settling) markActive()
-
-        // [V43] Жесты не меняют yaw/pitch: вид стоит всегда.
-        yaw = SYSTEM_YAW_RAD
-        pitch = SYSTEM_PITCH_RAD
-
-        val cosP = cos(pitch)
-        val sinP = sin(pitch)
-        val cosY = cos(yaw)
-        val sinY = sin(yaw)
         val aspect = width.coerceAtLeast(1).toFloat() / height.coerceAtLeast(1).toFloat()
-        // Сдвиг под Split-панель растёт пропорционально `baseBlend`.
-        val shiftNdc = if (baseIdx >= 0) currentShiftNdc * baseBlend else currentShiftNdc
-        val lateralOffset = shiftNdc * distance * TAN_HALF_FOV * aspect * focusBlend
-        // [V43] Панорама системы — только в плоскости Y = 0.
-        val lookX = camTargetX + panX + cosY * lateralOffset
-        val lookY = camTargetY
-        val lookZ = camTargetZ + panZ - sinY * lateralOffset
-        val eyeX = lookX + sinY * cosP * distance
-        val eyeY = lookY + sinP * distance
-        val eyeZ = lookZ + cosY * cosP * distance
+        // [V43] Единственный шаг камеры: переход _или_ свободное движение.
+        // Матрица `setLookAtM` строится строго из `cameraController.pose`.
+        cameraController.setAspect(aspect)
+        cameraController.step((dtSec * 1000f).toLong().coerceAtLeast(1L))
+        if (cameraController.isSettling) markActive()
+        val camPose = cameraController.pose
+        val baseBlend = camPose.baseBlend
+        // Конец выхода с `БАЗЫ`: режим снимается в том же кадре, а отложенный
+        // тап по планете применяется ровно один раз, без второго рывка.
+        if (baseIdx >= 0 && baseBlend <= 0.001f && basePlanetId != null) {
+            val pendingFocus = cameraFocus
+            if (pendingFocus != null) {
+                cameraController.zoomTo(
+                    minOf(cameraController.desiredDistance, focusZoomDistance(pendingFocus)),
+                )
+            }
+            basePlanetId = null
+        }
+        // [V25-01] «Шум» системы плавно гаснет на ближнем зуме.
+        val systemDetail = 1f - baseBlend
+        val lookX = camPose.target.x
+        val lookY = camPose.target.y
+        val lookZ = camPose.target.z
+        var eyeX = camPose.position.x
+        var eyeY = camPose.position.y
+        var eyeZ = camPose.position.z
+        // [V40-01] Безопасная дистанция до центральной звезды: при фокусе на
+        // летящем флоте камера не пролетает сквозь солнце и его корону.
+        if (baseBlend < BASE_STAR_FADE_END) {
+            val eyeRadial = sqrt(eyeX * eyeX + eyeY * eyeY + eyeZ * eyeZ)
+            if (eyeRadial in 1e-4f..STAR_SAFE_CAMERA_RADIUS) {
+                val push = STAR_SAFE_CAMERA_RADIUS / eyeRadial
+                eyeX *= push
+                eyeY *= push
+                eyeZ *= push
+            }
+        }
         Matrix.setLookAtM(viewMatrix, 0, eyeX, eyeY, eyeZ, lookX, lookY, lookZ, 0f, 1f, 0f)
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
@@ -820,19 +861,15 @@ class StarSystemRenderer(
             // Planet sphere.
             // Fixed axial tilt (15-23 deg) + own spin: orbital motion (px/py/pz
             // above) stays independent from the planet's rotation around its poles.
-            val spinDeg = (simulationSeconds(now) * 4.5 % 360.0).toFloat()
+            // [V40-01] Пауза автоповорота: на БАЗЕ с выбранным слотом или под
+            // пальцем сфера стоит, пины построек не уходят за горизонт.
+            val spinSeconds = if (spinActive) simulationSeconds(now) + spinPhaseOffsetSeconds else spinFreezeSeconds
+            val spinDeg = (spinSeconds * 4.5 % 360.0).toFloat()
             val tiltDeg = 15f + ((renderPlanet.id.hashCode() and 0x7fffffff) % 9)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, px, py, pz)
-            if (index == baseIdx) {
-                // [V43] Ось планеты на БАЗЕ: сначала pitch вокруг X, затем yaw
-                // вокруг Y. Без наклона, прецессии и авто-спина, roll = 0.
-                Matrix.rotateM(modelMatrix, 0, basePlanetPitchDeg, 1f, 0f, 0f)
-                Matrix.rotateM(modelMatrix, 0, basePlanetYawDeg, 0f, 1f, 0f)
-            } else {
-                Matrix.rotateM(modelMatrix, 0, tiltDeg, 1f, 0f, 0f)
-                Matrix.rotateM(modelMatrix, 0, spinDeg, 0f, 1f, 0f)
-            }
+            Matrix.rotateM(modelMatrix, 0, tiltDeg, 1f, 0f, 0f)
+            Matrix.rotateM(modelMatrix, 0, spinDeg, 0f, 1f, 0f)
             Matrix.scaleM(modelMatrix, 0, PLANET_RENDER_RADIUS, PLANET_RENDER_RADIUS, PLANET_RENDER_RADIUS)
             Matrix.multiplyMM(planetMvp, 0, vpMatrix, 0, modelMatrix, 0)
             planetProgram.use()
@@ -851,8 +888,10 @@ class StarSystemRenderer(
             val textures = texturesFor(renderPlanet)
             val dayMap = textureProvider.texture(textures.dayMap)
             val emissiveMap = textures.emissiveMap?.let(textureProvider::texture)
+            val specularMap = textures.specularMap?.let(textureProvider::texture)
             planetProgram.setInt("uHasTexture", if (dayMap != null) 1 else 0)
             planetProgram.setInt("uHasEmissive", if (emissiveMap != null) 1 else 0)
+            planetProgram.setInt("uHasSpecular", if (specularMap != null) 1 else 0)
             // [V25-01] На БАЗЕ уважаем ручной пресет свечения из настроек.
             val baseEmissive = if (index == baseIdx) PlanetLightSettings.emissive else 1f
             planetProgram.setFloat("uEmissiveStrength", textures.emissiveStrength * baseEmissive)
@@ -863,6 +902,10 @@ class StarSystemRenderer(
             if (emissiveMap != null) {
                 planetProgram.setInt("uEmissiveMap", 1)
                 emissiveMap.bind(1)
+            }
+            if (specularMap != null) {
+                planetProgram.setInt("uSpecularMap", 2)
+                specularMap.bind(2)
             }
             meshCache.get(MeshKeys.PLANET).draw()
 
@@ -942,60 +985,11 @@ class StarSystemRenderer(
             drawOrbitRing(OrbitalMotion.radius(planet.orbit), alpha = 0.32f * systemDetail)
         }
 
-        // Anomalies: static octahedron markers with glow (no orbital rotation).
-        // [V25-01] На ближнем зуме БАЗЫ маркеры системы гаснут.
-        if (systemDetail > 0.4f) anomalies.forEachIndexed { index, anomaly ->
-            if (!anomaly.isActiveAt(now)) return@forEachIndexed
-            val pos = anomalyWorldPos(anomaly, index)
-            val ax = pos[0]
-            val ay = pos[1]
-            val az = pos[2]
-            // Размер маркера привязан к дистанции камеры: при сильном
-            // приближении (фокус на корабле) он ужимается и не раздувается на
-            // четверть экрана, а в широком обзоре остаётся заметным.
-            val camDx = ax - eyeX
-            val camDy = ay - eyeY
-            val camDz = az - eyeZ
-            val camDistance = sqrt(camDx * camDx + camDy * camDy + camDz * camDz)
-            val markerScale = (ANOMALY_MARKER_BASE_SCALE * (camDistance / ANOMALY_MARKER_REFERENCE_DISTANCE))
-                .coerceIn(ANOMALY_MARKER_MIN_SCALE, ANOMALY_MARKER_MAX_SCALE)
-            Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, ax, ay, az)
-            Matrix.scaleM(modelMatrix, 0, markerScale, markerScale, markerScale)
-            Matrix.multiplyMM(anomalyMvp, 0, vpMatrix, 0, modelMatrix, 0)
-            shipProgram.use()
-            shipProgram.setMat4("uMvp", anomalyMvp)
-            shipProgram.setMat4("uModel", modelMatrix)
-            shipProgram.setInt("uHasTexture", 0)
-            shipProgram.setVec3("uColor", 1f, 0.78f, 0.28f)
-            shipProgram.setVec3("uAccent", 1f, 0.55f, 0.12f)
-            shipProgram.setVec3("uLightDir", 0.5f, 0.7f, 0.4f)
-            shipProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
-            shipProgram.setFloat("uGlow", 0.35f)
-            shipProgram.setFloat("uEmissive", 0.4f)
-            meshCache.get(MeshKeys.OCTAHEDRON).draw()
-
-            GLES30.glEnable(GLES30.GL_BLEND)
-            GLES30.glDepthMask(false)
-            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
-            drawGlowBillboard(
-                center = floatArrayOf(ax, ay, az),
-                size = markerScale * ANOMALY_MARKER_GLOW_RATIO,
-                color = Rgba(1f, 0.72f, 0.22f),
-                intensity = 0.9f,
-                falloff = 2.6f,
-                viewProj = vpMatrix,
-                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-            )
-            GLES30.glDepthMask(true)
-            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
-        }
+        // [V39-02] Маркеры аномалий больше не рисуются в этом проходе: раньше
+        // они лежали на эклиптике и проваливались под орбиты и планеты.
+        // Теперь это финальный проход без теста глубины (см. ниже).
 
         // Moving 3D fleet ships (missions + stationed orbital patrol) + screen projection for labels.
-        // [V43] СИСТЕМА: рисуются ВСЕ флоты в полёте (миссии, CARGO-транспорты,
-        // разведка, ударные группы, эскорт, пираты) и флагманы на орбитах.
-        // Стационарный гарнизонный патруль без флагмана скрыт — он виден только
-        // на БАЗЕ (ниже), в мелком масштабе на наклонных орбитах.
         if (systemDetail > 0.4f) {
             missionPoses.forEach { pose ->
                 if (pose != null) {
@@ -1004,49 +998,55 @@ class StarSystemRenderer(
             }
             stationedPlanets.forEachIndexed { sIdx, planet ->
                 val pose = stationedPoses.getOrNull(sIdx) ?: return@forEachIndexed
-                val isFlagship = pose.combatant == CombatantType.CARRIER ||
-                    scene.flagshipPlanetIds.contains(planet.id)
-                if (!isFlagship) return@forEachIndexed
                 drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ, now)
+                // [V42] Мелкие декоративные корабли гарнизона больше не рисуются
+                // на карте `СИСТЕМЫ`: остаются только флагманы/носители и
+                // корабли активных миссий. Патрули живут на `БАЗЕ` (ниже).
             }
         }
-        // [V43] БАЗА: гарнизонные/патрульные корабли в масштабе 0.20–0.24×
-        // на разных наклонных орбитах вокруг выбранной колонии.
-        if (baseIdx >= 0 && baseBlend > 0.35f) {
-            val center = planetPositions[baseIdx]
-            val escortScale = systemShipScale(CombatantType.FIGHTER) * BASE_MICRO_SHIP_SCALE
-            for (i in 0 until ESCORT_DECOR_COUNT) {
-                val patrol = OrbitalMotion.patrolPose(
-                    centerX = center[0],
-                    centerY = center[1],
-                    centerZ = center[2],
-                    entityId = "base_escort_${baseIdx}_$i",
-                    nowMs = now,
-                    orbitRadius = BASE_MICRO_ORBIT_RADIUS * (1f + i * 0.18f),
-                )
-                val tilt = Math.toRadians(
-                    (BASE_MICRO_TILT_STEP_DEG * (i - (ESCORT_DECOR_COUNT - 1) * 0.5f)).toDouble(),
-                ).toFloat()
-                val tiltCos = cos(tilt)
-                val tiltSin = sin(tilt)
-                val relY = patrol.y - center[1]
-                val relZ = patrol.z - center[2]
-                val escort = escortPoses[i]
-                escort.pos[0] = patrol.x
-                escort.pos[1] = center[1] + relY * tiltCos - relZ * tiltSin
-                escort.pos[2] = center[2] + relY * tiltSin + relZ * tiltCos
-                escort.fwd[0] = patrol.forwardX
-                escort.fwd[1] = patrol.forwardY
-                escort.fwd[2] = patrol.forwardZ
-                escort.color = currentAccent
-                drawShipModel(
-                    shipProgram = shipProgram,
-                    pose = escort,
-                    currentAccent = currentAccent,
-                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-                    nowMs = now,
-                    scaleOverride = escortScale,
-                )
+
+        // [V42] Лёгкие гарнизонные патрули на `БАЗЕ`: плавно проявляются по
+        // `baseBlend`, идут по разным наклонным эллиптическим орбитам
+        // (`1.28..1.52 × R`), с разными скоростями, направлениями и креном.
+        if (baseIdx >= 0 && baseBlend > 0.2f) {
+            val pPos = planetPositions.getOrNull(baseIdx)
+            val patrolPlanet = basePlanet
+            if (pPos != null && patrolPlanet != null) {
+                val appear = ((baseBlend - 0.2f) / 0.8f).coerceIn(0f, 1f)
+                var ids = escortIdsByPlanet[patrolPlanet.id]
+                if (ids == null) {
+                    ids = Array(PATROL_COUNT) { "patrol_${patrolPlanet.id}_$it" }
+                    escortIdsByPlanet[patrolPlanet.id] = ids
+                }
+                for (i in 0 until PATROL_COUNT) {
+                    val orbitRadius = PLANET_RENDER_RADIUS * (1.28f + 0.06f * i)
+                    val direction = if (i % 2 == 0) 1f else -1f
+                    val speed = 0.16f + 0.045f * i
+                    val incl = 0.16f + 0.05f * i
+                    val angle = (now % 1_000_000L) / 1000f * speed * direction + i * 1.7f
+                    val cosA = cos(angle)
+                    val sinA = sin(angle)
+                    val escort = escortPoses[i]
+                    escort.pos[0] = pPos[0] + cosA * orbitRadius
+                    escort.pos[1] = pPos[1] + sinA * orbitRadius * incl
+                    escort.pos[2] = pPos[2] + sinA * orbitRadius
+                    // Тангенс траектории + лёгкий крен корпуса на наклонном витке.
+                    escort.fwd[0] = -sinA * direction
+                    escort.fwd[1] = cosA * incl * direction
+                    escort.fwd[2] = cosA * direction
+                    escort.color = currentAccent
+                    val patrolScale = systemShipScale(CombatantType.FIGHTER) * (0.20f + 0.02f * i)
+                    val drawScale = patrolScale * appear
+                    if (drawScale < 0.001f) continue
+                    drawShipModel(
+                        shipProgram = shipProgram,
+                        pose = escort,
+                        currentAccent = currentAccent,
+                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                        nowMs = now,
+                        scaleOverride = drawScale,
+                    )
+                }
             }
         }
 
@@ -1090,6 +1090,14 @@ class StarSystemRenderer(
 
         // [V26-01] Фракционные варп-вспышки: аддитивные, без записи глубины.
         drawWarpEffects(now, baseBlend, eyeX, eyeY, eyeZ)
+
+        // [V39-02] Иконки событий/аномалий — последний проход поверх карты:
+        // без теста глубины они не проваливаются под эклиптику, орбиты и
+        // планеты. Проекция для Compose-слоя берётся из тех же координат и
+        // той же матрицы, поэтому тап совпадает с иконкой 1-в-1.
+        if (systemDetail > 0.4f) {
+            drawAnomalyMarkers(shipProgram, anomalies, now, eyeX, eyeY, eyeZ)
+        }
 
         // [V25-01] 2D-выноски слотов выбранной планеты на экране БАЗА:
         // публикуются в том же кадре и теми же матрицами, что сфера.
@@ -1302,6 +1310,9 @@ class StarSystemRenderer(
         now: Long,
     ): ShipPose? {
         val isReturning = mission.status == MissionStatus.RETURNING
+        // [V39-01] Замороженная точка старта обратного рейса (мировые координаты,
+        // где флот фактически был в момент смены фазы).
+        val frozenReturnStart = if (isReturning) returnStartByMission[mission.missionId] else null
         val origin = planets.firstOrNull { it.id == mission.originPlanetId }
         val targetPlanet = mission.targetPlanetId?.let { tid -> planets.firstOrNull { it.id == tid } }
         val targetAnomaly = mission.targetAnomalyId?.let { aid -> anomalies.firstOrNull { it.id == aid } }
@@ -1361,12 +1372,20 @@ class StarSystemRenderer(
             val to = targetPos ?: return null
             val targetIsPlanet = targetPlanet != null
             val targetIsAnomaly = targetPlanet == null && mission.targetAnomalyId != null
-            rawStart = if (isReturning) to else from
+            // [V39-01] Возврат начинается строго с зафиксированной точки, а
+            // летит к ЖИВОЙ позиции планеты текущего кадра.
             rawEnd = if (isReturning) from else to
-            startIsPlanet = if (isReturning) targetIsPlanet else true
             endIsPlanet = if (isReturning) true else targetIsPlanet
-            startIsAnomaly = isReturning && targetIsAnomaly
             endIsAnomaly = !isReturning && targetIsAnomaly
+            if (frozenReturnStart != null) {
+                rawStart = frozenReturnStart
+                startIsPlanet = false
+                startIsAnomaly = false
+            } else {
+                rawStart = if (isReturning) to else from
+                startIsPlanet = if (isReturning) targetIsPlanet else true
+                startIsAnomaly = isReturning && targetIsAnomaly
+            }
         }
 
         val combatant = missionCombatantFor(mission)
@@ -1800,6 +1819,10 @@ class StarSystemRenderer(
         for (i in missions.indices) {
             val mission = missions[i]
             val pose = poses.getOrNull(i) ?: continue
+            // [V39-01] Внутрисистемный перелёт идёт субсветом: варп-разрыв,
+            // вспышка входа/выхода и растяжение остаются только у
+            // межсистемных прыжков (у них есть участок `crossSystemLegs`).
+            if (!scene.crossSystemLegs.containsKey(mission.missionId)) continue
             val sinceDeparture = nowMs - mission.departureTime
             if (sinceDeparture >= 0L && sinceDeparture <= WARP_ENTER_MS) {
                 spawnWarpEffect(mission.missionId, true, pose, nowMs, warpKindFor(mission))
@@ -2087,10 +2110,110 @@ class StarSystemRenderer(
         out[2] = (sin(angle) * radius).toFloat()
     }
 
+    /**
+     * [V39-02] Иконки событий/аномалий финальным проходом без теста глубины.
+     *
+     * Маркеры стоят на эклиптике и раньше проваливались под линии орбит и
+     * диски планет. Глубина отключается только на этот проход и сразу
+     * включается обратно, чтобы следующий кадр начинался с обычного состояния.
+     */
+    private fun drawAnomalyMarkers(
+        shipProgram: GlProgram,
+        anomalies: List<SpaceAnomaly>,
+        now: Long,
+        eyeX: Float,
+        eyeY: Float,
+        eyeZ: Float,
+    ) {
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthMask(false)
+        anomalies.forEachIndexed { index, anomaly ->
+            if (!anomaly.isActiveAt(now)) return@forEachIndexed
+            val pos = anomalyWorldPos(anomaly, index)
+            val ax = pos[0]
+            val ay = pos[1]
+            val az = pos[2]
+            // Размер маркера привязан к дистанции камеры: при сильном
+            // приближении (фокус на корабле) он ужимается и не раздувается на
+            // четверть экрана, а в широком обзоре остаётся заметным.
+            val camDx = ax - eyeX
+            val camDy = ay - eyeY
+            val camDz = az - eyeZ
+            val camDistance = sqrt(camDx * camDx + camDy * camDy + camDz * camDz)
+            val markerScale = (ANOMALY_MARKER_BASE_SCALE * (camDistance / ANOMALY_MARKER_REFERENCE_DISTANCE))
+                .coerceIn(ANOMALY_MARKER_MIN_SCALE, ANOMALY_MARKER_MAX_SCALE)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, ax, ay, az)
+            Matrix.scaleM(modelMatrix, 0, markerScale, markerScale, markerScale)
+            Matrix.multiplyMM(anomalyMvp, 0, vpMatrix, 0, modelMatrix, 0)
+            shipProgram.use()
+            shipProgram.setMat4("uMvp", anomalyMvp)
+            shipProgram.setMat4("uModel", modelMatrix)
+            shipProgram.setInt("uHasTexture", 0)
+            shipProgram.setVec3("uColor", 1f, 0.78f, 0.28f)
+            shipProgram.setVec3("uAccent", 1f, 0.55f, 0.12f)
+            shipProgram.setVec3("uLightDir", 0.5f, 0.7f, 0.4f)
+            shipProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
+            shipProgram.setFloat("uGlow", 0.35f)
+            shipProgram.setFloat("uEmissive", 0.4f)
+            meshCache.get(MeshKeys.OCTAHEDRON).draw()
+
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glDepthMask(false)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            drawGlowBillboard(
+                center = floatArrayOf(ax, ay, az),
+                size = markerScale * ANOMALY_MARKER_GLOW_RATIO,
+                color = Rgba(1f, 0.72f, 0.22f),
+                intensity = 0.9f,
+                falloff = 2.6f,
+                viewProj = vpMatrix,
+                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+            )
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        }
+        GLES30.glDepthMask(true)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+    }
+
+    /**
+     * [V39-01] Запоминает точку старта обратного рейса по прошлому кадру.
+     *
+     * Вызывается ДО расчёта поз текущего кадра: в кадре смены фазы берётся
+     * позиция флотов из предыдущего кадра, то есть ровно то место, где корабль
+     * был на орбите. Пары живут, пока живёт миссия.
+     */
+    private fun captureReturnStarts(missions: List<FleetMission>) {
+        for (mission in missions) {
+            if (mission.status != MissionStatus.RETURNING) continue
+            if (returnStartByMission.containsKey(mission.missionId)) continue
+            val previous = lastPoseByMission[mission.missionId] ?: continue
+            returnStartByMission[mission.missionId] = floatArrayOf(previous[0], previous[1], previous[2])
+        }
+        if (returnStartByMission.size > missions.size || lastPoseByMission.size > missions.size) {
+            val alive = missions.mapTo(HashSet(missions.size)) { it.missionId }
+            returnStartByMission.keys.retainAll(alive)
+            lastPoseByMission.keys.retainAll(alive)
+        }
+    }
+
+    /** [V39-01] Кэш позиций флотов прошлого кадра (без аллокаций на кадр). */
+    private fun rememberMissionPoses(missions: List<FleetMission>, poses: List<ShipPose?>) {
+        for (i in missions.indices) {
+            val pose = poses.getOrNull(i) ?: continue
+            val buf = lastPoseByMission.getOrPut(missions[i].missionId) { FloatArray(3) }
+            buf[0] = pose.pos[0]
+            buf[1] = pose.pos[1]
+            buf[2] = pose.pos[2]
+        }
+    }
+
     /** Статичная 3D-позиция сигнала/аномалии (без орбитального движения). */
     private fun anomalyWorldPos(anomaly: SpaceAnomaly, index: Int): FloatArray {
-        val (ax, ay, az) = OrbitalMotion.staticAnomalyPosition(index, anomaly)
-        return floatArrayOf(ax, ay, az)
+        val (ax, _, az) = OrbitalMotion.staticAnomalyPosition(index, anomaly)
+        // [V40-02] Одна точка привязки для 3D-маркера, 2D-рамки и тапа:
+        // маркер события стоит строго на эклиптике (`Y = 0`).
+        return floatArrayOf(ax, 0f, az)
     }
 
     /**
@@ -2159,41 +2282,20 @@ class StarSystemRenderer(
          */
         const val SHIP_FOCUS_ZOOM_DISTANCE = PLANET_RENDER_RADIUS * 6.5f
 
-        /**
-         * [V43] Обзор СИСТЕМЫ: yaw и pitch жёстко зафиксированы. Жест меняет
-         * только панораму (`panX / panZ`) в плоскости Y = 0 и дистанцию.
-         */
-        const val SYSTEM_YAW_RAD = 0.35f
+        /** [V26-06] Окно доворота камеры на выбранный флот (мс). */
+        const val FOCUS_ALIGN_MS = 900L
 
-        /** [V43] Наклон камеры обзора системы: 43° над плоскостью орбит. */
-        const val SYSTEM_PITCH_RAD = 0.7504916f
+        /** Полный оборот для кратчайшего доворота по yaw. */
+        const val TWO_PI = 6.2831855f
 
-        /** [V43] Панорама системы: мир на пиксель относительно дистанции. */
-        const val SYSTEM_PAN_PER_PX = 0.00022f
+        /** [V40-01] Предел наклона камеры на БАЗЕ: ±22° от экватора. */
+        const val BASE_PITCH_LIMIT = 0.3839724f
 
-        /** [V43] Предел панорамы системы: звезда не уходит из кадра. */
-        const val SYSTEM_PAN_LIMIT = 3.6f
+        /** [V40-01] Минимальная дистанция камеры до центра звезды (без пролёта сквозь солнце). */
+        const val STAR_SAFE_CAMERA_RADIUS = STAR_RENDER_RADIUS * 2.6f
 
-        /** [V43] БАЗА: свободный поворот планеты по `yaw`, градус на пиксель. */
-        const val BASE_PLANET_YAW_DEG_PER_PX = 0.32f
-
-        /** [V43] БАЗА: наклон планеты по `pitch`, градус на пиксель. */
-        const val BASE_PLANET_PITCH_DEG_PER_PX = 0.20f
-
-        /** [V43] БАЗА: коридор наклона планеты `pitch ∈ [-22°, +22°]`. */
-        const val BASE_PLANET_PITCH_LIMIT_DEG = 22f
-
-        /** [V43] Фокус на колонии отпускается, когда камера отлетела на 60% обзора. */
-        const val BASE_EXIT_RELEASE_FACTOR = 0.60f
-
-        /** [V43] Масштаб мелких кораблей на БАЗЕ: 0.22× от штатного. */
-        const val BASE_MICRO_SHIP_SCALE = 0.22f
-
-        /** [V43] Радиус орбиты мелкого корабля на БАЗЕ. */
-        const val BASE_MICRO_ORBIT_RADIUS = PLANET_RENDER_RADIUS * 1.55f
-
-        /** [V43] Наклон соседних орбит мелких кораблей на БАЗЕ. */
-        const val BASE_MICRO_TILT_STEP_DEG = 24f
+        /** [V42] Предел панорамирования тактического обзора по плоскости орбит. */
+        const val MAX_PAN_RADIUS = 6.0f
 
         /**
          * [V26-04] При `baseBlend >= 0.85` сфера звезды и её корона имеют
@@ -2204,9 +2306,21 @@ class StarSystemRenderer(
         /** [V26-09] Количество декоративных кораблей гарнизона без флагмана. */
         const val ESCORT_DECOR_COUNT = 3
 
+        /** [V42] Количество лёгких патрулей на орбите своей колонии (`БАЗА`). */
+        const val PATROL_COUNT = ESCORT_DECOR_COUNT
+
+        /** [V26-09] Масштаб декоративного корабля от масштаба носителя (~0.48×). */
+        const val ESCORT_SCALE_FACTOR = 0.48f
+
+        /** [V26-09] Орбита декоративных кораблей (без пересечения сферы). */
+        const val ESCORT_ORBIT_FACTOR = 1.12f
+
         /**
-         * Обзорная дистанция камеры системы: штатные 12.0f с учётом стартового
-         * приближения `MAP_OVERVIEW_ZOOM_BOOST` (1.28) из `StarSystem3DView`.
+         * Обзорная дистанция камеры системы: штатные 12.0f с учётом того же
+         * приближения `× 1.28`, с которым обзор читается на `800×360`.
+         * [V38-03] Это единственное место с приближением: старого
+         * `applyZoom(1.28)` в `StarSystem3DView` больше нет, иначе возврат с
+         * `БАЗЫ` давал другой масштаб системы.
          */
         const val OVERVIEW_DISTANCE = 12.0f / 1.28f
 

@@ -2,22 +2,323 @@
 
 Актуальный срез состояния проекта. Полная история изменений: см. [CHANGELOG.md](CHANGELOG.md) (и более ранние записи в [docs/HISTORY.md](docs/HISTORY.md)).
 
+## `[V43]` — UI-ремонт Visor HUD v2.2 и единый `SystemCameraController` (`work/v43-ui-and-camera-fix`)
+
+- **База:** ветка `work/v43-ui-and-camera-fix` от `main` (`484ce49`). Два логических коммита, проверка после каждого.
+- **Проверка:** `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`; `gradle test` — `BUILD SUCCESSFUL`, 401 тест, 0 падений. `clean`, `--offline` и `assembleDebug` не запускались. Локальная среда: Temurin JDK 17, Gradle 8.9, Android SDK 35. На устройстве визуально не проверялось.
+
+### Коммит 1 — `fix(hud): Visor HUD v2.2 layout per concepts and DEV access back`
+- **Верхний бар (`HudChrome.kt`, `VoidAlliancesApp.kt`):** на `СИСТЕМЕ` и `БАЗЕ` строго 4 скошенные кнопки (`Контракты → Технологии → Журнал событий → Настройки`), на `ГАЛАКТИКЕ` — 6 (плюс `Поиск` и `Закладки`). Порядок задают сами вызовы `HudChromeAction`, `V41HudTopBar` режет список до `4`/`6`. Кнопка скорости `1x` из бара убрана; `TopLog` теперь открывает `ЖУРНАЛ СОБЫТИЙ` (`showDebugLog`).
+- **Геометрия кнопок:** плотный ряд параллелограммов (`46 dp`, последняя `50 dp`), зазор `3 dp`, `ContentScale.FillBounds`, прижат к правому краю внутри Safe Area.
+- **`НАСТРОЙКИ` (`TopTelemetryBar.kt`):** новый верхний блок `СЛУЖЕБНОЕ` — переключатель скорости времени (`speedLabel` + `onCycleSpeed`) и кнопка `DEV MENU` (`onOpenDevMenu`, только при `ENABLE_DEV_MENU`), поэтому тумблер `HUD: V41 / LEGACY` и Демо 300 систем всегда доступны.
+- **Нижний док:** `BottomDockOrb` поднят на `11 dp` над крыльями, подпись режима — ниже кольца с зазором `5 dp` на тёмной круглой подложке, крылья `40 dp` со скосом `14 dp`, `ОПЕРАЦИИ · N` и ключ слотов — `38 dp`.
+- **Трапеция ресурсов:** `Σ` (суммарный склад империи) слева от `MTL` на `СИСТЕМЕ` и `ГАЛАКТИКЕ`; тап ведёт в `ИМПЕРИЮ`. На `БАЗЕ` значка нет — там склад планеты. Плоская кнопка `ИМПЕРИЯ · N` из-под профиля убрана, подзаголовок профиля получил вертикальный зазор.
+- **Панель `БАЗА` (`ActionDrawerPlanet.kt`, `VoidAlliancesApp.kt`):** внутренний `paddingTop = 14 dp` внутри `hud_panel_frame_bg`, вкладки только `hud_tab_active/inactive`, строка `ДОБЫЧА / СКЛАД` возвращена и на 800×360, `УЛУЧШИТЬ/УСКОРИТЬ` — на `hud_btn_action_*`, выезд панели без обрезки правого края (`translationX` по полной ширине, `clip = false`).
+- **Модалки:** новый `VisorGlassButton` (тёмное стекло, циановая рамка, светлый текст) для `ПРИНЯТЬ` в `КОНТРАКТАХ` и `СХЕМА БОЯ` в отчёте боя.
+
+### Коммит 2 — `fix(camera): single-source camera controller`
+- **`SystemCameraController` — единственный источник правды.** Сам хранит `yawDeg`, `pitchDeg`, `distanceNow/distanceTarget`, точку взгляда, `baseBlend`, сдвиг под панель и цель слежения. Новые входы: `onPan`, `onZoom`, `onPlanetRotate`, `setFollowTarget`, `snapTarget`, `setShiftTarget`, `approachYaw`, `saveZoom/restoreSavedZoom/forgetSavedZoom`, `prepareBasePitch`, `resetOverview`, `isSettling`.
+- **`StarSystemRenderer` больше не хранит полей камеры.** Удалены `yaw/pitch/distance/desiredDistance/camTarget*/yawVel/pitchVel/focusBlend/currentShiftNdc/baseBlend` и `adoptControllerPose()`; матрица `setLookAtM` строится строго из `cameraController.pose`. Рендерер передаёт только сырые дельты жестов и мировые координаты планет/флотов.
+- **Угол обзора `СИСТЕМЫ`:** фиксированный тактический наклон `43°` (коридор `40°–46°`), `roll = 0f`, без завала. Свайп панорамирует `targetX/targetZ` строго в плоскости орбит (`Y = 0`) с ограничением радиуса `6`; без цели слежения точка взгляда больше не откатывается к звезде.
+- **Переходы `СИСТЕМА <-> БАЗА`:** только `setGoal` от фактической `fromPose`; на `БАЗЕ` жёсткий `pitch` в `[-22°, +22°]`, `roll = 0f`, `autoRotate = false`. Кадр окончания выхода снимает режим и применяет отложенный тап в том же кадре.
+- **Тесты:** добавлены `overviewPanIsSmoothAndMonotonic` (40 кадров по 16 мс: `pitch` неизменен, цель монотонна, нет отката) и `transitionsHaveNoEdgeFrameJump` (`Overview <-> BasePlanet`, `FocusFleet -> BasePlanet`, `BaseA -> BaseB`: нет скачка в первом и последнем кадре, после завершения поза стоит).
+
+## `[V42-camera-pose]` — реальная поза камеры и рамки событий при движении камеры
+
+- **`SystemCameraController`:** добавлены `follow(...)` и `setAspect(...)`. Контроллер сам строит и хранит позу кадра (`orbitPose`): точка взгляда с боковым сдвигом под панель, позиция глаза, дистанция, `yaw`/`pitch`, `baseBlend`. Пока идёт переход, команды рендерера игнорируются — поза принадлежит переходу.
+- **`StarSystemRenderer.kt`:** `CameraScene` больше не заглушка: центр планеты берётся из мировых позиций кадра, радиус — `PLANET_RENDER_RADIUS`, позиция флота — из поз миссий и патрулей. Матрица вида строится из `cameraController.pose`; старые поля (`yaw`, `pitch`, `distance`, `camTarget*`) остались только командами ввода. В кадре окончания перехода `adoptControllerPose()` переносит позу контроллера в поля рендерера, поэтому нет скачка. `resetToOverview` сбрасывает цель контроллера в `Overview`. Дистанция `БАЗЫ` выровнена: `3.3 × R` в контроллере и рендерере.
+- **`V41-04` (случай движения камеры):** рамки событий вынесены в отдельный слой `SystemAnomalyLayer` (`MapLayers.kt`). Слой не гаснет вместе с подписями планет при `systemCameraFocus`, выбранном слоте и открытой карточке события: голого 3D-ромба без рамки и подписи больше нет. Индексы проекции те же: аномалии идут сразу после планет.
+- **Тесты:** `SystemCameraControllerTest` — 11 тестов, новые: поза из команд рендерера, боковой сдвиг точки взгляда, команды не прерывают переход, цель `БАЗЫ` стоит на реальном центре планеты.
+- **Проверка:** `gradle test` — `BUILD SUCCESSFUL`, 399 тестов, 0 падений; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. Визуально на устройстве не проверялось.
+
+## `[V42]` + `[V41-polish2]` — ночной проход: HUD v2.2, камера и баги трекера (`work/v42-overnight-hud-camera`)
+
+- **База:** ветка `work/v42-overnight-hud-camera` создана от `main` (`0dce490`/`2bbb61f`, куда уже влита `work/v41-visor-hud-assets` с 43 PNG-ассетами). В `main` напрямую ничего не пушилось.
+- **Проверка:** `gradle test` — `BUILD SUCCESSFUL`, 395+ тестов `PASSED` (включая новый `SystemCameraControllerTest`); `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`. `assembleDebug` / `clean` / `--offline` не запускались. Локальная среда: Temurin JDK 17, Gradle 8.10.2, Android SDK 35.
+
+### Коммит 1 — `d2a7eb8` — `fix(v41): finish Visor HUD v2.2 polish pass`
+- **Пины планеты (`MapLayers.kt`):** в занятом пине внутри круга — иконка здания (краснеет при повреждении), в нижней тёмной плашке — только `УР. N`. Старые бейджи `[иконка] N` и `[+]` для V41 больше не рисуются (`!v41 &&`), пустой слот — только ассет `hud_orbital_pin_empty`.
+- **Подпись режима (`HudChrome.kt`):** шар дока `52 dp`, подпись `СИСТЕМА / ГАЛАКТИКА / БАЗА` — ровно под ним, внутри рамки дока, без обрезки нижним краем и Safe Area.
+- **Трапеция ресурсов:** текстовые `MTL/GAS/CRY/VC` убраны, остаётся `[иконка] формат` (`formatAmount`), ряд центрирован по вертикали трапеции, отступы `14 / 10 / 4 dp`.
+- **Верхний бар:** поиск и закладки скрываются вне `ГАЛАКТИКИ` (`V41HudTopBar` фильтрует `TopSearch`/`TopBookmark`); текст `1x` получил собственный отступ; красные точки `BadgeAlert` — отдельная точка без `!`, счётчики остались плашкой. `КОСМЕТИКА` и `АЛЬЯНС` добавлены в `НАСТРОЙКИ` (`onOpenCosmetics`, `onOpenAlliance`).
+- **Визорные клинья:** высота `24 dp`, ширина `196 dp`, `alpha 0.65f`; нижний правый скрывается при открытой панели `БАЗЫ` или шторке (`hideBottomRight`).
+
+### Коммит 2 — `d993036` — `feat(v42): one camera controller, locked base axis and light patrols`
+- **`core/render/SystemCameraController.kt`:** чистая математика без Android/GL. Один вход `CameraGoal` (`Overview`, `FocusFleet`, `BasePlanet(planetId, panelFraction)`); при смене цели текущая поза замораживается в `fromPose`, переход идёт по `t = 0..1` (ease-in-out, пиковая скорость `1.5`).
+- **`StarSystemRenderer.kt`:** переход `СИСТЕМА <-> БАЗА` ведёт контроллер (`syncBaseBlend` + `setGoal`); конфликтующие `snapToBase`/`clearFocus`/`panelShift` больше не пишут `baseBlend` напрямую. На `БАЗЕ` автоповорот выключен (`baseBlend < 0.5f`), `pitch` зажат `±22°`, `roll = 0f`.
+- **Тактический вид `СИСТЕМЫ`:** свайп в `Overview` без фокуса панорамирует по плоскости орбит (радиус до `MAX_PAN_RADIUS = 6`), 3D-вращения нет; pinch-зум без изменений.
+- **Патрули:** мелкие гарнизонные корабли убраны с карты `СИСТЕМЫ` (остаются флагманы/носители и миссии). На `БАЗЕ` 3 лёгких патруля: орбиты `1.28..1.52 × R`, разные скорости/направления/наклон, масштаб `0.20–0.24×`, проявление по `baseBlend`.
+- **Тесты:** `SystemCameraControllerTest` — переходы `Overview -> BasePlanet`, `BasePlanet -> Overview`, `FocusFleet -> BasePlanet`, `Home -> BasePlanet`, `BaseA -> BaseB`, возврат на середине выхода; шаг `16 мс`, ни один кадр не несёт больше 12% хода; экстремальные вертикальные свайпы держат `pitch` в `[-22, +22]`, `roll == 0`.
+
+### Коммит 3 — `fix(v41-bugs): anomaly frames, fleet badge, splash and modal headers`
+- **`V41-04`:** при открытом окне аномалии 2D-рамки событий остаются на карте (`showLabels` не гаснет при `selectedAnomalyId`).
+- **`V27-05`:** плашка флота `A` сдвинута на `+18 dp` вправо и `-40 dp` вверх, `freeMarkerTop` дополнительно разводит её с названием планеты.
+- **`V27-06`:** пустые `ОФЛАЙН`-записи уже отфильтрованы в `LocalAuthoritativeServer` (`hasSummaryCounters`); подтверждено, правок не потребовалось.
+- **`V27-02`:** тяжёлой виньетки по периметру нет, остался мягкий нижний градиент под строкой статуса.
+- **`V27-07`:** все модалки (`ИМПЕРИЯ`, `ФЛОТ`, `ТЕХНОЛОГИИ`, `КОНТРАКТЫ`, `ЖУРНАЛ`, `КОСМЕТИКА`) используют общий `VisorModalHeader`; в шапку добавлена циановая полоса Visor HUD v2.2 и активный контур.
+
+## `[V41]` — Visor HUD v2.2 на готовых PNG-ассетах (`work/v41-visor-hud-assets`)
+
+- **База:** ветка `work/v41-visor-hud-assets` создана от `8619c9b` (`main` + коммит `ui 2.2`, где лежат PNG-ассеты в `androidApp/src/main/res/drawable-nodpi/`). В `main` ветка не пушилась. Цель — PR в `main` для прогона CI `Build & Sign APK` (`gradle test`, `assembleRelease`).
+- **Статус проверки:** локально развёрнуты Temurin JDK 17, Gradle 8.9 и Android SDK (`platforms;android-35`, `build-tools;35.0.0`). `gradle test` — `BUILD SUCCESSFUL in 1m 39s` (все тесты ядра `PASSED`). `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL in 2m 9s`; одно предупреждение `Condition is always 'true'` в `VoidAlliancesApp.kt:2436` (строка с `drawerOpen && ownPlanet != null`, к V41 не относится). `assembleDebug` / `assembleRelease` локально не запускались — APK собирает CI.
+- **Изоляция и откат:** примитивы V41 живут в `HudTokens.kt`, `HudShapes.kt`, `HudChrome.kt`; `HudWidgets.kt` не переписан. Флаг `HudChromePrefs` (`use_hud_chrome_v41`, дефолт `true`) в `SharedPreferences`; переключатель `HUD: V41 / LEGACY` в `DEV MENU` работает без перезапуска. Точки рендера ветвятся `if (hudChromeV41) { V41 } else { LEGACY }`, а панель `БАЗА` и пины планеты читают режим через `LocalHudChromeV41`.
+- **Ассеты (`HudChrome.kt`):** `HudAssets` — единый список `R.drawable.*` всех PNG из `drawable-nodpi`; `HudAssetIcon` рисует цветную иконку без подкраски, `HudAssetBg` растягивает подложку по контейнеру (`ContentScale.FillBounds`).
+- **`SciFiTopBar`:** высота `46 dp`, `safeDrawing` + отступ `14 x 8 dp`. Слева профиль на `hud_top_profile_bg` с контекстной подписью, в центре плашка на `hud_top_resources_bg` (`ic_res_mtl/gas/cry/vc` + `MTL/GAS/CRY/VC` + `formatAmount`), справа скошенные кнопки на `hud_top_btn_normal/active/endcap` с `ic_top_*` и `BadgeAlert`. Вызов — общий хелпер `V41HudTopBar`.
+- **`SciFiBottomDock`:** высота `60 dp`, тот же safe area. `ОПЕРАЦИИ` на `hud_ops_btn_bg` с янтарным индикатором, `ДОМ` на `hud_home_btn_bg`, утилита на `hud_util_square_bg`, центр на `hud_bottom_dock_bg` с Orb `58 dp` (двойное кольцо, `ic_mode_*`, выступ вверх и подпись режима), крылья режимов `46 dp`, карточка `ФЛОТ` `96 x 56 dp` на `hud_fleet_card_bg` с живым счётчиком `state.fleets`.
+- **Визорные вставки:** `VisorEdges` выводит четыре угловых ассета `hud_visor_edge_*` с `alpha = 0.75f` на `zIndex(3f)` — поверх 3D-сцены и под кнопками HUD.
+- **Панель `БАЗА` (`ActionDrawerPlanet.kt`):** задник на `hud_panel_frame_bg`, вкладки `СЛОТЫ/ФЛОТ/ИНФО` на `V41HudTabs` (`hud_tab_active/inactive`), кнопки на `V41ActionButton` (`hud_btn_action_glow/normal`). В LEGACY остаются `hudPanel`, `HudTabs` и `VisorSecondaryButton`.
+- **Орбитальные пины (`MapLayers.kt`, `PlanetBaseScreen`):** занятый слот — `hud_orbital_pin_occupied` с двойным циановым кольцом и тёмным бейджем `УР. X`, пустой — `hud_orbital_pin_empty` с `(+)`. `StarSystemRenderer.kt` не менялся: фиксы V40/V41a на месте (`BASE_PITCH_LIMIT = 0.3839724f` ≈ `±22°`, `autoRotate = scale != MapScale.BASE`, мгновенная остановка вращения).
+- **Правка вёрстки (`[V41-fix]`):** `HudAssetBg` рисует PNG через `ContentScale.Fit` вместо `FillBounds`, поэтому ассеты больше не сплющиваются. Визорные вставки держат своё соотношение `464 x 46` (`height = 34.dp` + `aspectRatio`), фон дока — `623 x 203`, кнопки верхнего бара — `129 x 101` (≈`52 x 46 dp`). Плашка ресурсов идёт на всю высоту бара, числа компактные (`HudType.ResourceValueCompact`, 13 sp). Верхний бар теперь ровно на шесть кнопок (`actions.take(6)`): альянс, контракты, технологии, скорость, DEV, настройки; кнопка косметики убрана из бара, чтобы уложиться в шесть. Кнопки `DEV` и `ЛОГ` и дальше доступны в LEGACY-каркасе.
+- **Инварианты:** ресурсы только `MTL/GAS/CRY/VC`, детерминизм по `seed`, `@Serializable`-модели не менялись, `assembleDebug` локально не запускался.
+- **Изменённые файлы:** `ui/hud/HudChrome.kt`, `ui/hud/HudTokens.kt`, `ui/VoidAlliancesApp.kt`, `ui/ActionDrawerPlanet.kt`, `ui/MapLayers.kt`, `PROJECT_STATUS.md`.
+- **Повторная проверка после правки:** `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL in 42s` (то же единственное старое предупреждение).
+
+## `[V41a-polish]` — safe area, крупные хитбоксы HUD, ось планеты на БАЗЕ и мелкие фиксы
+
+- **База:** ветка `work/v41a-hud-chrome` заново создана от `main` (`8808873`, PR #4 уже смёржен), затем в неё влит актуальный `main` (`c616897`) и ветка влита в `main` merge-коммитом `99b1315` (PR не открывался: `gh` и токена в окружении нет, слияние сделано локально и запушено в `main`).
+- **Статус проверки:** Gradle-среды в этой сессии нет (нет JDK, `gradle` и Android SDK), поэтому `gradle test` и `gradle -p androidApp compileDebugKotlin` локально не запускались. Локально — только статическая проверка диффа. Реальный прогон — в CI `Build & Sign APK` на push в `main`.
+- **[V41a] Safe Area (`HudChrome.kt`).** `SciFiTopBar` и `SciFiBottomDock` получили `windowInsetsPadding(WindowInsets.safeDrawing)` плюс внешний отступ `padding(horizontal = 12.dp, vertical = 8.dp)`: угловые кнопки не упираются в скругления и вырез экрана. Внутренняя высота бара сохранена и живёт во вложенном `Box`.
+- **[V41a] Размеры и хитбоксы (`HudChrome.kt`).** Бар: высота `46 dp` (было `38`), профиль `38 dp`, правые скошенные кнопки `40 x 40 dp` с иконками `21 dp` (кнопка со значением скорости — `52 x 40 dp`), выше и читаемее трапеция ресурсов. Док: `ОПЕРАЦИИ` и `ДОМ` — `44 dp`, действие БАЗЫ — `44 x 44 dp`, крылья режимов — `46 dp`, `BottomDockOrb` — `60 dp` с подписью активного режима и выступом над линией дока, карточка `ФЛОТ` — `96 x 56 dp`, высота дока `64 dp`.
+- **[V41a] Один верхний бар (`VoidAlliancesApp.kt`).** Дублирующийся вызов `SciFiTopBar` из трёх V41-веток заменён общим composable-хелпером `V41HudTopBar`; ветки передают только контекст, ресурсы и действия.
+- **[V41a] Ось планеты на БАЗЕ (`StarSystemRenderer.kt`, `VoidAlliancesApp.kt`).** Наклон камеры на БАЗЕ ограничен жёстко `±BASE_PITCH_LIMIT` (22°) и в вертикальном свайпе (`applyDrag`), и в кадре (`onDrawFrame`), без плавной примеси: сфера не заваливается к полюсу с первого кадра. Вход на БАЗУ (`setBasePlanet`, `snapToBase`) сразу ставит наклон в этот коридор. Авто-вращение планет выключается на всём экране `БАЗА` (`autoRotate = scale != MapScale.BASE`), а не только после выбора слота, поэтому пины построек не уходят за горизонт.
+- **[V41a] Мелкие фиксы.** `ContractsScreen.kt` печатает ресурсы компактно (`133.9K MTL`) через `formatAmount` вместо `toInt()`. `PlanetBaseSplitPanel` (`ActionDrawerPlanet.kt`) вынес подзаголовок `ТЕРРА · ОРБИТА 2 · ШТАБ УР. N` отдельной строкой на всю ширину панели: бейдж `ИНФРА 100%` больше не сжимает его.
+- **Инварианты:** тумблер `HUD: V41 / LEGACY` в `DEV MENU` не тронут, ресурсы только `MTL/GAS/CRY/VC`, детерминизм по `seed`, `@Serializable`-модели не менялись, `gradle clean` / `--offline` / `assembleDebug` не запускались.
+- **Изменённые файлы:** `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudChrome.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/StarSystem3DView.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/render/StarSystemRenderer.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ContractsScreen.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActionDrawerPlanet.kt`, `PROJECT_STATUS.md`.
+
+## Пайплайн текстур планет в Blender и интеграция в рендер (`feat/planet-textures-pipeline`)
+
+- **Статус:** выполнен на ветке `feat/planet-textures-pipeline` (ребейз на `origin/main` `8808873`, влит fast-forward в `main`).
+- **Скрипт запекания (`tools/bake_planets.py`):** воспроизводимый headless-пайплайн для **Blender 5.3.1** (`blender -b --python tools/bake_planets.py -- ...`).
+  - Режим по умолчанию `--mode equirect-seamless`: незеркальная сшивка нулевого меридиана `0°/360°`, сферическое сглаживание полюсов, запекание `CYCLES EMIT` (`Standard` Color Management) на полную UV-сферу `128×64` без вырожденных треугольников на полюсах в `1024×512` PNG (`seam_L1 = 0.00` по всем 16 картам); также сохранён режим `--mode triplanar` (`--box-blend 0.30`).
+  - **Пилот на `planet_home_vespera.jpg`:** отрендерены 3 превью-сферы (экватор на шве, северный полюс, ночная сторона) в `C:\Temp\planet_test\`, визуально подтверждены отсутствие шва `0°/360°`, гладкая полярная шапка без звёздочки-стяжки, блики океана и огни строго на суше вне полюсов и морей.
+  - **Вспомогательные карты:** маски воды/льда (`*_specular.png`), городские огни для `AEGIS`/`VESPERA`, **редкие бирюзово-изумрудные биолюминесцентные узлы вдоль разломов и кратеров** для `XYLAR` (`planet_xylar_emissive.png`), лавовые трещины для `volcanic_01..03`, кристаллические разломы для `ice_crystal_01..02` и аванпосты для колонизированных нейтральных миров (`*_colonized_emissive.png`).
+- **Ассеты и OTA (`ota-assets/textures/planets/` + `ota/ota-manifest.json`):**
+  - 43 файла PNG (`1024×512`), суммарный вес **15.14 МБ** (`15 880 004` байт) вместо прежних ~88.5 МБ (`92.8 МБ` архив при `2048×1024`). Устаревшие неиспользуемые карты удалены; `planet_gas_giant.png` и `planet_toxic.png` сжаты до `1024×512`, а `planet_toxic_colonized_emissive.png` (`100.9 КБ`) перегенерирована напрямую из `planet_toxic.png` (свечение кислотных бассейнов + аванпосты на сухой коре).
+  - Манифест `ota/ota-manifest.json` обновлён (`version = 2`, `revision = 2026-12-13`, 43 записи с точными `size`/`sha256`); `ota-pack.zip` в репозиторий не добавлялся.
+- **Интеграция в `androidApp/`:**
+  - `Shaders.kt` (`PLANET_FRAG`): добавлены опциональные `uHasSpecular` и `uSpecularMap` (при `0` работает прежняя ветка `specular *= 0.35`, старые карты не ломаются); освещение `uLightDir` от звезды сохранено.
+  - `PlanetTextureCatalog.kt`: добавлен `specularMap: String? = null` в `PlanetTextures`, привязка домашних карт `AEGIS`, `VESPERA`, `XYLAR` и детерминированный выбор вариантов `01/02/03` от `planet.id` через FNV-1a (без `Math.random()`).
+  - `StarSystemRenderer.kt`, `PlanetRenderer.kt`, `Planet3DView.kt`, `AssetDataCache.kt`: загрузка, предзагрузка и биндинг `uSpecularMap` на texture unit 2, проброс `planetId`.
+- **Проверки:**
+  - Python-аудит `ota/ota-manifest.json` и `PlanetTextureCatalog.kt`: `43/43` файлов присутствуют, размеры и `SHA-256` совпадают 1-в-1, неиспользуемых/пропущенных путей нет.
+  - `git diff` чист от `Math.random()`, `git diff --check` без ошибок, `assembleDebug` не запускался.
+  - `gradle test --offline` и `gradle -p androidApp compileDebugKotlin --offline` (Gradle 8.7) на локальной Windows-машине не прошли из-за отсутствия JDK 17 (установлен только JDK 19) и офлайн-кэша AGP 8.7.3 в кэше Gradle 8.7 (сборка и тесты проверяются в CI).
+
+## `[V41a]` — каркас дизайн-системы HUD V41: верхний бар и нижний док под тумблером
+
+- **База:** ветка `work/v41a-hud-chrome` от `main` (`600abc9`, merge PR #3 / V40). Точка отката — тег `stable-pre-v41` на том же коммите. PR #4 (`work/v41a-hud-chrome`) влит в `main` merge-коммитом `7072022`.
+- **Статус проверки:** Gradle-среды в сессии нет (нет JDK и `gradle`), поэтому `gradle test` и `gradle -p androidApp compileDebugKotlin` локально не запускались (как и в V38). Локально — статическая проверка: импорты, сигнатуры, баланс скобок (`{ }` и `( )` = 0), `git diff --check`. CI `Build & Sign APK` #295 на `9830aca` — `completed successfully`, то есть `gradle test` и компиляция Android-модуля прошли.
+- **Новые файлы (только примитивы, старый HUD не тронут):**
+  - `ui/hud/HudTokens.kt` — палитра и типографика V41: `PanelBgTop 0xDF0E2133`, `PanelBgBottom 0xEB07111C`, `SlotBg 0xB80A1927`, `ActiveTabBgTop/Bottom`, `BorderDefault 0x882E5F7E`, `BorderActive 0xFF5CE1FF`, `TopEdgeHighlight 0x558AE8FF`, `CyanGlow 0x4438BDF8`, `TextPrimary/Secondary/Muted`, `BadgeAmber`, `BadgeAlert`. `HudType`: `tnum` для чисел, `letterSpacing 0.8–1.2 sp` для заголовков и вкладок.
+  - `ui/hud/HudShapes.kt` — скосы 45° вместо радиусов: `TopResourceTrapezoidShape(cut = 16.dp)`, `ChamferedPanelShape(topLeft, topRight, bottomRight, bottomLeft)`, `SlantedIconButtonShape(slant = 8.dp)`, `HudV41TabShape`. Реализованы через `Shape.createOutline` в координатах `dp`.
+  - `ui/hud/HudChrome.kt` — `SciFiPanel`, `SciFiTopBar` (высота `38 dp`, профиль + контекст `СИСТЕМА/БАЗА/ГАЛАКТИКА · ...`, трапеция ресурсов `MTL/GAS/CRY/VC` со свечением по нижней грани, ряд скошенных кнопок с `BadgeAlert`), `SciFiBottomDock` (высота `52 dp`: `ОПЕРАЦИИ · N` + `ДОМ` + действие БАЗЫ, `BottomDockOrb 52 dp` с двойным кольцом и `CyanGlow`, трапециевидные крылья, карточка `ФЛОТ`), `BottomDockOrb`.
+- **Тумблер и откат:** `HudChromePrefs` (`hud/HudScale.kt`) хранит `use_hud_chrome_v41` в `SharedPreferences` (по умолчанию `true`), `@Serializable`-сейвы не меняются. В `DEV MENU` (`DevMenuDialog.kt`) добавлен переключатель `HUD: V41 / LEGACY` — `V41` / `LEGACY` применяются сразу, без перезапуска. `VoidAlliancesApp.kt` держит `hudChromeV41` и чисто ветвится в точках рендера: `if (!visorVisible) … else if (hudChromeV41) { V41 } else { HudOverlay legacy }`. Ветка LEGACY оставлена байт-в-байт, старые виджеты `HudWidgets.kt` не переписаны.
+- **Подключение:** `SciFiTopBar` и `SciFiBottomDock` работают на всех трёх экранах (`СИСТЕМА`, `БАЗА`, `ГАЛАКТИКА`). Правая панель `БАЗЫ` и модалки остались прежними (их черёд — `V41b`). Всё живёт внутри `HudOverlay`/`HudScaleScope`, поэтому масштаб HUD и `fontScale` сохраняются, 3D-сцена не масштабируется.
+- **Минимальная правка вне новых файлов:** `ActiveOperationsHud` получил `expandedOverride` / `onExpandedChange` / `showChip` / `onOperationCountChange` (все с дефолтами) — кнопка `ОПЕРАЦИИ · N` переехала в док, панель осталась прежней, а счётчик дока берётся из того же списка операций.
+- **Инварианты:** ресурсы только `MTL/GAS/CRY/VC`, детерминизм по `seed` не тронут, `Math.random()` не добавлен, команды `gradle clean`, `--offline`, `assembleDebug` не запускались.
+- **Изменённые файлы:** `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudTokens.kt`, `HudShapes.kt`, `HudChrome.kt`, `HudScale.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/DevMenuDialog.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActiveOperationsHud.kt`, `PROJECT_STATUS.md`.
+
+## `[V40-01]`…`[V40-04]` — ось планеты и пауза вращения, метки событий 1-в-1, эскорт флагмана и мелкие UI-фиксы
+
+- **База:** ветка `work/v40-fixes-4d40db6` от `main` (`4d40db6`). Изменения подготовлены, PR в `main` для прогона `Build & Sign APK`.
+- **[V40-01] Ось планеты и пауза вращения (`StarSystemRenderer.kt`, `StarSystem3DView.kt`, `VoidAlliancesApp.kt`).**
+  - Наклон камеры на `БАЗЕ` ограничен `±22°` (`BASE_PITCH_LIMIT = 0.3839724f` вместо 25°): сфера вращается пальцем строго по `yaw` вокруг вертикальной оси, полюса не заваливаются. Осевой наклон планеты (`tiltDeg`) не меняется.
+  - Новый флаг `renderer.autoRotate` (из UI при выбранном слоте, открытой панели или модалке слотов) и `renderer.setTouchActive()` (касание сферы) останавливают авто-вращение планет. Фаза вращения замораживается, после возобновления продолжается без рывка.
+  - Выход с `БАЗЫ` гасит `focusBlend` и возвращает `currentShiftNdc = FOCUS_SCREEN_SHIFT_NDC` в том же кадре, где `baseBlend` дошёл до 0, — остаточный скачок масштаба/позиции `СИСТЕМА <-> БАЗА` убран.
+  - Камера в фокусе на флоте держит безопасную дистанцию до центра звезды (`STAR_SAFE_CAMERA_RADIUS = STAR_RENDER_RADIUS * 2.6`): сквозь солнце и корону не пролетает. Плавное слежение за кораблём сохранено.
+- **[V40-02] Метки событий.** `anomalyWorldPos()` возвращает точку с `Y = 0`; 2D-рамка аномалии (`MapLayers.kt`) центрирована ровно на этой проекции, подпись смещена вниз отдельно. Значок, рамка и хит-тест тапа совпадают 1-в-1 в едином финальном проходе `drawAnomalyMarkers()` с `glDisable(GL_DEPTH_TEST)`.
+- **[V40-03] Эскорт флагмана.** `ActionDrawerPlanet.kt` и `ActionDrawerObjects.kt`: загруженный ангар (`flagshipLoads.escorts`) добавляется в счётчики доступных кораблей и автоматически подставляется при выборе флагмана; `−`, `+`, `ВСЕ` работают как ручная правка. `VoidAlliancesApp.kt` перед `launchFleet`/`raidAnomaly` выгружает ангар на планету, иначе сервер не находит эскорт в `stationedFleet`.
+- **[V40-04] Мелкие UI-фиксы.** `PlanetBaseSplitPanel` не даёт правому краю (`ИНФРА`, `ЛИМИТ`) уйти за экран (обрезка текста в колонке, `end = 12.dp`); кнопка вылета — `ОТПРАВИТЬ ФЛОТ • АТАКА`; чипы `ИСТОЧНИК ВЫЛЕТА` показывают полные имена в горизонтальном скролле; `formatSpeedupLabel`/`formatMissionCompleteLabel` при `0 VC` пишут просто `ЗАВЕРШИТЬ`; чат альянса держит шапку `[TAG] ...` над списком сообщений с `weight(1f)`.
+- **Инварианты:** ресурсы только `MTL/GAS/CRY/VC`, детерминизм по `seed`, `@Serializable`-модели не менялись (новых полей нет), HUD v2.1 (`800x360`, `fontScale 1.0/1.3`), команды `gradle clean`/`--offline`/`assembleDebug` не запускались.
+- **Изменённые файлы:** `androidApp/src/main/kotlin/com/voidalliances/app/render/StarSystemRenderer.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/StarSystem3DView.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/MapLayers.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActionDrawerPlanet.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActionDrawerObjects.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/AllianceChatModal.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/VisorStyle.kt`, `PROJECT_STATUS.md`.
+
+## `[V39-01]`…`[V39-04]` — телепорт флота, иконки событий поверх карты, дубль `ФЛОТ` и дёргание камеры
+
+- **Коммит в `main`:** `453777f` — `V39: возврат флота без телепорта, иконки событий поверх карты, дубль ФЛОТ и камера (#2)` (merge PR #2, база `19036a1`, код `d2d70e4`).
+- **Статус:** выполнен в ветке `work/v39-fixes-19036a1` от `19036a1`, PR #2 смёржен в `main`. `gradle test` в CI (`Build & Sign APK`, шаг `Core unit tests`) — успешно. Первый прогон `gradle assembleRelease` упал на компиляции: `StarSystem3DView.kt` брал `StarSystemRenderer.BASE_SCREEN_SHIFT_NDC` из приватного companion. Параметр стал `baseScreenShiftNdc: Float? = null` (значение рендерера по умолчанию), после правки `gradle -p androidApp compileDebugKotlin` походит локально.
+- **[V39-05] Компиляция Android-модуля.** `StarSystem3DView.kt`: `baseScreenShiftNdc` теперь nullable, рендереру значение присваивается только когда оно задано; `VoidAlliancesApp.kt` передаёт своё, `null` — `BASE_SCREEN_SHIFT_NDC` рендерера.
+- **[V39-01] Телепорт флота при `ORBITING -> RETURNING`.** `StarSystemRenderer.kt` держит `lastPoseByMission` (позиция каждого флота в прошлом кадре) и `returnStartByMission` (мировая точка старта возврата). `captureReturnStarts()` вызывается ДО расчёта поз, поэтому в кадре смены фазы старт берётся из фактической позиции флота на орбите. `computeMissionPose()` для `RETURNING` строит маршрут от этой замороженной точки к живой позиции планеты текущего кадра и не применяет орбитальный отступ (`SAFE_ORBIT_RADIUS`) к старту. Прежний код стартовал от центра целевой планеты, поэтому корабль перескакивал.
+  - Если кадр возврата не был отрисован (вход в систему в середине рейса), замороженной точки нет и работает прежний расчёт — без регрессии.
+  - Пары `missionId -> точка` живут, пока живёт миссия; за кадр нет новых `FloatArray`.
+- **[V39-01] Варп только для межсистемных прыжков.** `updateWarpEffects()` пропускает миссии без участка `scene.crossSystemLegs`: внутрисистемный перелёт идёт субсветом (обычный факел и шлейф `drawEngines`), без варп-разрыва и вспышек входа/выхода. Межсистемные прыжки не изменились.
+- **[V39-02] Иконки событий поверх орбит и планет.** Маркеры аномалий вынесены из прохода после орбит в отдельный `drawAnomalyMarkers()` — финальный проход `onDrawFrame` после звёзд, орбит, планет, кораблей и варп-вспышек, с `glDisable(GL_DEPTH_TEST)` и обратным `glEnable` на выходе. Проваливание под эклиптику и перекрытие линиями орбит/дисками планет прекращается.
+  - Тап не менялся: `projectPoint()` публикует те же `anomalyWorldPos()` и `vpMatrix`, поэтому экранная позиция иконки и хит-тест совпадают 1-в-1.
+- **[V39-03] Один вход в `ФЛОТ`.** В верхнем баре `СИСТЕМЫ` убран чип `Флот` (`VoidAlliancesApp.kt`); остались `АЛЬЯНС`, `КОСМЕТИКА`, скорость и `DEV`, зазоры не менялись. Нижняя правая карточка на `СИСТЕМЕ` и `ГАЛАКТИКЕ` называется строго `ФЛОТ`: у `HudFleetCard` (`hud/HudWidgets.kt`) вторая строка стала необязательной (`subtitle: String? = null`), без неё подпись рисуется крупным стилем `HudText.Title`. Счётчика в этой карточке в коде нет — терять было нечего: вторая строка всегда была литералом `Носитель` (проверено по истории файла), число `0/107` рисует не она.
+- **[V39-04] Дёргание планет и камеры.** Позиции планет, позы флотов и `cameraTarget`/`viewMatrix` по-прежнему считаются в одном тике `onDrawFrame` (позиции — первыми), устаревшая позиция не читается.
+  - Фокус на планете (`PlanetFocus`, не на `БАЗЕ`) теперь жёстко ставит `camTarget` в позицию этого кадра без экспоненциального догоняния: отставания на кадр и дрожания нет.
+  - Сдвиг центра проекции под Split-панель стал параметром рендерера (`baseScreenShiftNdc`): `VoidAlliancesApp.kt` считает его из `BASE_SPLIT_3D_FRACTION` (`0.36 * (1 - 0.66) / 0.40 ≈ 0.306` вместо прежнего `0.36` под `0.60`), `StarSystem3DView` передаёт его в рендерер, а `currentShiftNdc` ведёт значение плавно, поэтому смена ширины панели не даёт скачка. Переключение вкладок панели `snapToBase` не вызывает — камера не пересоздаётся.
+- **Проверено без правок:** ресурсы только `MTL/GAS/CRY/VC`, детерминизм по `seed` (`Math.random()` не добавлен), `@Serializable`-модели и серверные контракты не тронуты (новых полей нет), HUD v2.1 и `sensorLandscape` сохранены, `gradle clean`/`--offline`/`assembleDebug` не запускались.
+- **Изменённые файлы:** `androidApp/src/main/kotlin/com/voidalliances/app/render/StarSystemRenderer.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/StarSystem3DView.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudWidgets.kt`, `PROJECT_STATUS.md`.
+
+## `[V38-01]`…`[V38-03]` — единый масштаб HUD для окон, компактная панель построек и дёргание планет
+
+- **Статус:** выполнен. Gradle-среды в сессии нет: проверка только статическая — импорты, сигнатуры, баланс скобок, `git diff --check`.
+- **Коммит в `main`:** `360bb18` — `ui(hud): scale every window with the HUD preset and tighten the base panel`.
+- **[V38-01] Масштаб HUD теперь действует на все окна и кнопки.** Пресет `МАСШТАБ HUD` (`85 / 95 / 105%`) применялся только внутри `HudOverlay`, поэтому модалки (`НАСТРОЙКИ`, `ФЛОТ`, `КОНТРАКТЫ`, `ИМПЕРИЯ`, `СЛОТЫ КОЛОНИИ`) и правая панель `БАЗЫ` оставались в жёстких размерах: при `85%` они выглядели крупнее HUD, при `105%` — мельче.
+  - Новый `hud/HudWidgets.kt` → `HudScaleScope(userScale)`: `@Composable`-обёртка, которая умножает `LocalDensity.density` на пресет (`0.85…1.05`) и сохраняет системный `fontScale`. Все `dp`, `sp`, отступы и `heightIn` внутри окон масштабируются одним множителем с HUD, жёстких размеров не остаётся.
+  - `VoidAlliancesApp.kt`: `HudScaleScope(HudScalePrefs.factor(hudScalePercent))` оборачивает единый модальный слой (`zIndex(40f)`) и блок правой панели колонии на `БАЗЕ` (`zIndex(14f)`). Вёрстка внутри не изменилась: `BoxScope`/`BoxWithConstraintsScope` (`Modifier.align`, `maxHeight`) по-прежнему видны из вложенного контента.
+  - Карта и 3D-сцена не масштабируются: они лежат вне обёртки.
+- **[V38-02] Панель построек `БАЗЫ` компактнее.** `BASE_SPLIT_3D_FRACTION` `0.60 → 0.66`: панель занимает 34% ширины (`~272 dp` на 800×360) вместо 40%, `widthIn(max = 360.dp) → 320.dp`. Отступы `top 44/64 → 42/60`, `bottom 0.21H (58…76) → 0.18H (52…66)`, `104 → 96 dp`: 3D-планете остаётся больше кадра.
+  - `ActionDrawerPlanet.kt` (`PlanetBaseSplitPanel`): внутренние отступы `8 → 6 dp`, межстрочный зазор `4 → 3 dp`, зазор списка `3 → 2 dp`. Строка слота (`BaseSlotRow`) получает `compact`: `HudProgressRow(dense = true)` даёт иконку `22 dp`, отступы `8/4 dp`, название `12 sp`; кнопка `УСКОРИТЬ/УЛУЧШИТЬ` — `22 dp` высотой вместо `26 dp`. В кадр влезает больше слотов без прокрутки.
+  - `hud/HudWidgets.kt`: у `HudProgressRow` новый параметр `dense` (по умолчанию `false`), остальные вызовы не меняются.
+  - Модалка `СЛОТЫ КОЛОНИИ`: список `252 → 216 dp`, строка `36 → 32 dp`, отступы `7/4 → 6/3 dp`, зазор `3 → 2 dp`.
+- **[V38-03] Дёргание планет при тапе, переходах и панелях.**
+  - `VoidAlliancesApp.kt` (`openBaseFor`): повторный вход на уже открытую `БАЗУ` (тап по сфере своей колонии, список, империя) теперь выходит до любых изменений состояния — камера и маркеры слотов не переставляются. Раньше повторный вызов включал `baseEntrySnap`, `snapToBase` ставил дистанцию и `baseBlend` прыжком в одном кадре — был видимый скачок.
+  - Смена колонии на уже открытой `БАЗЕ` идёт без мгновенной посадки: `baseEntrySnap = false` + `baseApproachToken++`, тот же плавный подход рендерера.
+  - `StarSystem3DView.kt`: `LaunchedEffect(basePlanetId, baseApproachToken, baseSnap)` объявлен до `LaunchedEffect(cameraFocus)`. Снимок кадра включает режим колонии раньше, чем снятие фокуса возвращает обзорную дистанцию, поэтому подлёт больше не даёт «ближе-дальше-ближе».
+  - `StarSystem3DView.kt`: убран `renderer.applyZoom(MAP_OVERVIEW_ZOOM_BOOST)` при старте. Приближение `× 1.28` уже внутри `OVERVIEW_DISTANCE` (`12.0f / 1.28f`), двойное применение давало другой масштаб системы после выхода с `БАЗЫ`. Константа `MAP_OVERVIEW_ZOOM_BOOST` удалена.
+  - `StarSystemRenderer.kt`: `snapToBase()` снимает прежние цели камеры (`cameraFocus`, `focusPlanetId`, `preFocusDistance`, `pullBackPlanetId`, окно доворота) — второй источник движения на первом кадре `БАЗЫ` убран. `setCameraFocus()` не возвращает обзорную дистанцию, пока запрошена мгновенная посадка (`pendingBaseSnap`).
+- **Проверено без правок:** ресурсы только `MTL/GAS/CRY/VC`, детерминизм по `seed`, `@Serializable`-модели и серверные контракты не тронуты; `snapToBase`/`beginPullBack`/`resetToOverview` сохранили прежние тайминги (`BASE_APPROACH_MS` 500, `BASE_EXIT_MS`); карта, 3D-модели планет и орбит не менялись; `HUD_DESIGN_GUIDE` и документы на Google Диске не редактировались.
+- **Изменённые файлы:** `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudWidgets.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActionDrawerPlanet.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/StarSystem3DView.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/render/StarSystemRenderer.kt`, `PROJECT_STATUS.md`.
+
+## `[V37-01]` — сборка `Build & Sign APK` снова зелёная: `consume()` у `PressGestureScope`
+
+- **Статус:** исправлено. Прогон CI `#283` (run `48983404381`) на `bad6564` зелёный: `Core unit tests`, `Build release APK`, `Verify build metadata`, `Publish APK to rolling release` и `publish-ota` — `success`.
+- **Коммит в `main`:** `bad6564` — `fix(build): drop the nonexistent consume() from the splash tap blocker`.
+- **Корневая причина падений `#275…#282`:** шаг `Build release APK` (`gradle assembleRelease`) падал на компиляции Kotlin, шаг `Core unit tests` был зелёным. В `KeyArtSplashOverlay` (`VoidAlliancesApp.kt`) перехватчик касаний сплэша вызывал `detectTapGestures(onPress = { consume() }, onTap = {})`. У `androidx.compose.foundation.gestures.PressGestureScope` есть только `awaitRelease()` и `tryAwaitRelease()`; `consume()` в нём нет (это метод `PointerInputChange` / `PointerInputScope`, а не `PressGestureScope`). Вызов появился в `d9a6d94` (`onPress = { it.consume() }`, где `it` — `Offset`) и не был исправлен в `98e63ee` (сменилось только `it.consume()` на `consume()`), поэтому все прогоны после зелёного `fe8833c` упали.
+- **Фикс:** перехват остался прежним по смыслу — `detectTapGestures(onTap = {})`. `detectTapGestures` сам гасит первый `down` и финальный `up`, поэтому карта под сплэшем нажатие не получает; `press`-фаза с ручным `consume()` больше не нужна. Гейт обновления (`quiet`, `updateConfirmed`, `ПОВТОРИТЬ`) и остальная логика `d9a6d94`/`98e63ee` не тронуты.
+- **Проверено без правок по диффу `fe8833c..HEAD`:** новые вызовы в `OtaUpdater` (`manifest`, `retry`, `cleanupStaleApks`, `DevLog.warn`, `TAG`), `AllianceChatModal` (`delay`, `inFlightIds`), `VisorStyle` (`drawWithContent`, `Size`, `dismissArmed`), `MapLayers` (`GalaxyNavTab.COLONIES`, `centerOnSystem`, `openColoniesAction`), `HudIcons.NavBase` / `VisorIcons.NavBase`, `localizedCommanderName`, `scrollEdgeFade` — всё объявлено и доступно в тех же пакетах. Workflow `.github/workflows/build-apk.yml` менять не нужно: шаги `setup-android`, `setup-gradle`, `Core unit tests` проходили.
+- **Изменённые файлы:** `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`.
+
+## `[V36-02]` — плавный вход на планету на экране `СИСТЕМА`
+
+- **Статус:** выполнен. Gradle-среды в сессии нет: проверка только статическая — импорты, сигнатуры, баланс скобок, `git diff --check`.
+- **Коммит в `main`:** `139275b` — `ui(system): fade the planet labels and stop the double card motion`.
+- **[V36-02] Лишнее движение камеры при открытии карточки колонии.** В `systemCameraFocus` (`VoidAlliancesApp.kt`) ветка `planetPanelOpen && ownPlanet != null -> PlanetFocus(ownPlanet.id)` убрана. Карточка своей колонии на `СИСТЕМЕ` открывается чипом `ВАРП-МАЯК` / баннером налёта / карточкой гарнизона, а не тапом по сфере. Зум до `FOCUS_ZOOM_DISTANCE` (`6 × R`) и сдвиг `0.34 NDC` стартовали в одном кадре с выездом правого дровера — получалось два движения сразу. Плюс в том же кадре вырастал столбец `topStart` на чип `← ОБЗОР СИСТЕМЫ`, то есть ещё и сдвиг вёрстки HUD. Теперь при открытии карточки двигается только дровер.
+  - Фокус на объект сохранён: тап по чужой планете (`selectedRemotePlanetId`), по миссии и по гарнизону по-прежнему ведёт камеру и сдвигает цель из-под карточки — там планета стоит ровно под пальцем.
+  - Логика отложенного фокуса после отлёта из `БАЗА` (`393d7a2`, `StarSystemRenderer`) не тронута.
+- **[V36-02] Плавное скрытие подписей планет.** В `VoidAlliancesApp.kt` условие `showLabels` вынесено в `showMapLabels`, а сам слой `SystemMapLayer` гаснет и проявляется через `animateFloatAsState` + `graphicsLayer { alpha }`: 180 мс на скрытие, 140 мс на показ. Раньше `if (showLabels)` убирал весь слой подписей (планеты, аномалии, флоты, гарнизоны) одним кадром, и он так же резко возвращался.
+  - Слой снимается из композиции только когда альфа дошла до `0.01`, поэтому невидимых зон тапа не остаётся.
+  - Альфа рисуется на готовом слое: `offset`, `width`, `heightIn` и `maxW/maxH` подписей не пересчитываются, верстка при `800x360` и `fontScale = 1.0f / 1.3f` не сдвигается.
+  - Тайминги совпадают с дровером (`slideOut 180` / `slideIn 220`): на открытии подписи гаснут вместе с выездом панели, на закрытии проявляются вместе с её уходом.
+- **Изменённые файлы:** `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`.
+
+## `[V36-01]` — дёргание при входе на планету и при выходе с неё
+
+- **Статус:** выполнен. Gradle-среды в сессии нет: проверка только статическая — импорты, сигнатуры, баланс скобок, `git diff --check`.
+- **Коммит в `main`:** `393d7a2` — `fix(camera): keep the planet exit one motion and hold the focus`.
+- **[V36-01] Выход с планеты больше не открывает дровер.** На `БАЗЕ` карточка планеты (`planetPanelOpen`) и выбранный слот (`selectedSlotId`) дровер не открывают: правую панель там рисует `PlanetBaseSplitPanel`. Но флаги переживали выход. Кнопка «Назад» (`BackHandler`, `MapScale.BASE -> leaveBaseForSystem()`) выбор не снимала, поэтому на кадре `БАЗА -> СИСТЕМА` одновременно стартовали отлёт камеры, `systemCameraFocus` снова тянул зум на планету и выезжал правый `ActionDrawer` с той же карточкой — три движения в одном кадре.
+- **[V36-01] Сброс выбора в кадре смены режима.** `leaveBaseForSystem()` теперь вызывает `clearSelection()` внутри корутины выхода, в одном снимке состояния со `scale = MapScale.SYSTEM` и `systemPullBackToken++`. Промежуточного кадра с открытой панелью нет, а содержимое `PlanetBaseSplitPanel` (`selectedSlotId`) не перерисовывается за 240 мс до выезда.
+- **[V36-01] Защёлка мгновенной посадки.** `baseEntrySnap` (`snapToBase`) снимается на выходе: повторный сброс камеры больше не может поставить кадр прыжком.
+- **[V36-01] Фокус, потерянный во время отлёта.** `StarSystemRenderer.setCameraFocus()` выходит по guard-у `baseBlend > 0.001f || basePlanetId != null`. Тап по планете в эти 420 мс терялся полностью, а следующий пересчёт зума давал рывок. Теперь такой фокус применяется один раз в кадре, где отлёт закончился (дистанция берётся из нового общего хелпера `focusZoomDistance()`).
+- **Проверено без правок:** `TapThrottle` (280 мс на ключ) не участвует в пути планеты; `animateContentSize` в проекте нет; ширина дровера (`HudLayoutSpec.ownPlanetDrawerFraction` `0.48 / 0.38 / 0.35`) и отступы `top 66 / bottom 42 / end 6 dp` от инсетов не зависят, поэтому при `800x360` и `fontScale 1.0f / 1.3f` открытие и закрытие не меняют размер панели; мгновенное скрытие подписей планет при выборе оставлено намеренно (карточка закрывает ту же область).
+- **Изменённые файлы:** `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/render/StarSystemRenderer.kt`.
+
+## `[V35-01]`…`[V35-05]` — 5 фиксов ревью `9e7d8d5..b7f8ae0`: тест лимита флагманов, поиск на карте, кромки прокрутки, OTA-гейт, слотов флагманов
+
+- **Статус:** выполнен. Gradle-среды в сессии нет: проверка только статическая — импорты, сигнатуры, баланс скобок, `git diff --check`.
+- **Коммит в `main`:** `ab831d1` — `fix(review): unblock galaxy search, edge fade, flagship slots and the OTA gate`.
+- **[V35-01] Компиляция `FlagshipLimitTest`:** объект шаблонов давно называется `FlagshipTemplateOps`; тест импортировал и вызывал несуществующий `FlagshipTemplates`. Импорт и оба вызова `apply(state, templateId, planetId, flagship, now)` переведены на `FlagshipTemplateOps`.
+- **[V35-02] Поиск на карте галактики:** `MapLayers.kt` — список результатов рисовался только при `navTab == BOOKMARKS`, поэтому вкладка `ПОИСК` оставалась пустой. Теперь один список рендерится при `navTab != COLONIES` (ветки `SEARCH` и `BOOKMARKS`), пустое состояние различает «введите запрос», «ничего не найдено» и «закладок нет». Строка поиска сбрасывается при переключении на `ПОИСК` / `ЗАКЛАДКИ` и в `openSearchAction` — старые координаты не прячут результаты.
+- **[V35-03] Порядок кромок прокрутки:** в `ActionDrawer.kt` и `FlagshipRenameDialog` (`FleetTroopScreen.kt`) `.scrollEdgeFade()` перенесён до `.verticalScroll(...)`: градиент рисуется на уровне вьюпорта и больше не прокручивается вместе с контентом.
+- **[V35-04] OTA-гейт при ошибке проверки:** `OtaUpdater.check()` сбрасывал `updateConfirmed` в `ERROR`, если повторная проверка `version.json` / sha256 падала уже после подтверждения. Теперь флаг и версия переносятся из предыдущего состояния (`previous.updateConfirmed || manifest != null`), вход остаётся закрытым.
+- **[V35-05] Свободные слоты флагманов:** `FleetTroopScreen.kt` (`FlagshipSummaryWell`) — подпись считает `(flagshipLimit - flagshipCount).coerceAtLeast(0)`, отрицательное число слотов не показывается.
+- **Изменённые файлы:** `src/test/kotlin/com/voidalliances/core/server/FlagshipLimitTest.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/MapLayers.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActionDrawer.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/FleetTroopScreen.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ota/OtaUpdater.kt`.
+
+## `[V34-01]`…`[V34-04]` — 4 фикса статического ревью: haptic, tap-through, заявки альянса, локализация
+
+- **Статус:** выполнен. Gradle-среды в сессии нет: проверка только статическая — импорты, сигнатуры, баланс скобок, `git diff --check`.
+- **Коммит в `main`:** `6e570b1` — `fix(hud): arm dismiss after open, move haptic to click and localize leftovers`.
+- **[V34-01] Haptic при скролле:** `hud/HudWidgets.kt` (`HudPressSurface`) — `performHapticFeedback` убран из `LaunchedEffect(pressed)` и перенесён в подтверждённый `onClick`: прокрутка списков поверх чипов и карточек больше не даёт ложную вибрацию.
+- **[V34-02] Защита от tap-through:** `VisorStyle.kt` (`VisorModalBackdrop`) и scrim правого `ActionDrawer` в `VoidAlliancesApp.kt` активируют закрытие через `~280 мс` после появления композиции, поэтому второй тап быстрого дабл-тапа по кнопке открытия не закрывает модалку/дровер мгновенно.
+- **[V34-03] Заявки в `АЛЬЯНС`:** `AllianceChatModal.kt` (`PendingApplicationsSection`) — `LaunchedEffect(application.id, pendingDecision)` снимает `id` из `inFlightIds` через `8 с`, если сервер молча отказал и заявка осталась в списке; кнопки `ПРИНЯТЬ` / `ОТКЛОНИТЬ` больше не залипают.
+- **[V34-04] Локализация:** `ActionDrawerPlanet.kt` — `owner?.nickname` идёт через `localizedCommanderName`; `core/tech/TechTree.kt` — `Фракционная пассивка Aegis Union.` заменена на `Фракционная пассивка Союза Эгиды.` в одном стиле с `Пакта Весперы` / `Улья Ксилар`.
+- **Изменённые файлы:** `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudWidgets.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/VisorStyle.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/AllianceChatModal.kt`, `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActionDrawerPlanet.kt`, `src/main/kotlin/com/voidalliances/core/tech/TechTree.kt`.
+
+## `[V27-04]`…`[V27-09]` — Большой проход фиксов и полировки HUD (6 атомарных коммитов)
+
+- **Статус:** выполнен. Gradle в облачной среде нет: проверка только статическая — импорты, сигнатуры (именованные аргументы composable из `HudWidgets.kt` / `VisorStyle.kt`), дубли объявлений, баланс скобок, `git diff --check`.
+- **Коммиты в `main`:**
+  1. `6ecb065` — `fix(fleet): delegate escort transfer through the transport and harden galaxy init`
+  2. `62957df` — `feat(hud): add HUD scale presets and compact the oversized panels`
+  3. `8f12bfe` — `feat(hud): move ОПЕРАЦИИ to the top bar and enrich the panel`
+  4. `404337b` — `fix(hud): cyan visor brackets, full-size galaxy icon and richer base slots`
+  5. `5c704df` — `fix(3d): lock planet spin to its axis, sync repair marker and soften splash`
+  6. коммит документации этого прохода (эта запись + `docs/HUD_DESIGN_GUIDE.md`).
+
+### Коммит 1 — критичные баги
+- **`transferFlagshipEscort` (причина бага):** `LocalServerTransport` реализует `GameApiService` и переопределял `loadFlagship` / `unloadFlagship`, но **не** переопределял `transferFlagshipEscort`. Вызов из `ФЛОТ → ЭСКОРТ` / вкладки слотов уходил в безопасный дефолт интерфейса — `GameApiService.transferFlagshipEscort(...) = getPlayerState()`, то есть просто снимок состояния. Сервер не вызывался, `НА БОРТУ` и `СЛОТЫ: 0 / 18` не менялись, ошибки тоже не было. Теперь транспорт делегирует вызов в `LocalAuthoritativeServer.transferFlagshipEscort`, а UI обновляется из `game.state` после каждого нажатия (`− / + / МАКС / ПОГРУЗИТЬ АВТО / ВЫГРУЗИТЬ ВСЁ`).
+- Из шапки `ProfileDialog` убрана лишняя валюта (`STL` / `ЗВЁЗДЫ`); grep по `androidApp/` подтверждает, что `STL` в UI больше нет.
+- `MapLayers.kt`: рамка карты строится только по системам с конечными координатами, а зум и панорама нормализуются один раз при известном размере вьюпорта — пустой первый кадр `ГАЛАКТИКИ` (без систем) больше не воспроизводится из-за `NaN`/нулевого вьюпорта.
+- Новый тест `src/test/kotlin/com/voidalliances/core/server/FlagshipEscortTransportTest.kt`: погрузка `+`, `МАКС`, выгрузка `−`, отказ для `CARGO`, переполнение ангара — всё через `LocalServerTransport`.
+
+### Коммит 2 — масштаб HUD и пропорции
+- `hud/HudScale.kt` (`HudScalePrefs`): пресеты `85 / 95 / 105%` (по умолчанию `95%`), `SharedPreferences`; `HudOverlay(userScale = …)` умножает базовый масштаб, порог `0.85…1.05` держит шрифт ≥ 10–11 sp и кнопки ≥ 44 dp.
+- `TopTelemetryBar.kt`: в `ИНТЕРФЕЙС И ЗВУК` добавлен блок `МАСШТАБ HUD` из трёх `VisorChip`.
+- Пропорции: `HudLayoutSpec` (`drawerMaxWidthFraction` `0.40`, `ownPlanetDrawerFraction` `0.38`), `BASE_SPLIT_3D_FRACTION` `0.60` (панель 40% ≈ 320 dp), `HudIconButton` 60×44, `HudFleetCard` 50 dp, компактные `HudChip`/`HudProgressRow`, `СЛОТЫ КОЛОНИИ` до 560 dp с плотной шапкой.
+
+### Коммит 3 — `ОПЕРАЦИИ` сверху
+- `ActiveOperationsHud.kt`: раскрытая панель `440–500 dp` × до `250 dp` со скроллом; в строке — тип с иконкой и цветом, маршрут, состав (`КОРАБЛИ / ДЕСАНТ / ГРУЗ`) или оценка угрозы рейда, прогресс-бар, крупный `tnum`-таймер и кнопки `38 dp`; пустое состояние `АКТИВНЫХ ОПЕРАЦИЙ НЕТ`.
+- Чип `ОПЕРАЦИИ · N` перенесён в `topStart` под карточку игрока на `СИСТЕМА`, `БАЗА`, `ГАЛАКТИКА`; левый низ освобождён под `ВАРП-МАЯК` и кнопку реестра слотов.
+
+### Коммит 4 — аудит HUD (A1–A3, A5–A6)
+- `VisorSideBrackets` рисует голубой `HudColors.Accent` (alpha `0.60…0.80`) вместо красного и остаётся чистым `Canvas` без перехвата касаний (A1).
+- Фильтры `КОСМОС / АЛЬЯНСЫ / АКТИВНОСТЬ` на `ГАЛАКТИКЕ` передают `active = …` (A2); `ic_nav_galaxy` перерисован в полную спираль по viewport 24×24 (A3).
+- `ДОБЫЧА` и `СКЛАД` в шапке `БАЗЫ` — `singleLine = true` (A5); строки `СЛОТЫ` плотнее (5–6 сразу) и показывают таймер, текущий эффект и компактную кнопку `УЛУЧШИТЬ` / `УСКОРИТЬ` на существующих обработчиках (A6).
+
+### Коммит 5 — 3D-планета (`[V27-02]`)
+- `PlanetRenderer.applyDrag`: горизонтальный свайп меняет только `yaw`; `dy` игнорируется, `pitch` жёстко `0.35` рад и переустанавливается каждый кадр, поэтому планету нельзя перевернуть или закрутить вертикалью. Автоматическое медленное вращение по оси (`+0.0008f` за кадр) сохранено; `yaw`/`pitch` защищены от `NaN`.
+- Маркер ремонта: `CaptureDamage.planetNeedsRepair` — единый признак для 3D-маркеров слотов, выносок, бейджа планеты и цветов слотов; после ремонта до `ИНФРА: 100%` красный маркер исчезает.
+- Сплэш: тяжёлая виньетка по периметру убрана, остался мягкий градиент только внизу под строкой статуса и версии.
+
+### Коммит 6 — бой `ОРБИТА` и документация
+- `BattleReplayHud.kt`: окно трассеров и попаданий привязано к последнему событию боя (`trailAnchorMs`), поэтому на кадре `0:06 / 0:06` финальный обмен остаётся видимым; добавлена базовая ось противостояния между эшелонами, чтобы поле не выглядело пустым.
+- `docs/HUD_DESIGN_GUIDE.md` синхронизирован с `HUD_DESIGN_GUIDE v2.1.md`: верхнее положение `ОПЕРАЦИИ`, панель `БАЗЫ` 38–40%, плотные строки слотов, масштаб HUD `85/95/105%`.
+
+## `[V27-07]` + `[V27-06]` + `[V27-08]` — Модальные окна в стиле HUD v2.1, фильтр пустых офлайн-записей и синхронизация гайда
+
+- **Статус:** выполнен перевод оставшихся модальных окон и диалогов на тёмный скошенный стиль HUD v2.1 (`#0B1422` / `#060B14`, контурные иконки `24×24` `HudIcons` / `HudGlyph`, `BasicText` через `VisorText`, единые тактильные кнопки/чипы без голых `.clickable`).
+- **Изменённые файлы:**
+  - `docs/HUD_DESIGN_GUIDE.md` — синхронизирован с `HUD_DESIGN_GUIDE v2.1.md` (`[V27-08]`).
+  - `src/main/kotlin/com/voidalliances/core/server/LocalAuthoritativeServer.kt` — отфильтрованы пустые нулевые записи `EmpireEventKind.OFFLINE_SUMMARY` при нулевых счётчиках построек, кораблей, десанта, миссий и налётов (`[V27-06]`).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/hud/HudTheme.kt`, `HudPanel.kt`, `HudWidgets.kt` — палитра `#0B1422` / `#060B14` (`Border #1C324A`), единый тактильный отклик `hudClickable` (`scale 0.96f` + haptic), компонент `HudStatTag` и кликабельный `HudStatusStrip`.
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/VisorStyle.kt` — скошенный `VisorPanel` (`CutCornerShape(10.dp)`), `VisorModalHeader` с `hudIcon: Int?` (`HudGlyph`), скошенные `VisorPanelShell` / `VisorStatWell` / `VisorTabStrip` / кнопки и чипы; обновлены `ProfileDialog` и `CosmeticsDialog`; добавлены `localizedCommanderName` и `localizeAllianceText`.
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/FleetTroopScreen.kt` — `ФЛОТ` (шапка `HudIcons.Fleet`, тактильные заголовки аккордеона `VisorPressableBox`, `HudStatTag` для эскорта/десанта/груза/цен ремонта и апгрейда).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/TechScreen.kt` — `ТЕХНОЛОГИИ` (шапка `HudIcons.Science`, `VisorStatWell` склада и цен, `VisorPanelShell` карточек, русские названия фракций через `displayNameRu`).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/ContractsScreen.kt` — `КОНТРАКТЫ` (шапка `HudIcons.Tasks`, тактильные карточки `VisorPressableBox`, `HudStatTag` наград, диалог отказа `VisorModalBackdrop` + `VisorPanel`).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/EmpireOverviewDialog.kt` — `ИМПЕРИЯ` (шапка `HudIcons.Emblem`, сводная казна `VisorStatWell`, строки колоний на `HudIcons.NavBase` / `HudStatTag` / `HudIcons.Fleet` / `HudIcons.Box`).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/TopTelemetryBar.kt` — `НАСТРОЙКИ` разделены на пользовательские секции (`ИНТЕРФЕЙС И ЗВУК`, `ГРАФИКА И ОСВЕЩЕНИЕ`) и скрытый по умолчанию аккордеон `ДИАГНОСТИКА И ОБНОВЛЕНИЯ (OTA)`.
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/VoidAlliancesApp.kt` — выделен `EmpireLogDialog` (`ЖУРНАЛ СОБЫТИЙ`) с иконками `HudIcons` по типу события и фильтром пустых офлайн-записей; в `SYSTEM` `HudOverlay` скрывает `topEnd`/`bottomStart`/`bottomEnd` при `overlayOpen`, а `HudStatusStrip` варп-маяка открывает колонию системы.
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/AllianceChatModal.kt` — `АЛЬЯНС` переведён на `VisorStatWell` / `VisorPanelShell` / `HudIcons.Emblem`, убраны остаточные английские имена ИИ-командиров и фракций (`localizedCommanderName`, `localizeAllianceText`, `displayNameRu`).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/MapLayers.kt` — удалён дублирующий чип `ВАРП-МАЯК` на карте системы (оставлена единая полоса `HudStatusStrip` в `HudOverlay.bottomStart`).
+  - `androidApp/src/main/kotlin/com/voidalliances/app/ui/ActiveOperationsHud.kt` — панель операций и строки переведены на `VisorPanel` / `VisorPanelShell` / `HudIcons`, ограничение высоты `320.dp` для `sensorLandscape` `800×360`.
+- **Проверки:** `git diff` чист от `Math.random()`. Запуск `gradle test` и `gradle -p androidApp compileDebugKotlin` в текущем окружении завершился ошибкой Gradle toolchain: на машине установлен только JDK 19, а проект требует Java 17 без настроенных toolchain download repositories.
+
 ## Текущий этап и состояние
 
 - **Этап:** Проход 2 по видео-тесту (`140457.mp4`, S23): компактный визорный HUD по концептам, мультитач и LOD карты Галактики, сетка `ПУСТОГО СЛОТА` и локализация NPC-альянсов. Предыдущий — проход 1 того же теста (вход на `БАЗУ`, скрытие звезды, коридор `pitch`, фокус на флоте, декоративные корабли, центр 2D-иконки).
 - **Принят в работу:** [`docs/HUD_DESIGN_GUIDE.md`](docs/HUD_DESIGN_GUIDE.md) — руководящий документ по визуальному оформлению органов управления (HUD) в `androidApp`. Работа пойдёт строго по промптам раздела 5 — по одному шагу за раз, начиная с **Промпта 1**.
 
-## Хард-фикс V43: камера СИСТЕМЫ, ось планеты на БАЗЕ, корабли, док, UI-баги
+## Единый отклик нажатия в HUD ([V32-01])
 
-- **Статус:** выполнен на ветке `work/v43-hard-fix`. Найдены и переписаны реальные обработчики, а не комментарии.
-- **Проверки:** `gradle test` — `BUILD SUCCESSFUL`; `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL` (без `clean`, без `--offline`, без `assembleDebug`). Внешний вид на устройстве не проверял.
-- **1. Камера `СИСТЕМА`:** `render/StarSystemRenderer.kt` — `applyDrag` (стр. 282) больше не трогает `yaw`/`pitch`: в `СИСТЕМЕ` свайп меняет только `panX/panZ` в плоскости `Y = 0` (предел `SYSTEM_PAN_LIMIT = 3.6`), `applyZoom` меняет только `distance`. Остатки вращения удалены: авто-доворот на флот по `yaw` (бывший блок `V26-06` в `onDrawFrame`), `pitchMin()/pitchMax()`. `yaw` и `pitch` жёстко ставятся в `SYSTEM_YAW_RAD` / `SYSTEM_PITCH_RAD` (43°, стр. 764–765) каждый кадр и в `resetToOverview` (стр. 439–440). Скачок масштаба при появлении правой панели: убрана страховка `V26-03`, которая обнуляла `baseBlend` и перезапускала подлёт. Выход `БАЗА → СИСТЕМА`: фокус на колонии держится до отлёта камеры на 60% обзора (`BASE_EXIT_RELEASE_FACTOR`), поэтому огромная планета больше не прыгает в центр экрана. Мелькание `← ОБЗОР СИСТЕМЫ`: чип скрыт при открытой шторке (`VoidAlliancesApp.kt`, стр. 936).
-- **2. Ось планеты на `БАЗЕ`:** `StarSystemRenderer.kt` стр. 855–863 — для `baseIdx` матрица собирается как `rotateM(pitch, X)` → `rotateM(yaw, Y)`, без авто-спина 4.5°/с, без `tiltDeg` и без прецессии, `roll = 0`. Жест в режиме БАЗЫ меняет только `basePlanetYawDeg` (свободно) и `basePlanetPitchDeg` в коридоре `[-22°, +22°]` (`BASE_PLANET_PITCH_LIMIT_DEG`, стр. 2219).
-- **3. Корабли:** старый блок `V26-09` (декоративный эскорт гарнизона на карте системы) удалён. Теперь на `СИСТЕМЕ` рисуются все флоты в полёте (миссии, CARGO, разведка, удары, эскорт, пираты) и флагманы/носители на орбитах (стр. 1023–1041). Стационарные гарнизонные патрули без флагмана видны только на `БАЗЕ` при `baseBlend > 0.35f` в масштабе `0.22×` на трёх разных наклонных орбитах (стр. 1042–1070).
-- **4. Нижний док:** `ui/hud/HudWidgets.kt` — `NavDock` (стр. 418) пересобран: центральный `Orb` 58 dp с двойным циановым кольцом, иконкой 30 dp и подписью через 4 dp, две боковые трапеции `dockTrapezoidShape` (стр. 393) с иконкой сверху и подписью внизу; нижний отступ 6 dp держит подпись в экране. `Σ` в светящемся кружке слева от `MTL` — `ResourceBar(sigma = true)` только на `СИСТЕМЕ` и `ГАЛАКТИКЕ` (`VoidAlliancesApp.kt`, стр. 1052 и 1534).
-- **5. UI-баги:** `ActionDrawerPlanet.kt` — закреплённая кнопка `УЛУЧШИТЬ · УР. N` внизу панели слота (`SlotStickyUpgrade`, стр. 1667), в прокрутке вторая такая кнопка скрыта параметром `showUpgradeButton = false` (`ActionDrawerBuildingSlots.kt`, `VoidAlliancesApp.kt`), компактные цифры `ДОБЫЧА / СКЛАД` одной строкой (стр. 1448), название слота без хвоста `· ур. N` — уровень ушёл в бейдж-подпись (стр. 1630). Третья кнопка верхнего бара открывает `ЖУРНАЛ СОБЫТИЙ`; технический `DEBUG LOG` убран из нижнего бара и доступен только в `DEV MENU` (`DevMenuDialog.kt`, стр. 181).
-- **Мёртвый код камеры удалён:** `StarSystemRenderer.kt` больше не содержит `yawVel`, `pitchVel`, `focusAlignUntilMs`/`FOCUS_ALIGN_MS`, `ESCORT_SCALE_FACTOR`, `ESCORT_ORBIT_FACTOR`, `TWO_PI` и `escortIdsByPlanet`: камера СИСТЕМЫ не имеет инерции и автодоворота. Поле `escortPoses` осталось — оно рисует патрули на БАЗЕ.
-- **Не проверено:** поведение на устройстве (жесты, отсутствие дёрганья камеры, вид дока при `fontScale 1.3`). Тестами это не покрыто.
+- **Статус:** выполнен. Gradle-проверки в этой сессии не запускались (нет окружения сборки); проверка — только чтение диффа и поиск `.clickable`.
+- `hud/HudWidgets.kt` — добавлен `HudPressSurface`: сжатие `0.97f`, вспышка фона, `ripple` по контуру и haptic; без `onClick` — простой контейнер.
+- На него переведены `HudIconButton`, `HudRoundButton`, `HudChip`, `PlayerCard`, `HudStatusStrip`, `HudFleetCard`, `HudProgressRow`, неактивные вкладки `NavDock` и элементы `HudTabs`. Внутренние отступы перенесены внутрь содержимого, чтобы область тапа покрывала всю плашку.
+- `VoidAlliancesApp.kt` — баннер налёта на экране `СИСТЕМА` тоже переведён на `HudPressSurface`.
+- Голых `.clickable` в `ui/hud` больше нет. Кнопки `VisorStyle` уже имели отклик. Пустой `clickable` в `ActionDrawerPlanet` намеренно оставлен: он только гасит тапы по карте.
+
+## Кликабельный статус маяка в HUD ([V31-01])
+
+- **Статус:** выполнен. Gradle-проверки в этой сессии не запускались (нет окружения сборки); проверка — только чтение диффа.
+- `hud/HudWidgets.kt` — `HudStatusStrip` получил параметр `onClick: (() -> Unit)? = null`. При ненулевом колбэке полоса становится кнопкой: сжатие `0.97f`, вспышка фона цветом статуса, `ripple` по контуру плашки и лёгкий haptic.
+- `VoidAlliancesApp.kt` — тап по статусу маяка на экране `СИСТЕМА` открывает карточку колонии: `clearSelection()`, `selectedPlanetId`/`selectedSystemId` якорной колонии, `planetPanelOpen = true`. Якорь — своя колония активной системы, иначе домашняя планета; маяка нет — тапа нет.
+- **Дубль статуса:** чип `ВАРП-МАЯК` остался только в HUD; на карте `СИСТЕМА` второго маркера нет. Прежнее действие (открыть колонию) сохранено.
+- `[V31-02]` — тап ограничен: карточка открывается только при своей колонии в активной системе. Запасного варианта с домашней планетой нет, `onClick = null` — статус остаётся некликабельным индикатором.
+- **Не проверено:** устройство/эмулятор — отклик на нажатие и открытие карточки нужно смотреть вручную.
+
+## Проход по окнам `АЛЬЯНС`, `НАСТРОЙКИ` и дедупликации операций ([V30-01]–[V30-03])
+
+- **Статус:** выполнен. Gradle-проверки в этой сессии не запускались (нет окружения сборки); проверка — только чтение диффа.
+- **[V30-01] Локализация окна `АЛЬЯНС`:**
+  - `AllianceChatModal.kt` — новый `localizedCommanderName`: имена ИИ-командиров и NPC (`Iris Vale`, `Galen Rook`, `Krios Dain`, `Mimir Ash`, `Erebus Thorn`, `Warden Kael`) показываются по-русски. Маппинг применён в списке участников, заявках, плашках чата и строках дипломатии (включая текст запросов).
+  - Проверено: вкладки `ЧАТ / СОСТАВ / ДИПЛОМАТИЯ`, роли (`Лидер/Офицер/Участник`), статусы (`Союзник/Нейтрал/Враг`), кнопки и пустые состояния уже русские; названия альянсов идут через `localizedAllianceName`.
+- **[V30-02] Структура `НАСТРОЙКИ`:**
+  - `TopTelemetryBar.kt` — пользовательские настройки идут первыми (`ВИЗОР`, `ОСВЕЩЕНИЕ ПЛАНЕТЫ`, `ГРАФИКА / ИНТЕРФЕЙС`, `3D-РЕНДЕР`, `ЭФФЕКТЫ И ЗВУК` — новая подпись у переключателей).
+  - Ниже — разделитель и секция `СЛУЖЕБНОЕ` с одной кнопкой `ДИАГНОСТИКА И ОБНОВЛЕНИЯ`. Длинные строки ОТА, лог, сейв, сессия и номер сборки по умолчанию скрыты (`showDiagnostics = false`).
+- **[V30-03] Дедупликация `ActiveOperationsHud` и `ВАРП-МАЯК`:**
+  - В `VoidAlliancesApp.kt` ровно один `ActiveOperationsHud` в каждой ветке `СИСТЕМА`/`БАЗА`/`ГАЛАКТИКА`; запасной слой без планеты его не рисует. `AdaptiveHudScaffold` вызывается только в своём превью.
+  - Найден дубль статуса маяка на `СИСТЕМЕ`: чип `ВАРП-МАЯК` в `SystemMapLayer` и `HudStatusStrip` в HUD. Чип с карты удалён (`MapLayers.kt`), остался один индикатор в HUD.
+- **Не проверено:** устройство/эмулятор. Внешний вид окон и отсутствие наездов нужно смотреть вручную.
 
 ## Проход по вкладкам, карте Галактики и меткам системы ([V29-01]–[V29-05])
 
@@ -728,3 +1029,39 @@
 
 - Проверить на устройстве/эмуляторе проход 12: новый сейв с XYLAR стартует на изумрудной токсичной столице с текстурой `planet_xylar_homeworld`, AEGIS и VESPERA — на своих; дюзы читаются на орбите как тление, в полёте виден факел и шлейф; координаты сопел на реальных моделях (носитель, транспорт) не выходят за корпус.
 - Проверить проход 11C, если он ещё не смотрелся: корпус носителя без просветов, площадка ПВО под выноской, звезда не наезжает на первую орбиту, метка флота на корабле.
+
+## Шаг 0 ночного прохода — мердж `wip/v27-07` в `main`
+
+- **Статус:** выполнен. Gradle в облачной среде нет: проверка только статическая (скобки, импорты, маркеры конфликта, `git diff --check`).
+- Ветка `origin/wip/v27-07` (`8bfd11a`) смержена в `main` (`9e7d8d5`) с флагом `--no-ff`.
+- Конфликты в `ui/TopTelemetryBar.kt` и `ui/hud/HudWidgets.kt` были закоммичены в WIP-ветке как текст маркеров. Разрешено вручную:
+  - `HudWidgets.kt` — оставлены фиксы `9e7d8d5`: все кнопки, чипы, карточки, вкладки `NavDock`/`HudTabs` и `HudProgressRow` идут через `HudPressSurface` с откликом и haptic; вариант `hudClickable` внутри этих виджетов отброшен, у `NavDock`/`HudTabs` сохранён `TapThrottle`.
+  - `TopTelemetryBar.kt` — взят HUD v2.1 каркас модалки `[V27-07]` (`VisorPanelShell`, `VisorStatWell`, `VisorPressableBox`), при этом сохранены фиксы `9e7d8d5`: диагностика/OTA спрятана за сворачиваемой плашкой `ДИАГНОСТИКА И ОБНОВЛЕНИЯ (OTA)` и раскрывается по тапу.
+- `git diff --check` чист, маркеров конфликта в репозитории нет.
+
+## Ночной проход V33 — флот, карта, дровер и тексты (шаги 1–4)
+
+- **Статус:** выполнен. Gradle в облачной среде нет: проверки только статические — баланс скобок и `git diff --check`, чтение сигнатур и импортов.
+- **Шаг 1 (флот):** в `FleetTroopScreen.kt` и `ActionDrawerFleet.kt` добавлен блок `ЭСКОРТ / АНГАР` со списком свободных боевых кораблей и содержимого ангара (без `CARGO` и носителей), шагами `− / + / МАКС`, кнопками `ПОГРУЗИТЬ АВТО` и `ВЫГРУЗИТЬ ВСЁ` и короткой причиной отказа. Новый метод `GameApiService.transferFlagshipEscort(planetId, flagship, ship, delta)` имеет безопасную дефолтную реализацию, в `LocalAuthoritativeServer` переносит ровно `abs(delta)` кораблей с проверкой слотов ангара. `FlagshipEntry.troopUsed/troopUsedText` — один источник для свёрнутой шапки и раскрытого тела. Лимит флагманов считается одним `empireFlagshipCount` (орбиты + очереди + миссии) в `Верфи` и `ФЛОТ`, строящиеся носители показаны строкой `СТРОИТСЯ`.
+- **Шаг 2 (карта и HUD):** хит-тест систем `Галактики` не меньше `48 dp`, `touchSlop` не отменяет тап, `galaxyPanLimits` держит карту в кадре с безопасным запасом. Окно `ОПЕРАЦИИ` шире (`380 dp`), выше, с крупным текстом и кнопкой `ВЕРНУТЬ` на `38 dp`; угловые кнопки `ФЛОТ НОСИТЕЛЬ` / `ЛОГ` выросли до `48 dp` зоны нажатия.
+- **Шаг 3 (геометрия):** правый дровер на `СИСТЕМЕ` начинается ниже верхнего ряда чипов (`top = 66 dp`), выноска выбранного слота скрыта при открытой панели, подписи планет получили подложку `#080D16 @0.72`, в прокрутке дровера добавлен нижний отступ. В `Контрактах` чипы колоний компактнее, блок склада переносится и не уходит за край.
+- **Шаг 4 (тексты):** из `DEV MENU` убран `STL`, `ТРАНСПОРТЫ CARGO` заменены на `ГРУЗОВЫЕ ТРАНСПОРТЫ`, в `TechTree` фракции переведены (`Пакт Весперы`, `Улей Ксилар`, `Двигатели Ксилара`), список переброски показывает полное `VESTA OUTPOST`, диалог выхода получил игровую формулировку.
+
+## Проход V27-10..V27-13 — стартовый гейт OTA, карта, колонии и тесты
+
+- **Статус:** выполнен. Gradle в облачной среде нет: проверки только статические — баланс скобок (дельта с `HEAD` = 0), импорты, сигнатуры composable, `git diff --check`, разбор XML `file_paths.xml`. Сборка и запуск на устройстве не выполнялись.
+- **[V27-10] Стартовый гейт APK и очистка OTA.** Причина пропуска сплэша по тапу: у Key Art стоял `.clickable(enabled = quiet || tapToContinue)`, а `tapToContinue` включался через 2.6 с, поэтому любое нажатие в любом месте скрывало сплэш и возвращало игрока на главный экран, даже когда обновление уже найдено или качалось. Теперь слой сплэша перехватывает касания пустым `detectTapGestures` и закрывается сам только при `NONE` или `ERROR` без подтверждённой версии. Подтверждённое обновление — жёсткий гейт: `ОБНОВИТЬ`, прогресс, `УСТАНОВИТЬ`, `ПОВТОРИТЬ` при сбое; кнопки `ПОЗЖЕ` и `СКРЫТЬ` удалены, `BackHandler` удерживается, состояние `DOWNLOADED` переживает возврат из системного установщика. `ApkOtaState.updateConfirmed` (дефолт `false`) хранит факт найденной версии, поэтому сбой загрузки не открывает вход.
+- **[V27-10] Где лежит OTA APK.** Загрузка идёт в `cacheDir/ota_updates/void-alliances-starlight.apk` — один файл, перезаписывается перед каждой попыткой. `file_paths.xml` переведён на `<cache-path name="ota_updates" path="ota_updates/"/>`. При старте `OtaUpdater.initialize` вызывает `cleanupStaleApks`: удаляет `.apk` из `cacheDir/ota_updates` и старый каталог `filesDir/ota_update`. Сейв `filesDir/void_alliances_save.json` и кэш ассетов не затрагиваются.
+- **[V27-11] Кромки прокрутки и подписи карт.** Новый `Modifier.scrollEdgeFade` рисует вертикальный градиент поверх кромок списка (`drawWithContent`), применён в `TechScreen`, обоих списках `FleetTroopScreen`, грузовой колонке и теле `ActionDrawer`. На `СИСТЕМЕ` подпись планеты поднята до 12 dp над диском, ромб аномалии ушёл под планету. На `ГАЛАКТИКЕ` подписи `СЕКТОР` скрыты на ближнем зуме и подняты на 14 dp, метка зоны альянса перенесена под круг, демо на 300 систем не показывает имена на дальнем зуме, а телеметрия FPS переехала в правый нижний угол на собственную подложку.
+- **[V27-12] «Колонии / Поиск» на карте.** В `GalaxyMapActions` добавлен `openColonies()`, в HUD — компактный чип `КОЛОНИИ · N` в левом нижнем углу (ряд `ДОМ / КОЛОНИИ / ИМПЕРИЯ` переведён на `compact`). Панель навигации получила вкладку `Колонии`: свои планеты по системам с ШТАБОМ, фильтр по системе или колонии, тап центрирует камеру на системе (1.6×) и закрывает панель.
+- **[V27-13] Тесты и отклик на отказы.** Новый `FlagshipLimitTest`: один активный носитель + один в верфи занимают лимит, следующий заказ получает `GameException` с причиной; завершение по таймеру оставляет счётчик, снятие заказа освобождает слот; автопогрузка шаблона детерминирована, `CARGO` не грузится. Тост ошибок поднят с `zIndex(16f)` до `42f`: отказы из модалок (`ФЛОТ`, верфь, контракты) больше не прячутся под модальным слоем (`40f`) и видны как короткое сообщение с причиной.
+
+### Ревью V27-10..V27-13 — исправления после статической проверки
+
+- **Статус:** выполнен. Gradle в облачной среде нет: баланс скобок (дельта с `HEAD` = 0), импорты, сигнатуры, `git diff --check`, `git grep` по удалённым параметрам. Сборка и тесты не запускались.
+- **Ошибка компиляции в `FlagshipLimitTest`:** `FleetLoadout.remainingFlagshipSlots(state, rules)` принимает старое `BalanceConfig.FlagshipRules`, а тест передавал `FlagshipLimitRules` — тип не совпадал. Добавлен локальный `freeFlagshipSlots(state)` = `empireFlagshipLimit(state, config().flagshipLimit) - empireFlagshipCount(state)`; это та же формула, что у сервера в `buildShips`. Допущения теста сверены с кодом: стартовый сейв даёт 1 носитель, 2 истребителя, 4 перехватчика и 1 `CARGO`; носитель MK1 стоит `2400/1100/240` при складе `5000/2500/600`; лимит `2` при `hq1To2 = 2`; заказ завершается через `now = completesAt + 1000` и `getPlayerState()`; отказ содержит слово «лимит».
+- **`OtaUpdater`, гейт после установки:** состояние `DOWNLOADED` создавалось без `updateConfirmed`, поэтому сбой системного установщика (`install` → `ERROR`) открывал вход в игру. Теперь готовый APK тоже подтверждает версию: `ERROR` после него держит вход и предлагает `ПОВТОРИТЬ`.
+- **`OtaUpdater`, уборка:** `cleanupStaleApks` больше не удаляет файл дважды (отдельный `delete` + обход каталога) и стал `private` — вызывается только из `initialize`.
+- **`KeyArtSplashOverlay`:** убраны мёртвые `checking`, `blocking` и `LaunchedEffect(blocking)`. Гейт держится тем, что `visible = false` ставит только `quiet`; при найденной версии, проверке, загрузке и готовом APK таймера закрытия нет.
+- **`VisorStyle`:** KDoc `VisorPanelShell` оказался над `scrollEdgeFade` (две KDoc подряд, подпись описывала чужую функцию). Документация возвращена к `VisorPanelShell`.
+- **`MapLayers`:** вкладка `Колонии` сбрасывает строку поиска, иначе координаты из «Поиска» показывали «НИЧЕГО НЕ НАЙДЕНО»; список закладок рисуется по явному условию `navTab == BOOKMARKS` вместо `!= COLONIES`.

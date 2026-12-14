@@ -14,6 +14,7 @@ import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.FlagshipLoadoutTemplate
 import com.voidalliances.core.model.FlagshipNames
 import com.voidalliances.core.model.FlagshipUpgrade
@@ -36,8 +37,12 @@ import com.voidalliances.app.ui.hud.HudChip
 import com.voidalliances.app.ui.hud.HudColors
 import com.voidalliances.app.ui.hud.HudGlyph
 import com.voidalliances.app.ui.hud.HudIcons
+import com.voidalliances.app.ui.hud.HudAssets
 import com.voidalliances.app.ui.hud.HudProgressRow
 import com.voidalliances.app.ui.hud.HudTabs
+import com.voidalliances.app.ui.hud.LocalHudChromeV41
+import com.voidalliances.app.ui.hud.V41ActionButton
+import com.voidalliances.app.ui.hud.V41HudTabs
 import com.voidalliances.app.ui.hud.HudText
 import com.voidalliances.app.ui.hud.hudPanel
 import com.voidalliances.core.raid.ActiveRaid
@@ -49,6 +54,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -89,6 +95,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
@@ -212,8 +220,17 @@ fun PlanetActionContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            VisorText("СКЛАД И ДОБЫЧА В ЧАС", style = VisorType.micro, color = accent)
-            VisorText("ЛИМИТ ${formatAmount(storageCap)}", style = VisorType.micro, color = VisorColors.TextDim)
+            // [V40-04] Правая метка `ЛИМИТ` остаётся внутри панели на 800x360:
+            // левая подпись забирает свободную ширину и режется, а не выдавливает соседа.
+            VisorText(
+                "СКЛАД И ДОБЫЧА В ЧАС",
+                style = VisorType.micro,
+                color = accent,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            VisorText("ЛИМИТ ${formatAmount(storageCap)}", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 1)
         }
         VisorStatWell(modifier = Modifier.fillMaxWidth()) {
             HudResourceReadout(VisorIcons.ResourceMetal, localResources.metal, VisorColors.Metal, 11.dp)
@@ -645,16 +662,6 @@ fun RemotePlanetActionContent(
     // Корабли или гарнизон изменились (потери, возврат флота): подрезаем выбранный
     // флот и десант по живому состоянию выбранной планеты-источника.
     val availableShips = selectedOrigin.stationedFleet.filterValues { it > 0 }
-    LaunchedEffect(selectedOrigin.id, availableShips) {
-        val clampedShips = selectedShips.mapNotNull { (ship, count) ->
-            val max = availableShips[ship] ?: 0
-            val next = count.coerceAtMost(max)
-            if (next > 0) ship to next else null
-        }.toMap()
-        if (clampedShips != selectedShips) {
-            selectedShips = clampedShips
-        }
-    }
     LaunchedEffect(selectedOrigin.id, selectedOrigin.garrison, selectedShips) {
         if (selectedTroops.isNotEmpty()) {
             val normalized = FleetLoadout.planForMission(
@@ -675,6 +682,42 @@ fun RemotePlanetActionContent(
             onFlagshipChange(selectedOrigin.id, flagship)
         }
     }
+    // [V40-03] Загруженный ангар флагмана: эти эскорты уже списаны с орбиты
+    // в `flagshipLoads`, но летят вместе с носителем. Считаем их доступными
+    // и сразу подставляем в счётчики, а не сбрасываем в 0.
+    val loadedEscorts = state.flagshipLoads
+        .firstOrNull { it.planetId == selectedOrigin.id && it.flagship == flagship }
+        ?.escorts.orEmpty()
+        .filterKeys { FlagshipHangar.isHangarCapable(it) }
+        .filterValues { it > 0 }
+    LaunchedEffect(selectedOrigin.id, flagship, loadedEscorts) {
+        if (flagship != null) {
+            var next = selectedShips
+            var changed = false
+            if ((next[flagship] ?: 0) < 1) {
+                next = next + (flagship to 1)
+                changed = true
+            }
+            loadedEscorts.forEach { (ship, count) ->
+                if ((next[ship] ?: 0) < count) {
+                    next = next + (ship to count)
+                    changed = true
+                }
+            }
+            if (changed) selectedShips = next
+        }
+    }
+    // Живые счётчики кораблей: орбита планеты + загруженный ангар флагмана.
+    LaunchedEffect(selectedOrigin.id, availableShips, loadedEscorts) {
+        val clampedShips = selectedShips.mapNotNull { (ship, count) ->
+            val max = (availableShips[ship] ?: 0) + (loadedEscorts[ship] ?: 0)
+            val next = count.coerceAtMost(max)
+            if (next > 0) ship to next else null
+        }.toMap()
+        if (clampedShips != selectedShips) {
+            selectedShips = clampedShips
+        }
+    }
     val selectedFleet = selectedShips.filterValues { it > 0 }
     val combatAvailable = FleetLoadout.combatShips(availableShips)
     val transportAvailable = FleetLoadout.transportShips(availableShips)
@@ -683,6 +726,12 @@ fun RemotePlanetActionContent(
     // [QA-02] Носитель не участвует в выборе счётчиков `− / + / MAX` ни в одном
     // режиме вылета: он закреплён в шапке ядра флота (штурм, аномалия, переброска).
     val escortAvailable = combatAvailable.filterKeys { it.hull != ShipClass.CARRIER }
+        .toMutableMap()
+        .apply {
+            loadedEscorts.forEach { (ship, count) ->
+                if (ship.hull != ShipClass.CARRIER) put(ship, (get(ship) ?: 0) + count)
+            }
+        }
     // Разведка летит без носителя: он не подставляется как `1/1` и не учитывается.
     val spyFleet = combatSelectedFleet.filterKeys { it.hull != ShipClass.CARRIER }
     val samePlanetBlocked = isOwnTarget && selectedOrigin.id == targetPlanet.id
@@ -728,7 +777,10 @@ fun RemotePlanetActionContent(
             ) {
                 selectableOrigins.forEach { origin ->
                     VisorChip(
-                        label = "${shortLabel(origin.name, 12)} · ${FleetLoadout.combatShips(origin.stationedFleet).values.sum()}",
+                        // [V40-04] Полное имя планеты без `HELIOS PRI...`;
+                        // ряд уже в горизонтальном скролле, ширина адаптивная.
+                        label = "${origin.name.uppercase(Locale.US)} · " +
+                            FleetLoadout.combatShips(origin.stationedFleet).values.sum(),
                         selected = origin.id == selectedOrigin.id,
                         accent = accent,
                         onClick = {
@@ -1260,7 +1312,7 @@ fun RemotePlanetActionContent(
         }
         VisorText(
             "${liveTargetPlanet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${liveTargetPlanet.orbit} · " +
-                "ШТАБ УР. ${liveTargetPlanet.hqLevel} · ВЛАДЕЛЕЦ: ${if (isOwnTarget) state.player.nickname else owner?.nickname ?: "НЕЙТРАЛ"}",
+                "ШТАБ УР. ${liveTargetPlanet.hqLevel} · ВЛАДЕЛЕЦ: ${if (isOwnTarget) state.player.nickname else localizedCommanderName(owner?.nickname ?: "НЕЙТРАЛ")}",
             style = VisorType.micro,
             color = VisorColors.TextDim,
             maxLines = 2,
@@ -1304,7 +1356,7 @@ fun RemotePlanetActionContent(
             tabIndex == 1 -> "РАЗВЕДКА"
             tabIndex == 2 -> "ТРАНСПОРТ"
             targetPlanet.ownerId == null -> "КОЛОНИЗАЦИЯ"
-            else -> "ОТПРАВИТЬ ФЛОТ · АТАКА"
+            else -> "ОТПРАВИТЬ ФЛОТ • АТАКА"
         }
         VisorPrimaryButton(
             label = launchLabel,
@@ -1380,11 +1432,14 @@ fun PlanetBaseSplitPanel(
     infoContent: @Composable () -> Unit = {},
     slotDetailContent: @Composable (BuildingSlot) -> Unit = {},
     balanceConfig: BalanceConfig = BalanceConfig.default(),
-    /** [V43] Закреплённая кнопка `УЛУЧШИТЬ` под содержимым слота. */
-    onStartUpgrade: ((BuildingSlot, BuildingType) -> Unit)? = null,
+    /** [V27-07] Компактные действия прямо в строке слота списка `СЛОТЫ`. */
+    onSpeedUpSlot: (BuildingSlot) -> Unit = {},
+    onUpgradeSlot: (BuildingSlot) -> Unit = {},
 ) {
     val damagedCount = planet.slots.count { CaptureDamage.needsRepair(it) }
     val selectedSlot = selectedSlotId?.let { planet.slot(it) }
+    // [V41] Задник панели — `hud_panel_frame_bg`; в LEGACY остаётся `hudPanel`.
+    val v41 = LocalHudChromeV41.current
     // [HUD v2.1] Панель колонии — скошенный `hudPanel`; пустой `clickable`
     // сохраняет прежнее поведение `consumeClicks` (тики не уходят на карту).
     // [V28-02] На 800×360 панель сжимается: на док остаётся место, а список
@@ -1392,7 +1447,7 @@ fun PlanetBaseSplitPanel(
     BoxWithConstraints(
         modifier
             .fillMaxSize()
-            .hudPanel(cut = 12.dp)
+            .then(if (v41) Modifier else Modifier.hudPanel(cut = 12.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1400,9 +1455,27 @@ fun PlanetBaseSplitPanel(
             ),
     ) {
         val compact = maxHeight < 330.dp
+        if (v41) {
+            Image(
+                painter = painterResource(HudAssets.PanelFrameBg),
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Fit,
+            )
+        }
+        // [V38-02] Панель построек плотнее: меньше внутренних отступов, поэтому
+        // в тот же кадр влезает больше слотов и карточек.
+        // [V43] В V41 внутри `hud_panel_frame_bg` есть верхний отступ `14 dp`:
+        // заголовок планеты и бейдж `ИНФРА 100%` больше не лежат на верхней
+        // линии рамки.
+        val framePadding = if (v41) {
+            PaddingValues(start = 10.dp, end = 12.dp, top = 14.dp, bottom = 10.dp)
+        } else {
+            PaddingValues(if (compact) 6.dp else 10.dp)
+        }
         Column(
-            Modifier.fillMaxSize().padding(if (compact) 8.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
+            Modifier.fillMaxSize().padding(framePadding),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -1414,17 +1487,15 @@ fun PlanetBaseSplitPanel(
                     tint = accent,
                     size = if (compact) 13.dp else 15.dp,
                 )
+                // [V40-04] Имя колонии режется внутри своей колонки,
+                // поэтому бейдж `ИНФРА` справа не выдавливается за панель.
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     VisorText(
                         planet.name.uppercase(Locale.US),
                         style = VisorType.label,
                         color = VisorColors.TextPrimary,
-                    )
-                    VisorText(
-                        "${planet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${planet.orbit} · " +
-                            "ШТАБ УР. ${planet.hqLevel}",
-                        style = VisorType.micro,
-                        color = VisorColors.TextDim,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
                 if (damagedCount > 0) {
@@ -1433,43 +1504,63 @@ fun PlanetBaseSplitPanel(
                     VisorBadge(text = "ИНФРА 100%", color = VisorColors.Gas)
                 }
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-            HudTabs(
-                labels = BasePlanetTab.values().map { it.title },
-                selected = selectedTab.ordinal,
-                onSelect = { index -> onTabSelect(BasePlanetTab.values()[index]) },
+            // [V41a] Подзаголовок идёт отдельной строкой на всю ширину панели:
+            // бейдж `ИНФРА 100%` больше не сжимает его и не обрезает текст.
+            VisorText(
+                "${planet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${planet.orbit} · " +
+                    "ШТАБ УР. ${planet.hqLevel}",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
-                compact = compact,
             )
+            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+            if (v41) {
+                V41HudTabs(
+                    labels = BasePlanetTab.values().map { it.title },
+                    selected = selectedTab.ordinal,
+                    onSelect = { index -> onTabSelect(BasePlanetTab.values()[index]) },
+                    modifier = Modifier.fillMaxWidth(),
+                    compact = compact,
+                )
+            } else {
+                HudTabs(
+                    labels = BasePlanetTab.values().map { it.title },
+                    selected = selectedTab.ordinal,
+                    onSelect = { index -> onTabSelect(BasePlanetTab.values()[index]) },
+                    modifier = Modifier.fillMaxWidth(),
+                    compact = compact,
+                )
+            }
             // [V26-05] Компактная строка `ДОБЫЧА / СКЛАД` в шапке панели:
             // экономика колонии видна без перехода на вкладку `ИНФО`.
             // [V28-02] На низком экране строка уступает место списку:
             // те же цифры остаются на вкладке `ИНФО`.
-            // [V43] Цифры добычи и склада одной строкой в две части: без
-            // обрезки `ДОБЫЧ…` / `СКЛАД: …` на узкой панели.
-            run {
+            // [V43] В V41 строка `ДОБЫЧА / СКЛАД` возвращается и на 800×360:
+            // концепт `Planet Base` держит её под вкладками на любом размере.
+            if (!compact || v41) {
                 val production = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HudGlyph(HudIcons.Pickaxe, 13.dp, HudColors.Accent)
-                    VisorText(
-                        "+${formatAmount(production.metal * Economy.SECONDS_PER_HOUR)}/ч",
-                        style = VisorType.micro,
-                        color = accent,
-                        maxLines = 1,
+                    // [V27-07] Каждый чип — строго одна строка (`singleLine`),
+                    // «Склад» больше не переносится на вторую строку.
+                    HudChip(
+                        text = "Добыча: +${formatAmount(production.metal * Economy.SECONDS_PER_HOUR)}/ч",
+                        compact = true,
+                        singleLine = true,
+                        leading = { HudGlyph(HudIcons.Pickaxe, 16.dp, HudColors.Accent) },
+                        modifier = Modifier.weight(1f),
                     )
-                    HudGlyph(HudIcons.Box, 13.dp, HudColors.Accent)
-                    VisorText(
-                        "MTL ${formatAmount(planet.resources.metal)} · " +
-                            "GAS ${formatAmount(planet.resources.gas)} · " +
-                            "CRY ${formatAmount(planet.resources.crystals)}",
-                        style = VisorType.micro,
-                        color = VisorColors.TextPrimary,
-                        maxLines = 2,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    HudChip(
+                        text = "Склад: ${formatAmount(planet.resources.metal)} / " +
+                            "${formatAmount(planet.resources.gas)} / ${formatAmount(planet.resources.crystals)}",
+                        compact = true,
+                        singleLine = true,
+                        leading = { HudGlyph(HudIcons.Box, 16.dp, HudColors.Accent) },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -1482,12 +1573,20 @@ fun PlanetBaseSplitPanel(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            VisorSecondaryButton(
-                                label = "← СЛОТЫ",
-                                accent = accent,
-                                onClick = { onSlotSelect(null) },
-                                modifier = Modifier.heightIn(min = 24.dp),
-                            )
+                            if (v41) {
+                                V41ActionButton(
+                                    label = "← СЛОТЫ",
+                                    onClick = { onSlotSelect(null) },
+                                    height = 28.dp,
+                                )
+                            } else {
+                                VisorSecondaryButton(
+                                    label = "← СЛОТЫ",
+                                    accent = accent,
+                                    onClick = { onSlotSelect(null) },
+                                    modifier = Modifier.heightIn(min = 24.dp),
+                                )
+                            }
                             VisorText(
                                 selectedSlot.type?.let { shortName(it) } ?: "ПУСТОЙ СЛОТ",
                                 style = VisorType.micro,
@@ -1517,17 +1616,6 @@ fun PlanetBaseSplitPanel(
                         ) {
                             slotDetailContent(selectedSlot)
                         }
-                        // [V43] Кнопка действия закреплена внизу панели: она
-                        // видна всегда, даже если описание слота прокручено.
-                        if (onStartUpgrade != null) {
-                            SlotStickyUpgrade(
-                                planet = planet,
-                                slot = selectedSlot,
-                                accent = accent,
-                                balanceConfig = balanceConfig,
-                                onStartUpgrade = onStartUpgrade,
-                            )
-                        }
                     } else {
                         Column(
                             Modifier
@@ -1535,7 +1623,8 @@ fun PlanetBaseSplitPanel(
                                 .weight(1f)
                                 .verticalScroll(rememberScrollState())
                                 .padding(bottom = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            // [V27-07] Строки слота плотнее: 5–6 строк видны сразу.
+                            verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 3.dp),
                         ) {
                             planet.slots.forEach { slot ->
                                 BaseSlotRow(
@@ -1544,7 +1633,11 @@ fun PlanetBaseSplitPanel(
                                     now = now,
                                     accent = accent,
                                     techTree = techTree,
+                                    balanceConfig = balanceConfig,
+                                    compact = compact,
                                     onClick = { onSlotSelect(slot.slotId) },
+                                    onSpeedUp = { onSpeedUpSlot(slot) },
+                                    onUpgrade = { onUpgradeSlot(slot) },
                                 )
                             }
                             if (planet.shipBuildQueue.isNotEmpty() || planet.troopBuildQueue.isNotEmpty()) {
@@ -1594,7 +1687,13 @@ fun PlanetBaseSplitPanel(
     }
 }
 
-/** Слот колонии в едином списке вкладки «ПОСТРОЙКИ»: иконка, имя, уровень, прогресс. */
+/**
+ * Слот колонии в едином списке вкладки «ПОСТРОЙКИ»: иконка, имя, уровень,
+ * прогресс/таймер, выработка и компактное действие справа.
+ *
+ * [V27-07] Переведён на `HudProgressRow` HUD v2.1: строка занимает ~38 dp,
+ * поэтому в панель влезает 5–6 построек без прокрутки.
+ */
 @Composable
 private fun BaseSlotRow(
     planet: Planet,
@@ -1602,7 +1701,11 @@ private fun BaseSlotRow(
     now: Long,
     accent: Color,
     techTree: TechTreeState,
+    balanceConfig: BalanceConfig,
     onClick: () -> Unit,
+    compact: Boolean = false,
+    onSpeedUp: () -> Unit = {},
+    onUpgrade: () -> Unit = {},
 ) {
     val type = slot.type
     val title = type?.let { shortName(it) }
@@ -1625,80 +1728,79 @@ private fun BaseSlotRow(
     } else {
         null
     }
-    // [V43] Название без хвоста `· ур. N`: уровень уходит в бейдж-подпись,
-    // поэтому `МЕТАЛЛ`, `КРИСТАЛЛ`, `СКЛАД` больше не обрезаются.
-    val levelCaption = if (type != null) "УР. ${slot.effectiveLevel}" else null
-    val captionText = listOfNotNull(
-        levelCaption,
-        if (slot.integrity < 100) "ЦЕЛОСТНОСТЬ ${slot.integrity}%" else null,
-    ).joinToString(" · ").ifBlank { null }
+    // Текущий эффект постройки (если есть данные в стейте): короткая строка
+    // вместо длинного описания, чтобы не ломать одну строку панели.
+    val effectLine: String? = if (type != null && slot.effectiveLevel > 0) {
+        val techLabLevel = planet.slots
+            .filter { it.type == BuildingType.TECH_LAB }
+            .maxOfOrNull { it.effectiveLevel } ?: 0
+        val tradeHubLevel = planet.slots
+            .filter { it.type == BuildingType.TRADE_HUB }
+            .sumOf { it.effectiveLevel }
+        BuildingEffects.describe(
+            type = type,
+            level = slot.effectiveLevel,
+            hqLevel = planet.hqLevel,
+            techLabLevel = techLabLevel,
+            tradeHubLevel = tradeHubLevel.coerceAtLeast(slot.effectiveLevel),
+            config = balanceConfig,
+        ).current
+    } else {
+        null
+    }
+    val remainingMs = if (slot.isUpgrading) {
+        (slot.upgradeCompletesAt ?: now).let { (it - now).coerceAtLeast(0L) }
+    } else {
+        null
+    }
+    val caption = buildList {
+        if (remainingMs != null) add("ДОСТР. ${formatDuration(remainingMs)}")
+        if (slot.integrity < 100) add("ЦЕЛ. ${slot.integrity}%")
+        if (remainingMs == null && effectLine != null) add(effectLine)
+    }.joinToString(" · ").ifEmpty { null }
+    // Одна компактная кнопка справа: ускорить стройку или начать улучшение.
+    val canUpgrade = type != null && type != BuildingType.HQ && !slot.isUpgrading &&
+        !needsRepair && slot.level > 0
+    val actionLabel = when {
+        slot.isUpgrading -> "УСКОРИТЬ"
+        canUpgrade -> "УЛУЧШИТЬ"
+        else -> null
+    }
+    val v41 = LocalHudChromeV41.current
     HudProgressRow(
-        title = title,
+        title = if (type != null) "$title · ур. ${slot.effectiveLevel}" else title,
         modifier = Modifier.fillMaxWidth(),
+        dense = compact,
         vectorIcon = type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
         iconTint = when {
             needsRepair -> HudColors.Warning
             type == null -> HudColors.TextSecondary
             else -> accent
         },
-        caption = captionText,
+        caption = caption,
         progress = upgradeProgress,
         onClick = onClick,
-        trailing = if (upgradeProgress != null) {
+        trailing = if (actionLabel != null) {
             {
-                BasicText(
-                    text = "СТРОЙКА ${(upgradeProgress * 100).toInt()}%",
-                    style = HudText.Tiny.copy(color = HudColors.Accent),
-                )
+                if (v41) {
+                    V41ActionButton(
+                        label = actionLabel,
+                        onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
+                        height = if (compact) 24.dp else 28.dp,
+                    )
+                } else {
+                    VisorSecondaryButton(
+                        label = actionLabel,
+                        accent = accent,
+                        onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
+                        modifier = Modifier.heightIn(min = if (compact) 22.dp else 26.dp),
+                    )
+                }
             }
         } else {
             null
         },
-    )
-}
-
-/**
- * [V43] Закреплённая кнопка действия слота.
- *
- * Раньше `УЛУЧШИТЬ` стояла в конце прокручиваемого содержимого и уезжала
- * за нижний край панели — под ценой оставался пустой тёмный блок.
- */
-@Composable
-private fun SlotStickyUpgrade(
-    planet: Planet,
-    slot: BuildingSlot,
-    accent: Color,
-    balanceConfig: BalanceConfig,
-    onStartUpgrade: (BuildingSlot, BuildingType) -> Unit,
-) {
-    val type = slot.type ?: return
-    if (slot.isUpgrading) return
-    val levelCap = balanceConfig.levels.maxLevelFor(type)
-    if (slot.level >= levelCap) {
-        VisorText(
-            "МАКС. УР. $levelCap · ДАЛЬШЕ НЕ ПРОКАЧИВАЕТСЯ",
-            style = VisorType.micro,
-            color = VisorColors.Warning,
-            maxLines = 1,
-        )
-        return
-    }
-    val targetLevel = slot.level + 1
-    val blockedByHq = type != BuildingType.HQ && targetLevel > planet.hqLevel
-    val cost = Economy.upgradeCost(type, slot.level)
-    val hasRes = planet.resources.metal >= cost.metal &&
-        planet.resources.gas >= cost.gas &&
-        planet.resources.crystals >= cost.crystals
-    VisorButton(
-        label = when {
-            slot.damaged -> "СНАЧАЛА РЕМОНТ"
-            blockedByHq -> "НУЖЕН ШТАБ УР. $targetLevel"
-            else -> "УЛУЧШИТЬ · УР. $targetLevel"
-        },
-        accent = accent,
-        enabled = !slot.damaged && !blockedByHq && hasRes,
-        onClick = { onStartUpgrade(slot, type) },
-        modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
     )
 }
 
@@ -1769,7 +1871,7 @@ private fun PreviewBaseSplit800x360() {
                 .padding(top = 44.dp, bottom = 76.dp, end = 8.dp),
             fleetContent = {
                 VisorText("ОРБИТАЛЬНЫЙ ПАТРУЛЬ · 4 КОР.", style = VisorType.micro, color = VisorColors.TextPrimary)
-                VisorText("ТРАНСПОРТЫ CARGO: 2", style = VisorType.micro, color = VisorColors.VesperaSecondary)
+                VisorText("ГРУЗОВЫЕ ТРАНСПОРТЫ: 2", style = VisorType.micro, color = VisorColors.VesperaSecondary)
                 VisorPrimaryButton(
                     label = "ПЕРЕБРОСКА ФЛОТА",
                     onClick = {},

@@ -35,11 +35,12 @@ class PlanetRenderer(
     initialSlots: List<BuildingSlot> = emptyList(),
     // [V23-02] Длительность подлёта задаётся до первого кадра.
     approachDurationMs: Long = APPROACH_DURATION_MS,
+    private val planetId: String = "",
 ) : android.opengl.GLSurfaceView.Renderer {
 
     private val meshCache = MeshCache(meshProvider)
     private val materialProvider = DefaultMaterialProvider()
-    private val planetTextures = PlanetTextureCatalog.forPlanet(biome, ownerId, capitalFaction)
+    private val planetTextures = PlanetTextureCatalog.forPlanet(biome, ownerId, capitalFaction, planetId)
 
     private var planetProgram: GlProgram? = null
     private var atmosphereProgram: GlProgram? = null
@@ -94,10 +95,20 @@ class PlanetRenderer(
 
     private var starfieldMesh: GpuMesh? = null
 
-    /** Called from the GLSurfaceView touch handler. */
+    /**
+     * Ручное вращение сферы на экране `БАЗА`.
+     *
+     * [V27-08] Вращение строго вокруг оси вращения планеты: горизонтальный свайп
+     * (`dx`) меняет только `yaw`. Вертикальное движение (`dy`) намеренно
+     * игнорируется, а `pitch` зафиксирован на лёгком осевом наклоне `0.35f` и
+     * переустанавливается каждый кадр, поэтому планету нельзя перевернуть вверх
+     * ногами или закрутить хаотично. Автоматическое медленное вращение по оси
+     * (`+0.0008f` за кадр) сохранено.
+     */
     fun applyDrag(dx: Float, dy: Float) {
         val s = 0.0025f
-        yaw += dx * s
+        val next = yaw + dx * s
+        yaw = if (next.isFinite()) next else yaw
         // Положение планеты — прямой результат пальца: после отпускания ничего
         // не «доигрывается» и не откатывается назад.
         yawVel = 0f
@@ -248,7 +259,9 @@ class PlanetRenderer(
         }
 
         // Плавное медленное вращение планеты вокруг своей оси (BASE).
-        yaw += yawVel + 0.0008f
+        // Ось наклона (`pitch`) фиксирована: вертикальный свайп её не меняет.
+        val nextYaw = yaw + yawVel + 0.0008f
+        yaw = if (nextYaw.isFinite()) nextYaw else 0f
         pitch = 0.35f
         yawVel = if (kotlin.math.abs(yawVel) < 1e-5f) 0f else yawVel * 0.90f
 
@@ -364,12 +377,14 @@ class PlanetRenderer(
         }
     }
 
-    /** Binds the day/night pair for this planet and toggles the shader texture path. */
+    /** Binds the day/night/specular maps for this planet and toggles the shader texture path. */
     private fun bindPlanetTextures(program: GlProgram) {
         val dayMap = textureProvider.texture(planetTextures.dayMap)
         val emissiveMap = planetTextures.emissiveMap?.let(textureProvider::texture)
+        val specularMap = planetTextures.specularMap?.let(textureProvider::texture)
         program.setInt("uHasTexture", if (dayMap != null) 1 else 0)
         program.setInt("uHasEmissive", if (emissiveMap != null) 1 else 0)
+        program.setInt("uHasSpecular", if (specularMap != null) 1 else 0)
         program.setFloat("uEmissiveStrength", planetTextures.emissiveStrength * PlanetLightSettings.emissive)
         if (dayMap != null) {
             program.setInt("uDayMap", 0)
@@ -378,6 +393,10 @@ class PlanetRenderer(
         if (emissiveMap != null) {
             program.setInt("uEmissiveMap", 1)
             emissiveMap.bind(1)
+        }
+        if (specularMap != null) {
+            program.setInt("uSpecularMap", 2)
+            specularMap.bind(2)
         }
     }
 

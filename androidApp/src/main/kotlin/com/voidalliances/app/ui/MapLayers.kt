@@ -4,6 +4,7 @@ import com.voidalliances.app.render.CrossSystemLeg
 import com.voidalliances.app.render.SceneLayout
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.rememberProjectionFrame
+import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
@@ -46,6 +47,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import com.voidalliances.app.ui.hud.HudAssetIcon
+import com.voidalliances.app.ui.hud.HudAssets
+import com.voidalliances.app.ui.hud.HudTokens
+import com.voidalliances.app.ui.hud.LocalHudChromeV41
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -176,6 +181,8 @@ fun PlanetBaseScreen(
 ) {
     val density = LocalDensity.current
     val frame = rememberProjectionFrame(projection)
+    // [V41] Пины построек на ассетах `hud_orbital_pin_*`; LEGACY не меняется.
+    val v41 = LocalHudChromeV41.current
     val currentOnSlotSelected by rememberUpdatedState(onSlotSelected)
     // [V20-07] Маркеры слотов проявляются коротким `fadeIn` на хвосте подлёта
     // камеры и гаснут при возврате в систему, а не появляются рывком.
@@ -273,7 +280,66 @@ fun PlanetBaseScreen(
                             },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Box(
+                        if (v41) {
+                            // [V41-polish2] Пин на готовом ассете: занятый — иконка
+                            // здания в круге и только `УР. X` в нижней тёмной плашке;
+                            // пустой — 
+                            // только `hud_orbital_pin_empty`, без старых бейджей.
+                            Box(
+                                Modifier
+                                    .padding(top = 2.dp)
+                                    .size(44.dp)
+                                    .drawBehind {
+                                        if (isBuilt) {
+                                            val r = size.minDimension / 2f
+                                            drawCircle(
+                                                color = HudTokens.BorderActive.copy(alpha = 0.55f),
+                                                radius = r * 0.96f,
+                                                style = Stroke(1.5.dp.toPx()),
+                                            )
+                                            drawCircle(
+                                                color = HudTokens.BorderActive.copy(alpha = 0.30f),
+                                                radius = r * 1.12f,
+                                                style = Stroke(1.dp.toPx()),
+                                            )
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                HudAssetIcon(
+                                    if (isBuilt) HudAssets.OrbitalPinOccupied else HudAssets.OrbitalPinEmpty,
+                                    40.dp,
+                                )
+                                if (isBuilt) {
+                                    val builtType = slot.type
+                                    if (builtType != null) {
+                                        VisorIcon(
+                                            imageVector = VisorIcons.buildingIcon(builtType),
+                                            tint = if (CaptureDamage.needsRepair(slot)) {
+                                                VisorColors.ProgressAttack
+                                            } else {
+                                                HudTokens.BorderActive
+                                            },
+                                            size = 16.dp,
+                                        )
+                                    }
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .background(VisorColors.BgDeep.copy(alpha = 0.88f), RoundedCornerShape(3.dp))
+                                            .border(1.dp, markerColor.copy(alpha = 0.75f), RoundedCornerShape(3.dp))
+                                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        VisorText(
+                                            "УР. ${slot.level}",
+                                            style = VisorType.micro,
+                                            color = VisorColors.TextPrimary,
+                                        )
+                                    }
+                                }
+                            }
+                        } else Box(
                             Modifier
                                 .padding(top = 6.dp)
                                 .size(20.dp)
@@ -332,7 +398,7 @@ fun PlanetBaseScreen(
                                 }
                             }
                         }
-                        if (slot.isOrbitalSlot) {
+                        if (!v41 && slot.isOrbitalSlot) {
                             Row(
                                 modifier = Modifier
                                     .padding(top = 2.dp)
@@ -353,11 +419,11 @@ fun PlanetBaseScreen(
                                     style = VisorType.micro,
                                     color = VisorColors.TextPrimary,
                                 )
-                                if (isBuilt && slot.damaged) {
+                                if (isBuilt && CaptureDamage.needsRepair(slot)) {
                                     VisorText("! 50%", style = VisorType.micro, color = VisorColors.ProgressAttack)
                                 }
                             }
-                        } else if (isBuilt) {
+                        } else if (!v41 && isBuilt) {
                             val slotType = slot.type!!
                             Row(
                                 modifier = Modifier
@@ -379,11 +445,13 @@ fun PlanetBaseScreen(
                                     style = VisorType.micro,
                                     color = VisorColors.TextPrimary,
                                 )
-                                if (slot.damaged) {
+                                // [V27-08] Тот же признак, что у карточки `ИНФРА 100%`:
+                                // после полного ремонта красная метка пропадает.
+                                if (CaptureDamage.needsRepair(slot)) {
                                     VisorText("! 50%", style = VisorType.micro, color = VisorColors.ProgressAttack)
                                 }
                             }
-                        } else {
+                        } else if (!v41) {
                             // [V9-09] Пустой слот — компактный `[+]` в пунктирной рамке.
                             Row(
                                 modifier = Modifier
@@ -435,8 +503,10 @@ fun PlanetBaseScreen(
             }
         }
 
-        // callout for the selected slot only
-        if (showCallouts) selectedSlotId?.let { sid ->
+        // [V33-11] Выноска выбранного слота — только при закрытой правой
+        // панели: при открытом дровере текст уходит под его левую границу
+        // и режется. На 3D-планете остаются компактные маркеры с уровнями.
+        if (showCallouts && !drawerOpen) selectedSlotId?.let { sid ->
             val index = planet.slots.indexOfFirst { it.slotId == sid }
             if (index in planet.slots.indices) {
                 val slot = planet.slots[index]
@@ -447,7 +517,7 @@ fun PlanetBaseScreen(
                 val rawAnchorX = if (placeLeft) posX - 38.dp - calloutWidth else posX + 38.dp
                 val anchorX = rawAnchorX.coerceIn(12.dp, (maxW - calloutWidth - 12.dp).coerceAtLeast(12.dp))
                 val anchorY = (posY - 54.dp).coerceIn(48.dp, (maxH - 96.dp).coerceAtLeast(48.dp))
-                val calloutAccent = if (slot.damaged) VisorColors.ProgressAttack else accent
+                val calloutAccent = if (CaptureDamage.needsRepair(slot)) VisorColors.ProgressAttack else accent
 
                 Canvas(Modifier.fillMaxSize()) {
                     val startPt = with(density) { Offset(posX.toPx(), posY.toPx()) }
@@ -502,7 +572,7 @@ fun PlanetBaseScreen(
                             style = VisorType.micro,
                             color = VisorColors.TextDim,
                         )
-                        if (slot.damaged) {
+                        if (CaptureDamage.needsRepair(slot)) {
                             VisorBadge(text = "! 50%", color = VisorColors.ProgressAttack)
                         }
                     }
@@ -538,10 +608,12 @@ fun BaseSlotsRegistryDialog(
         VisorPanelShell(
             accent = accent,
             containerAlpha = 0.98f,
-            contentPadding = PaddingValues(8.dp),
+            // [V27-05] Реестр слотов шире и без лишних вертикальных отступов
+            // шапки: строки читаются сразу, а не «полоской» по центру.
+            contentPadding = PaddingValues(6.dp),
             modifier = Modifier
-                .widthIn(max = 400.dp)
-                .fillMaxWidth(0.94f),
+                .widthIn(max = 560.dp)
+                .fillMaxWidth(0.96f),
         ) {
             VisorModalHeader(
                 title = "СЛОТЫ КОЛОНИИ",
@@ -549,7 +621,7 @@ fun BaseSlotsRegistryDialog(
                 accent = accent,
                 onClose = onClose,
             )
-            val damagedCount = planet.slots.count { it.integrity < 100 || it.damaged }
+            val damagedCount = planet.slots.count { CaptureDamage.needsRepair(it) }
             VisorText(
                 buildString {
                     append("${planet.slots.size} СЛОТОВ")
@@ -561,7 +633,7 @@ fun BaseSlotsRegistryDialog(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 236.dp),
+                    .heightIn(max = 252.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 items(planet.slots, key = { it.slotId }) { slot ->
@@ -619,7 +691,7 @@ private fun BaseSlotRegistryRow(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     VisorText("УР. ${slot.level}", style = VisorType.micro, color = VisorColors.TextDim)
-                    if (slot.damaged) {
+                    if (CaptureDamage.needsRepair(slot)) {
                         VisorText("ВПОЛСИЛЫ", style = VisorType.micro, color = VisorColors.ProgressAttack)
                     }
                     if (completesAt != null) {
@@ -786,14 +858,16 @@ fun SystemMapLayer(
                     p.ownerId != null -> state.playerById(p.ownerId)?.faction?.let { VisorColors.RivalAccent } ?: VisorColors.RivalAccent
                     else -> VisorColors.TextDim
                 }
-                val hasDamaged = isOwn && p.slots.any { it.damaged }
+                val hasDamaged = isOwn && CaptureDamage.planetNeedsRepair(p)
                 val currentPlanet by rememberUpdatedState(p)
                 val currentOnPlanet by rememberUpdatedState(onPlanet)
                 // [V9-07] Компактная однострочная плавающая подпись над планетой
                 // (точка фракции + название + мини-тег) без толстой прямоугольной рамки.
                 // [V11-04] Подпись — над верхним краем диска, а не на самой сфере.
                 val planetRadiusPx = if (hasProjection) projection?.radiusPx(index) ?: 0f else 0f
-                val baseLabelTop = posY - with(density) { planetRadiusPx.toDp() } - 8.dp
+                // [V27-11] Подпись приподнята на 12 dp: на `fontScale = 1.3f`
+                // плашка выше и больше не наезжает на верхний край сферы.
+                val baseLabelTop = posY - with(density) { planetRadiusPx.toDp() } - 12.dp
                 var labelTop = baseLabelTop
                 var labelAttempts = 0
                 while (
@@ -829,7 +903,10 @@ fun SystemMapLayer(
                             .wrapContentWidth()
                             .heightIn(min = 22.dp)
                             .pointerInput(p.id) { detectTapGestures { currentOnPlanet(currentPlanet) } }
-                            .background(VisorColors.BgDeep.copy(alpha = 0.68f), RoundedCornerShape(3.dp))
+                            // [V33-12] Тёмная подложка #080D16 @0.72: белые
+                            // названия `HELIOS PRIME` и `HORIZON GATE` не
+                            // сливаются с яркой короной звезды.
+                            .background(Color(0xFF080D16).copy(alpha = 0.72f), RoundedCornerShape(3.dp))
                             .padding(horizontal = 5.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -872,61 +949,8 @@ fun SystemMapLayer(
                 }
             }
 
-            anomalies.forEachIndexed { index, a ->
-                val projectionIndex = planets.size + index
-                val hasProjection = projection != null && frame.size >= projectionIndex * 3 + 3
-                if (hasProjection && frame[projectionIndex * 3 + 2] <= 0.5f) return@forEachIndexed
-                val posX: Dp
-                val posY: Dp
-                if (hasProjection) {
-                    posX = with(density) { frame[projectionIndex * 3].toDp() }
-                    posY = with(density) { frame[projectionIndex * 3 + 1].toDp() }
-                } else {
-                    posX = maxW * 0.75f
-                    posY = maxH * (0.25f + index * 0.15f)
-                }
-                val selected = selectedAnomalyId == a.id
-                val anomalyColor = if (a.isPeaceful) VisorColors.XylarAccent else VisorColors.VesperaAccent
-                val currentAnomaly by rememberUpdatedState(a)
-                val currentOnAnomaly by rememberUpdatedState(onAnomaly)
-                Box(
-                    Modifier
-                        .offset(x = posX - 36.dp, y = posY - 32.dp)
-                        .width(72.dp)
-                        .pointerInput(a.id) { detectTapGestures { currentOnAnomaly(currentAnomaly) } },
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    Canvas(Modifier.padding(top = 20.dp).size(24.dp)) {
-                        val path = Path().apply {
-                            moveTo(size.width / 2f, 0f)
-                            lineTo(size.width, size.height / 2f)
-                            lineTo(size.width / 2f, size.height)
-                            lineTo(0f, size.height / 2f)
-                            close()
-                        }
-                        drawPath(path, color = anomalyColor.copy(alpha = 0.16f))
-                        drawPath(path, color = anomalyColor, style = Stroke(1.4.dp.toPx()))
-                        if (!a.isPeaceful) {
-                            drawCircle(color = VisorColors.ProgressAttack, radius = 2.5.dp.toPx(), center = Offset(size.width * 0.75f, size.height * 0.25f))
-                        }
-                    }
-                    if (selected) {
-                        Box(
-                            Modifier
-                                .padding(top = 48.dp)
-                                .background(VisorColors.Panel.copy(alpha = 0.88f), RoundedCornerShape(2.dp))
-                                .border(1.dp, anomalyColor.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
-                                .padding(horizontal = 5.dp, vertical = 2.dp),
-                        ) {
-                            VisorText(
-                                a.type.displayName,
-                                style = VisorType.micro,
-                                color = anomalyColor,
-                            )
-                        }
-                    }
-                }
-            }
+            // [V41-04] Рамки событий рисует отдельный `SystemAnomalyLayer`: он
+            // не гаснет вместе с подписями планет при движении камеры.
 
             missions.forEachIndexed { mIdx, mission ->
                 val projIdx = planets.size + anomalies.size + mIdx
@@ -1029,12 +1053,15 @@ fun SystemMapLayer(
                 // не наезжает на подпись планеты и на саму иконку флота.
                 val badgeWidth = 88.dp
                 val badgeHeight = 18.dp
-                val badgeX = (iconX + 10.dp)
+                // [V27-05] Плашка флота `A` отодвинута от названия планеты:
+                // больше 10 dp вправо и выше на 40 dp, затем `freeMarkerTop`
+                // добирает пересечение с прямоугольниками подписей.
+                val badgeX = (iconX + 18.dp)
                     .coerceAtMost((maxW - 92.dp).coerceAtLeast(6.dp))
                 // [V29-03] Плашка не закрывает подпись планеты: при пересечении
                 // уходит под или над ней, а не поверх текста в центре.
                 val badgeY = freeMarkerTop(
-                    desiredTop = (iconY - 34.dp).coerceAtLeast(4.dp),
+                    desiredTop = (iconY - 40.dp).coerceAtLeast(4.dp),
                     left = badgeX,
                     width = badgeWidth,
                     height = badgeHeight,
@@ -1135,45 +1162,8 @@ fun SystemMapLayer(
                 }
             }
 
-            // [T6] Варп-маяк системы: заметный кликабельный маркер на карте
-            // `СИСТЕМА`, а не только строка в карточке колонии. Тап открывает
-            // карточку колонии (там же постройка и ремонт маяка).
-            val systemBeacon = activeSystemId?.let { state.warpBeacons[it] }
-            if (systemBeacon != null) {
-                val operational = systemBeacon.isOperational(WarpBeaconState.DEFAULT_INTEGRITY_FLOOR)
-                val beaconColor = if (operational) VisorColors.AccentHighlight else VisorColors.Warning
-                val beaconLabel = if (operational) {
-                    "ВАРП-МАЯК · АКТИВЕН"
-                } else {
-                    "ВАРП-МАЯК · ПОВРЕЖДЁН ${systemBeacon.integrity}%"
-                }
-                val anchorPlanet = planets.firstOrNull { it.ownerId == state.player.id }
-                    ?: planets.firstOrNull()
-                val currentAnchor by rememberUpdatedState(anchorPlanet)
-                val currentOnPlanet by rememberUpdatedState(onPlanet)
-                VisorChip(
-                    label = beaconLabel,
-                    selected = operational,
-                    accent = beaconColor,
-                    leading = {
-                        Canvas(Modifier.size(9.dp)) {
-                            val diamond = Path().apply {
-                                moveTo(size.width / 2f, 0f)
-                                lineTo(size.width, size.height / 2f)
-                                lineTo(size.width / 2f, size.height)
-                                lineTo(0f, size.height / 2f)
-                                close()
-                            }
-                            drawPath(diamond, color = beaconColor)
-                        }
-                    },
-                    onClick = { currentAnchor?.let { currentOnPlanet(it) } },
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .windowInsetsPadding(labelInsets)
-                        .padding(start = 14.dp, bottom = 46.dp),
-                )
-            }
+            // [V30-03] Маркер `ВАРП-МАЯК` с карты убран: статус маяка теперь
+            // рисует только HUD (`HudStatusStrip`), второго чипа на экране нет.
 
             if (showHeaderLabel) {
                 Box(Modifier.align(Alignment.TopStart).windowInsetsPadding(labelInsets).padding(start = 16.dp, top = 48.dp)) {
@@ -1182,6 +1172,96 @@ fun SystemMapLayer(
                         style = VisorType.micro,
                         color = VisorColors.TextDim,
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * [V41-04] Рамки событий на карте системы — отдельным слоем без затухания.
+ *
+ * Слой не гаснет при движении камеры (`systemCameraFocus`), открытой карточке
+ * события или выбранном слоте: иначе от события оставался голый 3D-ромб без
+ * рамки и подписи. Индексы проекции те же, что у `SystemMapLayer`: аномалии
+ * идут сразу после планет.
+ */
+@Composable
+fun SystemAnomalyLayer(
+    state: GameState,
+    systemId: String?,
+    projection: ScreenProjection?,
+    now: Long = System.currentTimeMillis(),
+    selectedAnomalyId: String? = null,
+    onAnomaly: (SpaceAnomaly) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
+    val activeSystemId = systemId ?: ownPlanet?.systemId
+    val density = LocalDensity.current
+    val frame = rememberProjectionFrame(projection)
+
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val maxW = maxWidth
+        val maxH = maxHeight
+        val planets = state.planets.filter { it.systemId == activeSystemId }
+        val anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
+
+        anomalies.forEachIndexed { index, a ->
+            val projectionIndex = planets.size + index
+            val hasProjection = projection != null && frame.size >= projectionIndex * 3 + 3
+            if (hasProjection && frame[projectionIndex * 3 + 2] <= 0.5f) return@forEachIndexed
+            val posX: Dp
+            val posY: Dp
+            if (hasProjection) {
+                posX = with(density) { frame[projectionIndex * 3].toDp() }
+                posY = with(density) { frame[projectionIndex * 3 + 1].toDp() }
+            } else {
+                posX = maxW * 0.75f
+                posY = maxH * (0.25f + index * 0.15f)
+            }
+            val selected = selectedAnomalyId == a.id
+            val anomalyColor = if (a.isPeaceful) VisorColors.XylarAccent else VisorColors.VesperaAccent
+            val currentAnomaly by rememberUpdatedState(a)
+            val currentOnAnomaly by rememberUpdatedState(onAnomaly)
+            Box(
+                // [V40-02] Рамка аномалии центрирована ровно на точке
+                // проекции `anomalyWorldPos()`: 24-dp ромб с тем же `Y = 0`
+                // и той же `vpMatrix`, что и 3D-значок, — совпадение 1-в-1.
+                Modifier
+                    .offset(x = posX - 36.dp, y = posY - 12.dp)
+                    .width(72.dp)
+                    .pointerInput(a.id) { detectTapGestures { currentOnAnomaly(currentAnomaly) } },
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Canvas(Modifier.size(24.dp)) {
+                    val path = Path().apply {
+                        moveTo(size.width / 2f, 0f)
+                        lineTo(size.width, size.height / 2f)
+                        lineTo(size.width / 2f, size.height)
+                        lineTo(0f, size.height / 2f)
+                        close()
+                    }
+                    drawPath(path, color = anomalyColor.copy(alpha = 0.16f))
+                    drawPath(path, color = anomalyColor, style = Stroke(1.4.dp.toPx()))
+                    if (!a.isPeaceful) {
+                        drawCircle(color = VisorColors.ProgressAttack, radius = 2.5.dp.toPx(), center = Offset(size.width * 0.75f, size.height * 0.25f))
+                    }
+                }
+                if (selected) {
+                    Box(
+                        Modifier
+                            .padding(top = 28.dp)
+                            .background(VisorColors.Panel.copy(alpha = 0.88f), RoundedCornerShape(2.dp))
+                            .border(1.dp, anomalyColor.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    ) {
+                        VisorText(
+                            a.type.displayName,
+                            style = VisorType.micro,
+                            color = anomalyColor,
+                        )
+                    }
                 }
             }
         }
@@ -1198,7 +1278,7 @@ fun SystemMapLayer(
 private enum class GalaxyLod { FAR, MID, NEAR }
 
 /** Вкладка компактной панели навигации карты. */
-private enum class GalaxyNavTab { SEARCH, BOOKMARKS }
+private enum class GalaxyNavTab { SEARCH, BOOKMARKS, COLONIES }
 
 /**
  * Спектральный класс звезды.
@@ -1422,6 +1502,7 @@ class GalaxyMapActions {
     internal var cycleHomeAction: (() -> Unit)? = null
     internal var openSearchAction: (() -> Unit)? = null
     internal var openBookmarksAction: (() -> Unit)? = null
+    internal var openColoniesAction: (() -> Unit)? = null
 
     /** Перебор домашней системы и своих колоний, как у прежней кнопки `ДОМ`. */
     fun cycleHome() {
@@ -1437,6 +1518,31 @@ class GalaxyMapActions {
     fun openBookmarks() {
         openBookmarksAction?.invoke()
     }
+
+    /** [V27-12] Открыть список своих колоний с быстрым переходом. */
+    fun openColonies() {
+        openColoniesAction?.invoke()
+    }
+}
+
+/**
+ * [V33-05] Мягкие границы панорамирования карты «Галактика».
+ *
+ * Карта занимает 0.72 ширины и 0.48 высоты экрана, поэтому центр обзора
+ * можно смещать только на долю её экранного размера. Так карта не уводится
+ * в пустоту, а крайние системы остаются в безопасной зоне между кнопкой
+ * `ДОМ` и блоком `ФЛОТ НОСИТЕЛЬ` / `ЛОГ` в правом нижнем углу.
+ *
+ * Возвращает максимальные `|pan|` по осям в пикселях.
+ */
+private fun galaxyPanLimits(w: Float, h: Float, zoom: Float): Pair<Float, Float> {
+    if (w <= 1f || h <= 1f) return 0f to 0f
+    val mapW = 0.72f * w * zoom
+    val mapH = 0.48f * h * zoom
+    // Не меньше 60% карты остаётся в кадре по каждой оси.
+    val maxX = (mapW * 0.30f).coerceAtMost((w * 0.44f).coerceAtLeast(0f))
+    val maxY = (mapH * 0.30f).coerceAtMost((h * 0.44f).coerceAtLeast(0f))
+    return maxX.coerceAtLeast(0f) to maxY.coerceAtLeast(0f)
 }
 
 @Composable
@@ -1478,19 +1584,28 @@ fun GalaxyMapLayer(
     val currentOnSystem by rememberUpdatedState(onSystem)
     val currentOnCitadel by rememberUpdatedState(onCitadel)
 
+    // [V27-06] Рамка карты считается только по валидным координатам. Раньше
+    // одна система с `NaN` в `x/y` делала `bounds` нечисловым: все проекции
+    // становились `NaN`, и первый вход на «Галактику» показывал пустое звёздное
+    // поле без систем (повторный вход пересобирал камеру и всё появлялось).
     val bounds = remember(state.systems) {
-        if (state.systems.isEmpty()) {
+        val valid = state.systems.filter { it.x.isFinite() && it.y.isFinite() }
+        if (valid.isEmpty()) {
             doubleArrayOf(-30.0, 30.0, -30.0, 30.0)
         } else {
-            val rawMinX = state.systems.minOf { it.x }
-            val rawMaxX = state.systems.maxOf { it.x }
-            val rawMinY = state.systems.minOf { it.y }
-            val rawMaxY = state.systems.maxOf { it.y }
+            val rawMinX = valid.minOf { it.x }
+            val rawMaxX = valid.maxOf { it.x }
+            val rawMinY = valid.minOf { it.y }
+            val rawMaxY = valid.maxOf { it.y }
             val cx = (rawMinX + rawMaxX) * 0.5
             val cy = (rawMinY + rawMaxY) * 0.5
             val halfSpanX = ((rawMaxX - rawMinX) * 0.5).coerceAtLeast(10.0)
             val halfSpanY = ((rawMaxY - rawMinY) * 0.5).coerceAtLeast(10.0)
-            doubleArrayOf(cx - halfSpanX, cx + halfSpanX, cy - halfSpanY, cy + halfSpanY)
+            if (!cx.isFinite() || !cy.isFinite() || !halfSpanX.isFinite() || !halfSpanY.isFinite()) {
+                doubleArrayOf(-30.0, 30.0, -30.0, 30.0)
+            } else {
+                doubleArrayOf(cx - halfSpanX, cx + halfSpanX, cy - halfSpanY, cy + halfSpanY)
+            }
         }
     }
 
@@ -1744,6 +1859,26 @@ fun GalaxyMapLayer(
     val bookmarkSystems = remember(bookmarks, systemsById) {
         bookmarks.mapNotNull { systemsById[it] }
     }
+    // [V27-12] Свои колонии для панели «Колонии / Поиск»: планета + её система.
+    // Пары сортируются по названию системы, затем по планете, чтобы список
+    // не переставлялся между кадрами.
+    val colonyRows = remember(state.planets, state.player.id, systemsById) {
+        state.planets
+            .filter { it.ownerId == state.player.id }
+            .mapNotNull { planet -> systemsById[planet.systemId]?.let { planet to it } }
+            .sortedWith(compareBy({ it.second.name.lowercase(Locale.US) }, { it.first.name.lowercase(Locale.US) }))
+    }
+    val filteredColonies = remember(query, colonyRows) {
+        val text = query.trim()
+        if (text.isEmpty()) {
+            colonyRows
+        } else {
+            colonyRows.filter { (planet, system) ->
+                system.name.contains(text, ignoreCase = true) ||
+                    planet.name.contains(text, ignoreCase = true)
+            }
+        }
+    }
 
     val textMeasurer = rememberTextMeasurer(cacheSize = 1200)
 
@@ -1765,13 +1900,16 @@ fun GalaxyMapLayer(
                 val viewW = size.width.toFloat()
                 val viewH = size.height.toFloat()
                 fun clampPan(x: Float, y: Float, zoom: Float): Offset {
-                    val maxPanX = viewW * 0.45f * zoom
-                    val maxPanY = viewH * 0.30f * zoom
+                    val (maxPanX, maxPanY) = galaxyPanLimits(viewW, viewH, zoom)
                     return Offset(
                         x = x.coerceIn(-maxPanX, maxPanX),
                         y = y.coerceIn(-maxPanY, maxPanY),
                     )
                 }
+                // [V33-07] Порог отличия тапа от панорамирования: пока палец
+                // сместился меньше touch slop, жест остаётся нажатием и не
+                // отменяет выбор системы.
+                val touchSlopPx = viewConfiguration.touchSlop
                 // Тело `awaitEachGesture` уже имеет получателя AwaitPointerEventScope.
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -1779,6 +1917,7 @@ fun GalaxyMapLayer(
                     var lastCount = 1
                     var lastCentroid = down.position
                     var lastDistance = 0f
+                    var pastSlop = false
                     while (true) {
                         val event = awaitPointerEvent()
                         val pressed = event.changes.filter { it.pressed }
@@ -1791,6 +1930,18 @@ fun GalaxyMapLayer(
                             (pressed[0].position - pressed[1].position).getDistance()
                         } else {
                             0f
+                        }
+                        if (!pastSlop) {
+                            pastSlop = count >= 2 ||
+                                (centroid - down.position).getDistance() > touchSlopPx
+                        }
+                        // Лёгкое смещение пальца не считается панорамой: камера
+                        // стоит, а тап по системе остаётся возможным.
+                        if (!pastSlop) {
+                            lastCount = count
+                            lastCentroid = centroid
+                            lastDistance = distance
+                            continue
                         }
                         if (count == lastCount) {
                             val pan = centroid - lastCentroid
@@ -1835,6 +1986,27 @@ fun GalaxyMapLayer(
         val maxWPx = with(density) { maxWidth.toPx() }
         val maxHPx = with(density) { maxHeight.toPx() }
 
+        // [V27-06] Камера готова ДО первого кадра: нулевой или нечисловой
+        // вьюпорт больше не оставляет карту пустой. Зум и панорама
+        // выравниваются один раз, как только известен реальный размер.
+        var cameraReady by remember { mutableStateOf(false) }
+        LaunchedEffect(maxWPx, maxHPx) {
+            if (maxWPx <= 1f || maxHPx <= 1f) return@LaunchedEffect
+            val safeZoom = if (zoomScale.isFinite()) {
+                zoomScale.coerceIn(GALAXY_MIN_SCALE, GALAXY_MAX_SCALE)
+            } else {
+                1f
+            }
+            val safePan = if (panOffset.x.isFinite() && panOffset.y.isFinite()) panOffset else Offset.Zero
+            val (limitX, limitY) = galaxyPanLimits(maxWPx, maxHPx, safeZoom)
+            zoomScale = safeZoom
+            panOffset = Offset(
+                x = safePan.x.coerceIn(-limitX, limitX),
+                y = safePan.y.coerceIn(-limitY, limitY),
+            )
+            cameraReady = true
+        }
+
         /** Центрирование камеры на системе (повторное нажатие ДОМ ведёт к следующей колонии). */
         fun centerOnSystem(system: StarSystem, targetZoom: Float) {
             if (maxWPx <= 1f || maxHPx <= 1f) return
@@ -1846,8 +2018,9 @@ fun GalaxyMapLayer(
             val baseY = ((0.26 + ny * 0.48) * h).toFloat()
             val cx = w * 0.5f
             val cy = h * 0.5f
-            val maxPanX = w * 0.45f * targetZoom
-            val maxPanY = h * 0.30f * targetZoom
+            // Те же мягкие границы, что и у жеста панорамирования: кнопка
+            // ДОМ не заводит карту в пустоту.
+            val (maxPanX, maxPanY) = galaxyPanLimits(w, h, targetZoom)
             zoomScale = targetZoom
             panOffset = Offset(
                 x = (cx - (baseX - cx) * targetZoom).coerceIn(-maxPanX, maxPanX),
@@ -1855,8 +2028,8 @@ fun GalaxyMapLayer(
             )
         }
 
-        LaunchedEffect(panOffset, zoomScale, bounds, maxWPx, maxHPx) {
-            if (maxWPx > 1f && maxHPx > 1f) {
+        LaunchedEffect(panOffset, zoomScale, bounds, maxWPx, maxHPx, cameraReady) {
+            if (cameraReady && maxWPx > 1f && maxHPx > 1f) {
                 val cx = maxWPx * 0.5f
                 val cy = maxHPx * 0.5f
                 val baseX = cx - panOffset.x / zoomScale
@@ -1878,10 +2051,13 @@ fun GalaxyMapLayer(
                         val h = size.height.toFloat()
                         val zoom = tapZoom
                         val pan = tapPan
+                        // [V33-06] Хит-тест звёздных систем не меньше 48 dp:
+                        // на 800×360 палец попадает по звезде без прицеливания,
+                        // и выбирается ближайшая система в этом радиусе.
                         val tapRadius = when {
-                            zoom >= 1.6f -> 30.dp.toPx()
-                            zoom >= 0.95f -> 22.dp.toPx()
-                            else -> 15.dp.toPx()
+                            zoom >= 1.6f -> 56.dp.toPx()
+                            zoom >= 0.95f -> 50.dp.toPx()
+                            else -> 48.dp.toPx()
                         }
                         var bestSystem: StarSystem? = null
                         var bestDist = tapRadius * tapRadius
@@ -2080,7 +2256,9 @@ fun GalaxyMapLayer(
                 }
 
                 // --- 3. Названия секторов: дальний зум держит районы карты ---
-                if (showLabels) {
+                // [V27-11] На ближнем зуме системы подписаны целиком, и
+                // `СЕКТОР X` только мешает: район виден по звёздам и линиям.
+                if (showLabels && lod != GalaxyLod.NEAR) {
                     sectors.forEach { sector ->
                         val p = projectPoint(sector.gx, sector.gy, w, h, 0.65f + 0.35f * zoom, Offset(pan.x * 0.55f, pan.y * 0.55f))
                         if (!p.isOnScreen(w, h, 40.dp.toPx())) return@forEach
@@ -2088,7 +2266,9 @@ fun GalaxyMapLayer(
                             GalaxyBackdropLabel(
                                 text = sector.label,
                                 x = p.x,
-                                y = p.y - 9.dp.toPx(),
+                                // Выше якоря на 14 dp: подпись не касается имён
+                                // систем, которые стоят ниже своей звезды.
+                                y = p.y - 14.dp.toPx(),
                                 style = VisorType.micro.copy(fontSize = 7.sp, letterSpacing = 1.6.sp),
                                 color = VisorColors.TextDim.copy(alpha = 0.75f),
                             ),
@@ -2149,7 +2329,9 @@ fun GalaxyMapLayer(
                             GalaxyBackdropLabel(
                                 text = "◆ ${zone.tag.uppercase(Locale.US)}",
                                 x = p.x,
-                                y = p.y - r - 5.dp.toPx(),
+                                // [V27-11] Метка зоны ушла под круг: сверху она
+                                // садилась на имена систем этого района.
+                                y = p.y + r + 3.dp.toPx(),
                                 style = VisorType.micro.copy(fontSize = 7.sp),
                                 color = color.copy(alpha = 0.9f),
                             ),
@@ -2325,7 +2507,10 @@ fun GalaxyMapLayer(
                 // [V26-02] Бюджеты подписей: дальний и средний зум не дают
                 // стены текста даже на 300 системах.
                 var farLabelsPlaced = 0
-                val farLabelBudget = 18
+                // [V27-11] Демо на 300 систем: на сильном отдалении имена
+                // скрыты полностью (остаются только ДОМ и выбранная), иначе
+                // бюджет 18 подписей всё равно превращался в стену текста.
+                val farLabelBudget = if (demoMode) 0 else 18
                 var midLabelsPlaced = 0
                 val midLabelBudget = 38
                 labelOrder.forEach { system ->
@@ -2342,7 +2527,13 @@ fun GalaxyMapLayer(
                     val ownerColor = systemColors[system.id] ?: VisorColors.TextDim
 
                     // Дальний зум: без каши из мелких подписей — только ключевые системы.
-                    val showName = lod != GalaxyLod.FAR || own || isHome || bookmarked || isSelected
+                    // [V27-11] В демо-режиме на дальнем зуме остаются лишь
+                    // выбранная система и ДОМ: имена не спорят со звёздами.
+                    val showName = if (demoMode && lod == GalaxyLod.FAR) {
+                        isSelected || isHome
+                    } else {
+                        lod != GalaxyLod.FAR || own || isHome || bookmarked || isSelected
+                    }
                     val labelTop = p.y + starClass.haloRadius * (if (lod == GalaxyLod.NEAR) 1.0f else 0.72f) + 4.dp.toPx()
 
                     if (bookmarked) {
@@ -2422,10 +2613,18 @@ fun GalaxyMapLayer(
                 actions.openSearchAction = {
                     navOpen = !(navOpen && navTab == GalaxyNavTab.SEARCH)
                     navTab = GalaxyNavTab.SEARCH
+                    // Старый запрос не должен встречать игрока пустым списком.
+                    query = ""
                 }
                 actions.openBookmarksAction = {
                     navTab = GalaxyNavTab.BOOKMARKS
                     navOpen = true
+                }
+                actions.openColoniesAction = {
+                    // Повторное нажатие закрывает панель, как и у поиска.
+                    navOpen = !(navOpen && navTab == GalaxyNavTab.COLONIES)
+                    navTab = GalaxyNavTab.COLONIES
+                    query = ""
                 }
             }
         }
@@ -2513,16 +2712,25 @@ fun GalaxyMapLayer(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     VisorTab(
+                        label = "Колонии",
+                        selected = navTab == GalaxyNavTab.COLONIES,
+                        // Сброс строки поиска: координаты из «Поиска» не должны
+                        // прятать колонии под «НИЧЕГО НЕ НАЙДЕНО».
+                        onClick = { navTab = GalaxyNavTab.COLONIES; query = "" },
+                        accent = accent,
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                    )
+                    VisorTab(
                         label = "Поиск",
                         selected = navTab == GalaxyNavTab.SEARCH,
-                        onClick = { navTab = GalaxyNavTab.SEARCH },
+                        onClick = { navTab = GalaxyNavTab.SEARCH; query = "" },
                         accent = accent,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
                     )
                     VisorTab(
                         label = "Закладки",
                         selected = navTab == GalaxyNavTab.BOOKMARKS,
-                        onClick = { navTab = GalaxyNavTab.BOOKMARKS },
+                        onClick = { navTab = GalaxyNavTab.BOOKMARKS; query = "" },
                         accent = accent,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
                     )
@@ -2536,7 +2744,7 @@ fun GalaxyMapLayer(
                     )
                 }
 
-                if (navTab == GalaxyNavTab.SEARCH) {
+                if (navTab != GalaxyNavTab.BOOKMARKS) {
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -2546,7 +2754,15 @@ fun GalaxyMapLayer(
                             .padding(horizontal = 6.dp, vertical = 4.dp),
                     ) {
                         if (query.isEmpty()) {
-                            VisorText("ИМЯ ИЛИ КООРД. · 12.4, -8.1", style = VisorType.micro, color = VisorColors.TextSecondary)
+                            VisorText(
+                                if (navTab == GalaxyNavTab.COLONIES) {
+                                    "ФИЛЬТР ПО СИСТЕМЕ ИЛИ КОЛОНИИ"
+                                } else {
+                                    "ИМЯ ИЛИ КООРД. · 12.4, -8.1"
+                                },
+                                style = VisorType.micro,
+                                color = VisorColors.TextSecondary,
+                            )
                         }
                         BasicTextField(
                             value = query,
@@ -2559,8 +2775,71 @@ fun GalaxyMapLayer(
                     }
                 }
 
+                if (navTab == GalaxyNavTab.COLONIES) {
+                    // [V27-12] Мои колонии: тап по строке центрирует карту на
+                    // системе колонии и закрывает панель.
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .heightIn(max = 132.dp),
+                    ) {
+                        if (filteredColonies.isEmpty()) {
+                            item {
+                                VisorText(
+                                    if (colonyRows.isEmpty()) "СВОИХ КОЛОНИЙ НЕТ" else "НИЧЕГО НЕ НАЙДЕНО",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextSecondary,
+                                )
+                            }
+                        }
+                        items(filteredColonies, key = { it.first.id }) { (planet, system) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pointerInput(planet.id, system.id) {
+                                        detectTapGestures {
+                                            centerOnSystem(system, 1.6f)
+                                            navOpen = false
+                                        }
+                                    }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                VisorIcon(
+                                    imageVector = VisorIcons.NavBase,
+                                    tint = accent,
+                                    size = 12.dp,
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    VisorText(
+                                        planet.name.uppercase(Locale.US),
+                                        style = VisorType.micro,
+                                        color = VisorColors.TextPrimary,
+                                        maxLines = 1,
+                                    )
+                                    VisorText(
+                                        "${system.name.uppercase(Locale.US)} · ШТАБ ${planet.hqLevel}",
+                                        style = VisorType.micro.copy(fontSize = 7.sp),
+                                        color = VisorColors.TextSecondary,
+                                        maxLines = 1,
+                                    )
+                                }
+                                VisorIcon(
+                                    imageVector = VisorIcons.NavGalaxy,
+                                    tint = VisorColors.TextDim,
+                                    size = 10.dp,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 val rows = if (navTab == GalaxyNavTab.SEARCH) searchResults else bookmarkSystems
-                LazyColumn(
+                // [V34-07] Результаты «Поиска» и «Закладки» рисуются одним
+                // списком; раньше условие `== BOOKMARKS` оставляло поиск пустым.
+                if (navTab != GalaxyNavTab.COLONIES) LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp)
@@ -2569,7 +2848,11 @@ fun GalaxyMapLayer(
                     if (rows.isEmpty()) {
                         item {
                             VisorText(
-                                if (navTab == GalaxyNavTab.SEARCH) "ВВЕДИТЕ ИМЯ ИЛИ КООРДИНАТЫ" else "ЗАКЛАДОК НЕТ",
+                                when {
+                                    navTab != GalaxyNavTab.SEARCH -> "ЗАКЛАДОК НЕТ"
+                                    query.isBlank() -> "ВВЕДИТЕ ИМЯ ИЛИ КООРДИНАТЫ"
+                                    else -> "НИЧЕГО НЕ НАЙДЕНО"
+                                },
                                 style = VisorType.micro,
                                 color = VisorColors.TextSecondary,
                             )
@@ -2665,7 +2948,15 @@ fun GalaxyMapLayer(
                     }
                 }
             }
-            Box(Modifier.align(Alignment.TopEnd).padding(end = 24.dp, top = 80.dp)) {
+            // [V27-11] Телеметрия ушла вниз вправо и получила подложку: на
+            // прежнем верхнем месте счётчик FPS наезжал на имена систем.
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = 92.dp)
+                    .background(VisorColors.BgDeep.copy(alpha = 0.82f), RoundedCornerShape(2.dp))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+            ) {
                 VisorText(
                     "ДЕМО $total · FPS $demoFps · ВИДНО $visible/$total",
                     style = VisorType.micro,
@@ -2724,7 +3015,9 @@ private fun missionTag(type: MissionType): String = when (type) {
  * янтарный — добыча, циан — инфраструктура/наука/склад, кораллово-красный — военные.
  */
 private fun slotCategoryColor(slot: BuildingSlot, accent: Color): Color {
-    if (slot.damaged) return VisorColors.Danger
+    // [V27-08] Красный только пока ремонт реально нужен (`integrity < 100` или
+    // флаг повреждения захвата). Тогда после ремонта до 100% маркер снова нормальный.
+    if (CaptureDamage.needsRepair(slot)) return VisorColors.Danger
     if (slot.isUpgrading) return VisorColors.VesperaAccent
     if (slot.isOrbitalSlot) return VisorColors.MilitaryBadge
     return when (slot.type) {

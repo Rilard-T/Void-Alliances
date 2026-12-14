@@ -14,6 +14,7 @@ import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.FlagshipLoadoutTemplate
 import com.voidalliances.core.model.FlagshipNames
 import com.voidalliances.core.model.FlagshipUpgrade
@@ -144,15 +145,6 @@ fun AnomalyActionContent(
     } else {
         FleetLoadout.combatShips(availableShips)
     }
-    LaunchedEffect(selectedOrigin.id, displayShips) {
-        val clamped = selectedShips.mapNotNull { (ship, count) ->
-            val max = displayShips[ship] ?: 0
-            val next = count.coerceAtMost(max)
-            if (next > 0) ship to next else null
-        }.toMap()
-        if (clamped != selectedShips) selectedShips = clamped
-    }
-
     val peacefulWithoutFlagship = peaceful && !peacefulCombatFleet
     val flagship = if (peacefulWithoutFlagship) {
         null
@@ -170,6 +162,37 @@ fun AnomalyActionContent(
         if (!peacefulWithoutFlagship && flagship != null && (selectedShips[flagship] ?: 0) < 1) {
             selectedShips = selectedShips + (flagship to 1)
         }
+    }
+    // [V40-03] Эскорт из загруженного ангара флагмана летит вместе с носителем:
+    // подставляем его в счётчики сигнала вместо сброса в 0.
+    val loadedEscorts = if (peacefulWithoutFlagship) emptyMap() else state.flagshipLoads
+        .firstOrNull { it.planetId == selectedOrigin.id && it.flagship == flagship }
+        ?.escorts.orEmpty()
+        .filterKeys { FlagshipHangar.isHangarCapable(it) }
+        .filterValues { it > 0 }
+    val countersShips = displayShips.toMutableMap().apply {
+        loadedEscorts.forEach { (ship, count) -> put(ship, (get(ship) ?: 0) + count) }
+    }
+    LaunchedEffect(selectedOrigin.id, flagship, loadedEscorts) {
+        if (!peacefulWithoutFlagship && flagship != null) {
+            var next = selectedShips
+            var changed = false
+            loadedEscorts.forEach { (ship, count) ->
+                if ((next[ship] ?: 0) < count) {
+                    next = next + (ship to count)
+                    changed = true
+                }
+            }
+            if (changed) selectedShips = next
+        }
+    }
+    LaunchedEffect(selectedOrigin.id, countersShips) {
+        val clamped = selectedShips.mapNotNull { (ship, count) ->
+            val max = countersShips[ship] ?: 0
+            val next = count.coerceAtMost(max)
+            if (next > 0) ship to next else null
+        }.toMap()
+        if (clamped != selectedShips) selectedShips = clamped
     }
 
     val selectedFleet = selectedShips.filterValues { it > 0 }
@@ -230,7 +253,12 @@ fun AnomalyActionContent(
         ) {
             if (originOptions.size > 1) {
                 VisorText("ИСТОЧНИК ВЫЛЕТА", style = VisorType.label, color = accent)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                // [V40-04] Чипы источников — в компактном горизонтальном скролле
+                // с полными именами планет, без обрезки `VESTA OUTP...`.
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     originOptions.forEach { origin ->
                         val originShipCount = if (peaceful) {
                             origin.stationedFleet.values.sum()
@@ -238,7 +266,7 @@ fun AnomalyActionContent(
                             FleetLoadout.combatShips(origin.stationedFleet).values.sum()
                         }
                         VisorButton(
-                            label = "${shortLabel(origin.name, 12)} · $originShipCount",
+                            label = "${origin.name.uppercase(Locale.US)} · $originShipCount",
                             accent = if (origin.id == selectedOrigin.id) accent else VisorColors.TextDim,
                             onClick = {
                                 if (origin.id != selectedOriginId) {
@@ -246,7 +274,7 @@ fun AnomalyActionContent(
                                     applyOriginDraft(origin)
                                 }
                             },
-                            modifier = Modifier.weight(1f).height(22.dp),
+                            modifier = Modifier.height(22.dp),
                         )
                     }
                 }
@@ -411,7 +439,7 @@ fun AnomalyActionContent(
                         }
                     }
                 }
-                displayShips.filterKeys { it.hull != ShipClass.CARRIER }.forEach { (ship, maxCount) ->
+                countersShips.filterKeys { it.hull != ShipClass.CARRIER }.forEach { (ship, maxCount) ->
                     FleetShipSelectorRow(
                         ship = ship,
                         selectedCount = selectedShips[ship] ?: 0,

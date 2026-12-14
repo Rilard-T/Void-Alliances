@@ -38,8 +38,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.voidalliances.app.ui.hud.HudChip
 import com.voidalliances.app.ui.hud.HudColors
+import com.voidalliances.app.ui.hud.HudGlyph
+import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.core.balance.SpeedupKind
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.BuildingType
@@ -57,6 +60,8 @@ private data class ActiveOperationEntry(
     val icon: ImageVector?,
     val title: String,
     val status: String,
+    /** [V27-06] Состав операции: флагман/корабли/груз или оценка угрозы. */
+    val detail: String? = null,
     val progress: Float? = null,
     val actionLabel: String? = null,
     val actionShowVcIcon: Boolean = false,
@@ -104,12 +109,27 @@ fun ActiveOperationsHud(
      * остаются на прежнем визорном чипе.
      */
     hudStyle: Boolean = false,
+    /**
+     * [V41a] Внешнее управление раскрытием: кнопка `ОПЕРАЦИИ · N` живёт в новом
+     * нижнем доке, а сама панель остаётся здесь. `null` — старое поведение.
+     */
+    expandedOverride: Boolean? = null,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
+    /** [V41a] Скрыть встроенный чип: в `V41` его заменяет кнопка дока. */
+    showChip: Boolean = true,
+    /** [V41a] Сообщает наружу число операций для кнопки дока. */
+    onOperationCountChange: ((Int) -> Unit)? = null,
 ) {
     // По умолчанию список операций свёрнут в компактную кнопку `OPS · N`,
     // чтобы не загромождать карту системы и галактики.
-    var expanded by remember { mutableStateOf(false) }
+    var expandedLocal by remember { mutableStateOf(false) }
+    val expanded = expandedOverride ?: expandedLocal
+    fun setExpanded(value: Boolean) {
+        expandedLocal = value
+        onExpandedChange?.invoke(value)
+    }
     LaunchedEffect(forceCollapse) {
-        if (forceCollapse) expanded = false
+        if (forceCollapse) setExpanded(false)
     }
 
     val ownPlanets = state.planets.filter { it.ownerId == state.player.id }
@@ -141,7 +161,8 @@ fun ActiveOperationsHud(
                     tagColor = VisorColors.PirateRaid,
                     icon = VisorIcons.FactionPirates,
                     title = "$planetName · ${intel.powerLabel}",
-                    status = intel.compositionLabel?.let { "$arrivalText · $it" } ?: arrivalText,
+                    status = arrivalText,
+                    detail = intel.compositionLabel ?: "Оценка угрозы: ${intel.powerLabel}",
                     accent = VisorColors.PirateRaid,
                 ),
             )
@@ -339,6 +360,17 @@ fun ActiveOperationsHud(
             }
             val boostRemainingMs = if (isArrived) (mission.orbitEndsAt - now).coerceAtLeast(0L) else 0L
             val boostCost = if (isArrived) speedupRules.costForMs(boostRemainingMs, SpeedupKind.MISSION) else 0L
+            // [V27-06] Краткий состав операции: флагман, корабли, десант и груз.
+            val shipTotal = mission.ships.values.sum()
+            val troopTotal = mission.troops.values.sum()
+            val cargoUnits = (
+                mission.cargo.metal + mission.cargo.gas + mission.cargo.crystals
+                ).toLong()
+            val composition = buildList {
+                if (shipTotal > 0) add("КОРАБЛИ $shipTotal")
+                if (troopTotal > 0) add("ДЕСАНТ $troopTotal")
+                if (cargoUnits > 0L) add("ГРУЗ $cargoUnits")
+            }.joinToString(" · ")
             add(
                 ActiveOperationEntry(
                     key = "fleet_${mission.missionId}",
@@ -348,6 +380,7 @@ fun ActiveOperationsHud(
                     title = if (noGroundForce) "$route (БЕЗ ДЕСАНТА)" else route,
                     status = if (isArrived) "НА ОРБИТЕ · ${formatDuration(orbitRemaining)}"
                     else formatDuration(mission.arrivalTime - now),
+                    detail = composition.ifEmpty { null },
                     progress = flightProgress,
                     actionLabel = if (isArrived) {
                         formatMissionCompleteLabel(
@@ -369,6 +402,8 @@ fun ActiveOperationsHud(
         }
     }
     val totalOps = operations.size
+    // [V41a] Счётчик для кнопки `ОПЕРАЦИИ · N` в нижнем доке.
+    LaunchedEffect(totalOps) { onOperationCountChange?.invoke(totalOps) }
 
     Column(
         modifier = modifier.wrapContentSize(if (anchorBottom) Alignment.BottomStart else Alignment.TopStart),
@@ -391,14 +426,14 @@ fun ActiveOperationsHud(
                     else -> null
                 },
                 active = expanded,
-                onClick = { expanded = !currentExpanded },
+                onClick = { setExpanded(!currentExpanded) },
             )
             return
         }
         VisorChip(
             label = if (expanded) "ОПЕРАЦИИ · $totalOps ▴" else "ОПЕРАЦИИ · $totalOps ▾",
             selected = expanded,
-            onClick = { expanded = !currentExpanded },
+            onClick = { setExpanded(!currentExpanded) },
             accent = if (hasThreat) VisorColors.PirateRaid else accent,
             enabled = true,
             leading = if (totalOps > 0) {
@@ -425,52 +460,69 @@ fun ActiveOperationsHud(
         @Composable
         fun OperationsPanel() {
         if (expanded && !forceCollapse) {
+            // [V33-08] Окно `ОПЕРАЦИИ` шире и выше: строки налётов, цели и
+            // таймеры читаются без прокрутки, а кнопки `ВЕРНУТЬ`/ускорения
+            // получают комфортную зону нажатия. Высоту всё равно ограничивает
+            // родитель (`contentMaxHeight`) или безопасная зона экрана.
             VisorPanel(
-                // [V11-06] Шире панель: в 256 dp колонии и аномалии обрезались
-                // до «HELIOS PRI...», «АСТЕРОИДНЫЙ ТАЙ...».
+                // [V27-06] Раскрытое окно `ОПЕРАЦИИ` стало крупным и информативным:
+                // ~440–500 dp в ширину и до 250 dp по высоте со скроллом.
                 modifier = if (hudStyle) {
-                    Modifier.widthIn(min = 240.dp, max = 300.dp).heightIn(max = 470.dp)
+                    Modifier.widthIn(min = 440.dp, max = 500.dp).heightIn(max = 250.dp)
                 } else {
-                    Modifier.widthIn(min = 240.dp, max = 320.dp)
+                    Modifier.widthIn(min = 300.dp, max = 380.dp).heightIn(max = 260.dp)
                 },
-                accent = accent,
-                containerAlpha = 0.96f,
-                chamfer = 6.dp,
+                accent = VisorColors.AccentPrimary,
+                containerAlpha = 0.97f,
+                chamfer = 8.dp,
                 consumeClicks = true,
-                contentPadding = PaddingValues(8.dp),
+                contentPadding = PaddingValues(10.dp),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    VisorText(
-                        "ОПЕРАЦИИ [$totalOps]",
-                        style = VisorType.micro,
-                        color = if (totalOps > 0) accent else VisorColors.TextDim,
-                    )
-                    VisorButton(
-                        label = "×",
-                        accent = VisorColors.TextDim,
-                        onClick = { expanded = false },
-                        modifier = Modifier.width(24.dp).height(18.dp),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        HudGlyph(HudIcons.Tasks, 14.dp, HudColors.Accent)
+                        VisorText(
+                            "ОПЕРАЦИИ [$totalOps]",
+                            style = VisorType.micro,
+                            color = if (totalOps > 0) VisorColors.AccentHighlight else VisorColors.TextSecondary,
+                        )
+                    }
+                    VisorSecondaryButton(
+                        label = "✕",
+                        accent = VisorColors.AccentPrimary,
+                        onClick = { setExpanded(false) },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.heightIn(min = 20.dp),
                     )
                 }
 
-                val resolvedMaxHeight = if (contentMaxHeight != Dp.Unspecified) contentMaxHeight else 196.dp
+                val resolvedMaxHeight = if (contentMaxHeight != Dp.Unspecified) {
+                    contentMaxHeight.coerceAtMost(if (hudStyle) 208.dp else 236.dp)
+                } else {
+                    if (hudStyle) 208.dp else 236.dp
+                }
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp)
+                        .padding(top = 8.dp)
                         .heightIn(max = resolvedMaxHeight)
                         .verticalScroll(rememberScrollState(), reverseScrolling = false),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (operations.isEmpty()) {
+                        // Короткое аккуратное состояние вместо громоздкой пустоты.
                         VisorText(
-                            "Нет активных строек и полётов",
+                            "АКТИВНЫХ ОПЕРАЦИЙ НЕТ",
                             style = VisorType.micro,
-                            color = VisorColors.TextDim,
+                            color = VisorColors.TextSecondary,
+                            modifier = Modifier.padding(vertical = 4.dp),
                         )
                     } else {
                         operations.forEach { op ->
@@ -480,6 +532,7 @@ fun ActiveOperationsHud(
                                 icon = op.icon,
                                 title = op.title,
                                 status = op.status,
+                                detail = op.detail,
                                 progress = op.progress,
                                 actionLabel = op.actionLabel,
                                 actionShowVcIcon = op.actionShowVcIcon,
@@ -498,9 +551,9 @@ fun ActiveOperationsHud(
 
         if (anchorBottom) {
             OperationsPanel()
-            OperationsChip()
+            if (showChip) OperationsChip()
         } else {
-            OperationsChip()
+            if (showChip) OperationsChip()
             OperationsPanel()
         }
     }
@@ -512,6 +565,8 @@ private fun OperationRow(
     tagColor: Color,
     title: String,
     status: String,
+    /** [V27-06] Краткий состав операции или оценка угрозы. */
+    detail: String? = null,
     actionLabel: String?,
     actionEnabled: Boolean,
     accent: Color,
@@ -526,13 +581,10 @@ private fun OperationRow(
     recallLabel: String? = null,
     onRecall: () -> Unit = {},
 ) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(VisorColors.SurfaceElevated.copy(alpha = 0.88f), RoundedCornerShape(2.dp))
-            .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+    VisorPanelShell(
+        accent = tagColor,
+        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 7.dp),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             Modifier.fillMaxWidth(),
@@ -543,13 +595,24 @@ private fun OperationRow(
                 VisorIcon(imageVector = icon, tint = tagColor, size = 12.dp)
             }
             VisorBadge(text = tag, color = tagColor)
+            // [V33-08] Крупнее и контрастнее: название операции, цель и
+            // налёты читаются на 800×360 при `1.0f` и `1.3f`.
             VisorText(
                 title,
-                style = VisorType.micro,
+                style = VisorType.telemetry,
                 color = VisorColors.TextPrimary,
-                // [V11-06] Название колонии/аномалии переносится, а не режется.
                 maxLines = 2,
                 modifier = Modifier.weight(1f),
+            )
+        }
+        if (detail != null) {
+            // Состав операции: флагман/корабли/груз или оценка угрозы рейда.
+            VisorText(
+                detail,
+                style = VisorType.micro,
+                color = VisorColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (progress != null) {
@@ -565,46 +628,41 @@ private fun OperationRow(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // [V11-06] Компактный таймер слева, кнопки у правого края:
-            // раньше таймер забирал `weight(1f)` и резал название колонии.
-            // [V24-10] Таймер больше не вылетает за правый край карточки на
-            // длинных маршрутах: строка занимает остаток ширины и режется
-            // многоточием, а блок кнопок справа имеет неужимаемую ширину.
+            // Крупный читаемый таймер (`MM:SS` / `HH:MM`) вместо мелкой подписи.
             VisorText(
                 status,
-                style = VisorType.micro,
-                color = if (status.startsWith("НА ОРБИТЕ")) tagColor else VisorColors.TextDim,
+                style = VisorType.label.copy(
+                    fontSize = 13.sp,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = if (status.startsWith("НА ОРБИТЕ")) tagColor else VisorColors.TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             if (recallLabel != null) {
-                VisorButton(
+                // Минимум 36–40 dp по высоте: ВЕРНУТЬ легко нажать большим пальцем.
+                VisorSecondaryButton(
                     label = recallLabel,
-                    accent = VisorColors.TextDim,
+                    accent = VisorColors.AccentPrimary,
                     onClick = onRecall,
-                    modifier = Modifier.widthIn(min = 58.dp).height(20.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.widthIn(min = 68.dp).heightIn(min = 38.dp),
                 )
             }
             if (actionLabel != null) {
                 VisorSecondaryButton(
                     label = actionLabel,
-                    accent = accent,
+                    accent = VisorColors.AccentPrimary,
                     enabled = actionEnabled,
                     leading = if (actionShowVcIcon) {
-                        {
-                            VisorIcon(
-                                imageVector = VisorIcons.ResourceVoidCores,
-                                tint = VisorColors.VoidCores,
-                                size = 10.dp,
-                            )
-                        }
+                        { HudGlyph(HudIcons.Core, 11.dp, VisorColors.VoidCores) }
                     } else {
                         null
                     },
                     onClick = onAction,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                    modifier = Modifier.widthIn(min = 78.dp).heightIn(min = 20.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.widthIn(min = 86.dp).heightIn(min = 38.dp),
                 )
             }
         }

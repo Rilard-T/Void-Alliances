@@ -37,6 +37,12 @@ data class ApkOtaState(
     val versionCode: Int = 0,
     val progress: Float = 0f,
     val detail: String? = null,
+    /**
+     * Новая сборка подтверждена (`version.json` прочитан и версия выше).
+     * Пока флаг стоит, стартовый гейт нельзя закрыть: `ERROR` после такого
+     * подтверждения — это сбой загрузки, а не «нет сети», и вход блокируется.
+     */
+    val updateConfirmed: Boolean = false,
 )
 
 /** Published by the `publish-ota` job next to the rolling release APK. */
@@ -82,7 +88,12 @@ object OtaUpdater {
     private const val MAX_METADATA_BYTES = 64L * 1024
     private const val MAX_APK_BYTES = 300L * 1024 * 1024
     private const val APK_MIME = "application/vnd.android.package-archive"
-    private const val UPDATE_DIR = "ota_update"
+    // [V27-10] Временный APK живёт в кэше: система может удалить его сама,
+    // а сейв игрока в `filesDir` остаётся нетронутым. Один файл на всё
+    // обновление перезаписывается, копии не накапливаются.
+    private const val UPDATE_DIR = "ota_updates"
+    /** Прежнее место загрузки (`filesDir/ota_update`): чистится на старте. */
+    private const val LEGACY_UPDATE_DIR = "ota_update"
     private const val APK_NAME = "void-alliances-starlight.apk"
     private const val USER_AGENT = "VoidAlliances-OTA/2"
 
@@ -102,7 +113,29 @@ object OtaUpdater {
     @Volatile private var downloadedApk: File? = null
 
     fun initialize(context: Context) {
-        appContext = context.applicationContext
+        val app = context.applicationContext
+        appContext = app
+        // [V27-10] Стартовая уборка: установленный APK уже новее любого
+        // скачанного файла, поэтому временные копии не нужны. Сейв игрока и
+        // кэш 3D-ассетов лежат в других каталогах и не затрагиваются.
+        runCatching { cleanupStaleApks(app) }
+            .onFailure { DevLog.warn(TAG, "OTA cleanup failed: $it") }
+    }
+
+    /**
+     * Удаляет скачанные `.apk` из `cacheDir/ota_updates` и старый каталог
+     * `filesDir/ota_update`. Файл обновления нужен только до установки:
+     * после перезапуска он всегда устарел.
+     */
+    private fun cleanupStaleApks(context: Context) {
+        downloadedApk = null
+        // Любой `.apk` в этих каталогах уже устарел: файл нужен только до установки.
+        File(context.cacheDir, UPDATE_DIR).listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".apk", ignoreCase = true) }
+            ?.forEach { runCatching { it.delete() } }
+        val legacy = File(context.filesDir, LEGACY_UPDATE_DIR)
+        legacy.listFiles()?.forEach { file -> runCatching { file.delete() } }
+        runCatching { legacy.delete() }
     }
 
     /**
@@ -149,6 +182,10 @@ object OtaUpdater {
         if (appContext == null) {
             return@withLock publish(ApkOtaState(phase = ApkOtaPhase.ERROR, detail = "OTA не инициализирован"))
         }
+        // [V34-06] Подтверждённое обновление переживает повторную проверку:
+        // сбой version.json не открывает вход в игру.
+        val previous = _state.value
+        val keepGate = previous.updateConfirmed || manifest != null
         _state.value = ApkOtaState(phase = ApkOtaPhase.CHECKING, detail = versionUrl())
 
         val result = try {
@@ -162,7 +199,13 @@ object OtaUpdater {
             // Причина и адрес видны сразу: таймаут, DNS, HTTP-код или JSON.
             val reason = "${describe(error)} · ${versionUrl()}"
             DevLog.warn(TAG, "APK OTA check failed: $reason")
-            ApkOtaState(phase = ApkOtaPhase.ERROR, detail = reason)
+            ApkOtaState(
+                phase = ApkOtaPhase.ERROR,
+                versionName = previous.versionName,
+                versionCode = previous.versionCode,
+                detail = reason,
+                updateConfirmed = keepGate,
+            )
         }
         DevLog.info(
             TAG,
@@ -175,6 +218,14 @@ object OtaUpdater {
         scope.launch { download() }
     }
 
+    /**
+     * `ПОВТОРИТЬ` на стартовом гейте: если версия уже найдена, повторяем
+     * загрузку, иначе заново проверяем `version.json`.
+     */
+    fun retry(scope: CoroutineScope) {
+        scope.launch { if (manifest != null) download() else check() }
+    }
+
     suspend fun download(): ApkOtaState = mutex.withLock {
         val context = appContext
             ?: return@withLock publish(ApkOtaState(phase = ApkOtaPhase.ERROR, detail = "OTA не инициализирован"))
@@ -184,8 +235,10 @@ object OtaUpdater {
             it.copy(phase = ApkOtaPhase.DOWNLOADING, progress = 0f, detail = "Подключение…")
         }
 
-        val target = File(File(context.filesDir, UPDATE_DIR), APK_NAME)
+        val target = File(File(context.cacheDir, UPDATE_DIR), APK_NAME)
         val result = try {
+            // Один файл на обновление: прошлая попытка перезаписывается.
+            runCatching { if (target.exists()) target.delete() }
             withContext(Dispatchers.IO) { downloadApk(remote, target) }
             downloadedApk = target
             ApkOtaState(
@@ -194,6 +247,8 @@ object OtaUpdater {
                 versionCode = remote.versionCode,
                 progress = 1f,
                 detail = "SHA-256 подтверждён",
+                // Сбой установщика после готового APK — тоже гейт, а не вход.
+                updateConfirmed = true,
             )
         } catch (error: CancellationException) {
             throw error
@@ -207,6 +262,8 @@ object OtaUpdater {
                 versionCode = remote.versionCode,
                 progress = 0f,
                 detail = reason,
+                // Обновление уже найдено: сбой загрузки не открывает вход в игру.
+                updateConfirmed = true,
             )
         }
         publish(result)
@@ -303,6 +360,7 @@ object OtaUpdater {
             versionName = remoteName,
             versionCode = remote.versionCode,
             detail = "Новая сборка: $why",
+            updateConfirmed = true,
         )
     }
 

@@ -71,6 +71,14 @@ fun StarSystem3DView(
     baseApproachToken: Int = 0,
     // [V27-01] Вход из ГАЛАКТИКИ/ИМПЕРИИ: камера сразу в целевом кадре базы.
     baseSnap: Boolean = false,
+    // [V39-04] Сдвиг центра проекции под Split-панель БАЗЫ: считается из её
+    // ширины, поэтому смена ширины не даёт скачка кадра. `null` — значение
+    // рендерера по умолчанию (`BASE_SCREEN_SHIFT_NDC`).
+    baseScreenShiftNdc: Float? = null,
+    // [V40-01] Автоповорот планет: `false`, пока на БАЗЕ выбран слот/здание
+    // (касание сферы ставит ту же паузу внутри `applyDrag`/touch).
+    // [V41a] Экран БАЗА выключает автоповорот сразу при открытии.
+    autoRotate: Boolean = true,
 ) {
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
     val activeSystemId = systemId ?: ownPlanet?.systemId
@@ -121,21 +129,22 @@ fun StarSystem3DView(
         // [V25-01] Экран БАЗА ведёт тот же рендерер: буфер слотов и
         // DEV-косметика выбранной колонии.
         renderer.baseProjection = baseProjection
+        renderer.autoRotate = autoRotate
+        if (baseScreenShiftNdc != null) renderer.baseScreenShiftNdc = baseScreenShiftNdc
         scene.basePlanetOverride = basePlanetOverride
     }
-    // [UX-03] Укрупнённый «настольный» масштаб карты системы: обзорная камера
-    // стартует на 28% ближе, поэтому планеты читаются крупнее, а орбитальные
-    // маркеры расходятся на боковые дуги без слипания в плотных системах.
-    // Дистанция остаётся в штатных пределах рендерера (1.0..18.0), pinch
-    // игрока работает поверх этого стартового масштаба.
-    LaunchedEffect(renderer) { renderer.applyZoom(MAP_OVERVIEW_ZOOM_BOOST) }
     // [V24-01] Смена системы: камера возвращается в обзор, GL-контекст остаётся.
     // [V26-03] Вход на БАЗУ из ГАЛАКТИКИ/ИМПЕРИИ меняет систему и режим в одном
     // кадре: сброс обзора сразу восстанавливает запрошенный зум к колонии.
+    // [UX-03] Стартовое приближение `× 1.28` уже включено в `OVERVIEW_DISTANCE`,
+    // поэтому отдельный `applyZoom` больше не нужен: двойное приближение
+    // давало разный масштаб системы до и после выхода с БАЗЫ.
     LaunchedEffect(activeSystemId) { renderer.resetToOverview(basePlanetId) }
-    LaunchedEffect(cameraFocus) { renderer.setCameraFocus(cameraFocus) }
     // [V25-01] Единый бесшовный зум к своей колонии и плавный возврат.
     // [V26-03] Токен подлёта повторяет запрос даже для той же колонии.
+    // [V38-03] Запрос БАЗЫ идёт ДО фокуса камеры: снимок кадра ставит режим
+    // колонии раньше, чем снятие фокуса вернёт обзорную дистанцию, поэтому
+    // при подходе к планете нет рывка «ближе-дальше-ближе».
     LaunchedEffect(basePlanetId, baseApproachToken, baseSnap) {
         if (baseSnap && basePlanetId != null) {
             renderer.snapToBase(basePlanetId)
@@ -143,6 +152,7 @@ fun StarSystem3DView(
             renderer.setBasePlanet(basePlanetId)
         }
     }
+    LaunchedEffect(cameraFocus) { renderer.setCameraFocus(cameraFocus) }
     LaunchedEffect(renderer, pullBackToken) {
         if (pullBackToken > 0) renderer.beginPullBack(pullBackPlanetId)
     }
@@ -274,6 +284,12 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         renderer.markActive()
+        // [V40-01] Палец на сфере останавливает автоповорот планет, чтобы пины
+        // построек не уезжали за горизонт во время жеста.
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> renderer.setTouchActive(true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> renderer.setTouchActive(false)
+        }
         scaleDetector.onTouchEvent(event)
         if (scaleDetector.isInProgress) {
             moved = true
@@ -322,6 +338,7 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                renderer.setTouchActive(false)
                 if (pinchGesture) {
                     // После зума камера должна остановиться там, где её оставили.
                     renderer.stopMomentum()
@@ -395,6 +412,3 @@ internal class AdaptiveRenderLoop(
 }
 
 private fun Color.toRgba(): Rgba = Rgba(red, green, blue, alpha)
-
-/** [UX-03] Стартовое приближение обзорной камеры карты системы (~+28%). */
-private const val MAP_OVERVIEW_ZOOM_BOOST = 1.28f
