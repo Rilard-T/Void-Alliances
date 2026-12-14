@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -349,10 +348,10 @@ fun SciFiTopBar(
     ) {
         // [V43-fit] Профиль, трапеция ресурсов и кнопки стоят в одном `Row`:
         // ширина делится слотами с весом, поэтому они не перекрываются.
-        // [V44f] `heightIn`: высота бара — минимум, а не предел. Крупные
-        // кнопки и шар из тюнера растягивают строку, а не обрезаются ею.
+        // [V45] Явная высота: контейнер не даёт дочерним fillMaxSize/fillMaxHeight
+        // раздуться на весь экран. Строка растёт под крупнейший элемент тюнера.
         Row(
-            Modifier.fillMaxWidth().heightIn(min = barHeight),
+            Modifier.fillMaxWidth().height(maxOf(tuner.topBarHeightDp, tuner.resHeightDp, tuner.topButtonsSizeDp).dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Слева: профиль на `hud_top_profile_bg` и контекстная подпись экрана.
@@ -367,7 +366,7 @@ fun SciFiTopBar(
                         min = (tuner.profileWidthDp * 0.8f).dp,
                         max = tuner.profileWidthDp.dp,
                     )
-                    .heightIn(min = barHeight)
+                    .height(barHeight)
                     .tunerTarget(TunerTarget.PROFILE),
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -410,7 +409,7 @@ fun SciFiTopBar(
             HudAssetBg(
                 asset = HudAssets.TopResourcesBg,
                 modifier = Modifier
-                    .heightIn(min = resHeight)
+                    .height(resHeight)
                     .widthIn(min = tuner.resTrapezoidMinWidthDp.dp)
                     .tunerTarget(TunerTarget.RESOURCES),
             ) {
@@ -508,7 +507,7 @@ fun SciFiTopBar(
                     HudPressSurface(
                         onClick = action.onClick,
                         modifier = Modifier
-                            .heightIn(min = barHeight)
+                            .height(barHeight)
                             .weight(1f, fill = false)
                             .widthIn(
                                 max = ((tuner.topButtonsSizeDp +
@@ -657,9 +656,9 @@ fun SciFiBottomDock(
         // [V43-fit] Один `Row` вместо трёх наложенных слоёв: кнопки слева,
         // трапеция дока и карточка `ФЛОТ` делят ширину и не перекрываются.
         val compact = maxWidth < 900.dp
-        // [V44f] `heightIn`: док тоже растёт под крупный шар и иконки.
+        // [V45] Явная высота дока: растёт под крупнейший из шара/крыльев.
         Row(
-            Modifier.fillMaxWidth().heightIn(min = dockHeight),
+            Modifier.fillMaxWidth().height(maxOf(tuner.dockHeightDp, tuner.dockWingHeightDp, tuner.dockOrbSizeDp).dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Слева: операции, `ДОМ` и утилита БАЗЫ.
@@ -745,7 +744,7 @@ fun SciFiBottomDock(
                 // [V41-fix] Контейнер по содержимому (крылья + шар), сам ассет
                 // рисуется через `Fit` и сохраняет пропорции `623 x 203`.
                 modifier = Modifier
-                    .heightIn(min = dockHeight)
+                    .height(dockHeight)
                     .widthIn(min = if (compact) 272.dp else 300.dp)
                     .tunerTarget(TunerTarget.DOCK),
             ) {

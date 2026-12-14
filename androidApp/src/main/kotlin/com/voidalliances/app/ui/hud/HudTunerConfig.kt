@@ -101,6 +101,9 @@ data class HudTunerConfig(
     val galaxyBorderAlpha: Float = 1f,
     val galaxyLineAlpha: Float = 1f,
 ) {
+    /** Псевдоним `resTrapezoidHeightDp` для совместимости с HUD-кодом. */
+    val resHeightDp: Float get() = resTrapezoidHeightDp
+
     /** Свет БАЗЫ: единичный вектор в базисе камеры (right, up, forward). */
     fun heroLightBasis(): Triple<Float, Float, Float> {
         val az = Math.toRadians(baseLightAzimuthDeg.toDouble())
