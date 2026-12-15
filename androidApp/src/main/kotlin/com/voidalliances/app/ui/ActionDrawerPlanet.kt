@@ -1308,12 +1308,8 @@ fun RemotePlanetActionContent(
                 tint = if (owner == null) VisorColors.TextDim else VisorColors.RivalAccent,
                 size = 14.dp,
             )
-            VisorText(
-                liveTargetPlanet.name.uppercase(Locale.US),
-                style = VisorType.label,
-                color = VisorColors.TextPrimary,
-                modifier = Modifier.weight(1f),
-            )
+            // [V51] Дубль имени убран: имя цели уже в шапке шторки.
+            Spacer(Modifier.weight(1f))
             if (underProtectorate) {
                 VisorBadge(text = "ЩИТ НОВИЧКА", color = VisorColors.VesperaSecondary)
             }

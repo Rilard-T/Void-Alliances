@@ -211,13 +211,17 @@ class LocalAuthoritativeServer(
             summary.troopsBuilt > 0 ||
             summary.missionsCompleted > 0 ||
             summary.raids > 0
+        // [V51] Запись «ОФЛАЙН: ПРОПУЩЕНО 0 МИН» в журнал не попадает:
+        // нужен реальный офлайн-период (минимум 1 минута), иначе при
+        // открытии приложения пишется мусорная нулевая строка.
+        val hasRealOfflinePeriod = summary.elapsedMs >= 60_000L
         fresh = if (summary.hasChanges) {
             fresh.copy(
                 lastOfflineSummary = summary,
                 // Минимальная индикация в существующем журнале: одна строка
                 // со структурированной сводкой офлайн-догона (только если есть
                 // ненулевые счётчики построек, кораблей, десанта, миссий или налётов).
-                empireEvents = if (hasSummaryCounters) {
+                empireEvents = if (hasSummaryCounters && hasRealOfflinePeriod) {
                     (fresh.empireEvents + EmpireEvent(
                         id = "evt_${UUID.randomUUID()}",
                         timestamp = start,
@@ -3987,6 +3991,16 @@ class LocalAuthoritativeServer(
         } else {
             seed
         }
+        // [V51] Чистим старые нулевые офлайн-записи «ПРОПУЩЕНО 0 МИН» из ленты
+        // журнала, чтобы они не оставались в сохранениях после обновления.
+        val cleanedEvents = if (loadedFromDisk) {
+            loaded.empireEvents.filterNot { event ->
+                event.kind == EmpireEventKind.OFFLINE_SUMMARY &&
+                    event.title.contains("ПРОПУЩЕНО 0 МИН")
+            }
+        } else {
+            loaded.empireEvents
+        }
         var migratedAlliances = loaded.alliances
         if (loadedFromDisk) {
             migratedAlliances = migratedAlliances.map { alliance ->
@@ -4040,7 +4054,8 @@ class LocalAuthoritativeServer(
         return loaded.copy(
             planets = updatedPlanets,
             fleets = updatedFleets,
-            alliances = migratedAlliances
+            alliances = migratedAlliances,
+            empireEvents = cleanedEvents,
         )
     }
 

@@ -936,6 +936,7 @@ fun VoidAlliancesApp(
                         showAlliances = galaxyShowAlliances,
                         showActivity = galaxyShowActivity,
                         actions = galaxyMapActions,
+                        hudScale = HudScalePrefs.factor(hudScalePercent),
                         onSystem = { system ->
                             if (demoState != null) {
                                 notice = "Демо-режим: вход в систему отключён"

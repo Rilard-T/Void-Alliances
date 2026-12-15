@@ -148,12 +148,14 @@ object GameStateSeed {
         // 4–5 планет с непересекающимися орбитами и уникальными id.
         val vegaPlanets = generateSystemPlanets(
             systemId = "system_vega",
+            systemName = "Vega Drift",
             planetCount = 4,
             seed = 7_301,
             now = now
         )
         val orionPlanets = generateSystemPlanets(
             systemId = "system_orion",
+            systemName = "Orion Spur",
             planetCount = 5,
             seed = 9_133,
             now = now
@@ -303,11 +305,19 @@ object GameStateSeed {
 
     private const val MINUTE_MS = 60_000L
 
-    private val planetNames = listOf(
-        "Astra", "Bellona", "Cinder", "Dione", "Erebus", "Fenrir", "Galen", "Hesper",
-        "Iris", "Juno", "Krios", "Lumen", "Mimir", "Nyx", "Oberon", "Pallas",
-        "Quill", "Rhea", "Sable", "Tethys"
-    )
+    /**
+     * Базовое имя планеты берётся из реального имени системы, а не из
+     * случайного чужого пула: `Vega Drift` -> `Vega 1..4`, `Orion Spur` ->
+     * `Orion 1..5`. Один язык и стиль внутри системы, без смешения кириллицы
+     * и латиницы и без названий чужих систем.
+     */
+    private fun planetBaseName(systemId: String, systemName: String?): String {
+        val source = systemName?.trim().orEmpty().ifEmpty {
+            systemId.removePrefix("system_").replace('_', ' ').trim()
+        }
+        val first = source.split(Regex("\\s+")).firstOrNull { it.isNotBlank() } ?: "System"
+        return first.replaceFirstChar { ch -> if (ch.isLowerCase()) ch.titlecase() else ch.toString() }
+    }
 
     /**
      * Детерминированная генерация планет новой системы.
@@ -321,11 +331,13 @@ object GameStateSeed {
         systemId: String,
         planetCount: Int,
         seed: Int,
-        now: Long
+        now: Long,
+        systemName: String? = null,
     ): List<Planet> {
         require(planetCount in 1..9) { "Номер орбиты должен укладываться в 1..9" }
         val rng = Random(seed)
         val short = systemId.removePrefix("system_")
+        val baseName = planetBaseName(systemId, systemName)
         return (1..planetCount).map { index ->
             val biome = Biome.entries[rng.nextInt(Biome.entries.size)]
             val guarded = rng.nextFloat() < 0.5f
@@ -333,7 +345,7 @@ object GameStateSeed {
                 id = "planet_${short}_$index",
                 systemId = systemId,
                 ownerId = if (guarded) "npc_${short}_$index" else null,
-                name = "${planetNames[rng.nextInt(planetNames.size)]} $index",
+                name = "$baseName $index",
                 biome = biome,
                 orbit = index,
                 resourceBonus = ResourceBonus(

@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
@@ -640,11 +641,12 @@ fun VisorModalBackdrop(
             }
         }
     }
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(VisorColors.Scrim.copy(alpha = backdropAlpha)),
     ) {
+        val screenMaxHeight = maxHeight
         // Sibling-подложка позади VisorPanel: ловит тапы только снаружи панели
         // и не мешает прокрутке/кликам внутри самой панели.
         Box(
@@ -682,12 +684,19 @@ fun VisorModalBackdrop(
             LocalInsideModalBackdrop provides true,
             LocalVisorModalBodyScale provides tuner.panelBodyTextScale.coerceIn(0.4f, 2.5f),
         ) {
+            // [V51] Контейнер модальных окон больше не растягивается на весь
+            // экран: высота адаптивная (`wrapContentHeight`), потолок — 0.86
+            // высоты экрана. При малом числе записей внизу не остаётся
+            // пустой тёмной полосы.
             BoxWithConstraints(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .safeDrawingPadding()
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
                     .then(if (applyImePadding) Modifier.imePadding() else Modifier)
+                    .safeDrawingPadding()
                     .padding(contentPadding)
+                    .heightIn(max = (screenMaxHeight * 0.86f).coerceAtLeast(200.dp))
+                    .wrapContentHeight(Alignment.CenterVertically)
                     .then(modalTransform),
                 contentAlignment = contentAlignment,
                 content = content,
