@@ -44,18 +44,19 @@ data class HudTunerConfig(
 
     // ---------- 2. ДОК: нижний док и нижние модули ----------
     val bottomMarginDp: Float = 12f,
-    // [A1-visual] Док по эталону Visor HUD v2.2: крупный шар `86 dp`.
-    val dockHeightDp: Float = 86f,
-    val dockOrbSizeDp: Float = 86f,
+    // [V49] Док по эталону Visor HUD v2.2: крупный шар `96 dp` и объёмные крылья.
+    val dockHeightDp: Float = 94f,
+    val dockOrbSizeDp: Float = 96f,
     val dockOrbLiftDp: Float = 10f,
     val dockOrbLabelGapDp: Float = 4f,
-    val dockWingWidthDp: Float = 116f,
-    val dockWingHeightDp: Float = 68f,
+    val dockWingWidthDp: Float = 124f,
+    val dockWingHeightDp: Float = 74f,
     val dockWingIconSizeDp: Float = 28f,
-    val opsChipWidthDp: Float = 150f,
-    val opsChipHeightDp: Float = 38f,
-    val fleetCardWidthDp: Float = 96f,
-    val fleetCardHeightDp: Float = 56f,
+    // [V49] Массивные тактические плитки `ОПЕРАЦИИ` / `ДОМ` / `🔧`.
+    val opsChipWidthDp: Float = 196f,
+    val opsChipHeightDp: Float = 54f,
+    val fleetCardWidthDp: Float = 186f,
+    val fleetCardHeightDp: Float = 104f,
     val opsOffsetX: Float = 0f,
     val opsOffsetY: Float = 0f,
     val fleetOffsetX: Float = 0f,
@@ -83,7 +84,8 @@ data class HudTunerConfig(
     val visorRailMarginDp: Float = 2f,
     val trapezoidGlowAlpha: Float = 0.30f,
     val panelBorderAlpha: Float = 1f,
-    val panelBgAlpha: Float = 1f,
+    // [V49] Плотная стеклянная заливка панелей, профиля и верхних кнопок.
+    val panelBgAlpha: Float = 0.92f,
     val hudButtonBorderAlpha: Float = 0f,
 
     // ---------- 4. МЕНЮ: панель БАЗЫ, шторки, модалки ----------
@@ -514,7 +516,7 @@ object HudTunerPrefs {
      * [A4] Версия дефолтов тюнера. Старые сохранённые значения сбрасываются,
      * чтобы новые дефолты `СИСТЕМЫ` применились без ручной чистки настроек.
      */
-    const val DEFAULTS_VERSION = 4
+    const val DEFAULTS_VERSION = 5
 
     fun load(context: Context): HudTunerConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

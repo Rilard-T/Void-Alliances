@@ -38,7 +38,7 @@ import com.voidalliances.app.ui.hud.HudColors
 import com.voidalliances.app.ui.hud.HudGlyph
 import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.app.ui.hud.HudAssets
-import com.voidalliances.app.ui.hud.HudProgressRow
+import com.voidalliances.app.ui.hud.HudPressSurface
 import com.voidalliances.app.ui.hud.HudTabs
 import com.voidalliances.app.ui.hud.LocalHudChromeV41
 import com.voidalliances.app.ui.hud.V41ActionButton
@@ -1561,33 +1561,39 @@ fun PlanetBaseSplitPanel(
             // концепт `Planet Base` держит её под вкладками на любом размере.
             if (!compact || v41) {
                 val production = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
-                // [V43] Цифры добычи и склада одной строкой в две части: без
-                // обрезки `ДОБЫЧ…` / `СКЛАД: …` на узкой панели.
+                val productionPerHourTotal =
+                    (production.metal + production.gas + production.crystals) * Economy.SECONDS_PER_HOUR
+                val storedTotal =
+                    planet.resources.metal + planet.resources.gas + planet.resources.crystals
+                // [V49] Два аккуратных тактических колодца рядом:
+                // `ДОБЫЧА: +X/ч` и `СКЛАД: Y`.
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HudGlyph(HudIcons.Pickaxe, 13.dp, HudColors.Accent)
-                    VisorText(
-                        "+${formatAmount(production.metal * Economy.SECONDS_PER_HOUR)}/ч",
-                        style = VisorType.micro,
-                        color = accent,
-                        maxLines = 1,
-                    )
-                    HudGlyph(HudIcons.Box, 13.dp, HudColors.Accent)
-                    VisorText(
-                        "MTL ${formatAmount(planet.resources.metal)} · " +
-                            "GAS ${formatAmount(planet.resources.gas)} · " +
-                            "CRY ${formatAmount(planet.resources.crystals)}",
-                        style = VisorType.micro,
-                        color = VisorColors.TextPrimary,
-                        // [A1-visual] Сводка склада всегда в одну строку:
-                        // на `105%` число `CRY` не падает на вторую строку.
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
+                    VisorStatWell(modifier = Modifier.weight(1f)) {
+                        HudGlyph(HudIcons.Pickaxe, 12.dp, accent)
+                        VisorText(
+                            "ДОБЫЧА: +${formatAmount(productionPerHourTotal)}/ч",
+                            style = VisorType.micro,
+                            color = accent,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    VisorStatWell(modifier = Modifier.weight(1f)) {
+                        HudGlyph(HudIcons.Box, 12.dp, accent)
+                        VisorText(
+                            "СКЛАД: ${formatAmount(storedTotal)}",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
             when (selectedTab) {
@@ -1709,6 +1715,28 @@ fun PlanetBaseSplitPanel(
                                 }
                             }
                         }
+                        // [V49] Тонкий закреплённый футер: список слотов не обрывается
+                        // резко по нижней кромке шторки.
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val builtCount = planet.slots.count { it.type != null }
+                            VisorText(
+                                "СЛОТЫ: $builtCount / ${planet.slots.size}",
+                                style = VisorType.micro,
+                                color = VisorColors.TextDim,
+                                maxLines = 1,
+                            )
+                            VisorText(
+                                "ВЫБЕРИТЕ ПОСТРОЙКУ",
+                                style = VisorType.micro,
+                                color = VisorColors.TextDim,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
                 BasePlanetTab.FLEET -> {
@@ -1737,8 +1765,8 @@ fun PlanetBaseSplitPanel(
  * Слот колонии в едином списке вкладки «ПОСТРОЙКИ»: иконка, имя, уровень,
  * прогресс/таймер, выработка и компактное действие справа.
  *
- * [V27-07] Переведён на `HudProgressRow` HUD v2.1: строка занимает ~38 dp,
- * поэтому в панель влезает 5–6 построек без прокрутки.
+ * [V49] Своя компактная строка со шкалой уровня/прогресса под названием,
+ * ценой на кнопке действия и выработкой справа: в панель влезает 5–6 построек.
  */
 @Composable
 private fun BaseSlotRow(
@@ -1825,72 +1853,149 @@ private fun BaseSlotRow(
     // Одна компактная кнопка справа: ускорить стройку или начать улучшение.
     val canUpgrade = type != null && type != BuildingType.HQ && !slot.isUpgrading &&
         !needsRepair && slot.level > 0
+    val speedupCost = if (slot.isUpgrading) {
+        balanceConfig.speedup.costForMs(remainingMs ?: 0L, SpeedupKind.STANDARD)
+    } else {
+        0L
+    }
+    val upgradePriceLabel = if (canUpgrade && type != null) {
+        val cost = Economy.upgradeCost(type, slot.level)
+        when {
+            cost.metal > 0.0 -> "${formatAmount(cost.metal)} MTL"
+            cost.gas > 0.0 -> "${formatAmount(cost.gas)} GAS"
+            cost.crystals > 0.0 -> "${formatAmount(cost.crystals)} CRY"
+            else -> null
+        }
+    } else {
+        null
+    }
+    // [V49] На кнопке действия — цена: `УЛУЧШИТЬ · 12K MTL` / `УСКОРИТЬ · 4 VC`.
     val actionLabel = when {
-        slot.isUpgrading -> "УСКОРИТЬ"
-        canUpgrade -> "УЛУЧШИТЬ"
+        slot.isUpgrading -> if (speedupCost > 0L) {
+            "УСКОРИТЬ · ${formatAmount(speedupCost.toDouble())} VC"
+        } else {
+            "УСКОРИТЬ"
+        }
+        canUpgrade -> listOfNotNull("УЛУЧШИТЬ", upgradePriceLabel).joinToString(" · ")
         else -> null
     }
+    val levelBarFraction: Float = when {
+        upgradeProgress != null -> upgradeProgress
+        type != null -> {
+            val cap = balanceConfig.levels.maxLevelFor(type).coerceAtLeast(1)
+            (slot.effectiveLevel.toFloat() / cap.toFloat()).coerceIn(0f, 1f)
+        }
+        else -> 0f
+    }
+    // [V49] Выработка справа, когда кнопки действия нет.
+    val productionGainLabel: String? = if (
+        type != null && slot.effectiveLevel > 0 && !slot.isUpgrading &&
+        (type == BuildingType.METAL_MINE || type == BuildingType.GAS_EXTRACTOR ||
+            type == BuildingType.CRYSTAL_SYNTHESIZER)
+    ) {
+        "+${formatAmount(Economy.productionPerHour(type, slot.effectiveLevel, planet.hqLevel))}/ч"
+    } else {
+        null
+    }
+    val trailingGain = productionGainLabel ?: if (actionLabel == null) effectLine else null
     val v41 = LocalHudChromeV41.current
-    // [V43] Название без хвоста `· ур. N`: уровень уходит в бейдж-подпись,
+    // [V43] Название без хвоста `· ур. N`: уровень уходит в подпись,
     // поэтому `МЕТАЛЛ`, `КРИСТАЛЛ`, `СКЛАД` больше не обрезаются.
     val levelCaption = if (type != null) "УР. ${slot.effectiveLevel}" else null
     val rowCaption = listOfNotNull(levelCaption, caption).joinToString(" · ").ifBlank { null }
     val rowHeightDp = com.voidalliances.app.ui.hud.LocalHudTuner.current
         .drawerRowHeightDp.dp.coerceAtLeast(if (compact) 28.dp else 32.dp)
-    Box(Modifier.fillMaxWidth()) {
-        HudProgressRow(
-            title = title,
-            modifier = Modifier.fillMaxWidth().heightIn(min = rowHeightDp),
-            dense = true,
-            vectorIcon = type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
-            iconTint = when {
-                needsRepair -> HudColors.Warning
-                type == null -> HudColors.TextSecondary
-                else -> accent
-            },
-            caption = rowCaption,
-            progress = upgradeProgress,
-            onClick = onClick,
-            trailing = if (actionLabel != null) {
-                {
-                    if (v41) {
-                        V41ActionButton(
-                            label = actionLabel,
-                            onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
-                            // [V46c] Кнопка чуть ниже строки, чтобы итоговая высота строки
-                            // точно соответствовала `drawerRowHeightDp`.
-                            height = (rowHeightDp - 8.dp).coerceAtLeast(if (compact) 22.dp else 24.dp),
-                        )
-                    } else {
-                        VisorSecondaryButton(
-                            label = actionLabel,
-                            accent = accent,
-                            onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
-                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
-                            modifier = Modifier.heightIn(min = if (compact) 22.dp else 26.dp),
-                        )
-                    }
+    HudPressSurface(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = rowHeightDp)
+            .hudPanel(cut = 7.dp, glow = false),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            HudGlyph(
+                icon = type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
+                size = 20.dp,
+                tint = when {
+                    needsRepair -> HudColors.Warning
+                    type == null -> HudColors.TextSecondary
+                    else -> accent
+                },
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                VisorText(
+                    title.uppercase(Locale.US),
+                    style = VisorType.label,
+                    color = if (type == null) VisorColors.TextSecondary else VisorColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                // [V49] Тонкая горизонтальная циановая шкала уровня/прогресса
+                // сразу под названием: середина строки больше не пустует.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(VisorColors.Hairline, RoundedCornerShape(1.dp)),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(levelBarFraction.coerceIn(0f, 1f))
+                            .height(2.dp)
+                            .background(
+                                if (upgradeProgress != null) {
+                                    VisorColors.AccentHighlight
+                                } else {
+                                    VisorColors.AccentPrimary
+                                },
+                                RoundedCornerShape(1.dp),
+                            ),
+                    )
                 }
-            } else {
-                null
-            },
-        )
-        // [V47] Тонкая циановая полоса прогресса строящегося/улучшающегося здания.
-        if (upgradeProgress != null) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .background(VisorColors.Hairline),
-            )
-            Box(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth(upgradeProgress.coerceIn(0f, 1f))
-                    .height(2.dp)
-                    .background(VisorColors.AccentHighlight),
-            )
+                if (rowCaption != null) {
+                    VisorText(
+                        rowCaption,
+                        style = VisorType.micro,
+                        color = VisorColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (actionLabel != null) {
+                if (v41) {
+                    V41ActionButton(
+                        label = actionLabel,
+                        onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
+                        height = (rowHeightDp - 8.dp).coerceAtLeast(if (compact) 24.dp else 28.dp),
+                    )
+                } else {
+                    VisorSecondaryButton(
+                        label = actionLabel,
+                        accent = accent,
+                        onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
+                        modifier = Modifier.heightIn(min = if (compact) 22.dp else 26.dp),
+                    )
+                }
+            } else if (trailingGain != null) {
+                VisorText(
+                    trailingGain,
+                    style = VisorType.micro,
+                    color = accent,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 112.dp),
+                )
+            }
         }
     }
 }

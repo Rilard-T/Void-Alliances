@@ -89,7 +89,7 @@ fun HudOverlay(
     modifier: Modifier = Modifier,
     referenceHeight: Float = 640f,
     /**
-     * [V27-05] Пользовательский масштаб HUD из настроек: `0.85f / 0.95f / 1.05f`.
+     * [V27-05] Пользовательский масштаб HUD из настроек: `0.90f / 1.00f / 1.10f`.
      * Меняет только размеры HUD поверх карты: карта и 3D-сцена не масштабируются.
      */
     userScale: Float = 1f,
@@ -101,9 +101,9 @@ fun HudOverlay(
     bottomEnd: @Composable () -> Unit = {},
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
-        // Пресеты не опускаются ниже 85%: шрифт остаётся не меньше 10–11 sp,
+        // Пресеты не опускаются ниже 90%: шрифт остаётся не меньше 10–11 sp,
         // а зоны нажатия ключевых кнопок — не меньше 44 dp.
-        val scale = constraints.maxHeight / referenceHeight * userScale.coerceIn(0.85f, 1.05f)
+        val scale = constraints.maxHeight / referenceHeight * userScale.coerceIn(0.90f, 1.10f)
         CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) {
             Box(Modifier.fillMaxSize()) {
                 // [V27-02] Вырез камеры учитывают только элементы у краёв. Центр
@@ -129,7 +129,7 @@ fun HudOverlay(
 }
 
 /**
- * [V38-01] Единый масштаб HUD (`85 / 95 / 105%`) для окон, которые живут
+ * [V38-01] Единый масштаб HUD (`90 / 100 / 110%`) для окон, которые живут
  * вне `HudOverlay`: модалки верхнего слоя и правая панель `БАЗЫ`.
  *
  * Плотность умножается на пресет, поэтому `dp`, `sp` и отступы внутри окон
@@ -142,7 +142,7 @@ fun HudScaleScope(
     content: @Composable () -> Unit,
 ) {
     val base = LocalDensity.current
-    val factor = userScale.coerceIn(0.85f, 1.05f)
+    val factor = userScale.coerceIn(0.90f, 1.10f)
     CompositionLocalProvider(
         LocalDensity provides Density(base.density * factor, base.fontScale),
     ) { content() }

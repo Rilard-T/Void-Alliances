@@ -498,7 +498,7 @@ fun SettingsDialog(
     playerFaction: Faction = Faction.AEGIS,
     themeMode: UiThemeMode = UiThemeMode.BY_SPECIES,
     onSelectThemeMode: (UiThemeMode) -> Unit = {},
-    /** [V27-05] Масштаб HUD: `85 / 95 / 105%`, по умолчанию `95%`. */
+    /** [V27-05] Масштаб HUD: `90 / 100 / 110%`, по умолчанию `100%`. */
     hudScale: Int = HudScalePrefs.DEFAULT,
     onSelectHudScale: (Int) -> Unit = {},
     debugPlanetName: String = "",
@@ -761,11 +761,7 @@ fun SettingsDialog(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             HudScalePrefs.PRESETS.forEach { preset ->
-                                val label = when (preset) {
-                                    85 -> "85%"
-                                    105 -> "105%"
-                                    else -> "95%"
-                                }
+                                val label = "$preset%"
                                 VisorChip(
                                     label = label,
                                     selected = hudScale == preset,

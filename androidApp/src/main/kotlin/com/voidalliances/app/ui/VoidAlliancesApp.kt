@@ -4903,7 +4903,6 @@ private fun V41HudTopBar(
     // (Контракты, Технологии, Журнал событий, Настройки), на `ГАЛАКТИКЕ` — 6
     // (плюс Поиск и Закладки). Скорости `1x` в баре больше нет.
     val galaxyScreen = contextLabel.startsWith("ГАЛАКТИКА")
-    val baseScreen = contextLabel.startsWith("БАЗА")
     val visibleActions = if (galaxyScreen) {
         actions.take(6)
     } else {
@@ -4917,7 +4916,8 @@ private fun V41HudTopBar(
         actions = visibleActions,
         profileAlert = profileAlert,
         onProfileClick = onProfileClick,
-        onSigmaClick = onSigmaClick.takeUnless { baseScreen },
+        // [V49] `Σ` обязательна на всех экранах, включая `БАЗУ`.
+        onSigmaClick = onSigmaClick,
         maxActions = if (galaxyScreen) 6 else 4,
     )
 }
