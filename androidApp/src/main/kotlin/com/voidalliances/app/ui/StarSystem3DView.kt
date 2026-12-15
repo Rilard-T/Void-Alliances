@@ -164,22 +164,32 @@ fun StarSystem3DView(
     // [V38-03] Запрос БАЗЫ идёт ДО фокуса камеры: снимок кадра ставит режим
     // колонии раньше, чем снятие фокуса вернёт обзорную дистанцию, поэтому
     // при подходе к планете нет рывка «ближе-дальше-ближе».
+    var glView by remember { mutableStateOf<StarSystemGlSurfaceView?>(null) }
     LaunchedEffect(basePlanetId, baseApproachToken, baseSnap) {
         if (baseSnap && basePlanetId != null) {
             renderer.snapToBase(basePlanetId)
         } else {
             renderer.setBasePlanet(basePlanetId)
         }
+        glView?.wakeRender()
     }
-    LaunchedEffect(cameraFocus) { renderer.setCameraFocus(cameraFocus) }
+    LaunchedEffect(cameraFocus) {
+        renderer.setCameraFocus(cameraFocus)
+        glView?.wakeRender()
+    }
     LaunchedEffect(renderer, pullBackToken) {
-        if (pullBackToken > 0) renderer.beginPullBack(pullBackPlanetId)
+        if (pullBackToken > 0) {
+            renderer.beginPullBack(pullBackPlanetId)
+            glView?.wakeRender()
+        }
     }
     // [A4] Вход в `СИСТЕМУ` и закрытие панелей: камера строго в центр звезды.
     LaunchedEffect(renderer, systemResetToken) {
-        if (systemResetToken > 0) renderer.resetSystemView()
+        if (systemResetToken > 0) {
+            renderer.resetSystemView()
+            glView?.wakeRender()
+        }
     }
-    var glView by remember { mutableStateOf<StarSystemGlSurfaceView?>(null) }
     // [V44b] Ползунки тюнера применяются на GL-потоке и сразу просят кадр:
     // без этого изменения 3D ждали ближайшего жеста или перехода камеры.
     LaunchedEffect(tuner, glView) { glView?.applyTuner(tuner) }
@@ -298,6 +308,15 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
 
     internal val loop = AdaptiveRenderLoop(this, isActive = { renderer.isCameraActive() })
 
+    /** [V55] Немедленно разбудить GL-цикл и запросить следующий кадр (без задержки отлёта). */
+    fun wakeRender() {
+        renderer.markActive()
+        if (!renderPaused && isAttachedToWindow) {
+            loop.start()
+            requestRender()
+        }
+    }
+
     /** [V44b] Новый конфиг `HUD & 3D TUNER`: GL-поток + мгновенный кадр. */
     fun applyTuner(config: HudTunerConfig) {
         queueEvent {
@@ -369,7 +388,8 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
                     return true
                 }
                 val dx = event.x - lastX
-                val dy = event.y - lastY
+                // [V55] В планетарном режиме вертикальный свайп полностью отключён (`dy = 0f`).
+                val dy = if (renderer.isPlanetaryMode()) 0f else event.y - lastY
                 renderer.applyDrag(dx, dy)
                 lastX = event.x
                 lastY = event.y

@@ -202,8 +202,8 @@ private const val BASE_EXIT_MS = 240L
 /** [V50] Выезд шторки чужой планеты до старта отлёта камеры, мс. */
 private const val REMOTE_DRAWER_EXIT_MS = 200L
 
-/** [V50] Хвост отлёта камеры с планеты: скрывает ПРОЛОГ/ВАРП-МАЯК до конца движения. */
-private const val PLANET_DEPARTURE_MS = 560L
+/** [V55] Хвост отлёта камеры с планеты (совпадает с `BASE_EXIT_MS`): скрывает ПРОЛОГ/ромбы на время отлёта. */
+private const val PLANET_DEPARTURE_MS = 420L
 
 /**
  * Корневой экран Void Alliances.
@@ -545,7 +545,7 @@ fun VoidAlliancesApp(
         }
     }
 
-    /** [V50] Выход из планетарного зума СИСТЕМЫ в обзор `(0, 0, 0)`. */
+    /** [V55] Выход из планетарного зума СИСТЕМЫ в обзор `(0, 0, 0)` немедленно в тот же кадр. */
     fun closePlanetFocus() {
         if (scale != MapScale.SYSTEM) {
             clearSelection()
@@ -554,19 +554,12 @@ fun VoidAlliancesApp(
         val leavingRemote = selectedRemotePlanetId
         val wasFocused = leavingRemote != null || approachPlanetId != null || pendingRemoteExitId != null
         approachPlanetId = null
+        pendingRemoteExitId = null
+        remoteExitToken++
         clearSelection()
-        if (leavingRemote != null) {
-            // Сначала уезжает шторка, затем начинается плавный отлёт камеры.
-            pendingRemoteExitId = leavingRemote
-            val token = ++remoteExitToken
-            scope.launch {
-                delay(REMOTE_DRAWER_EXIT_MS)
-                if (remoteExitToken == token && pendingRemoteExitId == leavingRemote) {
-                    pendingRemoteExitId = null
-                    beginPlanetDeparture()
-                }
-            }
-        } else if (wasFocused) {
+        if (wasFocused) {
+            // [V55] Немедленный плавный отлёт камеры в Overview в тот же кадр без паузы.
+            systemPullBackToken++
             beginPlanetDeparture()
         } else {
             systemResetToken++
@@ -937,6 +930,7 @@ fun VoidAlliancesApp(
                         showActivity = galaxyShowActivity,
                         actions = galaxyMapActions,
                         hudScale = HudScalePrefs.factor(hudScalePercent),
+                        gesturesEnabled = !modalOpen,
                         onSystem = { system ->
                             if (demoState != null) {
                                 notice = "Демо-режим: вход в систему отключён"
@@ -959,7 +953,6 @@ fun VoidAlliancesApp(
                         now = now,
                         modifier = Modifier
                             .fillMaxSize()
-                            .windowInsetsPadding(safeInsets)
                             .zIndex(2f),
                     )
                 }
@@ -1317,14 +1310,13 @@ fun VoidAlliancesApp(
                                 // [V43] Плоская кнопка `ИМПЕРИЯ · N` убрана: угол
                                 // перегружен, на концепте её нет. Вход в `ИМПЕРИЮ`
                                 // остаётся по тапу на `Σ` в капсуле ресурсов.
-                                // [V43] Чип виден только при закрытой шторке: иначе он
-                                // мелькает на входе в планету, пока открывается панель.
+                                // [V55] Единая кнопка возврата `← СИСТЕМА` / `← ОБЗОР СИСТЕМЫ`
+                                // в левом верхнем углу строго под `ECHO`.
                                 if (!modalOpen &&
                                     (focusedPlanetId != null || (systemCameraFocus != null && !overlayOpen))
                                 ) {
-                                    HudChip(
-                                        text = if (focusedPlanetId != null) "← СИСТЕМА" else "← Обзор системы",
-                                        compact = true,
+                                    HudBackButton(
+                                        label = if (focusedPlanetId != null) "СИСТЕМА" else "ОБЗОР СИСТЕМЫ",
                                         onClick = { closePlanetFocus() },
                                     )
                                 }
@@ -1466,30 +1458,23 @@ fun VoidAlliancesApp(
                             ) {
                                 if (!overlayOpen) {
                                     val systemBeacon = state.warpBeacons[activeSystemId]
-                                    val beaconAccent = when {
-                                        systemBeacon == null -> HudTokens.TextSecondary
-                                        systemBeacon.isOperational(
-                                            state.balanceConfig.warpBeacons.operationalIntegrityFloor,
-                                        ) -> HudTokens.BorderActive
-                                        else -> HudTokens.BadgeAmber
-                                    }
-                                    val beaconLabel = when {
-                                        systemBeacon == null -> "Варп-маяк · Не построен"
-                                        systemBeacon.isOperational(
-                                            state.balanceConfig.warpBeacons.operationalIntegrityFloor,
-                                        ) -> "Варп-маяк · Активен"
-                                        else -> "Варп-маяк · Повреждён ${systemBeacon.integrity}%"
-                                    }
-                                    val beaconPlanet = state.planets.firstOrNull {
-                                        it.ownerId == state.player.id && it.systemId == activeSystemId
-                                    }
-                                    // [V50] Без активной варп-цели (маяк/колония/варп-флот)
-                                    // плашка `ВАРП-МАЯК · НЕТ ЦЕЛИ` не показывается.
-                                    val hasWarpTarget = systemBeacon != null || beaconPlanet != null ||
-                                        state.crossSystemLegs(activeSystemId).isNotEmpty()
-                                    if (hasWarpTarget && focusedPlanetId == null &&
+                                    // [V55] Чистый левый нижний угол над `ОПЕРАЦИИ · 0`:
+                                    // показываем статус маяка только если маяк реально построен.
+                                    if (systemBeacon != null && focusedPlanetId == null &&
                                         pendingRemoteExitId == null && !planetDepartureActive
                                     ) {
+                                        val isOp = systemBeacon.isOperational(
+                                            state.balanceConfig.warpBeacons.operationalIntegrityFloor,
+                                        )
+                                        val beaconAccent = if (isOp) HudTokens.BorderActive else HudTokens.BadgeAmber
+                                        val beaconLabel = if (isOp) {
+                                            "Варп-маяк · Активен"
+                                        } else {
+                                            "Варп-маяк · Повреждён ${systemBeacon.integrity}%"
+                                        }
+                                        val beaconPlanet = state.planets.firstOrNull {
+                                            it.ownerId == state.player.id && it.systemId == activeSystemId
+                                        }
                                         HudStatusStrip(
                                             text = beaconLabel,
                                             color = beaconAccent,
@@ -1819,34 +1804,22 @@ fun VoidAlliancesApp(
                                 // старый дублирующий чип варп-маяка в MapLayers удалён, а тап по полосе
                                 // открывает карточку своей колонии системы.
                                 val systemBeacon = state.warpBeacons[activeSystemId]
-                                val beaconAccent = when {
-                                    systemBeacon == null -> HudColors.TextSecondary
-                                    systemBeacon.isOperational(
-                                        state.balanceConfig.warpBeacons.operationalIntegrityFloor,
-                                    ) -> HudColors.Accent
-                                    else -> HudColors.Warning
-                                }
-                                val beaconLabel = when {
-                                    systemBeacon == null -> "Варп-маяк · Не построен"
-                                    systemBeacon.isOperational(
-                                        state.balanceConfig.warpBeacons.operationalIntegrityFloor,
-                                    ) -> "Варп-маяк · Активен"
-                                    else -> "Варп-маяк · Повреждён ${systemBeacon.integrity}%"
-                                }
-                                val beaconPlanet = state.planets.firstOrNull {
-                                    it.ownerId == state.player.id && it.systemId == activeSystemId
-                                }
-                                // [V50] Без активной варп-цели плашка не показывается.
-                                val hasWarpTarget = systemBeacon != null || beaconPlanet != null ||
-                                    state.crossSystemLegs(activeSystemId).isNotEmpty()
-                                // [V27-06] Левый низ освобождён под `ВАРП-МАЯК`: чип
-                                // `ОПЕРАЦИИ · N` переехал наверх, под верхний бар.
-                                // [V31-02] Тап по статусу маяка работает только при своей
-                                // колонии в активной системе. Иначе статус — индикатор
-                                // без действия и без отклика на нажатие.
-                                if (hasWarpTarget && focusedPlanetId == null &&
+                                // [V55] Чистый левый нижний угол: полоса маяка только если маяк построен.
+                                if (systemBeacon != null && focusedPlanetId == null &&
                                     pendingRemoteExitId == null && !planetDepartureActive
                                 ) {
+                                    val isOp = systemBeacon.isOperational(
+                                        state.balanceConfig.warpBeacons.operationalIntegrityFloor,
+                                    )
+                                    val beaconAccent = if (isOp) HudColors.Accent else HudColors.Warning
+                                    val beaconLabel = if (isOp) {
+                                        "Варп-маяк · Активен"
+                                    } else {
+                                        "Варп-маяк · Повреждён ${systemBeacon.integrity}%"
+                                    }
+                                    val beaconPlanet = state.planets.firstOrNull {
+                                        it.ownerId == state.player.id && it.systemId == activeSystemId
+                                    }
                                     HudStatusStrip(
                                         text = beaconLabel,
                                         color = beaconAccent,
@@ -1963,13 +1936,9 @@ fun VoidAlliancesApp(
                         // Возвращает на `СИСТЕМУ` и сбрасывает камеру к центру звезды.
                         topStart = {
                             Column(
-                                Modifier.padding(
-                                    top = hudTopInsetBelowBar,
-                                    start = hudTunerConfig.safeLeftDp.dp,
-                                ),
+                                Modifier.padding(top = hudTopInsetBelowBar),
                             ) {
-                                // [V50] Плашка профиля `ECHO` на `БАЗЕ` — в верхнем баре
-                                // (`V41HudTopBar`), кнопка `← СИСТЕМА` стоит строго под ней.
+                                // [V55] Единая позиция `← СИСТЕМА` строго под `ECHO` (без двойного отступа).
                                 HudBackButton(
                                     label = "СИСТЕМА",
                                     onClick = {
@@ -2297,24 +2266,8 @@ fun VoidAlliancesApp(
                                             onClick = { galaxyShowCosmos = false; galaxyShowAlliances = false; galaxyShowActivity = true },
                                         )
                                     }
-                                    // [V53] Быстрый доступ к колониям и империи — компактный ряд
-                                    // прямо под вкладками, а не над нижним доком.
-                                    if (ownedPlanets.isNotEmpty()) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            HudChip(
-                                                text = "Колонии · ${ownedPlanets.size}",
-                                                compact = true,
-                                                leading = { HudGlyph(HudIcons.NavBase, 16.dp, HudTokens.BorderActive) },
-                                                onClick = { galaxyMapActions.openColonies() },
-                                            )
-                                            HudChip(
-                                                text = "Империя · ${ownedPlanets.size}",
-                                                compact = true,
-                                                leading = { HudGlyph(HudIcons.Emblem, 16.dp) },
-                                                onClick = { showEmpireOverview = true },
-                                            )
-                                        }
-                                    }
+                                    // [V55] Строго один ряд вкладок под `ECHO` (как на Galaxy Map):
+                                    // 3-й ряд `КОЛОНИИ · N / ИМПЕРИЯ` убран (Империя по `Σ`, Колонии в Поиске).
                                 }
                                 if (!overlayOpen && (galaxyShowAlliances || galaxyShowActivity)) {
                                     // [V47] Легенда компактно под верхними вкладками,
@@ -2556,24 +2509,7 @@ fun VoidAlliancesApp(
                                             onClick = { galaxyShowCosmos = false; galaxyShowAlliances = false; galaxyShowActivity = true },
                                         )
                                     }
-                                    // [V53] Быстрый доступ к колониям и империи — компактный ряд
-                                    // прямо под вкладками, а не над нижним доком.
-                                    if (ownedPlanets.isNotEmpty()) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            HudChip(
-                                                text = "Колонии · ${ownedPlanets.size}",
-                                                compact = true,
-                                                leading = { HudGlyph(HudIcons.NavBase, 16.dp, HudColors.Accent) },
-                                                onClick = { galaxyMapActions.openColonies() },
-                                            )
-                                            HudChip(
-                                                text = "Империя · ${ownedPlanets.size}",
-                                                compact = true,
-                                                leading = { HudGlyph(HudIcons.Emblem, 16.dp) },
-                                                onClick = { showEmpireOverview = true },
-                                            )
-                                        }
-                                    }
+                                    // [V55] Строго один ряд вкладок под `ECHO` (без 3-го ряда `КОЛОНИИ / ИМПЕРИЯ`).
                                     if (galaxyShowAlliances || galaxyShowActivity) {
                                         // [V47] Легенда компактно под верхними вкладками.
                                         GalaxyMapLegend(

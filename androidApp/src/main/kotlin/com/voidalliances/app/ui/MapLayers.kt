@@ -1447,32 +1447,37 @@ private fun parseGalaxyCoords(raw: String): Pair<Double, Double>? {
 }
 
 /**
- * [V46] Органический замкнутый контур зоны влияния вокруг системы или кластера:
- * детерминированные гармоники вместо жёсткого пунктирного круга.
+ * [V55] Органический замкнутый Bezier-контур зоны влияния (Catmull-Rom → cubicTo):
+ * плавные C¹-кривые без резких треугольных полигонов и углов.
  */
 private fun buildOrganicZonePath(
     center: Offset,
     baseRadius: Float,
     seed: Float,
-    segments: Int = 36,
+    segments: Int = 14,
 ): Path {
-    val pts = Array(segments) { i ->
-        val theta = (2.0 * PI * i / segments).toFloat()
+    val n = segments.coerceAtLeast(8)
+    val pts = Array(n) { i ->
+        val theta = (2.0 * PI * i / n).toFloat()
         val wave = 1f +
-            0.09f * sin(theta * 3f + seed) +
-            0.055f * cos(theta * 5f - seed * 1.7f) +
-            0.03f * sin(theta * 2f + seed * 0.6f)
+            0.11f * sin(theta * 2f + seed) +
+            0.075f * cos(theta * 3f - seed * 1.4f) +
+            0.035f * sin(theta * 4f + seed * 0.7f)
         val r = baseRadius * wave
         Offset(center.x + cos(theta) * r, center.y + sin(theta) * r)
     }
     return Path().apply {
-        val firstMid = Offset((pts[segments - 1].x + pts[0].x) * 0.5f, (pts[segments - 1].y + pts[0].y) * 0.5f)
-        moveTo(firstMid.x, firstMid.y)
-        for (i in 0 until segments) {
-            val cur = pts[i]
-            val next = pts[(i + 1) % segments]
-            val mid = Offset((cur.x + next.x) * 0.5f, (cur.y + next.y) * 0.5f)
-            quadraticTo(cur.x, cur.y, mid.x, mid.y)
+        moveTo(pts[0].x, pts[0].y)
+        for (i in 0 until n) {
+            val p0 = pts[(i - 1 + n) % n]
+            val p1 = pts[i]
+            val p2 = pts[(i + 1) % n]
+            val p3 = pts[(i + 2) % n]
+            val c1x = p1.x + (p2.x - p0.x) / 6f
+            val c1y = p1.y + (p2.y - p0.y) / 6f
+            val c2x = p2.x - (p3.x - p1.x) / 6f
+            val c2y = p2.y - (p3.y - p1.y) / 6f
+            cubicTo(c1x, c1y, c2x, c2y, p2.x, p2.y)
         }
         close()
     }
@@ -1510,16 +1515,40 @@ private fun DrawScope.drawSpectralStar(
     val ringAlpha = borderAlpha.coerceIn(0f, 1f)
     val tiltDeg = -28f + ((tiltSeed % 56f) + 56f) % 56f
 
-    // Мягкий радиальный ореол звезды.
+    val isWarmStar = starClass == GalaxyStarClass.G ||
+        starClass == GalaxyStarClass.K ||
+        starClass == GalaxyStarClass.M ||
+        isHome
+    val warmTint = if (isWarmStar) Color(0xFFFFD88A) else Color(0xFF9AD4FF)
+    val outerTint = if (isWarmStar) Color(0xFFF5A547) else Color(0xFF56A8FF)
+
+    // [V55] Многослойная мягкая звёздная корона на глубоком космосе:
+    // дальняя дымка + средняя спектральная корона + горячее ядро.
+    val wideCoronaR = haloR * (1.75f + 0.35f * outerBoost + if (isHome) 0.25f else 0f)
     drawCircle(
         brush = Brush.radialGradient(
             colorStops = arrayOf(
-                0.0f to starClass.core.copy(alpha = (0.70f + 0.20f * outerBoost).coerceAtMost(1f)),
-                0.28f to starClass.halo.copy(
-                    alpha = ((if (lod == GalaxyLod.FAR) 0.28f else 0.36f) + 0.24f * outerBoost)
-                        .coerceAtMost(1f),
+                0.0f to outerTint.copy(alpha = (0.24f + 0.10f * outerBoost + if (isHome) 0.08f else 0f).coerceAtMost(0.50f)),
+                0.45f to outerTint.copy(alpha = 0.08f + 0.04f * outerBoost),
+                1.0f to Color.Transparent,
+            ),
+            center = center,
+            radius = wideCoronaR,
+        ),
+        radius = wideCoronaR,
+        center = center,
+    )
+
+    // Средний спектральный ореол звезды.
+    drawCircle(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0.0f to starClass.core.copy(alpha = (0.85f + 0.12f * outerBoost).coerceAtMost(1f)),
+                0.28f to warmTint.copy(
+                    alpha = ((if (lod == GalaxyLod.FAR) 0.38f else 0.48f) + 0.18f * outerBoost)
+                        .coerceAtMost(0.85f),
                 ),
-                0.68f to starClass.halo.copy(alpha = 0.08f + 0.10f * outerBoost),
+                0.65f to outerTint.copy(alpha = 0.14f + 0.08f * outerBoost),
                 1.0f to Color.Transparent,
             ),
             center = center,
@@ -1529,31 +1558,15 @@ private fun DrawScope.drawSpectralStar(
         center = center,
     )
 
-    if (outerBoost > 0f) {
-        drawCircle(
-            brush = Brush.radialGradient(
-                colorStops = arrayOf(
-                    0.0f to starClass.halo.copy(alpha = 0.26f * outerBoost),
-                    0.55f to starClass.halo.copy(alpha = 0.10f * outerBoost),
-                    1.0f to Color.Transparent,
-                ),
-                center = center,
-                radius = haloR * 1.9f,
-            ),
-            radius = haloR * 1.9f,
-            center = center,
-        )
-    }
-
-    // [V51] Мягкая двухцветная корона: тёплое ядро + холодный голубой ореол.
+    // Тёпло-золотистый / ледяно-голубой внутренний ореол короны.
     if (starClass != GalaxyStarClass.BLACK_HOLE) {
-        val coronaR = haloR * 1.15f
+        val coronaR = haloR * (1.18f + if (isHome) 0.18f else 0f)
         drawCircle(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.0f to starClass.core.copy(alpha = 0.78f),
-                    0.30f to Color(0xFFFFD9A0).copy(alpha = (0.32f + 0.14f * outerBoost).coerceAtMost(0.8f)),
-                    0.62f to Color(0xFF6FB7FF).copy(alpha = 0.20f + 0.10f * outerBoost),
+                    0.0f to Color.White.copy(alpha = 0.90f),
+                    0.26f to warmTint.copy(alpha = (0.46f + 0.12f * outerBoost).coerceAtMost(0.85f)),
+                    0.60f to outerTint.copy(alpha = 0.18f + 0.08f * outerBoost),
                     1.0f to Color.Transparent,
                 ),
                 center = center,
@@ -1564,40 +1577,38 @@ private fun DrawScope.drawSpectralStar(
         )
     }
 
-    // [V51] Двойные тонкие чёткие эллиптические орбитальные кольца вокруг
-    // каждой системы на всех уровнях масштаба.
-    val orbitColor = if (hasOwnColony || selected) ownerColor else starClass.halo
+    // [V55] Тонкие двойные эллиптические кольца вокруг каждого звёздного узла.
+    val orbitColor = if (hasOwnColony || selected) ownerColor else if (isWarmStar) Color(0xFFFFD89B) else Color(0xFF7CC4FA)
     if (ringAlpha > 0.02f) {
-        val rx1 = (coreR * 2.15f).coerceAtLeast(6.5f * scale)
+        val rx1 = (coreR * 2.25f).coerceAtLeast(7.0f * scale)
         val ry1 = rx1 * 0.42f
         withTransform({ rotate(degrees = tiltDeg, pivot = center) }) {
             drawOval(
-                // Кольца внешних систем ярче и чётче.
                 color = orbitColor.copy(
-                    alpha = ((if (lod == GalaxyLod.FAR) 0.46f else 0.72f) * ringAlpha)
-                        .times(1f + 0.5f * outerBoost)
-                        .coerceAtMost(1f),
+                    alpha = ((if (lod == GalaxyLod.FAR) 0.48f else 0.68f) * ringAlpha)
+                        .times(1f + 0.35f * outerBoost)
+                        .coerceAtMost(0.95f),
                 ),
                 topLeft = Offset(center.x - rx1, center.y - ry1),
                 size = Size(rx1 * 2f, ry1 * 2f),
                 style = Stroke(
-                    width = ((1.05f * scale) * (1f + 0.45f * outerBoost))
-                        .coerceIn(0.8f, 2.4f),
+                    width = ((0.95f * scale) * (1f + 0.25f * outerBoost))
+                        .coerceIn(0.75f, 1.8f),
                 ),
             )
         }
-        val rx2 = rx1 * 1.46f
+        val rx2 = rx1 * 1.50f
         val ry2 = rx2 * 0.40f
-        withTransform({ rotate(degrees = tiltDeg + 18f, pivot = center) }) {
+        withTransform({ rotate(degrees = tiltDeg + 16f, pivot = center) }) {
             drawOval(
                 color = orbitColor.copy(
-                    alpha = ((if (lod == GalaxyLod.FAR) 0.34f else 0.46f) * ringAlpha)
-                        .times(1f + 0.35f * outerBoost)
-                        .coerceAtMost(1f),
+                    alpha = ((if (lod == GalaxyLod.FAR) 0.30f else 0.44f) * ringAlpha)
+                        .times(1f + 0.25f * outerBoost)
+                        .coerceAtMost(0.75f),
                 ),
                 topLeft = Offset(center.x - rx2, center.y - ry2),
                 size = Size(rx2 * 2f, ry2 * 2f),
-                style = Stroke(width = (0.85f * scale).coerceIn(0.65f, 1.5f)),
+                style = Stroke(width = (0.75f * scale).coerceIn(0.6f, 1.3f)),
             )
         }
     }
@@ -1691,14 +1702,29 @@ class GalaxyMapActions {
  *
  * Возвращает максимальные `|pan|` по осям в пикселях.
  */
+/**
+ * [V55] Жёсткие границы панорамирования карты «Галактика» в пределах `galaxySafeRect`.
+ *
+ * При `zoom <= 1f` весь кластер систем (включая `SOL` и `ORION SPUR`) физически
+ * удерживается внутри безопасного прямоугольника; при `zoom > 1f` можно дотянуться
+ * до крайних систем, но кластер никогда не уезжает за экран.
+ */
 private fun galaxyPanLimits(w: Float, h: Float, zoom: Float): Pair<Float, Float> {
-    if (w <= 1f || h <= 1f) return 0f to 0f
-    val mapW = 0.92f * w * zoom
-    val mapH = 0.90f * h * zoom
-    // Не меньше 60% карты остаётся в кадре по каждой оси.
-    val maxX = (mapW * 0.30f).coerceAtMost((w * 0.44f).coerceAtLeast(0f))
-    val maxY = (mapH * 0.30f).coerceAtMost((h * 0.44f).coerceAtLeast(0f))
-    return maxX.coerceAtLeast(0f) to maxY.coerceAtLeast(0f)
+    if (w <= 1f || h <= 1f || !zoom.isFinite()) return 0f to 0f
+    val safeZoom = zoom.coerceIn(GALAXY_MIN_SCALE, GALAXY_MAX_SCALE)
+    val halfClusterW = w * 0.46f * safeZoom
+    val halfClusterH = h * 0.46f * safeZoom
+    val maxX = if (safeZoom <= 1f) {
+        (w * 0.50f - halfClusterW).coerceAtLeast(0f)
+    } else {
+        (halfClusterW - w * 0.34f).coerceAtLeast(0f)
+    }
+    val maxY = if (safeZoom <= 1f) {
+        (h * 0.50f - halfClusterH).coerceAtLeast(0f)
+    } else {
+        (halfClusterH - h * 0.34f).coerceAtLeast(0f)
+    }
+    return maxX to maxY
 }
 
 @Composable
@@ -1725,6 +1751,8 @@ fun GalaxyMapLayer(
     actions: GalaxyMapActions? = null,
     /** [V51] Текущий масштаб HUD: верхний бар и док растут вместе с ним. */
     hudScale: Float = 1f,
+    /** [V55] Отключает жесты карты, когда поверх открыта модалка (`ECHO`, `ИМПЕРИЯ` и др.). */
+    gesturesEnabled: Boolean = true,
 ) {
     // Камера: панорамирование и зум по всей рабочей области экрана.
     var panOffset by remember { mutableStateOf(Offset.Zero) }
@@ -1741,32 +1769,44 @@ fun GalaxyMapLayer(
     val currentOnCoordsChange by rememberUpdatedState(onViewportCoordsChange)
     val currentOnSystem by rememberUpdatedState(onSystem)
     val currentOnCitadel by rememberUpdatedState(onCitadel)
+    val currentGesturesEnabled by rememberUpdatedState(gesturesEnabled)
     // [V44] Экран Галактики читает масштабы из `HUD & 3D TUNER`.
     val tuner = com.voidalliances.app.ui.hud.LocalHudTuner.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val safeHudScale = hudScale.coerceIn(0.80f, 1.30f)
 
     /**
-     * [V51] Безопасная область карты: между верхним баром/вкладками и нижним
-     * доком. Пересчитывается от реального размера вьюпорта и масштаба HUD,
-     * поэтому карта не проваливается под док при смене масштаба и вкладок.
+     * [V55] Безопасная область карты в реальных пикселях HUD (`h / 640 * safeHudScale`):
+     * между верхним баром/вкладками и нижним доком. Едина для проекции, тапов и клампа.
      */
     fun galaxySafeRect(w: Float, h: Float): Rect {
         if (w <= 1f || h <= 1f) return Rect(0f, 0f, w.coerceAtLeast(1f), h.coerceAtLeast(1f))
-        val px = density.density
-        val topDp = (tuner.topMarginDp +
-            maxOf(tuner.topBarHeightDp, tuner.resTrapezoidHeightDp, tuner.topButtonsSizeDp) * safeHudScale + 10f)
-            .coerceAtLeast(GALAXY_SAFE_TOP_DP.toFloat()) +
-            (tuner.galaxyTabsTopOffsetDp + tuner.galaxyTabsOffsetY).coerceAtLeast(0f)
-        val bottomDp = (tuner.bottomMarginDp +
-            maxOf(tuner.dockHeightDp, tuner.dockOrbSizeDp * 0.78f) * safeHudScale + 10f)
-            .coerceAtLeast(GALAXY_SAFE_BOTTOM_DP.toFloat())
-        val sideDp = GALAXY_SAFE_SIDE_DP.toFloat()
-        val left = (sideDp * px).coerceAtMost(w * 0.2f)
-        val right = (w - left).coerceAtLeast(left + 1f)
-        val top = (topDp * px).coerceIn(0f, h * 0.45f)
-        val bottom = (h - bottomDp * px).coerceIn(top + 1f, h)
+        val hudPx = (h / 640f) * safeHudScale
+        val topHudDp = (tuner.topMarginDp +
+            maxOf(tuner.topBarHeightDp, tuner.resTrapezoidHeightDp, tuner.topButtonsSizeDp) +
+            38f + (tuner.galaxyTabsTopOffsetDp + tuner.galaxyTabsOffsetY).coerceAtLeast(0f))
+            .coerceIn(72f, 220f)
+        val bottomHudDp = (tuner.bottomMarginDp +
+            maxOf(tuner.dockHeightDp, tuner.dockOrbSizeDp + 24f) + 12f)
+            .coerceIn(68f, 220f)
+        val sidePx = (tuner.safeLeftDp.coerceAtLeast(GALAXY_SAFE_SIDE_DP.toFloat()) * hudPx)
+            .coerceAtMost(w * 0.16f)
+        val left = sidePx
+        val right = (w - sidePx).coerceAtLeast(left + 1f)
+        val top = (topHudDp * hudPx).coerceIn(0f, h * 0.38f)
+        val bottom = (h - bottomHudDp * hudPx).coerceIn(top + 1f, h)
         return Rect(left, top, right, bottom)
+    }
+
+    /** [V55] Жёсткий кламп `pan` на каждом кадре: кластер не может уехать за `galaxySafeRect`. */
+    fun clampGalaxyPan(rawPan: Offset, w: Float, h: Float, zoom: Float): Offset {
+        if (w <= 1f || h <= 1f || !rawPan.x.isFinite() || !rawPan.y.isFinite()) return Offset.Zero
+        val view = galaxySafeRect(w, h)
+        val (maxPanX, maxPanY) = galaxyPanLimits(view.width, view.height, zoom)
+        return Offset(
+            x = rawPan.x.coerceIn(-maxPanX, maxPanX),
+            y = rawPan.y.coerceIn(-maxPanY, maxPanY),
+        )
     }
 
     // [V27-06] Рамка карты считается только по валидным координатам. Раньше
@@ -1946,48 +1986,45 @@ fun GalaxyMapLayer(
         }
     }
 
-    // Фон: туманности секторов и звёздная пыль трёх уровней глубины.
+    // [V55] Фон: глубокий космос `#040811` с мягкими локальными рукавами туманности.
     val nebulaField = remember(bounds) {
         val rng = java.util.Random(77)
-        val sectorHues = listOf(
-            Color(0xFF1D4ED8),
-            Color(0xFF7C3AED),
-            Color(0xFF0E7490),
-            Color(0xFF9D174D),
+        val armHues = listOf(
+            Color(0xFF173F6E),
+            Color(0xFF1D4E7A),
+            Color(0xFF2B2A6B),
+            Color(0xFF0E4A66),
         )
         buildList {
-            sectors.forEachIndexed { index, sector ->
+            // Мягкие локальные рукава вдоль диагонали (нижний-левый -> верхний-правый).
+            val armCenters = listOf(
+                0.14f to 0.78f,
+                0.24f to 0.68f,
+                0.36f to 0.58f,
+                0.68f to 0.38f,
+                0.80f to 0.30f,
+                0.90f to 0.22f,
+            )
+            armCenters.forEachIndexed { idx, (ax, ay) ->
                 add(
                     GalaxyNebula(
-                        nx = ((sector.gx - bounds[0]) / (bounds[1] - bounds[0]) * 0.72 + 0.14).toFloat(),
-                        ny = ((sector.gy - bounds[2]) / (bounds[3] - bounds[2]) * 0.48 + 0.26).toFloat(),
-                        radius = 0.34f + rng.nextFloat() * 0.18f,
-                        color = sectorHues[index % sectorHues.size],
-                        depth = 0.42f,
+                        nx = ax + (rng.nextFloat() - 0.5f) * 0.06f,
+                        ny = ay + (rng.nextFloat() - 0.5f) * 0.06f,
+                        radius = 0.22f + rng.nextFloat() * 0.14f,
+                        color = armHues[idx % armHues.size],
+                        depth = 0.16f + (idx % 3) * 0.08f,
                     ),
                 )
             }
-            repeat(12) {
+            // Несколько тонких удалённых пятен глубокого космоса.
+            repeat(6) {
                 add(
                     GalaxyNebula(
                         nx = rng.nextFloat(),
                         ny = rng.nextFloat(),
-                        radius = 0.16f + rng.nextFloat() * 0.20f,
-                        color = sectorHues[rng.nextInt(sectorHues.size)],
-                        depth = 0.2f + rng.nextFloat() * 0.3f,
-                    ),
-                )
-            }
-            // [V51] Крупные мягкие вуали на заднем плане: многослойные
-            // туманности с медленным параллаксом.
-            repeat(9) {
-                add(
-                    GalaxyNebula(
-                        nx = rng.nextFloat(),
-                        ny = rng.nextFloat(),
-                        radius = 0.32f + rng.nextFloat() * 0.26f,
-                        color = sectorHues[rng.nextInt(sectorHues.size)].copy(alpha = 0.70f),
-                        depth = 0.08f + rng.nextFloat() * 0.12f,
+                        radius = 0.15f + rng.nextFloat() * 0.14f,
+                        color = armHues[rng.nextInt(armHues.size)],
+                        depth = 0.10f + rng.nextFloat() * 0.16f,
                     ),
                 )
             }
@@ -2092,39 +2129,20 @@ fun GalaxyMapLayer(
     BoxWithConstraints(
         modifier
             .fillMaxSize()
-            .pointerInput(
-                safeHudScale,
-                tuner.topMarginDp,
-                tuner.topBarHeightDp,
-                tuner.resTrapezoidHeightDp,
-                tuner.topButtonsSizeDp,
-                tuner.bottomMarginDp,
-                tuner.dockHeightDp,
-                tuner.dockOrbSizeDp,
-                tuner.galaxyTabsTopOffsetDp,
-                tuner.galaxyTabsOffsetY,
-            ) {
+            .pointerInput(safeHudScale) {
                 // [V26-01] Свой цикл жестов вместо `detectTransformGestures`:
                 // зум считается от расстояния между пальцами и применяется вокруг
                 // их центроида, а при подъёме одного пальца камера переякоряется
                 // без рывка и без скачка масштаба.
-                val viewW = size.width.toFloat()
-                val viewH = size.height.toFloat()
-                val gestureView = galaxySafeRect(viewW, viewH)
-                fun clampPan(x: Float, y: Float, zoom: Float): Offset {
-                    val (maxPanX, maxPanY) = galaxyPanLimits(gestureView.width, gestureView.height, zoom)
-                    return Offset(
-                        x = x.coerceIn(-maxPanX, maxPanX),
-                        y = y.coerceIn(-maxPanY, maxPanY),
-                    )
-                }
-                // [V33-07] Порог отличия тапа от панорамирования: пока палец
-                // сместился меньше touch slop, жест остаётся нажатием и не
-                // отменяет выбор системы.
+                // [V55] Не перезапускается от тюнера/модалок, игнорирует уже
+                // потреблённые события поверх карты и клампит pan в `galaxySafeRect`.
                 val touchSlopPx = viewConfiguration.touchSlop
-                // Тело `awaitEachGesture` уже имеет получателя AwaitPointerEventScope.
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = true)
+                    if (!currentGesturesEnabled) return@awaitEachGesture
+                    val viewW = size.width.toFloat()
+                    val viewH = size.height.toFloat()
+                    val gestureView = galaxySafeRect(viewW, viewH)
                     val center = Offset(
                         gestureView.left + gestureView.width * 0.5f,
                         gestureView.top + gestureView.height * 0.5f,
@@ -2135,8 +2153,9 @@ fun GalaxyMapLayer(
                     var pastSlop = false
                     while (true) {
                         val event = awaitPointerEvent()
+                        if (!currentGesturesEnabled) break
                         val pressed = event.changes.filter { it.pressed }
-                        if (pressed.isEmpty()) break
+                        if (pressed.isEmpty() || pressed.any { it.isConsumed }) break
                         val count = pressed.size
                         val centroid = pressed.fold(Offset.Zero) { acc, change ->
                             acc + change.position
@@ -2171,18 +2190,24 @@ fun GalaxyMapLayer(
                                 // вокруг пальцев, а не вокруг центра экрана.
                                 val k = nextZoom / zoomScale
                                 val anchor = centroid - center
-                                val panNow = panOffset
+                                val panNow = clampGalaxyPan(panOffset, viewW, viewH, zoomScale)
                                 zoomScale = nextZoom
-                                panOffset = clampPan(
-                                    x = anchor.x - (anchor.x - panNow.x) * k,
-                                    y = anchor.y - (anchor.y - panNow.y) * k,
-                                    zoom = nextZoom,
+                                panOffset = clampGalaxyPan(
+                                    Offset(
+                                        x = anchor.x - (anchor.x - panNow.x) * k,
+                                        y = anchor.y - (anchor.y - panNow.y) * k,
+                                    ),
+                                    viewW,
+                                    viewH,
+                                    nextZoom,
                                 )
                             }
                             if (pan.x != 0f || pan.y != 0f) {
-                                panOffset = clampPan(
-                                    panOffset.x + pan.x,
-                                    panOffset.y + pan.y,
+                                val basePan = clampGalaxyPan(panOffset, viewW, viewH, zoomScale)
+                                panOffset = clampGalaxyPan(
+                                    Offset(basePan.x + pan.x, basePan.y + pan.y),
+                                    viewW,
+                                    viewH,
                                     zoomScale,
                                 )
                             }
@@ -2200,31 +2225,17 @@ fun GalaxyMapLayer(
         val maxWPx = with(density) { maxWidth.toPx() }
         val maxHPx = with(density) { maxHeight.toPx() }
 
-        // [V51] Камера готова ДО первого кадра. При смене размера вьюпорта,
-        // масштаба HUD или вкладок карта заново центрируется в безопасной
-        // области между верхним баром и нижним доком — SOL остаётся по
-        // центру, внешние системы и гиперлинии не пропадают.
+        // [V55] Не сбрасываем `panOffset` и `zoomScale` при открытии/закрытии
+        // модалок (`ECHO`, `ИМПЕРИЯ`, `TUNER`) и переключении вкладок — только
+        // жёстко клампим текущую камеру в `galaxySafeRect`.
         var cameraReady by remember { mutableStateOf(false) }
-        LaunchedEffect(
-            maxWPx,
-            maxHPx,
-            safeHudScale,
-            tuner.topMarginDp,
-            tuner.topBarHeightDp,
-            tuner.resTrapezoidHeightDp,
-            tuner.topButtonsSizeDp,
-            tuner.bottomMarginDp,
-            tuner.dockHeightDp,
-            tuner.dockOrbSizeDp,
-            tuner.galaxyTabsTopOffsetDp,
-            tuner.galaxyTabsOffsetY,
-            showCosmos,
-            showAlliances,
-            showActivity,
-        ) {
+        LaunchedEffect(maxWPx, maxHPx, safeHudScale) {
             if (maxWPx <= 1f || maxHPx <= 1f) return@LaunchedEffect
-            zoomScale = 1f
-            panOffset = Offset.Zero
+            val safeZoom = zoomScale.takeIf { it.isFinite() }
+                ?.coerceIn(GALAXY_MIN_SCALE, GALAXY_MAX_SCALE) ?: 1f
+            if (safeZoom != zoomScale) zoomScale = safeZoom
+            val clamped = clampGalaxyPan(panOffset, maxWPx, maxHPx, safeZoom)
+            if (clamped != panOffset) panOffset = clamped
             cameraReady = true
         }
 
@@ -2248,30 +2259,38 @@ fun GalaxyMapLayer(
             val baseY = view.top + padY + ny.toFloat() * (view.height - 2f * padY)
             val cx = view.left + view.width * 0.5f
             val cy = view.top + view.height * 0.5f
-            // Те же мягкие границы, что и у жеста панорамирования: кнопка
-            // ДОМ не заводит карту в пустоту.
-            val (maxPanX, maxPanY) = galaxyPanLimits(view.width, view.height, targetZoom)
-            zoomScale = targetZoom
-            panOffset = Offset(
-                x = (cx - (baseX - cx) * targetZoom).coerceIn(-maxPanX, maxPanX),
-                y = (cy - (baseY - cy) * targetZoom).coerceIn(-maxPanY, maxPanY),
+            // [V55] Точная формула центрирования: `cx + (baseX - cx) * z + pan.x == cx`
+            // => `pan.x = -(baseX - cx) * z`, затем жёсткий кламп в `galaxySafeRect`.
+            val safeTargetZoom = targetZoom.coerceIn(GALAXY_MIN_SCALE, GALAXY_MAX_SCALE)
+            zoomScale = safeTargetZoom
+            panOffset = clampGalaxyPan(
+                Offset(
+                    x = -(baseX - cx) * safeTargetZoom,
+                    y = -(baseY - cy) * safeTargetZoom,
+                ),
+                w,
+                h,
+                safeTargetZoom,
             )
         }
 
         LaunchedEffect(panOffset, zoomScale, bounds, maxWPx, maxHPx, cameraReady, safeHudScale) {
             if (cameraReady && maxWPx > 1f && maxHPx > 1f) {
+                val safeZoom = zoomScale.takeIf { it.isFinite() }
+                    ?.coerceIn(GALAXY_MIN_SCALE, GALAXY_MAX_SCALE) ?: 1f
+                val safePan = clampGalaxyPan(panOffset, maxWPx, maxHPx, safeZoom)
                 val view = galaxySafeRect(maxWPx, maxHPx)
                 val cx = view.left + view.width * 0.5f
                 val cy = view.top + view.height * 0.5f
-                val baseX = cx - panOffset.x / zoomScale
-                val baseY = cy - panOffset.y / zoomScale
+                val baseX = cx - safePan.x / safeZoom
+                val baseY = cy - safePan.y / safeZoom
                 val padX = view.width * 0.04f
                 val padY = view.height * 0.04f
                 val nx = ((baseX - (view.left + padX)) / (view.width - 2f * padX).coerceAtLeast(1f)).coerceIn(0f, 1f)
                 val ny = ((baseY - (view.top + padY)) / (view.height - 2f * padY).coerceAtLeast(1f)).coerceIn(0f, 1f)
                 val gx = bounds[0] + nx * (bounds[1] - bounds[0])
                 val gy = bounds[2] + ny * (bounds[3] - bounds[2])
-                currentOnCoordsChange?.invoke(gx, gy, zoomScale)
+                currentOnCoordsChange?.invoke(gx, gy, safeZoom)
             }
         }
 
@@ -2280,10 +2299,12 @@ fun GalaxyMapLayer(
                 .fillMaxSize()
                 .pointerInput(tapKey, showActivity, state.pirateCitadels.size) {
                     detectTapGestures { tap ->
+                        if (!currentGesturesEnabled) return@detectTapGestures
                         val w = size.width.toFloat()
                         val h = size.height.toFloat()
-                        val zoom = tapZoom
-                        val pan = tapPan
+                        val zoom = tapZoom.takeIf { it.isFinite() }
+                            ?.coerceIn(GALAXY_MIN_SCALE, GALAXY_MAX_SCALE) ?: 1f
+                        val pan = clampGalaxyPan(tapPan, w, h, zoom)
                         // [V33-06] Хит-тест звёздных систем не меньше 48 dp:
                         // на 800×360 палец попадает по звезде без прицеливания,
                         // и выбирается ближайшая система в этом радиусе.
@@ -2332,8 +2353,11 @@ fun GalaxyMapLayer(
             val h = size.height
             val cx = w * 0.5f
             val cy = h * 0.5f
-            val zoom = zoomScale
-            val pan = panOffset
+            // [V55] Жёсткий кламп на каждом кадре: `SOL` и кластер систем
+            // физически не могут уехать за пределы `galaxySafeRect`.
+            val zoom = zoomScale.takeIf { it.isFinite() }
+                ?.coerceIn(GALAXY_MIN_SCALE, GALAXY_MAX_SCALE) ?: 1f
+            val pan = clampGalaxyPan(panOffset, w, h, zoom)
             val lod = when {
                 zoom >= 1.6f -> GalaxyLod.NEAR
                 zoom >= 0.95f -> GalaxyLod.MID
@@ -2449,29 +2473,28 @@ fun GalaxyMapLayer(
                 }
             }
 
-            // --- 0. Глубокий космический фон + мягкая диагональная туманность ---
+            // --- 0. [V55] Глубокий тёмный космос `#040811` + лёгкие локальные рукава ---
             drawRect(
                 Brush.linearGradient(
-                    colors = listOf(Color(0xFF030812), Color(0xFF071526), Color(0xFF040B18)),
+                    colors = listOf(Color(0xFF03060E), Color(0xFF040811), Color(0xFF050A15)),
                     start = Offset(0f, 0f),
                     end = Offset(w, h),
                 ),
             )
-            // Диагональная тёмно-синяя/бирюзовая дымка под картой галактики.
-            val diagShiftX = pan.x * 0.06f
-            val diagShiftY = pan.y * 0.06f
+            // Едва заметный диагональный рукав Млечного Пути (без мутной синей заливки).
+            val diagShiftX = pan.x * 0.05f
+            val diagShiftY = pan.y * 0.05f
             val diagStops = listOf(
-                Triple(Offset(w * 0.22f + diagShiftX, h * 0.72f + diagShiftY), minOf(w, h) * 0.72f, Color(0xFF103452)),
-                Triple(Offset(w * 0.52f + diagShiftX, h * 0.48f + diagShiftY), minOf(w, h) * 0.85f, Color(0xFF144666)),
-                Triple(Offset(w * 0.80f + diagShiftX, h * 0.24f + diagShiftY), minOf(w, h) * 0.68f, Color(0xFF0E2C4A)),
+                Triple(Offset(w * 0.18f + diagShiftX, h * 0.78f + diagShiftY), minOf(w, h) * 0.56f, Color(0xFF12385B)),
+                Triple(Offset(w * 0.82f + diagShiftX, h * 0.28f + diagShiftY), minOf(w, h) * 0.54f, Color(0xFF103252)),
             )
             diagStops.forEach { (center, rad, col) ->
                 drawCircle(
                     brush = Brush.radialGradient(
                         colorStops = arrayOf(
-                            0.0f to col.copy(alpha = 0.26f),
-                            0.42f to col.copy(alpha = 0.11f),
-                            0.78f to Color.Transparent,
+                            0.0f to col.copy(alpha = 0.065f),
+                            0.45f to col.copy(alpha = 0.025f),
+                            0.82f to Color.Transparent,
                             1.0f to Color.Transparent,
                         ),
                         center = center,
@@ -2483,20 +2506,20 @@ fun GalaxyMapLayer(
             }
 
             if (showCosmos) {
-                // --- 1. Туманности: параллакс от сдвига камеры, лёгкие радиальные пятна ---
+                // --- 1. [V55] Туманности: альфа снижена в 4–5× (макс. 0.07–0.10) ---
                 nebulaField.forEachIndexed { idx, nebula ->
                     val px = nebula.nx * w + pan.x * nebula.depth
                     val py = nebula.ny * h + pan.y * nebula.depth
-                    val radius = nebula.radius * minOf(w, h) * (0.9f + (zoom - 1f) * 0.2f)
+                    val radius = nebula.radius * minOf(w, h) * (0.9f + (zoom - 1f) * 0.18f)
                     if (!Offset(px, py).isOnScreen(w, h, radius)) return@forEachIndexed
-                    val softRadius = radius * 1.55f
-                    // Внешняя дымка — мягкий рассеянный слой.
+                    val softRadius = radius * 1.45f
+                    // Внешняя дымка — тонкий рассеянный слой.
                     drawCircle(
                         brush = Brush.radialGradient(
                             colorStops = arrayOf(
-                                0.0f to nebula.color.copy(alpha = 0.11f),
-                                0.42f to nebula.color.copy(alpha = 0.045f),
-                                0.80f to Color.Transparent,
+                                0.0f to nebula.color.copy(alpha = 0.024f),
+                                0.45f to nebula.color.copy(alpha = 0.009f),
+                                0.82f to Color.Transparent,
                                 1.0f to Color.Transparent,
                             ),
                             center = Offset(px, py),
@@ -2505,13 +2528,13 @@ fun GalaxyMapLayer(
                         radius = softRadius,
                         center = Offset(px, py),
                     )
-                    // Основной цветной слой туманности.
+                    // Локальный рукав туманности.
                     drawCircle(
                         brush = Brush.radialGradient(
                             colorStops = arrayOf(
-                                0.0f to nebula.color.copy(alpha = 0.17f),
-                                0.34f to nebula.color.copy(alpha = 0.075f),
-                                0.74f to Color.Transparent,
+                                0.0f to nebula.color.copy(alpha = 0.045f),
+                                0.38f to nebula.color.copy(alpha = 0.018f),
+                                0.76f to Color.Transparent,
                                 1.0f to Color.Transparent,
                             ),
                             center = Offset(px, py),
@@ -2520,20 +2543,20 @@ fun GalaxyMapLayer(
                         radius = radius,
                         center = Offset(px, py),
                     )
-                    // Тёплое/холодное смещённое ядро — эффект многослойности.
+                    // Деликатный оттеночный акцент внутри рукава.
                     val coreCenter = Offset(px + radius * 0.14f, py - radius * 0.10f)
-                    val coreColor = if (idx % 2 == 0) Color(0xFF38BDF8) else Color(0xFFC084FC)
+                    val coreColor = if (idx % 2 == 0) Color(0xFF38BDF8) else Color(0xFF818CF8)
                     drawCircle(
                         brush = Brush.radialGradient(
                             colorStops = arrayOf(
-                                0.0f to coreColor.copy(alpha = 0.10f),
-                                0.55f to coreColor.copy(alpha = 0.035f),
+                                0.0f to coreColor.copy(alpha = 0.024f),
+                                0.55f to coreColor.copy(alpha = 0.008f),
                                 1.0f to Color.Transparent,
                             ),
                             center = coreCenter,
-                            radius = radius * 0.58f,
+                            radius = radius * 0.52f,
                         ),
-                        radius = radius * 0.58f,
+                        radius = radius * 0.52f,
                         center = coreCenter,
                     )
                 }
@@ -2553,43 +2576,19 @@ fun GalaxyMapLayer(
                         center = Offset(px, py),
                     )
                 }
-
-                // --- 3. Названия секторов: контрастные, но не спорят со звёздами ---
-                if (showLabels && lod != GalaxyLod.NEAR) {
-                    val sectorAlpha = (0.62f * tuner.galaxyBorderAlpha).coerceIn(0f, 0.85f)
-                    if (sectorAlpha > 0.02f) {
-                        sectors.forEach { sector ->
-                            val p = projectPoint(sector.gx, sector.gy, w, h, 0.65f + 0.35f * zoom, Offset(pan.x * 0.55f, pan.y * 0.55f))
-                            if (!p.isOnScreen(w, h, 40.dp.toPx())) return@forEach
-                            backdropLabels.add(
-                                GalaxyBackdropLabel(
-                                    text = sector.label,
-                                    x = p.x,
-                                    y = p.y - 14.dp.toPx(),
-                                    style = VisorType.micro.copy(
-                                        fontSize = 7.sp,
-                                        letterSpacing = 1.8.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    color = VisorColors.TextSecondary.copy(alpha = sectorAlpha),
-                                ),
-                            )
-                        }
-                    }
-                }
             }
 
-            // --- 4. Тактическая сетка секторов: еле заметная, не спорит с космосом ---
+            // --- 4. [V55] Тактическая сетка секторов приглушена (`alpha <= 0.04`),
+            // подписи `СЕКТОР A..L` скрыты для чистого глубокого космоса по концепту. ---
             if (lod != GalaxyLod.FAR) {
                 val borderAlpha = tuner.galaxyBorderAlpha.coerceIn(0f, 1f)
-                // [V51] Сетка `СЕКТОР A..L` приглушена до `0.14`, линии тонкие.
-                val gridAlpha = 0.14f * borderAlpha
-                if (gridAlpha > 0.01f) {
-                    val gridStep = (56.dp.toPx() * zoom).coerceIn(28.dp.toPx(), 110.dp.toPx())
+                val gridAlpha = (0.032f * borderAlpha).coerceAtMost(0.04f)
+                if (gridAlpha > 0.005f) {
+                    val gridStep = (64.dp.toPx() * zoom).coerceIn(32.dp.toPx(), 120.dp.toPx())
                     val offsetX = ((pan.x % gridStep) + gridStep) % gridStep
                     val offsetY = ((pan.y % gridStep) + gridStep) % gridStep
                     val gridInk = VisorColors.Hairline.copy(alpha = gridAlpha)
-                    val gridWidth = 0.65.dp.toPx()
+                    val gridWidth = 0.55.dp.toPx()
                     var gx = offsetX
                     while (gx < w) {
                         drawLine(gridInk, Offset(gx, 0f), Offset(gx, h), gridWidth)
@@ -2603,10 +2602,10 @@ fun GalaxyMapLayer(
                 }
             }
 
-            // --- 4b. Мягкие органические мембраны зон влияния фракций ---
-            // Полупрозрачные контуры вокруг систем: подсказывают принадлежность
-            // без жёстких границ и не зависят от выбранной вкладки.
-            val membraneBoost = if (showAlliances) 1.35f else 1f
+            // --- 4b. [V55] Мягкие органические Bezier-мембраны зон влияния фракций ---
+            // Заливка `0.06–0.09`, мягкий светящийся контур `1 dp`.
+            val membraneFillAlpha = if (showAlliances) 0.085f else 0.068f
+            val membraneStrokeBoost = if (showAlliances) 1.25f else 1f
             state.systems.forEach { system ->
                 val sysPlanets = planetsBySystem[system.id].orEmpty()
                 val own = system.id in ownSystemIds
@@ -2614,52 +2613,50 @@ fun GalaxyMapLayer(
                 if (!hasFaction) return@forEach
                 val p = projectSystem(system, w, h, zoom, pan)
                 val color = if (own) accent else (systemColors[system.id] ?: VisorColors.RivalAccent)
-                val membraneR = (64.dp.toPx() * zoom.coerceIn(0.72f, 2.2f) *
-                    tuner.galaxyNodeScale.coerceIn(0.6f, 1.8f)).coerceIn(32f, 170f)
+                val membraneR = (66.dp.toPx() * zoom.coerceIn(0.72f, 2.2f) *
+                    tuner.galaxyNodeScale.coerceIn(0.6f, 1.8f)).coerceIn(34f, 175f)
                 if (!p.isOnScreen(w, h, membraneR * 1.25f)) return@forEach
                 val seed = ((system.id.hashCode() and 0xffff) % 360) * 0.01745f
-                val membrane = buildOrganicZonePath(p, membraneR, seed, segments = 40)
-                drawPath(membrane, color = color.copy(alpha = 0.065f * membraneBoost))
+                val membrane = buildOrganicZonePath(p, membraneR, seed, segments = 14)
+                drawPath(membrane, color = color.copy(alpha = membraneFillAlpha))
                 val borderAlpha = tuner.galaxyBorderAlpha.coerceIn(0f, 1f)
                 if (borderAlpha > 0.02f) {
                     drawPath(
                         membrane,
-                        color = color.copy(alpha = 0.12f * borderAlpha * membraneBoost),
-                        style = Stroke(width = 4.2.dp.toPx()),
+                        color = color.copy(alpha = (0.11f * borderAlpha * membraneStrokeBoost).coerceAtMost(0.22f)),
+                        style = Stroke(width = 3.2.dp.toPx()),
                     )
                     drawPath(
                         membrane,
-                        color = color.copy(alpha = 0.30f * borderAlpha * membraneBoost),
-                        style = Stroke(width = 1.15.dp.toPx()),
+                        color = color.copy(alpha = (0.42f * borderAlpha * membraneStrokeBoost).coerceAtMost(0.62f)),
+                        style = Stroke(width = 1.0.dp.toPx()),
                     )
                 }
             }
 
-            // --- 5. Органические зоны влияния альянсов и кластеров ---
+            // --- 5. Органические Bezier-зоны влияния альянсов и кластеров ---
             if (showAlliances) {
                 val borderAlpha = tuner.galaxyBorderAlpha.coerceIn(0f, 1f)
                 val spanX = (0.72f * w) / (bounds[1] - bounds[0]).toFloat().coerceAtLeast(1e-3f)
                 val spanY = (0.48f * h) / (bounds[3] - bounds[2]).toFloat().coerceAtLeast(1e-3f)
                 allianceZones.forEach { zone ->
                     val p = projectPoint(zone.gx, zone.gy, w, h, zoom, pan)
-                    val r = (zone.radius.toFloat() * (spanX + spanY) * 0.5f * zoom).coerceAtLeast(22f)
+                    val r = (zone.radius.toFloat() * (spanX + spanY) * 0.5f * zoom).coerceAtLeast(24f)
                     if (!p.isOnScreen(w, h, r * 1.2f)) return@forEach
                     val color = if (zone.own) accent else VisorColors.RivalAccent
                     val seed = ((zone.tag.hashCode() and 0xffff) % 360) * 0.01745f
-                    val organic = buildOrganicZonePath(p, r, seed)
-                    // [A1-fix] Вкладка `АЛЬЯНСЫ`: зоны влияния и контуры территорий
-                    // заметно ярче, чтобы фракции читались с первого взгляда.
-                    drawPath(organic, color = color.copy(alpha = 0.15f))
+                    val organic = buildOrganicZonePath(p, r, seed, segments = 14)
+                    drawPath(organic, color = color.copy(alpha = 0.085f))
                     if (borderAlpha > 0.02f) {
                         drawPath(
                             organic,
-                            color = color.copy(alpha = 0.22f * borderAlpha),
-                            style = Stroke(width = 4.4.dp.toPx()),
+                            color = color.copy(alpha = 0.14f * borderAlpha),
+                            style = Stroke(width = 3.4.dp.toPx()),
                         )
                         drawPath(
                             organic,
-                            color = color.copy(alpha = 0.65f * borderAlpha),
-                            style = Stroke(width = 1.5.dp.toPx()),
+                            color = color.copy(alpha = 0.54f * borderAlpha),
+                            style = Stroke(width = 1.0.dp.toPx()),
                         )
                     }
                     if (showLabels && lod != GalaxyLod.NEAR) {
@@ -2674,52 +2671,49 @@ fun GalaxyMapLayer(
                         )
                     }
                 }
-                // Если игрок вне альянса (или есть свои системы вне зон альянсов) —
-                // показываем мягкий органический контур вокруг своих систем.
+                // Если игрок вне альянса — мягкий Bezier-контур вокруг своих систем.
                 if (allianceZones.none { it.own }) {
                     state.systems.filter { it.id in ownSystemIds }.forEach { sys ->
                         val p = projectSystem(sys, w, h, zoom, pan)
-                        val r = (38.dp.toPx() * zoom * tuner.galaxyNodeScale.coerceIn(0.6f, 1.8f)).coerceIn(26f, 96f)
+                        val r = (42.dp.toPx() * zoom * tuner.galaxyNodeScale.coerceIn(0.6f, 1.8f)).coerceIn(28f, 102f)
                         if (!p.isOnScreen(w, h, r * 1.2f)) return@forEach
                         val seed = ((sys.id.hashCode() and 0xffff) % 360) * 0.01745f
-                        val organic = buildOrganicZonePath(p, r, seed)
-                        drawPath(organic, color = accent.copy(alpha = 0.13f))
+                        val organic = buildOrganicZonePath(p, r, seed, segments = 14)
+                        drawPath(organic, color = accent.copy(alpha = 0.08f))
                         if (borderAlpha > 0.02f) {
                             drawPath(
                                 organic,
-                                color = accent.copy(alpha = 0.20f * borderAlpha),
-                                style = Stroke(width = 4.0.dp.toPx()),
+                                color = accent.copy(alpha = 0.14f * borderAlpha),
+                                style = Stroke(width = 3.2.dp.toPx()),
                             )
                             drawPath(
                                 organic,
-                                color = accent.copy(alpha = 0.62f * borderAlpha),
-                                style = Stroke(width = 1.4.dp.toPx()),
+                                color = accent.copy(alpha = 0.52f * borderAlpha),
+                                style = Stroke(width = 1.0.dp.toPx()),
                             )
                         }
                     }
                 }
             }
 
-            // --- 6. Гиперлинии: тонкие и приглушённые, но видны на всех трёх
-            // вкладках и уровнях масштаба `ГАЛАКТИКИ` — блок не зависит от
-            // `showCosmos` / `showAlliances` / `showActivity`.
+            // --- 6. [V55] Тонкие чёткие гиперлинии на всех вкладках и LOD ---
             run {
                 val lineAlpha = (tuner.galaxyLineAlpha.coerceIn(0f, 1f) *
-                    if (lod == GalaxyLod.FAR) 0.70f else 1f).coerceIn(0f, 1f)
+                    if (lod == GalaxyLod.FAR) 0.78f else 1f).coerceIn(0f, 1f)
                 if (lineAlpha > 0.01f) {
-                    val strokeW = (if (lod == GalaxyLod.NEAR) 1.15.dp else 0.90.dp).toPx()
-                    val glowW = (if (lod == GalaxyLod.NEAR) 2.6.dp else 2.0.dp).toPx()
+                    val strokeW = (if (lod == GalaxyLod.NEAR) 1.05.dp else 0.85.dp).toPx()
+                    val glowW = (if (lod == GalaxyLod.NEAR) 2.4.dp else 1.8.dp).toPx()
                     hyperlanes.forEach { (fromSys, toSys) ->
                         val p1 = projectSystem(fromSys, w, h, zoom, pan)
                         val p2 = projectSystem(toSys, w, h, zoom, pan)
                         if (!p1.isOnScreen(w, h, margin) && !p2.isOnScreen(w, h, margin)) return@forEach
-                        val c1 = systemColors[fromSys.id] ?: Color(0xFF5FA8D3)
-                        val c2 = systemColors[toSys.id] ?: Color(0xFF5FA8D3)
+                        val c1 = systemColors[fromSys.id] ?: Color(0xFF68B6E4)
+                        val c2 = systemColors[toSys.id] ?: Color(0xFF68B6E4)
                         drawLine(
                             brush = Brush.linearGradient(
                                 0.00f to Color.Transparent,
-                                0.25f to c1.copy(alpha = 0.12f * lineAlpha),
-                                0.75f to c2.copy(alpha = 0.12f * lineAlpha),
+                                0.20f to c1.copy(alpha = 0.13f * lineAlpha),
+                                0.80f to c2.copy(alpha = 0.13f * lineAlpha),
                                 1.00f to Color.Transparent,
                                 start = p1,
                                 end = p2,
@@ -2730,10 +2724,10 @@ fun GalaxyMapLayer(
                         )
                         drawLine(
                             brush = Brush.linearGradient(
-                                0.00f to c1.copy(alpha = 0.05f * lineAlpha),
-                                0.22f to c1.copy(alpha = 0.48f * lineAlpha),
-                                0.78f to c2.copy(alpha = 0.48f * lineAlpha),
-                                1.00f to c2.copy(alpha = 0.05f * lineAlpha),
+                                0.00f to c1.copy(alpha = 0.14f * lineAlpha),
+                                0.18f to c1.copy(alpha = 0.58f * lineAlpha),
+                                0.82f to c2.copy(alpha = 0.58f * lineAlpha),
+                                1.00f to c2.copy(alpha = 0.14f * lineAlpha),
                                 start = p1,
                                 end = p2,
                             ),
@@ -3039,7 +3033,10 @@ fun GalaxyMapLayer(
         // --- Компас: стрелка к дому у края экрана ---
         val homeSystem = homeSystemId?.let { systemsById[it] }
         if (homeSystem != null && maxWPx > 1f && maxHPx > 1f) {
-            val homeScreen = projectSystem(homeSystem, maxWPx, maxHPx, zoomScale, panOffset)
+            val compassZoom = zoomScale.takeIf { it.isFinite() }
+                ?.coerceIn(GALAXY_MIN_SCALE, GALAXY_MAX_SCALE) ?: 1f
+            val compassPan = clampGalaxyPan(panOffset, maxWPx, maxHPx, compassZoom)
+            val homeScreen = projectSystem(homeSystem, maxWPx, maxHPx, compassZoom, compassPan)
             val onScreen = homeScreen.x in 0f..maxWPx && homeScreen.y in 0f..maxHPx
             if (!onScreen) {
                 val safeCenterPoint = safeCenter(maxWPx, maxHPx)
@@ -3058,8 +3055,8 @@ fun GalaxyMapLayer(
 
                 // Дистанция от центра обзора до дома в координатах галактики.
                 val viewRect = galaxySafeRect(maxWPx, maxHPx)
-                val viewBaseX = centerX - panOffset.x / zoomScale
-                val viewBaseY = centerY - panOffset.y / zoomScale
+                val viewBaseX = centerX - compassPan.x / compassZoom
+                val viewBaseY = centerY - compassPan.y / compassZoom
                 val padX = viewRect.width * 0.04f
                 val padY = viewRect.height * 0.04f
                 val nx = ((viewBaseX - (viewRect.left + padX)) /
