@@ -4308,6 +4308,7 @@ private fun KeyArtSplashOverlay(
     val scope = rememberCoroutineScope()
     val otaState by OtaUpdater.state.collectAsState()
     var visible by remember { mutableStateOf(true) }
+    var showStatusText by remember { mutableStateOf(true) }
     LaunchedEffect(visible) { onVisibilityChange(visible) }
 
     LaunchedEffect(Unit) {
@@ -4323,8 +4324,13 @@ private fun KeyArtSplashOverlay(
 
     LaunchedEffect(quiet) {
         if (quiet) {
-            delay(1_600L)
+            // [V58] Гасим текст версии сплэша до начала fade-out, чтобы он не просвечивал поверх БАЗЫ.
+            delay(1_350L)
+            showStatusText = false
+            delay(250L)
             visible = false
+        } else {
+            showStatusText = true
         }
     }
 
@@ -4359,30 +4365,38 @@ private fun KeyArtSplashOverlay(
                         detectTapGestures(onTap = {})
                     },
             )
-            // [V27-08] Тяжёлая виньетка по всему периметру убрана: остался
-            // мягкий локальный градиент только внизу, под строкой статуса и
-            // версии. Арт больше не затемняется по краям и углам.
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.34f)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            1f to VisorColors.BgDeep.copy(alpha = 0.92f),
-                        ),
-                    ),
-            )
-            OtaSplashStatusBar(
-                state = otaState,
-                onUpdate = { OtaUpdater.startDownload(scope) },
-                onRetry = { OtaUpdater.retry(scope) },
-                onInstall = { OtaUpdater.install(context) },
+            // [V58] Нижний градиент и текст версии гаснут до начала fade-out сплэша.
+            AnimatedVisibility(
+                visible = showStatusText,
+                enter = fadeIn(tween(100)),
+                exit = fadeOut(tween(180)),
                 modifier = Modifier
+                    .fillMaxWidth()
                     .align(Alignment.BottomCenter)
                     .zIndex(1f),
-            )
+            ) {
+                Box(Modifier.fillMaxWidth()) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .align(Alignment.BottomCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    1f to VisorColors.BgDeep.copy(alpha = 0.92f),
+                                ),
+                            ),
+                    )
+                    OtaSplashStatusBar(
+                        state = otaState,
+                        onUpdate = { OtaUpdater.startDownload(scope) },
+                        onRetry = { OtaUpdater.retry(scope) },
+                        onInstall = { OtaUpdater.install(context) },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
         }
     }
 }

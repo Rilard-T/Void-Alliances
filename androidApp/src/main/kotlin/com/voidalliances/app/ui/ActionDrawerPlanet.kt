@@ -1316,13 +1316,28 @@ fun RemotePlanetActionContent(
                 VisorBadge(text = "ЩИТ НОВИЧКА", color = VisorColors.VesperaSecondary)
             }
         }
-        VisorText(
-            "${liveTargetPlanet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${liveTargetPlanet.orbit} · " +
-                "ШТАБ УР. ${liveTargetPlanet.hqLevel} · ВЛАДЕЛЕЦ: ${if (isOwnTarget) state.player.nickname else localizedCommanderName(owner?.nickname ?: "НЕЙТРАЛ")}",
-            style = VisorType.micro,
-            color = VisorColors.TextDim,
-            maxLines = 2,
-        )
+        // [V58] Разносим метаданные и владельца на 2 аккуратные однострочные строки,
+        // чтобы имя владельца не разрывалось на одинокое слово на второй строке.
+        Column(
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            VisorText(
+                "${liveTargetPlanet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${liveTargetPlanet.orbit} · " +
+                    "ШТАБ УР. ${liveTargetPlanet.hqLevel}",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            VisorText(
+                "ВЛАДЕЛЕЦ: ${if (isOwnTarget) state.player.nickname else localizedCommanderName(owner?.nickname ?: "НЕЙТРАЛ")}",
+                style = VisorType.micro,
+                color = if (owner == null || isOwnTarget) VisorColors.TextSecondary else VisorColors.RivalAccent,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
         VisorTabStrip(
             tabs = if (isOwnTarget) {
                 listOf("ПЕРЕБРОСКА ФЛОТА" to null, "ТРАНСПОРТ" to null)
@@ -1728,8 +1743,7 @@ fun PlanetBaseSplitPanel(
                                 }
                             }
                         }
-                        // [V56] Закреплённый нижний футер с достаточным отступом,
-                        // чтобы текст статуса никогда не резался по нижней кромке.
+                        // [V58] Короткий цельный футер без обрезки текста.
                         Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
                         Row(
                             Modifier
@@ -1746,12 +1760,18 @@ fun PlanetBaseSplitPanel(
                                 color = VisorColors.TextDim,
                                 maxLines = 1,
                             )
-                            VisorText(
-                                "ВЫБЕРИТЕ ПОСТРОЙКУ",
-                                style = VisorType.micro,
-                                color = VisorColors.TextDim,
-                                maxLines = 1,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                HudGlyph(HudIcons.Target, 10.dp, VisorColors.AccentPrimary.copy(alpha = 0.85f))
+                                VisorText(
+                                    "ТАП — ДЕТАЛИ",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextDim,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
@@ -1914,7 +1934,9 @@ private fun BaseSlotRow(
     } else {
         null
     }
-    val trailingGain = productionGainLabel ?: if (actionLabel == null) effectLine else null
+    // [V58] Для ШТАБа бонус (`+10% ДОБЫЧА · +8% СТРОЙКА`) показывается целиком
+    // в подписи под шкалой — справа дублирующуюся обрезанную плашку не выводим.
+    val trailingGain = productionGainLabel ?: if (actionLabel == null && type != BuildingType.HQ) effectLine else null
     val v41 = LocalHudChromeV41.current
     // [V43] Название без хвоста `· ур. N`: уровень уходит в подпись,
     // поэтому `МЕТАЛЛ`, `КРИСТАЛЛ`, `СКЛАД` больше не обрезаются.
@@ -1960,27 +1982,34 @@ private fun BaseSlotRow(
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
-                // [V49] Тонкая горизонтальная циановая шкала уровня/прогресса
-                // сразу под названием: середина строки больше не пустует.
+                // [V58] Заметная циановая шкала уровня/прогресса (3 dp, яркий циан на тёмной подложке).
+                val visibleBarFraction = when {
+                    levelBarFraction <= 0f -> 0f
+                    upgradeProgress != null -> levelBarFraction.coerceIn(0.06f, 1f)
+                    else -> levelBarFraction.coerceIn(0.10f, 1f)
+                }
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(2.dp)
-                        .background(VisorColors.Hairline, RoundedCornerShape(1.dp)),
+                        .height(3.dp)
+                        .background(VisorColors.BgDeep.copy(alpha = 0.92f), RoundedCornerShape(1.5.dp))
+                        .border(0.5.dp, VisorColors.BorderSubtle, RoundedCornerShape(1.5.dp)),
                 ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(levelBarFraction.coerceIn(0f, 1f))
-                            .height(2.dp)
-                            .background(
-                                if (upgradeProgress != null) {
-                                    VisorColors.AccentHighlight
-                                } else {
-                                    VisorColors.AccentPrimary
-                                },
-                                RoundedCornerShape(1.dp),
-                            ),
-                    )
+                    if (visibleBarFraction > 0f) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(visibleBarFraction)
+                                .height(3.dp)
+                                .background(
+                                    if (upgradeProgress != null) {
+                                        VisorColors.AccentHighlight
+                                    } else {
+                                        VisorColors.AccentHighlight.copy(alpha = 0.92f)
+                                    },
+                                    RoundedCornerShape(1.5.dp),
+                                ),
+                        )
+                    }
                 }
                 if (rowCaption != null) {
                     VisorText(
