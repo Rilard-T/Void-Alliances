@@ -217,16 +217,22 @@ class StarSystemRenderer(
     private var lastOverviewDistance: Float = -1f
 
     /**
-     * [V44] Смещение планеты `БАЗЫ` с учётом тюнера (положительное — влево).
-     * [V44e] Диапазон `-0.5..0.5`: ползунок `basePlanetOffsetX` двигает сферу
-     * в обе стороны, а не только влево.
+     * [V44/V59b] Смещение планеты `БАЗЫ` с учётом тюнера (положительное — влево).
+     * Лёгкий добор `BASE_HUD_SHIFT_BIAS_NDC` центрирует сферу в левой свободной
+     * зоне между левым световым баром и правой шторкой `HELIOS PRIME`.
      */
     private fun baseShiftNdc(): Float =
-        (baseScreenShiftNdc + tuner.basePlanetOffsetX * 0.5f).coerceIn(-0.5f, 0.5f)
+        (baseScreenShiftNdc + BASE_HUD_SHIFT_BIAS_NDC + tuner.basePlanetOffsetX * 0.5f)
+            .coerceIn(-0.5f, 0.5f)
 
-    /** [V44] Дистанция камеры `БАЗЫ` в радиусах планеты. */
+    /**
+     * [V44/V59b] Дистанция камеры `БАЗЫ` в радиусах планеты.
+     * Увеличена на ~17% (`BASE_HUD_DISTANCE_MULTIPLIER`) под крупный док и
+     * трапецию V59a, чтобы сверху и снизу оставался чистый космос.
+     */
     private fun baseOrbitDistance(): Float =
         PLANET_RENDER_RADIUS * tuner.baseCameraDistanceR.coerceIn(1.4f, 6f) *
+            BASE_HUD_DISTANCE_MULTIPLIER *
             tuner.basePlanetScale.coerceIn(0.4f, 2.5f)
 
     /**
@@ -2994,11 +3000,17 @@ class StarSystemRenderer(
          * Сфера занимает ~0.72 высоты кадра, поэтому левый, верхний и нижний
          * края не обрезаются и не залезают под HUD.
          */
-        const val BASE_ORBIT_DISTANCE = PLANET_RENDER_RADIUS * 3.3f
+        /** [V59b] +17% к дистанции камеры БАЗЫ под крупный HUD из V59a. */
+        const val BASE_HUD_DISTANCE_MULTIPLIER = 1.17f
 
-        /** [V26-04] Безопасные пределы ручного зума на БАЗЕ. */
-        const val BASE_ZOOM_MIN_DISTANCE = PLANET_RENDER_RADIUS * 3.0f
-        const val BASE_ZOOM_MAX_DISTANCE = PLANET_RENDER_RADIUS * 4.4f
+        /** [V59b] Лёгкий сдвиг влево в центр свободной зоны между левым баром и шторкой. */
+        const val BASE_HUD_SHIFT_BIAS_NDC = 0.06f
+
+        const val BASE_ORBIT_DISTANCE = PLANET_RENDER_RADIUS * 3.3f * BASE_HUD_DISTANCE_MULTIPLIER
+
+        /** [V26-04/V59b] Безопасные пределы ручного зума на БАЗЕ. */
+        const val BASE_ZOOM_MIN_DISTANCE = PLANET_RENDER_RADIUS * 3.2f
+        const val BASE_ZOOM_MAX_DISTANCE = PLANET_RENDER_RADIUS * 5.0f
 
         /** [V25-01] Сдвиг планеты в левую половину экрана под Split-панель. */
         const val BASE_SCREEN_SHIFT_NDC = 0.36f

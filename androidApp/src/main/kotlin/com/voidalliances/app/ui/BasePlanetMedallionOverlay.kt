@@ -39,10 +39,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -154,9 +156,15 @@ fun PlanetBaseMedallionOverlay(
         }
 
         if (calloutAlpha > 0.01f) {
-            val halfSlotBoxPx = remember(density) { with(density) { 32.dp.roundToPx() } }
-            val medallionCenterPx = remember(density) { with(density) { 15.dp.roundToPx() } }
-            val emptyCenterPx = remember(density) { with(density) { 12.5.dp.roundToPx() } }
+            // [V59b] Медальоны рисуются в нативных dp экрана (вне 640-скейла):
+            // занятый слот 39 dp, пустой слот 33 dp.
+            val halfSlotBoxPx = remember(density) { with(density) { 36.dp.roundToPx() } }
+            val medallionCenterPx = remember(density) { with(density) { 19.5.dp.roundToPx() } }
+            val emptyCenterPx = remember(density) { with(density) { 16.5.dp.roundToPx() } }
+            val holoCyan = Color(0xFF4CEBFF)
+            val holoCyanInner = Color(0xFFA8F6FF)
+            val holoGlassCenter = Color(0xFF13486B).copy(alpha = 0.74f)
+            val holoGlassEdge = Color(0xFF0A283D).copy(alpha = 0.70f)
             planet.slots.forEachIndexed { index, slot ->
                 if (!isVisible(index)) return@forEachIndexed
                 key(planet.id, slot.slotId) {
@@ -164,10 +172,9 @@ fun PlanetBaseMedallionOverlay(
                     val occupied = slot.type != null
                     val constructing = occupied && (slot.isUpgrading || slot.level < 1)
                     val needsRepair = CaptureDamage.needsRepair(slot)
-                    val markerColor = when {
+                    val ringColor = when {
                         needsRepair -> VisorColors.ProgressAttack
-                        slot.isOrbitalSlot -> VisorColors.AccentHighlight
-                        else -> accent
+                        else -> holoCyan
                     }
                     val selected = selectedSlotId == slot.slotId
                     Column(
@@ -177,7 +184,7 @@ fun PlanetBaseMedallionOverlay(
                                 translationX = posXPx - halfSlotBoxPx
                                 translationY = posYPx - if (occupied) medallionCenterPx else emptyCenterPx
                             }
-                            .width(64.dp)
+                            .width(72.dp)
                             .pointerInput(planet.id, slot.slotId) {
                                 detectTapGestures { currentOnSlotSelected(slot.slotId) }
                             },
@@ -186,62 +193,71 @@ fun PlanetBaseMedallionOverlay(
                         if (occupied) {
                             Box(
                                 Modifier
-                                    .size(30.dp)
+                                    .size(39.dp)
                                     .drawBehind {
                                         val r = size.minDimension / 2f
                                         val c = Offset(size.width / 2f, size.height / 2f)
+                                        // Мягкий внешний голографический glow.
+                                        drawCircle(
+                                            color = ringColor.copy(alpha = 0.22f),
+                                            radius = r * 1.07f,
+                                            center = c,
+                                            style = Stroke(5.dp.toPx()),
+                                        )
+                                        drawCircle(
+                                            color = ringColor.copy(alpha = 0.36f),
+                                            radius = r * 1.01f,
+                                            center = c,
+                                            style = Stroke(2.8.dp.toPx()),
+                                        )
                                         if (constructing) {
                                             drawCircle(
-                                                color = VisorColors.Warning.copy(alpha = 0.25f + 0.55f * pulse),
-                                                radius = r * 1.05f,
+                                                color = VisorColors.Warning.copy(alpha = 0.30f + 0.55f * pulse),
+                                                radius = r * 1.10f,
                                                 center = c,
-                                                style = Stroke(1.6.dp.toPx()),
+                                                style = Stroke(1.8.dp.toPx()),
                                             )
                                             drawCircle(
-                                                color = VisorColors.AccentHighlight.copy(alpha = 0.10f + 0.30f * pulse),
-                                                radius = r * 1.18f,
+                                                color = holoCyan.copy(alpha = 0.14f + 0.36f * pulse),
+                                                radius = r * 1.22f,
                                                 center = c,
-                                                style = Stroke(2.2.dp.toPx()),
+                                                style = Stroke(2.4.dp.toPx()),
                                             )
                                         }
-                                        // Плотная тёмно-синяя стеклянная подложка.
+                                        // Полупрозрачная тёмно-сине-бирюзовая стеклянная подложка (не глухой чёрный).
                                         drawCircle(
                                             brush = Brush.radialGradient(
-                                                colors = listOf(
-                                                    Color(0xFF15335A).copy(alpha = 0.88f),
-                                                    Color(0xFF071224).copy(alpha = 0.86f),
-                                                ),
-                                                center = Offset(c.x, c.y - r * 0.30f),
+                                                colors = listOf(holoGlassCenter, holoGlassEdge),
+                                                center = Offset(c.x, c.y - r * 0.28f),
                                                 radius = r * 1.25f,
                                             ),
-                                            radius = r * 0.96f,
-                                            center = c,
-                                        )
-                                        // Тонкая светящаяся циановая окантовка (`1.2 dp`).
-                                        drawCircle(
-                                            color = VisorColors.AccentPrimary.copy(alpha = 0.24f),
-                                            radius = r * 0.99f,
-                                            center = c,
-                                            style = Stroke(2.4.dp.toPx()),
-                                        )
-                                        drawCircle(
-                                            color = VisorColors.BorderActive.copy(alpha = 0.96f),
                                             radius = r * 0.94f,
                                             center = c,
-                                            style = Stroke(1.2.dp.toPx()),
                                         )
+                                        // Чёткое основное кольцо 1.8 dp (#4CEBFF).
                                         drawCircle(
-                                            color = VisorColors.AccentHighlight.copy(alpha = 0.42f),
+                                            color = ringColor.copy(alpha = 0.98f),
+                                            radius = r * 0.94f,
+                                            center = c,
+                                            style = Stroke(1.8.dp.toPx()),
+                                        )
+                                        // Тонкое внутреннее полупрозрачное кольцо.
+                                        drawCircle(
+                                            color = if (needsRepair) {
+                                                VisorColors.ProgressAttack.copy(alpha = 0.55f)
+                                            } else {
+                                                holoCyanInner.copy(alpha = 0.55f)
+                                            },
                                             radius = r * 0.80f,
                                             center = c,
-                                            style = Stroke(0.7.dp.toPx()),
+                                            style = Stroke(0.9.dp.toPx()),
                                         )
                                         if (selected) {
                                             drawCircle(
-                                                color = VisorColors.AccentHighlight.copy(alpha = 0.95f),
-                                                radius = r * 1.03f,
+                                                color = Color(0xFFD6FBFF).copy(alpha = 0.96f),
+                                                radius = r * 1.08f,
                                                 center = c,
-                                                style = Stroke(1.5.dp.toPx()),
+                                                style = Stroke(1.6.dp.toPx()),
                                             )
                                         }
                                     },
@@ -251,60 +267,69 @@ fun PlanetBaseMedallionOverlay(
                                 if (type != null) {
                                     VisorIcon(
                                         imageVector = VisorIcons.buildingIcon(type),
-                                        tint = if (needsRepair) VisorColors.Warning else Color(0xFFEAF7FF),
-                                        size = 15.dp,
+                                        tint = if (needsRepair) VisorColors.Warning else Color(0xFFF0FBFF),
+                                        size = 20.dp,
                                     )
                                 }
                             }
-                            // Компактная плашка уровня под кругом (`9 sp`).
+                            // Тёмная капсула уровня под кругом (`#07131E` alpha 0.88, кант 0.8 dp, 10 sp bold).
                             Box(
                                 Modifier
-                                    .offset(y = (-2).dp)
-                                    .background(VisorColors.BgDeep.copy(alpha = 0.92f), RoundedCornerShape(3.dp))
-                                    .border(0.8.dp, markerColor.copy(alpha = 0.72f), RoundedCornerShape(3.dp))
-                                    .padding(horizontal = 3.dp, vertical = 0.5.dp),
+                                    .offset(y = (-3).dp)
+                                    .background(Color(0xFF07131E).copy(alpha = 0.88f), RoundedCornerShape(4.dp))
+                                    .border(0.8.dp, ringColor.copy(alpha = 0.82f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 VisorText(
                                     "УР. ${slot.level}",
                                     style = VisorType.micro.copy(
-                                        fontSize = 9.sp,
-                                        lineHeight = 10.sp,
-                                        letterSpacing = 0.3.sp,
+                                        fontSize = 10.sp,
+                                        lineHeight = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.35.sp,
                                     ),
-                                    color = VisorColors.TextPrimary,
+                                    color = Color(0xFFF4FBFF),
                                 )
                             }
                         } else {
-                            // Пустой слот: деликатный полупрозрачный пунктирный квадрат `25 dp` с лёгким `+`.
-                            Canvas(Modifier.size(25.dp)) {
-                                val corner = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                            // [V59b] Пустой слот: светящийся пунктирный скруглённый квадрат 33 dp с `+`.
+                            Canvas(Modifier.size(33.dp)) {
+                                val corner = CornerRadius(7.dp.toPx(), 7.dp.toPx())
+                                val dash = PathEffect.dashPathEffect(
+                                    floatArrayOf(6.dp.toPx(), 4.dp.toPx()),
+                                    0f,
+                                )
                                 drawRoundRect(
-                                    color = VisorColors.BgDeep.copy(alpha = 0.42f),
+                                    color = Color(0xFF0A283D).copy(alpha = 0.36f),
                                     cornerRadius = corner,
                                 )
                                 drawRoundRect(
-                                    color = VisorColors.AccentPrimary.copy(alpha = 0.72f),
+                                    color = holoCyan.copy(alpha = 0.24f),
                                     cornerRadius = corner,
-                                    style = Stroke(
-                                        width = 1.dp.toPx(),
-                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 3.5f), 0f),
-                                    ),
+                                    style = Stroke(width = 3.2.dp.toPx(), pathEffect = dash),
+                                )
+                                drawRoundRect(
+                                    color = Color(0xFFC2F5FF).copy(alpha = 0.88f),
+                                    cornerRadius = corner,
+                                    style = Stroke(width = 1.5.dp.toPx(), pathEffect = dash),
                                 )
                                 val c = Offset(size.width / 2f, size.height / 2f)
-                                val arm = size.minDimension * 0.22f
-                                val stroke = 1.3.dp.toPx()
+                                val arm = size.minDimension * 0.23f
+                                val stroke = 1.7.dp.toPx()
                                 drawLine(
-                                    color = Color(0xFFEAF7FF).copy(alpha = 0.85f),
+                                    color = Color(0xFFECFBFF).copy(alpha = 0.94f),
                                     start = Offset(c.x - arm, c.y),
                                     end = Offset(c.x + arm, c.y),
                                     strokeWidth = stroke,
+                                    cap = StrokeCap.Round,
                                 )
                                 drawLine(
-                                    color = Color(0xFFEAF7FF).copy(alpha = 0.85f),
+                                    color = Color(0xFFECFBFF).copy(alpha = 0.94f),
                                     start = Offset(c.x, c.y - arm),
                                     end = Offset(c.x, c.y + arm),
                                     strokeWidth = stroke,
+                                    cap = StrokeCap.Round,
                                 )
                             }
                         }
