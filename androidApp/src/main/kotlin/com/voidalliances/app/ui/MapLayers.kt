@@ -2488,7 +2488,7 @@ fun GalaxyMapLayer(
                     val px = nebula.nx * w + pan.x * nebula.depth
                     val py = nebula.ny * h + pan.y * nebula.depth
                     val radius = nebula.radius * minOf(w, h) * (0.9f + (zoom - 1f) * 0.2f)
-                    if (!Offset(px, py).isOnScreen(w, h, radius)) return@forEach
+                    if (!Offset(px, py).isOnScreen(w, h, radius)) return@forEachIndexed
                     val softRadius = radius * 1.55f
                     // Внешняя дымка — мягкий рассеянный слой.
                     drawCircle(

@@ -1915,7 +1915,7 @@ private fun BaseSlotRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             HudGlyph(
-                icon = type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
+                imageVector = type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
                 size = 20.dp,
                 tint = when {
                     needsRepair -> HudColors.Warning
