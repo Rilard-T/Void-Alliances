@@ -23,18 +23,18 @@ data class HudTunerConfig(
     // угловые кнопки и профиль не касаются декоративных скосов.
     val safeLeftDp: Float = 24f,
     val safeRightDp: Float = 24f,
-    // [V58] Золотая середина под 20:9 смартфон между V54 и V49.
-    val topMarginDp: Float = 8f,
-    val topBarHeightDp: Float = 44f,
-    val profileWidthDp: Float = 184f,
+    // [V59a] Реальные пропорции концепта Planet Base в сетке referenceHeight = 640f.
+    val topMarginDp: Float = 10f,
+    val topBarHeightDp: Float = 66f,
+    val profileWidthDp: Float = 264f,
     val profileScale: Float = 1f,
-    // [V58] Широкая трапеция ресурсов (~38–40% ширины экрана, высота 46 dp).
-    val resTrapezoidMinWidthDp: Float = 370f,
-    val resTrapezoidHeightDp: Float = 46f,
-    val resIconSizeDp: Float = 18f,
-    val resSigmaSizeDp: Float = 24f,
-    val topButtonsSizeDp: Float = 50f,
-    val topButtonsGapDp: Float = 3f,
+    // [V59a] Трапеция ресурсов (~36–38% ширины экрана, высота 64 dp = 10% высоты).
+    val resTrapezoidMinWidthDp: Float = 420f,
+    val resTrapezoidHeightDp: Float = 64f,
+    val resIconSizeDp: Float = 26f,
+    val resSigmaSizeDp: Float = 34f,
+    val topButtonsSizeDp: Float = 66f,
+    val topButtonsGapDp: Float = 5f,
     val profileOffsetX: Float = 0f,
     val profileOffsetY: Float = 0f,
     val resOffsetX: Float = 0f,
@@ -44,19 +44,19 @@ data class HudTunerConfig(
 
     // ---------- 2. ДОК: нижний док и нижние модули ----------
     val bottomMarginDp: Float = 12f,
-    // [V58] Сбалансированный док: шар 76 dp, крылья 102×52 dp, тактические кнопки 44 dp.
-    val dockHeightDp: Float = 76f,
-    val dockOrbSizeDp: Float = 76f,
-    val dockOrbLiftDp: Float = 7f,
+    // [V59a] Центральный док: шар 116 dp (~18.1% высоты), крылья 140×76 dp, тактические кнопки 64 dp.
+    val dockHeightDp: Float = 116f,
+    val dockOrbSizeDp: Float = 116f,
+    val dockOrbLiftDp: Float = 10f,
     val dockOrbLabelGapDp: Float = 4f,
-    val dockWingWidthDp: Float = 102f,
-    val dockWingHeightDp: Float = 52f,
-    val dockWingIconSizeDp: Float = 23f,
-    // [V58] Тактические плитки `ОПЕРАЦИИ` / `ДОМ` / `🔧` высотой 44 dp.
-    val opsChipWidthDp: Float = 162f,
-    val opsChipHeightDp: Float = 44f,
-    val fleetCardWidthDp: Float = 142f,
-    val fleetCardHeightDp: Float = 82f,
+    val dockWingWidthDp: Float = 140f,
+    val dockWingHeightDp: Float = 76f,
+    val dockWingIconSizeDp: Float = 34f,
+    // [V59a] Нижний левый блок: ОПЕРАЦИИ 220×64 dp, ДОМ 140×64 dp, 🔧 64×64 dp; ФЛОТ 192×112 dp.
+    val opsChipWidthDp: Float = 220f,
+    val opsChipHeightDp: Float = 64f,
+    val fleetCardWidthDp: Float = 192f,
+    val fleetCardHeightDp: Float = 112f,
     val opsOffsetX: Float = 0f,
     val opsOffsetY: Float = 0f,
     val fleetOffsetX: Float = 0f,
@@ -82,12 +82,12 @@ data class HudTunerConfig(
     // [V54] Один тонкий контур визора (`1.2 dp`, альфа ~0.45), без bloom.
     val visorStrokeDp: Float = 1.2f,
     val visorRailWidthDp: Float = 7f,
-    val visorRailAlpha: Float = 0.70f,
+    val visorRailAlpha: Float = 0.82f,
     val visorRailMarginDp: Float = 2f,
-    val trapezoidGlowAlpha: Float = 0.30f,
+    val trapezoidGlowAlpha: Float = 0.58f,
     val panelBorderAlpha: Float = 1f,
-    // [V49] Плотная стеклянная заливка панелей, профиля и верхних кнопок.
-    val panelBgAlpha: Float = 0.92f,
+    // [V59a] Плотное тёмно-синее стекло (`#071422`, alpha ~0.88).
+    val panelBgAlpha: Float = 0.88f,
     val hudButtonBorderAlpha: Float = 0f,
 
     // ---------- 4. МЕНЮ: панель БАЗЫ, шторки, модалки ----------
@@ -112,10 +112,10 @@ data class HudTunerConfig(
     val modalHeightScale: Float = 1f,
 
     // ---------- 5. ТЕКСТ: все текстовые модули HUD и меню ----------
-    val hudLabelTextScale: Float = 0.92f,
-    // [V58] Крупные читаемые числа в трапеции ресурсов.
-    val resValueTextScale: Float = 1.08f,
-    val profileTextScale: Float = 1f,
+    val hudLabelTextScale: Float = 1.15f,
+    // [V59a] Крупные чёткие белые цифры в трапеции ресурсов и крупный заголовок профиля.
+    val resValueTextScale: Float = 1.35f,
+    val profileTextScale: Float = 1.22f,
     val panelTitleTextScale: Float = 1f,
     val panelBodyTextScale: Float = 1f,
     val mapLabelTextScale: Float = 1f,
@@ -316,7 +316,7 @@ object HudTunerSpec {
             { it.bottomMarginDp }, { c, v -> c.copy(bottomMarginDp = v) }),
         p("dockHeightDp", "Высота дока", HudTunerTab.DOCK, 28f, 140f, 1f,
             { it.dockHeightDp }, { c, v -> c.copy(dockHeightDp = v) }),
-        p("dockOrbSizeDp", "Размер центрального шара", HudTunerTab.DOCK, 12f, 120f, 1f,
+        p("dockOrbSizeDp", "Размер центрального шара", HudTunerTab.DOCK, 12f, 150f, 1f,
             { it.dockOrbSizeDp }, { c, v -> c.copy(dockOrbSizeDp = v) }),
         p("dockOrbLiftDp", "Подъём шара", HudTunerTab.DOCK, -60f, 60f, 1f,
             { it.dockOrbLiftDp }, { c, v -> c.copy(dockOrbLiftDp = v) }),
@@ -515,10 +515,11 @@ object HudTunerPrefs {
     private const val KEY_DEFAULTS_VERSION = "hud_tuner_defaults_version"
 
     /**
-     * [V58] Версия дефолтов тюнера. Старые сохранённые значения сбрасываются,
-     * чтобы новые пропорции Visor HUD применились без ручной чистки настроек.
+     * [V59a] Версия дефолтов тюнера. Старые сохранённые значения сбрасываются,
+     * чтобы реальные пропорции Planet Base в сетке `referenceHeight = 640f`
+     * применились без ручной чистки настроек.
      */
-    const val DEFAULTS_VERSION = 7
+    const val DEFAULTS_VERSION = 8
 
     fun load(context: Context): HudTunerConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
