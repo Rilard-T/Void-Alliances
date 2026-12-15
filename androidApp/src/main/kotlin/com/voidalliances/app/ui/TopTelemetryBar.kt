@@ -616,7 +616,7 @@ fun SettingsDialog(
             accent = VisorColors.AccentPrimary,
             containerAlpha = 0.98f,
             consumeClicks = true,
-            contentPadding = PaddingValues(12.dp),
+            contentPadding = PaddingValues(10.dp),
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = spec.modalMaxWidth.coerceAtMost(specFallbackWidth))
@@ -648,17 +648,17 @@ fun SettingsDialog(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        HudGlyph(icon = HudIcons.NavSystem, size = 15.dp, tint = HudColors.Accent)
+                        HudGlyph(icon = HudIcons.NavSystem, size = 13.dp, tint = HudColors.Accent)
                         VisorText("ИНТЕРФЕЙС И ЗВУК", style = VisorType.label, color = VisorColors.AccentHighlight)
                     }
 
                     // [V27-05] Масштаб HUD тремя пресетами 90% / 100% / 110%.
                     // Выбор сохраняется в `SharedPreferences` и применяется сразу.
                     VisorStatWell(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
                     ) {
                         VisorText(
                             "МАСШТАБ HUD",
@@ -688,8 +688,8 @@ fun SettingsDialog(
                     @Composable
                     fun toggleRow(label: String, value: Boolean, key: String, onChange: (Boolean) -> Unit) {
                         VisorStatWell(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp, max = 34.dp),
+                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
                         ) {
                             VisorText(
                                 label,

@@ -174,42 +174,42 @@ private val starlightPlatformStyle = PlatformTextStyle(includeFontPadding = true
 object VisorType {
     val telemetry = TextStyle(
         fontFamily = FontFamily.Monospace,
-        fontSize = 10.sp,
-        lineHeight = 13.sp,
-        letterSpacing = 0.4.sp,
+        fontSize = 9.sp,
+        lineHeight = 12.sp,
+        letterSpacing = 0.3.sp,
         fontFeatureSettings = "tnum",
         platformStyle = starlightPlatformStyle,
     )
     val micro = TextStyle(
         fontFamily = FontFamily.Monospace,
         fontSize = 8.sp,
-        lineHeight = 11.sp,
-        letterSpacing = 1.1.sp,
+        lineHeight = 10.sp,
+        letterSpacing = 0.6.sp,
         fontFeatureSettings = "tnum",
         platformStyle = starlightPlatformStyle,
     )
     val label = TextStyle(
         fontFamily = FontFamily.Monospace,
-        fontSize = 9.sp,
-        lineHeight = 13.sp,
-        letterSpacing = 1.0.sp,
+        fontSize = 8.5.sp,
+        lineHeight = 11.sp,
+        letterSpacing = 0.7.sp,
         fontFeatureSettings = "tnum",
         platformStyle = starlightPlatformStyle,
     )
     val title = TextStyle(
         fontFamily = FontFamily.Monospace,
-        fontSize = 13.sp,
-        lineHeight = 17.sp,
-        letterSpacing = 1.5.sp,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 1.0.sp,
         fontWeight = FontWeight.Medium,
         fontFeatureSettings = "tnum",
         platformStyle = starlightPlatformStyle,
     )
     val body = TextStyle(
         fontFamily = FontFamily.Monospace,
-        fontSize = 10.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.3.sp,
+        fontSize = 9.sp,
+        lineHeight = 12.sp,
+        letterSpacing = 0.2.sp,
         fontFeatureSettings = "tnum",
         platformStyle = starlightPlatformStyle,
     )
@@ -279,9 +279,9 @@ val LocalVisorModalBodyScale = compositionLocalOf { 1f }
 /** Признак вложенного `VisorModalBackdrop`, чтобы не удваивать сдвиг и масштаб тюнера. */
 private val LocalInsideModalBackdrop = compositionLocalOf { false }
 
-/** Единая доля ширины модальных окон из `HudTunerConfig.modalWidthFraction`. */
+/** [V56] Единая доля ширины модальных окон (потолок `0.76f` под смартфон). */
 @Composable
-fun visorModalWidthFraction(): Float = LocalHudTuner.current.modalWidthFraction.coerceIn(0.40f, 1f)
+fun visorModalWidthFraction(): Float = LocalHudTuner.current.modalWidthFraction.coerceIn(0.40f, 0.76f)
 
 fun formatAmount(value: Double): String {
     val rounded = value.roundToLong()
@@ -551,7 +551,7 @@ fun VisorPanel(
     chamfer: Dp = 10.dp,
     showGrid: Boolean = false,
     consumeClicks: Boolean = false,
-    contentPadding: PaddingValues = PaddingValues(12.dp),
+    contentPadding: PaddingValues = PaddingValues(10.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tuner = LocalHudTuner.current
@@ -746,8 +746,8 @@ fun VisorModalHeader(
                     strokeWidth = 1.4.dp.toPx(),
                 )
             }
-            .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(start = 8.dp, end = 5.dp, top = 3.dp, bottom = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // [V27-07] Единый маркер Visor HUD v2.2 во всех модальных оболочках:
@@ -755,11 +755,11 @@ fun VisorModalHeader(
         Box(
             Modifier
                 .width(2.5.dp)
-                .height(22.dp)
+                .height(18.dp)
                 .background(accent, RoundedCornerShape(1.dp)),
         )
         if (hudIcon != null) {
-            HudGlyph(icon = hudIcon, size = 18.dp, tint = HudColors.Accent)
+            HudGlyph(icon = hudIcon, size = 15.dp, tint = HudColors.Accent)
         } else if (leading != null) {
             leading()
         }
@@ -796,8 +796,8 @@ fun VisorModalHeader(
                 accent = accent,
                 onClick = onClose,
                 contentPadding = PaddingValues(0.dp),
-                style = VisorType.title.copy(fontSize = 13.sp, lineHeight = 15.sp, letterSpacing = 0.sp),
-                modifier = Modifier.widthIn(min = 40.dp).heightIn(min = 40.dp),
+                style = VisorType.title.copy(fontSize = 11.sp, lineHeight = 13.sp, letterSpacing = 0.sp),
+                modifier = Modifier.widthIn(min = 32.dp).heightIn(min = 30.dp),
             )
         }
     }
@@ -973,7 +973,7 @@ fun ProfileDialog(
             accent = accent,
             containerAlpha = 0.98f,
             consumeClicks = true,
-            contentPadding = PaddingValues(12.dp),
+            contentPadding = PaddingValues(10.dp),
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = spec.modalMaxWidth)
@@ -1067,8 +1067,8 @@ fun ProfileDialog(
                                 .weight(1f)
                                 .scrollEdgeFade()
                                 .verticalScroll(rememberScrollState())
-                                .padding(bottom = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                .padding(end = 6.dp, bottom = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             VisorText("ПЛАНЕТЫ ИМПЕРИИ", style = VisorType.label, color = accent)
                             profile.colonies.forEach { colony ->
@@ -2058,7 +2058,7 @@ fun VisorPanelShell(
     modifier: Modifier = Modifier,
     accent: Color = VisorColors.AccentPrimary,
     containerAlpha: Float = 0.96f,
-    contentPadding: PaddingValues = PaddingValues(10.dp),
+    contentPadding: PaddingValues = PaddingValues(8.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tuner = LocalHudTuner.current
@@ -2082,7 +2082,7 @@ fun VisorPanelShell(
                 )
             }
             .padding(contentPadding),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         content = content,
     )
 }
@@ -2091,7 +2091,7 @@ fun VisorPanelShell(
 @Composable
 fun VisorStatWell(
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
     val tuner = LocalHudTuner.current
@@ -2104,7 +2104,7 @@ fun VisorStatWell(
             .background(VisorColors.BgDeep.copy(alpha = bgAlpha), shape)
             .border(1.dp, VisorColors.BorderSubtle.copy(alpha = borderAlpha), shape)
             .padding(contentPadding),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )

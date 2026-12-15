@@ -103,13 +103,13 @@ fun TechScreen(
             accent = accent,
             containerAlpha = 0.98f,
             consumeClicks = true,
-            contentPadding = PaddingValues(12.dp),
+            contentPadding = PaddingValues(10.dp),
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = cardMaxWidth)
                 .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
         ) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 VisorModalHeader(
                     title = "ТЕХНОЛОГИИ",
                     subtitle = "ИЗУЧЕНО ${completed.size} / ${TechTree.technologies.size} · ЛАБ ИМПЕРИИ УР. $techLabLevel",
@@ -180,11 +180,10 @@ fun TechScreen(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
 
                 LazyColumn(
-                    // [V27-11] Мягкие края прокрутки: карточки не режутся
-                    // жёсткой линией панели сверху и снизу.
-                    Modifier.fillMaxWidth().weight(1f).scrollEdgeFade(),
-                    contentPadding = PaddingValues(bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    // [V56] Адаптивная высота и плотный шаг: на экране помещается 3–4 технологии.
+                    Modifier.fillMaxWidth().weight(1f, fill = false).scrollEdgeFade(),
+                    contentPadding = PaddingValues(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (activeResearch != null) {
                         item(key = "active_research") {
@@ -336,13 +335,13 @@ private fun ActiveResearchCard(
                         null
                     },
                     onClick = onSpeedUp,
-                    modifier = Modifier.weight(1f).heightIn(min = 30.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 26.dp),
                 )
             }
             VisorDangerButton(
                 label = "ОТМЕНИТЬ",
                 onClick = onCancel,
-                modifier = Modifier.weight(1f).heightIn(min = 30.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 26.dp),
             )
         }
     }
@@ -381,107 +380,82 @@ private fun TechCard(
         else -> VisorColors.BorderSubtle
     }
 
-    VisorPanelShell(accent = cardAccent) {
+    VisorPanelShell(
+        accent = cardAccent,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+    ) {
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HudGlyph(
                 icon = HudIcons.Science,
-                size = 15.dp,
+                size = 13.dp,
                 tint = if (completed || canStart || inProgress) HudColors.Accent else HudColors.TextSecondary,
             )
             VisorText(
                 tech.name,
                 style = VisorType.label,
                 color = VisorColors.TextPrimary,
-                maxLines = 2,
+                maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
+            VisorBadge(text = tech.effect.displayName, color = VisorColors.AccentPrimary)
             VisorBadge(text = badgeText, color = badgeColor)
         }
+
+        VisorText(
+            sentenceCase(tech.description) + " · ВРЕМЯ ${formatTechDuration(tech.researchTimeMs)} · ЛАБ ${tech.requiredTechLabLevel}" +
+                (tech.faction?.let { " · ${it.displayNameRu.uppercase(Locale.US)}" } ?: "") +
+                (if (tech.prerequisites.isNotEmpty()) {
+                    " · ТРЕБ.: " + tech.prerequisites.joinToString(", ") { TechTree.byId(it)?.name ?: it }
+                } else {
+                    ""
+                }),
+            style = VisorType.micro,
+            color = VisorColors.TextSecondary,
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
 
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            VisorBadge(text = tech.effect.displayName, color = VisorColors.AccentPrimary)
-            VisorText(
-                "ВРЕМЯ ${formatTechDuration(tech.researchTimeMs)} · ЛАБ ${tech.requiredTechLabLevel}" +
-                    (tech.faction?.let { " · ${it.displayNameRu.uppercase(Locale.US)}" } ?: ""),
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
-                maxLines = 2,
+            VisorStatWell(
                 modifier = Modifier.weight(1f),
-            )
-        }
-
-        VisorText(
-            sentenceCase(tech.description),
-            style = VisorType.micro,
-            color = VisorColors.TextSecondary,
-            maxLines = 3,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        )
-
-        VisorStatWell(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
             ) {
-                if (tech.cost.metal > 0.5) HudStatTag(HudIcons.Metal, "MTL ${formatAmount(tech.cost.metal)}", textColor = HudColors.TextPrimary)
-                if (tech.cost.gas > 0.5) HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(tech.cost.gas)}", textColor = HudColors.TextPrimary)
-                if (tech.cost.crystals > 0.5) HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(tech.cost.crystals)}", textColor = HudColors.TextPrimary)
-                if (tech.vcCost > 0L) HudStatTag(HudIcons.Core, "VC ${tech.vcCost}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (tech.cost.metal > 0.5) HudStatTag(HudIcons.Metal, "MTL ${formatAmount(tech.cost.metal)}", textColor = HudColors.TextPrimary)
+                    if (tech.cost.gas > 0.5) HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(tech.cost.gas)}", textColor = HudColors.TextPrimary)
+                    if (tech.cost.crystals > 0.5) HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(tech.cost.crystals)}", textColor = HudColors.TextPrimary)
+                    if (tech.vcCost > 0L) HudStatTag(HudIcons.Core, "VC ${tech.vcCost}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
+                }
             }
-        }
-        if (tech.prerequisites.isNotEmpty()) {
-            val names = tech.prerequisites.joinToString(", ") { TechTree.byId(it)?.name ?: it }
-            VisorText(
-                "ТРЕБУЕТ: $names",
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
-                maxLines = 2,
-            )
-        }
-
-        if (!completed && !inProgress) {
-            val (statusText, statusColor) = when {
-                selectedPlanetName == null ->
-                    "НЕТ КОЛОНИИ СО СКЛАДОМ ДЛЯ ОПЛАТЫ" to VisorColors.Danger
-                techBlockReason != null ->
-                    techBlockReason.uppercase(Locale.US) to VisorColors.TextSecondary
-                missingResources != null ->
-                    "НЕ ХВАТАЕТ НА СКЛАДЕ ${selectedPlanetName.uppercase(Locale.US)}: $missingResources" to VisorColors.Danger
-                missingCores > 0L ->
-                    "НЕ ХВАТАЕТ $missingCores VC" to VisorColors.Danger
-                else ->
-                    "СПИСАНИЕ СО СКЛАДА ${selectedPlanetName.uppercase(Locale.US)}: ДОСТАТОЧНО" to VisorColors.AccentHighlight
+            if (!completed && !inProgress) {
+                VisorGlassButton(
+                    label = when {
+                        busyWithOtherResearch -> "ЗАНЯТО"
+                        techBlockReason != null -> "ЗАКРЫТО"
+                        !hasResources -> "НЕХВАТКА"
+                        tech.vcCost > 0L -> "ИЗУЧИТЬ · ${tech.vcCost} VC"
+                        else -> "ИССЛЕДОВАТЬ"
+                    },
+                    accent = VisorColors.AccentPrimary,
+                    enabled = canStart,
+                    onClick = onStart,
+                    modifier = Modifier.heightIn(min = 26.dp),
+                )
             }
-            VisorText(
-                statusText,
-                style = VisorType.micro,
-                color = statusColor,
-                maxLines = 2,
-            )
-            VisorGlassButton(
-                label = when {
-                    busyWithOtherResearch -> "ЗАНЯТО"
-                    techBlockReason != null -> "НЕДОСТУПНО"
-                    !hasResources -> "НЕ ХВАТАЕТ РЕСУРСОВ"
-                    tech.vcCost > 0L -> "ИССЛЕДОВАТЬ · ${tech.vcCost} VC"
-                    else -> "ИССЛЕДОВАТЬ"
-                },
-                accent = VisorColors.AccentPrimary,
-                enabled = canStart,
-                onClick = onStart,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
-            )
         }
     }
 }

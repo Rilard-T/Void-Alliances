@@ -78,7 +78,7 @@ fun EmpireOverviewDialog(
             accent = VisorColors.AccentPrimary,
             containerAlpha = 0.98f,
             consumeClicks = true,
-            contentPadding = PaddingValues(12.dp),
+            contentPadding = PaddingValues(10.dp),
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = cardMaxWidth)
@@ -86,7 +86,7 @@ fun EmpireOverviewDialog(
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 VisorModalHeader(
                     title = "ИМПЕРИЯ",
@@ -119,8 +119,8 @@ fun EmpireOverviewDialog(
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                         .scrollEdgeFade(),
-                    contentPadding = PaddingValues(bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (ownedPlanets.isEmpty()) {
                         item(key = "empty") {
@@ -200,12 +200,12 @@ private fun EmpireColonyRow(
     VisorPressableBox(
         onClick = onClick,
         accent = rowAccent,
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

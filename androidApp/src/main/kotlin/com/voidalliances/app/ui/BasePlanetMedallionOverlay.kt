@@ -45,6 +45,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.voidalliances.app.render.SceneLayout
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.rememberProjectionFrame
@@ -153,9 +154,9 @@ fun PlanetBaseMedallionOverlay(
         }
 
         if (calloutAlpha > 0.01f) {
-            val halfSlotBoxPx = remember(density) { with(density) { 48.dp.roundToPx() } }
-            val medallionCenterPx = remember(density) { with(density) { 22.dp.roundToPx() } }
-            val emptyCenterPx = remember(density) { with(density) { 19.dp.roundToPx() } }
+            val halfSlotBoxPx = remember(density) { with(density) { 32.dp.roundToPx() } }
+            val medallionCenterPx = remember(density) { with(density) { 15.dp.roundToPx() } }
+            val emptyCenterPx = remember(density) { with(density) { 12.5.dp.roundToPx() } }
             planet.slots.forEachIndexed { index, slot ->
                 if (!isVisible(index)) return@forEachIndexed
                 key(planet.id, slot.slotId) {
@@ -176,7 +177,7 @@ fun PlanetBaseMedallionOverlay(
                                 translationX = posXPx - halfSlotBoxPx
                                 translationY = posYPx - if (occupied) medallionCenterPx else emptyCenterPx
                             }
-                            .width(96.dp)
+                            .width(64.dp)
                             .pointerInput(planet.id, slot.slotId) {
                                 detectTapGestures { currentOnSlotSelected(slot.slotId) }
                             },
@@ -185,22 +186,22 @@ fun PlanetBaseMedallionOverlay(
                         if (occupied) {
                             Box(
                                 Modifier
-                                    .size(44.dp)
+                                    .size(30.dp)
                                     .drawBehind {
                                         val r = size.minDimension / 2f
                                         val c = Offset(size.width / 2f, size.height / 2f)
                                         if (constructing) {
                                             drawCircle(
                                                 color = VisorColors.Warning.copy(alpha = 0.25f + 0.55f * pulse),
-                                                radius = r * 1.04f,
+                                                radius = r * 1.05f,
                                                 center = c,
-                                                style = Stroke(2.2.dp.toPx()),
+                                                style = Stroke(1.6.dp.toPx()),
                                             )
                                             drawCircle(
                                                 color = VisorColors.AccentHighlight.copy(alpha = 0.10f + 0.30f * pulse),
-                                                radius = r * 1.16f,
+                                                radius = r * 1.18f,
                                                 center = c,
-                                                style = Stroke(3.4.dp.toPx()),
+                                                style = Stroke(2.2.dp.toPx()),
                                             )
                                         }
                                         // Плотная тёмно-синяя стеклянная подложка.
@@ -216,31 +217,31 @@ fun PlanetBaseMedallionOverlay(
                                             radius = r * 0.96f,
                                             center = c,
                                         )
-                                        // Двойная светящаяся циановая окантовка.
+                                        // Тонкая светящаяся циановая окантовка (`1.2 dp`).
                                         drawCircle(
-                                            color = VisorColors.AccentPrimary.copy(alpha = 0.30f),
+                                            color = VisorColors.AccentPrimary.copy(alpha = 0.24f),
                                             radius = r * 0.99f,
                                             center = c,
-                                            style = Stroke(4.dp.toPx()),
+                                            style = Stroke(2.4.dp.toPx()),
                                         )
                                         drawCircle(
                                             color = VisorColors.BorderActive.copy(alpha = 0.96f),
                                             radius = r * 0.94f,
                                             center = c,
-                                            style = Stroke(1.8.dp.toPx()),
+                                            style = Stroke(1.2.dp.toPx()),
                                         )
                                         drawCircle(
-                                            color = VisorColors.AccentHighlight.copy(alpha = 0.50f),
+                                            color = VisorColors.AccentHighlight.copy(alpha = 0.42f),
                                             radius = r * 0.80f,
                                             center = c,
-                                            style = Stroke(1.dp.toPx()),
+                                            style = Stroke(0.7.dp.toPx()),
                                         )
                                         if (selected) {
                                             drawCircle(
                                                 color = VisorColors.AccentHighlight.copy(alpha = 0.95f),
-                                                radius = r * 1.02f,
+                                                radius = r * 1.03f,
                                                 center = c,
-                                                style = Stroke(2.dp.toPx()),
+                                                style = Stroke(1.5.dp.toPx()),
                                             )
                                         }
                                     },
@@ -251,52 +252,56 @@ fun PlanetBaseMedallionOverlay(
                                     VisorIcon(
                                         imageVector = VisorIcons.buildingIcon(type),
                                         tint = if (needsRepair) VisorColors.Warning else Color(0xFFEAF7FF),
-                                        size = 22.dp,
+                                        size = 15.dp,
                                     )
                                 }
                             }
-                            // Компактная высококонтрастная плашка уровня под кругом.
+                            // Компактная плашка уровня под кругом (`9 sp`).
                             Box(
                                 Modifier
                                     .offset(y = (-2).dp)
-                                    .background(VisorColors.BgDeep.copy(alpha = 0.94f), RoundedCornerShape(3.dp))
-                                    .border(1.dp, markerColor.copy(alpha = 0.78f), RoundedCornerShape(3.dp))
-                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                                    .background(VisorColors.BgDeep.copy(alpha = 0.92f), RoundedCornerShape(3.dp))
+                                    .border(0.8.dp, markerColor.copy(alpha = 0.72f), RoundedCornerShape(3.dp))
+                                    .padding(horizontal = 3.dp, vertical = 0.5.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 VisorText(
                                     "УР. ${slot.level}",
-                                    style = VisorType.micro,
+                                    style = VisorType.micro.copy(
+                                        fontSize = 9.sp,
+                                        lineHeight = 10.sp,
+                                        letterSpacing = 0.3.sp,
+                                    ),
                                     color = VisorColors.TextPrimary,
                                 )
                             }
                         } else {
-                            // Пустой слот: скруглённый тактический пунктирный квадрат с `+`.
-                            Canvas(Modifier.size(38.dp)) {
-                                val corner = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+                            // Пустой слот: деликатный полупрозрачный пунктирный квадрат `25 dp` с лёгким `+`.
+                            Canvas(Modifier.size(25.dp)) {
+                                val corner = CornerRadius(6.dp.toPx(), 6.dp.toPx())
                                 drawRoundRect(
-                                    color = VisorColors.BgDeep.copy(alpha = 0.78f),
+                                    color = VisorColors.BgDeep.copy(alpha = 0.42f),
                                     cornerRadius = corner,
                                 )
                                 drawRoundRect(
-                                    color = VisorColors.AccentPrimary.copy(alpha = 0.95f),
+                                    color = VisorColors.AccentPrimary.copy(alpha = 0.72f),
                                     cornerRadius = corner,
                                     style = Stroke(
-                                        width = 1.6.dp.toPx(),
-                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 4f), 0f),
+                                        width = 1.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 3.5f), 0f),
                                     ),
                                 )
                                 val c = Offset(size.width / 2f, size.height / 2f)
-                                val arm = size.minDimension * 0.20f
-                                val stroke = 2.dp.toPx()
+                                val arm = size.minDimension * 0.22f
+                                val stroke = 1.3.dp.toPx()
                                 drawLine(
-                                    color = Color(0xFFEAF7FF),
+                                    color = Color(0xFFEAF7FF).copy(alpha = 0.85f),
                                     start = Offset(c.x - arm, c.y),
                                     end = Offset(c.x + arm, c.y),
                                     strokeWidth = stroke,
                                 )
                                 drawLine(
-                                    color = Color(0xFFEAF7FF),
+                                    color = Color(0xFFEAF7FF).copy(alpha = 0.85f),
                                     start = Offset(c.x, c.y - arm),
                                     end = Offset(c.x, c.y + arm),
                                     strokeWidth = stroke,

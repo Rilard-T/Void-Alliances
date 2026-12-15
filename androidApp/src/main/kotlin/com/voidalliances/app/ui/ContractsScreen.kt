@@ -96,7 +96,7 @@ fun ContractsScreen(
             accent = accent,
             containerAlpha = 0.98f,
             consumeClicks = true,
-            contentPadding = PaddingValues(12.dp),
+            contentPadding = PaddingValues(10.dp),
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = cardMaxWidth)
@@ -104,7 +104,7 @@ fun ContractsScreen(
         ) {
             Column(
                 Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 VisorModalHeader(
                     title = "КОНТРАКТЫ",
@@ -131,7 +131,7 @@ fun ContractsScreen(
                     selectedIndex = brokerIndex,
                     accent = accent,
                     onSelect = { brokerIndex = it },
-                    height = 24.dp,
+                    height = 22.dp,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 // [V11-05] Две непересекающиеся зоны: слева прокручиваемые чипы
@@ -228,8 +228,8 @@ fun ContractsScreen(
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                         .scrollEdgeFade(),
-                    contentPadding = PaddingValues(bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     item(key = "refresh") {
                         RefreshRow(
@@ -559,26 +559,27 @@ private fun ContractCard(
     }
     VisorPanelShell(
         accent = if (expanded) VisorColors.AccentHighlight else VisorColors.AccentPrimary,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
     ) {
         VisorPressableBox(
             onClick = onToggle,
             accent = VisorColors.AccentPrimary,
             fill = VisorColors.BgDeep,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HudGlyph(icon = HudIcons.Tasks, size = 15.dp, tint = HudColors.Accent)
+                HudGlyph(icon = HudIcons.Tasks, size = 13.dp, tint = HudColors.Accent)
                 VisorBadge(text = contract.kind.displayName, color = VisorColors.AccentPrimary)
                 VisorText(
                     contract.title,
                     style = VisorType.label,
                     color = VisorColors.TextPrimary,
-                    maxLines = 2,
+                    maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
                 VisorBadge(
@@ -597,7 +598,7 @@ private fun ContractCard(
                     icon = if (expanded) VisorIcons.ChevronUp else VisorIcons.ChevronDown,
                     contentDescription = if (expanded) "СВЕРНУТЬ" else "РАСКРЫТЬ",
                     onClick = onToggle,
-                    size = 24.dp,
+                    size = 20.dp,
                 )
             }
         }
@@ -605,7 +606,7 @@ private fun ContractCard(
         VisorProgressBar(
             fraction = contract.progressFraction.toFloat(),
             fillColor = VisorColors.AccentHighlight,
-            height = 4.dp,
+            height = 3.dp,
         )
 
         Row(

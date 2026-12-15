@@ -1676,13 +1676,13 @@ fun BattleSummaryDialog(
             accent = headlineColor,
             containerAlpha = 0.98f,
             consumeClicks = true,
-            contentPadding = PaddingValues(12.dp),
+            contentPadding = PaddingValues(10.dp),
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = spec.modalMaxWidth.coerceAtMost(560.dp))
                 .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
         ) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 VisorModalHeader(
                     title = reportHeaderTitle(report),
                     subtitle = "${report.operationKind.title} · $outcome",
@@ -1696,8 +1696,8 @@ fun BattleSummaryDialog(
                         .weight(1f, fill = false)
                         .scrollEdgeFade()
                         .verticalScroll(rememberScrollState())
-                        .padding(bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     VisorText(
                         "РАУНДЫ: ${report.spaceRounds} КОСМ. / ${report.groundRounds} НАЗ.",
@@ -1767,14 +1767,14 @@ fun BattleSummaryDialog(
                         )
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (onWatchReplay != null) {
                         // [V43] Тёмное стекло Visor вместо сплошной яркой заливки.
                         VisorGlassButton(
                             label = "СХЕМА БОЯ",
                             onClick = onWatchReplay,
                             accent = accent,
-                            modifier = Modifier.weight(1f).heightIn(min = 32.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 28.dp),
                         )
                     }
                     VisorSecondaryButton(

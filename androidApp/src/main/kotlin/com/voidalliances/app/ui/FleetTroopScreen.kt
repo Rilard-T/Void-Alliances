@@ -242,7 +242,7 @@ fun FleetTroopScreen(
             accent = accent,
             containerAlpha = 0.98f,
             consumeClicks = true,
-            contentPadding = PaddingValues(12.dp),
+            contentPadding = PaddingValues(10.dp),
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = cardMaxWidth)
@@ -250,7 +250,7 @@ fun FleetTroopScreen(
         ) {
             Column(
                 Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 // Шапка и вкладки закреплены: прокручивается только список карточек.
                 VisorModalHeader(
@@ -265,7 +265,7 @@ fun FleetTroopScreen(
                     selectedIndex = FleetTab.entries.indexOf(tab).coerceAtLeast(0),
                     accent = accent,
                     onSelect = { idx -> tab = FleetTab.entries[idx] },
-                    height = 24.dp,
+                    height = 22.dp,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
@@ -278,8 +278,8 @@ fun FleetTroopScreen(
                                 .fillMaxWidth()
                                 .weight(1f, fill = false)
                                 .scrollEdgeFade(),
-                            contentPadding = PaddingValues(bottom = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                            contentPadding = PaddingValues(bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             item(key = "fleet-summary") {
                                 FlagshipSummaryWell(
