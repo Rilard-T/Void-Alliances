@@ -469,7 +469,7 @@ private fun TechCard(
                 color = statusColor,
                 maxLines = 2,
             )
-            VisorPrimaryButton(
+            VisorGlassButton(
                 label = when {
                     busyWithOtherResearch -> "ЗАНЯТО"
                     techBlockReason != null -> "НЕДОСТУПНО"

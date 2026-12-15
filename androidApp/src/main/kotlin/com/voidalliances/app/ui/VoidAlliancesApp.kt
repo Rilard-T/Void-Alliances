@@ -1122,7 +1122,7 @@ fun VoidAlliancesApp(
                                 // Здесь остаётся только 2D-слой выносок слотов.
                                 // [V48] При уходе в СИСТЕМУ слой снимается сразу, без
                                 // анимации-призрака над уезжающей планетой.
-                                PlanetBaseScreen(
+                                PlanetBaseMedallionOverlay(
                                     planet = planet,
                                     selectedSlotId = selectedSlotId,
                                     onSlotSelected = { slotId ->
@@ -2297,6 +2297,24 @@ fun VoidAlliancesApp(
                                             onClick = { galaxyShowCosmos = false; galaxyShowAlliances = false; galaxyShowActivity = true },
                                         )
                                     }
+                                    // [V53] Быстрый доступ к колониям и империи — компактный ряд
+                                    // прямо под вкладками, а не над нижним доком.
+                                    if (ownedPlanets.isNotEmpty()) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            HudChip(
+                                                text = "Колонии · ${ownedPlanets.size}",
+                                                compact = true,
+                                                leading = { HudGlyph(HudIcons.NavBase, 16.dp, HudTokens.BorderActive) },
+                                                onClick = { galaxyMapActions.openColonies() },
+                                            )
+                                            HudChip(
+                                                text = "Империя · ${ownedPlanets.size}",
+                                                compact = true,
+                                                leading = { HudGlyph(HudIcons.Emblem, 16.dp) },
+                                                onClick = { showEmpireOverview = true },
+                                            )
+                                        }
+                                    }
                                 }
                                 if (!overlayOpen && (galaxyShowAlliances || galaxyShowActivity)) {
                                     // [V47] Легенда компактно под верхними вкладками,
@@ -2438,22 +2456,6 @@ fun VoidAlliancesApp(
                                 Modifier.padding(bottom = hudBottomInsetAboveOps),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                if (!overlayOpen && ownedPlanets.isNotEmpty()) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        HudChip(
-                                            text = "Колонии · ${ownedPlanets.size}",
-                                            compact = true,
-                                            leading = { HudGlyph(HudIcons.NavBase, 16.dp, HudTokens.BorderActive) },
-                                            onClick = { galaxyMapActions.openColonies() },
-                                        )
-                                        HudChip(
-                                            text = "Империя · ${ownedPlanets.size}",
-                                            compact = true,
-                                            leading = { HudGlyph(HudIcons.Emblem, 16.dp) },
-                                            onClick = { showEmpireOverview = true },
-                                        )
-                                    }
-                                }
                                 if (!overlayOpen) {
                                     ActiveOperationsHud(
                                         state = state,
@@ -2553,6 +2555,24 @@ fun VoidAlliancesApp(
                                             active = galaxyShowActivity,
                                             onClick = { galaxyShowCosmos = false; galaxyShowAlliances = false; galaxyShowActivity = true },
                                         )
+                                    }
+                                    // [V53] Быстрый доступ к колониям и империи — компактный ряд
+                                    // прямо под вкладками, а не над нижним доком.
+                                    if (ownedPlanets.isNotEmpty()) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            HudChip(
+                                                text = "Колонии · ${ownedPlanets.size}",
+                                                compact = true,
+                                                leading = { HudGlyph(HudIcons.NavBase, 16.dp, HudColors.Accent) },
+                                                onClick = { galaxyMapActions.openColonies() },
+                                            )
+                                            HudChip(
+                                                text = "Империя · ${ownedPlanets.size}",
+                                                compact = true,
+                                                leading = { HudGlyph(HudIcons.Emblem, 16.dp) },
+                                                onClick = { showEmpireOverview = true },
+                                            )
+                                        }
                                     }
                                     if (galaxyShowAlliances || galaxyShowActivity) {
                                         // [V47] Легенда компактно под верхними вкладками.
@@ -2688,32 +2708,14 @@ fun VoidAlliancesApp(
                                 // [V27-06] `ОПЕРАЦИИ · N` живёт наверху; здесь
                                 // остались только кнопки карты `ДОМ` / `ИМПЕРИЯ`.
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    // [V27-12] Ряд компактный: три чипа не должны
-                                    // доходить до центрального дока даже при 1.3×.
+                                    // [V53] Внизу слева — только `ДОМ`; колонии и империя
+                                    // живут компактным рядом под верхними вкладками.
                                     HudChip(
                                         text = "Дом",
                                         compact = true,
                                         leading = { HudGlyph(HudIcons.HomeArrow, 16.dp, HudColors.Accent) },
                                         onClick = { galaxyMapActions.cycleHome() },
                                     )
-                                    if (!modalOpen && ownedPlanets.isNotEmpty()) {
-                                        // [V27-12] «Колонии / Поиск»: список своих
-                                        // колоний и быстрый переход на карте.
-                                        HudChip(
-                                            text = "Колонии · ${ownedPlanets.size}",
-                                            compact = true,
-                                            leading = { HudGlyph(HudIcons.NavBase, 16.dp, HudColors.Accent) },
-                                            onClick = { galaxyMapActions.openColonies() },
-                                        )
-                                    }
-                                    if (!modalOpen && ownedPlanets.isNotEmpty()) {
-                                        HudChip(
-                                            text = "Империя · ${ownedPlanets.size}",
-                                            compact = true,
-                                            leading = { HudGlyph(HudIcons.Emblem, 16.dp) },
-                                            onClick = { showEmpireOverview = true },
-                                        )
-                                    }
                                 }
                             }
                         },

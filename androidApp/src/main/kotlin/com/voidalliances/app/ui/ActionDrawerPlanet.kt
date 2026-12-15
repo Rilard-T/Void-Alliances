@@ -1812,7 +1812,7 @@ private fun BaseSlotRow(
             BuildingType.HQ -> {
                 val prodPct = kotlin.math.round(Economy.HQ_PRODUCTION_BONUS_PER_LEVEL * lvl * 100.0).toInt()
                 val buildPct = kotlin.math.round(Economy.HQ_BUILD_SPEED_BONUS_PER_LEVEL * lvl * 100.0).toInt()
-                "+$prodPct% доб. · +$buildPct% стр."
+                "+$prodPct% ДОБЫЧА · +$buildPct% СТРОЙКА"
             }
             BuildingType.STORAGE ->
                 "склад ${formatAmount(Economy.storageCapacityFor(lvl, planet.hqLevel))}"

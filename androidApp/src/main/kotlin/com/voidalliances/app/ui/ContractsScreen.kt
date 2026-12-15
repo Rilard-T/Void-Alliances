@@ -689,7 +689,7 @@ private fun ContractCard(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    VisorPrimaryButton(
+                    VisorGlassButton(
                         label = "СДАТЬ",
                         accent = VisorColors.AccentPrimary,
                         enabled = available >= 1.0 && !expired,

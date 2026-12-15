@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -199,7 +198,7 @@ private fun PrologueStepCard(
                 )
             }
             if (item.claimable) {
-                VisorPrimaryButton(
+                VisorGlassButton(
                     label = "ЗАБРАТЬ",
                     onClick = onClaim,
                     accent = accent,

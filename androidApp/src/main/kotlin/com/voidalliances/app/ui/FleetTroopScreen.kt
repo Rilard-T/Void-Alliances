@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import com.voidalliances.app.ui.hud.HudColors
 import com.voidalliances.app.ui.hud.HudGlyph
@@ -576,7 +575,7 @@ internal fun FlagshipRenameDialog(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f).heightIn(min = 28.dp),
                     )
-                    VisorPrimaryButton(
+                    VisorGlassButton(
                         label = "СОХРАНИТЬ",
                         accent = accent,
                         enabled = draft.trim().length >= 2,
@@ -947,7 +946,7 @@ private fun FlagshipEntryCard(
                         HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(repairCost.crystals)}", textColor = HudColors.TextPrimary)
                     }
                 }
-                VisorPrimaryButton(
+                VisorGlassButton(
                     label = "РЕМОНТИРОВАТЬ",
                     onClick = onRepair,
                     enabled = affordableRepair,
@@ -1099,7 +1098,7 @@ private fun FlagshipEntryCard(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                VisorPrimaryButton(
+                VisorGlassButton(
                     label = "ПЕРЕБРОСИТЬ НОСИТЕЛЬ",
                     accent = accent,
                     enabled = targetId != null,
@@ -1826,7 +1825,7 @@ private fun TransportColonyCard(
         }
 
         // Ровно одна кнопка отправки на карточку.
-        VisorPrimaryButton(
+        VisorGlassButton(
             label = if (emptyRun) "ПЕРЕГНАТЬ ПУСТЫМ" else "ОТПРАВИТЬ РЕЙС",
             accent = accent,
             enabled = blocked == null,

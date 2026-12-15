@@ -588,7 +588,7 @@ private fun PendingApplicationsSection(
                     )
                 }
                 if (isLeader) {
-                    VisorPrimaryButton(
+                    VisorGlassButton(
                         label = "ПРИНЯТЬ",
                         accent = VisorColors.AccentPrimary,
                         enabled = hasRoom && !expired && !pendingDecision,
@@ -755,7 +755,7 @@ private fun CompactAllianceChatTab(
                 style = VisorType.micro,
                 color = if (nearLimit) VisorColors.Warning else VisorColors.TextSecondary,
             )
-            VisorPrimaryButton(
+            VisorGlassButton(
                 label = if (cooldownRemainingMs > 0L) "${cooldownSec}с" else "ОТПР.",
                 accent = VisorColors.AccentPrimary,
                 enabled = canSend,
@@ -919,7 +919,7 @@ private fun NoAllianceBody(
                     inner()
                 },
             )
-            VisorPrimaryButton(
+            VisorGlassButton(
                 label = "СОЗДАТЬ",
                 accent = VisorColors.AccentPrimary,
                 enabled = allianceNameInput.trim().isNotEmpty() && allianceTagInput.trim().isNotEmpty(),

@@ -467,7 +467,7 @@ fun SlotActionContent(
                         maxLines = 2,
                     )
                 }
-                VisorPrimaryButton(
+                VisorGlassButton(
                     label = "ПОСТРОИТЬ",
                     accent = accent,
                     enabled = !blockedByHq && canAfford,
