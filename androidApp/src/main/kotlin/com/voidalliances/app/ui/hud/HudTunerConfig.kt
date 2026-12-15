@@ -23,17 +23,19 @@ data class HudTunerConfig(
     // угловые кнопки и профиль не касаются декоративных скосов.
     val safeLeftDp: Float = 24f,
     val safeRightDp: Float = 24f,
-    val topMarginDp: Float = 14f,
-    val topBarHeightDp: Float = 52f,
-    val profileWidthDp: Float = 200f,
+    // [V54] Смартфонные дефолты: верх ~40 dp.
+    val topMarginDp: Float = 8f,
+    val topBarHeightDp: Float = 40f,
+    val profileWidthDp: Float = 170f,
     val profileScale: Float = 1f,
     // [V47] Широкая трапеция ресурсов: ограничена только свободным местом
     // между профилем и правым блоком кнопок, `66 dp` высоты.
-    val resTrapezoidMinWidthDp: Float = 600f,
-    val resTrapezoidHeightDp: Float = 66f,
-    val resIconSizeDp: Float = 26f,
-    val resSigmaSizeDp: Float = 32f,
-    val topButtonsSizeDp: Float = 46f,
+    // [V54] Компактная трапеция: `340 x 42 dp`, ширина реально регулируется тюнером.
+    val resTrapezoidMinWidthDp: Float = 340f,
+    val resTrapezoidHeightDp: Float = 42f,
+    val resIconSizeDp: Float = 16f,
+    val resSigmaSizeDp: Float = 22f,
+    val topButtonsSizeDp: Float = 44f,
     val topButtonsGapDp: Float = 3f,
     val profileOffsetX: Float = 0f,
     val profileOffsetY: Float = 0f,
@@ -45,18 +47,18 @@ data class HudTunerConfig(
     // ---------- 2. ДОК: нижний док и нижние модули ----------
     val bottomMarginDp: Float = 12f,
     // [V49] Док по эталону Visor HUD v2.2: крупный шар `96 dp` и объёмные крылья.
-    val dockHeightDp: Float = 94f,
-    val dockOrbSizeDp: Float = 96f,
-    val dockOrbLiftDp: Float = 10f,
+    val dockHeightDp: Float = 64f,
+    val dockOrbSizeDp: Float = 62f,
+    val dockOrbLiftDp: Float = 6f,
     val dockOrbLabelGapDp: Float = 4f,
-    val dockWingWidthDp: Float = 124f,
-    val dockWingHeightDp: Float = 74f,
-    val dockWingIconSizeDp: Float = 28f,
+    val dockWingWidthDp: Float = 84f,
+    val dockWingHeightDp: Float = 46f,
+    val dockWingIconSizeDp: Float = 20f,
     // [V49] Массивные тактические плитки `ОПЕРАЦИИ` / `ДОМ` / `🔧`.
-    val opsChipWidthDp: Float = 196f,
-    val opsChipHeightDp: Float = 54f,
-    val fleetCardWidthDp: Float = 186f,
-    val fleetCardHeightDp: Float = 104f,
+    val opsChipWidthDp: Float = 142f,
+    val opsChipHeightDp: Float = 36f,
+    val fleetCardWidthDp: Float = 128f,
+    val fleetCardHeightDp: Float = 68f,
     val opsOffsetX: Float = 0f,
     val opsOffsetY: Float = 0f,
     val fleetOffsetX: Float = 0f,
@@ -70,7 +72,7 @@ data class HudTunerConfig(
     val dockRightWingOffsetX: Float = 0f,
     val dockRightWingOffsetY: Float = 0f,
     // [A1-visual] Зазор между крылом и внешним кольцом шара.
-    val dockWingGapDp: Float = 6f,
+    val dockWingGapDp: Float = 5f,
     val dockOrbScale: Float = 1f,
     val dockWingScale: Float = 1f,
 
@@ -78,7 +80,9 @@ data class HudTunerConfig(
     val visorEnabled: Boolean = true,
     val visorAlpha: Float = 0.65f,
     // [A1-visual] Внешняя линия визора `3 dp` от краёв экрана.
-    val visorBorderWidthDp: Float = 3f,
+    val visorBorderWidthDp: Float = 1.2f,
+    // [V54] Один тонкий контур визора (`1.2 dp`, альфа ~0.45), без bloom.
+    val visorStrokeDp: Float = 1.2f,
     val visorRailWidthDp: Float = 7f,
     val visorRailAlpha: Float = 0.70f,
     val visorRailMarginDp: Float = 2f,
@@ -110,9 +114,9 @@ data class HudTunerConfig(
     val modalHeightScale: Float = 1f,
 
     // ---------- 5. ТЕКСТ: все текстовые модули HUD и меню ----------
-    val hudLabelTextScale: Float = 1f,
+    val hudLabelTextScale: Float = 0.85f,
     // [A1-visual] Крупные числа в трапеции ресурсов.
-    val resValueTextScale: Float = 1.32f,
+    val resValueTextScale: Float = 0.96f,
     val profileTextScale: Float = 1f,
     val panelTitleTextScale: Float = 1f,
     val panelBodyTextScale: Float = 1f,
@@ -284,7 +288,7 @@ object HudTunerSpec {
             { it.profileWidthDp }, { c, v -> c.copy(profileWidthDp = v) }),
         p("profileScale", "Масштаб профиля", HudTunerTab.TOP, 0.4f, 2.5f, 0.05f,
             { it.profileScale }, { c, v -> c.copy(profileScale = v) }),
-        p("resTrapezoidMinWidthDp", "Ширина трапеции ресурсов", HudTunerTab.TOP, 360f, 780f, 5f,
+        p("resTrapezoidMinWidthDp", "Ширина трапеции ресурсов", HudTunerTab.TOP, 240f, 680f, 5f,
             { it.resTrapezoidMinWidthDp }, { c, v -> c.copy(resTrapezoidMinWidthDp = v) }),
         p("resTrapezoidHeightDp", "Высота трапеции ресурсов", HudTunerTab.TOP, 28f, 140f, 1f,
             { it.resTrapezoidHeightDp }, { c, v -> c.copy(resTrapezoidHeightDp = v) }),
@@ -371,8 +375,8 @@ object HudTunerSpec {
             { c, v -> c.copy(visorEnabled = v >= 0.5f) }, toggle = true),
         p("visorAlpha", "Прозрачность визора", HudTunerTab.DECOR, 0f, 1f, 0.02f,
             { it.visorAlpha }, { c, v -> c.copy(visorAlpha = v) }),
-        p("visorBorderWidthDp", "Толщина канта", HudTunerTab.DECOR, 0f, 8f, 0.5f,
-            { it.visorBorderWidthDp }, { c, v -> c.copy(visorBorderWidthDp = v) }),
+        p("visorStrokeDp", "Толщина контура визора", HudTunerTab.DECOR, 0f, 6f, 0.1f,
+            { it.visorStrokeDp }, { c, v -> c.copy(visorStrokeDp = v) }),
         p("visorRailWidthDp", "Ширина боковых рейлов", HudTunerTab.DECOR, 0f, 40f, 1f,
             { it.visorRailWidthDp }, { c, v -> c.copy(visorRailWidthDp = v) }),
         p("visorRailAlpha", "Прозрачность рейлов", HudTunerTab.DECOR, 0f, 1f, 0.02f,
@@ -516,7 +520,7 @@ object HudTunerPrefs {
      * [A4] Версия дефолтов тюнера. Старые сохранённые значения сбрасываются,
      * чтобы новые дефолты `СИСТЕМЫ` применились без ручной чистки настроек.
      */
-    const val DEFAULTS_VERSION = 5
+    const val DEFAULTS_VERSION = 6
 
     fun load(context: Context): HudTunerConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

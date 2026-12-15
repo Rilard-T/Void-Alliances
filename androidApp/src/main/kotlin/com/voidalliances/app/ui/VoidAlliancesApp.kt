@@ -3722,6 +3722,13 @@ fun VoidAlliancesApp(
                         .fillMaxSize()
                         .zIndex(40f),
                 ) {
+                    // [V54] Плотная подложка поверх всего `HudOverlay`: визор, боковые
+                    // бары и шар дока не просвечивают сквозь текст модалки.
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(VisorColors.HudModalScrim),
+                    )
                     if (showExitConfirm) {
                         ExitConfirmDialog(
                             accent = accent,

@@ -126,6 +126,9 @@ object VisorColors {
     // Figma Starlight HUD core tokens
     val BgDeep = Color(0xFF060B14)
     val Scrim = Color(0xFF040810)
+
+    /** [V54] Плотная подложка поверх всего HUD под любым модальным окном. */
+    val HudModalScrim = Color(0xFF040A12).copy(alpha = 0.88f)
     val Surface = Color(0xFF0B1422)
     val SurfaceElevated = Color(0xFF0F1C2E)
     val BorderSubtle = Color(0xFF1C324A)
