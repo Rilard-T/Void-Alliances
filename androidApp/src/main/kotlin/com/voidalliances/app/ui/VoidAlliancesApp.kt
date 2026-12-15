@@ -770,6 +770,8 @@ fun VoidAlliancesApp(
     var galaxyShowCosmos by remember { mutableStateOf(true) }
     var galaxyShowAlliances by remember { mutableStateOf(true) }
     var galaxyShowActivity by remember { mutableStateOf(true) }
+    // [A1-fix] Сплэш/проверка обновлений: плавающий тюнер на это время скрыт.
+    var splashVisible by remember { mutableStateOf(true) }
 
     // [V44e] Тап по фону открывает параметры текущей сцены.
     tunerPicker.sceneTarget = {
@@ -1297,7 +1299,7 @@ fun VoidAlliancesApp(
                                 Column(
                                     modifier = Modifier.padding(top = hudTopInsetBelowBar),
                                     horizontalAlignment = Alignment.End,
-                                ) { ProtectorateBadge() }
+                                ) { SystemProtectorateBadge() }
                             }
                         },
                         bottomStart = {
@@ -2239,6 +2241,17 @@ fun VoidAlliancesApp(
                                 Modifier.padding(bottom = hudBottomInsetAboveOps),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
+                                if (!overlayOpen) {
+                                    // [A1-fix] Компактная полупрозрачная легенда вкладок
+                                    // `АЛЬЯНСЫ` / `АКТИВНОСТЬ` — над `КОЛОНИИ` / `ИМПЕРИЯ`.
+                                    GalaxyMapLegend(
+                                        showAlliances = galaxyShowAlliances,
+                                        showActivity = galaxyShowActivity,
+                                        flightCount = state.fleets.count { it.ownerId == state.player.id },
+                                        threatCount = state.activeRaids.count { it.arrivesAt > now } +
+                                            state.anomalies.count { it.isActiveAt(now) },
+                                    )
+                                }
                                 if (!overlayOpen && ownedPlanets.isNotEmpty()) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         HudChip(
@@ -2471,6 +2484,15 @@ fun VoidAlliancesApp(
                         },
                         bottomStart = {
                             if (!overlayOpen) {
+                                // [A1-fix] Компактная полупрозрачная легенда вкладок
+                                // `АЛЬЯНСЫ` / `АКТИВНОСТЬ` — над `КОЛОНИИ` / `ИМПЕРИЯ`.
+                                GalaxyMapLegend(
+                                    showAlliances = galaxyShowAlliances,
+                                    showActivity = galaxyShowActivity,
+                                    flightCount = state.fleets.count { it.ownerId == state.player.id },
+                                    threatCount = state.activeRaids.count { it.arrivesAt > now } +
+                                        state.anomalies.count { it.isActiveAt(now) },
+                                )
                                 // [HUD v2.1] Единственный экземпляр операций на «Галактике»:
                                 // старый нижний слой удалён полностью.
                                 // [V27-06] `ОПЕРАЦИИ · N` живёт наверху; здесь
@@ -3122,10 +3144,11 @@ fun VoidAlliancesApp(
                     val basePanelBottom = (
                         hudTunerConfig.bottomMarginDp.dp + hudTunerConfig.planetDrawerBottomOffsetDp.dp
                     ) * hudToScreen
-                    // [A1] Правый отступ = рамка `HudOverlay` (`24 dp`) + `safeRightDp`:
-                    // при `85 / 95 / 100%` панель сидит в той же безопасной зоне,
-                    // что верхний бар и док, и не уезжает под правый рейл визора.
-                    val basePanelEnd = (24.dp + hudTunerConfig.safeRightDp.dp) * hudToScreen
+                    // [A1-fix] Раньше здесь складывались рамка `HudOverlay` (`24 dp`)
+                    // и `safeRightDp` (`24 dp`) — получалось `48 dp` на сторону.
+                    // Панель живёт вне `HudOverlay`, поэтому достаточно `safeRightDp`:
+                    // суммарный отступ `~24 dp`, как у верхнего бара и дока.
+                    val basePanelEnd = hudTunerConfig.safeRightDp.dp * hudToScreen
                     // [V20-07] Панель выезжает слева→вправо 0 = на месте,
                     // 1 = полностью за правым краем. Анимация та же при уходе.
                     val basePanelShift by animateFloatAsState(
@@ -4046,7 +4069,9 @@ fun VoidAlliancesApp(
         // [V44b] Тюнер живёт в корневом слое поверх HUD и шторок: он не
         // зависит от `modalOpen`, поэтому чип и панель не исчезают вместе
         // с `DEV MENU`.
-        if (hudTunerEnabled && BuildConfig.ENABLE_DEV_MENU) {
+        // [A1-fix] На экране сплэша/проверки обновлений панель тюнера не
+        // показывается: он появляется только на игровых экранах.
+        if (hudTunerEnabled && BuildConfig.ENABLE_DEV_MENU && !splashVisible) {
             HudTunerOverlay(
                 config = hudTunerConfig,
                 onChange = updateHudTuner,
@@ -4060,7 +4085,10 @@ fun VoidAlliancesApp(
         // [V27-10] Сплэш/гейт объявлен последним в корневом `Box`: его
         // `BackHandler` регистрируется после общего, поэтому «Назад» под
         // гейтом обновления ничего не закрывает. Отрисовка — по zIndex 90f.
-        KeyArtSplashOverlay(modifier = Modifier.zIndex(90f))
+        KeyArtSplashOverlay(
+            modifier = Modifier.zIndex(90f),
+            onVisibilityChange = { splashVisible = it },
+        )
     }
     }
 }
@@ -4077,11 +4105,16 @@ fun VoidAlliancesApp(
  * а при подтверждённой новой версии оно держит вход до установки.
  */
 @Composable
-private fun KeyArtSplashOverlay(modifier: Modifier = Modifier) {
+private fun KeyArtSplashOverlay(
+    modifier: Modifier = Modifier,
+    /** [A1-fix] Сообщает наружу, держит ли сплэш вход: тюнер на это время скрыт. */
+    onVisibilityChange: (Boolean) -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val otaState by OtaUpdater.state.collectAsState()
     var visible by remember { mutableStateOf(true) }
+    LaunchedEffect(visible) { onVisibilityChange(visible) }
 
     LaunchedEffect(Unit) {
         OtaUpdater.initialize(context)
@@ -4815,4 +4848,86 @@ private fun V41HudTopBar(
         onSigmaClick = onSigmaClick.takeUnless { baseScreen },
         maxActions = if (galaxyScreen) 6 else 4,
     )
+}
+
+/**
+ * [A1-fix] Бейдж `ПРОТЕКТОРАТ` в правом верхнем углу `СИСТЕМЫ`.
+ *
+ * На фоне космоса тонкий контур и текст терялись. Здесь добавлены плотная
+ * тёмная подложка и более яркая внешняя обводка: бейдж читается на звёздах.
+ */
+@Composable
+private fun SystemProtectorateBadge() {
+    Box(
+        Modifier
+            .background(Color(0xE6080D16), RoundedCornerShape(3.dp))
+            .border(
+                1.4.dp,
+                VisorColors.AccentPrimary.copy(alpha = 0.92f),
+                RoundedCornerShape(3.dp),
+            )
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+    ) {
+        ProtectorateBadge()
+    }
+}
+
+/**
+ * [A1-fix] Компактная полупрозрачная легенда вкладок карты `ГАЛАКТИКИ`.
+ *
+ * Стоит внизу слева над `КОЛОНИИ` / `ИМПЕРИЯ`. На вкладке `АЛЬЯНСЫ` объясняет
+ * цвета зон влияния, на вкладке `АКТИВНОСТЬ` даёт короткую сводку перелётов и
+ * угроз; при нуле — строку «Активных угроз и перелётов нет».
+ */
+@Composable
+private fun GalaxyMapLegend(
+    showAlliances: Boolean,
+    showActivity: Boolean,
+    flightCount: Int,
+    threatCount: Int,
+) {
+    if (!showAlliances && !showActivity) return
+    Column(
+        Modifier
+            .background(Color(0xB3080D16), RoundedCornerShape(4.dp))
+            .border(
+                1.dp,
+                VisorColors.AccentPrimary.copy(alpha = 0.30f),
+                RoundedCornerShape(4.dp),
+            )
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        if (showAlliances) {
+            VisorText("ЗОНЫ ВЛИЯНИЯ", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 1)
+            GalaxyLegendRow(VisorColors.AccentPrimary, "ВАШ АЛЬЯНС")
+            GalaxyLegendRow(VisorColors.RivalAccent, "СОПЕРНИКИ")
+        }
+        if (showActivity) {
+            if (flightCount + threatCount == 0) {
+                VisorText(
+                    "Активных угроз и перелётов нет",
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 1,
+                )
+            } else {
+                VisorText("АКТИВНОСТЬ", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 1)
+                if (flightCount > 0) GalaxyLegendRow(VisorColors.Warning, "ПЕРЕЛЁТЫ · $flightCount")
+                if (threatCount > 0) GalaxyLegendRow(VisorColors.PirateRaid, "УГРОЗЫ · $threatCount")
+            }
+        }
+    }
+}
+
+/** Одна строка легенды: цветной маркер и подпись. */
+@Composable
+private fun GalaxyLegendRow(color: Color, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(Modifier.size(6.dp).background(color, CircleShape))
+        VisorText(label, style = VisorType.micro, color = VisorColors.TextSecondary, maxLines = 1)
+    }
 }

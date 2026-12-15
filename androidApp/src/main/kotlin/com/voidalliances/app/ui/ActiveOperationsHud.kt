@@ -462,6 +462,32 @@ fun ActiveOperationsHud(
         @Composable
         fun OperationsPanel() {
         if (expanded && !forceCollapse) {
+            // [A1-fix] Ноль операций: вместо пустого тёмного блока — одна
+            // компактная строка «Нет активных операций».
+            if (operations.isEmpty()) {
+                Row(
+                    Modifier
+                        .background(
+                            VisorColors.Panel.copy(alpha = 0.62f),
+                            remember { VisorCapsuleShape(5.dp) },
+                        )
+                        .border(
+                            1.dp,
+                            VisorColors.AccentPrimary.copy(alpha = 0.35f),
+                            remember { VisorCapsuleShape(5.dp) },
+                        )
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        "Нет активных операций",
+                        style = VisorType.micro,
+                        color = VisorColors.TextSecondary,
+                        maxLines = 1,
+                    )
+                }
+                return
+            }
             val tuner = LocalHudTuner.current
             // [V33-08] Окно `ОПЕРАЦИИ` в едином стиле Visor HUD v2.2:
             // единая скошенная шапка `VisorModalHeader` с кнопкой закрытия >= 40 dp.

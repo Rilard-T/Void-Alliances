@@ -1528,10 +1528,11 @@ private fun DrawScope.drawSpectralStar(
         val ry1 = rx1 * 0.42f
         withTransform({ rotate(degrees = tiltDeg, pivot = center) }) {
             drawOval(
-                color = orbitColor.copy(alpha = (if (lod == GalaxyLod.FAR) 0.26f else 0.42f) * ringAlpha),
+                // [A1-fix] Тонкие орбитальные кольца внешних систем заметнее.
+                color = orbitColor.copy(alpha = (if (lod == GalaxyLod.FAR) 0.40f else 0.62f) * ringAlpha),
                 topLeft = Offset(center.x - rx1, center.y - ry1),
                 size = Size(rx1 * 2f, ry1 * 2f),
-                style = Stroke(width = (0.85f * scale).coerceIn(0.65f, 1.5f)),
+                style = Stroke(width = (1.05f * scale).coerceIn(0.8f, 1.8f)),
             )
         }
         if (lod != GalaxyLod.FAR && (hasOwnColony || selected || isHome || starClass.coreRadius >= 3.8f)) {
@@ -1539,10 +1540,10 @@ private fun DrawScope.drawSpectralStar(
             val ry2 = rx2 * 0.40f
             withTransform({ rotate(degrees = tiltDeg + 18f, pivot = center) }) {
                 drawOval(
-                    color = orbitColor.copy(alpha = 0.24f * ringAlpha),
+                    color = orbitColor.copy(alpha = 0.36f * ringAlpha),
                     topLeft = Offset(center.x - rx2, center.y - ry2),
                     size = Size(rx2 * 2f, ry2 * 2f),
-                    style = Stroke(width = (0.75f * scale).coerceIn(0.6f, 1.25f)),
+                    style = Stroke(width = (0.9f * scale).coerceIn(0.7f, 1.5f)),
                 )
             }
         }
@@ -2394,9 +2395,9 @@ fun GalaxyMapLayer(
                     )
                 }
 
-                // --- 3. Названия секторов: деликатные и не спорят со звёздами ---
+                // --- 3. Названия секторов: контрастные, но не спорят со звёздами ---
                 if (showLabels && lod != GalaxyLod.NEAR) {
-                    val sectorAlpha = (0.36f * tuner.galaxyBorderAlpha).coerceIn(0f, 0.7f)
+                    val sectorAlpha = (0.62f * tuner.galaxyBorderAlpha).coerceIn(0f, 0.85f)
                     if (sectorAlpha > 0.02f) {
                         sectors.forEach { sector ->
                             val p = projectPoint(sector.gx, sector.gy, w, h, 0.65f + 0.35f * zoom, Offset(pan.x * 0.55f, pan.y * 0.55f))
@@ -2406,8 +2407,12 @@ fun GalaxyMapLayer(
                                     text = sector.label,
                                     x = p.x,
                                     y = p.y - 14.dp.toPx(),
-                                    style = VisorType.micro.copy(fontSize = 7.sp, letterSpacing = 1.6.sp),
-                                    color = VisorColors.TextDim.copy(alpha = sectorAlpha),
+                                    style = VisorType.micro.copy(
+                                        fontSize = 7.sp,
+                                        letterSpacing = 1.8.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = VisorColors.TextSecondary.copy(alpha = sectorAlpha),
                                 ),
                             )
                         }
@@ -2418,7 +2423,8 @@ fun GalaxyMapLayer(
             // --- 4. Тактическая сетка секторов: деликатная и еле заметная ---
             if (lod != GalaxyLod.FAR) {
                 val borderAlpha = tuner.galaxyBorderAlpha.coerceIn(0f, 1f)
-                val gridAlpha = 0.25f * borderAlpha
+                // [A1-fix] Сетка `СЕКТОР A..L` заметнее: `0.42` вместо `0.25`.
+                val gridAlpha = 0.42f * borderAlpha
                 if (gridAlpha > 0.01f) {
                     val gridStep = (56.dp.toPx() * zoom).coerceIn(28.dp.toPx(), 110.dp.toPx())
                     val offsetX = ((pan.x % gridStep) + gridStep) % gridStep
@@ -2426,12 +2432,12 @@ fun GalaxyMapLayer(
                     val gridInk = VisorColors.Hairline.copy(alpha = gridAlpha)
                     var gx = offsetX
                     while (gx < w) {
-                        drawLine(gridInk, Offset(gx, 0f), Offset(gx, h), 0.6.dp.toPx())
+                        drawLine(gridInk, Offset(gx, 0f), Offset(gx, h), 0.8.dp.toPx())
                         gx += gridStep
                     }
                     var gy = offsetY
                     while (gy < h) {
-                        drawLine(gridInk, Offset(0f, gy), Offset(w, gy), 0.6.dp.toPx())
+                        drawLine(gridInk, Offset(0f, gy), Offset(w, gy), 0.8.dp.toPx())
                         gy += gridStep
                     }
                 }
@@ -2449,17 +2455,19 @@ fun GalaxyMapLayer(
                     val color = if (zone.own) accent else VisorColors.RivalAccent
                     val seed = ((zone.tag.hashCode() and 0xffff) % 360) * 0.01745f
                     val organic = buildOrganicZonePath(p, r, seed)
-                    drawPath(organic, color = color.copy(alpha = 0.08f))
+                    // [A1-fix] Вкладка `АЛЬЯНСЫ`: зоны влияния и контуры территорий
+                    // заметно ярче, чтобы фракции читались с первого взгляда.
+                    drawPath(organic, color = color.copy(alpha = 0.15f))
                     if (borderAlpha > 0.02f) {
                         drawPath(
                             organic,
-                            color = color.copy(alpha = 0.14f * borderAlpha),
-                            style = Stroke(width = 3.8.dp.toPx()),
+                            color = color.copy(alpha = 0.22f * borderAlpha),
+                            style = Stroke(width = 4.4.dp.toPx()),
                         )
                         drawPath(
                             organic,
-                            color = color.copy(alpha = 0.45f * borderAlpha),
-                            style = Stroke(width = 1.25.dp.toPx()),
+                            color = color.copy(alpha = 0.65f * borderAlpha),
+                            style = Stroke(width = 1.5.dp.toPx()),
                         )
                     }
                     if (showLabels && lod != GalaxyLod.NEAR) {
@@ -2483,24 +2491,26 @@ fun GalaxyMapLayer(
                         if (!p.isOnScreen(w, h, r * 1.2f)) return@forEach
                         val seed = ((sys.id.hashCode() and 0xffff) % 360) * 0.01745f
                         val organic = buildOrganicZonePath(p, r, seed)
-                        drawPath(organic, color = accent.copy(alpha = 0.08f))
+                        drawPath(organic, color = accent.copy(alpha = 0.13f))
                         if (borderAlpha > 0.02f) {
                             drawPath(
                                 organic,
-                                color = accent.copy(alpha = 0.14f * borderAlpha),
-                                style = Stroke(width = 3.4.dp.toPx()),
+                                color = accent.copy(alpha = 0.20f * borderAlpha),
+                                style = Stroke(width = 4.0.dp.toPx()),
                             )
                             drawPath(
                                 organic,
-                                color = accent.copy(alpha = 0.45f * borderAlpha),
-                                style = Stroke(width = 1.15.dp.toPx()),
+                                color = accent.copy(alpha = 0.62f * borderAlpha),
+                                style = Stroke(width = 1.4.dp.toPx()),
                             )
                         }
                     }
                 }
             }
 
-            // --- 6. Гиперлинии: тонкие, с мягким затуханием к концам ---
+            // --- 6. Гиперлинии: тонкие и приглушённые, но видны на всех трёх
+            // вкладках `ГАЛАКТИКИ` — блок не зависит от `showCosmos` /
+            // `showAlliances` / `showActivity`.
             if (lod != GalaxyLod.FAR) {
                 val lineAlpha = tuner.galaxyLineAlpha.coerceIn(0f, 1f)
                 if (lineAlpha > 0.01f) {
@@ -2563,10 +2573,18 @@ fun GalaxyMapLayer(
                         mission.missionType.name == "ATTACK" -> VisorColors.AegisAccent
                         else -> VisorColors.VesperaAccent
                     }
+                    // [A1-fix] Вкладка `АКТИВНОСТЬ`: активные полёты ярче и
+                    // отмечены кольцом на системе-цели.
                     drawPath(
                         routePath,
-                        color = color.copy(alpha = if (lod == GalaxyLod.FAR) 0.4f else 0.72f),
-                        style = Stroke(width = if (lod == GalaxyLod.FAR) 1.1.dp.toPx() else 1.6.dp.toPx()),
+                        color = color.copy(alpha = if (lod == GalaxyLod.FAR) 0.5f else 0.85f),
+                        style = Stroke(width = if (lod == GalaxyLod.FAR) 1.2.dp.toPx() else 1.8.dp.toPx()),
+                    )
+                    drawCircle(
+                        color = color.copy(alpha = 0.55f),
+                        radius = 11.dp.toPx(),
+                        center = b,
+                        style = Stroke(1.4.dp.toPx()),
                     )
                     if (lod != GalaxyLod.FAR) {
                         val progress = if (mission.arrivalTime > mission.departureTime) {
@@ -2603,11 +2621,28 @@ fun GalaxyMapLayer(
                     tiltSeed = (system.id.hashCode() and 0x7fffffff).toFloat(),
                 )
                 if (hasIncomingRaid) {
+                    // [A1-fix] На вкладке `АКТИВНОСТЬ` угроза подсвечена сильнее.
                     drawCircle(
-                        color = VisorColors.PirateRaid.copy(alpha = 0.85f),
+                        color = VisorColors.PirateRaid.copy(alpha = if (showActivity) 0.95f else 0.85f),
                         radius = starClass.haloRadius + 9f,
                         center = p,
-                        style = Stroke(1.5.dp.toPx()),
+                        style = Stroke(if (showActivity) 1.9.dp.toPx() else 1.5.dp.toPx()),
+                    )
+                }
+            }
+
+            // --- 8b. Активность: события в системах ---
+            if (showActivity) {
+                anomaliesBySystem.forEach { (systemId, anomalies) ->
+                    if (anomalies.none { it.isActiveAt(now) }) return@forEach
+                    val system = systemsById[systemId] ?: return@forEach
+                    val p = projectSystem(system, w, h, zoom, pan)
+                    if (!p.isOnScreen(w, h, margin)) return@forEach
+                    drawCircle(
+                        color = VisorColors.Warning.copy(alpha = 0.75f),
+                        radius = 13.dp.toPx(),
+                        center = p,
+                        style = Stroke(1.3.dp.toPx()),
                     )
                 }
             }
