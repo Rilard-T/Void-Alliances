@@ -126,6 +126,10 @@ enum class TunerTarget(
             "panelBorderAlpha", "panelBgAlpha",
         ),
     ),
+    MEDALLIONS(
+        "МЕДАЛЬОНЫ",
+        emptyList(),
+    ),
     GALAXY_TABS(
         "ВКЛАДКИ ГАЛАКТИКИ",
         listOf(
@@ -177,6 +181,9 @@ class TunerPickerState {
 
     /** Цель для тапа по фону: зависит от текущего экрана. */
     var sceneTarget: () -> TunerTarget = { TunerTarget.SCENE_SYSTEM }
+
+    /** [V60b] Блок, выбранный в инспекторе: подсвечивается пунктирной рамкой. */
+    var highlighted by mutableStateOf<TunerTarget?>(null)
 
     private val bounds = HashMap<TunerTarget, Rect>()
 
@@ -289,6 +296,13 @@ fun TunerTarget.applyDragDelta(cfg: HudTunerConfig, dx: Float, dy: Float): HudTu
         modalOffsetX = (cfg.modalOffsetX + dx).coerceIn(-250f, 250f),
         modalOffsetY = (cfg.modalOffsetY + dy).coerceIn(-250f, 250f),
     )
+    TunerTarget.MEDALLIONS -> cfg.withElement(
+        HudBlock.PLANET_MEDALLIONS,
+        cfg.planetMedallions.copy(
+            offsetX = (cfg.planetMedallions.offsetX + dx).coerceIn(-250f, 250f),
+            offsetY = (cfg.planetMedallions.offsetY + dy).coerceIn(-250f, 250f),
+        ),
+    )
     else -> cfg
 }
 
@@ -305,8 +319,26 @@ fun Modifier.tunerTarget(target: TunerTarget): Modifier = composed {
         val density = LocalDensity.current
         val currentTuner by rememberUpdatedState(tuner)
         val currentUpdater by rememberUpdatedState(updater)
+        val highlighted = !cleanPreview && picker.highlighted == target
         this
             .onGloballyPositioned { picker.register(target, it.boundsInRoot()) }
+            .then(
+                if (highlighted && !activePick && !activeDrag) {
+                    Modifier.drawBehind {
+                        drawRect(
+                            color = HudTokens.BorderActive.copy(alpha = 0.55f),
+                            style = Stroke(
+                                width = 1.dp.toPx(),
+                                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                                    floatArrayOf(8.dp.toPx(), 6.dp.toPx()),
+                                ),
+                            ),
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .then(
                 if (activePick || activeDrag) {
                     Modifier

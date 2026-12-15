@@ -101,6 +101,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1476,6 +1477,8 @@ fun PlanetBaseSplitPanel(
     val selectedSlot = selectedSlotId?.let { planet.slot(it) }
     val v41 = LocalHudChromeV41.current
     val tuner = com.voidalliances.app.ui.hud.LocalHudTuner.current
+    val drawerTune = tuner.planetDrawer
+    val drawerGlobal = tuner.globalHudScale.coerceIn(0.70f, 1.40f)
     // [V59b] Жёстко привязываем ширину (~38–40% экрана) и отступы к реальным
     // BoxWithConstraints.maxWidth / maxHeight (в активной LocalDensity, включая
     // hudScale = 90% / 100% / 110%): 0 px клиппинга на любом масштабе.
@@ -1488,21 +1491,25 @@ fun PlanetBaseSplitPanel(
         val safeBottom = 6.dp
         val availWidth = (maxWidth - safeEnd).coerceAtLeast(180.dp)
         val availHeight = (maxHeight - safeTop - safeBottom).coerceAtLeast(160.dp)
-        val drawerWidth = (availWidth * 0.92f).coerceIn(
-            220.dp.coerceAtMost(availWidth),
+        val drawerWidth = (
+            if (drawerTune.width > 0f) drawerTune.width.dp else availWidth * 0.92f
+            ).coerceIn(
+            180.dp.coerceAtMost(availWidth),
             availWidth,
         )
         val compact = availHeight < 310.dp
         val narrowDrawer = drawerWidth < 295.dp
         // Не даём сдвигу тюнера выдавить шторку за правый край экрана.
-        val clampedOffsetX = tuner.planetDrawerOffsetX.coerceIn(-availWidth.value * 0.25f, 0f).dp
-        val clampedOffsetY = tuner.planetDrawerOffsetY.coerceIn(-safeTop.value, safeBottom.value).dp
+        val clampedOffsetX = (tuner.planetDrawerOffsetX + drawerTune.offsetX)
+            .coerceIn(-availWidth.value * 0.25f, 0f).dp
+        val clampedOffsetY = (tuner.planetDrawerOffsetY + drawerTune.offsetY)
+            .coerceIn(-availHeight.value * 0.5f, availHeight.value * 0.5f).dp
         val panelChamfer = 15.dp
         val panelShape = remember {
             CutCornerShape(topStart = panelChamfer, topEnd = 3.dp, bottomEnd = 6.dp, bottomStart = 3.dp)
         }
-        val glassTop = Color(0xFF0A1B2E).copy(alpha = 0.88f)
-        val glassBottom = Color(0xFF071422).copy(alpha = 0.86f)
+        val glassTop = Color(0xFF0A1B2E).copy(alpha = drawerTune.bgAlpha.coerceIn(0f, 1f))
+        val glassBottom = Color(0xFF071422).copy(alpha = drawerTune.bgAlpha.coerceIn(0f, 1f))
         val cyanFrame = Color(0xFF3CE4FF)
         val steelEdge = Color(0xFF3D5B70)
 
@@ -1510,10 +1517,43 @@ fun PlanetBaseSplitPanel(
             Modifier
                 .padding(top = safeTop, bottom = safeBottom, end = safeEnd)
                 .width(drawerWidth)
-                .fillMaxHeight()
+                .then(
+                    if (drawerTune.height > 0f) Modifier.height(drawerTune.height.dp)
+                    else Modifier.fillMaxHeight(),
+                )
                 .offset(x = clampedOffsetX, y = clampedOffsetY)
+                .graphicsLayer {
+                    alpha = drawerTune.alpha
+                    val s = (drawerTune.scale * drawerGlobal).coerceIn(0.2f, 3f)
+                    scaleX = s
+                    scaleY = s
+                }
+                .drawBehind {
+                    val glow = (drawerTune.glowAlpha / 0.5f).coerceIn(0f, 2f)
+                    if (glow > 0.01f) {
+                        drawRect(
+                            color = Color(0xFF3CE4FF).copy(alpha = (0.14f * glow).coerceIn(0f, 0.5f)),
+                            topLeft = Offset(-5.dp.toPx(), -5.dp.toPx()),
+                            size = androidx.compose.ui.geometry.Size(
+                                size.width + 10.dp.toPx(),
+                                size.height + 10.dp.toPx(),
+                            ),
+                        )
+                    }
+                }
                 .clip(panelShape)
                 .background(Brush.verticalGradient(listOf(glassTop, glassBottom)))
+                .then(
+                    if (!drawerTune.useAsset && drawerTune.borderAlpha > 0.001f) {
+                        Modifier.border(
+                            1.dp,
+                            steelEdge.copy(alpha = drawerTune.borderAlpha.coerceIn(0f, 1f)),
+                            panelShape,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
                 .tunerTarget(TunerTarget.PLANET_DRAWER)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -1521,13 +1561,15 @@ fun PlanetBaseSplitPanel(
                     onClick = {},
                 ),
         ) {
-            // [V60a] Шторка БАЗЫ на готовом PNG `hud_panel_frame_bg` без
-            // кислотной циановой обводки.
-            HudAssetBg(
-                HudAssets.PanelFrameBg,
-                Modifier.matchParentSize(),
-                contentScale = ContentScale.FillBounds,
-            )
+            // [V60b] Живой переключатель: PNG `hud_panel_frame_bg` / стекло Compose.
+            if (drawerTune.useAsset) {
+                HudAssetBg(
+                    HudAssets.PanelFrameBg,
+                    Modifier.matchParentSize(),
+                    alpha = drawerTune.bgAlpha,
+                    contentScale = ContentScale.FillBounds,
+                )
+            }
             val innerPadH = tuner.planetDrawerPaddingDp.coerceIn(7f, 9f).dp
             val innerPadV = (tuner.planetDrawerPaddingDp * 0.5f).coerceIn(6f, 8f).dp
             val framePadding = PaddingValues(
@@ -1538,24 +1580,30 @@ fun PlanetBaseSplitPanel(
             )
             Column(
                 Modifier.fillMaxSize().padding(framePadding),
-                verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp),
+                verticalArrangement = Arrangement.spacedBy(
+                    ((if (compact) 3f else 4f) + drawerTune.gap * 0.5f).coerceAtLeast(0f).dp,
+                ),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(
+                        (5f + drawerTune.gap * 0.5f).coerceAtLeast(0f).dp,
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     VisorIcon(
                         imageVector = VisorIcons.factionEmblem(faction),
                         tint = cyanFrame,
-                        size = 13.dp,
+                        size = 13.dp * drawerTune.iconScale,
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.dp)) {
                         VisorText(
                             planet.name.uppercase(Locale.US),
                             style = VisorType.label.copy(
-                                fontSize = (11.5.sp * tuner.panelTitleTextScale.coerceIn(0.85f, 1.15f)),
-                                lineHeight = (13.5.sp * tuner.panelTitleTextScale.coerceIn(0.85f, 1.15f)),
+                                fontSize = (11.5.sp * tuner.panelTitleTextScale.coerceIn(0.85f, 1.15f) *
+                                    drawerTune.textScale.coerceIn(0.5f, 2f)),
+                                lineHeight = (13.5.sp * tuner.panelTitleTextScale.coerceIn(0.85f, 1.15f) *
+                                    drawerTune.textScale.coerceIn(0.5f, 2f)),
                                 fontWeight = FontWeight.Bold,
                             ),
                             color = Color(0xFFF0FAFF),
@@ -1573,8 +1621,10 @@ fun PlanetBaseSplitPanel(
                     "${planet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${planet.orbit} · " +
                         "ШТАБ УР. ${planet.hqLevel}",
                     style = VisorType.micro.copy(
-                        fontSize = (9.sp * tuner.panelBodyTextScale.coerceIn(0.85f, 1.12f)),
-                        lineHeight = (11.sp * tuner.panelBodyTextScale.coerceIn(0.85f, 1.12f)),
+                        fontSize = (9.sp * tuner.panelBodyTextScale.coerceIn(0.85f, 1.12f) *
+                            drawerTune.textScale.coerceIn(0.5f, 2f)),
+                        lineHeight = (11.sp * tuner.panelBodyTextScale.coerceIn(0.85f, 1.12f) *
+                            drawerTune.textScale.coerceIn(0.5f, 2f)),
                     ),
                     color = VisorColors.TextDim,
                     maxLines = 1,

@@ -1,16 +1,13 @@
 package com.voidalliances.app.ui.hud
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.widget.Toast
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,19 +16,17 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -39,38 +34,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
- * [V44] Универсальный Live-тюнер HUD и 3D.
+ * [V60b] Удобное live-меню полного контроля над HUD.
  *
- * Включается переключателем `HUD & 3D TUNER` в `DEV MENU`. Когда включён,
- * в свободном углу висит чип `TUNER` (один тап — развернуть/свернуть панель).
- * Развёрнутая панель шириной `312 dp`, полупрозрачная (`alpha = 0.84f`),
- * с кнопкой `◄ / ►` для переноса на другой край экрана.
- *
- * Каждое изменение уходит в [onChange] сразу, поэтому ползунок правит HUD и
- * 3D-сцену в реальном времени, без перезапуска экрана.
- *
- * [V44d] Список параметров — `LazyColumn` с ключом по `key` параметра, а все
- * обработчики читают самый свежий `config` через `rememberUpdatedState`.
- * Раньше жесты держали первый снимок конфига: бегунок ехал, значение не
- * менялось, и ползунки «залипали» при переключении вкладок.
- *
- * [V44e] Кнопка `🎯 ВЫБОР` включает режим инспектора: тап по элементу HUD
- * открывает панель только с его параметрами (см. [TunerTarget]).
+ * - Полупрозрачная боковая панель `36%` ширины без тёмного scrim.
+ * - В шапке `⇄` (перенос панели на другой край), `🎯` (выбор блока тапом),
+ *   `👁` (свернуть в одну плавающую кнопку) и `✕` (закрыть редактор).
+ * - 11 чипов блоков: `Общее` + 10 независимых блоков [HudBlock].
+ * - Параметры каждого блока — из [HudElementTune], только реально работающие.
+ * - Внизу: `Сброс блока`, `Сброс всего` (2 тапа) и `📋 Копировать` (JSON).
  */
 @Composable
 fun HudTunerOverlay(
@@ -79,367 +62,531 @@ fun HudTunerOverlay(
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
     initiallyExpanded: Boolean = false,
-    /** [V44b] Растёт при включении тюнера: панель разворачивается сама. */
+    /** Растёт при включении тюнера: панель разворачивается сама. */
     expandSignal: Int = 0,
-    /** [V44e] Состояние режима `🎯 ВЫБОР`; `null` — режим недоступен. */
+    /** Состояние режима `🎯 ВЫБОР`; `null` — режим недоступен. */
     picker: TunerPickerState? = null,
 ) {
     var expanded by remember { mutableStateOf(initiallyExpanded) }
+    var minimized by remember { mutableStateOf(false) }
     LaunchedEffect(expandSignal) {
-        if (expandSignal > 0) expanded = true
+        if (expandSignal > 0) {
+            expanded = true
+            minimized = false
+        }
     }
+    if (!expanded) return
+
     var onRight by remember { mutableStateOf(true) }
-    var tabIndex by remember { mutableIntStateOf(0) }
-    val context = LocalContext.current
-    val tabs = HudTunerTab.entries
-    val listState = rememberLazyListState()
+    var selectedBlock by remember { mutableStateOf<HudBlock?>(null) }
+    var resetAllArmed by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
     val picked = picker?.target
-    var showGrid by remember { mutableStateOf(false) }
-    var cleanPreview by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(status) {
-        if (status != null) {
+
+    // Тап по элементу (`🎯`) переключает инспектор на его блок.
+    LaunchedEffect(picked) {
+        val mapped = blockForTarget(picked)
+        if (mapped != null) selectedBlock = mapped
+    }
+    LaunchedEffect(resetAllArmed) {
+        if (resetAllArmed) {
+            delay(3000)
+            resetAllArmed = false
+        }
+    }
+    LaunchedEffect(copied) {
+        if (copied) {
             delay(2000)
-            status = null
+            copied = false
         }
     }
-    // Новая вкладка или новая цель начинается с первого параметра.
-    LaunchedEffect(tabIndex, picked) { listState.scrollToItem(0) }
+    // Тонкая пунктирная рамка выбранного блока, пока инспектор открыт.
+    LaunchedEffect(selectedBlock, expanded, minimized) {
+        picker?.highlighted = if (expanded && !minimized) targetForBlock(selectedBlock) else null
+    }
 
-    CompositionLocalProvider(LocalTunerCleanPreview provides cleanPreview) {
-    if (cleanPreview) {
-        Box(modifier.fillMaxWidth().fillMaxHeight()) {
-            HudPressSurface(
-                onClick = { cleanPreview = false },
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        if (minimized) {
+            // Одна маленькая плавающая кнопка: 100% чистый экран.
+            TunerButton(
+                text = "TUNER",
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(12.dp)
-                    .background(HudTokens.PanelBgBottom.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
-                    .border(1.dp, HudTokens.BorderActive.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    text = "👁",
-                    style = HudType.Micro.copy(fontSize = 11.sp, color = HudTokens.BorderActive.copy(alpha = 0.35f)),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
+                    .align(if (onRight) Alignment.BottomEnd else Alignment.BottomStart)
+                    .padding(10.dp),
+            ) { minimized = false }
+            return@BoxWithConstraints
         }
-        return@CompositionLocalProvider
-    }
 
-    Box(modifier.fillMaxWidth().fillMaxHeight()) {
-        if (showGrid) {
-            val density = LocalDensity.current
-            Canvas(Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                val step = with(density) { 32.dp.toPx() }
-                val gridColor = HudTokens.BorderDefault.copy(alpha = 0.14f)
-                var x = 0f
-                while (x <= w) {
-                    drawLine(gridColor, Offset(x, 0f), Offset(x, h), 1f)
-                    x += step
-                }
-                var y = 0f
-                while (y <= h) {
-                    drawLine(gridColor, Offset(0f, y), Offset(w, y), 1f)
-                    y += step
-                }
-                val accent = HudTokens.BorderActive.copy(alpha = 0.45f)
-                drawLine(accent, Offset(w / 2f, 0f), Offset(w / 2f, h), 1.5f)
-                drawLine(accent, Offset(0f, h / 2f), Offset(w, h / 2f), 1.5f)
-                val left = with(density) { config.safeLeftDp.dp.toPx() }
-                val right = with(density) { config.safeRightDp.dp.toPx() }
-                val top = with(density) { 12.dp.toPx() }
-                val bottom = with(density) { 12.dp.toPx() }
-                val rectLeft = left
-                val rectTop = top
-                val rectWidth = (w - left - right).coerceAtLeast(0f)
-                val rectHeight = (h - top - bottom).coerceAtLeast(0f)
-                drawRoundRect(
-                    color = HudTokens.BorderActive.copy(alpha = 0.25f),
-                    topLeft = Offset(rectLeft, rectTop),
-                    size = androidx.compose.ui.geometry.Size(rectWidth, rectHeight),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(with(density) { 20.dp.toPx() }),
-                    style = Stroke(
-                        width = 1f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)),
-                    ),
-                )
-            }
-        }
-        // [V44e] Полноэкранный слой выбора: лежит над HUD и под панелью, поэтому
-        // в режиме выбора ни один тап не уходит в игровую логику.
+        // Полноэкранный перехват тапа в режиме выбора (под панелью).
         picker?.let { state ->
             TunerPickCatcher(picker = state, modifier = Modifier.fillMaxSize())
         }
 
-        if (!expanded) {
-            // Чип `TUNER` и чип `🎯`: маленькие, полупрозрачные, в свободном углу.
-            Row(
-                modifier = Modifier
-                    .align(if (onRight) Alignment.BottomEnd else Alignment.BottomStart)
-                    .padding(start = 8.dp, end = 8.dp, bottom = 96.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (picker != null) {
-                    HudPressSurface(
-                        onClick = { picker.changePickMode(!picker.pickMode) },
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(
-                                if (picker.pickMode) {
-                                    HudTokens.BorderActive.copy(alpha = 0.25f)
-                                } else {
-                                    HudTokens.PanelBgBottom.copy(alpha = 0.84f)
-                                },
-                                RoundedCornerShape(4.dp),
-                            )
-                            .border(
-                                1.dp,
-                                HudTokens.BorderActive.copy(alpha = 0.7f),
-                                RoundedCornerShape(4.dp),
-                            )
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BasicText(
-                            text = "🎯",
-                            style = HudType.Micro.copy(fontSize = 11.sp, color = HudTokens.BorderActive),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                    HudPressSurface(
-                        onClick = { picker.changeDragMode(!picker.dragMode) },
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(
-                                if (picker.dragMode) {
-                                    HudTokens.BorderActive.copy(alpha = 0.25f)
-                                } else {
-                                    HudTokens.PanelBgBottom.copy(alpha = 0.84f)
-                                },
-                                RoundedCornerShape(4.dp),
-                            )
-                            .border(
-                                1.dp,
-                                HudTokens.BorderActive.copy(alpha = 0.7f),
-                                RoundedCornerShape(4.dp),
-                            )
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BasicText(
-                            text = "✋",
-                            style = HudType.Micro.copy(fontSize = 11.sp, color = HudTokens.BorderActive),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
-                HudPressSurface(
-                    onClick = { showGrid = !showGrid },
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            if (showGrid) HudTokens.BorderActive.copy(alpha = 0.25f)
-                            else HudTokens.PanelBgBottom.copy(alpha = 0.84f),
-                            RoundedCornerShape(4.dp),
-                        )
-                        .border(1.dp, HudTokens.BorderActive.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        text = "#",
-                        style = HudType.Micro.copy(fontSize = 11.sp, color = HudTokens.BorderActive),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                HudPressSurface(
-                    onClick = { cleanPreview = true },
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(HudTokens.PanelBgBottom.copy(alpha = 0.84f), RoundedCornerShape(4.dp))
-                        .border(1.dp, HudTokens.BorderActive.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        text = "👁",
-                        style = HudType.Micro.copy(fontSize = 11.sp, color = HudTokens.BorderActive),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                HudPressSurface(
-                    onClick = { expanded = true },
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            HudTokens.PanelBgBottom.copy(alpha = 0.84f),
-                            RoundedCornerShape(4.dp),
-                        )
-                        .border(
-                            1.dp,
-                            HudTokens.BorderActive.copy(alpha = 0.7f),
-                            RoundedCornerShape(4.dp),
-                        )
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        text = "TUNER",
-                        style = HudType.Micro.copy(fontSize = 9.sp, color = HudTokens.BorderActive),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
-            return@Box
-        }
-
-        val shape = RoundedCornerShape(6.dp)
+        val panelWidth = (maxWidth * 0.36f).coerceIn(260.dp, 520.dp)
+        val shape = RoundedCornerShape(8.dp)
         Column(
             modifier = Modifier
                 .align(if (onRight) Alignment.TopEnd else Alignment.TopStart)
-                .padding(top = 56.dp)
-                .padding(
-                    start = if (onRight) 0.dp else 8.dp,
-                    end = if (onRight) 8.dp else 0.dp,
-                )
-                .width(312.dp)
-                .heightIn(max = 420.dp)
+                .padding(vertical = 2.dp, horizontal = 2.dp)
+                .width(panelWidth)
+                .fillMaxHeight()
                 .clip(shape)
-                .background(HudTokens.PanelBgBottom.copy(alpha = 0.84f), shape)
-                .border(1.dp, HudTokens.BorderActive.copy(alpha = 0.55f), shape)
-                .padding(PaddingValues(horizontal = 8.dp, vertical = 6.dp)),
+                .background(HudTokens.PanelBgBottom.copy(alpha = 0.80f), shape)
+                .border(1.dp, HudTokens.BorderDefault.copy(alpha = 0.50f), shape)
+                .padding(PaddingValues(horizontal = 7.dp, vertical = 5.dp)),
         ) {
-            // Шапка: перенос панели, выбор элемента, сброс, сворачивание.
+            // ---------- Шапка: ⇄ / 🎯 / 👁 / ✕ ----------
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TunerButton(if (onRight) "◄" else "►") { onRight = !onRight }
+                TunerButton("⇄") { onRight = !onRight }
                 if (picker != null) {
                     TunerButton(
-                        text = "🎯 ВЫБОР",
-                        modifier = Modifier.weight(1f),
+                        text = "🎯",
                         active = picker.pickMode,
-                        onClick = { picker.changePickMode(!picker.pickMode) },
-                    )
-                    TunerButton(
-                        text = "✋ ДВИГАТЬ",
-                        modifier = Modifier.weight(1f),
-                        active = picker.dragMode,
-                        onClick = { picker.changeDragMode(!picker.dragMode) },
-                    )
-                } else {
-                    Spacer(Modifier.weight(1f))
+                    ) { picker.changePickMode(!picker.pickMode) }
                 }
-                TunerButton(if (showGrid) "# СЕТКА" else "# СЕТКА", active = showGrid) { showGrid = !showGrid }
-                TunerButton("👁") { cleanPreview = true }
-                TunerButton("СБРОС") { onReset() }
+                BasicText(
+                    text = if (picker?.pickMode == true) "Нажмите на блок" else "HUD ИНСПЕКТОР",
+                    style = HudType.Micro.copy(
+                        fontSize = 9.sp,
+                        color = if (picker?.pickMode == true) HudTokens.BorderActive else HudTokens.TextSecondary,
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.weight(1f).padding(start = 4.dp),
+                )
+                TunerButton("👁") { minimized = true }
                 TunerButton("✕") { expanded = false }
             }
+            Spacer(Modifier.height(4.dp))
+
+            // ---------- Чипы блоков ----------
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TunerButton(
+                    text = "Общее",
+                    active = selectedBlock == null,
+                ) { selectedBlock = null }
+                HudBlock.entries.forEach { block ->
+                    TunerButton(
+                        text = block.title,
+                        active = selectedBlock == block,
+                    ) {
+                        selectedBlock = block
+                        if (picker != null) picker.clearTarget()
+                    }
+                }
+            }
             Spacer(Modifier.height(3.dp))
+
+            // ---------- Параметры выбранного блока ----------
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                val block = selectedBlock
+                if (block == null) {
+                    val currentConfig by rememberUpdatedState(config)
+                    val currentChange by rememberUpdatedState(onChange)
+                    val value = currentConfig.globalHudScale
+                    TunerValueRow(
+                        label = "Общий масштаб HUD",
+                        value = formatScale(value),
+                        onReset = { currentChange(currentConfig.copy(globalHudScale = 1f)) },
+                        onMinus = {
+                            applyScalar(currentConfig.globalHudScale - 0.02f, 0.70f, 1.40f, 0.02f) { v ->
+                                currentChange(currentConfig.copy(globalHudScale = v))
+                            }
+                        },
+                        onPlus = {
+                            applyScalar(currentConfig.globalHudScale + 0.02f, 0.70f, 1.40f, 0.02f) { v ->
+                                currentChange(currentConfig.copy(globalHudScale = v))
+                            }
+                        },
+                        fraction = ((value - 0.70f) / (1.40f - 0.70f)).coerceIn(0f, 1f),
+                        onFraction = { f ->
+                            applyScalar(0.70f + 0.70f * f, 0.70f, 1.40f, 0.02f) { v ->
+                                currentChange(currentConfig.copy(globalHudScale = v))
+                            }
+                        },
+                    )
+                    BasicText(
+                        text = "Выберите блок выше или нажмите 🎯 и коснитесь элемента HUD.",
+                        style = HudType.Micro.copy(fontSize = 9.sp, color = HudTokens.TextSecondary),
+                        modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
+                    )
+                } else {
+                    val tune = config.element(block)
+                    val visible = visibleParams(block)
+                    val defaults = HudElementTune()
+                    val currentConfig by rememberUpdatedState(config)
+                    val currentChange by rememberUpdatedState(onChange)
+
+                    fun update(next: HudElementTune) {
+                        currentChange(currentConfig.withElement(block, next))
+                    }
+
+                    val positionParams = listOf(
+                        HudParamId.OFFSET_X, HudParamId.OFFSET_Y,
+                        HudParamId.WIDTH, HudParamId.HEIGHT, HudParamId.SCALE,
+                    ).filter { it in visible }
+                    val styleParams = listOf(
+                        HudParamId.ALPHA, HudParamId.BG_ALPHA, HudParamId.BORDER_ALPHA,
+                        HudParamId.GLOW_ALPHA, HudParamId.USE_ASSET,
+                    ).filter { it in visible }
+                    val contentParams = listOf(
+                        HudParamId.ICON_SCALE, HudParamId.TEXT_SCALE, HudParamId.GAP,
+                    ).filter { it in visible }
+
+                    @Composable
+                    fun renderList(params: List<HudParamId>) {
+                        params.forEach { param ->
+                            if (param.kind == HudParamKind.TOGGLE) {
+                                val on = tune.get(param) >= 0.5f
+                                Row(
+                                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    BasicText(
+                                        text = param.label,
+                                        style = HudType.Micro.copy(fontSize = 9.sp, color = HudTokens.TextSecondary),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TunerButton(
+                                        text = if (on) "PNG / ассет" else "Стекло",
+                                        active = on,
+                                    ) { update(tune.set(param, if (on) 0f else 1f)) }
+                                    TunerButton("↺") {
+                                        update(tune.set(param, defaults.get(param)))
+                                    }
+                                }
+                            } else {
+                                val value = tune.get(param)
+                                val range = param.range
+                                val currentTune by rememberUpdatedState(tune)
+                                TunerValueRow(
+                                    label = param.label,
+                                    value = param.format(value),
+                                    onReset = {
+                                        update(currentTune.set(param, defaults.get(param)))
+                                    },
+                                    onMinus = {
+                                        applyScalar(currentTune.get(param) - range.stepButton, range.min, range.max, range.step) { v ->
+                                            update(currentTune.set(param, v))
+                                        }
+                                    },
+                                    onPlus = {
+                                        applyScalar(currentTune.get(param) + range.stepButton, range.min, range.max, range.step) { v ->
+                                            update(currentTune.set(param, v))
+                                        }
+                                    },
+                                    fraction = ((value - range.min) / (range.max - range.min)).coerceIn(0f, 1f),
+                                    onFraction = { f ->
+                                        applyScalar(range.min + (range.max - range.min) * f, range.min, range.max, range.step) { v ->
+                                            update(currentTune.set(param, v))
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    if (positionParams.isNotEmpty()) {
+                        TunerGroupHeader("Позиция и размер")
+                        renderList(positionParams)
+                    }
+                    if (styleParams.isNotEmpty()) {
+                        TunerGroupHeader("Стиль и прозрачность")
+                        renderList(styleParams)
+                    }
+                    if (contentParams.isNotEmpty()) {
+                        TunerGroupHeader("Контент")
+                        renderList(contentParams)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(3.dp))
+            // ---------- Нижняя панель инспектора ----------
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val clipboardManager = LocalClipboardManager.current
-                TunerButton("КОПИРОВАТЬ JSON", modifier = Modifier.weight(1f)) {
-                    copyToClipboard(context, HudTunerConfig.toJson(config))
+                TunerButton(
+                    text = "Сброс блока",
+                    modifier = Modifier.weight(1f),
+                    active = selectedBlock != null,
+                ) {
+                    selectedBlock?.let { block -> onChange(config.resetElement(block)) }
                 }
-                TunerButton("ВСТАВИТЬ JSON", modifier = Modifier.weight(1f)) {
-                    val text = clipboardManager.getText()?.text.orEmpty()
-                    runCatching {
-                        val imported = HudTunerConfig.fromJson(text, config)
-                        onChange(imported)
-                        status = "JSON применён"
-                    }.onFailure {
-                        status = "Ошибка JSON"
+                TunerButton(
+                    text = if (resetAllArmed) "Точно?" else "Сброс всего",
+                    modifier = Modifier.weight(1f),
+                    active = resetAllArmed,
+                ) {
+                    if (resetAllArmed) {
+                        onReset()
+                        resetAllArmed = false
+                    } else {
+                        resetAllArmed = true
                     }
                 }
-                if (picked != null && picker != null) {
-                    TunerButton("↺ СБРОСИТЬ БЛОК") {
-                        val def = HudTunerConfig.DEFAULT
-                        var cfg = config
-                        picked.params().forEach { p -> cfg = p.set(cfg, p.get(def)) }
-                        onChange(cfg)
-                    }
-                    TunerButton("ВСЕ ВКЛАДКИ") { picker.clearTarget() }
-                }
             }
-            Spacer(Modifier.height(4.dp))
-            val title = picked?.title ?: "HUD & 3D TUNER · ${tabs[tabIndex].title}"
-            BasicText(
-                text = if (picker?.pickMode == true) "🎯 НАЖМИТЕ НА ЭЛЕМЕНТ" else title,
-                style = HudType.Micro.copy(
-                    fontSize = 9.sp,
-                    color = if (picked != null) HudTokens.BorderActive else HudTokens.TextSecondary,
-                ),
-                maxLines = 1,
-                softWrap = false,
-            )
-            status?.let {
-                BasicText(
-                    text = it,
-                    style = HudType.Micro.copy(fontSize = 9.sp, color = HudTokens.BorderActive),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            if (picked == null) {
-                // Вкладки: две строки по четыре, крупные для пальца.
-                tabs.chunked(4).forEach { row ->
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        row.forEach { tab ->
-                            val selected = tabs[tabIndex] == tab
-                            TunerButton(
-                                text = tab.title,
-                                modifier = Modifier.weight(1f),
-                                active = selected,
-                                onClick = { tabIndex = tabs.indexOf(tab) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(3.dp))
-                }
-            }
-            // [V44d] Ключ строки — `key` параметра: при смене вкладки Compose
-            // создаёт новые строки, а не переиспользует чужие замыкания.
-            val params = picked?.params() ?: HudTunerSpec.paramsFor(tabs[tabIndex])
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+            Spacer(Modifier.height(3.dp))
+            TunerButton(
+                text = if (copied) "Скопировано!" else "📋 Копировать",
+                modifier = Modifier.fillMaxWidth(),
+                active = copied,
             ) {
-                items(items = params, key = { it.key }) { param ->
-                    TunerSliderRow(
-                        param = param,
-                        config = config,
-                        onChange = onChange,
-                    )
-                }
+                clipboard.setText(AnnotatedString(HudTunerConfig.toJson(config)))
+                copied = true
             }
         }
     }
+}
+
+// ---------- Служебные модели инспектора ----------
+
+private enum class HudParamKind { DP_SIGNED, DP_POS, SCALE, ALPHA, GAP, TOGGLE }
+
+private data class HudParamRange(
+    val min: Float,
+    val max: Float,
+    val step: Float,
+    val stepButton: Float,
+)
+
+private enum class HudParamId(val label: String, val kind: HudParamKind) {
+    OFFSET_X("Сдвиг X", HudParamKind.DP_SIGNED),
+    OFFSET_Y("Сдвиг Y", HudParamKind.DP_SIGNED),
+    WIDTH("Ширина", HudParamKind.DP_POS),
+    HEIGHT("Высота", HudParamKind.DP_POS),
+    SCALE("Масштаб", HudParamKind.SCALE),
+    ALPHA("Прозрачность", HudParamKind.ALPHA),
+    BG_ALPHA("Фон", HudParamKind.ALPHA),
+    BORDER_ALPHA("Обводка", HudParamKind.ALPHA),
+    GLOW_ALPHA("Свечение", HudParamKind.ALPHA),
+    ICON_SCALE("Иконки", HudParamKind.SCALE),
+    TEXT_SCALE("Шрифт", HudParamKind.SCALE),
+    GAP("Зазор", HudParamKind.GAP),
+    USE_ASSET("Ассет", HudParamKind.TOGGLE),
+    ;
+
+    val range: HudParamRange
+        get() = when (kind) {
+            HudParamKind.DP_SIGNED -> HudParamRange(-250f, 250f, 1f, 1f)
+            HudParamKind.DP_POS -> when (this) {
+                WIDTH -> HudParamRange(0f, 600f, 1f, 1f)
+                HEIGHT -> HudParamRange(0f, 320f, 1f, 1f)
+                else -> HudParamRange(0f, 600f, 1f, 1f)
+            }
+            HudParamKind.SCALE -> when (this) {
+                ICON_SCALE, TEXT_SCALE -> HudParamRange(0.50f, 2.00f, 0.02f, 0.02f)
+                else -> HudParamRange(0.40f, 2.00f, 0.02f, 0.02f)
+            }
+            HudParamKind.ALPHA -> HudParamRange(0f, 1f, 0.02f, 0.02f)
+            HudParamKind.GAP -> HudParamRange(-10f, 40f, 1f, 1f)
+            HudParamKind.TOGGLE -> HudParamRange(0f, 1f, 1f, 1f)
+        }
+
+    fun format(value: Float): String = when (kind) {
+        HudParamKind.DP_SIGNED -> {
+            val i = value.roundToInt()
+            if (i >= 0) String.format(Locale.US, "+%d dp", i) else String.format(Locale.US, "%d dp", i)
+        }
+        HudParamKind.DP_POS -> {
+            if (value <= 0.001f) "авто" else String.format(Locale.US, "%d dp", value.roundToInt())
+        }
+        HudParamKind.SCALE -> String.format(Locale.US, "%.2fx", value)
+        HudParamKind.ALPHA -> String.format(Locale.US, "%.2f", value)
+        HudParamKind.GAP -> {
+            val i = value.roundToInt()
+            if (i > 0) String.format(Locale.US, "+%d dp", i) else String.format(Locale.US, "%d dp", i)
+        }
+        HudParamKind.TOGGLE -> if (value >= 0.5f) "PNG" else "Стекло"
     }
 }
 
-/** Компактная кнопка панели: активная — циановая, обычная — тёмное стекло. */
+private fun formatScale(value: Float): String = String.format(Locale.US, "%.2fx", value)
+
+/** Параметры, которые реально работают в выбранном блоке. */
+private fun visibleParams(block: HudBlock): Set<HudParamId> = when (block) {
+    HudBlock.RESOURCES_BAR,
+    HudBlock.PROFILE_BLOCK,
+    HudBlock.TOP_RIGHT_BUTTONS,
+    HudBlock.DOCK_WINGS,
+    -> HudParamId.entries.toSet()
+    HudBlock.DOCK_ORB -> setOf(
+        HudParamId.OFFSET_X, HudParamId.OFFSET_Y, HudParamId.WIDTH, HudParamId.SCALE,
+        HudParamId.ALPHA, HudParamId.BG_ALPHA, HudParamId.BORDER_ALPHA, HudParamId.GLOW_ALPHA,
+        HudParamId.ICON_SCALE, HudParamId.TEXT_SCALE, HudParamId.GAP,
+    )
+    HudBlock.BOTTOM_LEFT_CONTROLS -> setOf(
+        HudParamId.OFFSET_X, HudParamId.OFFSET_Y, HudParamId.WIDTH, HudParamId.HEIGHT,
+        HudParamId.SCALE, HudParamId.ALPHA, HudParamId.BG_ALPHA, HudParamId.BORDER_ALPHA,
+        HudParamId.ICON_SCALE, HudParamId.TEXT_SCALE, HudParamId.GAP, HudParamId.USE_ASSET,
+    )
+    HudBlock.FLEET_CARD -> setOf(
+        HudParamId.OFFSET_X, HudParamId.OFFSET_Y, HudParamId.WIDTH, HudParamId.HEIGHT,
+        HudParamId.SCALE, HudParamId.ALPHA, HudParamId.BG_ALPHA, HudParamId.BORDER_ALPHA,
+        HudParamId.GLOW_ALPHA, HudParamId.TEXT_SCALE, HudParamId.USE_ASSET,
+    )
+    HudBlock.VISOR_FRAME -> setOf(
+        HudParamId.OFFSET_X, HudParamId.OFFSET_Y, HudParamId.WIDTH, HudParamId.HEIGHT,
+        HudParamId.SCALE, HudParamId.ALPHA, HudParamId.BG_ALPHA, HudParamId.BORDER_ALPHA,
+        HudParamId.GLOW_ALPHA, HudParamId.USE_ASSET,
+    )
+    HudBlock.PLANET_DRAWER -> HudParamId.entries.toSet()
+    HudBlock.PLANET_MEDALLIONS -> setOf(
+        HudParamId.OFFSET_X, HudParamId.OFFSET_Y, HudParamId.WIDTH, HudParamId.HEIGHT,
+        HudParamId.SCALE, HudParamId.ALPHA, HudParamId.BG_ALPHA, HudParamId.BORDER_ALPHA,
+        HudParamId.GLOW_ALPHA, HudParamId.ICON_SCALE, HudParamId.TEXT_SCALE,
+        HudParamId.USE_ASSET,
+    )
+}
+
+private fun HudElementTune.get(param: HudParamId): Float = when (param) {
+    HudParamId.OFFSET_X -> offsetX
+    HudParamId.OFFSET_Y -> offsetY
+    HudParamId.WIDTH -> width
+    HudParamId.HEIGHT -> height
+    HudParamId.SCALE -> scale
+    HudParamId.ALPHA -> alpha
+    HudParamId.BG_ALPHA -> bgAlpha
+    HudParamId.BORDER_ALPHA -> borderAlpha
+    HudParamId.GLOW_ALPHA -> glowAlpha
+    HudParamId.ICON_SCALE -> iconScale
+    HudParamId.TEXT_SCALE -> textScale
+    HudParamId.GAP -> gap
+    HudParamId.USE_ASSET -> if (useAsset) 1f else 0f
+}
+
+private fun HudElementTune.set(param: HudParamId, value: Float): HudElementTune = when (param) {
+    HudParamId.OFFSET_X -> copy(offsetX = value.coerceIn(-250f, 250f))
+    HudParamId.OFFSET_Y -> copy(offsetY = value.coerceIn(-250f, 250f))
+    HudParamId.WIDTH -> copy(width = value.coerceIn(0f, 600f))
+    HudParamId.HEIGHT -> copy(height = value.coerceIn(0f, 320f))
+    HudParamId.SCALE -> copy(scale = value.coerceIn(0.40f, 2.00f))
+    HudParamId.ALPHA -> copy(alpha = value.coerceIn(0f, 1f))
+    HudParamId.BG_ALPHA -> copy(bgAlpha = value.coerceIn(0f, 1f))
+    HudParamId.BORDER_ALPHA -> copy(borderAlpha = value.coerceIn(0f, 1f))
+    HudParamId.GLOW_ALPHA -> copy(glowAlpha = value.coerceIn(0f, 1f))
+    HudParamId.ICON_SCALE -> copy(iconScale = value.coerceIn(0.50f, 2.00f))
+    HudParamId.TEXT_SCALE -> copy(textScale = value.coerceIn(0.50f, 2.00f))
+    HudParamId.GAP -> copy(gap = value.coerceIn(-10f, 40f))
+    HudParamId.USE_ASSET -> copy(useAsset = value >= 0.5f)
+}
+
+private fun applyScalar(raw: Float, min: Float, max: Float, step: Float, emit: (Float) -> Unit) {
+    val coerced = raw.coerceIn(min, max)
+    val rounded = Math.round((coerced - min) / step) * step + min
+    emit(rounded.coerceIn(min, max))
+}
+
+private fun blockForTarget(target: TunerTarget?): HudBlock? = when (target) {
+    TunerTarget.RESOURCES -> HudBlock.RESOURCES_BAR
+    TunerTarget.PROFILE -> HudBlock.PROFILE_BLOCK
+    TunerTarget.TOP_BUTTONS -> HudBlock.TOP_RIGHT_BUTTONS
+    TunerTarget.DOCK_ORB -> HudBlock.DOCK_ORB
+    TunerTarget.DOCK, TunerTarget.DOCK_LEFT_WING, TunerTarget.DOCK_RIGHT_WING -> HudBlock.DOCK_WINGS
+    TunerTarget.OPS_CHIP -> HudBlock.BOTTOM_LEFT_CONTROLS
+    TunerTarget.FLEET_CARD -> HudBlock.FLEET_CARD
+    TunerTarget.VISOR_DECOR -> HudBlock.VISOR_FRAME
+    TunerTarget.PLANET_DRAWER -> HudBlock.PLANET_DRAWER
+    TunerTarget.MEDALLIONS -> HudBlock.PLANET_MEDALLIONS
+    else -> null
+}
+
+private fun targetForBlock(block: HudBlock?): TunerTarget? = when (block) {
+    HudBlock.RESOURCES_BAR -> TunerTarget.RESOURCES
+    HudBlock.PROFILE_BLOCK -> TunerTarget.PROFILE
+    HudBlock.TOP_RIGHT_BUTTONS -> TunerTarget.TOP_BUTTONS
+    HudBlock.DOCK_ORB -> TunerTarget.DOCK_ORB
+    HudBlock.DOCK_WINGS -> TunerTarget.DOCK_LEFT_WING
+    HudBlock.BOTTOM_LEFT_CONTROLS -> TunerTarget.OPS_CHIP
+    HudBlock.FLEET_CARD -> TunerTarget.FLEET_CARD
+    HudBlock.VISOR_FRAME -> TunerTarget.VISOR_DECOR
+    HudBlock.PLANET_DRAWER -> TunerTarget.PLANET_DRAWER
+    HudBlock.PLANET_MEDALLIONS -> TunerTarget.MEDALLIONS
+    null -> null
+}
+
+// ---------- Компактные UI-элементы инспектора ----------
+
+@Composable
+private fun TunerGroupHeader(title: String) {
+    BasicText(
+        text = title.uppercase(),
+        style = HudType.Micro.copy(fontSize = 8.sp, color = HudTokens.BorderActive.copy(alpha = 0.85f)),
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier.padding(top = 5.dp, bottom = 2.dp, start = 2.dp),
+    )
+}
+
+/** Строка параметра: название, значение, `↺`, `−`, слайдер, `+`. */
+@Composable
+private fun TunerValueRow(
+    label: String,
+    value: String,
+    onReset: () -> Unit,
+    onMinus: () -> Unit,
+    onPlus: () -> Unit,
+    fraction: Float,
+    onFraction: (Float) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            BasicText(
+                text = label,
+                style = HudType.Micro.copy(fontSize = 9.sp, color = HudTokens.TextSecondary),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.weight(1f),
+            )
+            BasicText(
+                text = value,
+                style = HudType.Micro.copy(fontSize = 9.sp, color = HudTokens.BorderActive),
+                maxLines = 1,
+                softWrap = false,
+            )
+            TunerButton("↺") { onReset() }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            TunerButton("−") { onMinus() }
+            TunerBar(
+                fraction = fraction,
+                onChangeFraction = onFraction,
+                modifier = Modifier.weight(1f),
+            )
+            TunerButton("+") { onPlus() }
+        }
+    }
+}
+
+/** Компактная кнопка: активная — циановая, обычная — тёмное стекло. */
 @Composable
 private fun TunerButton(
     text: String,
@@ -450,7 +597,7 @@ private fun TunerButton(
     HudPressSurface(
         onClick = onClick,
         modifier = modifier
-            .height(24.dp)
+            .height(22.dp)
             .clip(RoundedCornerShape(3.dp))
             .background(
                 if (active) HudTokens.ActiveTabBgTop else HudTokens.SlotBg,
@@ -471,70 +618,21 @@ private fun TunerButton(
             ),
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.padding(horizontal = 3.dp),
+            modifier = Modifier.padding(horizontal = 5.dp),
         )
-    }
-}
-
-/** Строка параметра: название, значение, слайдер и шаг `-` / `+`. */
-@Composable
-private fun TunerSliderRow(
-    param: HudTunerParam,
-    config: HudTunerConfig,
-    onChange: (HudTunerConfig) -> Unit,
-) {
-    val value = param.get(config)
-    // [V44d] Применение всегда считается от самого свежего конфига.
-    val currentConfig by rememberUpdatedState(config)
-    val currentChange by rememberUpdatedState(onChange)
-    val apply: (Float) -> Unit = { raw ->
-        val coerced = raw.coerceIn(param.min, param.max)
-        val rounded = if (param.toggle) {
-            if (coerced >= 0.5f) 1f else 0f
-        } else {
-            Math.round((coerced - param.min) / param.step) * param.step + param.min
-        }.coerceIn(param.min, param.max)
-        currentChange(param.set(currentConfig, rounded))
-    }
-    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            BasicText(
-                text = param.label,
-                style = HudType.Micro.copy(fontSize = 9.sp, color = HudTokens.TextSecondary),
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.weight(1f),
-            )
-            BasicText(
-                text = String.format(Locale.US, if (param.step < 0.1f) "%.2f" else "%.1f", value),
-                style = HudType.Micro.copy(fontSize = 9.sp, color = HudTokens.BorderActive),
-                maxLines = 1,
-                softWrap = false,
-            )
-            TunerButton("-") { apply(param.get(currentConfig) - param.step) }
-            TunerButton("+") { apply(param.get(currentConfig) + param.step) }
-        }
-        if (!param.toggle) {
-            TunerBar(
-                fraction = ((value - param.min) / (param.max - param.min)).coerceIn(0f, 1f),
-                onChangeFraction = { f -> apply(param.min + (param.max - param.min) * f) },
-            )
-        }
     }
 }
 
 /**
  * Тонкий слайдер без `material3`: тап и перетаскивание по всей ширине.
- *
- * [V44d] Жест читает актуальные `onChangeFraction` и ширину через
- * `rememberUpdatedState`: без этого `pointerInput(Unit)` держал первый снимок.
+ * Жест читает актуальные `onChangeFraction` через `rememberUpdatedState`.
  */
 @Composable
-private fun TunerBar(fraction: Float, onChangeFraction: (Float) -> Unit) {
+private fun TunerBar(
+    fraction: Float,
+    onChangeFraction: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var barWidth by remember { mutableStateOf(1) }
     val currentWidth by rememberUpdatedState(barWidth)
     val currentChange by rememberUpdatedState(onChangeFraction)
@@ -542,8 +640,7 @@ private fun TunerBar(fraction: Float, onChangeFraction: (Float) -> Unit) {
         currentChange((x / currentWidth.toFloat()).coerceIn(0f, 1f))
     }
     Box(
-        Modifier
-            .fillMaxWidth()
+        modifier
             .height(18.dp)
             .onSizeChanged { barWidth = it.width.coerceAtLeast(1) }
             .pointerInput(Unit) {
@@ -575,25 +672,14 @@ private fun TunerBar(fraction: Float, onChangeFraction: (Float) -> Unit) {
                     ),
                 ),
         )
-        // Указатель: две пружины по краям, поэтому позиция всегда в ширине бара.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(fraction.coerceAtLeast(0.0001f)))
             Box(
                 Modifier
-                    .width(8.dp)
-                    .height(12.dp)
+                    .size(width = 8.dp, height = 12.dp)
                     .background(HudTokens.BorderActive, RoundedCornerShape(2.dp)),
             )
             Spacer(Modifier.weight((1f - fraction).coerceAtLeast(0.0001f)))
         }
     }
-}
-
-/** Копирование JSON в буфер обмена с подтверждением через `Toast`. */
-private fun copyToClipboard(context: Context, json: String) {
-    runCatching {
-        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        manager.setPrimaryClip(ClipData.newPlainText("HudTunerConfig", json))
-    }
-    Toast.makeText(context, "JSON скопирован (${json.length} симв.)", Toast.LENGTH_SHORT).show()
 }

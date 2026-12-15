@@ -16,6 +16,87 @@ import org.json.JSONObject
  *
  * @property visorEnabled `false` — визорные вставки, рейлы и рамка выключены.
  */
+/**
+ * [V60b] Единая модель параметров одного блока HUD: позиция, размер, стиль,
+ * контент и живой переключатель `useAsset` (гибридный PNG / стекло Compose).
+ */
+@Immutable
+data class HudElementTune(
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f,
+    val width: Float = 0f,
+    val height: Float = 0f,
+    val scale: Float = 1f,
+    val alpha: Float = 1f,
+    val bgAlpha: Float = 0.85f,
+    val borderAlpha: Float = 0.35f,
+    val glowAlpha: Float = 0.50f,
+    val iconScale: Float = 1f,
+    val textScale: Float = 1f,
+    val gap: Float = 0f,
+    val useAsset: Boolean = true,
+)
+
+/** [V60b] Десять независимых блоков HUD для live-инспектора. */
+enum class HudBlock(val title: String, val prefix: String) {
+    RESOURCES_BAR("Ресурсы", "resourcesBar"),
+    PROFILE_BLOCK("Профиль", "profileBlock"),
+    TOP_RIGHT_BUTTONS("Кнопки верх", "topRightButtons"),
+    DOCK_ORB("Док: шар", "dockOrb"),
+    DOCK_WINGS("Док: крылья", "dockWings"),
+    BOTTOM_LEFT_CONTROLS("Низ слева", "bottomLeftControls"),
+    FLEET_CARD("Флот", "fleetCard"),
+    VISOR_FRAME("Визор", "visorFrame"),
+    PLANET_DRAWER("Шторка", "planetDrawer"),
+    PLANET_MEDALLIONS("Медальоны", "planetMedallions"),
+}
+
+/** [V60b] Сериализация полей [HudElementTune] в плоскую карту и JSON. */
+object HudElementSpec {
+    private val keys = listOf(
+        "offsetX", "offsetY", "width", "height", "scale", "alpha", "bgAlpha",
+        "borderAlpha", "glowAlpha", "iconScale", "textScale", "gap", "useAsset",
+    )
+
+    fun toMap(block: HudBlock, t: HudElementTune): List<Pair<String, Float>> = listOf(
+        "${block.prefix}.offsetX" to t.offsetX,
+        "${block.prefix}.offsetY" to t.offsetY,
+        "${block.prefix}.width" to t.width,
+        "${block.prefix}.height" to t.height,
+        "${block.prefix}.scale" to t.scale,
+        "${block.prefix}.alpha" to t.alpha,
+        "${block.prefix}.bgAlpha" to t.bgAlpha,
+        "${block.prefix}.borderAlpha" to t.borderAlpha,
+        "${block.prefix}.glowAlpha" to t.glowAlpha,
+        "${block.prefix}.iconScale" to t.iconScale,
+        "${block.prefix}.textScale" to t.textScale,
+        "${block.prefix}.gap" to t.gap,
+        "${block.prefix}.useAsset" to if (t.useAsset) 1f else 0f,
+    )
+
+    fun apply(block: HudBlock, base: HudElementTune, get: (String) -> Float?): HudElementTune {
+        fun v(k: String, fallback: Float): Float = get("${block.prefix}.$k")?.takeIf { it.isFinite() } ?: fallback
+        return HudElementTune(
+            offsetX = v("offsetX", base.offsetX).coerceIn(-250f, 250f),
+            offsetY = v("offsetY", base.offsetY).coerceIn(-250f, 250f),
+            width = v("width", base.width).coerceIn(0f, 600f),
+            height = v("height", base.height).coerceIn(0f, 320f),
+            scale = v("scale", base.scale).coerceIn(0.40f, 2.00f),
+            alpha = v("alpha", base.alpha).coerceIn(0f, 1f),
+            bgAlpha = v("bgAlpha", base.bgAlpha).coerceIn(0f, 1f),
+            borderAlpha = v("borderAlpha", base.borderAlpha).coerceIn(0f, 1f),
+            glowAlpha = v("glowAlpha", base.glowAlpha).coerceIn(0f, 1f),
+            iconScale = v("iconScale", base.iconScale).coerceIn(0.50f, 2.00f),
+            textScale = v("textScale", base.textScale).coerceIn(0.50f, 2.00f),
+            gap = v("gap", base.gap).coerceIn(-10f, 40f),
+            useAsset = v("useAsset", if (base.useAsset) 1f else 0f) >= 0.5f,
+        )
+    }
+
+    val allKeys: List<String>
+        get() = HudBlock.entries.flatMap { b -> keys.map { "${b.prefix}.$it" } }
+}
+
 @Immutable
 data class HudTunerConfig(
     // ---------- 1. ВЕРХ: верхний бар и отступы ----------
@@ -151,7 +232,51 @@ data class HudTunerConfig(
     val galaxyLineAlpha: Float = 1f,
     val galaxyTabsOffsetX: Float = 0f,
     val galaxyTabsOffsetY: Float = 0f,
+
+    // ---------- 9. [V60b] LIVE-ИНСПЕКТОР БЛОКОВ HUD ----------
+    val globalHudScale: Float = 1f,
+    val resourcesBar: HudElementTune = HudElementTune(),
+    val profileBlock: HudElementTune = HudElementTune(),
+    val topRightButtons: HudElementTune = HudElementTune(),
+    val dockOrb: HudElementTune = HudElementTune(),
+    val dockWings: HudElementTune = HudElementTune(),
+    val bottomLeftControls: HudElementTune = HudElementTune(),
+    val fleetCard: HudElementTune = HudElementTune(),
+    val visorFrame: HudElementTune = HudElementTune(),
+    val planetDrawer: HudElementTune = HudElementTune(),
+    val planetMedallions: HudElementTune = HudElementTune(),
 ) {
+    /** [V60b] Настройки блока по его идентификатору. */
+    fun element(block: HudBlock): HudElementTune = when (block) {
+        HudBlock.RESOURCES_BAR -> resourcesBar
+        HudBlock.PROFILE_BLOCK -> profileBlock
+        HudBlock.TOP_RIGHT_BUTTONS -> topRightButtons
+        HudBlock.DOCK_ORB -> dockOrb
+        HudBlock.DOCK_WINGS -> dockWings
+        HudBlock.BOTTOM_LEFT_CONTROLS -> bottomLeftControls
+        HudBlock.FLEET_CARD -> fleetCard
+        HudBlock.VISOR_FRAME -> visorFrame
+        HudBlock.PLANET_DRAWER -> planetDrawer
+        HudBlock.PLANET_MEDALLIONS -> planetMedallions
+    }
+
+    /** [V60b] Заменить настройки одного блока, не трогая остальные. */
+    fun withElement(block: HudBlock, tune: HudElementTune): HudTunerConfig = when (block) {
+        HudBlock.RESOURCES_BAR -> copy(resourcesBar = tune)
+        HudBlock.PROFILE_BLOCK -> copy(profileBlock = tune)
+        HudBlock.TOP_RIGHT_BUTTONS -> copy(topRightButtons = tune)
+        HudBlock.DOCK_ORB -> copy(dockOrb = tune)
+        HudBlock.DOCK_WINGS -> copy(dockWings = tune)
+        HudBlock.BOTTOM_LEFT_CONTROLS -> copy(bottomLeftControls = tune)
+        HudBlock.FLEET_CARD -> copy(fleetCard = tune)
+        HudBlock.VISOR_FRAME -> copy(visorFrame = tune)
+        HudBlock.PLANET_DRAWER -> copy(planetDrawer = tune)
+        HudBlock.PLANET_MEDALLIONS -> copy(planetMedallions = tune)
+    }
+
+    /** [V60b] Сброс настроек одного блока к дефолту. */
+    fun resetElement(block: HudBlock): HudTunerConfig = withElement(block, HudElementTune())
+
     /** Псевдоним `resTrapezoidHeightDp` для совместимости с HUD-кодом. */
     val resHeightDp: Float get() = resTrapezoidHeightDp
 
@@ -168,8 +293,15 @@ data class HudTunerConfig(
     }
 
     /** Плоская карта значений для сохранения и JSON. */
-    fun toValueMap(): Map<String, Float> =
-        HudTunerSpec.catalog.associate { it.key to it.get(this) }
+    fun toValueMap(): Map<String, Float> {
+        val map = LinkedHashMap<String, Float>()
+        HudTunerSpec.catalog.forEach { map[it.key] = it.get(this) }
+        map["globalHudScale"] = globalHudScale
+        HudBlock.entries.forEach { block ->
+            HudElementSpec.toMap(block, element(block)).forEach { (key, value) -> map[key] = value }
+        }
+        return map
+    }
 
     companion object {
         val DEFAULT = HudTunerConfig()
@@ -181,6 +313,12 @@ data class HudTunerConfig(
                 val raw = map[param.key] ?: return@forEach
                 if (!raw.isFinite()) return@forEach
                 cfg = param.set(cfg, raw)
+            }
+            map["globalHudScale"]?.let { raw ->
+                if (raw.isFinite()) cfg = cfg.copy(globalHudScale = raw.coerceIn(0.70f, 1.40f))
+            }
+            HudBlock.entries.forEach { block ->
+                cfg = cfg.withElement(block, HudElementSpec.apply(block, cfg.element(block)) { map[it] })
             }
             return cfg
         }
@@ -202,24 +340,62 @@ data class HudTunerConfig(
                     if (raw.isFinite()) cfg = param.set(cfg, raw)
                 }
             }
+            fun lookup(key: String): Float? {
+                if (!obj.has(key)) return null
+                return when (val v = obj.opt(key)) {
+                    is Number -> v.toFloat()
+                    is Boolean -> if (v) 1f else 0f
+                    else -> null
+                }
+            }
+            lookup("globalHudScale")?.takeIf { it.isFinite() }?.let {
+                cfg = cfg.copy(globalHudScale = it.coerceIn(0.70f, 1.40f))
+            }
+            HudBlock.entries.forEach { block ->
+                cfg = cfg.withElement(block, HudElementSpec.apply(block, cfg.element(block), ::lookup))
+            }
             return cfg
         }
 
         /** JSON всего конфига: плоский объект с группами-комментариями. */
         fun toJson(config: HudTunerConfig): String {
             val sb = StringBuilder("{\n")
+            val entries = StringBuilder()
+            var first = true
+            fun addLine(text: String) {
+                if (!first) entries.append(",\n")
+                first = false
+                entries.append(text)
+            }
             var lastTab: HudTunerTab? = null
-            HudTunerSpec.catalog.forEachIndexed { index, param ->
+            HudTunerSpec.catalog.forEach { param ->
                 if (param.tab != lastTab) {
+                    if (lastTab != null) sb.append("\n")
                     lastTab = param.tab
                     sb.append("  // ").append(param.tab.title).append('\n')
                 }
-                sb.append("  \"").append(param.key).append("\": ")
-                    .append(String.format(Locale.US, "%.4f", param.get(config)))
-                if (index != HudTunerSpec.catalog.lastIndex) sb.append(',')
-                sb.append('\n')
+                addLine(
+                    "  \"" + param.key + "\": " +
+                        String.format(Locale.US, "%.4f", param.get(config)),
+                )
+                sb.append(entries).also { entries.clear() }
             }
-            sb.append("}\n")
+            sb.append(entries).also { entries.clear() }
+            if (lastTab != null) sb.append("\n")
+            sb.append("  // ОБЩЕЕ\n")
+            addLine("  \"globalHudScale\": " + String.format(Locale.US, "%.4f", config.globalHudScale))
+            sb.append(entries).also { entries.clear() }
+            HudBlock.entries.forEach { block ->
+                sb.append(",\n  // ").append(block.title.uppercase()).append('\n')
+                HudElementSpec.toMap(block, config.element(block)).forEachIndexed { i, (key, value) ->
+                    if (i > 0) sb.append(",\n")
+                    if (i == 0) sb.append("  ")
+                    else sb.append("  ")
+                    sb.append("\"").append(key).append("\": ")
+                        .append(String.format(Locale.US, "%.4f", value))
+                }
+            }
+            sb.append("\n}\n")
             return sb.toString()
         }
     }
@@ -519,7 +695,7 @@ object HudTunerPrefs {
      * чтобы реальные пропорции Planet Base в сетке `referenceHeight = 640f`
      * применились без ручной чистки настроек.
      */
-    const val DEFAULTS_VERSION = 8
+    const val DEFAULTS_VERSION = 9
 
     fun load(context: Context): HudTunerConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
