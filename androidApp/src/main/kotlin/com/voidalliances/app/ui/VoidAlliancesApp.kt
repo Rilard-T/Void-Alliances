@@ -11,6 +11,7 @@ import com.voidalliances.app.debug.DevLog
 import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.SystemCameraFocus
+import com.voidalliances.app.render.rememberProjectionFrame
 import com.voidalliances.app.ui.hud.HudBackButton
 import com.voidalliances.app.ui.hud.HudChip
 import com.voidalliances.app.ui.hud.HudAssets
@@ -69,6 +70,7 @@ import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopType
 import androidx.activity.compose.BackHandler
 import com.voidalliances.core.tutorial.PrologueStep
@@ -89,6 +91,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -137,20 +140,25 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
@@ -261,6 +269,11 @@ fun VoidAlliancesApp(
     var systemPullBackToken by remember { mutableIntStateOf(0) }
     // [A4] Жёсткий сброс камеры `СИСТЕМЫ` в центр звезды и дефолтный зум.
     var systemResetToken by remember { mutableIntStateOf(0) }
+    // [V48] Уход с БАЗЫ: 2D-пины построек скрываются мгновенно, без призраков.
+    var baseLeaving by remember { mutableStateOf(false) }
+    // [V48] Предыдущий масштаб: переход БАЗА -> СИСТЕМА идёт плавным отлётом,
+    // а вход из ГАЛАКТИКИ сбрасывает камеру жёстко в обзор.
+    var lastScaleForReset by remember { mutableStateOf<MapScale?>(null) }
     // [17a] Активная вкладка закреплённой панели БАЗЫ (Split-экран).
     var baseTab by remember { mutableStateOf(BasePlanetTab.BUILDINGS) }
     // [17a] Стартовая вкладка карточки своей колонии (0 переброска / 1 транспорт).
@@ -377,6 +390,7 @@ fun VoidAlliancesApp(
                     // [V20-07] База открывается с плавным подлётом камеры.
                     // [V27-01] Из боя/карты сцена системы уже снята: сразу целевой кадр.
                     baseEntrySnap = true
+                    baseLeaving = false
                     baseApproachToken++
                     scale = MapScale.BASE
                 }
@@ -556,6 +570,7 @@ fun VoidAlliancesApp(
         ) {
             return
         }
+        baseLeaving = false
         // [V26-03] Целевая колония и её система фиксируются до смены режима:
         // вход из ИМПЕРИИ/ГАЛАКТИКИ всегда открывает систему этой колонии.
         selectedPlanetId = target.id
@@ -593,6 +608,8 @@ fun VoidAlliancesApp(
      */
     fun leaveBaseForSystem() {
         if (scale != MapScale.BASE) return
+        // [V48] Пины построек (2D/3D) гаснут в первом же кадре ухода.
+        baseLeaving = true
         approachPlanetId = null
         basePanelVisible = false
         scope.launch {
@@ -613,6 +630,7 @@ fun VoidAlliancesApp(
                 scale = MapScale.SYSTEM
                 systemPullBackToken++
             }
+            baseLeaving = false
         }
     }
 
@@ -625,6 +643,9 @@ fun VoidAlliancesApp(
             openBaseFor(planet.id)
         } else {
             clearSelection()
+            approachPlanetId = null
+            // [V48] Чужая/нейтральная планета идёт в тот же планетарный 3D-зум,
+            // что и своя: камера, свет, наклон, масштаб и спин едины.
             selectedRemotePlanetId = planet.id
         }
     }
@@ -677,17 +698,25 @@ fun VoidAlliancesApp(
         // 2) Шторка действий или фокус объекта.
         // [A4] Закрытие панели в `СИСТЕМЕ` возвращает камеру в центр звезды.
         if (drawerOpen) {
+            // [V48] Выход с чужой/нейтральной планеты идёт плавным отлётом
+            // в Overview, без жёсткого сброса кадра.
+            val focusedForeignPlanet = scale == MapScale.SYSTEM && selectedRemotePlanetId != null
             clearSelection()
-            if (scale == MapScale.SYSTEM) systemResetToken++
+            if (scale == MapScale.SYSTEM && !focusedForeignPlanet) systemResetToken++
             return true
         }
         return false
     }
 
-    // [A4] Любой вход в `СИСТЕМУ` (из `БАЗЫ` или `ГАЛАКТИКИ`) возвращает
-    // камеру в центр звезды `(0, 0, 0)` с дефолтным зумом тюнера.
+    // [A4/V48] Вход в `СИСТЕМУ` из `ГАЛАКТИКИ` возвращает камеру жёстко в
+    // обзор. Выход из `БАЗЫ` идёт тем же плавным отлётом к Overview, поэтому
+    // жёсткий сброс в этом переходе не срабатывает.
     LaunchedEffect(scale) {
-        if (scale == MapScale.SYSTEM) systemResetToken++
+        if (scale == MapScale.BASE) baseLeaving = false
+        if (scale == MapScale.SYSTEM && lastScaleForReset != MapScale.BASE) {
+            systemResetToken++
+        }
+        lastScaleForReset = scale
     }
 
     // [V24-08] Один обработчик вместо трёх конкурирующих `BackHandler`:
@@ -747,20 +776,20 @@ fun VoidAlliancesApp(
         if (scale == MapScale.BASE) basePanelVisible = true
     }
 
+    // [V48] Единый планетарный 3D-зум для ЛЮБОЙ выбранной планеты: своя
+    // колония на БАЗЕ, подход к своей колонии и чужая/нейтральная планета в
+    // СИСТЕМЕ используют один и тот же режим рендерера (`basePlanetId`).
+    val focusedPlanetId: String? = when (scale) {
+        MapScale.BASE -> ownPlanet?.id
+        MapScale.SYSTEM -> approachPlanetId ?: selectedRemotePlanetId
+        else -> null
+    }
+    val focusedPlanetOwned = focusedPlanetId != null && focusedPlanetId in ownedPlanetIds
+    val basePinsVisible = focusedPlanetOwned && scale == MapScale.BASE && !baseLeaving
     val systemCameraFocus = when {
-        // [V24-01] На БАЗЕ камера системы остаётся на планете: замороженный кадр
-        // под сферой совпадает по масштабу, а возврат в систему не даёт рывка.
-        scale == MapScale.BASE -> ownPlanet?.let { SystemCameraFocus.PlanetFocus(it.id) }
         scale != MapScale.SYSTEM -> null
-        approachPlanetId != null -> SystemCameraFocus.PlanetFocus(approachPlanetId!!)
         selectedMissionId != null -> SystemCameraFocus.MissionFocus(selectedMissionId!!)
         selectedStationedFleetPlanetId != null -> SystemCameraFocus.StationedFleetFocus(selectedStationedFleetPlanetId!!)
-        selectedRemotePlanetId != null -> SystemCameraFocus.PlanetFocus(selectedRemotePlanetId!!)
-        // [V36-02] Карточка своей колонии открывается чипом HUD, а не тапом
-        // по сфере, поэтому камера на неё больше не летит: зум `6 × R` +
-        // сдвиг стартовали в одном кадре с выездом правого дровера и давали
-        // два движения сразу (и лишний чип `← ОБЗОР СИСТЕМЫ` в верхнем
-        // столбце). Остаётся одно движение — выезд дровера.
         else -> null
     }
 
@@ -856,8 +885,14 @@ fun VoidAlliancesApp(
                     val projection = remember(activeSystemId) {
                         ScreenProjection(96)
                     }
+                    // [V48] Отдельный буфер подписей: сдвиг подписи от диска
+                    // Солнца не двигает 3D-сферу и её боевые маркеры.
+                    val labelProjection = remember(activeSystemId) {
+                        ScreenProjection(96)
+                    }
                     // [V25-01] Один буфер выносок слотов на оба режима экрана.
                     val baseProjection = remember { ScreenProjection(32) }
+                    val density = LocalDensity.current.density
                     Box(Modifier.fillMaxSize()) {
                         // [V20-11] Звёздная подложка под GL-поверхностью: первый
                         // кадр после смены панели не даёт пустого фона.
@@ -871,8 +906,9 @@ fun VoidAlliancesApp(
                             accent = accent,
                             projection = projection,
                             systemId = activeSystemId,
-                            // [V25-01] На БАЗЕ камерой управляет режим PLANET_BASE.
-                            cameraFocus = if (scale == MapScale.BASE) null else systemCameraFocus,
+                            // [V48] Любая выбранная планета (своя/чужая/нейтральная)
+                            // идёт через единый режим планетарного кадра.
+                            cameraFocus = if (focusedPlanetId != null) null else systemCameraFocus,
                             now = now,
                             onBackgroundTap = {
                                 // [V23-01] Тап по космосу отменяет начатый подлёт.
@@ -886,12 +922,18 @@ fun VoidAlliancesApp(
                             // [V20-07] Возврат с планеты в обзор системы.
                             pullBackToken = systemPullBackToken,
                             systemResetToken = systemResetToken,
-                            pullBackPlanetId = ownPlanet?.id,
-                            // [V25-01] Тот же рендерер сам летит к своей колонии.
-                            basePlanetId = if (scale == MapScale.BASE) ownPlanet?.id else null,
-                            basePlanetOverride = if (scale == MapScale.BASE && debugViewPlanet != null &&
-                                debugViewPlanet.id == ownPlanet?.id) debugViewPlanet else null,
+                            pullBackPlanetId = focusedPlanetId ?: ownPlanet?.id,
+                            // [V48] Единый режим планетарного зума: и своя колония,
+                            // и чужая/нейтральная планета получают тот же кадр.
+                            basePlanetId = focusedPlanetId,
+                            basePlanetOverride = if (scale == MapScale.BASE && focusedPlanetOwned &&
+                                debugViewPlanet != null && debugViewPlanet.id == ownPlanet?.id) debugViewPlanet else null,
                             baseProjection = baseProjection,
+                            // [V48] Пины построек: только своя планета на БАЗЕ и
+                            // без мгновенного ухода в СИСТЕМУ.
+                            basePinsVisible = basePinsVisible,
+                            labelProjection = labelProjection,
+                            labelDensity = density,
                             // [V26-03] Вход на БАЗУ из ИМПЕРИИ/ГАЛАКТИКИ подтверждает зум.
                             baseApproachToken = baseApproachToken,
                             baseSnap = baseEntrySnap,
@@ -915,8 +957,8 @@ fun VoidAlliancesApp(
                             // геометрии подписей, поэтому вёрстка при `800x360` и
                             // `fontScale = 1.0f / 1.3f` не пересчитывается.
                             val showMapLabels = visorVisible && !overlayOpen &&
-                                systemCameraFocus == null && selectedSlotId == null &&
-                                selectedAnomalyId == null
+                                focusedPlanetId == null && systemCameraFocus == null &&
+                                selectedSlotId == null && selectedAnomalyId == null
                             val mapLabelsAlpha by animateFloatAsState(
                                 targetValue = if (showMapLabels) 1f else 0f,
                                 animationSpec = tween(durationMillis = if (showMapLabels) 140 else 180),
@@ -940,7 +982,7 @@ fun VoidAlliancesApp(
                                         clearSelection()
                                         selectedStationedFleetPlanetId = planet.id
                                     },
-                                    projection = projection,
+                                    projection = labelProjection,
                                     backdrop = false,
                                     selectedAnomalyId = selectedAnomalyId,
                                     selectedMissionId = selectedMissionId,
@@ -959,7 +1001,9 @@ fun VoidAlliancesApp(
                             // выбранном слоте и открытой карточке события рамка
                             // остаётся на карте и не оставляет голый 3D-ромб.
                             if (visorVisible && (!overlayOpen || selectedAnomalyId != null)) {
-                                SystemAnomalyLayer(
+                                // [V48] Тактические голографические маркеры и широкая
+                                // пилюля подписи (без обрезки длинных названий).
+                                SystemAnomalyHoloLayer(
                                     state = uiState,
                                     systemId = activeSystemId,
                                     projection = projection,
@@ -974,10 +1018,12 @@ fun VoidAlliancesApp(
                             }
                         } else {
                             val planet = ownPlanet
-                            if (planet != null) {
+                            if (planet != null && !baseLeaving) {
                                 // [V25-01] Второй GLSurfaceView больше не кладётся сверху:
                                 // ту же сферу рисует StarSystem3DView в режиме PLANET_BASE.
                                 // Здесь остаётся только 2D-слой выносок слотов.
+                                // [V48] При уходе в СИСТЕМУ слой снимается сразу, без
+                                // анимации-призрака над уезжающей планетой.
                                 PlanetBaseScreen(
                                     planet = planet,
                                     selectedSlotId = selectedSlotId,
@@ -1172,8 +1218,17 @@ fun VoidAlliancesApp(
                                 // остаётся по тапу на `Σ` в капсуле ресурсов.
                                 // [V43] Чип виден только при закрытой шторке: иначе он
                                 // мелькает на входе в планету, пока открывается панель.
-                                if (systemCameraFocus != null && !overlayOpen) {
-                                    HudChip(text = "← Обзор системы", compact = true, onClick = { clearSelection() })
+                                if (!modalOpen &&
+                                    (focusedPlanetId != null || (systemCameraFocus != null && !overlayOpen))
+                                ) {
+                                    HudChip(
+                                        text = if (focusedPlanetId != null) "← СИСТЕМА" else "← Обзор системы",
+                                        compact = true,
+                                        onClick = {
+                                            approachPlanetId = null
+                                            clearSelection()
+                                        },
+                                    )
                                 }
                                 val v41Raid = state.activeRaids
                                     .filter { it.arrivesAt > now }
@@ -1436,9 +1491,18 @@ fun VoidAlliancesApp(
                                         onClick = { showEmpireOverview = true },
                                     )
                                 }
-                                // [V43] Чип виден только при закрытой шторке.
-                                if (systemCameraFocus != null && !overlayOpen) {
-                                    HudChip(text = "← Обзор системы", onClick = { clearSelection() })
+                                // [V43/V48] Чип возврата виден и при открытой шторке
+                                // чужой планеты; выход идёт плавным отлётом в Overview.
+                                if (!modalOpen &&
+                                    (focusedPlanetId != null || (systemCameraFocus != null && !overlayOpen))
+                                ) {
+                                    HudChip(
+                                        text = if (focusedPlanetId != null) "← СИСТЕМА" else "← Обзор системы",
+                                        onClick = {
+                                            approachPlanetId = null
+                                            clearSelection()
+                                        },
+                                    )
                                 }
                                 val soonestRaid = state.activeRaids
                                     .filter { it.arrivesAt > now }
@@ -2711,9 +2775,11 @@ fun VoidAlliancesApp(
                         visible = drawerOpen,
                         accent = accent,
                         onClose = {
+                            // [V48] Закрытие карточки чужой/нейтральной планеты
+                            // отпускает камеру плавным отлётом в Overview.
+                            val focusedForeignPlanet = scale == MapScale.SYSTEM && selectedRemotePlanetId != null
                             clearSelection()
-                            // [A4] Закрытие карточки: камера снова в центре звезды.
-                            if (scale == MapScale.SYSTEM) systemResetToken++
+                            if (scale == MapScale.SYSTEM && !focusedForeignPlanet) systemResetToken++
                         },
                         scrollable = drawerOpen && !planetPanelOwnsScroll && remotePlanet == null && selectedAnomaly == null && selectedCitadel == null,
                         // [V44] Ширина дровера — из `HUD & 3D TUNER` (`МЕНЮ`).
@@ -4934,5 +5000,111 @@ private fun GalaxyLegendRow(color: Color, label: String) {
     ) {
         Box(Modifier.size(6.dp).background(color, CircleShape))
         VisorText(label, style = VisorType.micro, color = VisorColors.TextSecondary, maxLines = 1)
+    }
+}
+
+/**
+ * [V48] Тактические голографические маркеры аномалий на карте СИСТЕМЫ.
+ *
+ * Заменяют прежние кислотно-жёлтые 3D-квадраты: мирный сигнал — циан, боевой
+ * контакт — янтарный/алый. Подпись выбранного объекта — широкая пилюля
+ * (`220 dp`), поэтому «Брошенный крейсер» и «Астероидный тайник» не режутся
+ * многоточием.
+ */
+@Composable
+private fun SystemAnomalyHoloLayer(
+    state: com.voidalliances.core.model.GameState,
+    systemId: String?,
+    projection: ScreenProjection?,
+    now: Long = System.currentTimeMillis(),
+    selectedAnomalyId: String? = null,
+    onAnomaly: (SpaceAnomaly) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
+    val activeSystemId = systemId ?: ownPlanet?.systemId
+    val density = LocalDensity.current
+    val frame = rememberProjectionFrame(projection)
+    Box(modifier.fillMaxSize()) {
+        val planets = state.planets.filter { it.systemId == activeSystemId }
+        val anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
+        anomalies.forEachIndexed { index, anomaly ->
+            val projectionIndex = planets.size + index
+            val hasProjection = projection != null && frame.size >= projectionIndex * 3 + 3
+            if (hasProjection && frame[projectionIndex * 3 + 2] <= 0.5f) return@forEachIndexed
+            val posX = if (hasProjection) {
+                with(density) { frame[projectionIndex * 3].toDp() }
+            } else {
+                0.dp
+            }
+            val posY = if (hasProjection) {
+                with(density) { frame[projectionIndex * 3 + 1].toDp() }
+            } else {
+                0.dp
+            }
+            val selected = selectedAnomalyId == anomaly.id
+            val anomalyColor = if (anomaly.isPeaceful) VisorColors.XylarAccent else VisorColors.VesperaAccent
+            val alertColor = if (anomaly.isPeaceful) VisorColors.XylarAccent else VisorColors.ProgressAttack
+            val currentAnomaly by rememberUpdatedState(anomaly)
+            val currentOnAnomaly by rememberUpdatedState(onAnomaly)
+            Box(
+                modifier = Modifier
+                    .offset(x = posX - 110.dp, y = posY - 12.dp)
+                    .width(220.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .wrapContentSize(Alignment.TopCenter, unbounded = true)
+                        .pointerInput(anomaly.id) {
+                            detectTapGestures { currentOnAnomaly(currentAnomaly) }
+                        },
+                ) {
+                    Canvas(Modifier.size(24.dp)) {
+                        val c = Offset(size.width / 2f, size.height / 2f)
+                        val half = size.width / 2f
+                        val diamond = Path().apply {
+                            moveTo(c.x, 0f)
+                            lineTo(size.width, c.y)
+                            lineTo(c.x, size.height)
+                            lineTo(0f, c.y)
+                            close()
+                        }
+                        drawPath(diamond, color = anomalyColor.copy(alpha = 0.14f))
+                        drawPath(diamond, color = anomalyColor, style = Stroke(1.4.dp.toPx()))
+                        val inner = half * 0.46f
+                        drawLine(anomalyColor.copy(alpha = 0.55f), Offset(c.x - inner, c.y), Offset(c.x + inner, c.y), 1.dp.toPx())
+                        drawLine(anomalyColor.copy(alpha = 0.55f), Offset(c.x, c.y - inner), Offset(c.x, c.y + inner), 1.dp.toPx())
+                        drawCircle(alertColor, radius = 2.4.dp.toPx(), center = c)
+                        if (!anomaly.isPeaceful) {
+                            drawCircle(
+                                color = alertColor,
+                                radius = 1.8.dp.toPx(),
+                                center = Offset(size.width * 0.76f, size.height * 0.24f),
+                            )
+                        }
+                    }
+                    if (selected) {
+                        Box(
+                            Modifier
+                                .padding(top = 4.dp)
+                                .widthIn(max = 220.dp)
+                                .background(VisorColors.Panel.copy(alpha = 0.90f), RoundedCornerShape(2.dp))
+                                .border(1.dp, anomalyColor.copy(alpha = 0.70f), RoundedCornerShape(2.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            VisorText(
+                                anomaly.type.displayName,
+                                style = VisorType.micro,
+                                color = anomalyColor,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

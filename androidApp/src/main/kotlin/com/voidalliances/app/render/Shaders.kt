@@ -522,13 +522,53 @@ void main() {
     // r = 1.0 ровно на середине стороны квада, углы дают ~1.414. Ядро срезано
     // по 2.5-й степени, поэтому и цвет, и альфа уходят в ноль задолго до края.
     float r = length(vLocal);
+    // [V48] Жёсткий круглый отсев: ни один пиксель за пределами круга
+    // не может дать вклад, даже если GL-состояние слоя было изменено.
+    if (r >= 0.92) discard;
     float core = pow(clamp(1.0 - r, 0.0, 1.0), 2.5);
-    // Дополнительный жёсткий ноль за 0.86 радиуса: при аддитивном смешивании
-    // (GL_SRC_ALPHA, GL_ONE) ни один пиксель границы квада не даёт вклада.
-    float edge = 1.0 - smoothstep(0.86, 1.0, r);
+    float edge = 1.0 - smoothstep(0.72, 0.92, r);
     float alpha = pow(core, uFalloff) * uIntensity * edge;
     vec3 color = mix(uColor, vec3(1.0), pow(core, 6.0) * 0.8) * (0.8 + core * 1.6);
-    fragColor = vec4(color * core * edge, alpha);
+    fragColor = vec4(color * core * edge, alpha * edge);
+}
+"""
+
+    // ------------------------------------------- holo anomaly marker (billboard)
+
+    const val HOLO_FRAG = """#version 300 es
+precision highp float;
+
+in vec2 vLocal;
+
+uniform vec3  uColor;
+uniform vec3  uAccent;
+uniform float uIntensity;
+uniform float uTime;
+uniform float uHostile;
+
+out vec4 fragColor;
+
+void main() {
+    // Круглый тактический маркер без квадратной границы: только тонкие
+    // голографические контуры ромба и прицела, край квада отброшен.
+    float r = length(vLocal);
+    if (r >= 0.94) discard;
+    vec2 p = vLocal;
+    float diamond = abs(p.x) + abs(p.y);
+    float outline = 1.0 - smoothstep(0.015, 0.045, abs(diamond - 0.58));
+    float inner = (1.0 - smoothstep(0.010, 0.030, abs(diamond - 0.36))) * 0.55;
+    float crossX = (1.0 - smoothstep(0.008, 0.024, abs(p.y))) * step(abs(p.x), 0.24) * 0.55;
+    float crossY = (1.0 - smoothstep(0.008, 0.024, abs(p.x))) * step(abs(p.y), 0.24) * 0.55;
+    float dotCore = 1.0 - smoothstep(0.030, 0.070, r);
+    float pulse = 0.82 + 0.18 * sin(uTime * 2.4 + uHostile * 2.1);
+    float glow = pow(clamp(1.0 - r, 0.0, 1.0), 2.4) * 0.24;
+    float line = outline + inner + crossX + crossY;
+    float alpha = (line * 0.95 + dotCore * 0.90 + glow) * pulse * uIntensity;
+    vec3 color = uColor * (outline + crossX + crossY + glow * 1.3)
+        + uAccent * (inner * 0.7 + dotCore * 1.15)
+        + mix(uColor, uAccent, uHostile) * (0.20 * dotCore);
+    float edge = 1.0 - smoothstep(0.82, 0.94, r);
+    fragColor = vec4(color * edge, alpha * edge);
 }
 """
 

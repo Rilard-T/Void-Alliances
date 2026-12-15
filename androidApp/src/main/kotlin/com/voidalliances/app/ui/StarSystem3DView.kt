@@ -85,6 +85,12 @@ fun StarSystem3DView(
     autoRotate: Boolean = true,
     // [V44] Живой конфиг `HUD & 3D TUNER`: камера, орбиты, планеты и свет.
     tuner: HudTunerConfig = HudTunerConfig(),
+    // [V48] Кадр проекции для подписей: планета, наезжающая на диск Солнца,
+    // отводится в сторону без сдвига самой 3D-сферы и её маркеров.
+    labelProjection: ScreenProjection? = null,
+    labelDensity: Float = 2f,
+    // [V48] 2D/3D-пины построек: только своя планета на БАЗЕ и без ухода в СИСТЕМУ.
+    basePinsVisible: Boolean = true,
 ) {
     val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
     val activeSystemId = systemId ?: ownPlanet?.systemId
@@ -138,6 +144,9 @@ fun StarSystem3DView(
         renderer.autoRotate = autoRotate
         // [V44] Ползунки тюнера применяются сразу: рендерер читает конфиг.
         renderer.tuner = tuner
+        renderer.labelProjection = labelProjection
+        renderer.labelDensity = labelDensity
+        renderer.basePinsVisible = basePinsVisible
         if (baseScreenShiftNdc != null) renderer.baseScreenShiftNdc = baseScreenShiftNdc
         scene.basePlanetOverride = basePlanetOverride
     }
