@@ -1,5 +1,13 @@
 # PROJECT_STATUS.md — Void Alliances: Starlight
 
+## `[V51-fix]` — исправлены две ошибки компиляции release-Kotlin
+
+- **Коммит:** `288bc0c`.
+- **Проверка:** в рабочей машине нет JDK/Gradle/Android SDK (`gradle`, `java`, `kotlinc` не найдены), поэтому `:compileReleaseKotlin` не запускался. Проверены импорты, баланс `{} () []` обоих изменённых `.kt` и `git diff --check`. На устройстве и в Preview не смотрел.
+- **`ActionDrawerPlanet.kt`:** `HudGlyph` в строке слота передаёт `ImageVector` через именованный аргумент `imageVector` (перегрузка для `VisorIcons`), а не `icon` (`@DrawableRes Int`).
+- **`MapLayers.kt`:** `return@forEach` в цикле `nebulaField.forEachIndexed` заменён на `return@forEachIndexed`; визуальная логика слоя туманностей `ГАЛАКТИКИ` не менялась.
+- **Ресурсы:** только `MTL`, `GAS`, `CRY`, `VC`; другие файлы не изменялись.
+
 ## `[V51]` — камера и визуал `ГАЛАКТИКИ`, единые имена планет, чистка `ЖУРНАЛА` и адаптивные модалки
 
 - **Коммит:** `e9e5e2e`.
