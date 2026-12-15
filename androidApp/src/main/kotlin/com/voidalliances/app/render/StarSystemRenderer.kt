@@ -165,14 +165,18 @@ class StarSystemRenderer(
     private var spinActive: Boolean = true
     // [V43] СИСТЕМА: yaw и pitch камеры заморожены. Свайп одним пальцем
     // панорамирует только цель камеры в плоскости Y = 0 (это делает контроллер).
-    // [V55] Планетарный режим (своя БАЗА и чужие/нейтральные планеты):
+    // [V55/V57] Планетарный режим (своя БАЗА и чужие/нейтральные планеты):
     // `axialTiltDeg = 0f`, `roll = 0f`, вертикальный свайп отключён.
     // `basePlanetYawDeg` — непрерывный (unwrapped) угол спина строго вокруг
     // вертикальной оси Y `(0, 1, 0)`, поэтому полюса всегда строго сверху/снизу.
-    private var basePlanetYawDeg: Float = 0f
+    @Volatile private var basePlanetYawDeg: Float = 0f
+    // [V57] Синхронный флаг входа в планетарный режим из Compose SideEffect:
+    // мгновенно скрывает системные билборды/корабли в первый же кадр входа.
+    @Volatile var planetaryRequested: Boolean = false
+    @Volatile var baseSnapRequested: Boolean = false
     // [V55] Чистая матрица вертикального спина планеты (`axialTiltDeg = 0`, `roll = 0`).
     private val basePlanetRot = FloatArray(16)
-    // [V55] Матрица орбитальных дуг БАЗЫ: наклон только по X (`~19°`), `0°` по Z.
+    // [V57] Матрица орбитальных дуг БАЗЫ: строго `Rx(19°)` без `Ry(yaw)` слева.
     private val baseOrbitRot = FloatArray(16)
     // [V43] Идёт выход с БАЗЫ: страховка повторного подлёта не срабатывает.
     private var baseExiting: Boolean = false
@@ -905,28 +909,39 @@ class StarSystemRenderer(
         }
         // [V25-01] «Шум» системы плавно гаснет на ближнем зуме.
         val systemDetail = 1f - baseBlend
-        val lookX = camPose.target.x
-        val lookY = camPose.target.y
-        val lookZ = camPose.target.z
+        // [V57] Мгновенное скрытие системных кораблей, варп-билбордов и аномалий
+        // в первый же кадр входа на БАЗУ (исключает 1-кадровую вспышку светлых квадратов).
+        val hideSystemOverlays = baseIdx >= 0 || pendingBaseSnap || planetaryRequested || baseBlend > 0.001f
+        var lookX = camPose.target.x
+        var lookY = camPose.target.y
+        var lookZ = camPose.target.z
         var eyeX = camPose.position.x
         var eyeY = camPose.position.y
         var eyeZ = camPose.position.z
-        // [V55] В планетарном просмотре камера плавно выравнивается по экватору
-        // (`pitch -> 0°`, `roll = 0°`, `up = (0, 1, 0)`): даже при боковом сдвиге
-        // под правую шторку полюса остаются строго сверху и снизу без завала влево.
+        // [V57] В планетарном просмотре (`baseBlend -> 1f`) камера плавно
+        // выравнивается строго в экваториальной плоскости с нулевым наклоном
+        // и нулевым азимутом (`yaw -> 0°`, `pitch -> 0°`, `roll = 0°`, `up = (0, 1, 0)`):
+        // матрица вида имеет единичный поворот, ось планеты строго вертикальна
+        // (северный полюс на 12 часах на всех 360°), а кольца `Rx(19°)` строго горизонтальны.
         if (baseBlend > 0.001f) {
-            val dx = eyeX - lookX
-            val dy = eyeY - lookY
-            val dz = eyeZ - lookZ
-            val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-4f)
             val level = smoothstep01(baseBlend)
-            val nextDy = dy * (1f - level)
-            val horizLen = sqrt(dx * dx + dz * dz).coerceAtLeast(1e-4f)
-            val targetHoriz = sqrt((dist * dist - nextDy * nextDy).coerceAtLeast(1e-6f))
-            val hScale = targetHoriz / horizLen
-            eyeX = lookX + dx * hScale
-            eyeY = lookY + nextDy
-            eyeZ = lookZ + dz * hScale
+            val rawYawRad = Math.toRadians(camPose.yawDeg.toDouble())
+            val lateral = camPose.shiftNdc * camPose.distance * TAN_HALF_FOV * aspect
+            val baseTargetX = camPose.target.x - cos(rawYawRad).toFloat() * lateral
+            val baseTargetY = camPose.target.y
+            val baseTargetZ = camPose.target.z + sin(rawYawRad).toFloat() * lateral
+            val effYawRad = Math.toRadians((camPose.yawDeg * (1f - level)).toDouble())
+            val effPitchRad = Math.toRadians((camPose.pitchDeg * (1f - level)).toDouble())
+            val sinY = sin(effYawRad).toFloat()
+            val cosY = cos(effYawRad).toFloat()
+            val cosP = cos(effPitchRad).toFloat()
+            val sinP = sin(effPitchRad).toFloat()
+            lookX = baseTargetX + cosY * lateral
+            lookY = baseTargetY
+            lookZ = baseTargetZ - sinY * lateral
+            eyeX = lookX + sinY * cosP * camPose.distance
+            eyeY = lookY + sinP * camPose.distance
+            eyeZ = lookZ + cosY * cosP * camPose.distance
         }
         // [V40-01] Безопасная дистанция до центральной звезды: при фокусе на
         // летящем флоте камера не пролетает сквозь солнце и его корону.
@@ -1025,8 +1040,11 @@ class StarSystemRenderer(
         // при `baseBlend >= 0.85` альфа равна нулю. Терминатор день/ночь у
         // планеты остаётся живым — он считается от вектора на звезду
         // (`uLightDir = normalize(starPos - planetPos)`), а не от модели звезды.
-        val starVisibility =
+        val starVisibility = if (baseSnapRequested) {
+            0f
+        } else {
             ((BASE_STAR_FADE_END - baseBlend) / BASE_STAR_FADE_END).coerceIn(0f, 1f) * overviewReveal
+        }
         if (starVisibility > 0.01f) {
             // Star.
             Matrix.setIdentityM(modelMatrix, 0)
@@ -1251,7 +1269,7 @@ class StarSystemRenderer(
         // разведка, ударные группы, эскорт, пираты) и флагманы на орбитах.
         // Стационарный гарнизонный патруль без флагмана скрыт: он виден только
         // на БАЗЕ (ниже), в мелком масштабе на наклонных орбитах.
-        if (systemDetail > 0.4f && baseIdx < 0) {
+        if (systemDetail > 0.4f && !hideSystemOverlays) {
             missionPoses.forEach { pose ->
                 if (pose != null) {
                     drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ, now)
@@ -1266,8 +1284,10 @@ class StarSystemRenderer(
             }
         }
 
-        // [V55] Орбитальные дуги `БАЗЫ`: 2 тончайшие сплошные гладкие светящиеся
-        // дуги с наклоном только по X (`~19°`) и `0°` наклона по Z.
+        // [V57] Орбитальные дуги `БАЗЫ`: 2 тончайшие сплошные гладкие светящиеся
+        // дуги со строго фиксированной матрицей плоскости `Rx(19°)` (БЕЗ `Ry(yaw)`
+        // слева!), поэтому при любом `basePlanetYawDeg` (`0°..360°`) оба эллипса
+        // остаются идеально горизонтальными (`0°` бокового завала по Z).
         if (baseIdx >= 0 && baseBlend > 0.35f) {
             val pPos = planetPositions.getOrNull(baseIdx)
             val patrolPlanet = basePlanet
@@ -1278,10 +1298,8 @@ class StarSystemRenderer(
                     ids = Array(BASE_ORBIT_ARC_COUNT) { "patrol_${patrolPlanet.id}_$it" }
                     escortIdsByPlanet[patrolPlanet.id] = ids
                 }
-                // Камерно-горизонтальная ось X (`Ry(yaw) * Rx(19°)`): дуги
-                // симметричны относительно горизонтали (`0°` наклона по Z).
+                // [V57] Строго `Rx(19°)` без умножения на `Ry(yaw)` слева.
                 Matrix.setIdentityM(baseOrbitRot, 0)
-                Matrix.rotateM(baseOrbitRot, 0, camPose.yawDeg, 0f, 1f, 0f)
                 Matrix.rotateM(baseOrbitRot, 0, BASE_ORBIT_ARC_TILT_X_DEG, 1f, 0f, 0f)
 
                 val planetVisualR = planetRenderRadius(true, baseBlend)
@@ -1302,14 +1320,16 @@ class StarSystemRenderer(
                     dash = 0f,
                 )
                 val patrolSec = simulationSeconds(now)
+                val yawRad = Math.toRadians(basePlanetYawDeg.toDouble())
                 for (i in 0 until BASE_ORBIT_ARC_COUNT) {
                     val orbitRadius = if (i == 0) innerArcR else outerArcR
                     val direction = if (i % 2 == 0) 1f else -1f
                     val speed = 0.16f + 0.045f * i
-                    // Непрерывное время: без wrap-скачка раз в ~16 минут.
-                    val angle = (patrolSec * speed * direction + i * 1.7).toFloat()
-                    val cosA = cos(angle)
-                    val sinA = sin(angle)
+                    // [V57] Угол `yaw` + орбитальное движение применяются только
+                    // к патрульным кораблям ВНУТРИ плоскости `Rx(19°) * Ry(shipAngle)`.
+                    val shipAngle = (patrolSec * speed * direction + i * 1.7 - yawRad).toFloat()
+                    val cosA = cos(shipAngle)
+                    val sinA = sin(shipAngle)
                     val localX = cosA * orbitRadius
                     val localZ = sinA * orbitRadius
                     val escort = escortPoses[i]
@@ -1343,7 +1363,7 @@ class StarSystemRenderer(
 
         // Предпрыжковое окно 5–10 с: подсвечиваем точку выхода в варп на границе
         // и ведём к ней вектор от корабля, чтобы прыжок не выглядел уходом за экран.
-        if (systemDetail > 0.4f && baseIdx < 0) missions.forEachIndexed { i, mission ->
+        if (systemDetail > 0.4f && !hideSystemOverlays) missions.forEachIndexed { i, mission ->
             val leg = scene.crossSystemLegs[mission.missionId] ?: return@forEachIndexed
             val departing = WarpJumpWindow.departing(mission.status == MissionStatus.RETURNING, leg.leaving)
             val indication = WarpJumpWindow.indication(
@@ -1380,15 +1400,14 @@ class StarSystemRenderer(
         }
 
         // [V26-01] Фракционные варп-вспышки: аддитивные, без записи глубины.
-        if (baseIdx < 0) drawWarpEffects(now, baseBlend, eyeX, eyeY, eyeZ)
+        if (!hideSystemOverlays) drawWarpEffects(now, baseBlend, eyeX, eyeY, eyeZ)
 
         // [V39-02] Иконки событий/аномалий — последний проход поверх карты:
         // без теста глубины они не проваливаются под эклиптику, орбиты и
         // планеты. Проекция для Compose-слоя берётся из тех же координат и
         // той же матрицы, поэтому тап совпадает с иконкой 1-в-1.
-        // [V44] Маркеры аномалий не рисуются во время переходов `СИСТЕМА`
-        // `↔` `БАЗА`: жёлтые ромбы больше не вспыхивают на один кадр.
-        if (systemDetail > 0.98f && overviewReveal > 0.99f) {
+        // [V44/V57] Маркеры аномалий не рисуются при входе/переходах `СИСТЕМА ↔ БАЗА`.
+        if (systemDetail > 0.98f && overviewReveal > 0.99f && !hideSystemOverlays) {
             drawAnomalyMarkers(shipProgram, anomalies, now, eyeX, eyeY, eyeZ)
         }
 
@@ -2556,8 +2575,36 @@ class StarSystemRenderer(
      * поэтому два клиента видят одну картину. `systemOrbitSpeedMultiplier = 0`
      * останавливает планеты.
      */
+    /**
+     * [V57] Детерминированное разведение планет по разным квадрантам системы:
+     * соседние орбиты гарантированно разнесены минимум на `75–90°`, поэтому
+     * планеты никогда не слипаются вертикальной стопкой над Солнцем.
+     */
     private fun orbitAngle(planet: Planet, index: Int, nowMs: Long): Double {
-        val phase = OrbitalMotion.staticAngleRad(index, planet.id)
+        val sorted = scene.planets.sortedWith(compareBy<Planet> { it.orbit }.thenBy { it.id })
+        val count = sorted.size.coerceAtLeast(1)
+        val rank = sorted.indexOfFirst { it.id == planet.id }.takeIf { it >= 0 } ?: index
+        // Базовый сдвиг системы (0.32..0.72 рад), чтобы планеты не вставали строго на 12/6 часов.
+        val sysHash = (planet.systemId.hashCode() and 0x7fffffff) % 100
+        val baseOffset = 0.34 + (sysHash / 100.0) * 0.38
+        // Разнос по квадрантам: для <=4 планет шаг >= 90°, для 5+ — 135°/золотой сдвиг
+        // с гарантированным угловым разносом соседних орбит >= 75–90°.
+        val quadrantStep = when {
+            count <= 1 -> 0.0
+            count == 2 -> Math.PI
+            count == 3 -> 2.0 * Math.PI / 3.0
+            count == 4 -> Math.PI * 0.5
+            else -> 2.0 * Math.PI / count
+        }
+        // Перестановка для 5+ планет — биекция на 0 until count, разводящая соседние орбиты через сектор.
+        val slot = if (count >= 5) {
+            (rank / 2) + if (rank % 2 == 0) 0 else (count + 1) / 2
+        } else {
+            rank
+        }
+        // Микро-джиттер ±6° (0.10 рад) сохраняет живую асимметрию без риска слипания.
+        val jitter = (((planet.id.hashCode() and 0x7fffffff) % 21) - 10) * 0.01
+        val phase = baseOffset + slot * quadrantStep + jitter
         val speed = tuner.systemOrbitSpeedMultiplier
         if (speed <= 0.001f) return phase
         val orbitStep = (planet.orbit - 1).coerceAtLeast(0)
@@ -2795,11 +2842,11 @@ class StarSystemRenderer(
          */
         const val STAR_RENDER_RADIUS = 0.55f
 
-        /** [V55] Внутренний радиус тактической карты `СИСТЕМЫ` (единицы сцены). */
-        const val ORBIT_INNER_RADIUS = 1.55f
+        /** [V57] Внутренний радиус тактической карты `СИСТЕМЫ` (единицы сцены). */
+        const val ORBIT_INNER_RADIUS = 1.95f
 
-        /** [V55] Внешний радиус тактической карты `СИСТЕМЫ`: внешняя орбита и нижняя планета выше дока. */
-        const val ORBIT_OUTER_RADIUS = 3.35f
+        /** [V57] Внешний радиус тактической карты `СИСТЕМЫ`: просторный шаг орбит и безопасный зазор над доком. */
+        const val ORBIT_OUTER_RADIUS = 3.65f
 
         /** [V44] Период полного оборота внутренней орбиты, секунды (`15 минут`). */
         const val ORBIT_PERIOD_BASE_SEC = 900.0

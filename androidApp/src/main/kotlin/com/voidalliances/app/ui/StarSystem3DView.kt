@@ -149,6 +149,10 @@ fun StarSystem3DView(
         renderer.labelProjection = labelProjection
         renderer.labelDensity = labelDensity
         renderer.basePinsVisible = basePinsVisible
+        // [V57] Синхронно уведомляем рендерер до LaunchedEffect, чтобы системные
+        // билборды/корабли не вспыхивали светлыми квадратами на 1 кадр при входе на БАЗУ.
+        renderer.planetaryRequested = basePlanetId != null
+        renderer.baseSnapRequested = baseSnap && basePlanetId != null
         if (baseScreenShiftNdc != null) renderer.baseScreenShiftNdc = baseScreenShiftNdc
         scene.basePlanetOverride = basePlanetOverride
     }
@@ -274,6 +278,7 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
         })
 
     private var velocityTracker: VelocityTracker? = null
+    private var activePointerId: Int = MotionEvent.INVALID_POINTER_ID
     private var lastX: Float = 0f
     private var lastY: Float = 0f
     private var downX: Float = 0f
@@ -351,14 +356,18 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
         scaleDetector.onTouchEvent(event)
         if (scaleDetector.isInProgress) {
             moved = true
+            activePointerId = MotionEvent.INVALID_POINTER_ID
             return true
         }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = event.x
-                downY = event.y
-                lastX = event.x
-                lastY = event.y
+                activePointerId = event.getPointerId(0)
+                val x0 = event.getX(0)
+                val y0 = event.getY(0)
+                downX = x0
+                downY = y0
+                lastX = x0
+                lastY = y0
                 moved = false
                 pinchGesture = false
                 velocityTracker?.recycle()
@@ -370,34 +379,76 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
                 // Второй палец: это масштабирование, а не перетаскивание камеры.
                 pinchGesture = true
                 moved = true
-                lastX = event.x
-                lastY = event.y
+                activePointerId = MotionEvent.INVALID_POINTER_ID
                 velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain()
                 velocityTracker?.addMovement(event)
                 return true
             }
-            MotionEvent.ACTION_MOVE -> {
-                if (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop) {
-                    moved = true
+            MotionEvent.ACTION_POINTER_UP -> {
+                val upIndex = event.actionIndex
+                val upId = event.getPointerId(upIndex)
+                if (upId == activePointerId) {
+                    val newIndex = if (upIndex == 0) 1 else 0
+                    if (newIndex < event.pointerCount) {
+                        activePointerId = event.getPointerId(newIndex)
+                        lastX = event.getX(newIndex)
+                        lastY = event.getY(newIndex)
+                    } else {
+                        activePointerId = MotionEvent.INVALID_POINTER_ID
+                    }
                 }
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
                 // Во время pinch-жеста камеру не вращаем: два пальца управляют зумом.
                 if (pinchGesture || event.pointerCount > 1) {
-                    lastX = event.x
-                    lastY = event.y
+                    activePointerId = MotionEvent.INVALID_POINTER_ID
                     return true
                 }
-                val dx = event.x - lastX
+                // [V57] Строго инкрементальное вращение: если ACTION_DOWN был
+                // перехвачен или палец переякорился, первый кадр лишь фиксирует
+                // якорь (delta = 0°), исключая скачок планеты на ~150°.
+                if (activePointerId == MotionEvent.INVALID_POINTER_ID) {
+                    activePointerId = event.getPointerId(0)
+                    val x0 = event.getX(0)
+                    val y0 = event.getY(0)
+                    downX = x0
+                    downY = y0
+                    lastX = x0
+                    lastY = y0
+                    return true
+                }
+                val pointerIndex = event.findPointerIndex(activePointerId)
+                if (pointerIndex < 0) {
+                    activePointerId = event.getPointerId(0)
+                    val x0 = event.getX(0)
+                    val y0 = event.getY(0)
+                    lastX = x0
+                    lastY = y0
+                    return true
+                }
+                val curX = event.getX(pointerIndex)
+                val curY = event.getY(pointerIndex)
+                if (abs(curX - downX) > touchSlop || abs(curY - downY) > touchSlop) {
+                    moved = true
+                }
+                val dx = curX - lastX
                 // [V55] В планетарном режиме вертикальный свайп полностью отключён (`dy = 0f`).
-                val dy = if (renderer.isPlanetaryMode()) 0f else event.y - lastY
-                renderer.applyDrag(dx, dy)
-                lastX = event.x
-                lastY = event.y
+                val dy = if (renderer.isPlanetaryMode()) 0f else curY - lastY
+                if (dx != 0f || dy != 0f) {
+                    renderer.applyDrag(dx, dy)
+                }
+                lastX = curX
+                lastY = curY
                 velocityTracker?.addMovement(event)
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 renderer.setTouchActive(false)
+                val upIndex = event.findPointerIndex(activePointerId).takeIf { it >= 0 } ?: 0
+                val tapX = event.getX(upIndex)
+                val tapY = event.getY(upIndex)
                 if (pinchGesture) {
                     // После зума камера должна остановиться там, где её оставили.
                     renderer.stopMomentum()
@@ -410,12 +461,13 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
                         // [V24-07] Сначала диск планеты (с запасом), затем космос.
                         // [V50] В планетарном зуме тап по космосу игнорируется:
                         // функцию отлёта выполняет только HUD-кнопка/Back/док.
-                        val planet = renderer.findPlanetAtTap(event.x, event.y, comfortTapPx)
+                        val planet = renderer.findPlanetAtTap(tapX, tapY, comfortTapPx)
                         if (planet != null) onPlanetTap(planet) else onBackgroundTap()
                     } else {
                         renderer.fling(vx, vy)
                     }
                 }
+                activePointerId = MotionEvent.INVALID_POINTER_ID
                 pinchGesture = false
                 velocityTracker?.recycle()
                 velocityTracker = null

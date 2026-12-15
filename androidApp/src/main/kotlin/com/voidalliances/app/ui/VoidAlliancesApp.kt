@@ -2854,6 +2854,25 @@ fun VoidAlliancesApp(
                         remotePlanet == null &&
                         selectedAnomaly == null
                     val ownPlanetDamagedCount = ownPlanet.slots.count { CaptureDamage.needsRepair(it) }
+                    // [V57] Синхронизируем появление шторки чужой планеты со стартом
+                    // зума: мягкий fade-in ~220 мс во время подлёта вместо мгновенного рывка.
+                    var remoteDrawerAlphaTarget by remember(remotePlanet?.id) {
+                        mutableStateOf(if (remotePlanet != null) 0f else 1f)
+                    }
+                    LaunchedEffect(remotePlanet?.id) {
+                        if (remotePlanet != null) {
+                            remoteDrawerAlphaTarget = 0f
+                            delay(80L)
+                            remoteDrawerAlphaTarget = 1f
+                        } else {
+                            remoteDrawerAlphaTarget = 1f
+                        }
+                    }
+                    val remoteDrawerAlpha by animateFloatAsState(
+                        targetValue = remoteDrawerAlphaTarget,
+                        animationSpec = tween(durationMillis = 220),
+                        label = "remoteDrawerFadeIn",
+                    )
                     ActionDrawer(
                         visible = drawerOpen,
                         accent = accent,
@@ -2922,6 +2941,7 @@ fun VoidAlliancesApp(
                         // и не накрывает его даже при шрифте 1.3×.
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
+                            .graphicsLayer { alpha = if (remotePlanet != null) remoteDrawerAlpha else 1f }
                             .padding(
                                 top = if (remotePlanet != null) remoteDrawerTop else 66.dp,
                                 bottom = if (remotePlanet != null) remoteDrawerBottom else 42.dp,
