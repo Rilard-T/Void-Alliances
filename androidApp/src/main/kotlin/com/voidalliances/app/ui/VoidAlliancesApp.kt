@@ -4461,6 +4461,8 @@ private fun OtaSplashStatusBar(
                     style = VisorType.telemetry,
                     color = VisorColors.TextPrimary,
                 )
+                // [V52] Зазор 12 dp: полоса прогресса не прилипает к строке статуса.
+                Spacer(Modifier.height(12.dp))
                 OtaIndeterminateLine()
             }
 
@@ -4730,7 +4732,7 @@ private fun EmpireLogDialog(
                 LazyColumn(
                     Modifier
                         .fillMaxWidth()
-                        .weight(1f)
+                        .weight(1f, fill = false)
                         .scrollEdgeFade(),
                     contentPadding = PaddingValues(top = 2.dp, bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),

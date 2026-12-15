@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -628,66 +629,23 @@ fun SettingsDialog(
                 onClose = onDismiss,
                 accent = VisorColors.AccentPrimary,
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             Column(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .scrollEdgeFade()
                     .verticalScroll(rememberScrollState())
-                    .padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                // --- 0. [V43] Компактный верхний блок: скорость времени и
-                // `DEV MENU`. Скорость `1x` ушла из правого верхнего бара,
-                // поэтому её переключатель живёт здесь.
-                if (onOpenDevMenu != null || onCycleSpeed != null) {
-                    VisorPanelShell(accent = VisorColors.AccentPrimary) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            HudGlyph(icon = HudIcons.Bolt, size = 15.dp, tint = HudColors.Accent)
-                            VisorText("СЛУЖЕБНОЕ", style = VisorType.label, color = VisorColors.AccentHighlight)
-                        }
-                        if (onCycleSpeed != null) {
-                            VisorStatWell(Modifier.fillMaxWidth()) {
-                                VisorText(
-                                    "СКОРОСТЬ ВРЕМЕНИ",
-                                    style = VisorType.micro,
-                                    color = VisorColors.TextPrimary,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                VisorChip(
-                                    label = speedLabel ?: "1x",
-                                    selected = true,
-                                    accent = VisorColors.AccentPrimary,
-                                    onClick = onCycleSpeed,
-                                    modifier = Modifier.heightIn(min = 24.dp),
-                                )
-                            }
-                        }
-                        if (onOpenDevMenu != null) {
-                            VisorStatWell(Modifier.fillMaxWidth()) {
-                                VisorText(
-                                    "DEV MENU",
-                                    style = VisorType.micro,
-                                    color = VisorColors.TextPrimary,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                VisorSecondaryButton(
-                                    label = "ОТКРЫТЬ",
-                                    accent = VisorColors.AccentPrimary,
-                                    onClick = onOpenDevMenu,
-                                    modifier = Modifier.heightIn(min = 24.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // --- 1. Пользовательские параметры: интерфейс и звук ---
-                VisorPanelShell(accent = VisorColors.AccentPrimary) {
+                // --- 1. [V52] Главный блок пользователя: масштаб HUD, звук,
+                // вибрация и визуальные переключатели в едином тактическом стиле.
+                VisorPanelShell(
+                    accent = VisorColors.AccentPrimary,
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -695,66 +653,19 @@ fun SettingsDialog(
                         HudGlyph(icon = HudIcons.NavSystem, size = 15.dp, tint = HudColors.Accent)
                         VisorText("ИНТЕРФЕЙС И ЗВУК", style = VisorType.label, color = VisorColors.AccentHighlight)
                     }
-                    VisorStatWell(Modifier.fillMaxWidth()) {
-                        VisorText(
-                            "ВИЗОР HUD",
-                            style = VisorType.micro,
-                            color = VisorColors.TextPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        VisorSecondaryButton(
-                            label = if (visorVisible) "СКРЫТЬ ВИЗОР" else "ПОКАЗАТЬ ВИЗОР",
-                            accent = VisorColors.AccentPrimary,
-                            onClick = onToggleVisor,
-                            modifier = Modifier.heightIn(min = 24.dp),
-                        )
-                    }
 
-                    @Composable
-                    fun toggleRow(label: String, value: Boolean, key: String, onChange: (Boolean) -> Unit) {
-                        VisorStatWell(Modifier.fillMaxWidth()) {
-                            VisorText(
-                                label,
-                                style = VisorType.micro,
-                                color = VisorColors.TextPrimary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            VisorChip(
-                                label = "ВКЛ",
-                                selected = value,
-                                accent = VisorColors.AccentPrimary,
-                                onClick = {
-                                    if (!value) {
-                                        onChange(true)
-                                        PlanetLightSettings.saveToggle(context, key, true)
-                                    }
-                                },
-                                modifier = Modifier.heightIn(min = 24.dp),
-                            )
-                            VisorChip(
-                                label = "ВЫКЛ",
-                                selected = !value,
-                                accent = VisorColors.AccentPrimary,
-                                onClick = {
-                                    if (value) {
-                                        onChange(false)
-                                        PlanetLightSettings.saveToggle(context, key, false)
-                                    }
-                                },
-                                modifier = Modifier.heightIn(min = 24.dp),
-                            )
-                        }
-                    }
-
-                    // [V27-05] Масштаб HUD тремя пресетами. Выбор сохраняется в
-                    // `SharedPreferences` и применяется к `HudOverlay` сразу.
-                    VisorStatWell(Modifier.fillMaxWidth()) {
+                    // [V27-05] Масштаб HUD тремя пресетами 90% / 100% / 110%.
+                    // Выбор сохраняется в `SharedPreferences` и применяется сразу.
+                    VisorStatWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                    ) {
                         VisorText(
                             "МАСШТАБ HUD",
                             style = VisorType.micro,
                             color = VisorColors.TextPrimary,
-                            maxLines = 2,
-                            modifier = Modifier.widthIn(min = 76.dp, max = 112.dp),
+                            maxLines = 1,
+                            modifier = Modifier.widthIn(min = 72.dp, max = 104.dp),
                         )
                         Row(
                             Modifier.weight(1f),
@@ -767,17 +678,70 @@ fun SettingsDialog(
                                     selected = hudScale == preset,
                                     accent = VisorColors.AccentPrimary,
                                     onClick = { onSelectHudScale(preset) },
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                                    modifier = Modifier.weight(1f).heightIn(min = 28.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 24.dp),
                                 )
                             }
                         }
                     }
 
+                    @Composable
+                    fun toggleRow(label: String, value: Boolean, key: String, onChange: (Boolean) -> Unit) {
+                        VisorStatWell(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                        ) {
+                            VisorText(
+                                label,
+                                style = VisorType.micro,
+                                color = VisorColors.TextPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            VisorTacticalToggle(
+                                checked = value,
+                                onCheckedChange = { next ->
+                                    onChange(next)
+                                    PlanetLightSettings.saveToggle(context, key, next)
+                                },
+                                accent = VisorColors.AccentPrimary,
+                            )
+                        }
+                    }
+
+                    toggleRow("ТАКТИЧЕСКИЕ ЗВУКИ UI", sound, PlanetLightSettings.KEY_SOUND) {
+                        sound = it
+                        if (it) TacticalAudioEngine.play(TacticalSound.UI_TAP)
+                    }
+                    toggleRow("ВИБРООТКЛИК", vibro, PlanetLightSettings.KEY_VIBRO) { vibro = it }
+                    toggleRow("МАРКЕРЫ НА КАРТЕ", markers, PlanetLightSettings.KEY_MARKERS) { markers = it }
+                    toggleRow("ВИЗУАЛЬНЫЕ ЭФФЕКТЫ", effects, PlanetLightSettings.KEY_EFFECTS) { effects = it }
+
+                    VisorStatWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                    ) {
+                        VisorText(
+                            "ВИЗОР HUD",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        VisorSecondaryButton(
+                            label = if (visorVisible) "СКРЫТЬ ВИЗОР" else "ПОКАЗАТЬ ВИЗОР",
+                            accent = VisorColors.AccentPrimary,
+                            onClick = onToggleVisor,
+                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                            modifier = Modifier.heightIn(min = 22.dp),
+                        )
+                    }
+
                     // [V41-polish2] Экраны `КОСМЕТИКА` и `АЛЬЯНС` открываются
                     // отсюда, чтобы остаться доступными без кнопок верхнего бара.
                     if (onOpenCosmetics != null || onOpenAlliance != null) {
-                        VisorStatWell(Modifier.fillMaxWidth()) {
+                        VisorStatWell(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                        ) {
                             VisorText(
                                 "ЭКРАНЫ",
                                 style = VisorType.micro,
@@ -789,7 +753,8 @@ fun SettingsDialog(
                                     label = "КОСМЕТИКА",
                                     accent = VisorColors.AccentPrimary,
                                     onClick = open,
-                                    modifier = Modifier.heightIn(min = 24.dp),
+                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                                    modifier = Modifier.heightIn(min = 22.dp),
                                 )
                             }
                             onOpenAlliance?.let { open ->
@@ -797,19 +762,70 @@ fun SettingsDialog(
                                     label = "АЛЬЯНС",
                                     accent = VisorColors.AccentPrimary,
                                     onClick = open,
-                                    modifier = Modifier.heightIn(min = 24.dp),
+                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                                    modifier = Modifier.heightIn(min = 22.dp),
                                 )
                             }
                         }
                     }
+                }
 
-                    toggleRow("МАРКЕРЫ НА КАРТЕ", markers, PlanetLightSettings.KEY_MARKERS) { markers = it }
-                    toggleRow("ВИЗУАЛЬНЫЕ ЭФФЕКТЫ", effects, PlanetLightSettings.KEY_EFFECTS) { effects = it }
-                    toggleRow("ТАКТИЧЕСКИЕ ЗВУКИ UI", sound, PlanetLightSettings.KEY_SOUND) {
-                        sound = it
-                        if (it) TacticalAudioEngine.play(TacticalSound.UI_TAP)
+                // --- 0. [V43] Компактный служебный блок: скорость времени и
+                // `DEV MENU`. Скорость `1x` ушла из правого верхнего бара.
+                if (onOpenDevMenu != null || onCycleSpeed != null) {
+                    VisorPanelShell(
+                        accent = VisorColors.AccentPrimary,
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            HudGlyph(icon = HudIcons.Bolt, size = 15.dp, tint = HudColors.Accent)
+                            VisorText("СЛУЖЕБНОЕ", style = VisorType.label, color = VisorColors.AccentHighlight)
+                        }
+                        if (onCycleSpeed != null) {
+                            VisorStatWell(
+                                Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                            ) {
+                                VisorText(
+                                    "СКОРОСТЬ ВРЕМЕНИ",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextPrimary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                VisorChip(
+                                    label = speedLabel ?: "1x",
+                                    selected = true,
+                                    accent = VisorColors.AccentPrimary,
+                                    onClick = onCycleSpeed,
+                                    modifier = Modifier.heightIn(min = 22.dp),
+                                )
+                            }
+                        }
+                        if (onOpenDevMenu != null) {
+                            VisorStatWell(
+                                Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                            ) {
+                                VisorText(
+                                    "DEV MENU",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextPrimary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                VisorSecondaryButton(
+                                    label = "ОТКРЫТЬ",
+                                    accent = VisorColors.AccentPrimary,
+                                    onClick = onOpenDevMenu,
+                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                                    modifier = Modifier.heightIn(min = 22.dp),
+                                )
+                            }
+                        }
                     }
-                    toggleRow("ВИБРООТКЛИК", vibro, PlanetLightSettings.KEY_VIBRO) { vibro = it }
                 }
 
                 // --- 2. Пользовательские параметры: графика и освещение ---
@@ -1137,6 +1153,45 @@ fun SettingsDialog(
                 )
             }
         }
+    }
+}
+
+/**
+ * [V52] Тактический тумблер Visor HUD v2.2: скошенный тёмный трек с
+ * циановой обводкой и угловатым ползунком вместо Material-свитча.
+ */
+@Composable
+private fun VisorTacticalToggle(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    accent: Color = VisorColors.AccentPrimary,
+    modifier: Modifier = Modifier,
+) {
+    val shape = remember { CutCornerShape(4.dp) }
+    val border = if (checked) VisorColors.AccentHighlight else VisorColors.BorderSubtle
+    val fill = if (checked) VisorColors.AccentSoftFill else VisorColors.BgDeep.copy(alpha = 0.90f)
+    Box(
+        modifier = modifier
+            .height(20.dp)
+            .width(42.dp)
+            .clip(shape)
+            .background(fill, shape)
+            .border(1.dp, border, shape)
+            .pointerInput(checked) {
+                detectTapGestures { onCheckedChange(!checked) }
+            }
+            .padding(horizontal = 3.dp, vertical = 3.dp),
+        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .height(14.dp)
+                .width(18.dp)
+                .background(
+                    if (checked) VisorColors.AccentHighlight else VisorColors.TextSecondary.copy(alpha = 0.60f),
+                    CutCornerShape(2.dp),
+                ),
+        )
     }
 }
 

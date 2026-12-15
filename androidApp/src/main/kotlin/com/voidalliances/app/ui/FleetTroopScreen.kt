@@ -277,7 +277,7 @@ fun FleetTroopScreen(
                             // в фон панели без жёсткой линии обреза.
                             Modifier
                                 .fillMaxWidth()
-                                .weight(1f)
+                                .weight(1f, fill = false)
                                 .scrollEdgeFade(),
                             contentPadding = PaddingValues(bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -412,7 +412,7 @@ fun FleetTroopScreen(
                         LazyColumn(
                             Modifier
                                 .fillMaxWidth()
-                                .weight(1f)
+                                .weight(1f, fill = false)
                                 .scrollEdgeFade(),
                             state = transportListState,
                             contentPadding = PaddingValues(bottom = 16.dp),

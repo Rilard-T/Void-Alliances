@@ -1,5 +1,6 @@
 package com.voidalliances.app.ui
 
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -36,6 +37,9 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        // [V52] Фиксируем ландшафт до отрисовки первого кадра Compose: системный
+        // сплэш и Key Art не мелькают портретной ориентацией при запуске.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         // Installs the OTA lookup before any texture is decoded, then checks for a
         // newer asset pack in the background. Offline simply keeps the APK set.
         OtaAssets.initialize(applicationContext)

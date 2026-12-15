@@ -226,7 +226,7 @@ fun ContractsScreen(
                 LazyColumn(
                     Modifier
                         .fillMaxWidth()
-                        .weight(1f)
+                        .weight(1f, fill = false)
                         .scrollEdgeFade(),
                     contentPadding = PaddingValues(bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),

@@ -1,24 +1,5 @@
 package com.voidalliances.app.ui
 
-import com.voidalliances.core.combat.BattleOperationKind
-import com.voidalliances.core.combat.BattleReplay
-import com.voidalliances.app.ui.hud.HudIcons
-import com.voidalliances.core.combat.BattleReport
-import com.voidalliances.core.combat.BattleVisualEvent
-import com.voidalliances.core.combat.BuildingDamageReport
-import com.voidalliances.core.combat.GroundSectorId
-import com.voidalliances.core.combat.GroundSectorReport
-import com.voidalliances.core.combat.GroundSectorStatus
-import com.voidalliances.core.combat.ShieldImpact
-import com.voidalliances.core.combat.SquadManeuver
-import com.voidalliances.core.combat.UnitDestroyed
-import com.voidalliances.core.combat.WeaponFire
-import com.voidalliances.core.combat.WeaponStyle
-import com.voidalliances.core.model.Faction
-import com.voidalliances.core.model.ShipClass
-import com.voidalliances.core.model.ShipTier
-import com.voidalliances.core.model.ShipType
-import com.voidalliances.core.model.TroopType
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -29,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,32 +32,54 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.core.combat.BattleCosmetics
 import com.voidalliances.core.combat.BattleLosses
+import com.voidalliances.core.combat.BattleOperationKind
+import com.voidalliances.core.combat.BattlePhase
+import com.voidalliances.core.combat.BattleReplay
+import com.voidalliances.core.combat.BattleReport
+import com.voidalliances.core.combat.BattleSide
+import com.voidalliances.core.combat.BattleVisualEvent
+import com.voidalliances.core.combat.BuildingDamageReport
+import com.voidalliances.core.combat.GroundProgress
+import com.voidalliances.core.combat.GroundSectorId
+import com.voidalliances.core.combat.GroundSectorReport
+import com.voidalliances.core.combat.GroundSectorStatus
+import com.voidalliances.core.combat.PhaseTransition
+import com.voidalliances.core.combat.ShieldImpact
+import com.voidalliances.core.combat.SquadManeuver
+import com.voidalliances.core.combat.UnitDestroyed
+import com.voidalliances.core.combat.WeaponFire
+import com.voidalliances.core.combat.WeaponStyle
+import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipTier
+import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.TroopType
 import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** Вкладки тактического реплея. */
+/** Вкладки тактического экрана: чистый отчёт и 2D-голографическая запись. */
 private enum class ReplayTab(val title: String) {
-    ORBIT("ОРБИТА"),
-    GROUND("ШТУРМ ПОВЕРХНОСТИ"),
-    SUMMARY("СВОДКА")
+    REPORT("ОТЧЁТ"),
+    RECORD("ЗАПИСЬ")
 }
 
-/** Окно, в котором держим трассеры/ракеты на тактическом радаре, мс. */
+/** Окно, в котором держим трассеры/ракеты на тактической голограмме, мс. */
 private const val RADAR_TRAIL_MS = 2_200L
 
 /** Окно вспышек попаданий по щиту/корпусу, мс. */
@@ -85,6 +87,15 @@ private const val IMPACT_TRAIL_MS = 900L
 
 /** Окно затухания уничтоженной единицы, мс. */
 private const val DESTROY_TRAIL_MS = 700L
+
+/** Глубокий тёмно-синий тактический фон голограммы. */
+private val HoloBgTop = Color(0xFF082036)
+private val HoloBgMid = Color(0xFF051524)
+private val HoloBgDeep = Color(0xFF020811)
+
+/** Янтарно-алый цвет защищающейся стороны. */
+private val HoloDefender = Color(0xFFF59E0B)
+private val HoloDefenderAlert = Color(0xFFEF4444)
 
 /**
  * Согласованная сводка сил и потерь.
@@ -134,39 +145,34 @@ fun BattleReplayHud(
     onSeek: (Long) -> Unit = {},
 ) {
     val report = replay.report
-    val isAnomalyBattle = report.operationKind == BattleOperationKind.ANOMALY_BATTLE ||
-        report.planetId.startsWith("anomaly_", ignoreCase = true) ||
-        report.battleId.contains("ANOMALY", ignoreCase = true)
-    val tabs = remember(isAnomalyBattle) {
-        // У аномалий нет поверхности: вкладка `ШТУРМ ПОВЕРХНОСТИ` скрыта.
-        if (isAnomalyBattle) listOf(ReplayTab.ORBIT, ReplayTab.SUMMARY) else ReplayTab.entries
-    }
-    // Вкладка `СВОДКА` остаётся открытой по умолчанию при входе в отчёт боя.
-    var selectedTab by remember(report.battleId) { mutableStateOf(ReplayTab.SUMMARY) }
-    LaunchedEffect(report.battleId, isAnomalyBattle) {
-        if (selectedTab !in tabs) {
-            selectedTab = ReplayTab.SUMMARY
-        }
-    }
-    val activeTab = if (selectedTab in tabs) selectedTab else ReplayTab.SUMMARY
-    val tabIndex = tabs.indexOf(activeTab).coerceAtLeast(0)
+    val tabs = ReplayTab.entries
+    // Вкладка `ОТЧЁТ` открывается первой: чистая сводка без плеера.
+    var selectedTab by remember(report.battleId) { mutableStateOf(ReplayTab.REPORT) }
+    val tabIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
     val balance = remember(replay, playbackMs / 120L) { forceBalanceAt(report, playbackMs) }
     val outcome = outcomeLabel(report, localPlayerId)
     val headlineColor = if (outcome == "ПОРАЖЕНИЕ") VisorColors.Danger else accent
     val duration = replay.durationMs.coerceAtLeast(1L)
     val progress = (playbackMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+    val groundStartMs = remember(report) { groundAssaultStartMs(report) }
+    val units = remember(report, groundStartMs) { buildHoloUnits(report, groundStartMs) }
+    val destroyedAt = remember(report) {
+        report.events.filterIsInstance<UnitDestroyed>()
+            .groupBy { it.squadId }
+            .mapValues { (_, events) -> events.minOf { it.timestampMs } }
+    }
 
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // Закреплённая шапка: тип операции, цель и итог. Никаких `BATTLE_...` ID.
         VisorModalHeader(
             title = reportHeaderTitle(report),
-            subtitle = "${report.operationKind.title} · ${outcome}",
+            subtitle = "${report.operationKind.title} · $outcome",
             hudIcon = HudIcons.Target,
             onClose = onSkip,
             accent = headlineColor,
         )
 
-        // Закреплённая полоса вкладок — вне прокручиваемого контента.
+        // Закреплённая полоса вкладок `ОТЧЁТ` / `ЗАПИСЬ` — вне прокручиваемого контента.
         VisorTabStrip(
             tabs = tabs.map { it.title to null },
             selectedIndex = tabIndex,
@@ -176,45 +182,51 @@ fun BattleReplayHud(
         )
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (activeTab) {
-                ReplayTab.ORBIT -> OrbitalPhaseTab(
+            when (selectedTab) {
+                ReplayTab.REPORT -> ReportTab(
                     report = report,
-                    balance = balance,
+                    outcome = outcome,
+                    accent = headlineColor,
+                    attackerFaction = attackerFaction,
+                )
+                ReplayTab.RECORD -> RecordTab(
+                    report = report,
                     playbackMs = playbackMs,
                     accent = accent,
                     attackerFaction = attackerFaction,
+                    balance = balance,
+                    groundStartMs = groundStartMs,
+                    units = units,
+                    destroyedAt = destroyedAt,
                 )
-                ReplayTab.GROUND -> GroundPhaseTab(
-                    report = report,
-                    playbackMs = playbackMs,
-                    progress = progress,
-                    accent = accent,
-                )
-                ReplayTab.SUMMARY -> SummaryTab(report = report, outcome = outcome, accent = headlineColor)
             }
         }
 
-        // Закреплённые контролы реплея: шкала фаз, пауза/пуск, скорость, выход.
-        ReplayTransport(
-            playbackMs = playbackMs,
-            durationMs = duration,
-            progress = progress,
-            report = report,
-            accent = accent,
-            paused = paused,
-            speed = speed,
-            onSeekFraction = { fraction -> onSeek((duration * fraction).toLong()) },
-            onPauseToggle = onPauseToggle,
-            onSpeedChange = onSpeedChange,
-            onSkip = onSkip,
-        )
+        // Панель воспроизведения строго на вкладке `ЗАПИСЬ`.
+        if (selectedTab == ReplayTab.RECORD) {
+            ReplayTransport(
+                playbackMs = playbackMs,
+                durationMs = duration,
+                progress = progress,
+                report = report,
+                groundStartMs = groundStartMs,
+                accent = accent,
+                paused = paused,
+                speed = speed,
+                onSeekFraction = { fraction -> onSeek((duration * fraction).toLong()) },
+                onPauseToggle = onPauseToggle,
+                onSpeedChange = onSpeedChange,
+                onShowReport = { selectedTab = ReplayTab.REPORT },
+            )
+        }
     }
 }
 
 /**
- * Шкала фаз боя + управление воспроизведением.
+ * Компактная панель управления реплеем Visor HUD v2.2.
  *
- * Шкала кликабельна: тап по дорожке переводит реплей в эту точку таймлайна.
+ * Только для вкладки `ЗАПИСЬ`: Play/Pause, скраббер с меткой перехода к
+ * наземной фазе, скорость `1x / 2x / 4x` и возврат к отчёту.
  */
 @Composable
 private fun ReplayTransport(
@@ -222,17 +234,18 @@ private fun ReplayTransport(
     durationMs: Long,
     progress: Float,
     report: BattleReport,
+    groundStartMs: Long?,
     accent: Color,
     paused: Boolean,
     speed: Int,
     onSeekFraction: (Float) -> Unit,
     onPauseToggle: () -> Unit,
     onSpeedChange: (Int) -> Unit,
-    onSkip: () -> Unit,
+    onShowReport: () -> Unit,
 ) {
     VisorPanelShell(
         accent = accent,
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -254,7 +267,7 @@ private fun ReplayTransport(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(18.dp)
+                .height(16.dp)
                 .pointerInput(durationMs) {
                     detectTapGestures { offset ->
                         if (size.width > 0) {
@@ -266,18 +279,23 @@ private fun ReplayTransport(
             Canvas(Modifier.fillMaxSize()) {
                 val w = size.width
                 val cy = size.height / 2f
-                drawLine(
-                    VisorColors.BorderSubtle,
-                    Offset(0f, cy),
-                    Offset(w, cy),
-                    2.dp.toPx(),
-                )
+                drawLine(VisorColors.BorderSubtle, Offset(0f, cy), Offset(w, cy), 2.dp.toPx())
                 drawLine(
                     accent.copy(alpha = 0.90f),
                     Offset(0f, cy),
                     Offset(w * progress, cy),
                     2.dp.toPx(),
                 )
+                // Метка перехода к наземному штурму.
+                if (groundStartMs != null && durationMs > 0L) {
+                    val gx = (w * (groundStartMs.toFloat() / durationMs.toFloat())).coerceIn(0f, w)
+                    drawLine(
+                        HoloDefenderAlert.copy(alpha = 0.85f),
+                        Offset(gx, cy - 6.dp.toPx()),
+                        Offset(gx, cy + 6.dp.toPx()),
+                        1.4.dp.toPx(),
+                    )
+                }
                 listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEach { tick ->
                     val x = (w * tick).coerceIn(0f, (w - 0.5f).coerceAtLeast(0f))
                     drawLine(
@@ -287,7 +305,7 @@ private fun ReplayTransport(
                         1.dp.toPx(),
                     )
                 }
-                val head = w * progress
+                val head = w * progress.coerceIn(0f, 1f)
                 drawCircle(accent, 4.dp.toPx(), Offset(head, cy))
                 drawCircle(VisorColors.BgDeep, 2.dp.toPx(), Offset(head, cy))
             }
@@ -297,7 +315,6 @@ private fun ReplayTransport(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // [QA-10] Пуск/пауза — векторные иконки `▶ / ⏸` вместо текста.
             VisorBadgeIconButton(
                 icon = if (paused) VisorIcons.ReplayPlay else VisorIcons.ReplayPause,
                 contentDescription = if (paused) "Пуск" else "Пауза",
@@ -305,19 +322,20 @@ private fun ReplayTransport(
                 accent = accent,
                 size = 26.dp,
             )
-            listOf(1, 2).forEach { value ->
+            listOf(1, 2, 4).forEach { value ->
                 VisorTab(
                     label = "${value}×",
                     selected = speed == value,
                     onClick = { onSpeedChange(value) },
                     accent = accent,
                     modifier = Modifier.heightIn(min = 24.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
                 )
             }
             Box(Modifier.weight(1f))
             VisorSecondaryButton(
                 label = "К ОТЧЁТУ",
-                onClick = onSkip,
+                onClick = onShowReport,
                 accent = VisorColors.TextSecondary,
                 modifier = Modifier.heightIn(min = 24.dp),
             )
@@ -326,117 +344,189 @@ private fun ReplayTransport(
 }
 
 // ---------------------------------------------------------------------------------------------
-// ОРБИТА // ТАКТИЧЕСКИЙ 2D-РАДАР
+// ВКЛАДКА `ОТЧЁТ` // ЧИСТАЯ СВОДКА
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun OrbitalPhaseTab(
+private fun ReportTab(
     report: BattleReport,
-    balance: ForceBalance,
-    playbackMs: Long,
+    outcome: String,
     accent: Color,
     attackerFaction: Faction,
 ) {
-    val attackerShield = shieldAt(report, playbackMs, "attacker")
-    val defenderShield = shieldAt(report, playbackMs, "defender")
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // Живые полоски щитов и корпуса обеих сторон.
         VisorPanelShell(accent = accent, modifier = Modifier.fillMaxWidth()) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    VisorText(report.operationKind.title, style = VisorType.label, color = accent)
+                    VisorText(
+                        report.targetName.ifBlank { "СЕКТОР" }.uppercase(),
+                        style = VisorType.micro,
+                        color = VisorColors.TextSecondary,
+                    )
+                }
+                VisorBadge(text = outcome, color = accent)
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 VisorText(
-                    "АТАКУЮЩИЙ · ${balance.attackerLeft} ЕД.",
+                    "ФАЗЫ: КОСМ. ${report.spaceRounds} Р. · НАЗЕМ. ${report.groundRounds} Р.",
                     style = VisorType.micro,
-                    color = VisorColors.AccentPrimary,
+                    color = VisorColors.TextSecondary,
                 )
-                VisorBadge(text = "ОРБИТАЛЬНАЯ ФАЗА", color = accent)
                 VisorText(
-                    "ЗАЩИТНИК · ${balance.defenderLeft} ЕД.",
+                    if (report.isPlanetCaptured) {
+                        "ПЛАНЕТА ЗАХВАЧЕНА"
+                    } else {
+                        "ПЛАНЕТА НЕ ЗАХВАЧЕНА"
+                    },
+                    style = VisorType.micro,
+                    color = if (report.isPlanetCaptured) VisorColors.Gas else VisorColors.Warning,
+                )
+            }
+            if (report.flagshipFate.isNotBlank()) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.BorderSubtle))
+                VisorText(
+                    report.flagshipFate.uppercase(),
                     style = VisorType.micro,
                     color = VisorColors.Warning,
+                    maxLines = 3,
                 )
+            }
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            LossesWell(
+                title = "ПОТЕРИ АТАКУЮЩЕГО",
+                color = VisorColors.AccentPrimary,
+                ships = report.attackerLosses.ships,
+                troops = report.attackerLosses.troops,
+                turrets = 0,
+                modifier = Modifier.weight(1f),
+            )
+            LossesWell(
+                title = "ПОТЕРИ ЗАЩИТНИКА",
+                color = HoloDefender,
+                ships = report.defenderLosses.ships,
+                troops = report.defenderLosses.troops,
+                turrets = report.defenderLosses.orbitalDefenseUnits,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        VisorPanelShell(accent = VisorColors.VesperaAccent, modifier = Modifier.fillMaxWidth()) {
+            VisorText("ТРОФЕИ И НАГРАДЫ", style = VisorType.micro, color = VisorColors.VesperaAccent)
+            val loot = report.lootedResources
+            val hasRewards = loot.metal > 0.5 || loot.gas > 0.5 || loot.crystals > 0.5 || report.rewardVoidCores > 0
+            if (hasRewards) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (loot.metal > 0.5) VisorText("+${formatAmount(loot.metal)} MTL", style = VisorType.label, color = VisorColors.Metal)
+                    if (loot.gas > 0.5) VisorText("+${formatAmount(loot.gas)} GAS", style = VisorType.label, color = VisorColors.Gas)
+                    if (loot.crystals > 0.5) VisorText("+${formatAmount(loot.crystals)} CRY", style = VisorType.label, color = VisorColors.Crystals)
+                    if (report.rewardVoidCores > 0) VisorText("+${report.rewardVoidCores} VC", style = VisorType.label, color = VisorColors.VoidCores)
+                }
+            } else {
+                VisorText("РЕСУРСЫ НЕ ЗАХВАЧЕНЫ", style = VisorType.micro, color = VisorColors.TextSecondary)
+            }
+        }
+
+        // --- Орбитальная фаза и состав сторон ---
+        VisorPanelShell(accent = accent, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorText("ОРБИТАЛЬНАЯ ФАЗА", style = VisorType.label, color = VisorColors.AccentHighlight)
+                VisorBadge(text = "${report.spaceRounds} РАУНДОВ", color = accent)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MeterColumn(
-                    label = "ЩИТ ${(attackerShield * 100).roundToInt()}%",
-                    value = attackerShield,
-                    color = VisorColors.AccentHighlight,
-                    modifier = Modifier.weight(1f),
-                )
-                MeterColumn(
-                    label = "ЩИТ ${(defenderShield * 100).roundToInt()}%",
-                    value = defenderShield,
-                    color = VisorColors.Warning,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MeterColumn(
-                    label = "КОРПУС ${(balance.attackerHull * 100).roundToInt()}%",
-                    value = balance.attackerHull,
+                EchelonWell(
+                    title = "АТАКУЮЩИЙ · ${attackerFaction.shortTag()}",
                     color = VisorColors.AccentPrimary,
+                    ships = mergedShips(report.survivingAttackerShips, report.attackerLosses.ships),
+                    turrets = 0,
                     modifier = Modifier.weight(1f),
                 )
-                MeterColumn(
-                    label = "КОРПУС ${(balance.defenderHull * 100).roundToInt()}%",
-                    value = balance.defenderHull,
-                    color = VisorColors.Warning,
+                EchelonWell(
+                    title = "ЗАЩИТНИК",
+                    color = HoloDefender,
+                    ships = mergedShips(report.survivingDefenderShips, report.defenderLosses.ships),
+                    turrets = report.survivingDefenderTurrets + report.defenderLosses.orbitalDefenseUnits,
                     modifier = Modifier.weight(1f),
                 )
             }
+            val survivingAttackers = report.survivingAttackerShips.values.sum()
+            val survivingDefenders = report.survivingDefenderShips.values.sum() + report.survivingDefenderTurrets
             VisorText(
-                "ПОТЕРИ: АТАКУЮЩИЙ ${balance.attackerLost} · ЗАЩИТНИК ${balance.defenderLost}" +
-                    if (balance.attackerLost + balance.defenderLost == 0) " · БЕЗ ПОТЕРЬ" else "",
+                "ВЫЖИЛО: АТАКУЮЩИЙ $survivingAttackers КОР. · ЗАЩИТНИК $survivingDefenders ЕД.",
                 style = VisorType.micro,
                 color = VisorColors.TextSecondary,
             )
         }
 
-        OrbitalRadar(
-            report = report,
-            playbackMs = playbackMs,
-            accent = accent,
-            attackerFaction = attackerFaction,
-            balance = balance,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 172.dp),
-        )
-
-        // Эшелоны сторон: читаемые силуэты классов, без абстрактных точек.
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            EchelonWell(
-                title = "АТАКУЮЩИЙ",
-                color = VisorColors.AccentPrimary,
-                ships = mergedShips(report.survivingAttackerShips, report.attackerLosses.ships),
-                turrets = 0,
-                modifier = Modifier.weight(1f),
-            )
-            EchelonWell(
-                title = "ЗАЩИТНИК",
-                color = VisorColors.Warning,
-                ships = mergedShips(report.survivingDefenderShips, report.defenderLosses.ships),
-                turrets = report.survivingDefenderTurrets + report.defenderLosses.orbitalDefenseUnits,
-                modifier = Modifier.weight(1f),
-            )
+        // --- Наземная фаза ---
+        VisorPanelShell(accent = HoloDefender, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorText("НАЗЕМНАЯ ФАЗА", style = VisorType.label, color = HoloDefender)
+                if (report.groundSectors.isNotEmpty()) {
+                    val captured = report.groundSectors.count { it.status == GroundSectorStatus.CAPTURED }
+                    val breached = report.groundSectors.count { it.status == GroundSectorStatus.BREACHED }
+                    VisorBadge(
+                        text = "ЗАХВАЧЕНО $captured / ${report.groundSectors.size}",
+                        color = if (captured > 0) VisorColors.Danger else if (breached > 0) VisorColors.Warning else VisorColors.Gas,
+                    )
+                }
+            }
+            if (report.groundSectors.isEmpty()) {
+                VisorText(
+                    if (report.groundRounds == 0) "НАЗЕМНЫЙ ШТУРМ НЕ ПРОВОДИЛСЯ"
+                    else "СЕКТОРА ПОВЕРХНОСТИ НЕ СОХРАНЕНЫ В ОТЧЁТЕ",
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                )
+            } else {
+                report.groundSectors.forEach { sector ->
+                    val condition = sectorCondition(sector)
+                    val statusColor = sectorConditionColor(condition)
+                    VisorStatWell(Modifier.fillMaxWidth()) {
+                        VisorText(
+                            sector.sector.displayName,
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                        )
+                        VisorText(
+                            "УРОН ${sector.damagePercent}%",
+                            style = VisorType.micro,
+                            color = VisorColors.TextSecondary,
+                        )
+                        VisorBadge(text = condition.label, color = statusColor)
+                    }
+                }
+            }
+            if (report.buildingDamage.isNotEmpty()) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.BorderSubtle))
+                report.buildingDamage.forEach { damage ->
+                    BuildingIntegrityRow(damage)
+                }
+            }
         }
-    }
-}
-
-@Composable
-private fun MeterColumn(
-    label: String,
-    value: Float,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier) {
-        VisorText(label, style = VisorType.micro, color = color)
-        VisorProgressBar(fraction = value, fillColor = color, height = 4.dp)
     }
 }
 
@@ -448,296 +538,592 @@ private fun EchelonWell(
     turrets: Int,
     modifier: Modifier = Modifier,
 ) {
-    VisorPanelShell(accent = color, modifier = modifier, contentPadding = PaddingValues(8.dp)) {
-        VisorText(title, style = VisorType.micro, color = color)
-        if (ships.isEmpty() && turrets <= 0) {
-            VisorText("НЕТ КОРАБЛЕЙ", style = VisorType.micro, color = VisorColors.TextSecondary)
-        } else {
-            ships.entries.sortedBy { it.key.id }.forEach { (ship, count) ->
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorIcon(VisorIcons.shipSilhouette(ship.hull), tint = color, size = 11.dp)
-                    VisorText(
-                        "${shipClassName(ship)} × $count",
-                        style = VisorType.micro,
-                        color = VisorColors.TextPrimary,
-                    )
+    VisorStatWell(modifier = modifier) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            VisorText(title, style = VisorType.micro, color = color)
+            if (ships.isEmpty() && turrets <= 0) {
+                VisorText("НЕТ КОРАБЛЕЙ", style = VisorType.micro, color = VisorColors.TextSecondary)
+            } else {
+                ships.entries.sortedBy { it.key.id }.forEach { (ship, count) ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(VisorIcons.shipSilhouette(ship.hull), tint = color, size = 11.dp)
+                        VisorText(
+                            "${shipClassName(ship)} × $count",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                        )
+                    }
                 }
-            }
-            if (turrets > 0) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorIcon(VisorIcons.BuildingOrbitalDefense, tint = color, size = 11.dp)
-                    VisorText("ПВО ОРБИТЫ × $turrets", style = VisorType.micro, color = VisorColors.TextPrimary)
+                if (turrets > 0) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(VisorIcons.BuildingOrbitalDefense, tint = color, size = 11.dp)
+                        VisorText("ПВО ОРБИТЫ × $turrets", style = VisorType.micro, color = VisorColors.TextPrimary)
+                    }
                 }
             }
         }
     }
 }
 
-/** Одна боевая единица на радаре: класс, всего единиц и отметки гибели. */
-private data class RadarGlyph(
-    val hull: ShipClass?,
-    val total: Int,
-    val destroyedMarks: List<Long?>,
-) {
-    fun aliveAt(playbackMs: Long): Int = destroyedMarks.count { it == null || it > playbackMs }
-    fun justDestroyedAt(playbackMs: Long): Boolean = destroyedMarks.any {
-        it != null && playbackMs - it in 0..DESTROY_TRAIL_MS
-    }
-    fun latestDestroyAt(playbackMs: Long): Long? = destroyedMarks
-        .filterNotNull()
-        .filter { it <= playbackMs }
-        .maxOrNull()
-}
+// ---------------------------------------------------------------------------------------------
+// ВКЛАДКА `ЗАПИСЬ` // СТРОГО 2D-ГОЛОГРАФИЧЕСКИЙ РЕПЛЕЙ
+// ---------------------------------------------------------------------------------------------
 
-/**
- * Двухфланговый тактический 2D-радар в стиле `StarlightVisorPalette`:
- * концентрические кольца, секторная сетка, эшелоны атакующего слева и
- * защитника справа с векторными силуэтами классов, трассеры, ракеты,
- * вспышки попаданий и затухание уничтоженных единиц по таймлайну.
- * Строго 2D Compose Canvas, без 3D-рендера боя и кокпитов.
- */
+/** Одна боевая единица на 2D-голограмме: отряд с траекторией и временем старта. */
+private data class HoloUnit(
+    val id: String,
+    val side: BattleSide,
+    val hull: ShipClass?,
+    val flagship: Boolean,
+    /** Точки траектории в мировых координатах (x — продольная ось, y — поперечная). */
+    val trajectory: List<Offset>,
+    val startMs: Long,
+    val durationMs: Long,
+    /** Нормированная позиция 0..1 для старых реплеев без манёвров. */
+    val fallback: Offset,
+)
+
 @Composable
-private fun OrbitalRadar(
+private fun RecordTab(
     report: BattleReport,
     playbackMs: Long,
     accent: Color,
     attackerFaction: Faction,
     balance: ForceBalance,
+    groundStartMs: Long?,
+    units: List<HoloUnit>,
+    destroyedAt: Map<String, Long>,
+) {
+    val inGround = groundStartMs != null && playbackMs >= groundStartMs
+    val transitionFlash = groundStartMs != null && inGround &&
+        playbackMs - groundStartMs in 0L..1_800L
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(HoloBgDeep, RoundedCornerShape(4.dp)),
+    ) {
+        HoloReplayCanvas(
+            report = report,
+            playbackMs = playbackMs,
+            accent = accent,
+            attackerFaction = attackerFaction,
+            balance = balance,
+            groundStartMs = groundStartMs,
+            units = units,
+            destroyedAt = destroyedAt,
+            modifier = Modifier.fillMaxSize(),
+        )
+        // Верхняя строка: стороны боя и текущая фаза.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorText(
+                "АТАКА · ${attackerFaction.shortTag()}",
+                style = VisorType.micro,
+                color = VisorColors.AccentHighlight,
+            )
+            VisorBadge(
+                text = when {
+                    transitionFlash -> "ПЕРЕХОД К НАЗЕМНОМУ ШТУРМУ"
+                    inGround -> "ФАЗА 2 · НАЗЕМНЫЙ ШТУРМ"
+                    else -> "ФАЗА 1 · ОРБИТА"
+                },
+                color = if (inGround) HoloDefender else accent,
+            )
+            VisorText(
+                "ОБОРОНА",
+                style = VisorType.micro,
+                color = HoloDefender,
+            )
+        }
+        // Нижняя строка: потери и состояние сторон по таймлайну.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorText(
+                "АТАКА ${balance.attackerLeft} ЕД. · ПОТЕРИ ${balance.attackerLost}",
+                style = VisorType.micro,
+                color = VisorColors.TextSecondary,
+            )
+            VisorText(
+                "ПОТЕРИ ${balance.defenderLost} · ОБОРОНА ${balance.defenderLeft} ЕД.",
+                style = VisorType.micro,
+                color = VisorColors.TextSecondary,
+            )
+        }
+    }
+}
+
+/**
+ * Строго 2D-голографический Canvas боя в стиле Visor HUD v2.2.
+ *
+ * Глубокий тёмно-синий тактический фон, тонкая сетка, радиальное виньетирование,
+ * чёткое разделение сторон (атакующий — циан, защитник — янтарь/алый),
+ * силуэты классов, плавное движение отрядов по траекториям манёвров,
+ * лазерные/плазменные трассеры, вспышки попаданий и щитов, переход к
+ * наземному штурму. Никакого 3D-рендера.
+ */
+@Composable
+private fun HoloReplayCanvas(
+    report: BattleReport,
+    playbackMs: Long,
+    accent: Color,
+    attackerFaction: Faction,
+    balance: ForceBalance,
+    groundStartMs: Long?,
+    units: List<HoloUnit>,
+    destroyedAt: Map<String, Long>,
     modifier: Modifier = Modifier,
 ) {
-    val attackerShips = mergedShips(report.survivingAttackerShips, report.attackerLosses.ships)
-    val defenderShips = mergedShips(report.survivingDefenderShips, report.defenderLosses.ships)
-    val defenderTurrets = report.survivingDefenderTurrets + report.defenderLosses.orbitalDefenseUnits
-    val attackerGlyphs = remember(report, playbackMs / 120L) {
-        radarGlyphs(attackerShips, 0, report.events, "attacker")
+    val inGround = groundStartMs != null && playbackMs >= groundStartMs
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val fieldLeft = 10.dp.toPx()
+        val fieldRight = (w - 10.dp.toPx()).coerceAtLeast(fieldLeft + 1f)
+        val fieldTop = 22.dp.toPx()
+        val fieldBottom = (h - 20.dp.toPx()).coerceAtLeast(fieldTop + 1f)
+
+        // 1. Глубокий тёмно-синий фон и радиальное виньетирование.
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(HoloBgTop, HoloBgMid, HoloBgDeep),
+                start = Offset(0f, 0f),
+                end = Offset(w, h),
+            ),
+            size = size,
+        )
+        // 2. Тонкая голографическая сетка.
+        val cell = 20.dp.toPx()
+        var gx = 0f
+        var gxi = 0
+        while (gx <= w + cell) {
+            drawLine(
+                VisorColors.BorderSubtle.copy(alpha = if (gxi % 4 == 0) 0.20f else 0.09f),
+                Offset(gx, 0f),
+                Offset(gx, h),
+                if (gxi % 4 == 0) 0.8.dp.toPx() else 0.5.dp.toPx(),
+            )
+            gx += cell
+            gxi++
+        }
+        var gy = 0f
+        var gyi = 0
+        while (gy <= h + cell) {
+            drawLine(
+                VisorColors.BorderSubtle.copy(alpha = if (gyi % 4 == 0) 0.20f else 0.09f),
+                Offset(0f, gy),
+                Offset(w, gy),
+                if (gyi % 4 == 0) 0.8.dp.toPx() else 0.5.dp.toPx(),
+            )
+            gy += cell
+            gyi++
+        }
+        // Медленная сканирующая линия голограммы.
+        val sweep = ((playbackMs % 3600L).toFloat() / 3600f) * h
+        drawLine(
+            accent.copy(alpha = 0.16f),
+            Offset(0f, sweep),
+            Offset(w, sweep),
+            1.dp.toPx(),
+        )
+        // 3. Радиальное виньетирование по краям.
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.Transparent, HoloBgDeep.copy(alpha = 0.88f)),
+                center = Offset(w / 2f, h / 2f),
+                radius = maxOf(w, h) * 0.66f,
+            ),
+            size = size,
+        )
+
+        if (inGround && groundStartMs != null) {
+            drawGroundHolo(
+                report = report,
+                playbackMs = playbackMs,
+                groundStartMs = groundStartMs,
+                accent = accent,
+                fieldLeft = fieldLeft,
+                fieldRight = fieldRight,
+                fieldTop = fieldTop,
+                fieldBottom = fieldBottom,
+            )
+        } else {
+            drawOrbitalHolo(
+                report = report,
+                playbackMs = playbackMs,
+                accent = accent,
+                attackerFaction = attackerFaction,
+                units = units,
+                destroyedAt = destroyedAt,
+                fieldLeft = fieldLeft,
+                fieldRight = fieldRight,
+                fieldTop = fieldTop,
+                fieldBottom = fieldBottom,
+            )
+        }
     }
-    val defenderGlyphs = remember(report, playbackMs / 120L) {
-        radarGlyphs(defenderShips, defenderTurrets, report.events, "defender")
+}
+
+private fun DrawScope.drawOrbitalHolo(
+    report: BattleReport,
+    playbackMs: Long,
+    accent: Color,
+    attackerFaction: Faction,
+    units: List<HoloUnit>,
+    destroyedAt: Map<String, Long>,
+    fieldLeft: Float,
+    fieldRight: Float,
+    fieldTop: Float,
+    fieldBottom: Float,
+) {
+    val fieldW = fieldRight - fieldLeft
+    val fieldH = fieldBottom - fieldTop
+    val cy = fieldTop + fieldH * 0.5f
+
+    // Планета обороны справа и её орбитальные кольца.
+    val planetX = fieldLeft + fieldW * 0.82f
+    val planetR = (fieldH * 0.15f).coerceAtLeast(10.dp.toPx())
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFF12395A), Color(0xFF071A2B)),
+            center = Offset(planetX - planetR * 0.25f, cy - planetR * 0.25f),
+            radius = planetR * 1.6f,
+        ),
+        radius = planetR,
+        center = Offset(planetX, cy),
+    )
+    drawCircle(HoloDefender.copy(alpha = 0.55f), planetR, Offset(planetX, cy), style = Stroke(1.2.dp.toPx()))
+    for (ring in 1..3) {
+        val rr = planetR * (1.45f + ring * 0.48f)
+        drawCircle(
+            color = if (ring == 2) HoloDefenderAlert.copy(alpha = 0.24f) else VisorColors.BorderSubtle.copy(alpha = 0.42f),
+            radius = rr,
+            center = Offset(planetX, cy),
+            style = Stroke(
+                width = if (ring == 2) 1.1.dp.toPx() else 0.7.dp.toPx(),
+                pathEffect = if (ring != 2) {
+                    PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx()))
+                } else null,
+            ),
+        )
     }
-    val lanes = remember(report) {
-        report.events.filterIsInstance<SquadManeuver>().map { it.squadId }.distinct().sorted()
+
+    // Базовые оси сторон: слева атака (циан), справа оборона (янтарь).
+    val attackerAxis = fieldLeft + fieldW * 0.06f
+    val defenderAxis = planetX + planetR * 1.25f
+    drawLine(
+        VisorColors.AccentHighlight.copy(alpha = 0.40f),
+        Offset(attackerAxis, fieldTop + 2.dp.toPx()),
+        Offset(attackerAxis, fieldBottom - 2.dp.toPx()),
+        1.dp.toPx(),
+    )
+    drawLine(
+        HoloDefender.copy(alpha = 0.45f),
+        Offset((fieldRight - fieldW * 0.04f).coerceAtMost(defenderAxis), fieldTop + 2.dp.toPx()),
+        Offset((fieldRight - fieldW * 0.04f).coerceAtMost(defenderAxis), fieldBottom - 2.dp.toPx()),
+        1.dp.toPx(),
+    )
+    drawLine(
+        VisorColors.BorderSubtle.copy(alpha = 0.30f),
+        Offset(attackerAxis, cy),
+        Offset(fieldRight - fieldW * 0.04f, cy),
+        0.8.dp.toPx(),
+        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 7.dp.toPx())),
+    )
+
+    // Позиции отрядов на текущем кадре.
+    val positions = units.associate { unit ->
+        unit.id to holoUnitPosition(unit, playbackMs, fieldLeft, fieldRight, fieldTop, fieldBottom)
     }
-    // [V27-09] На последнем кадре (`0:06 / 0:06`) окно трассеров уже уезжало
-    // вперёд последнего залпа, и линия между эшелонами рисовалась пустой.
-    // Якорь окна не выходит за последнее событие боя: финальный обмен выстрелами
-    // остаётся видимым до конца воспроизведения.
-    val lastEventMs = remember(report) { report.events.maxOfOrNull { it.timestampMs } ?: 0L }
-    val trailAnchorMs = if (lastEventMs > 0L && playbackMs > lastEventMs + RADAR_TRAIL_MS) {
+
+    // Флагманы рисуются первыми и позади линии строя, эскорт — поверх.
+    val ordered = units.filter { it.flagship } + units.filterNot { it.flagship }
+    ordered.forEach { unit ->
+        val center = positions[unit.id] ?: return@forEach
+        val deadAt = destroyedAt[unit.id]
+        val dead = deadAt != null && deadAt <= playbackMs
+        val alpha = if (dead) 0.22f else 1f
+        val baseColor = if (unit.side == BattleSide.ATTACKER) VisorColors.AccentPrimary else HoloDefender
+        val facing = if (unit.side == BattleSide.ATTACKER) 1f else -1f
+        drawHoloShipGlyph(
+            hull = unit.hull,
+            center = center,
+            facing = facing,
+            color = baseColor,
+            alpha = alpha,
+            flagship = unit.flagship,
+        )
+        // Вспышка гибели и волна кольца в момент уничтожения.
+        if (deadAt != null && playbackMs - deadAt in 0..DESTROY_TRAIL_MS) {
+            drawDestroyFlare(center, playbackMs - deadAt, baseColor)
+        }
+    }
+
+    // Трассеры/ракеты в окне таймлайна.
+    val shots = report.events.filterIsInstance<WeaponFire>()
+    val impacts = report.events.filterIsInstance<ShieldImpact>()
+    val lastEventMs = report.events.maxOfOrNull { it.timestampMs } ?: 0L
+    val trailAnchor = if (lastEventMs > 0L && playbackMs > lastEventMs + RADAR_TRAIL_MS) {
         lastEventMs
     } else {
         playbackMs
     }
-    val shots = report.events.filterIsInstance<WeaponFire>()
-        .filter { it.timestampMs <= trailAnchorMs && it.timestampMs >= trailAnchorMs - RADAR_TRAIL_MS }
-    val impacts = report.events.filterIsInstance<ShieldImpact>()
-        .filter { it.timestampMs <= trailAnchorMs && it.timestampMs >= trailAnchorMs - IMPACT_TRAIL_MS }
-
-    fun laneOf(squadId: String): Int {
-        val found = lanes.indexOf(squadId)
-        return if (found >= 0) found % 5 else (squadId.hashCode() and 0x7FFFFFFF) % 5
-    }
-
-    Box(
-        modifier
-            .background(VisorColors.BgDeep.copy(alpha = 0.72f), RoundedCornerShape(3.dp))
-            .padding(4.dp),
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val topBand = 13.dp.toPx()
-            val bottomBand = 13.dp.toPx()
-            val fieldTop = topBand
-            val fieldBottom = (h - bottomBand).coerceAtLeast(fieldTop + 1.dp.toPx())
-            val fieldH = fieldBottom - fieldTop
-            val cx = w * 0.5f
-            val cy = fieldTop + fieldH * 0.5f
-            val radarR = (fieldH * 0.46f).coerceAtMost(w * 0.24f).coerceAtLeast(12.dp.toPx())
-
-            // Секторная сетка 30°: тонкие спицы от центра.
-            repeat(12) { index ->
-                val angle = (Math.PI * index / 6.0).toFloat()
-                drawLine(
-                    VisorColors.BorderSubtle.copy(alpha = 0.30f),
-                    Offset(cx, cy),
-                    Offset(cx + cos(angle) * radarR, cy + sin(angle) * radarR),
-                    0.6.dp.toPx(),
-                )
-            }
-            // Концентрические тактические кольца.
-            for (ring in 1..3) {
-                val radius = radarR * ring / 3f
-                drawCircle(
-                    color = if (ring == 3) accent.copy(alpha = 0.34f)
-                    else VisorColors.BorderSubtle.copy(alpha = 0.55f),
-                    radius = radius,
-                    center = Offset(cx, cy),
-                    style = Stroke(
-                        width = if (ring == 3) 1.1.dp.toPx() else 0.8.dp.toPx(),
-                        pathEffect = if (ring == 2) {
-                            PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 6.dp.toPx()))
-                        } else null,
-                    ),
-                )
-            }
-            // Центральный сектор и линия противостояния.
-            drawLine(
-                VisorColors.AccentHighlight.copy(alpha = 0.20f),
-                Offset(cx - radarR, cy),
-                Offset(cx + radarR, cy),
-                0.8.dp.toPx(),
-            )
-            drawCircle(accent.copy(alpha = 0.55f), 2.dp.toPx(), Offset(cx, cy))
-
-            // Фланговые колонны эшелонов.
-            val attackerX = w * 0.155f
-            val defenderX = w * 0.845f
-            drawLine(
-                VisorColors.AccentPrimary.copy(alpha = 0.42f),
-                Offset(attackerX, fieldTop + fieldH * 0.08f),
-                Offset(attackerX, fieldTop + fieldH * 0.92f),
-                1.dp.toPx(),
-            )
-            drawLine(
-                VisorColors.Warning.copy(alpha = 0.42f),
-                Offset(defenderX, fieldTop + fieldH * 0.08f),
-                Offset(defenderX, fieldTop + fieldH * 0.92f),
-                1.dp.toPx(),
-            )
-            // [V27-09] Базовая ось противостояния между эшелонами: даже когда
-            // в окне нет трассеров, поле не выглядит пустым.
-            drawLine(
-                VisorColors.TextDim.copy(alpha = 0.20f),
-                Offset(attackerX, cy),
-                Offset(defenderX, cy),
-                0.8.dp.toPx(),
-            )
-
-            fun glyphY(index: Int, count: Int): Float = if (count <= 1) {
-                fieldTop + fieldH * 0.5f
-            } else {
-                fieldTop + fieldH * (0.18f + 0.64f * index / (count - 1).toFloat())
-            }
-
-            // Эшелон атакующего: векторные силуэты классов.
-            attackerGlyphs.forEachIndexed { index, glyph ->
-                val center = Offset(attackerX, glyphY(index, attackerGlyphs.size))
-                val alive = glyph.aliveAt(playbackMs)
-                val alpha = if (glyph.total <= 0) 0f
-                else 0.26f + 0.74f * (alive.toFloat() / glyph.total.toFloat())
-                drawRadarGlyph(glyph.hull, center, facing = 1f, color = VisorColors.AccentPrimary, alpha = alpha)
-                if (glyph.justDestroyedAt(playbackMs)) {
-                    val ageMillis = playbackMs - (glyph.latestDestroyAt(playbackMs) ?: playbackMs)
-                    drawDestroyFlare(center, ageMillis)
-                }
-            }
-
-            // Эшелон защитника: силуэты классов и турели ПВО.
-            defenderGlyphs.forEachIndexed { index, glyph ->
-                val center = Offset(defenderX, glyphY(index, defenderGlyphs.size))
-                val alive = glyph.aliveAt(playbackMs)
-                val alpha = if (glyph.total <= 0) 0f
-                else 0.26f + 0.74f * (alive.toFloat() / glyph.total.toFloat())
-                drawRadarGlyph(glyph.hull, center, facing = -1f, color = VisorColors.Warning, alpha = alpha)
-                if (glyph.justDestroyedAt(playbackMs)) {
-                    val ageMillis = playbackMs - (glyph.latestDestroyAt(playbackMs) ?: playbackMs)
-                    drawDestroyFlare(center, ageMillis)
-                }
-            }
-
-            // Трассеры и ракеты по шагам таймлайна.
-            shots.forEach { shot ->
-                val fromAttacker = shot.attackerSquadId.contains("attacker", ignoreCase = true)
-                val startX = if (fromAttacker) attackerX + 14.dp.toPx() else defenderX - 14.dp.toPx()
-                val endX = if (fromAttacker) defenderX - 14.dp.toPx() else attackerX + 14.dp.toPx()
-                val start = Offset(startX, fieldTop + fieldH * (0.18f + 0.16f * laneOf(shot.attackerSquadId)))
-                val end = Offset(endX, fieldTop + fieldH * (0.18f + 0.16f * laneOf(shot.targetSquadId)))
-                val age = ((trailAnchorMs - shot.timestampMs).toFloat() / RADAR_TRAIL_MS).coerceIn(0f, 1f)
-                val tracer = if (fromAttacker) VisorColors.AccentPrimary else VisorColors.Warning
-                val strength = (1f - age) * 0.85f + 0.15f
-                if (shot.weaponStyle == WeaponStyle.MISSILE) {
+    shots.filter { it.timestampMs <= trailAnchor && it.timestampMs >= trailAnchor - RADAR_TRAIL_MS }
+        .forEach { shot ->
+            val fromAttacker = isAttackerSquad(shot.attackerSquadId)
+            val start = positions[shot.attackerSquadId] ?: defaultLinePoint(fromAttacker, shot.attackerSquadId, fieldLeft, fieldRight, fieldTop, fieldH)
+            val end = positions[shot.targetSquadId] ?: defaultLinePoint(!fromAttacker, shot.targetSquadId, fieldLeft, fieldRight, fieldTop, fieldH)
+            val age = ((trailAnchor - shot.timestampMs).toFloat() / RADAR_TRAIL_MS).coerceIn(0f, 1f)
+            val strength = (1f - age) * 0.85f + 0.15f
+            val tracer = if (fromAttacker) VisorColors.AccentHighlight else HoloDefender
+            when (shot.weaponStyle) {
+                WeaponStyle.MISSILE -> {
                     drawLine(
-                        tracer.copy(alpha = 0.32f * strength),
+                        tracer.copy(alpha = 0.34f * strength),
                         start,
                         end,
                         1.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(
-                            floatArrayOf(5.dp.toPx(), 5.dp.toPx()),
-                        ),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx())),
                     )
                     val travel = age.coerceIn(0f, 1f)
                     val missile = Offset(
                         start.x + (end.x - start.x) * travel,
                         start.y + (end.y - start.y) * travel,
                     )
-                    drawCircle(VisorColors.Danger.copy(alpha = strength), 2.2.dp.toPx(), missile)
-                } else {
-                    drawLine(tracer.copy(alpha = 0.18f * strength), start, end, 3.4.dp.toPx())
-                    drawLine(tracer.copy(alpha = 0.92f * strength), start, end, 1.2.dp.toPx())
+                    drawCircle(HoloDefenderAlert.copy(alpha = strength), 2.4.dp.toPx(), missile)
+                    drawLine(
+                        HoloDefenderAlert.copy(alpha = 0.55f * strength),
+                        Offset(missile.x - (end.x - start.x) * 0.05f, missile.y - (end.y - start.y) * 0.05f),
+                        missile,
+                        1.4.dp.toPx(),
+                    )
                 }
-            }
-
-            // Вспышки попаданий: кольцо и гексагон в точке удара.
-            impacts.forEach { impact ->
-                val targetIsDefender = impact.targetSquadId.contains("defender", ignoreCase = true)
-                val hitX = if (targetIsDefender) defenderX - 14.dp.toPx() else attackerX + 14.dp.toPx()
-                val hitY = fieldTop + fieldH * (0.18f + 0.16f * laneOf(impact.targetSquadId))
-                val age = ((trailAnchorMs - impact.timestampMs).toFloat() / IMPACT_TRAIL_MS).coerceIn(0f, 1f)
-                val fade = 1f - age
-                val intensity = impact.hitIntensity.toFloat().coerceIn(0.2f, 1f)
-                drawCircle(
-                    color = VisorColors.AccentHighlight.copy(alpha = 0.70f * fade),
-                    radius = 7.dp.toPx() + 12.dp.toPx() * age,
-                    center = Offset(hitX, hitY),
-                    style = Stroke(1.6.dp.toPx()),
-                )
-                val hexRadius = 5.dp.toPx() * (0.7f + 0.6f * intensity)
-                val hex = Path()
-                for (corner in 0 until 6) {
-                    val angle = (Math.PI / 3.0 * corner - Math.PI / 6.0).toFloat()
-                    val px = hitX + cos(angle) * hexRadius
-                    val py = hitY + sin(angle) * hexRadius
-                    if (corner == 0) hex.moveTo(px, py) else hex.lineTo(px, py)
+                WeaponStyle.PLASMA -> {
+                    drawLine(tracer.copy(alpha = 0.22f * strength), start, end, 4.2.dp.toPx())
+                    drawLine(tracer.copy(alpha = 0.92f * strength), start, end, 1.6.dp.toPx())
+                    val travel = age.coerceIn(0f, 1f)
+                    val head = Offset(
+                        start.x + (end.x - start.x) * travel,
+                        start.y + (end.y - start.y) * travel,
+                    )
+                    drawCircle(tracer.copy(alpha = strength), 2.6.dp.toPx(), head)
+                    drawCircle(Color.White.copy(alpha = 0.75f * strength), 1.1.dp.toPx(), head)
                 }
-                hex.close()
-                drawPath(
-                    hex,
-                    VisorColors.Danger.copy(alpha = 0.75f * fade),
-                    style = Stroke(1.dp.toPx()),
-                )
+                else -> {
+                    drawLine(tracer.copy(alpha = 0.20f * strength), start, end, 2.8.dp.toPx())
+                    drawLine(tracer.copy(alpha = 0.95f * strength), start, end, 1.1.dp.toPx())
+                }
             }
         }
 
-        // Подписи сторон поверх радара, без сырых ID.
-        Row(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(horizontal = 4.dp)) {
-            VisorText("ЭШЕЛОН АТАКИ", style = VisorType.micro, color = VisorColors.AccentPrimary)
-            Spacer(Modifier.weight(1f))
-            VisorText("ЭШЕЛОН ОБОРОНЫ", style = VisorType.micro, color = VisorColors.Warning)
-        }
-        Row(Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(horizontal = 4.dp)) {
-            VisorText(
-                "${attackerFaction.shortTag()} · ${balance.attackerLeft} ЕД.",
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
+    // Вспышки попаданий и щитовые гексагоны.
+    impacts.filter { it.timestampMs <= trailAnchor && it.timestampMs >= trailAnchor - IMPACT_TRAIL_MS }
+        .forEach { impact ->
+            val targetIsDefender = !isAttackerSquad(impact.targetSquadId)
+            val hit = positions[impact.targetSquadId]
+                ?: defaultLinePoint(targetIsDefender, impact.targetSquadId, fieldLeft, fieldRight, fieldTop, fieldH)
+            val age = ((trailAnchor - impact.timestampMs).toFloat() / IMPACT_TRAIL_MS).coerceIn(0f, 1f)
+            val fade = 1f - age
+            val intensity = impact.hitIntensity.toFloat().coerceIn(0.2f, 1f)
+            val impactColor = if (targetIsDefender) HoloDefender else VisorColors.AccentHighlight
+            // Кольцо щита.
+            drawCircle(
+                color = impactColor.copy(alpha = 0.72f * fade),
+                radius = 6.dp.toPx() + 13.dp.toPx() * age,
+                center = hit,
+                style = Stroke(1.6.dp.toPx()),
             )
-            Spacer(Modifier.weight(1f))
-            VisorText(
-                "${balance.defenderLeft} ЕД. · СЕКТОР ОБОРОНЫ",
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
+            // Гексагональная вспышка.
+            val hexRadius = 5.dp.toPx() * (0.7f + 0.6f * intensity)
+            val hex = Path()
+            for (corner in 0 until 6) {
+                val angle = (Math.PI / 3.0 * corner - Math.PI / 6.0).toFloat()
+                val px = hit.x + cos(angle) * hexRadius
+                val py = hit.y + sin(angle) * hexRadius
+                if (corner == 0) hex.moveTo(px, py) else hex.lineTo(px, py)
+            }
+            hex.close()
+            drawPath(
+                hex,
+                HoloDefenderAlert.copy(alpha = 0.78f * fade),
+                style = Stroke(1.dp.toPx()),
             )
         }
+
+    // Подпись стороны у левой оси.
+    drawLine(
+        VisorColors.AccentHighlight.copy(alpha = 0.25f),
+        Offset(attackerAxis, cy - 6.dp.toPx()),
+        Offset(attackerAxis + 10.dp.toPx(), cy),
+        1.dp.toPx(),
+    )
+}
+
+/** Нормированная позиция для старого реплея без манёвров. */
+private fun defaultLinePoint(
+    attackerSide: Boolean,
+    squadId: String,
+    fieldLeft: Float,
+    fieldRight: Float,
+    fieldTop: Float,
+    fieldH: Float,
+): Offset {
+    val lane = (squadId.hashCode() and 0x7FFFFFFF) % 5
+    val fx = if (attackerSide) 0.30f else 0.68f
+    val fy = 0.18f + 0.16f * lane
+    return Offset(
+        fieldLeft + (fieldRight - fieldLeft) * fx,
+        fieldTop + fieldH * fy,
+    )
+}
+
+private fun isAttackerSquad(squadId: String): Boolean =
+    squadId.contains("attacker", ignoreCase = true)
+
+/** Позиция отряда по кубической кривой Безье на момент [playbackMs]. */
+private fun holoUnitPosition(
+    unit: HoloUnit,
+    playbackMs: Long,
+    fieldLeft: Float,
+    fieldRight: Float,
+    fieldTop: Float,
+    fieldBottom: Float,
+): Offset {
+    val fieldW = fieldRight - fieldLeft
+    val fieldH = fieldBottom - fieldTop
+    if (unit.trajectory.size < 2) {
+        return Offset(
+            fieldLeft + fieldW * unit.fallback.x,
+            fieldTop + fieldH * unit.fallback.y,
+        )
     }
+    val t = if (unit.durationMs <= 0L) {
+        1f
+    } else {
+        ((playbackMs - unit.startMs).toFloat() / unit.durationMs.toFloat()).coerceIn(0f, 1f)
+    }
+    val raw = bezierPoint(unit.trajectory, t)
+    // X: -450..450 -> 0.09..0.91 от ширины поля; Y (глубина) -> вертикаль.
+    val nx = (0.5f + raw.x / 1000f).coerceIn(0.08f, 0.92f)
+    val ny = (0.5f + raw.y / 260f).coerceIn(0.14f, 0.86f)
+    return Offset(
+        fieldLeft + fieldW * nx,
+        fieldTop + fieldH * ny,
+    )
+}
+
+private fun bezierPoint(points: List<Offset>, t: Float): Offset {
+    if (points.isEmpty()) return Offset.Zero
+    if (points.size == 1) return points.first()
+    val p0 = points.first()
+    val p3 = points.last()
+    val p1 = points.getOrElse(1) { p0 }
+    val p2 = points.getOrElse(2) { p3 }
+    val u = 1f - t
+    val x = u * u * u * p0.x + 3f * u * u * t * p1.x + 3f * u * t * t * p2.x + t * t * t * p3.x
+    val y = u * u * u * p0.y + 3f * u * u * t * p1.y + 3f * u * t * t * p2.y + t * t * t * p3.y
+    return Offset(x, y)
+}
+
+/**
+ * Отряды для голограммы: манёвры из событий боя, а для старых реплеев без
+ * событий — статичная раскладка по составу сторон.
+ */
+private fun buildHoloUnits(report: BattleReport, groundStartMs: Long?): List<HoloUnit> {
+    val orbitalLimit = groundStartMs ?: Long.MAX_VALUE
+    val maneuvers = report.events.filterIsInstance<SquadManeuver>()
+        .filter { event ->
+            event.timestampMs < orbitalLimit &&
+                (event.shipType != null ||
+                    (event.side == BattleSide.DEFENDER && event.troopType == null))
+        }
+    val fromManeuvers = maneuvers.map { event ->
+        HoloUnit(
+            id = event.squadId,
+            side = event.side,
+            hull = event.shipType?.hull,
+            flagship = event.flagship,
+            trajectory = event.trajectoryControlPoints.map { point ->
+                Offset(point.x.toFloat(), point.z.toFloat())
+            },
+            startMs = event.timestampMs,
+            durationMs = event.durationMs,
+            fallback = Offset(if (event.side == BattleSide.ATTACKER) 0.25f else 0.70f, 0.5f),
+        )
+    }
+    if (fromManeuvers.isNotEmpty()) return fromManeuvers
+
+    // Fallback: по одному силуэту на класс корабля.
+    val result = mutableListOf<HoloUnit>()
+    val attackers = mergedShips(report.survivingAttackerShips, report.attackerLosses.ships)
+    attackers.entries.sortedBy { it.key.id }.forEachIndexed { index, (ship, _) ->
+        val flagship = ship.hull == ShipClass.CARRIER
+        result += HoloUnit(
+            id = "fallback_attacker_${ship.id}",
+            side = BattleSide.ATTACKER,
+            hull = ship.hull,
+            flagship = flagship,
+            trajectory = emptyList(),
+            startMs = 0L,
+            durationMs = 0L,
+            fallback = Offset(
+                if (flagship) 0.12f else 0.26f + (index % 3) * 0.04f,
+                0.24f + (index % 5) * 0.13f,
+            ),
+        )
+    }
+    val defenders = mergedShips(report.survivingDefenderShips, report.defenderLosses.ships)
+    defenders.entries.sortedBy { it.key.id }.forEachIndexed { index, (ship, _) ->
+        val flagship = ship.hull == ShipClass.CARRIER
+        result += HoloUnit(
+            id = "fallback_defender_${ship.id}",
+            side = BattleSide.DEFENDER,
+            hull = ship.hull,
+            flagship = flagship,
+            trajectory = emptyList(),
+            startMs = 0L,
+            durationMs = 0L,
+            fallback = Offset(
+                if (flagship) 0.88f else 0.72f - (index % 3) * 0.04f,
+                0.24f + (index % 5) * 0.13f,
+            ),
+        )
+    }
+    val turrets = report.survivingDefenderTurrets + report.defenderLosses.orbitalDefenseUnits
+    if (turrets > 0) {
+        result += HoloUnit(
+            id = "fallback_defender_orbital_defense",
+            side = BattleSide.DEFENDER,
+            hull = null,
+            flagship = false,
+            trajectory = emptyList(),
+            startMs = 0L,
+            durationMs = 0L,
+            fallback = Offset(0.77f, 0.56f),
+        )
+    }
+    return result
 }
 
 /** Расширяющееся кольцо затухания уничтоженной единицы. */
-private fun DrawScope.drawDestroyFlare(center: Offset, ageMillis: Long) {
+private fun DrawScope.drawDestroyFlare(center: Offset, ageMillis: Long, tint: Color) {
     val age = (ageMillis.toFloat() / DESTROY_TRAIL_MS.toFloat()).coerceIn(0f, 1f)
     drawCircle(
         color = VisorColors.Danger.copy(alpha = 0.85f * (1f - age)),
@@ -746,30 +1132,44 @@ private fun DrawScope.drawDestroyFlare(center: Offset, ageMillis: Long) {
         style = Stroke(1.8.dp.toPx()),
     )
     drawCircle(
-        color = VisorColors.Warning.copy(alpha = 0.55f * (1f - age)),
+        color = tint.copy(alpha = 0.55f * (1f - age)),
         radius = 2.5.dp.toPx() + 5.dp.toPx() * age,
         center = center,
     )
 }
 
-/** Векторные силуэты классов: носитель, истребитель, перехватчик, бомбардировщик, ПВО. */
-private fun DrawScope.drawRadarGlyph(
+/** Векторные силуэты классов на голограмме: носитель-флагман, эскорт, ПВО. */
+private fun DrawScope.drawHoloShipGlyph(
     hull: ShipClass?,
     center: Offset,
     facing: Float,
     color: Color,
     alpha: Float,
+    flagship: Boolean,
 ) {
     val a = alpha.coerceIn(0f, 1f)
     if (a <= 0.01f) return
     val c = color.copy(alpha = a)
     val x = center.x
     val y = center.y
-    val stroke = 1.3.dp.toPx()
+    val scale = if (flagship) 1.35f else 1f
+    val stroke = (if (flagship) 1.6.dp else 1.2.dp).toPx()
     when (hull) {
         ShipClass.CARRIER -> {
-            val length = 14.dp.toPx()
-            val half = 5.5.dp.toPx()
+            val length = 15.dp.toPx() * scale
+            val half = 5.5.dp.toPx() * scale
+            // Флагман: дополнительный пунктирный контур тыла.
+            if (flagship) {
+                drawCircle(
+                    color = c.copy(alpha = a * 0.35f),
+                    radius = length * 0.95f,
+                    center = center,
+                    style = Stroke(
+                        width = 0.8.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())),
+                    ),
+                )
+            }
             val path = Path().apply {
                 moveTo(x - length * facing, y - half)
                 lineTo(x + length * 0.55f * facing, y - half * 0.6f)
@@ -778,8 +1178,8 @@ private fun DrawScope.drawRadarGlyph(
                 lineTo(x - length * facing, y + half)
                 close()
             }
+            drawPath(path, c.copy(alpha = a * 0.20f))
             drawPath(path, c, style = Stroke(stroke))
-            // Палуба и ангарные линии.
             drawLine(
                 c.copy(alpha = a * 0.65f),
                 Offset(x - length * 0.7f * facing, y - half * 0.35f),
@@ -792,11 +1192,11 @@ private fun DrawScope.drawRadarGlyph(
                 Offset(x + length * 0.7f * facing, y + half * 0.35f),
                 0.9.dp.toPx(),
             )
-            drawCircle(c, 1.5.dp.toPx(), Offset(x - length * 0.15f * facing, y))
+            drawCircle(c, 1.6.dp.toPx(), Offset(x - length * 0.15f * facing, y))
         }
         ShipClass.FIGHTER -> {
-            val length = 11.dp.toPx()
-            val half = 5.dp.toPx()
+            val length = 11.dp.toPx() * scale
+            val half = 5.dp.toPx() * scale
             val path = Path().apply {
                 moveTo(x + length * facing, y)
                 lineTo(x - length * 0.8f * facing, y - half)
@@ -804,11 +1204,12 @@ private fun DrawScope.drawRadarGlyph(
                 lineTo(x - length * 0.8f * facing, y + half)
                 close()
             }
+            drawPath(path, c.copy(alpha = a * 0.18f))
             drawPath(path, c, style = Stroke(stroke))
         }
         ShipClass.INTERCEPTOR -> {
-            val length = 12.dp.toPx()
-            val half = 3.6.dp.toPx()
+            val length = 12.dp.toPx() * scale
+            val half = 3.6.dp.toPx() * scale
             val path = Path().apply {
                 moveTo(x + length * facing, y)
                 lineTo(x - length * 0.7f * facing, y - half)
@@ -816,6 +1217,7 @@ private fun DrawScope.drawRadarGlyph(
                 lineTo(x - length * 0.7f * facing, y + half)
                 close()
             }
+            drawPath(path, c.copy(alpha = a * 0.18f))
             drawPath(path, c, style = Stroke(stroke))
             drawLine(
                 c.copy(alpha = a * 0.7f),
@@ -825,8 +1227,8 @@ private fun DrawScope.drawRadarGlyph(
             )
         }
         ShipClass.BOMBER -> {
-            val length = 9.dp.toPx()
-            val half = 4.6.dp.toPx()
+            val length = 9.dp.toPx() * scale
+            val half = 4.6.dp.toPx() * scale
             val path = Path().apply {
                 moveTo(x + length * facing, y - half * 0.5f)
                 lineTo(x + length * 0.4f * facing, y - half)
@@ -836,24 +1238,29 @@ private fun DrawScope.drawRadarGlyph(
                 lineTo(x + length * facing, y + half * 0.5f)
                 close()
             }
+            drawPath(path, c.copy(alpha = a * 0.18f))
             drawPath(path, c, style = Stroke(stroke))
-            // Два двигателя в корме.
             drawCircle(c.copy(alpha = a * 0.8f), 1.5.dp.toPx(), Offset(x - length * 0.75f * facing, y - half * 0.45f))
             drawCircle(c.copy(alpha = a * 0.8f), 1.5.dp.toPx(), Offset(x - length * 0.75f * facing, y + half * 0.45f))
         }
         ShipClass.CARGO -> {
-            val length = 8.dp.toPx()
-            val half = 3.6.dp.toPx()
-            val left = if (facing >= 0f) x - length else x - length
+            val length = 8.dp.toPx() * scale
+            val half = 3.6.dp.toPx() * scale
+            drawRect(
+                color = c.copy(alpha = a * 0.18f),
+                topLeft = Offset(x - length, y - half),
+                size = Size(length * 2f, half * 2f),
+            )
             drawRect(
                 color = c,
-                topLeft = Offset(left, y - half),
+                topLeft = Offset(x - length, y - half),
                 size = Size(length * 2f, half * 2f),
                 style = Stroke(stroke),
             )
         }
         null -> {
-            // Турель ПВО: основание, стволы и захват цели.
+            // Орбитальная оборона: основание, стволы и сектор захвата.
+            drawCircle(c.copy(alpha = a * 0.14f), 5.4.dp.toPx(), center)
             drawCircle(c, 4.6.dp.toPx(), center, style = Stroke(stroke))
             drawCircle(c.copy(alpha = a * 0.55f), 1.6.dp.toPx(), center)
             drawLine(
@@ -881,426 +1288,233 @@ private fun DrawScope.drawRadarGlyph(
     }
 }
 
-/** Раскладка единиц стороны по классам с отметками гибели из таймлайна. */
-private fun radarGlyphs(
-    ships: Map<ShipType, Int>,
-    turrets: Int,
-    events: List<BattleVisualEvent>,
-    sideToken: String,
-): List<RadarGlyph> {
-    val perClass = linkedMapOf<ShipClass, Int>()
-    ships.entries.sortedBy { it.key.id }.forEach { (ship, count) ->
-        if (count > 0) perClass[ship.hull] = (perClass[ship.hull] ?: 0) + count
-    }
-    val ordered = mutableListOf<Pair<ShipClass?, Int>>()
-    perClass.entries.sortedBy { it.key.ordinal }.forEach { ordered += it.key to it.value }
-    if (turrets > 0) ordered += null to turrets
-    if (ordered.isEmpty()) return emptyList()
-
-    val marks = ordered.map { (_, count) -> MutableList<Long?>(count.coerceAtLeast(0)) { null } }
-    val totalUnits = marks.sumOf { it.size }
-    var cursor = 0
-    events.filterIsInstance<UnitDestroyed>()
-        .filter { it.squadId.contains(sideToken, ignoreCase = true) }
-        .sortedBy { it.timestampMs }
-        .forEach { event ->
-            repeat(event.unitsLost.coerceAtLeast(0)) {
-                if (cursor < totalUnits) {
-                    var index = cursor
-                    for (group in marks) {
-                        if (index < group.size) {
-                            group[index] = event.timestampMs
-                            break
-                        }
-                        index -= group.size
-                    }
-                }
-                cursor++
-            }
-        }
-    return ordered.mapIndexed { index, (hull, count) ->
-        RadarGlyph(hull = hull, total = count.coerceAtLeast(0), destroyedMarks = marks[index])
-    }
-}
-
-/** Остаток щита стороны на момент [playbackMs] из последнего попадания. */
-private fun shieldAt(report: BattleReport, playbackMs: Long, sideToken: String): Float {
-    val impact = report.events.filterIsInstance<ShieldImpact>()
-        .filter { it.timestampMs <= playbackMs && it.targetSquadId.contains(sideToken, ignoreCase = true) }
-        .maxByOrNull { it.timestampMs }
-    return (impact?.remainingShieldRatio ?: 1.0).toFloat().coerceIn(0f, 1f)
-}
-
-// ---------------------------------------------------------------------------------------------
-// ШТУРМ ПОВЕРХНОСТИ // СКАН СЕКТОРА
-// ---------------------------------------------------------------------------------------------
-
-@Composable
-private fun GroundPhaseTab(
-    report: BattleReport,
-    playbackMs: Long,
-    progress: Float,
-    accent: Color,
-) {
-    val sectors = report.groundSectors
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (sectors.isEmpty()) {
-            VisorPanelShell(accent = accent, modifier = Modifier.fillMaxWidth()) {
-                VisorText("ШТУРМ ПОВЕРХНОСТИ · НЕТ ДАННЫХ", style = VisorType.label, color = accent)
-                VisorText(
-                    "В этом реплее наземная фаза не проводилась или сохранена старой версией.",
-                    style = VisorType.micro,
-                    color = VisorColors.TextSecondary,
-                    maxLines = 2,
-                )
-            }
-            return@Column
-        }
-        VisorPanelShell(accent = accent, modifier = Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                VisorText("4 ТАКТИЧЕСКИХ СЕКТОРА", style = VisorType.label, color = VisorColors.TextPrimary)
-                val capturedCount = sectors.count { it.status == GroundSectorStatus.CAPTURED }
-                val breachedCount = sectors.count { it.status == GroundSectorStatus.BREACHED }
-                VisorBadge(
-                    text = "ЗАХВАЧЕНО $capturedCount / ${sectors.size}",
-                    color = when {
-                        capturedCount > 0 -> VisorColors.Danger
-                        breachedCount > 0 -> VisorColors.Warning
-                        else -> VisorColors.Gas
-                    },
-                )
-            }
-            VisorText(
-                "Урон зданиям мягкий и ступенчатый: лёгкий налёт 5–10%, тяжёлый бой 15–20%, " +
-                    "захват 30–40%. Здания не сносятся в ноль.",
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
-                maxLines = 3,
-            )
-        }
-
-        GroundAssaultScan(
-            report = report,
-            playbackMs = playbackMs,
-            progress = progress,
-            accent = accent,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 168.dp),
-        )
-
-        // Легенда секторов: реальные постройки и статус каждого узла.
-        sectors.chunked(2).forEach { rowSectors ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                rowSectors.forEach { sector ->
-                    SectorLegendChip(sector = sector, modifier = Modifier.weight(1f))
-                }
-                if (rowSectors.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-
-        sectors.forEach { sector ->
-            SectorCard(sector = sector, accent = accent)
-        }
-        if (report.buildingDamage.isNotEmpty()) {
-            VisorPanelShell(accent = VisorColors.Warning, modifier = Modifier.fillMaxWidth()) {
-                VisorText("СОСТОЯНИЕ ПОСТРОЕК", style = VisorType.label, color = VisorColors.Warning)
-                report.buildingDamage.forEach { damage ->
-                    BuildingIntegrityRow(damage)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SectorLegendChip(sector: GroundSectorReport, modifier: Modifier = Modifier) {
-    val condition = sectorCondition(sector)
-    val color = sectorConditionColor(condition)
-    VisorPanelShell(accent = color, modifier = modifier, contentPadding = PaddingValues(6.dp)) {
-        VisorText(sector.sector.displayName, style = VisorType.micro, color = VisorColors.TextPrimary, maxLines = 1)
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VisorBadge(text = condition.label, color = color)
-            VisorText(
-                "УРОН ${sector.damagePercent}%",
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
 /**
- * Тактический скан сектора поверхности планеты.
- *
- * Сетка 2×2 построена по реальным секторам `GroundAssault` из отчёта боя:
- * зоны высадки, маркеры отрядов десанта/мехов/техники, вспышки штурма и
- * цветовой статус каждого сектора. Строго 2D Compose Canvas.
+ * Наземная фаза на той же 2D-голограмме: скан секторов поверхности,
+ * зона высадки, маркеры отрядов и прогресс захвата из `GroundProgress`.
  */
-@Composable
-private fun GroundAssaultScan(
+private fun DrawScope.drawGroundHolo(
     report: BattleReport,
     playbackMs: Long,
-    progress: Float,
+    groundStartMs: Long,
     accent: Color,
-    modifier: Modifier = Modifier,
+    fieldLeft: Float,
+    fieldRight: Float,
+    fieldTop: Float,
+    fieldBottom: Float,
 ) {
-    val sectors = report.groundSectors
-    val sectorByIndex = remember(report) {
-        sectors.associateBy { it.sector.ordinal }
-    }
-    val squadKinds = remember(report) {
-        (report.survivingAttackerTroops.keys + report.attackerLosses.troops.keys)
-            .distinct()
-            .sortedBy { it.ordinal }
-    }
-    val landingProgress = progress.coerceIn(0f, 1f)
+    val fieldW = fieldRight - fieldLeft
+    val fieldH = fieldBottom - fieldTop
+    val landingX = fieldLeft + fieldW * 0.07f
+    val mapLeft = fieldLeft + fieldW * 0.17f
+    val mapRight = fieldRight - 2.dp.toPx()
+    val gap = 5.dp.toPx()
+    val cellW = ((mapRight - mapLeft) - gap) / 2f
+    val cellH = (fieldH - gap) / 2f
+    val sectorByIndex = report.groundSectors.associateBy { it.sector.ordinal }
 
-    Box(
-        modifier
-            .background(VisorColors.BgDeep.copy(alpha = 0.72f), RoundedCornerShape(3.dp))
-            .padding(4.dp),
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val topBand = 13.dp.toPx()
-            val bottomBand = 13.dp.toPx()
-            val fieldTop = topBand
-            val fieldBottom = (h - bottomBand).coerceAtLeast(fieldTop + 1.dp.toPx())
-            val fieldH = fieldBottom - fieldTop
-            // Полоса зоны высадки слева.
-            val landingX = w * 0.075f
-            val mapLeft = w * 0.17f
-            val mapRight = w * 0.985f
-            val gap = 5.dp.toPx()
-            val cellW = ((mapRight - mapLeft) - gap) / 2f
-            val cellH = (fieldH - gap) / 2f
+    // Горизонтальные линии сканирования поверхности.
+    var scanY = fieldTop
+    var row = 0
+    while (scanY <= fieldBottom) {
+        drawLine(
+            VisorColors.BorderSubtle.copy(alpha = if (row % 4 == 0) 0.22f else 0.10f),
+            Offset(fieldLeft, scanY),
+            Offset(fieldRight, scanY),
+            0.6.dp.toPx(),
+        )
+        scanY += 11.dp.toPx()
+        row++
+    }
+    // Коридор высадки.
+    drawLine(
+        VisorColors.AccentHighlight.copy(alpha = 0.40f),
+        Offset(landingX, fieldTop + 4.dp.toPx()),
+        Offset(landingX, fieldBottom - 4.dp.toPx()),
+        1.dp.toPx(),
+        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
+    )
+    for (zone in 0 until 3) {
+        val zy = fieldTop + fieldH * (0.22f + 0.28f * zone)
+        val marker = Path().apply {
+            moveTo(landingX - 3.5.dp.toPx(), zy - 3.dp.toPx())
+            lineTo(landingX + 4.5.dp.toPx(), zy)
+            lineTo(landingX - 3.5.dp.toPx(), zy + 3.dp.toPx())
+            close()
+        }
+        drawPath(marker, VisorColors.AccentHighlight.copy(alpha = 0.80f))
+    }
 
-            // Сканирующие линии поверхности.
-            var scanY = fieldTop
-            while (scanY < fieldBottom) {
+    fun cellCenter(index: Int): Offset {
+        val col = index % 2
+        val cellRow = index / 2
+        return Offset(
+            mapLeft + col * (cellW + gap) + cellW / 2f,
+            fieldTop + cellRow * (cellH + gap) + cellH / 2f,
+        )
+    }
+
+    GroundSectorId.entries.forEach { sectorId ->
+        val index = sectorId.ordinal
+        val col = index % 2
+        val cellRow = index / 2
+        val left = mapLeft + col * (cellW + gap)
+        val top = fieldTop + cellRow * (cellH + gap)
+        val sectorReport = sectorByIndex[index]
+        val condition = sectorReport?.let { sectorCondition(it) }
+        val color = when (condition) {
+            SectorCondition.DESTROYED -> VisorColors.Danger
+            SectorCondition.DAMAGED -> HoloDefender
+            SectorCondition.INTACT -> VisorColors.AccentHighlight
+            null -> VisorColors.BorderSubtle
+        }
+        drawRect(
+            color = color.copy(alpha = if (sectorReport != null) 0.12f else 0.04f),
+            topLeft = Offset(left, top),
+            size = Size(cellW, cellH),
+        )
+        drawRect(
+            color = color.copy(alpha = if (sectorReport != null) 0.78f else 0.32f),
+            topLeft = Offset(left, top),
+            size = Size(cellW, cellH),
+            style = Stroke(1.dp.toPx()),
+        )
+        val tick = 5.dp.toPx()
+        drawLine(color, Offset(left, top), Offset(left + tick, top), 1.6.dp.toPx())
+        drawLine(color, Offset(left, top), Offset(left, top + tick), 1.6.dp.toPx())
+        drawLine(color, Offset(left + cellW, top + cellH), Offset(left + cellW - tick, top + cellH), 1.6.dp.toPx())
+        drawLine(color, Offset(left + cellW, top + cellH), Offset(left + cellW, top + cellH - tick), 1.6.dp.toPx())
+        if (sectorReport != null && condition != null && condition != SectorCondition.INTACT) {
+            var hatch = left + 4.dp.toPx()
+            while (hatch < left + cellW - 2.dp.toPx()) {
                 drawLine(
-                    VisorColors.BorderSubtle.copy(alpha = 0.16f),
-                    Offset(mapLeft, scanY),
-                    Offset(mapRight, scanY),
-                    0.5.dp.toPx(),
+                    color.copy(alpha = 0.22f),
+                    Offset(hatch, top + cellH - 2.dp.toPx()),
+                    Offset(hatch + 6.dp.toPx(), top + 2.dp.toPx()),
+                    0.7.dp.toPx(),
                 )
-                scanY += 10.dp.toPx()
+                hatch += 9.dp.toPx()
             }
-            // Зона высадки: пунктирный коридор и три метки.
-            drawLine(
-                VisorColors.AccentPrimary.copy(alpha = 0.35f),
-                Offset(landingX, fieldTop + 4.dp.toPx()),
-                Offset(landingX, fieldBottom - 4.dp.toPx()),
-                1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
+            val pulse = ((playbackMs % 900L).toFloat() / 900f).coerceIn(0f, 1f)
+            drawCircle(
+                color = color.copy(alpha = 0.55f * (1f - pulse)),
+                radius = 8.dp.toPx() + 16.dp.toPx() * pulse,
+                center = cellCenter(index),
+                style = Stroke(1.4.dp.toPx()),
             )
-            for (zone in 0 until 3) {
-                val zy = fieldTop + fieldH * (0.22f + 0.28f * zone)
-                val marker = Path().apply {
-                    moveTo(landingX - 3.5.dp.toPx(), zy - 3.dp.toPx())
-                    lineTo(landingX + 4.5.dp.toPx(), zy)
-                    lineTo(landingX - 3.5.dp.toPx(), zy + 3.dp.toPx())
+        }
+    }
+
+    // Прогресс наземной фазы по событиям `GroundProgress`.
+    val transition = report.events.filterIsInstance<PhaseTransition>()
+        .firstOrNull { it.newPhase == BattlePhase.GROUND_ASSAULT }
+    val lastProgress = report.events.filterIsInstance<GroundProgress>()
+        .filter { it.timestampMs <= playbackMs }
+        .maxByOrNull { it.timestampMs }
+    val durationMs = when {
+        transition != null && transition.durationMs > 0L -> transition.durationMs
+        report.events.isNotEmpty() -> {
+            val end = report.events.maxOfOrNull { it.timestampMs } ?: groundStartMs
+            (end - groundStartMs).coerceAtLeast(1_000L)
+        }
+        else -> 1_000L
+    }
+    val localProgress = ((playbackMs - groundStartMs).toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    val capturedShare = if (lastProgress != null && lastProgress.sectorsTotal > 0) {
+        lastProgress.sectorsCaptured.toFloat() / lastProgress.sectorsTotal.toFloat()
+    } else {
+        localProgress
+    }
+
+    // Маркеры десанта: высадка слева -> сектора поверхности.
+    val troopKinds = (report.survivingAttackerTroops.keys + report.attackerLosses.troops.keys)
+        .distinct()
+        .sortedBy { it.ordinal }
+    troopKinds.forEachIndexed { index, troop ->
+        val start = Offset(landingX + 6.dp.toPx(), fieldTop + fieldH * (0.22f + 0.28f * (index % 3)))
+        val targetIndex = if (report.groundSectors.isEmpty()) index % 4
+        else report.groundSectors[index % report.groundSectors.size].sector.ordinal
+        val end = cellCenter(targetIndex)
+        val startAt = 0.08f + 0.10f * index
+        val travel = ((localProgress - startAt) / 0.55f).coerceIn(0f, 1f)
+        val eased = travel * travel * (3f - 2f * travel)
+        val position = Offset(
+            start.x + (end.x - start.x) * eased,
+            start.y + (end.y - start.y) * eased,
+        )
+        drawLine(
+            VisorColors.AccentHighlight.copy(alpha = 0.24f),
+            start,
+            position,
+            1.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())),
+        )
+        val markerColor = when (troop) {
+            TroopType.INFANTRY -> VisorColors.AccentHighlight
+            TroopType.MECH -> accent
+            TroopType.SIEGE_TANK -> HoloDefender
+        }
+        when (troop) {
+            TroopType.INFANTRY -> drawCircle(
+                markerColor.copy(alpha = 0.92f),
+                3.2.dp.toPx(),
+                position,
+                style = Stroke(1.4.dp.toPx()),
+            )
+            TroopType.MECH -> {
+                val tri = Path().apply {
+                    moveTo(position.x, position.y - 4.dp.toPx())
+                    lineTo(position.x + 3.6.dp.toPx(), position.y + 3.dp.toPx())
+                    lineTo(position.x - 3.6.dp.toPx(), position.y + 3.dp.toPx())
                     close()
                 }
-                drawPath(marker, VisorColors.AccentHighlight.copy(alpha = 0.75f))
+                drawPath(tri, markerColor.copy(alpha = 0.92f), style = Stroke(1.4.dp.toPx()))
             }
-
-            fun cellCenter(index: Int): Offset {
-                val col = index % 2
-                val row = index / 2
-                return Offset(
-                    mapLeft + col * (cellW + gap) + cellW / 2f,
-                    fieldTop + row * (cellH + gap) + cellH / 2f,
-                )
-            }
-
-            // Четыре сектора построек.
-            GroundSectorId.entries.forEach { sectorId ->
-                val index = sectorId.ordinal
-                val col = index % 2
-                val row = index / 2
-                val left = mapLeft + col * (cellW + gap)
-                val top = fieldTop + row * (cellH + gap)
-                val reportForSector = sectorByIndex[index]
-                val condition = reportForSector?.let { sectorCondition(it) } ?: SectorCondition.INTACT
-                val color = if (reportForSector == null) VisorColors.BorderSubtle
-                else sectorConditionColor(condition)
-                val observed = reportForSector != null
-                drawRect(
-                    color = color.copy(alpha = if (observed) 0.12f else 0.04f),
-                    topLeft = Offset(left, top),
-                    size = Size(cellW, cellH),
-                )
-                drawRect(
-                    color = color.copy(alpha = if (observed) 0.72f else 0.30f),
-                    topLeft = Offset(left, top),
-                    size = Size(cellW, cellH),
-                    style = Stroke(1.dp.toPx()),
-                )
-                // Уголки-засечки сектора.
-                val tick = 5.dp.toPx()
-                val tickColor = color.copy(alpha = 0.95f)
-                drawLine(tickColor, Offset(left, top), Offset(left + tick, top), 1.6.dp.toPx())
-                drawLine(tickColor, Offset(left, top), Offset(left, top + tick), 1.6.dp.toPx())
-                drawLine(tickColor, Offset(left + cellW, top + cellH), Offset(left + cellW - tick, top + cellH), 1.6.dp.toPx())
-                drawLine(tickColor, Offset(left + cellW, top + cellH), Offset(left + cellW, top + cellH - tick), 1.6.dp.toPx())
-                // Штриховка повреждённого/разрушенного сектора.
-                if (observed && condition != SectorCondition.INTACT) {
-                    var hatch = left + 4.dp.toPx()
-                    while (hatch < left + cellW - 2.dp.toPx()) {
-                        drawLine(
-                            color.copy(alpha = 0.20f),
-                            Offset(hatch, top + cellH - 2.dp.toPx()),
-                            Offset(hatch + 6.dp.toPx(), top + 2.dp.toPx()),
-                            0.7.dp.toPx(),
-                        )
-                        hatch += 9.dp.toPx()
-                    }
-                }
-                // Пульс штурма в секторе.
-                if (observed && condition != SectorCondition.INTACT) {
-                    val pulse = ((playbackMs % 900L).toFloat() / 900f).coerceIn(0f, 1f)
-                    drawCircle(
-                        color = color.copy(alpha = 0.55f * (1f - pulse)),
-                        radius = 8.dp.toPx() + 16.dp.toPx() * pulse,
-                        center = cellCenter(index),
-                        style = Stroke(1.4.dp.toPx()),
-                    )
-                }
-            }
-
-            // Маркеры отрядов десанта/мехов/техники: высадка -> сектор.
-            val targets = if (sectors.isEmpty()) emptyList() else sectors
-            squadKinds.forEachIndexed { index, troop ->
-                val start = Offset(landingX + 6.dp.toPx(), fieldTop + fieldH * (0.22f + 0.28f * (index % 3)))
-                val targetIndex = if (targets.isEmpty()) index % 4
-                else targets[index % targets.size].sector.ordinal
-                val end = cellCenter(targetIndex)
-                val startAt = 0.08f + 0.10f * index
-                val travel = ((landingProgress - startAt) / 0.55f).coerceIn(0f, 1f)
-                val eased = travel * travel * (3f - 2f * travel)
-                val position = Offset(
-                    start.x + (end.x - start.x) * eased,
-                    start.y + (end.y - start.y) * eased,
-                )
-                drawLine(
-                    VisorColors.AccentHighlight.copy(alpha = 0.22f),
-                    start,
-                    position,
-                    1.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())),
-                )
-                val markerColor = when (troop) {
-                    TroopType.INFANTRY -> VisorColors.AccentPrimary
-                    TroopType.MECH -> VisorColors.AccentHighlight
-                    TroopType.SIEGE_TANK -> VisorColors.Warning
-                }
-                when (troop) {
-                    TroopType.INFANTRY -> drawCircle(
-                        markerColor.copy(alpha = 0.92f),
-                        3.2.dp.toPx(),
-                        position,
-                        style = Stroke(1.4.dp.toPx()),
-                    )
-                    TroopType.MECH -> {
-                        val tri = Path().apply {
-                            moveTo(position.x, position.y - 4.dp.toPx())
-                            lineTo(position.x + 3.6.dp.toPx(), position.y + 3.dp.toPx())
-                            lineTo(position.x - 3.6.dp.toPx(), position.y + 3.dp.toPx())
-                            close()
-                        }
-                        drawPath(tri, markerColor.copy(alpha = 0.92f), style = Stroke(1.4.dp.toPx()))
-                    }
-                    TroopType.SIEGE_TANK -> drawRect(
-                        color = markerColor.copy(alpha = 0.92f),
-                        topLeft = Offset(position.x - 3.4.dp.toPx(), position.y - 2.6.dp.toPx()),
-                        size = Size(6.8.dp.toPx(), 5.2.dp.toPx()),
-                        style = Stroke(1.4.dp.toPx()),
-                    )
-                }
-                if (eased > 0.92f) {
-                    drawCircle(
-                        color = markerColor.copy(alpha = 0.35f),
-                        radius = 6.dp.toPx(),
-                        center = position,
-                        style = Stroke(1.dp.toPx()),
-                    )
-                }
-            }
-        }
-
-        Row(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(horizontal = 4.dp)) {
-            VisorText("ЗОНЫ ВЫСАДКИ", style = VisorType.micro, color = VisorColors.AccentHighlight)
-            Spacer(Modifier.weight(1f))
-            VisorText("СКАН СЕКТОРА ПОВЕРХНОСТИ", style = VisorType.micro, color = accent)
-        }
-        Row(Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(horizontal = 4.dp)) {
-            VisorText(
-                "УЦЕЛЕЛ · ПОВРЕЖДЁН · РАЗРУШЕН",
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
+            TroopType.SIEGE_TANK -> drawRect(
+                color = markerColor.copy(alpha = 0.92f),
+                topLeft = Offset(position.x - 3.4.dp.toPx(), position.y - 2.6.dp.toPx()),
+                size = Size(6.8.dp.toPx(), 5.2.dp.toPx()),
+                style = Stroke(1.4.dp.toPx()),
             )
-            Spacer(Modifier.weight(1f))
-            VisorText(
-                "ОТРЯДОВ ${squadKinds.size}",
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
+        }
+        if (eased > 0.92f) {
+            drawCircle(
+                color = markerColor.copy(alpha = 0.35f),
+                radius = 6.dp.toPx(),
+                center = position,
+                style = Stroke(1.dp.toPx()),
             )
         }
     }
+
+    // Полоса захвата секторов внизу поля.
+    val barY = fieldBottom - 2.dp.toPx()
+    drawLine(
+        VisorColors.BorderSubtle.copy(alpha = 0.65f),
+        Offset(mapLeft, barY),
+        Offset(mapRight, barY),
+        2.dp.toPx(),
+    )
+    drawLine(
+        if (capturedShare > 0f) HoloDefenderAlert.copy(alpha = 0.90f) else VisorColors.AccentHighlight,
+        Offset(mapLeft, barY),
+        Offset(mapLeft + (mapRight - mapLeft) * capturedShare.coerceIn(0f, 1f), barY),
+        2.dp.toPx(),
+    )
 }
 
-@Composable
-private fun SectorCard(sector: GroundSectorReport, accent: Color) {
-    val condition = sectorCondition(sector)
-    val statusColor = sectorConditionColor(condition)
-    VisorPanelShell(accent = statusColor, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VisorText(sector.sector.displayName, style = VisorType.label, color = VisorColors.TextPrimary)
-            VisorBadge(text = condition.label, color = statusColor)
-        }
-        VisorText(
-            if (sector.buildings.isEmpty()) "ЗДАНИЙ НЕТ" else sector.buildings.joinToString(" · "),
-            style = VisorType.micro,
-            color = VisorColors.TextSecondary,
-            maxLines = 2,
-        )
-        VisorStatWell(Modifier.fillMaxWidth()) {
-            VisorText("УРОН ${sector.damagePercent}%", style = VisorType.micro, color = statusColor)
-            Box(Modifier.weight(1f))
-            VisorText(
-                "ЦЕЛОСТНОСТЬ ${(100 - sector.damagePercent).coerceIn(0, 100)}%",
-                style = VisorType.micro,
-                color = VisorColors.TextPrimary,
-            )
-        }
-        VisorProgressBar(
-            fraction = ((100 - sector.damagePercent).coerceIn(0, 100)).toFloat() / 100f,
-            fillColor = when (condition) {
-                SectorCondition.DESTROYED -> VisorColors.Danger
-                SectorCondition.DAMAGED -> VisorColors.Warning
-                SectorCondition.INTACT -> VisorColors.Gas
-            },
-            height = 4.dp,
-        )
-    }
+/** Момент перехода к наземному штурму из событий или отчёта. */
+private fun groundAssaultStartMs(report: BattleReport): Long? {
+    val transition = report.events.filterIsInstance<PhaseTransition>()
+        .firstOrNull { it.newPhase == BattlePhase.GROUND_ASSAULT }
+    if (transition != null) return transition.timestampMs
+    if (report.groundSectors.isEmpty() && report.groundRounds <= 0) return null
+    val last = report.events.maxOfOrNull { it.timestampMs } ?: return null
+    return if (last > 0L) last / 2L else null
 }
+
+// ---------------------------------------------------------------------------------------------
+// ВСПОМОГАТЕЛЬНЫЕ БЛОКИ ОТЧЁТА
+// ---------------------------------------------------------------------------------------------
 
 @Composable
 private fun BuildingIntegrityRow(damage: BuildingDamageReport) {
@@ -1332,85 +1546,6 @@ private fun sectorConditionColor(condition: SectorCondition): Color = when (cond
     SectorCondition.INTACT -> VisorColors.Gas
     SectorCondition.DAMAGED -> VisorColors.Warning
     SectorCondition.DESTROYED -> VisorColors.Danger
-}
-
-// ---------------------------------------------------------------------------------------------
-// СВОДКА
-// ---------------------------------------------------------------------------------------------
-
-@Composable
-private fun SummaryTab(report: BattleReport, outcome: String, accent: Color) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        VisorPanelShell(accent = accent, modifier = Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    VisorText(report.operationKind.title, style = VisorType.label, color = accent)
-                    VisorText(
-                        report.targetName.ifBlank { "СЕКТОР" }.uppercase(),
-                        style = VisorType.micro,
-                        color = VisorColors.TextSecondary,
-                    )
-                }
-                VisorBadge(text = outcome, color = accent)
-            }
-            VisorText(
-                "РАУНДЫ: ${report.spaceRounds} КОСМ. / ${report.groundRounds} НАЗ.",
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
-            )
-            if (report.flagshipFate.isNotBlank()) {
-                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.BorderSubtle))
-                VisorText(
-                    report.flagshipFate.uppercase(),
-                    style = VisorType.micro,
-                    color = VisorColors.Warning,
-                    maxLines = 3,
-                )
-            }
-        }
-
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            LossesWell(
-                title = "ПОТЕРИ АТАКУЮЩЕГО",
-                color = VisorColors.AccentPrimary,
-                ships = report.attackerLosses.ships,
-                troops = report.attackerLosses.troops,
-                turrets = 0,
-                modifier = Modifier.weight(1f),
-            )
-            LossesWell(
-                title = "ПОТЕРИ ЗАЩИТНИКА",
-                color = VisorColors.Warning,
-                ships = report.defenderLosses.ships,
-                troops = report.defenderLosses.troops,
-                turrets = report.defenderLosses.orbitalDefenseUnits,
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        VisorPanelShell(accent = VisorColors.VesperaAccent, modifier = Modifier.fillMaxWidth()) {
-            VisorText("ТРОФЕИ И НАГРАДЫ", style = VisorType.micro, color = VisorColors.VesperaAccent)
-            val loot = report.lootedResources
-            val hasRewards = loot.metal > 0.5 || loot.gas > 0.5 || loot.crystals > 0.5 || report.rewardVoidCores > 0
-            if (hasRewards) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (loot.metal > 0.5) VisorText("+${formatAmount(loot.metal)} MTL", style = VisorType.label, color = VisorColors.Metal)
-                    if (loot.gas > 0.5) VisorText("+${formatAmount(loot.gas)} GAS", style = VisorType.label, color = VisorColors.Gas)
-                    if (loot.crystals > 0.5) VisorText("+${formatAmount(loot.crystals)} CRY", style = VisorType.label, color = VisorColors.Crystals)
-                    if (report.rewardVoidCores > 0) VisorText("+${report.rewardVoidCores} VC", style = VisorType.label, color = VisorColors.VoidCores)
-                }
-            } else {
-                VisorText("РЕСУРСЫ НЕ ЗАХВАЧЕНЫ", style = VisorType.micro, color = VisorColors.TextSecondary)
-            }
-        }
-    }
 }
 
 @Composable
@@ -1564,74 +1699,74 @@ fun BattleSummaryDialog(
                         .padding(bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                VisorText(
-                    "РАУНДЫ: ${report.spaceRounds} КОСМ. / ${report.groundRounds} НАЗ.",
-                    style = VisorType.micro,
-                    color = VisorColors.TextSecondary,
-                )
-                if (!report.isPlanetCaptured) {
                     VisorText(
-                        when {
-                            report.homeSystemProtected -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · РОДНАЯ СИСТЕМА ЗАЩИЩЕНА"
-                            noLandingTroops -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · ДЕСАНТ НЕ ВЫСАЖЕН"
-                            outcome == "ПОБЕДА" -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · ОРБИТУ УДЕРЖАЛ ГАРНИЗОН"
-                            else -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · АТАКА ОТБИТА"
-                        },
+                        "РАУНДЫ: ${report.spaceRounds} КОСМ. / ${report.groundRounds} НАЗ.",
                         style = VisorType.micro,
-                        color = VisorColors.Warning,
-                        maxLines = 2,
+                        color = VisorColors.TextSecondary,
                     )
-                }
-                if (report.flagshipFate.isNotBlank()) {
-                    VisorText(
-                        report.flagshipFate.uppercase(),
-                        style = VisorType.micro,
-                        color = VisorColors.Warning,
-                        maxLines = 3,
-                    )
-                }
-                if (report.groundSectors.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!report.isPlanetCaptured) {
                         VisorText(
-                            "СЕКТОРЫ: УДЕРЖАНО ${report.groundSectors.count { it.status == GroundSectorStatus.HELD }} · " +
-                                "ПРОРВАНО ${report.groundSectors.count { it.status == GroundSectorStatus.BREACHED }} · " +
-                                "ЗАХВАЧЕНО ${report.groundSectors.count { it.status == GroundSectorStatus.CAPTURED }}",
+                            when {
+                                report.homeSystemProtected -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · РОДНАЯ СИСТЕМА ЗАЩИЩЕНА"
+                                noLandingTroops -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · ДЕСАНТ НЕ ВЫСАЖЕН"
+                                outcome == "ПОБЕДА" -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · ОРБИТУ УДЕРЖАЛ ГАРНИЗОН"
+                                else -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · АТАКА ОТБИТА"
+                            },
                             style = VisorType.micro,
-                            color = VisorColors.TextPrimary,
+                            color = VisorColors.Warning,
                             maxLines = 2,
                         )
                     }
-                    val totalDamage = report.buildingDamage.sumOf { it.damagePercent }
-                    if (totalDamage > 0) {
+                    if (report.flagshipFate.isNotBlank()) {
                         VisorText(
-                            "ЗДАНИЯ: МЯГКИЙ УРОН ${report.buildingDamage.minOf { it.damagePercent }}–" +
-                                "${report.buildingDamage.maxOf { it.damagePercent }}% · ИНТЕГРАЛЬНОСТЬ СОХРАНЕНА",
+                            report.flagshipFate.uppercase(),
                             style = VisorType.micro,
-                            color = VisorColors.TextSecondary,
-                            maxLines = 2,
+                            color = VisorColors.Warning,
+                            maxLines = 3,
+                        )
+                    }
+                    if (report.groundSectors.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            VisorText(
+                                "СЕКТОРЫ: УДЕРЖАНО ${report.groundSectors.count { it.status == GroundSectorStatus.HELD }} · " +
+                                    "ПРОРВАНО ${report.groundSectors.count { it.status == GroundSectorStatus.BREACHED }} · " +
+                                    "ЗАХВАЧЕНО ${report.groundSectors.count { it.status == GroundSectorStatus.CAPTURED }}",
+                                style = VisorType.micro,
+                                color = VisorColors.TextPrimary,
+                                maxLines = 2,
+                            )
+                        }
+                        val totalDamage = report.buildingDamage.sumOf { it.damagePercent }
+                        if (totalDamage > 0) {
+                            VisorText(
+                                "ЗДАНИЯ: МЯГКИЙ УРОН ${report.buildingDamage.minOf { it.damagePercent }}–" +
+                                    "${report.buildingDamage.maxOf { it.damagePercent }}% · ИНТЕГРАЛЬНОСТЬ СОХРАНЕНА",
+                                style = VisorType.micro,
+                                color = VisorColors.TextSecondary,
+                                maxLines = 2,
+                            )
+                        }
+                    }
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.BorderSubtle))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LossesWell(
+                            title = "ПОТЕРИ АТАКУЮЩЕГО",
+                            color = VisorColors.AccentPrimary,
+                            ships = report.attackerLosses.ships,
+                            troops = report.attackerLosses.troops,
+                            turrets = 0,
+                            modifier = Modifier.weight(1f),
+                        )
+                        LossesWell(
+                            title = "ПОТЕРИ ЗАЩИТНИКА",
+                            color = VisorColors.Warning,
+                            ships = report.defenderLosses.ships,
+                            troops = report.defenderLosses.troops,
+                            turrets = report.defenderLosses.orbitalDefenseUnits,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.BorderSubtle))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LossesWell(
-                        title = "ПОТЕРИ АТАКУЮЩЕГО",
-                        color = VisorColors.AccentPrimary,
-                        ships = report.attackerLosses.ships,
-                        troops = report.attackerLosses.troops,
-                        turrets = 0,
-                        modifier = Modifier.weight(1f),
-                    )
-                    LossesWell(
-                        title = "ПОТЕРИ ЗАЩИТНИКА",
-                        color = VisorColors.Warning,
-                        ships = report.defenderLosses.ships,
-                        troops = report.defenderLosses.troops,
-                        turrets = report.defenderLosses.orbitalDefenseUnits,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (onWatchReplay != null) {
                         // [V43] Тёмное стекло Visor вместо сплошной яркой заливки.
