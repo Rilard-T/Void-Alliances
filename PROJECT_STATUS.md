@@ -1,6 +1,6 @@
 # PROJECT_STATUS.md — Void Alliances: Starlight
 
-## `[V47]` — свободная трапеция ресурсов, `UnifiedBottomDock`, чистка HUD и окна `ECHO`
+## `[V47]` — свободная трапеция ресурсов, `UnifiedBottomDock`, чистка HUD и окна `ECHO` (ревизия кода `72e3c1e`)
 
 - **Проверка:** `gradle test` и `gradle -p androidApp compileDebugKotlin` **не запускались**: в рабочей машине нет JDK, Gradle и Android SDK (`gradle: command not found`, `java: command not found`). Проверены импорты, баланс `{} () []` всех изменённых файлов и чтение диффа. На устройстве и в Preview не смотрел.
 - **Верхняя трапеция (`HudChrome.kt`, `HudTunerConfig.kt`):**
