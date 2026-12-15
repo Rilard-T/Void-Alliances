@@ -1,6 +1,7 @@
 package com.voidalliances.app.ui.hud
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,7 +42,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.voidalliances.app.R
 import com.voidalliances.app.audio.TacticalAudioEngine
 import com.voidalliances.app.audio.TacticalSound
+import kotlin.math.atan2
 
 /**
  * [V41] Новый каркас HUD на готовых PNG-ассетах (`res/drawable-nodpi/`).
@@ -366,9 +368,22 @@ fun SciFiTopBar(
         // раздуться на весь экран. Строка растёт под крупнейший элемент тюнера.
         val btnScale = if (maxActions > 4) tuner.galaxyTabsScale.coerceIn(0.4f, 2.5f) else 1f
         val topBtnHeightDp = tuner.topButtonsSizeDp * 0.88f * btnScale
-        // [A1-visual] Ширина трапеции: `~38–42%` кадра, но не больше свободного
-        // места, чтобы не наехать на профиль и 6 правых кнопок `ГАЛАКТИКИ`.
-        val resMaxWidth = (maxWidth.value * 0.42f).coerceAtLeast(360f)
+        // [V47] Жёсткий потолок `42%` убран: трапеция ограничена только реальным
+        // свободным местом между профилем и правым блоком кнопок (зазор 12 dp).
+        val shownActions = actions.take(maxActions)
+        val actionCount = shownActions.size.coerceAtLeast(1)
+        val desiredBtnW = tuner.topButtonsSizeDp * 1.06f * btnScale
+        val buttonsBlockWidth = desiredBtnW * actionCount +
+            tuner.topButtonsGapDp * (actionCount - 1)
+        val centerX = maxWidth.value / 2f
+        val profileRight = tuner.profileWidthDp + tuner.profileOffsetX.coerceAtLeast(0f)
+        val buttonsLeft = maxWidth.value - buttonsBlockWidth -
+            tuner.topButtonsOffsetX.coerceAtLeast(0f)
+        val freeHalf = minOf(
+            centerX - (profileRight + 12f),
+            (buttonsLeft - 12f) - centerX,
+        )
+        val resMaxWidth = (freeHalf * 2f).coerceAtLeast(360f)
         val resWidth = tuner.resTrapezoidMinWidthDp.coerceIn(360f, resMaxWidth)
         Row(
             Modifier
@@ -468,11 +483,11 @@ fun SciFiTopBar(
                     .tunerTarget(TunerTarget.RESOURCES),
             ) {
                 Row(
-                    Modifier.padding(horizontal = 14.dp).fillMaxHeight(),
+                    Modifier.padding(horizontal = 26.dp).fillMaxHeight(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    // [V43-final] `Σ` в светящемся кружке слева от `MTL`.
+                    // [V47] `Σ` строго внутри левой части трапеции.
                     if (onSigmaClick != null) {
                         HudPressSurface(
                             onClick = onSigmaClick,
@@ -496,38 +511,25 @@ fun SciFiTopBar(
                                 ChromeLabel("Σ", HudType.Tab, color = HudTokens.BorderActive, scale = resText)
                             }
                         }
-                        Box(
-                            Modifier
-                                .width(1.dp)
-                                .height(20.dp)
-                                .background(HudTokens.BorderDefault),
-                        )
                     }
-                    // [A1-visual] `MTL`, `GAS`, `CRY`, `VC` распределены
-                    // равномерно по всей ширине трапеции.
-                    Row(
-                        Modifier.weight(1f).fillMaxHeight(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        resources.forEach { resource ->
-                            // [V41-polish2] Только иконка и сумма: без `MTL/GAS/CRY/VC`.
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                if (resource.untinted) {
-                                    HudAssetIcon(resource.icon, tuner.resIconSizeDp.dp)
-                                } else {
-                                    HudGlyph(resource.icon, tuner.resIconSizeDp.dp, resource.tint)
-                                }
-                                ChromeLabel(
-                                    resource.value,
-                                    HudType.ResourceValue,
-                                    color = resource.tint,
-                                    scale = resText,
-                                )
+                    // [V47] Все 5 элементов (`Σ`, `MTL`, `GAS`, `CRY`, `VC`) равномерно
+                    // распределены по всей внутренней ширине трапеции.
+                    resources.forEach { resource ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (resource.untinted) {
+                                HudAssetIcon(resource.icon, tuner.resIconSizeDp.dp)
+                            } else {
+                                HudGlyph(resource.icon, tuner.resIconSizeDp.dp, resource.tint)
                             }
+                            ChromeLabel(
+                                resource.value,
+                                HudType.ResourceValue,
+                                color = resource.tint,
+                                scale = resText,
+                            )
                         }
                     }
                 }
@@ -673,11 +675,8 @@ fun BottomDockOrb(
 /**
  * Нижний док V41 для всех трёх режимов.
  *
- * Слева — `ОПЕРАЦИИ` на `hud_ops_btn_bg` с янтарным индикатором (`+ ДОМ` в
- * Галактике, утилиты в Базе), в центре — `hud_bottom_dock_bg` с шаром
- * активного режима, справа — карточка `ФЛОТ` на `hud_fleet_card_bg`.
- *
- * Док сам учитывает вырез экрана (`safeDrawing`) и держит отступ `14 x 8 dp`.
+ * Совместимая обёртка над [UnifiedBottomDock]: старые вызовы сохраняют
+ * сигнатуру, но геометрия дока собирается заново в одном координатном блоке.
  */
 @Composable
 fun SciFiBottomDock(
@@ -692,70 +691,303 @@ fun SciFiBottomDock(
     onBaseActionClick: (() -> Unit)? = null,
     fleetCount: String? = null,
     onFleetClick: (() -> Unit)? = null,
-    /** [V43-final] Док крупнее: орб `58 dp` заметно выступает над крыльями. */
+    /** Сохранено для совместимости: высота дока считается из геометрии. */
     height: Dp = 64.dp,
 ) {
+    UnifiedBottomDock(
+        selected = selected,
+        onSelect = onSelect,
+        modifier = modifier,
+        opsCount = opsCount,
+        opsExpanded = opsExpanded,
+        onOpsClick = onOpsClick,
+        onHomeClick = onHomeClick,
+        baseActionLabel = baseActionLabel,
+        onBaseActionClick = onBaseActionClick,
+        fleetCount = fleetCount,
+        onFleetClick = onFleetClick,
+    )
+}
+
+private const val DOCK_WING_CHAMFER_DP = 14f
+private const val DOCK_ORB_GLOW_FACTOR = 1.12f
+private const val DOCK_LABEL_BOTTOM_DP = 8f
+private const val DOCK_ORB_LABEL_CLEARANCE_DP = 5f
+
+/** Внешний радиус свечения шара дока в dp HUD-масштаба. */
+private fun unifiedDockOrbOuterRadiusDp(tuner: HudTunerConfig): Float =
+    tuner.dockOrbSizeDp * tuner.dockOrbScale * 0.5f * DOCK_ORB_GLOW_FACTOR
+
+/** Половина ширины дока по нижней внешней кромке крыльев (dp HUD-масштаба). */
+private fun unifiedDockHalfWidthDp(tuner: HudTunerConfig): Float =
+    unifiedDockOrbOuterRadiusDp(tuner) +
+        tuner.dockWingGapDp.coerceAtLeast(0f) +
+        tuner.dockWingWidthDp * tuner.dockWingScale +
+        DOCK_WING_CHAMFER_DP
+
+/**
+ * [V47] Единый нижний док: один координатный блок, прижатый к нижней кромке.
+ *
+ * Все три подписи лежат на одной базовой линии `8 dp` от края экрана.
+ * Центральный шар поднят так, чтобы даже его внешнее свечение заканчивалось
+ * выше букв подписи. Крылья рисуются аналитическим `Path` с точной дугой
+ * `arcTo` вокруг шара (радиус `orbOuterRadius + dockWingGapDp`), а внешние
+ * нижние скосы стыкуются с линией визора.
+ */
+@Composable
+fun UnifiedBottomDock(
+    selected: HudTab,
+    onSelect: (HudTab) -> Unit,
+    modifier: Modifier = Modifier,
+    opsCount: Int = 0,
+    opsExpanded: Boolean = false,
+    onOpsClick: (() -> Unit)? = null,
+    onHomeClick: (() -> Unit)? = null,
+    baseActionLabel: String? = null,
+    onBaseActionClick: (() -> Unit)? = null,
+    fleetCount: String? = null,
+    onFleetClick: (() -> Unit)? = null,
+) {
+    val tuner = LocalHudTuner.current
     val others = HudTab.entries.filter { it != selected }
     val wingStart = others.getOrNull(0)
     val wingEnd = others.getOrNull(1)
-    // [V44] Живые метрики нижнего дока из `HUD & 3D TUNER`.
-    val tuner = LocalHudTuner.current
-    val dockHeight = tuner.dockHeightDp.dp
-    val labelText = tuner.hudLabelTextScale
+    val labelScale = tuner.hudLabelTextScale
+    val labelHeightDp = 13f * labelScale
+    val orbSizeDp = (tuner.dockOrbSizeDp * tuner.dockOrbScale).coerceAtLeast(24f)
+    val orbOuterRadiusDp = orbSizeDp * 0.5f * DOCK_ORB_GLOW_FACTOR
+    val innerArcRadiusDp = orbOuterRadiusDp + tuner.dockWingGapDp.coerceAtLeast(0f)
+    val wingWidthDp = (tuner.dockWingWidthDp * tuner.dockWingScale).coerceAtLeast(40f)
+    val wingHeightDp = (tuner.dockWingHeightDp * tuner.dockWingScale).coerceAtLeast(28f)
+    val labelTopFromBottom = DOCK_LABEL_BOTTOM_DP + labelHeightDp
+    val orbCenterFromBottom = labelTopFromBottom + DOCK_ORB_LABEL_CLEARANCE_DP + orbOuterRadiusDp
+    val dockHeightDp = orbCenterFromBottom + orbOuterRadiusDp
+    val footHalfDp = minOf(44f * labelScale, innerArcRadiusDp * 0.86f)
+    val wingIconSizeDp = (tuner.dockWingIconSizeDp * tuner.dockWingScale).coerceAtLeast(16f)
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            // [V45] Без системного safeDrawing: отступ HUD только через tuner.safeLeftDp.
-            .padding(
-                start = tuner.safeLeftDp.dp,
-                end = tuner.safeRightDp.dp,
-                top = 0.dp,
-                bottom = tuner.bottomMarginDp.dp,
-            ),
-    ) {
-        // [V43-fit] Один `Row` вместо трёх наложенных слоёв: кнопки слева,
-        // трапеция дока и карточка `ФЛОТ` делят ширину и не перекрываются.
-        val compact = maxWidth < 900.dp
-        val orbSizeDp = tuner.dockOrbSizeDp * tuner.dockOrbScale
-        val wingHeightDp = tuner.dockWingHeightDp * tuner.dockWingScale
-        // [V46] Запас высоты дока: шар + нижнее свечение + подпись активного экрана
-        // всегда помещаются над нижним краем экрана без обрезки.
-        val orbLiftExtraDp = (tuner.dockOrbLiftDp - 12f).coerceAtLeast(0f)
-        val orbBlockHeightDp = orbSizeDp + tuner.dockOrbLabelGapDp + orbLiftExtraDp + 24f
-        val dockRowHeightDp = maxOf(
-            tuner.dockHeightDp,
-            wingHeightDp + 8f,
-            orbBlockHeightDp + 6f,
-            tuner.opsChipHeightDp + 8f,
-            tuner.fleetCardHeightDp + 8f,
-        )
-        Row(
-            Modifier.fillMaxWidth().height(dockRowHeightDp.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            // Слева: операции, `ДОМ` и утилита БАЗЫ.
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                Row(
-                    // [A1] Небольшой зазор от угла рамки визора: чип `ОПЕРАЦИИ`
-                    // больше не липнет к скошенному углу.
-                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    BoxWithConstraints(modifier.fillMaxWidth().height(dockHeightDp.dp)) {
+        val widthDp = maxWidth.value
+        val cxDp = widthDp / 2f + tuner.dockOffsetX
+        Canvas(Modifier.matchParentSize()) {
+            val H = size.height
+            val ww = wingWidthDp.dp.toPx()
+            val wh = wingHeightDp.dp.toPx()
+            val R = innerArcRadiusDp.dp.toPx()
+            val ch = DOCK_WING_CHAMFER_DP.dp.toPx()
+            val foot = footHalfDp.dp.toPx().coerceAtMost(R * 0.9f)
+            val arcCxDefault = (cxDp + tuner.dockOrbOffsetX).dp.toPx()
+            val orbScreenY = dockHeightDp - orbCenterFromBottom + tuner.dockOrbOffsetY
+            val arcCyDefault = orbScreenY.dp.toPx()
+
+            fun wingPath(left: Boolean, centerX: Float, centerY: Float): Path {
+                val top = H - wh
+                val dyTop = (top - centerY).coerceIn(-R, R)
+                val topHalf = kotlin.math.sqrt((R * R - dyTop * dyTop).coerceAtLeast(0f))
+                val delta = kotlin.math.sqrt((R * R - foot * foot).coerceAtLeast(0f))
+                val endY = (centerY + delta).coerceAtMost(H - 2f)
+                val oval = Rect(centerX - R, centerY - R, centerX + R, centerY + R)
+                val path = Path()
+                if (left) {
+                    val outerBottomX = centerX - R - ww - ch
+                    val outerTopX = centerX - R - ww
+                    val innerTopX = centerX - topHalf
+                    path.moveTo(outerBottomX, H)
+                    path.lineTo(outerTopX, top)
+                    path.lineTo(innerTopX, top)
+                    val startDeg = Math.toDegrees(
+                        atan2((top - centerY).toDouble(), (innerTopX - centerX).toDouble()),
+                    ).toFloat()
+                    val endDeg = Math.toDegrees(
+                        atan2((endY - centerY).toDouble(), (-foot).toDouble()),
+                    ).toFloat()
+                    var sweep = endDeg - startDeg
+                    if (sweep > 0f) sweep -= 360f
+                    path.arcTo(oval, startDeg, sweep, false)
+                    path.lineTo(centerX - foot, H)
+                } else {
+                    val outerBottomX = centerX + R + ww + ch
+                    val outerTopX = centerX + R + ww
+                    val innerTopX = centerX + topHalf
+                    path.moveTo(outerBottomX, H)
+                    path.lineTo(outerTopX, top)
+                    path.lineTo(innerTopX, top)
+                    val startDeg = Math.toDegrees(
+                        atan2((top - centerY).toDouble(), (innerTopX - centerX).toDouble()),
+                    ).toFloat()
+                    val endDeg = Math.toDegrees(
+                        atan2((endY - centerY).toDouble(), foot.toDouble()),
+                    ).toFloat()
+                    var sweep = endDeg - startDeg
+                    if (sweep < 0f) sweep += 360f
+                    path.arcTo(oval, startDeg, sweep, false)
+                    path.lineTo(centerX + foot, H)
+                }
+                path.close()
+                return path
+            }
+
+            val fill = Brush.verticalGradient(
+                listOf(
+                    HudTokens.PanelBgTop.copy(alpha = 0.96f),
+                    HudTokens.PanelBgBottom.copy(alpha = 0.98f),
+                ),
+            )
+            val border = HudTokens.BorderActive.copy(alpha = 0.72f * tuner.panelBorderAlpha)
+            val stroke = Stroke(width = 1.2.dp.toPx())
+            if (wingStart != null) {
+                val leftX = arcCxDefault + tuner.dockLeftWingOffsetX.dp.toPx()
+                val leftY = arcCyDefault + tuner.dockLeftWingOffsetY.dp.toPx()
+                val leftPath = wingPath(true, leftX, leftY)
+                drawPath(leftPath, brush = fill)
+                drawPath(leftPath, color = border, style = stroke)
+            }
+            if (wingEnd != null) {
+                val rightX = arcCxDefault + tuner.dockRightWingOffsetX.dp.toPx()
+                val rightY = arcCyDefault + tuner.dockRightWingOffsetY.dp.toPx()
+                val rightPath = wingPath(false, rightX, rightY)
+                drawPath(rightPath, brush = fill)
+                drawPath(rightPath, color = border, style = stroke)
+            }
+        }
+        Box(Modifier.matchParentSize()) {
+            // Центральный шар: центр поднят над подписями с запасом 5 dp.
+            val orbCx = cxDp + tuner.dockOrbOffsetX
+            val orbTopDp = dockHeightDp - orbCenterFromBottom + tuner.dockOrbOffsetY - orbSizeDp / 2f
+            BottomDockOrb(
+                icon = dockIcon(selected),
+                label = selected.label,
+                modifier = Modifier.offset(
+                    x = (orbCx - orbSizeDp / 2f).dp,
+                    y = orbTopDp.dp,
+                ),
+                size = orbSizeDp.dp,
+            )
+            // Подпись активного режима на общей базовой линии 8 dp.
+            Box(
+                modifier = Modifier
+                    .offset(
+                        x = (cxDp - 80f).dp,
+                        y = (dockHeightDp - DOCK_LABEL_BOTTOM_DP - labelHeightDp).dp,
+                    )
+                    .width(160.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                ChromeLabel(
+                    selected.label,
+                    HudType.Tab,
+                    color = HudTokens.BorderActive,
+                    scale = labelScale,
+                )
+            }
+            // Левое крыло: иконка по центру над подписью, само крыло кликабельно.
+            wingStart?.let { tab ->
+                Box(
+                    Modifier
+                        .offset(
+                            x = (cxDp - innerArcRadiusDp - wingWidthDp +
+                                tuner.dockLeftWingOffsetX).dp,
+                            y = (dockHeightDp - wingHeightDp + tuner.dockLeftWingOffsetY).dp,
+                        )
+                        .size(width = wingWidthDp.dp, height = wingHeightDp.dp),
                 ) {
+                    HudPressSurface(
+                        onClick = { onSelect(tab) },
+                        modifier = Modifier.matchParentSize().tunerTarget(TunerTarget.DOCK_LEFT_WING),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        Column(
+                            Modifier.padding(bottom = DOCK_LABEL_BOTTOM_DP.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            HudAssetIcon(dockIcon(tab), wingIconSizeDp.dp)
+                            ChromeLabel(
+                                tab.label,
+                                HudType.Tab,
+                                color = HudTokens.TextSecondary,
+                                scale = labelScale,
+                            )
+                        }
+                    }
+                }
+            }
+            // Правое крыло.
+            wingEnd?.let { tab ->
+                Box(
+                    Modifier
+                        .offset(
+                            x = (cxDp + innerArcRadiusDp +
+                                tuner.dockRightWingOffsetX).dp,
+                            y = (dockHeightDp - wingHeightDp + tuner.dockRightWingOffsetY).dp,
+                        )
+                        .size(width = wingWidthDp.dp, height = wingHeightDp.dp),
+                ) {
+                    HudPressSurface(
+                        onClick = { onSelect(tab) },
+                        modifier = Modifier.matchParentSize().tunerTarget(TunerTarget.DOCK_RIGHT_WING),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        Column(
+                            Modifier.padding(bottom = DOCK_LABEL_BOTTOM_DP.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            HudAssetIcon(dockIcon(tab), wingIconSizeDp.dp)
+                            ChromeLabel(
+                                tab.label,
+                                HudType.Tab,
+                                color = HudTokens.TextSecondary,
+                                scale = labelScale,
+                            )
+                        }
+                    }
+                }
+            }
+            // Нижний левый блок: `◄ ДОМ` слева, `ОПЕРАЦИИ` справа, равного размера.
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 4.dp, bottom = 4.dp)
+                    .offset(x = tuner.opsOffsetX.dp, y = tuner.opsOffsetY.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val chipW = (tuner.opsChipHeightDp *
+                    (tuner.opsChipWidthDp / OPS_CHIP_REFERENCE_HEIGHT_DP)).dp
+                val chipH = tuner.opsChipHeightDp.dp
+                if (onHomeClick != null) {
+                    HudPressSurface(
+                        onClick = onHomeClick,
+                        modifier = Modifier.size(width = chipW, height = chipH),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        HudAssetBg(
+                            HudAssets.HomeBtnBg,
+                            Modifier.matchParentSize(),
+                            contentScale = ContentScale.FillBounds,
+                        )
+                        Row(
+                            Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            HudGlyph(HudIcons.HomeArrow, 16.dp, HudTokens.BorderActive)
+                            ChromeLabel(
+                                "◄ ДОМ",
+                                HudType.Tab,
+                                color = HudTokens.TextPrimary,
+                                scale = labelScale,
+                            )
+                        }
+                    }
+                }
+                if (onOpsClick != null) {
                     HudPressSurface(
                         onClick = onOpsClick,
                         modifier = Modifier
-                            // [A1] Ширина следует за высотой (пропорция `150 : 38`):
-                            // при любом пресете HUD плашка держит форму и не сплющивается.
-                            .width(
-                                (tuner.opsChipHeightDp *
-                                    (tuner.opsChipWidthDp / OPS_CHIP_REFERENCE_HEIGHT_DP)).dp,
-                            )
-                            .height(tuner.opsChipHeightDp.dp)
-                            .offset(x = tuner.opsOffsetX.dp, y = tuner.opsOffsetY.dp)
+                            .size(width = chipW, height = chipH)
                             .tunerTarget(TunerTarget.OPS_CHIP),
-                        contentAlignment = Alignment.CenterStart,
+                        contentAlignment = Alignment.Center,
                     ) {
                         HudAssetBg(
                             HudAssets.OpsBtnBg,
@@ -763,16 +995,16 @@ fun SciFiBottomDock(
                             contentScale = ContentScale.FillBounds,
                         )
                         Row(
-                            Modifier.padding(horizontal = 14.dp),
+                            Modifier.padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            HudGlyph(HudIcons.Bolt, 17.dp, HudTokens.BorderActive)
+                            HudGlyph(HudIcons.Bolt, 16.dp, HudTokens.BorderActive)
                             ChromeLabel(
                                 "ОПЕРАЦИИ · $opsCount",
                                 HudType.Tab,
                                 color = HudTokens.TextPrimary,
-                                scale = labelText,
+                                scale = labelScale,
                             )
                         }
                         if (opsCount > 0) {
@@ -782,300 +1014,77 @@ fun SciFiBottomDock(
                             )
                         }
                     }
-                    if (onHomeClick != null) {
-                        HudPressSurface(
-                            onClick = onHomeClick,
-                            modifier = Modifier.height(tuner.opsChipHeightDp.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            HudAssetBg(
-                                HudAssets.HomeBtnBg,
-                                Modifier.matchParentSize(),
-                                contentScale = ContentScale.FillBounds,
-                            )
-                            Row(
-                                Modifier.padding(horizontal = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                HudGlyph(HudIcons.HomeArrow, 17.dp, HudTokens.BorderActive)
-                                ChromeLabel(
-                                    "ДОМ",
-                                    HudType.Tab,
-                                    color = HudTokens.TextPrimary,
-                                    scale = labelText,
-                                )
-                            }
-                        }
-                    }
-                    if (baseActionLabel != null && onBaseActionClick != null) {
-                        HudPressSurface(
-                            onClick = onBaseActionClick,
-                            modifier = Modifier.size(tuner.opsChipHeightDp.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            HudAssetBg(HudAssets.UtilSquareBg, Modifier.matchParentSize())
-                            HudGlyph(HudIcons.Wrench, 18.dp, HudTokens.TextPrimary)
-                        }
+                }
+                if (baseActionLabel != null && onBaseActionClick != null) {
+                    HudPressSurface(
+                        onClick = onBaseActionClick,
+                        modifier = Modifier.size(chipH),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        HudAssetBg(HudAssets.UtilSquareBg, Modifier.matchParentSize())
+                        HudGlyph(HudIcons.Wrench, 18.dp, HudTokens.TextPrimary)
                     }
                 }
             }
-
-            // Центр: `hud_bottom_dock_bg` у нижнего края, крылья соседних режимов и шар.
-            // [V46] Крылья и подпись под шаром выровнены по нижней линии дока, а сам шар
-            // поднят над подписью, поэтому его нижнее кольцо не режется краем экрана.
-            Box(
-                modifier = Modifier
-                    .height(dockRowHeightDp.dp)
-                    .widthIn(min = if (compact) 272.dp else 300.dp)
-                    // [A1-visual] Компенсация нижнего отступа контейнера: корпус
-                    // крыльев стоит вплотную к нижней кромке экрана.
-                    .offset(
-                        x = tuner.dockOffsetX.dp,
-                        y = (tuner.dockOffsetY + tuner.bottomMarginDp).dp,
-                    )
-                    .tunerTarget(TunerTarget.DOCK),
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                Image(
-                    painter = painterResource(HudAssets.BottomDockBg),
-                    contentDescription = null,
+            // Карточка `ФЛОТ`: чистое слово внизу слева, голограмма корабля
+            // по центру/справа, счётчик — компактный бейдж в правом верхнем углу.
+            if (selected != HudTab.BASE) {
+                val fleetW = tuner.fleetCardWidthDp.dp
+                val fleetH = tuner.fleetCardHeightDp.dp
+                HudPressSurface(
+                    onClick = onFleetClick ?: {},
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .matchParentSize(),
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.BottomCenter,
-                )
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.Center,
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 4.dp, bottom = 4.dp)
+                        .offset(x = tuner.fleetOffsetX.dp, y = tuner.fleetOffsetY.dp)
+                        .size(width = fleetW, height = fleetH)
+                        .tunerTarget(TunerTarget.FLEET_CARD),
+                    contentAlignment = Alignment.BottomStart,
                 ) {
-                    wingStart?.let { tab ->
-                        DockWing(
-                            tab = tab,
-                            active = false,
-                            onClick = { onSelect(tab) },
-                            offsetX = tuner.dockLeftWingOffsetX,
-                            offsetY = tuner.dockLeftWingOffsetY,
-                            wingScale = tuner.dockWingScale,
-                            target = TunerTarget.DOCK_LEFT_WING,
-                            // [A1-visual] Арка на правой (внутренней) грани.
-                            cutOnRight = true,
-                            cutRadius = (orbSizeDp / 2f + tuner.dockWingGapDp).dp,
-                        )
-                    }
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                    HudAssetBg(
+                        HudAssets.FleetCardBg,
+                        Modifier.matchParentSize(),
+                        contentScale = ContentScale.FillBounds,
+                    )
+                    HudGlyph(
+                        HudIcons.Fleet,
+                        size = (tuner.fleetCardHeightDp * 0.60f)
+                            .coerceIn(22f, 46f).dp,
+                        tint = HudTokens.BorderActive.copy(alpha = 0.86f),
                         modifier = Modifier
-                            .offset(
-                                x = tuner.dockOrbOffsetX.dp,
-                                y = (tuner.dockOrbOffsetY - orbLiftExtraDp).dp,
-                            )
-                            .tunerTarget(TunerTarget.DOCK_ORB)
-                            .padding(start = (8f + tuner.dockWingGapDp).dp, end = (8f + tuner.dockWingGapDp).dp)
-                            // [A1-visual] Подпись шара на той же нижней базовой
-                            // линии, что подписи крыльев: `8 dp` от края экрана.
-                            .padding(bottom = 8.dp),
-                    ) {
-                        BottomDockOrb(
-                            icon = dockIcon(selected),
-                            label = selected.label,
-                            size = orbSizeDp.dp,
-                        )
-                        Spacer(Modifier.height(tuner.dockOrbLabelGapDp.coerceAtLeast(3f).dp))
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 6.dp),
+                    )
+                    ChromeLabel(
+                        "ФЛОТ",
+                        HudType.Tab,
+                        color = HudTokens.TextPrimary,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 10.dp, bottom = 6.dp),
+                        scale = labelScale,
+                    )
+                    fleetCount?.let { count ->
                         Box(
                             Modifier
-                                .background(HudTokens.PanelBgBottom.copy(alpha = 0.92f), CircleShape)
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                                .align(Alignment.TopEnd)
+                                .padding(top = 3.dp, end = 3.dp)
+                                .widthIn(min = 15.dp)
+                                .height(14.dp)
+                                .background(HudTokens.SlotBg, CircleShape)
+                                .padding(horizontal = 4.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             ChromeLabel(
-                                selected.label,
-                                HudType.Tab,
-                                color = HudTokens.BorderActive,
-                                scale = labelText,
-                            )
-                        }
-                    }
-                    wingEnd?.let { tab ->
-                        DockWing(
-                            tab = tab,
-                            active = false,
-                            onClick = { onSelect(tab) },
-                            offsetX = tuner.dockRightWingOffsetX,
-                            offsetY = tuner.dockRightWingOffsetY,
-                            wingScale = tuner.dockWingScale,
-                            target = TunerTarget.DOCK_RIGHT_WING,
-                            // [A1-visual] Арка на левой (внутренней) грани.
-                            cutOnRight = false,
-                            cutRadius = (orbSizeDp / 2f + tuner.dockWingGapDp).dp,
-                        )
-                    }
-                }
-            }
-
-            // Справа: голографическая карточка `ФЛОТ` (только СИСТЕМА и ГАЛАКТИКА).
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                if (selected != HudTab.BASE) {
-                    HudPressSurface(
-                        onClick = onFleetClick ?: {},
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(bottom = 4.dp)
-                            .size(
-                                width = tuner.fleetCardWidthDp.dp,
-                                height = tuner.fleetCardHeightDp.dp,
-                            )
-                            .offset(x = tuner.fleetOffsetX.dp, y = tuner.fleetOffsetY.dp)
-                            .tunerTarget(TunerTarget.FLEET_CARD),
-                        // [A1-visual] Подпись `ФЛОТ` — в левом нижнем углу:
-                        // текст и иконка больше не лежат поверх голограммы.
-                        contentAlignment = Alignment.BottomStart,
-                    ) {
-                        HudAssetBg(
-                            HudAssets.FleetCardBg,
-                            Modifier.matchParentSize(),
-                            contentScale = ContentScale.FillBounds,
-                        )
-                        Column(
-                            Modifier.padding(start = 10.dp, end = 8.dp, bottom = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(1.dp),
-                        ) {
-                            ChromeLabel(
-                                "ФЛОТ",
-                                HudType.Tab,
+                                count,
+                                HudType.Micro,
                                 color = HudTokens.TextPrimary,
-                                scale = labelText,
+                                scale = labelScale,
                             )
-                            fleetCount?.let {
-                                ChromeLabel(
-                                    it,
-                                    HudType.Numeric,
-                                    color = HudTokens.TextSecondary,
-                                    scale = labelText,
-                                )
-                            }
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-/**
- * [A1-visual] Скошенное крыло дока с вогнутым дуговым вырезом (аркой) на
- * внутренней грани. Арка огибает внешнее кольцо центрального шара с ровным
- * зазором `dockWingGapDp`.
- */
-private class DockWingShape(
-    private val chamfer: Dp,
-    private val cutRadius: Dp,
-    /** `true` — вырез справа (левое крыло), `false` — слева (правое крыло). */
-    private val cutOnRight: Boolean,
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        val ch = with(density) { chamfer.toPx() }
-        val body = Path().apply {
-            moveTo(ch, 0f)
-            lineTo(size.width, 0f)
-            lineTo(size.width, size.height - ch)
-            lineTo(size.width - ch, size.height)
-            lineTo(0f, size.height)
-            close()
-        }
-        val r = with(density) { cutRadius.toPx() }
-        if (r <= 0.01f) return Outline.Generic(body)
-        // Круг с центром во внутреннем верхнем углу: сверху срезается
-        // полукруглая арка под кольцо шара.
-        val cut = Path().apply {
-            addOval(
-                Rect(
-                    left = if (cutOnRight) size.width - r else -r,
-                    top = -r,
-                    right = if (cutOnRight) size.width + r else r,
-                    bottom = r,
-                ),
-            )
-        }
-        return Outline.Generic(Path.combine(PathOperation.Difference, body, cut))
-    }
-}
-
-/** Трапециевидное крыло соседнего режима с тонкими горизонтальными линиями. */
-@Composable
-private fun DockWing(
-    tab: HudTab,
-    active: Boolean,
-    onClick: () -> Unit,
-    offsetX: Float = 0f,
-    offsetY: Float = 0f,
-    wingScale: Float = 1f,
-    target: TunerTarget = TunerTarget.DOCK,
-    /** [A1-visual] Дуговой вырез на правой (внутренней) грани. */
-    cutOnRight: Boolean = false,
-    /** [A1-visual] Радиус арки; `0` — обычная скошенная трапеция. */
-    cutRadius: Dp = 0.dp,
-) {
-    val tuner = LocalHudTuner.current
-    val wingShape = DockWingShape(
-        chamfer = 14.dp,
-        cutRadius = cutRadius,
-        cutOnRight = cutOnRight,
-    )
-    HudPressSurface(
-        onClick = onClick,
-        // [V43-final] Трапеция `46 dp`: крупная иконка сверху и подпись внутри.
-        // [V44] Размеры трапеции и иконки — из `HUD & 3D TUNER`.
-        modifier = Modifier
-            .offset(x = offsetX.dp, y = offsetY.dp)
-            .tunerTarget(target)
-            .height((tuner.dockWingHeightDp * wingScale).dp)
-            .widthIn(min = (tuner.dockWingWidthDp * wingScale).dp)
-            .sciFiChrome(
-                wingShape,
-                active = active,
-                // [V46] Корпус крыльев дока всегда сохраняет скошенную форму, тёмную
-                // заливку и голубую обводку — `hudButtonBorderAlpha` гасит только
-                // внутренние декоративные линии.
-                borderAlpha = if (active) 1f else (0.78f * tuner.panelBorderAlpha).coerceIn(0.45f, 1f),
-                bgAlpha = if (active) 0.96f else (0.88f * tuner.panelBgAlpha).coerceIn(0.60f, 0.96f),
-            )
-            .drawBehind {
-                val inset = 5.dp.toPx()
-                repeat(2) { line ->
-                    val y = size.height * (0.5f + (line - 0.5f) * 0.7f)
-                    drawLine(
-                        color = HudTokens.BorderDefault.copy(alpha = tuner.hudButtonBorderAlpha),
-                        start = Offset(inset, y),
-                        end = Offset(size.width - inset, y),
-                        strokeWidth = 1.dp.toPx(),
-                    )
-                }
-            },
-        // [A1-visual] Подпись крыла на общей нижней базовой линии дока.
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Column(
-            Modifier.padding(horizontal = 10.dp, vertical = 6.dp).padding(bottom = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            // [V44] Крупная иконка режима сверху и подпись снизу внутри трапеции.
-            HudAssetIcon(dockIcon(tab), (tuner.dockWingIconSizeDp * wingScale).dp)
-            ChromeLabel(
-                tab.label,
-                HudType.Tab,
-                scale = tuner.hudLabelTextScale,
-            )
         }
     }
 }
@@ -1121,8 +1130,7 @@ fun VisorEdges(
         // [A1-visual] Ширина вырезa под док в экранных dp: док живёт внутри
         // `HudOverlay` со своим плотным масштабом.
         val hudScale = (maxHeight.value / 640f) * userScale.coerceIn(0.85f, 1.05f)
-        val dockHalfWidthDp =
-            ((tuner.dockWingWidthDp * 2f + tuner.dockOrbSizeDp) * 0.5f + 14f) * hudScale
+        val dockHalfWidthDp = unifiedDockHalfWidthDp(tuner) * hudScale
         // Боковые рейлы по периметру экрана.
         Image(
             painter = painterResource(HudAssets.VisorRailLeft),

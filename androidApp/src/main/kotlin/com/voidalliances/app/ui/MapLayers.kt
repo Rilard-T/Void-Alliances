@@ -1408,6 +1408,9 @@ private const val GALAXY_SAFE_TOP_DP = 84
 private const val GALAXY_SAFE_BOTTOM_DP = 56
 private const val GALAXY_SAFE_SIDE_DP = 20
 
+// [V47] Внешние звёзды галактики: усиленный ореол и чёткие орбитальные кольца.
+private val GALAXY_OUTER_STARS = setOf("VEGA DRIFT", "ORION SPUR", "KEPLER REACH")
+
 private val galaxyCoordRegex = Regex("^\\s*(-?\\d+(?:[.,]\\d+)?)\\s*[,;:\\s]\\s*(-?\\d+(?:[.,]\\d+)?)\\s*$")
 
 /** Невидимая за пределами экрана точка: отсечение (viewport culling). */
@@ -1494,13 +1497,15 @@ private fun DrawScope.drawSpectralStar(
     borderAlpha: Float = 1f,
     /** Детерминированный угол наклона орбитальных колечек. */
     tiltSeed: Float = 0f,
+    /** [V47] `1f` — внешняя звезда с усиленным свечением и кольцами. */
+    outerBoost: Float = 0f,
 ) {
     val scale = when (lod) {
         GalaxyLod.FAR -> 0.88f
         GalaxyLod.MID -> 1.18f
         GalaxyLod.NEAR -> 1.52f
     } * nodeScale.coerceIn(0.3f, 3f)
-    val haloR = starClass.haloRadius * scale * 1.25f
+    val haloR = starClass.haloRadius * scale * (1.25f + 0.35f * outerBoost)
     val coreR = starClass.coreRadius * scale
     val ringAlpha = borderAlpha.coerceIn(0f, 1f)
     val tiltDeg = -28f + ((tiltSeed % 56f) + 56f) % 56f
@@ -1509,9 +1514,12 @@ private fun DrawScope.drawSpectralStar(
     drawCircle(
         brush = Brush.radialGradient(
             colorStops = arrayOf(
-                0.0f to starClass.core.copy(alpha = 0.70f),
-                0.28f to starClass.halo.copy(alpha = if (lod == GalaxyLod.FAR) 0.28f else 0.36f),
-                0.68f to starClass.halo.copy(alpha = 0.08f),
+                0.0f to starClass.core.copy(alpha = (0.70f + 0.20f * outerBoost).coerceAtMost(1f)),
+                0.28f to starClass.halo.copy(
+                    alpha = ((if (lod == GalaxyLod.FAR) 0.28f else 0.36f) + 0.24f * outerBoost)
+                        .coerceAtMost(1f),
+                ),
+                0.68f to starClass.halo.copy(alpha = 0.08f + 0.10f * outerBoost),
                 1.0f to Color.Transparent,
             ),
             center = center,
@@ -1521,6 +1529,22 @@ private fun DrawScope.drawSpectralStar(
         center = center,
     )
 
+    if (outerBoost > 0f) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to starClass.halo.copy(alpha = 0.26f * outerBoost),
+                    0.55f to starClass.halo.copy(alpha = 0.10f * outerBoost),
+                    1.0f to Color.Transparent,
+                ),
+                center = center,
+                radius = haloR * 1.9f,
+            ),
+            radius = haloR * 1.9f,
+            center = center,
+        )
+    }
+
     // Тонкие эллиптические орбитальные колечки вокруг узла (1 на FAR, 2 на MID/NEAR).
     val orbitColor = if (hasOwnColony || selected) ownerColor else starClass.halo
     if (ringAlpha > 0.02f) {
@@ -1528,11 +1552,18 @@ private fun DrawScope.drawSpectralStar(
         val ry1 = rx1 * 0.42f
         withTransform({ rotate(degrees = tiltDeg, pivot = center) }) {
             drawOval(
-                // [A1-fix] Тонкие орбитальные кольца внешних систем заметнее.
-                color = orbitColor.copy(alpha = (if (lod == GalaxyLod.FAR) 0.40f else 0.62f) * ringAlpha),
+                // [V47] Кольца внешних систем ярче и чётче.
+                color = orbitColor.copy(
+                    alpha = ((if (lod == GalaxyLod.FAR) 0.40f else 0.62f) * ringAlpha)
+                        .times(1f + 0.5f * outerBoost)
+                        .coerceAtMost(1f),
+                ),
                 topLeft = Offset(center.x - rx1, center.y - ry1),
                 size = Size(rx1 * 2f, ry1 * 2f),
-                style = Stroke(width = (1.05f * scale).coerceIn(0.8f, 1.8f)),
+                style = Stroke(
+                    width = ((1.05f * scale) * (1f + 0.45f * outerBoost))
+                        .coerceIn(0.8f, 2.4f),
+                ),
             )
         }
         if (lod != GalaxyLod.FAR && (hasOwnColony || selected || isHome || starClass.coreRadius >= 3.8f)) {
@@ -2619,6 +2650,7 @@ fun GalaxyMapLayer(
                     nodeScale = tuner.galaxyNodeScale,
                     borderAlpha = tuner.galaxyBorderAlpha,
                     tiltSeed = (system.id.hashCode() and 0x7fffffff).toFloat(),
+                    outerBoost = if (system.name.uppercase(Locale.US) in GALAXY_OUTER_STARS) 1f else 0f,
                 )
                 if (hasIncomingRaid) {
                     // [A1-fix] На вкладке `АКТИВНОСТЬ` угроза подсвечена сильнее.

@@ -767,9 +767,10 @@ fun VoidAlliancesApp(
     // [HUD v2.1] Экран «Галактика»: фильтры слоёв и мостик к жестам карты
     // (`ДОМ`, поиск, закладки) живут в HUD, а рисует их по-прежнему карта.
     val galaxyMapActions = remember { GalaxyMapActions() }
+    // [V47] «Галактика» — три взаимоисключающие вкладки слоёв.
     var galaxyShowCosmos by remember { mutableStateOf(true) }
-    var galaxyShowAlliances by remember { mutableStateOf(true) }
-    var galaxyShowActivity by remember { mutableStateOf(true) }
+    var galaxyShowAlliances by remember { mutableStateOf(false) }
+    var galaxyShowActivity by remember { mutableStateOf(false) }
     // [A1-fix] Сплэш/проверка обновлений: плавающий тюнер на это время скрыт.
     var splashVisible by remember { mutableStateOf(true) }
 
@@ -2099,21 +2100,32 @@ fun VoidAlliancesApp(
                                             text = "Космос",
                                             compact = true,
                                             active = galaxyShowCosmos,
-                                            onClick = { galaxyShowCosmos = !galaxyShowCosmos },
+                                            onClick = { galaxyShowCosmos = true; galaxyShowAlliances = false; galaxyShowActivity = false },
                                         )
                                         HudChip(
                                             text = "Альянсы",
                                             compact = true,
                                             active = galaxyShowAlliances,
-                                            onClick = { galaxyShowAlliances = !galaxyShowAlliances },
+                                            onClick = { galaxyShowCosmos = false; galaxyShowAlliances = true; galaxyShowActivity = false },
                                         )
                                         HudChip(
                                             text = "Активность",
                                             compact = true,
                                             active = galaxyShowActivity,
-                                            onClick = { galaxyShowActivity = !galaxyShowActivity },
+                                            onClick = { galaxyShowCosmos = false; galaxyShowAlliances = false; galaxyShowActivity = true },
                                         )
                                     }
+                                }
+                                if (!overlayOpen && (galaxyShowAlliances || galaxyShowActivity)) {
+                                    // [V47] Легенда компактно под верхними вкладками,
+                                    // только на вкладках `АЛЬЯНСЫ` / `АКТИВНОСТЬ`.
+                                    GalaxyMapLegend(
+                                        showAlliances = galaxyShowAlliances,
+                                        showActivity = galaxyShowActivity,
+                                        flightCount = state.fleets.count { it.ownerId == state.player.id },
+                                        threatCount = state.activeRaids.count { it.arrivesAt > now } +
+                                            state.anomalies.count { it.isActiveAt(now) },
+                                    )
                                 }
                                 val v41Raid = state.activeRaids
                                     .filter { it.arrivesAt > now }
@@ -2241,17 +2253,6 @@ fun VoidAlliancesApp(
                                 Modifier.padding(bottom = hudBottomInsetAboveOps),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                if (!overlayOpen) {
-                                    // [A1-fix] Компактная полупрозрачная легенда вкладок
-                                    // `АЛЬЯНСЫ` / `АКТИВНОСТЬ` — над `КОЛОНИИ` / `ИМПЕРИЯ`.
-                                    GalaxyMapLegend(
-                                        showAlliances = galaxyShowAlliances,
-                                        showActivity = galaxyShowActivity,
-                                        flightCount = state.fleets.count { it.ownerId == state.player.id },
-                                        threatCount = state.activeRaids.count { it.arrivesAt > now } +
-                                            state.anomalies.count { it.isActiveAt(now) },
-                                    )
-                                }
                                 if (!overlayOpen && ownedPlanets.isNotEmpty()) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         HudChip(
@@ -2353,19 +2354,29 @@ fun VoidAlliancesApp(
                                             text = "Космос",
                                             compact = true,
                                             active = galaxyShowCosmos,
-                                            onClick = { galaxyShowCosmos = !galaxyShowCosmos },
+                                            onClick = { galaxyShowCosmos = true; galaxyShowAlliances = false; galaxyShowActivity = false },
                                         )
                                         HudChip(
                                             text = "Альянсы",
                                             compact = true,
                                             active = galaxyShowAlliances,
-                                            onClick = { galaxyShowAlliances = !galaxyShowAlliances },
+                                            onClick = { galaxyShowCosmos = false; galaxyShowAlliances = true; galaxyShowActivity = false },
                                         )
                                         HudChip(
                                             text = "Активность",
                                             compact = true,
                                             active = galaxyShowActivity,
-                                            onClick = { galaxyShowActivity = !galaxyShowActivity },
+                                            onClick = { galaxyShowCosmos = false; galaxyShowAlliances = false; galaxyShowActivity = true },
+                                        )
+                                    }
+                                    if (galaxyShowAlliances || galaxyShowActivity) {
+                                        // [V47] Легенда компактно под верхними вкладками.
+                                        GalaxyMapLegend(
+                                            showAlliances = galaxyShowAlliances,
+                                            showActivity = galaxyShowActivity,
+                                            flightCount = state.fleets.count { it.ownerId == state.player.id },
+                                            threatCount = state.activeRaids.count { it.arrivesAt > now } +
+                                                state.anomalies.count { it.isActiveAt(now) },
                                         )
                                     }
                                 }
@@ -2484,15 +2495,6 @@ fun VoidAlliancesApp(
                         },
                         bottomStart = {
                             if (!overlayOpen) {
-                                // [A1-fix] Компактная полупрозрачная легенда вкладок
-                                // `АЛЬЯНСЫ` / `АКТИВНОСТЬ` — над `КОЛОНИИ` / `ИМПЕРИЯ`.
-                                GalaxyMapLegend(
-                                    showAlliances = galaxyShowAlliances,
-                                    showActivity = galaxyShowActivity,
-                                    flightCount = state.fleets.count { it.ownerId == state.player.id },
-                                    threatCount = state.activeRaids.count { it.arrivesAt > now } +
-                                        state.anomalies.count { it.isActiveAt(now) },
-                                )
                                 // [HUD v2.1] Единственный экземпляр операций на «Галактике»:
                                 // старый нижний слой удалён полностью.
                                 // [V27-06] `ОПЕРАЦИИ · N` живёт наверху; здесь
@@ -3133,8 +3135,12 @@ fun VoidAlliancesApp(
                     val hudToScreen = (maxHeight / 640.dp).coerceIn(0.5f, 1.25f)
                     // [A1-visual] Шторка `HELIOS PRIME` не пересекает правое крыло дока:
                     // ширина ограничена свободным местом справа от дока + `14 dp`.
-                    val dockHalfScreenDp = (hudTunerConfig.dockWingWidthDp +
-                        hudTunerConfig.dockOrbSizeDp * 0.5f) * (maxHeight / 640.dp)
+                    // [V47] Та же формула ширины, что у `UnifiedBottomDock`.
+                    val dockHalfScreenDp = (
+                        hudTunerConfig.dockWingWidthDp * hudTunerConfig.dockWingScale +
+                            hudTunerConfig.dockOrbSizeDp * hudTunerConfig.dockOrbScale * 0.5f * 1.12f +
+                            hudTunerConfig.dockWingGapDp.coerceAtLeast(0f) + 14f
+                        ) * (maxHeight / 640.dp)
                     val freeRightFraction = 0.5f +
                         ((dockHalfScreenDp.dp + 14.dp) / maxWidth).coerceAtLeast(0f)
                     val drawerWidthFraction = hudTunerConfig.planetDrawerWidthFraction
@@ -4895,15 +4901,15 @@ private fun GalaxyMapLegend(
                 VisorColors.AccentPrimary.copy(alpha = 0.30f),
                 RoundedCornerShape(4.dp),
             )
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
         if (showAlliances) {
-            VisorText("ЗОНЫ ВЛИЯНИЯ", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 1)
-            GalaxyLegendRow(VisorColors.AccentPrimary, "ВАШ АЛЬЯНС")
-            GalaxyLegendRow(VisorColors.RivalAccent, "СОПЕРНИКИ")
-        }
-        if (showActivity) {
+            // [V47] Легенда альянсов — только на вкладке `АЛЬЯНСЫ`.
+            GalaxyLegendRow(VisorColors.AccentPrimary, "МОЙ АЛЬЯНС")
+            GalaxyLegendRow(VisorColors.VesperaAccent, "СОЮЗНИКИ")
+            GalaxyLegendRow(VisorColors.PirateRaid, "КОНФЛИКТ")
+        } else {
             if (flightCount + threatCount == 0) {
                 VisorText(
                     "Активных угроз и перелётов нет",
@@ -4912,7 +4918,6 @@ private fun GalaxyMapLegend(
                     maxLines = 1,
                 )
             } else {
-                VisorText("АКТИВНОСТЬ", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 1)
                 if (flightCount > 0) GalaxyLegendRow(VisorColors.Warning, "ПЕРЕЛЁТЫ · $flightCount")
                 if (threatCount > 0) GalaxyLegendRow(VisorColors.PirateRaid, "УГРОЗЫ · $threatCount")
             }

@@ -109,6 +109,18 @@ import java.util.Locale
 import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
 
+/** [V47] Добыча в час для окна профиля `ECHO` — формат как в окне `ИМПЕРИЯ`. */
+private fun formatEchoRatePerHour(perSecond: Double): String {
+    val perHour = perSecond * com.voidalliances.core.economy.Economy.SECONDS_PER_HOUR
+    return when {
+        perHour >= 10_000.0 -> String.format(Locale.US, "%.1fK", perHour / 1000.0)
+        perHour >= 1_000.0 -> String.format(Locale.US, "%.2fK", perHour / 1000.0)
+        perHour >= 100.0 -> String.format(Locale.US, "%.0f", perHour)
+        perHour >= 10.0 -> String.format(Locale.US, "%.1f", perHour)
+        else -> String.format(Locale.US, "%.2f", perHour)
+    }
+}
+
 object VisorColors {
     // Figma Starlight HUD core tokens
     val BgDeep = Color(0xFF060B14)
@@ -980,7 +992,7 @@ fun ProfileDialog(
                 }
                 Spacer(Modifier.height(4.dp))
                 VisorText(
-                    "ДОБЫЧА/С: MTL ${formatAmount(profile.productionPerSecond.metal)} · GAS ${formatAmount(profile.productionPerSecond.gas)} · CRY ${formatAmount(profile.productionPerSecond.crystals)}",
+                    "ДОБЫЧА/Ч: MTL ${formatEchoRatePerHour(profile.productionPerSecond.metal)}/ч · GAS ${formatEchoRatePerHour(profile.productionPerSecond.gas)}/ч · CRY ${formatEchoRatePerHour(profile.productionPerSecond.crystals)}/ч",
                     style = VisorType.micro,
                     color = VisorColors.TextSecondary,
                     maxLines = 2,

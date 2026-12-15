@@ -488,13 +488,27 @@ fun AnomalyActionContent(
         if (anomalyHint != null) {
             VisorText(anomalyHint, style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
         }
-        VisorPrimaryButton(
-            label = if (peaceful) "СБОР / ИССЛЕДОВАНИЕ" else "БОЕВОЙ ВЫЛЕТ (PvE)",
-            accent = if (peaceful) VisorColors.XylarAccent else accent,
-            enabled = canLaunch && !missingRequired && (peacefulWithoutFlagship || (hasFlagship && hasCombatShip)),
-            onClick = { onRaid(selectedOrigin, selectedFleet) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
-        )
+        val launchEnabled = canLaunch && !missingRequired &&
+            (peacefulWithoutFlagship || (hasFlagship && hasCombatShip))
+        if (peaceful) {
+            // [V47] Тактическая палитра Visor HUD v2.2: глубокий сине-стальной
+            // фон и циановая обводка вместо фиолетовой заливки.
+            VisorGlassButton(
+                label = "СБОР / ИССЛЕДОВАНИЕ",
+                accent = VisorColors.AccentPrimary,
+                enabled = launchEnabled,
+                onClick = { onRaid(selectedOrigin, selectedFleet) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+            )
+        } else {
+            VisorPrimaryButton(
+                label = "БОЕВОЙ ВЫЛЕТ (PvE)",
+                accent = accent,
+                enabled = launchEnabled,
+                onClick = { onRaid(selectedOrigin, selectedFleet) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+            )
+        }
     }
 }
 

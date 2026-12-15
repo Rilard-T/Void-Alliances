@@ -27,8 +27,9 @@ data class HudTunerConfig(
     val topBarHeightDp: Float = 52f,
     val profileWidthDp: Float = 200f,
     val profileScale: Float = 1f,
-    // [A1-visual] Крупная трапеция ресурсов: `~38–42%` кадра, `66 dp` высоты.
-    val resTrapezoidMinWidthDp: Float = 540f,
+    // [V47] Широкая трапеция ресурсов: ограничена только свободным местом
+    // между профилем и правым блоком кнопок, `66 dp` высоты.
+    val resTrapezoidMinWidthDp: Float = 600f,
     val resTrapezoidHeightDp: Float = 66f,
     val resIconSizeDp: Float = 26f,
     val resSigmaSizeDp: Float = 32f,
@@ -281,7 +282,7 @@ object HudTunerSpec {
             { it.profileWidthDp }, { c, v -> c.copy(profileWidthDp = v) }),
         p("profileScale", "Масштаб профиля", HudTunerTab.TOP, 0.4f, 2.5f, 0.05f,
             { it.profileScale }, { c, v -> c.copy(profileScale = v) }),
-        p("resTrapezoidMinWidthDp", "Ширина трапеции ресурсов", HudTunerTab.TOP, 60f, 900f, 5f,
+        p("resTrapezoidMinWidthDp", "Ширина трапеции ресурсов", HudTunerTab.TOP, 360f, 780f, 5f,
             { it.resTrapezoidMinWidthDp }, { c, v -> c.copy(resTrapezoidMinWidthDp = v) }),
         p("resTrapezoidHeightDp", "Высота трапеции ресурсов", HudTunerTab.TOP, 28f, 140f, 1f,
             { it.resTrapezoidHeightDp }, { c, v -> c.copy(resTrapezoidHeightDp = v) }),
@@ -513,7 +514,7 @@ object HudTunerPrefs {
      * [A4] Версия дефолтов тюнера. Старые сохранённые значения сбрасываются,
      * чтобы новые дефолты `СИСТЕМЫ` применились без ручной чистки настроек.
      */
-    const val DEFAULTS_VERSION = 3
+    const val DEFAULTS_VERSION = 4
 
     fun load(context: Context): HudTunerConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

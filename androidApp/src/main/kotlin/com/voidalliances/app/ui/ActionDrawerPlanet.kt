@@ -1837,43 +1837,62 @@ private fun BaseSlotRow(
     val rowCaption = listOfNotNull(levelCaption, caption).joinToString(" · ").ifBlank { null }
     val rowHeightDp = com.voidalliances.app.ui.hud.LocalHudTuner.current
         .drawerRowHeightDp.dp.coerceAtLeast(if (compact) 28.dp else 32.dp)
-    HudProgressRow(
-        title = title,
-        modifier = Modifier.fillMaxWidth().heightIn(min = rowHeightDp),
-        dense = true,
-        vectorIcon = type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
-        iconTint = when {
-            needsRepair -> HudColors.Warning
-            type == null -> HudColors.TextSecondary
-            else -> accent
-        },
-        caption = rowCaption,
-        progress = upgradeProgress,
-        onClick = onClick,
-        trailing = if (actionLabel != null) {
-            {
-                if (v41) {
-                    V41ActionButton(
-                        label = actionLabel,
-                        onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
-                        // [V46c] Кнопка чуть ниже строки, чтобы итоговая высота строки
-                        // точно соответствовала `drawerRowHeightDp`.
-                        height = (rowHeightDp - 8.dp).coerceAtLeast(if (compact) 22.dp else 24.dp),
-                    )
-                } else {
-                    VisorSecondaryButton(
-                        label = actionLabel,
-                        accent = accent,
-                        onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
-                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
-                        modifier = Modifier.heightIn(min = if (compact) 22.dp else 26.dp),
-                    )
+    Box(Modifier.fillMaxWidth()) {
+        HudProgressRow(
+            title = title,
+            modifier = Modifier.fillMaxWidth().heightIn(min = rowHeightDp),
+            dense = true,
+            vectorIcon = type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
+            iconTint = when {
+                needsRepair -> HudColors.Warning
+                type == null -> HudColors.TextSecondary
+                else -> accent
+            },
+            caption = rowCaption,
+            progress = upgradeProgress,
+            onClick = onClick,
+            trailing = if (actionLabel != null) {
+                {
+                    if (v41) {
+                        V41ActionButton(
+                            label = actionLabel,
+                            onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
+                            // [V46c] Кнопка чуть ниже строки, чтобы итоговая высота строки
+                            // точно соответствовала `drawerRowHeightDp`.
+                            height = (rowHeightDp - 8.dp).coerceAtLeast(if (compact) 22.dp else 24.dp),
+                        )
+                    } else {
+                        VisorSecondaryButton(
+                            label = actionLabel,
+                            accent = accent,
+                            onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
+                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 1.dp),
+                            modifier = Modifier.heightIn(min = if (compact) 22.dp else 26.dp),
+                        )
+                    }
                 }
-            }
-        } else {
-            null
-        },
-    )
+            } else {
+                null
+            },
+        )
+        // [V47] Тонкая циановая полоса прогресса строящегося/улучшающегося здания.
+        if (upgradeProgress != null) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(VisorColors.Hairline),
+            )
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth(upgradeProgress.coerceIn(0f, 1f))
+                    .height(2.dp)
+                    .background(VisorColors.AccentHighlight),
+            )
+        }
+    }
 }
 
 /**
