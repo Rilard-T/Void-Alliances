@@ -37,7 +37,9 @@ import com.voidalliances.app.ui.hud.HudChip
 import com.voidalliances.app.ui.hud.HudColors
 import com.voidalliances.app.ui.hud.HudGlyph
 import com.voidalliances.app.ui.hud.HudIcons
+import com.voidalliances.app.ui.hud.HudAssetBg
 import com.voidalliances.app.ui.hud.HudAssets
+import com.voidalliances.app.ui.hud.hudBuildingIconRes
 import com.voidalliances.app.ui.hud.HudPressSurface
 import com.voidalliances.app.ui.hud.HudTabs
 import com.voidalliances.app.ui.hud.LocalHudChromeV41
@@ -1502,7 +1504,7 @@ fun PlanetBaseSplitPanel(
         val glassTop = Color(0xFF0A1B2E).copy(alpha = 0.88f)
         val glassBottom = Color(0xFF071422).copy(alpha = 0.86f)
         val cyanFrame = Color(0xFF3CE4FF)
-        val cyanBevel = Color(0xFF72F2FF)
+        val steelEdge = Color(0xFF3D5B70)
 
         Box(
             Modifier
@@ -1510,65 +1512,8 @@ fun PlanetBaseSplitPanel(
                 .width(drawerWidth)
                 .fillMaxHeight()
                 .offset(x = clampedOffsetX, y = clampedOffsetY)
-                .drawBehind {
-                    val ch = panelChamfer.toPx()
-                    val br = 6.dp.toPx()
-                    val tr = 3.dp.toPx()
-                    val bl = 3.dp.toPx()
-                    val w = size.width
-                    val h = size.height
-                    val outline = Path().apply {
-                        moveTo(ch, 0f)
-                        lineTo(w - tr, 0f)
-                        lineTo(w, tr)
-                        lineTo(w, h - br)
-                        lineTo(w - br, h)
-                        lineTo(bl, h)
-                        lineTo(0f, h - bl)
-                        lineTo(0f, ch)
-                        close()
-                    }
-                    // Полупрозрачное стекло #071422 (alpha ~0.86).
-                    drawPath(
-                        path = outline,
-                        brush = Brush.verticalGradient(listOf(glassTop, glassBottom)),
-                    )
-                    // Мягкий внешний циановый ореол и чёткая светящаяся рамка.
-                    drawPath(
-                        path = outline,
-                        color = cyanFrame.copy(alpha = 0.16f),
-                        style = Stroke(width = 3.2.dp.toPx()),
-                    )
-                    drawPath(
-                        path = outline,
-                        color = cyanFrame.copy(alpha = 0.68f),
-                        style = Stroke(width = 1.2.dp.toPx()),
-                    )
-                    // Яркий циановый блик по скошенному верхнему левому углу (chamfer 15 dp).
-                    drawLine(
-                        color = cyanBevel.copy(alpha = 0.96f),
-                        start = Offset(0f, ch),
-                        end = Offset(ch, 0f),
-                        strokeWidth = 2.2.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                    // Тонкий верхний световой акцент от скоса вправо.
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                cyanBevel.copy(alpha = 0.85f),
-                                cyanFrame.copy(alpha = 0.35f),
-                                Color.Transparent,
-                            ),
-                            startX = ch,
-                            endX = w * 0.72f,
-                        ),
-                        start = Offset(ch, 0.8.dp.toPx()),
-                        end = Offset(w * 0.72f, 0.8.dp.toPx()),
-                        strokeWidth = 1.2.dp.toPx(),
-                    )
-                }
                 .clip(panelShape)
+                .background(Brush.verticalGradient(listOf(glassTop, glassBottom)))
                 .tunerTarget(TunerTarget.PLANET_DRAWER)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -1576,6 +1521,13 @@ fun PlanetBaseSplitPanel(
                     onClick = {},
                 ),
         ) {
+            // [V60a] Шторка БАЗЫ на готовом PNG `hud_panel_frame_bg` без
+            // кислотной циановой обводки.
+            HudAssetBg(
+                HudAssets.PanelFrameBg,
+                Modifier.matchParentSize(),
+                contentScale = ContentScale.FillBounds,
+            )
             val innerPadH = tuner.planetDrawerPaddingDp.coerceIn(7f, 9f).dp
             val innerPadV = (tuner.planetDrawerPaddingDp * 0.5f).coerceIn(6f, 8f).dp
             val framePadding = PaddingValues(
@@ -1629,7 +1581,7 @@ fun PlanetBaseSplitPanel(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Box(Modifier.fillMaxWidth().height(1.dp).background(cyanFrame.copy(alpha = 0.24f)))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(steelEdge.copy(alpha = 0.38f)))
                 // [V59b] Скошенные табы СЛОТЫ | ФЛОТ | ИНФО с ярким циановым свечением активной вкладки.
                 BasePlanetChamferTabs(
                     labels = BasePlanetTab.values().map { it.title },
@@ -1705,7 +1657,7 @@ fun PlanetBaseSplitPanel(
                         if (selectedSlot != null) {
                             Column(
                                 Modifier.fillMaxWidth().weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Row(
                                     Modifier.fillMaxWidth(),
@@ -1745,6 +1697,8 @@ fun PlanetBaseSplitPanel(
                                         )
                                     }
                                 }
+                                // [V60a] Информационная часть карточки прокручивается
+                                // отдельно от закреплённой снизу кнопки `УЛУЧШИТЬ`.
                                 Column(
                                     Modifier
                                         .fillMaxWidth()
@@ -1757,7 +1711,8 @@ fun PlanetBaseSplitPanel(
                                 }
                             }
                             if (onStartUpgrade != null) {
-                                Box(Modifier.fillMaxWidth().height(1.dp).background(cyanFrame.copy(alpha = 0.24f)))
+                                // [V60a] Кнопка действия закреплена снизу над футером.
+                                Box(Modifier.fillMaxWidth().height(1.dp).background(steelEdge.copy(alpha = 0.38f)))
                                 SlotStickyUpgrade(
                                     planet = planet,
                                     slot = selectedSlot,
@@ -1773,7 +1728,7 @@ fun PlanetBaseSplitPanel(
                                     .weight(1f)
                                     .verticalScroll(rememberScrollState())
                                     .padding(bottom = 3.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 planet.slots.forEach { slot ->
                                     BaseSlotRow(
@@ -1791,7 +1746,7 @@ fun PlanetBaseSplitPanel(
                                     )
                                 }
                                 if (planet.shipBuildQueue.isNotEmpty() || planet.troopBuildQueue.isNotEmpty()) {
-                                    Box(Modifier.fillMaxWidth().height(1.dp).background(cyanFrame.copy(alpha = 0.24f)))
+                                    Box(Modifier.fillMaxWidth().height(1.dp).background(steelEdge.copy(alpha = 0.38f)))
                                     VisorText("ПРОИЗВОДСТВО", style = VisorType.micro, color = VisorColors.TextPrimary)
                                     planet.shipBuildQueue.forEach { order ->
                                         VisorText(
@@ -1814,7 +1769,7 @@ fun PlanetBaseSplitPanel(
                                 }
                             }
                             // [V59b] Аккуратный футер (СЛОТЫ: N / M слева + ТАП — ДЕТАЛИ справа) без обрезки.
-                            Box(Modifier.fillMaxWidth().height(1.dp).background(cyanFrame.copy(alpha = 0.24f)))
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(steelEdge.copy(alpha = 0.38f)))
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -1978,6 +1933,8 @@ private fun BaseSlotRow(
     val rowShape = remember { CutCornerShape(topStart = 6.dp, topEnd = 2.dp, bottomEnd = 4.dp, bottomStart = 2.dp) }
     val buttonShape = remember { CutCornerShape(topStart = 5.dp, topEnd = 2.dp, bottomEnd = 5.dp, bottomStart = 2.dp) }
     val cyanBright = Color(0xFF3CE4FF)
+    val cardBg = Color(0xFF0A1926).copy(alpha = 0.78f)
+    val steelBorder = Color(0xFF3D5B70)
 
     // [V59b] Чистая строка пустого слота `[+] ПУСТОЙ СЛОТ` без лишней пустой шкалы.
     if (type == null) {
@@ -1988,8 +1945,8 @@ private fun BaseSlotRow(
                 .fillMaxWidth()
                 .heightIn(min = 34.dp)
                 .clip(rowShape)
-                .background(Color(0xFF071626).copy(alpha = 0.64f), rowShape)
-                .border(0.8.dp, Color(0xFF1F4462), rowShape),
+                .background(cardBg, rowShape)
+                .border(0.8.dp, steelBorder.copy(alpha = 0.32f), rowShape),
             contentAlignment = Alignment.CenterStart,
         ) {
             Row(
@@ -2003,8 +1960,8 @@ private fun BaseSlotRow(
                     Modifier
                         .width(19.dp)
                         .height(19.dp)
-                        .background(Color(0xFF0C2A42).copy(alpha = 0.85f), RoundedCornerShape(4.dp))
-                        .border(0.9.dp, cyanBright.copy(alpha = 0.70f), RoundedCornerShape(4.dp)),
+                        .background(Color(0xFF0A1926).copy(alpha = 0.90f), RoundedCornerShape(4.dp))
+                        .border(0.8.dp, steelBorder.copy(alpha = 0.45f), RoundedCornerShape(4.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     VisorText(
@@ -2014,7 +1971,7 @@ private fun BaseSlotRow(
                             lineHeight = 12.sp,
                             fontWeight = FontWeight.Bold,
                         ),
-                        color = Color(0xFFD8F8FF),
+                        color = Color(0xFFBFD8EA),
                     )
                 }
                 VisorText(
@@ -2154,10 +2111,10 @@ private fun BaseSlotRow(
             .fillMaxWidth()
             .heightIn(min = rowHeightDp)
             .clip(rowShape)
-            .background(Color(0xFF0A1D30).copy(alpha = 0.82f), rowShape)
+            .background(cardBg, rowShape)
             .border(
-                width = 0.9.dp,
-                color = if (slot.isUpgrading) cyanBright.copy(alpha = 0.55f) else Color(0xFF1D4260),
+                width = 0.8.dp,
+                color = steelBorder.copy(alpha = if (slot.isUpgrading) 0.55f else 0.32f),
                 shape = rowShape,
             ),
         contentAlignment = Alignment.CenterStart,
@@ -2169,10 +2126,13 @@ private fun BaseSlotRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            HudGlyph(
-                imageVector = VisorIcons.buildingIcon(type),
-                size = 18.dp,
-                tint = if (needsRepair) HudColors.Warning else cyanBright,
+            // [V60a] Готовая PNG-иконка постройки `ic_bldg_*`.
+            Image(
+                painter = painterResource(hudBuildingIconRes(type)),
+                contentDescription = null,
+                modifier = Modifier.width(20.dp).height(20.dp),
+                contentScale = ContentScale.Fit,
+                alpha = if (needsRepair) 0.75f else 1f,
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -2240,13 +2200,12 @@ private fun BaseSlotRow(
                         .heightIn(min = 24.dp, max = 27.dp)
                         .clip(buttonShape)
                         .background(
-                            if (slot.isUpgrading) Color(0xFF133A5A).copy(alpha = 0.92f)
-                            else Color(0xFF0E2D47).copy(alpha = 0.90f),
+                            Color(0xFF0A1926).copy(alpha = 0.90f),
                             buttonShape,
                         )
                         .border(
                             width = 1.dp,
-                            color = if (slot.isUpgrading) Color(0xFF66F0FF) else cyanBright.copy(alpha = 0.78f),
+                            color = steelBorder.copy(alpha = if (slot.isUpgrading) 0.60f else 0.42f),
                             shape = buttonShape,
                         )
                         .padding(horizontal = if (narrowDrawer) 5.dp else 7.dp, vertical = 3.dp),
@@ -2260,7 +2219,7 @@ private fun BaseSlotRow(
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.15.sp,
                         ),
-                        color = Color(0xFFEDF9FF),
+                        color = Color(0xFFD6E6F2),
                         maxLines = 1,
                     )
                 }
@@ -2313,18 +2272,38 @@ private fun SlotStickyUpgrade(
     val hasRes = planet.resources.metal >= cost.metal &&
         planet.resources.gas >= cost.gas &&
         planet.resources.crystals >= cost.crystals
-    VisorButton(
-        label = when {
-            slot.damaged -> "СНАЧАЛА РЕМОНТ"
-            blockedByHq -> "НУЖЕН ШТАБ УР. $targetLevel"
-            else -> "УЛУЧШИТЬ · УР. $targetLevel"
-        },
-        accent = accent,
-        enabled = !slot.damaged && !blockedByHq && hasRes,
-        onClick = { onStartUpgrade(slot, type) },
-        // [A1] Футер карточки: высота не меньше `30 dp`, кнопка не режется.
+    val enabled = !slot.damaged && !blockedByHq && hasRes
+    val label = when {
+        slot.damaged -> "СНАЧАЛА РЕМОНТ"
+        blockedByHq -> "НУЖЕН ШТАБ УР. $targetLevel"
+        else -> "УЛУЧШИТЬ · УР. $targetLevel"
+    }
+    // [V60a] Кнопка на готовом PNG `hud_btn_action_*`, одна строка, без обрезки.
+    HudPressSurface(
+        onClick = { if (enabled) onStartUpgrade(slot, type) },
         modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        HudAssetBg(
+            if (enabled) HudAssets.ActionNormal else HudAssets.ActionMuted,
+            Modifier.matchParentSize(),
+            alpha = if (enabled) 1f else 0.55f,
+            contentScale = ContentScale.FillBounds,
+        )
+        VisorText(
+            label.uppercase(Locale.US),
+            style = VisorType.micro.copy(
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.4.sp,
+            ),
+            color = if (enabled) VisorColors.TextPrimary else VisorColors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp),
+        )
+    }
 }
 
 /** [17a] `@Preview` Split-экрана БАЗЫ: слева 3D-сфера, справа закреплённая панель. */

@@ -7,6 +7,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -34,21 +35,22 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voidalliances.app.render.SceneLayout
+import com.voidalliances.app.ui.hud.HudAssets
+import com.voidalliances.app.ui.hud.hudBuildingIconRes
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.rememberProjectionFrame
 import com.voidalliances.core.economy.CaptureDamage
@@ -191,93 +193,65 @@ fun PlanetBaseMedallionOverlay(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         if (occupied) {
+                            // [V60a] Гибрид: круглый медальон — готовый PNG
+                            // `hud_orbital_pin_occupied`, иконка — `ic_bldg_*`.
                             Box(
-                                Modifier
-                                    .size(39.dp)
-                                    .drawBehind {
+                                Modifier.size(39.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Image(
+                                    painter = painterResource(HudAssets.OrbitalPinOccupied),
+                                    contentDescription = null,
+                                    modifier = Modifier.matchParentSize(),
+                                    contentScale = ContentScale.Fit,
+                                )
+                                val type = slot.type
+                                if (type != null) {
+                                    if (needsRepair) {
+                                        VisorIcon(
+                                            imageVector = VisorIcons.buildingIcon(type),
+                                            tint = VisorColors.Warning,
+                                            size = 18.dp,
+                                        )
+                                    } else {
+                                        Image(
+                                            painter = painterResource(hudBuildingIconRes(type)),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp).offset(y = (-2).dp),
+                                            contentScale = ContentScale.Fit,
+                                        )
+                                    }
+                                }
+                                // Акцент выбранного/строящегося слота — тонкое кольцо поверх PNG.
+                                if (selected || constructing) {
+                                    Canvas(Modifier.matchParentSize()) {
                                         val r = size.minDimension / 2f
-                                        val c = Offset(size.width / 2f, size.height / 2f)
-                                        // Мягкий внешний голографический glow.
-                                        drawCircle(
-                                            color = ringColor.copy(alpha = 0.22f),
-                                            radius = r * 1.07f,
-                                            center = c,
-                                            style = Stroke(5.dp.toPx()),
-                                        )
-                                        drawCircle(
-                                            color = ringColor.copy(alpha = 0.36f),
-                                            radius = r * 1.01f,
-                                            center = c,
-                                            style = Stroke(2.8.dp.toPx()),
-                                        )
+                                        val c = Offset(size.width / 2f, size.height * 0.44f)
                                         if (constructing) {
                                             drawCircle(
                                                 color = VisorColors.Warning.copy(alpha = 0.30f + 0.55f * pulse),
-                                                radius = r * 1.10f,
-                                                center = c,
-                                                style = Stroke(1.8.dp.toPx()),
-                                            )
-                                            drawCircle(
-                                                color = holoCyan.copy(alpha = 0.14f + 0.36f * pulse),
-                                                radius = r * 1.22f,
-                                                center = c,
-                                                style = Stroke(2.4.dp.toPx()),
-                                            )
-                                        }
-                                        // Полупрозрачная тёмно-сине-бирюзовая стеклянная подложка (не глухой чёрный).
-                                        drawCircle(
-                                            brush = Brush.radialGradient(
-                                                colors = listOf(holoGlassCenter, holoGlassEdge),
-                                                center = Offset(c.x, c.y - r * 0.28f),
-                                                radius = r * 1.25f,
-                                            ),
-                                            radius = r * 0.94f,
-                                            center = c,
-                                        )
-                                        // Чёткое основное кольцо 1.8 dp (#4CEBFF).
-                                        drawCircle(
-                                            color = ringColor.copy(alpha = 0.98f),
-                                            radius = r * 0.94f,
-                                            center = c,
-                                            style = Stroke(1.8.dp.toPx()),
-                                        )
-                                        // Тонкое внутреннее полупрозрачное кольцо.
-                                        drawCircle(
-                                            color = if (needsRepair) {
-                                                VisorColors.ProgressAttack.copy(alpha = 0.55f)
-                                            } else {
-                                                holoCyanInner.copy(alpha = 0.55f)
-                                            },
-                                            radius = r * 0.80f,
-                                            center = c,
-                                            style = Stroke(0.9.dp.toPx()),
-                                        )
-                                        if (selected) {
-                                            drawCircle(
-                                                color = Color(0xFFD6FBFF).copy(alpha = 0.96f),
-                                                radius = r * 1.08f,
+                                                radius = r * 0.94f,
                                                 center = c,
                                                 style = Stroke(1.6.dp.toPx()),
                                             )
                                         }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                val type = slot.type
-                                if (type != null) {
-                                    VisorIcon(
-                                        imageVector = VisorIcons.buildingIcon(type),
-                                        tint = if (needsRepair) VisorColors.Warning else Color(0xFFF0FBFF),
-                                        size = 20.dp,
-                                    )
+                                        if (selected) {
+                                            drawCircle(
+                                                color = ringColor.copy(alpha = 0.92f),
+                                                radius = r * 0.94f,
+                                                center = c,
+                                                style = Stroke(1.4.dp.toPx()),
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                            // Тёмная капсула уровня под кругом (`#07131E` alpha 0.88, кант 0.8 dp, 10 sp bold).
+                            // Тёмная капсула уровня (`#07131E` alpha 0.88, стальная кромка 0.8 dp).
                             Box(
                                 Modifier
                                     .offset(y = (-3).dp)
                                     .background(Color(0xFF07131E).copy(alpha = 0.88f), RoundedCornerShape(4.dp))
-                                    .border(0.8.dp, ringColor.copy(alpha = 0.82f), RoundedCornerShape(4.dp))
+                                    .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.45f), RoundedCornerShape(4.dp))
                                     .padding(horizontal = 5.dp, vertical = 1.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -293,45 +267,13 @@ fun PlanetBaseMedallionOverlay(
                                 )
                             }
                         } else {
-                            // [V59b] Пустой слот: светящийся пунктирный скруглённый квадрат 33 dp с `+`.
-                            Canvas(Modifier.size(33.dp)) {
-                                val corner = CornerRadius(7.dp.toPx(), 7.dp.toPx())
-                                val dash = PathEffect.dashPathEffect(
-                                    floatArrayOf(6.dp.toPx(), 4.dp.toPx()),
-                                    0f,
-                                )
-                                drawRoundRect(
-                                    color = Color(0xFF0A283D).copy(alpha = 0.36f),
-                                    cornerRadius = corner,
-                                )
-                                drawRoundRect(
-                                    color = holoCyan.copy(alpha = 0.24f),
-                                    cornerRadius = corner,
-                                    style = Stroke(width = 3.2.dp.toPx(), pathEffect = dash),
-                                )
-                                drawRoundRect(
-                                    color = Color(0xFFC2F5FF).copy(alpha = 0.88f),
-                                    cornerRadius = corner,
-                                    style = Stroke(width = 1.5.dp.toPx(), pathEffect = dash),
-                                )
-                                val c = Offset(size.width / 2f, size.height / 2f)
-                                val arm = size.minDimension * 0.23f
-                                val stroke = 1.7.dp.toPx()
-                                drawLine(
-                                    color = Color(0xFFECFBFF).copy(alpha = 0.94f),
-                                    start = Offset(c.x - arm, c.y),
-                                    end = Offset(c.x + arm, c.y),
-                                    strokeWidth = stroke,
-                                    cap = StrokeCap.Round,
-                                )
-                                drawLine(
-                                    color = Color(0xFFECFBFF).copy(alpha = 0.94f),
-                                    start = Offset(c.x, c.y - arm),
-                                    end = Offset(c.x, c.y + arm),
-                                    strokeWidth = stroke,
-                                    cap = StrokeCap.Round,
-                                )
-                            }
+                            // [V60a] Пустой слот: готовый PNG `hud_orbital_pin_empty`.
+                            Image(
+                                painter = painterResource(HudAssets.OrbitalPinEmpty),
+                                contentDescription = null,
+                                modifier = Modifier.size(33.dp),
+                                contentScale = ContentScale.Fit,
+                            )
                         }
                     }
                 }
