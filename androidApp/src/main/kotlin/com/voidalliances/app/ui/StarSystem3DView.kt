@@ -51,6 +51,8 @@ fun StarSystem3DView(
     cameraFocus: SystemCameraFocus? = focusPlanetId?.let(SystemCameraFocus::PlanetFocus),
     now: Long = state.serverTimestamp,
     onBackgroundTap: () -> Unit = {},
+    // [V50] Планетарный зум: тап по космосу не закрывает шторку и не сбрасывает фокус.
+    suppressBackgroundTap: Boolean = false,
     // [V24-07] Тап по диску планеты (с запасом по экранному радиусу) выбирает её.
     onPlanetTap: (Planet) -> Unit = {},
     // [T1] Полная пауза отрисовки: открыта полноэкранная модалка поверх сцены.
@@ -183,6 +185,7 @@ fun StarSystem3DView(
     LaunchedEffect(tuner, glView) { glView?.applyTuner(tuner) }
     val currentOnBackgroundTap by rememberUpdatedState(onBackgroundTap)
     val currentOnPlanetTap by rememberUpdatedState(onPlanetTap)
+    val currentSuppressBackgroundTap by rememberUpdatedState(suppressBackgroundTap)
     // [V24-01] Освобождаем ровно тот рендерер, который принадлежит этому view.
     // Раньше эффект перезапускался на смене `glView` и мог освободить уже новый
     // рендерер через старый view — GL-программы удалялись, и сцена пропадала.
@@ -215,13 +218,13 @@ fun StarSystem3DView(
             factory = {
                 StarSystemGlSurfaceView(context, renderer).also {
                     glView = it
-                    it.onBackgroundTap = { currentOnBackgroundTap() }
+                    it.onBackgroundTap = { if (!currentSuppressBackgroundTap) currentOnBackgroundTap() }
                     it.onPlanetTap = { planet -> currentOnPlanetTap(planet) }
                     it.renderPaused = renderPaused
                 }
             },
             update = {
-                it.onBackgroundTap = { currentOnBackgroundTap() }
+                it.onBackgroundTap = { if (!currentSuppressBackgroundTap) currentOnBackgroundTap() }
                 it.onPlanetTap = { planet -> currentOnPlanetTap(planet) }
                 it.renderPaused = renderPaused
             },
@@ -385,6 +388,8 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
                     val vy = velocityTracker?.yVelocity ?: 0f
                     if (event.actionMasked == MotionEvent.ACTION_UP && !moved) {
                         // [V24-07] Сначала диск планеты (с запасом), затем космос.
+                        // [V50] В планетарном зуме тап по космосу игнорируется:
+                        // функцию отлёта выполняет только HUD-кнопка/Back/док.
                         val planet = renderer.findPlanetAtTap(event.x, event.y, comfortTapPx)
                         if (planet != null) onPlanetTap(planet) else onBackgroundTap()
                     } else {

@@ -199,6 +199,12 @@ private const val BASE_PANEL_DELAY_MS = 300L
 /** [V20-07] Уезд панели и гашение маркеров при возврате в систему, мс. */
 private const val BASE_EXIT_MS = 240L
 
+/** [V50] Выезд шторки чужой планеты до старта отлёта камеры, мс. */
+private const val REMOTE_DRAWER_EXIT_MS = 200L
+
+/** [V50] Хвост отлёта камеры с планеты: скрывает ПРОЛОГ/ВАРП-МАЯК до конца движения. */
+private const val PLANET_DEPARTURE_MS = 560L
+
 /**
  * Корневой экран Void Alliances.
  *
@@ -271,6 +277,13 @@ fun VoidAlliancesApp(
     var systemResetToken by remember { mutableIntStateOf(0) }
     // [V48] Уход с БАЗЫ: 2D-пины построек скрываются мгновенно, без призраков.
     var baseLeaving by remember { mutableStateOf(false) }
+    // [V50] Шторку чужой планеты убираем ДО старта отлёта: пока она уезжает,
+    // камера ещё смотрит на планету; `pendingRemoteExitId` держит фокус.
+    var pendingRemoteExitId by remember { mutableStateOf<String?>(null) }
+    var remoteExitToken by remember { mutableIntStateOf(0) }
+    // [V50] Камера ещё отлетает с планеты: ПРОЛОГ/ВАРП-МАЯК и ромбы не мигают.
+    var planetDepartureActive by remember { mutableStateOf(false) }
+    var planetDepartureToken by remember { mutableIntStateOf(0) }
     // [V48] Предыдущий масштаб: переход БАЗА -> СИСТЕМА идёт плавным отлётом,
     // а вход из ГАЛАКТИКИ сбрасывает камеру жёстко в обзор.
     var lastScaleForReset by remember { mutableStateOf<MapScale?>(null) }
@@ -522,6 +535,44 @@ fun VoidAlliancesApp(
         selectedStationedFleetPlanetId = null
     }
 
+    /** [V50] Отлёт камеры с планеты: HUD-плашки ждут конца движения. */
+    fun beginPlanetDeparture() {
+        planetDepartureActive = true
+        val token = ++planetDepartureToken
+        scope.launch {
+            delay(PLANET_DEPARTURE_MS)
+            if (planetDepartureToken == token) planetDepartureActive = false
+        }
+    }
+
+    /** [V50] Выход из планетарного зума СИСТЕМЫ в обзор `(0, 0, 0)`. */
+    fun closePlanetFocus() {
+        if (scale != MapScale.SYSTEM) {
+            clearSelection()
+            return
+        }
+        val leavingRemote = selectedRemotePlanetId
+        val wasFocused = leavingRemote != null || approachPlanetId != null || pendingRemoteExitId != null
+        approachPlanetId = null
+        clearSelection()
+        if (leavingRemote != null) {
+            // Сначала уезжает шторка, затем начинается плавный отлёт камеры.
+            pendingRemoteExitId = leavingRemote
+            val token = ++remoteExitToken
+            scope.launch {
+                delay(REMOTE_DRAWER_EXIT_MS)
+                if (remoteExitToken == token && pendingRemoteExitId == leavingRemote) {
+                    pendingRemoteExitId = null
+                    beginPlanetDeparture()
+                }
+            }
+        } else if (wasFocused) {
+            beginPlanetDeparture()
+        } else {
+            systemResetToken++
+        }
+    }
+
     val appHaptics = LocalHapticFeedback.current
     val seenRaidIds = remember { mutableSetOf<String>() }
     LaunchedEffect(state.activeRaids) {
@@ -571,6 +622,11 @@ fun VoidAlliancesApp(
             return
         }
         baseLeaving = false
+        // [V50] Новый вход отменяет хвост прошлого отлёта.
+        pendingRemoteExitId = null
+        remoteExitToken++
+        planetDepartureActive = false
+        planetDepartureToken++
         // [V26-03] Целевая колония и её система фиксируются до смены режима:
         // вход из ИМПЕРИИ/ГАЛАКТИКИ всегда открывает систему этой колонии.
         selectedPlanetId = target.id
@@ -629,6 +685,7 @@ fun VoidAlliancesApp(
                 baseEntrySnap = false
                 scale = MapScale.SYSTEM
                 systemPullBackToken++
+                beginPlanetDeparture()
             }
             baseLeaving = false
         }
@@ -642,8 +699,14 @@ fun VoidAlliancesApp(
         if (isOwnColony) {
             openBaseFor(planet.id)
         } else {
+            // [V50] Тап по уже открытой планете не сбрасывает фокус и шторку.
+            if (drawerOpen && scale == MapScale.SYSTEM && selectedRemotePlanetId == planet.id) return
             clearSelection()
             approachPlanetId = null
+            pendingRemoteExitId = null
+            remoteExitToken++
+            planetDepartureActive = false
+            planetDepartureToken++
             // [V48] Чужая/нейтральная планета идёт в тот же планетарный 3D-зум,
             // что и своя: камера, свет, наклон, масштаб и спин едины.
             selectedRemotePlanetId = planet.id
@@ -698,11 +761,14 @@ fun VoidAlliancesApp(
         // 2) Шторка действий или фокус объекта.
         // [A4] Закрытие панели в `СИСТЕМЕ` возвращает камеру в центр звезды.
         if (drawerOpen) {
-            // [V48] Выход с чужой/нейтральной планеты идёт плавным отлётом
-            // в Overview, без жёсткого сброса кадра.
-            val focusedForeignPlanet = scale == MapScale.SYSTEM && selectedRemotePlanetId != null
-            clearSelection()
-            if (scale == MapScale.SYSTEM && !focusedForeignPlanet) systemResetToken++
+            // [V50] Выход из планетарного зума: шторка уезжает до отлёта,
+            // камера идёт плавным отлётом в Overview `(0, 0, 0)`.
+            if (scale == MapScale.SYSTEM && (selectedRemotePlanetId != null || approachPlanetId != null)) {
+                closePlanetFocus()
+            } else {
+                clearSelection()
+                if (scale == MapScale.SYSTEM) systemResetToken++
+            }
             return true
         }
         return false
@@ -727,9 +793,14 @@ fun VoidAlliancesApp(
         when (scale) {
             MapScale.BASE -> leaveBaseForSystem()
             MapScale.SYSTEM -> {
-                approachPlanetId = null
-                clearSelection()
-                scale = MapScale.GALAXY
+                if (selectedRemotePlanetId != null || approachPlanetId != null || pendingRemoteExitId != null) {
+                    // [V50] С планетарного зума BackHandler возвращает в Overview.
+                    closePlanetFocus()
+                } else {
+                    approachPlanetId = null
+                    clearSelection()
+                    scale = MapScale.GALAXY
+                }
             }
             MapScale.GALAXY -> showExitConfirm = true
         }
@@ -779,9 +850,20 @@ fun VoidAlliancesApp(
     // [V48] Единый планетарный 3D-зум для ЛЮБОЙ выбранной планеты: своя
     // колония на БАЗЕ, подход к своей колонии и чужая/нейтральная планета в
     // СИСТЕМЕ используют один и тот же режим рендерера (`basePlanetId`).
+    // [V50] Единый источник истины для чужой планеты: шапка шторки, тело
+    // карточки и `basePlanetId` 3D-рендерера читают один и тот же id.
+    val selectedRemotePlanet = selectedRemotePlanetId?.let { state.planet(it) }
+    LaunchedEffect(state.planets, activeSystemId) {
+        val id = selectedRemotePlanetId ?: return@LaunchedEffect
+        val planet = state.planet(id)
+        if (planet == null || (scale == MapScale.SYSTEM && planet.systemId != activeSystemId)) {
+            selectedRemotePlanetId = null
+        }
+    }
     val focusedPlanetId: String? = when (scale) {
         MapScale.BASE -> ownPlanet?.id
-        MapScale.SYSTEM -> approachPlanetId ?: selectedRemotePlanetId
+        // [V50] Пока шторка чужой планеты уезжает, фокус и 3D-сфера остаются на ней.
+        MapScale.SYSTEM -> approachPlanetId ?: selectedRemotePlanet?.id ?: pendingRemoteExitId
         else -> null
     }
     val focusedPlanetOwned = focusedPlanetId != null && focusedPlanetId in ownedPlanetIds
@@ -911,12 +993,23 @@ fun VoidAlliancesApp(
                             cameraFocus = if (focusedPlanetId != null) null else systemCameraFocus,
                             now = now,
                             onBackgroundTap = {
-                                // [V23-01] Тап по космосу отменяет начатый подлёт.
-                                approachPlanetId = null
-                                clearSelection()
+                                // [V50] В планетарном зуме тап по космосу не
+                                // закрывает шторку и не сбрасывает фокус.
+                                if (focusedPlanetId == null && pendingRemoteExitId == null) {
+                                    approachPlanetId = null
+                                    clearSelection()
+                                }
                             },
                             // [V24-07] Тап по диску планеты (с запасом) выбирает её.
-                            onPlanetTap = { planet -> onPlanetFromMap(planet) },
+                            // [V50] Тап по той же открытой планете — не сброс фокуса.
+                            onPlanetTap = { planet ->
+                                if (focusedPlanetId == null || planet.id != focusedPlanetId) {
+                                    onPlanetFromMap(planet)
+                                }
+                            },
+                            // [V50] В планетарном зуме одиночный тап/свайп не
+                            // закрывает шторку: выход только кнопкой/Back/доком.
+                            suppressBackgroundTap = focusedPlanetId != null || pendingRemoteExitId != null,
                             // [T1] Модалка поверх сцены — полная пауза 3D-отрисовки.
                             renderPaused = modalOpen,
                             // [V20-07] Возврат с планеты в обзор системы.
@@ -957,7 +1050,8 @@ fun VoidAlliancesApp(
                             // геометрии подписей, поэтому вёрстка при `800x360` и
                             // `fontScale = 1.0f / 1.3f` не пересчитывается.
                             val showMapLabels = visorVisible && !overlayOpen &&
-                                focusedPlanetId == null && systemCameraFocus == null &&
+                                focusedPlanetId == null && pendingRemoteExitId == null &&
+                                !planetDepartureActive && systemCameraFocus == null &&
                                 selectedSlotId == null && selectedAnomalyId == null
                             val mapLabelsAlpha by animateFloatAsState(
                                 targetValue = if (showMapLabels) 1f else 0f,
@@ -1000,7 +1094,10 @@ fun VoidAlliancesApp(
                             // гаснут вместе с подписями: при движении камеры,
                             // выбранном слоте и открытой карточке события рамка
                             // остаётся на карте и не оставляет голый 3D-ромб.
-                            if (visorVisible && (!overlayOpen || selectedAnomalyId != null)) {
+                            // [V50] При старте входа на БАЗУ и отлёте ромбы гаснут сразу.
+                            if (visorVisible && approachPlanetId == null && !planetDepartureActive &&
+                                pendingRemoteExitId == null && (!overlayOpen || selectedAnomalyId != null)
+                            ) {
                                 // [V48] Тактические голографические маркеры и широкая
                                 // пилюля подписи (без обрезки длинных названий).
                                 SystemAnomalyHoloLayer(
@@ -1152,6 +1249,9 @@ fun VoidAlliancesApp(
                     } else if (nextScale == MapScale.SYSTEM && scale == MapScale.BASE) {
                         clearSelection()
                         leaveBaseForSystem()
+                    } else if (nextScale == MapScale.SYSTEM && focusedPlanetId != null) {
+                        // [V50] Нижний док тоже выводит из планетарного зума в Overview.
+                        closePlanetFocus()
                     } else {
                         approachPlanetId = null
                         scale = nextScale
@@ -1224,10 +1324,7 @@ fun VoidAlliancesApp(
                                     HudChip(
                                         text = if (focusedPlanetId != null) "← СИСТЕМА" else "← Обзор системы",
                                         compact = true,
-                                        onClick = {
-                                            approachPlanetId = null
-                                            clearSelection()
-                                        },
+                                        onClick = { closePlanetFocus() },
                                     )
                                 }
                                 val v41Raid = state.activeRaids
@@ -1259,7 +1356,10 @@ fun VoidAlliancesApp(
                                     )
                                 }
                                 val v41Prologue = remember(state) { PrologueTracker.status(state) }
-                                if (state.profileInitialized && v41Prologue.visible) {
+                                // [V50] ПРОЛОГ не возвращается, пока камера отлетает с планеты.
+                                if (state.profileInitialized && v41Prologue.visible &&
+                                    focusedPlanetId == null && pendingRemoteExitId == null && !planetDepartureActive
+                                ) {
                                     HudChip(
                                         text = "Пролог · ${v41Prologue.claimedCount}/${v41Prologue.total}",
                                         active = showPrologue,
@@ -1382,30 +1482,38 @@ fun VoidAlliancesApp(
                                     val beaconPlanet = state.planets.firstOrNull {
                                         it.ownerId == state.player.id && it.systemId == activeSystemId
                                     }
-                                    HudStatusStrip(
-                                        text = beaconLabel,
-                                        color = beaconAccent,
-                                        onClick = beaconPlanet?.let { planet ->
-                                            {
-                                                clearSelection()
-                                                selectedPlanetId = planet.id
-                                                selectedSystemId = planet.systemId
-                                                planetPanelOpen = true
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .widthIn(max = 236.dp)
-                                            .offset(
-                                                x = hudTunerConfig.warpBeaconOffsetX.dp,
-                                                y = hudTunerConfig.warpBeaconOffsetY.dp,
-                                            )
-                                            .graphicsLayer(
-                                                scaleX = hudTunerConfig.warpBeaconScale,
-                                                scaleY = hudTunerConfig.warpBeaconScale,
-                                                transformOrigin = TransformOrigin(0f, 1f),
-                                            )
-                                            .tunerTarget(TunerTarget.WARP_BEACON_BADGE),
-                                    )
+                                    // [V50] Без активной варп-цели (маяк/колония/варп-флот)
+                                    // плашка `ВАРП-МАЯК · НЕТ ЦЕЛИ` не показывается.
+                                    val hasWarpTarget = systemBeacon != null || beaconPlanet != null ||
+                                        state.crossSystemLegs(activeSystemId).isNotEmpty()
+                                    if (hasWarpTarget && focusedPlanetId == null &&
+                                        pendingRemoteExitId == null && !planetDepartureActive
+                                    ) {
+                                        HudStatusStrip(
+                                            text = beaconLabel,
+                                            color = beaconAccent,
+                                            onClick = beaconPlanet?.let { planet ->
+                                                {
+                                                    clearSelection()
+                                                    selectedPlanetId = planet.id
+                                                    selectedSystemId = planet.systemId
+                                                    planetPanelOpen = true
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .widthIn(max = 236.dp)
+                                                .offset(
+                                                    x = hudTunerConfig.warpBeaconOffsetX.dp,
+                                                    y = hudTunerConfig.warpBeaconOffsetY.dp,
+                                                )
+                                                .graphicsLayer(
+                                                    scaleX = hudTunerConfig.warpBeaconScale,
+                                                    scaleY = hudTunerConfig.warpBeaconScale,
+                                                    transformOrigin = TransformOrigin(0f, 1f),
+                                                )
+                                                .tunerTarget(TunerTarget.WARP_BEACON_BADGE),
+                                        )
+                                    }
                                 }
                                 ActiveOperationsHud(
                                     state = state,
@@ -1498,10 +1606,7 @@ fun VoidAlliancesApp(
                                 ) {
                                     HudChip(
                                         text = if (focusedPlanetId != null) "← СИСТЕМА" else "← Обзор системы",
-                                        onClick = {
-                                            approachPlanetId = null
-                                            clearSelection()
-                                        },
+                                        onClick = { closePlanetFocus() },
                                     )
                                 }
                                 val soonestRaid = state.activeRaids
@@ -1554,7 +1659,10 @@ fun VoidAlliancesApp(
                                     }
                                 }
                                 val prologueStatus = remember(state) { PrologueTracker.status(state) }
-                                if (state.profileInitialized && prologueStatus.visible) {
+                                // [V50] ПРОЛОГ не возвращается, пока камера отлетает с планеты.
+                                if (state.profileInitialized && prologueStatus.visible &&
+                                    focusedPlanetId == null && pendingRemoteExitId == null && !planetDepartureActive
+                                ) {
                                     VisorChip(
                                         label = "ПРОЛОГ · ${prologueStatus.claimedCount}/${prologueStatus.total}",
                                         selected = showPrologue,
@@ -1727,25 +1835,32 @@ fun VoidAlliancesApp(
                                 val beaconPlanet = state.planets.firstOrNull {
                                     it.ownerId == state.player.id && it.systemId == activeSystemId
                                 }
+                                // [V50] Без активной варп-цели плашка не показывается.
+                                val hasWarpTarget = systemBeacon != null || beaconPlanet != null ||
+                                    state.crossSystemLegs(activeSystemId).isNotEmpty()
                                 // [V27-06] Левый низ освобождён под `ВАРП-МАЯК`: чип
                                 // `ОПЕРАЦИИ · N` переехал наверх, под верхний бар.
                                 // [V31-02] Тап по статусу маяка работает только при своей
                                 // колонии в активной системе. Иначе статус — индикатор
                                 // без действия и без отклика на нажатие.
-                                HudStatusStrip(
-                                    text = beaconLabel,
-                                    color = beaconAccent,
-                                    onClick = beaconPlanet?.let { planet ->
-                                        {
-                                            clearSelection()
-                                            selectedPlanetId = planet.id
-                                            selectedSystemId = planet.systemId
-                                            planetPanelOpen = true
-                                        }
-                                    },
-                                    // [V27-02] Не заезжаем под центр дока на узком экране.
-                                    modifier = Modifier.widthIn(max = 236.dp),
-                                )
+                                if (hasWarpTarget && focusedPlanetId == null &&
+                                    pendingRemoteExitId == null && !planetDepartureActive
+                                ) {
+                                    HudStatusStrip(
+                                        text = beaconLabel,
+                                        color = beaconAccent,
+                                        onClick = beaconPlanet?.let { planet ->
+                                            {
+                                                clearSelection()
+                                                selectedPlanetId = planet.id
+                                                selectedSystemId = planet.systemId
+                                                planetPanelOpen = true
+                                            }
+                                        },
+                                        // [V27-02] Не заезжаем под центр дока на узком экране.
+                                        modifier = Modifier.widthIn(max = 236.dp),
+                                    )
+                                }
                             }
                         },
                         bottomCenter = {
@@ -1852,6 +1967,8 @@ fun VoidAlliancesApp(
                                     start = hudTunerConfig.safeLeftDp.dp,
                                 ),
                             ) {
+                                // [V50] Плашка профиля `ECHO` на `БАЗЕ` — в верхнем баре
+                                // (`V41HudTopBar`), кнопка `← СИСТЕМА` стоит строго под ней.
                                 HudBackButton(
                                     label = "СИСТЕМА",
                                     onClick = {
@@ -2220,7 +2337,10 @@ fun VoidAlliancesApp(
                                     )
                                 }
                                 val v41Prologue = remember(state) { PrologueTracker.status(state) }
-                                if (state.profileInitialized && v41Prologue.visible) {
+                                // [V50] ПРОЛОГ не возвращается, пока камера отлетает с планеты.
+                                if (state.profileInitialized && v41Prologue.visible &&
+                                    focusedPlanetId == null && pendingRemoteExitId == null && !planetDepartureActive
+                                ) {
                                     HudChip(
                                         text = "Пролог · ${v41Prologue.claimedCount}/${v41Prologue.total}",
                                         active = showPrologue,
@@ -2474,7 +2594,10 @@ fun VoidAlliancesApp(
                                     )
                                 }
                                 val prologueStatus = remember(state) { PrologueTracker.status(state) }
-                                if (state.profileInitialized && prologueStatus.visible) {
+                                // [V50] ПРОЛОГ не возвращается, пока камера отлетает с планеты.
+                                if (state.profileInitialized && prologueStatus.visible &&
+                                    focusedPlanetId == null && pendingRemoteExitId == null && !planetDepartureActive
+                                ) {
                                     HudChip(
                                         text = "Пролог · ${prologueStatus.claimedCount}/${prologueStatus.total}",
                                         active = showPrologue,
@@ -2644,13 +2767,23 @@ fun VoidAlliancesApp(
                     modifier = Modifier.fillMaxSize().zIndex(10f),
                     userScale = HudScalePrefs.factor(hudScalePercent),
                     topStart = {
-                        PlayerCard(
-                            title = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
-                            subtitle = scaleHeaderLabel,
-                            leading = { HudGlyph(HudIcons.MenuGrid, 20.dp, HudColors.TextPrimary) },
-                            trailing = { HudGlyph(HudIcons.Emblem, 26.dp) },
-                            onClick = { showProfile = true },
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PlayerCard(
+                                title = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
+                                subtitle = scaleHeaderLabel,
+                                leading = { HudGlyph(HudIcons.MenuGrid, 20.dp, HudColors.TextPrimary) },
+                                trailing = { HudGlyph(HudIcons.Emblem, 26.dp) },
+                                onClick = { showProfile = true },
+                            )
+                            // [V50] `← СИСТЕМА` строго под плашкой профиля, как на чужой планете.
+                            HudBackButton(
+                                label = "СИСТЕМА",
+                                onClick = {
+                                    clearSelection()
+                                    leaveBaseForSystem()
+                                },
+                            )
+                        }
                     },
                     topEnd = {
                         HudChip(
@@ -2728,7 +2861,8 @@ fun VoidAlliancesApp(
                 ) {
                     val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
                     val slot = selectedSlotId?.let { ownPlanet.slot(it) }
-                    val remotePlanet = selectedRemotePlanetId?.let { state.planet(it) }
+                    // [V50] Тело шторки и её заголовок берут одну и ту же планету.
+                    val remotePlanet = selectedRemotePlanet
                     val selectedAnomaly = selectedAnomalyId?.let { state.anomaly(it) }
                     val selectedCitadel = selectedCitadelId?.let { id ->
                         state.pirateCitadels.firstOrNull { it.id == id }
@@ -2737,7 +2871,9 @@ fun VoidAlliancesApp(
                     val selectedStationedPlanet = selectedStationedFleetPlanetId
                         ?.let { pid -> uiState.planet(pid) }
                         ?.takeIf { it.stationedFleet.values.any { count -> count > 0 } }
-                    if (drawerOpen) {
+                    // [V50] В планетарном зуме scrim выключен: иначе он перехватывает
+                    // свайпы вращения планеты и одиночный тап закрывает шторку.
+                    if (drawerOpen && focusedPlanetId == null && pendingRemoteExitId == null) {
                         // [V34-02] Scrim дровера активируется через ~280 мс после
                         // появления: второй тап быстрого дабл-тапа не закрывает панель.
                         var drawerDismissArmed by remember { mutableStateOf(false) }
@@ -2755,6 +2891,14 @@ fun VoidAlliancesApp(
                                 },
                         )
                     }
+                    // [V50] Вертикаль шторки чужой планеты = шторка БАЗЫ:
+                    // от `safeTopBelowBar` до нижнего края экрана.
+                    val remoteDrawerHudScale = (maxHeight / 640.dp).coerceIn(0.5f, 1.25f)
+                    val remoteDrawerTop = (safeTopBelowBar + hudTunerConfig.planetDrawerTopOffsetDp.dp) * remoteDrawerHudScale
+                    val remoteDrawerBottom = (
+                        hudTunerConfig.bottomMarginDp.dp + hudTunerConfig.planetDrawerBottomOffsetDp.dp
+                    ) * remoteDrawerHudScale
+                    val remoteDrawerEnd = hudTunerConfig.safeRightDp.dp * remoteDrawerHudScale
                     val isCompactSystemFocusDrawer = scale == MapScale.SYSTEM &&
                         (planetPanelOpen || selectedMission != null || selectedStationedPlanet != null) &&
                         slot == null &&
@@ -2775,11 +2919,13 @@ fun VoidAlliancesApp(
                         visible = drawerOpen,
                         accent = accent,
                         onClose = {
-                            // [V48] Закрытие карточки чужой/нейтральной планеты
-                            // отпускает камеру плавным отлётом в Overview.
-                            val focusedForeignPlanet = scale == MapScale.SYSTEM && selectedRemotePlanetId != null
-                            clearSelection()
-                            if (scale == MapScale.SYSTEM && !focusedForeignPlanet) systemResetToken++
+                            // [V50] Шторка уезжает до старта отлёта камеры.
+                            if (scale == MapScale.SYSTEM && (selectedRemotePlanetId != null || approachPlanetId != null)) {
+                                closePlanetFocus()
+                            } else {
+                                clearSelection()
+                                if (scale == MapScale.SYSTEM) systemResetToken++
+                            }
                         },
                         scrollable = drawerOpen && !planetPanelOwnsScroll && remotePlanet == null && selectedAnomaly == null && selectedCitadel == null,
                         // [V44] Ширина дровера — из `HUD & 3D TUNER` (`МЕНЮ`).
@@ -2837,7 +2983,11 @@ fun VoidAlliancesApp(
                         // и не накрывает его даже при шрифте 1.3×.
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .padding(top = 66.dp, bottom = 42.dp, end = 6.dp)
+                            .padding(
+                                top = if (remotePlanet != null) remoteDrawerTop else 66.dp,
+                                bottom = if (remotePlanet != null) remoteDrawerBottom else 42.dp,
+                                end = if (remotePlanet != null) remoteDrawerEnd else 6.dp,
+                            )
                             .zIndex(15f),
                     ) {
                         when {
@@ -3053,7 +3203,13 @@ fun VoidAlliancesApp(
                                             selectedRemotePlanetId = null
                                         }
                                     },
-                                    onClose = { selectedRemotePlanetId = null },
+                                    onClose = {
+                                        if (scale == MapScale.SYSTEM && selectedRemotePlanetId != null) {
+                                            closePlanetFocus()
+                                        } else {
+                                            selectedRemotePlanetId = null
+                                        }
+                                    },
                                     initialTabIndex = remoteStartTab,
                                 )
                             }
@@ -5049,7 +5205,7 @@ private fun SystemAnomalyHoloLayer(
             val currentOnAnomaly by rememberUpdatedState(onAnomaly)
             Box(
                 modifier = Modifier
-                    .offset(x = posX - 110.dp, y = posY - 12.dp)
+                    .offset(x = posX - 110.dp, y = posY - 8.dp)
                     .width(220.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
@@ -5061,7 +5217,8 @@ private fun SystemAnomalyHoloLayer(
                             detectTapGestures { currentOnAnomaly(currentAnomaly) }
                         },
                 ) {
-                    Canvas(Modifier.size(24.dp)) {
+                    // [V50] Двойные ромбы аномалий уменьшены на ~33%.
+                    Canvas(Modifier.size(16.dp)) {
                         val c = Offset(size.width / 2f, size.height / 2f)
                         val half = size.width / 2f
                         val diamond = Path().apply {

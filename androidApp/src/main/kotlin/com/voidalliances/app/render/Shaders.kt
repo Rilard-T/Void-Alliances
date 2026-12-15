@@ -110,7 +110,15 @@ void main() {
     float nebulaMask = diagBand * smoothstep(0.26, 0.84, cloudA * 0.65 + cloudB * 0.35);
     vec3 nebDeep = vec3(0.0627, 0.1686, 0.2824);   // #102B48
     vec3 nebSoft = vec3(0.0941, 0.2392, 0.3686);   // #183D5E
-    color += mix(nebDeep, nebSoft, smoothstep(0.35, 0.78, cloudB)) * nebulaMask * 0.52;
+    color += mix(nebDeep, nebSoft, smoothstep(0.35, 0.78, cloudB)) * nebulaMask * 0.60;
+    // [V50] Вторая мягкая туманность поперёк полосы: глубина фона без шума.
+    vec2 softCoord = centered * (0.72 + 0.12 * uZoom) + uParallax * 0.025;
+    float softAxis = dot(softCoord, vec2(-0.38, 0.92));
+    float softBand = exp(-(softAxis - 0.10) * (softAxis - 0.10) * 2.2);
+    float cloudC = bgFbm(softCoord * 0.85 + vec2(-6.2, 1.4) + cloudA * 0.25);
+    float softMask = softBand * smoothstep(0.24, 0.84, cloudC) * 0.42;
+    vec3 nebViolet = vec3(0.105, 0.145, 0.310);
+    color += mix(nebDeep, nebViolet, 0.55) * softMask;
 
     // 3 слоя детерминированных звёзд разного размера и глубины параллакса.
     vec2 pFar  = centered * (0.94 + 0.06 * uZoom) + uParallax * 0.05;
@@ -348,8 +356,11 @@ void main() {
     // Холодный ambient из тюнера (`0.11` по умолчанию): теневая сторона глубокая,
     // ночные огни контрастируют с терминатором.
     float amb = uAmbient > 0.0001 ? clamp(uAmbient, 0.01, 0.65) : 0.11;
+    // [V50] В обзоре СИСТЕМЫ чуть мягче fill/rim-light; на БАЗЕ и зуме гаснет.
+    float sysFill = 1.0 - lightMix;
     vec3 ambient = vec3(0.76, 0.94, 1.24) * amb;
     vec3 color = albedo * (ambient + 0.96 * term);
+    color += albedo * vec3(0.12, 0.20, 0.32) * (0.30 + 0.70 * (1.0 - max(rawNdl, 0.0))) * sysFill * 0.50;
     color += vec3(0.9, 0.95, 1.0) * specular * (1.0 - roughness * 0.6) * term;
     color += emission;
     if (uHasEmissive == 1) {
@@ -361,7 +372,7 @@ void main() {
     // [V46] Атмосферный контур модулируется освещённостью: мягко светится со
     // стороны солнца и почти растворяется на ночной стороне.
     float atmoSun = smoothstep(-0.2, 0.7, rawNdl);
-    color += uAtmosphere * rim * (0.04 + 0.52 * atmoSun);
+    color += uAtmosphere * rim * (0.04 + 0.52 * atmoSun + 0.22 * sysFill);
 
     fragColor = vec4(color, 1.0);
 }
@@ -720,6 +731,7 @@ uniform float uGlow;
 uniform float uEmissive;
 uniform int   uHasTexture;     // 1 = draw the baked model maps
 uniform float uEmissiveBoost;  // additive engine/running-light strength
+uniform float uMatte;          // [V50] 1 = matte patrol hull, no hot spec/rim
 uniform sampler2D uDiffuse;
 uniform sampler2D uEmissiveMap;
 
@@ -751,12 +763,14 @@ void main() {
     // Умеренный блик: только на освещённой стороне и с малой силой, чтобы на
     // корпусе не появлялись выжженные белые пятна.
     vec3 halfDir = normalize(lightDir + viewDir);
+    float matte = clamp(uMatte, 0.0, 1.0);
     float spec = pow(max(dot(n, halfDir), 0.0), 44.0) * 0.22 * smoothstep(0.45, 1.0, ndl);
+    spec *= mix(1.0, 0.10, matte);
 
     // Мягкий контровой свет по касательной к силуэту — отделяет корабль от
     // чёрного космоса холодным кантом.
     float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.3);
-    vec3 rimLight = RIM_TINT * rim * (0.20 + 0.40 * (1.0 - diffuse));
+    vec3 rimLight = RIM_TINT * rim * (0.20 + 0.40 * (1.0 - diffuse)) * mix(1.0, 0.35, matte);
 
     vec3 albedo;
     if (uHasTexture == 1) {
@@ -765,7 +779,7 @@ void main() {
         albedo = uColor;
     }
 
-    vec3 color = albedo * (ambient + 0.9 * diffuse) + vec3(spec) + rimLight;
+    vec3 color = albedo * (ambient * mix(1.0, 0.82, matte) + 0.9 * diffuse * mix(1.0, 0.78, matte)) + vec3(spec) + rimLight;
     if (uHasTexture == 1) {
         // Additive engine glow: the emissive map only covers thruster bells and
         // running lights, so adding it reads as light instead of paint.
@@ -775,14 +789,16 @@ void main() {
         color += emissive * uEmissiveBoost;
         color += emissive * emissive * uEmissiveBoost * 0.55;
     } else {
-        color += uAccent * (uGlow + uEmissive);
+        color += uAccent * (uGlow + uEmissive) * mix(1.0, 0.20, matte);
     }
     // Мягкий срез вместо жёсткого клиппинга в белый: плоские кормовые плиты
     // атласа давали ровное белое пятно с резкими краями вокруг сопла.
     // До 0.8 цвет не меняется, выше — плавно поджимается, поэтому блики
     // сохраняют детали вместо заливки в чистый белый.
-    vec3 over = max(color - vec3(0.80), vec3(0.0));
-    color = min(color, vec3(0.80)) + over / (1.0 + over * 4.0);
+    // [V50] Матовый патруль держим ниже порога выбеливания.
+    float cap = mix(0.80, 0.56, matte);
+    vec3 over = max(color - vec3(cap), vec3(0.0));
+    color = min(color, vec3(cap)) + over / (1.0 + over * 4.0);
     fragColor = vec4(color, 1.0);
 }
 """
@@ -932,11 +948,19 @@ uniform float uDash;      // 0 = continuous, >0 = number of dashes
 out vec4 fragColor;
 
 void main() {
-    float mask = 1.0;
     if (uDash > 0.5) {
-        mask = step(0.48, fract(vUv.y * uDash));
+        float mask = step(0.48, fract(vUv.y * uDash));
+        fragColor = vec4(uColor, uAlpha * mask);
+        return;
     }
-    fragColor = vec4(uColor, uAlpha * mask);
+    // [V50] Сплошная тонкая светящаяся дуга: узкое яркое ядро и мягкий ореол
+    // по ширине кольца (`vUv.x` от внутреннего края к внешнему).
+    float across = abs(vUv.x * 2.0 - 1.0);
+    float core = 1.0 - smoothstep(0.0, 0.42, across);
+    float halo = 1.0 - smoothstep(0.0, 1.0, across);
+    float alpha = uAlpha * (core * 0.85 + halo * 0.30);
+    vec3 color = uColor * (1.0 + core * 1.20);
+    fragColor = vec4(color, alpha);
 }
 """
 

@@ -932,7 +932,11 @@ class StarSystemRenderer(
             }
         }
         Matrix.setLookAtM(viewMatrix, 0, eyeX, eyeY, eyeZ, lookX, lookY, lookZ, 0f, 1f, 0f)
+        // [V50] Композиция СИСТЕМЫ поднята на ~3–4% вверх, чтобы нижняя планета
+        // не заходила за левое крыло дока. На планетарном зуме сдвиг гаснет.
+        projMatrix[9] = -SYSTEM_VIEW_LIFT_NDC * (1f - baseBlend)
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
+        projMatrix[9] = 0f
 
         // [V43-final] «Геройский» свет БАЗЫ в базисе камеры: спереди-сверху-слева
         // (`-0.60, 0.45, 0.65`). Переводим в мировые координаты через forward/
@@ -1275,12 +1279,13 @@ class StarSystemRenderer(
                     planetVisualR * (1.58f + 0.08f * i)
                 }
                 for (i in 0 until PATROL_COUNT) {
+                    // [V50] Тонкие сплошные светящиеся дуги вместо пунктирных овалов.
                     drawLocalOrbitRing(
                         center = pPos,
                         rotation = basePlanetRot,
                         radius = patrolRadii[i],
-                        alpha = 0.42f * appear,
-                        dash = 34f + 6f * i,
+                        alpha = 0.40f * appear,
+                        dash = 0f,
                     )
                 }
                 val patrolSec = simulationSeconds(now)
@@ -1323,6 +1328,8 @@ class StarSystemRenderer(
                         // [V48] Без аддитивных квадов дюз: над тёмной
                         // поверхностью остаются только малые тени-корабли.
                         enginesEnabled = false,
+                        // [V50] Матовый корпус: без белого блика/контрового пятна.
+                        matte = true,
                     )
                 }
             }
@@ -1941,6 +1948,8 @@ class StarSystemRenderer(
         basePatrol: Boolean = false,
         /** [V48] Без аддитивных квадов дюз (патруль на орбите планеты). */
         enginesEnabled: Boolean = true,
+        /** [V50] Приглушённый матовый корпус без блика (патруль БАЗЫ). */
+        matte: Boolean = false,
     ) {
         val fwd = pose.fwd
         val worldUp = if (kotlin.math.abs(fwd[1]) > 0.98f) {
@@ -2014,6 +2023,7 @@ class StarSystemRenderer(
             "uEmissive",
             if (basePatrol) 0.06f else if (pose.flying) 0.28f else 0.20f,
         )
+        shipProgram.setFloat("uMatte", if (matte) 1f else 0f)
         // [V48] Патруль БАЗЫ рисуется как тёмный затенённый маркер-корпус без
         // ярких текстурных карт: над тёмной сферой не мелькают светлые плиты.
         val useShipTexture = shipDiffuse != null && !basePatrol
@@ -2721,7 +2731,12 @@ class StarSystemRenderer(
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthMask(false)
         GLES30.glEnable(GLES30.GL_BLEND)
-        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        // [V50] Сплошные локальные дуги светятся аддитивно; пунктир остаётся обычным.
+        if (dash <= 0.5f) {
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+        } else {
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        }
         ringProgram.use()
         ringProgram.setMat4("uMvp", mvp)
         ringProgram.setMat4("uModel", m)
@@ -2729,6 +2744,9 @@ class StarSystemRenderer(
         ringProgram.setFloat("uAlpha", alpha)
         ringProgram.setFloat("uDash", dash)
         meshCache.get(MeshKeys.RING).draw()
+        if (dash <= 0.5f) {
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        }
         GLES30.glDepthMask(true)
     }
 
@@ -2826,6 +2844,9 @@ class StarSystemRenderer(
         /** [V43] Фокус на колонии отпускается, когда камера отлетела на 60% обзора. */
         const val BASE_EXIT_RELEASE_FACTOR = 0.60f
 
+        /** [V50] Подъём центра проекции СИСТЕМЫ в NDC (~3.5% высоты экрана). */
+        const val SYSTEM_VIEW_LIFT_NDC = 0.07f
+
         /** Полный оборот для кратчайшего доворота по yaw. */
         const val TWO_PI = 6.2831855f
 
@@ -2892,16 +2913,16 @@ class StarSystemRenderer(
         const val SYSTEM_EDGE_RADIUS = 7.5f
 
         /** Радиус маркера аномалии на опорной дистанции камеры. */
-        const val ANOMALY_MARKER_BASE_SCALE = 0.16f
+        const val ANOMALY_MARKER_BASE_SCALE = 0.108f
 
         /** Дистанция камеры, на которой маркер имеет базовый радиус. */
         const val ANOMALY_MARKER_REFERENCE_DISTANCE = 7.0f
 
         /** Нижний предел размера маркера (сильный зум на корабле). */
-        const val ANOMALY_MARKER_MIN_SCALE = 0.045f
+        const val ANOMALY_MARKER_MIN_SCALE = 0.030f
 
         /** Верхний предел размера маркера (широкий обзор системы). */
-        const val ANOMALY_MARKER_MAX_SCALE = 0.22f
+        const val ANOMALY_MARKER_MAX_SCALE = 0.148f
 
         /** Ореол маркера аномалии относительно его радиуса. */
         const val ANOMALY_MARKER_GLOW_RATIO = 3.4f
