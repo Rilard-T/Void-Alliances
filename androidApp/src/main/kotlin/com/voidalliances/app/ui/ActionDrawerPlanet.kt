@@ -377,8 +377,8 @@ fun PlanetActionContent(
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(VisorColors.Warning.copy(alpha = 0.08f), RoundedCornerShape(drawerCardRadius()))
-                .border(1.dp, VisorColors.Warning.copy(alpha = 0.65f), RoundedCornerShape(drawerCardRadius()))
+                .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(drawerCardRadius()))
+                .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(drawerCardRadius()))
                 .padding(7.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -833,8 +833,8 @@ fun RemotePlanetActionContent(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .background(VisorColors.VoidCores.copy(alpha = 0.08f), RoundedCornerShape(drawerCardRadius()))
-                    .border(1.dp, VisorColors.VoidCores.copy(alpha = 0.55f), RoundedCornerShape(drawerCardRadius()))
+                    .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(drawerCardRadius()))
+                    .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(drawerCardRadius()))
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1533,7 +1533,7 @@ fun PlanetBaseSplitPanel(
                     val glow = (drawerTune.glowAlpha / 0.5f).coerceIn(0f, 2f)
                     if (glow > 0.01f) {
                         drawRect(
-                            color = Color(0xFF3CE4FF).copy(alpha = (0.14f * glow).coerceIn(0f, 0.5f)),
+                            color = Color(0xFF5C7F96).copy(alpha = (0.12f * glow).coerceIn(0f, 0.4f)),
                             topLeft = Offset(-5.dp.toPx(), -5.dp.toPx()),
                             size = androidx.compose.ui.geometry.Size(
                                 size.width + 10.dp.toPx(),
@@ -1702,8 +1702,8 @@ fun PlanetBaseSplitPanel(
                         Row(
                             modifier = Modifier
                                 .weight(1f)
-                                .background(Color(0xFF050E18).copy(alpha = 0.90f), RoundedCornerShape(4.dp))
-                                .border(0.8.dp, Color(0xFF1A3A54), RoundedCornerShape(4.dp))
+                                .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                                .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
                                 .padding(horizontal = 6.dp, vertical = 3.5.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1726,8 +1726,8 @@ fun PlanetBaseSplitPanel(
                         Row(
                             modifier = Modifier
                                 .weight(1f)
-                                .background(Color(0xFF050E18).copy(alpha = 0.90f), RoundedCornerShape(4.dp))
-                                .border(0.8.dp, Color(0xFF1A3A54), RoundedCornerShape(4.dp))
+                                .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                                .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
                                 .padding(horizontal = 6.dp, vertical = 3.5.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1942,8 +1942,7 @@ private fun BasePlanetChamferTabs(
     val tabShape = remember {
         CutCornerShape(topStart = 7.dp, topEnd = 2.dp, bottomEnd = 5.dp, bottomStart = 2.dp)
     }
-    val cyanActive = Color(0xFF3CE4FF)
-    val cyanGlow = Color(0xFF66F2FF)
+    // [V62b] Единые табы гибридного HUD на PNG `hud_tab_active/inactive`.
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1956,49 +1955,24 @@ private fun BasePlanetChamferTabs(
                 modifier = Modifier
                     .weight(1f)
                     .height(26.dp)
-                    .clip(tabShape)
-                    .background(
-                        if (active) Color(0xFF0E3350).copy(alpha = 0.90f)
-                        else Color(0xFF071625).copy(alpha = 0.72f),
-                        tabShape,
-                    )
-                    .border(
-                        width = if (active) 1.1.dp else 0.8.dp,
-                        color = if (active) cyanActive.copy(alpha = 0.92f) else Color(0xFF1D3B56),
-                        shape = tabShape,
-                    )
-                    .drawWithContent {
-                        drawContent()
-                        if (active) {
-                            val pad = 5.dp.toPx()
-                            val y = size.height - 1.4.dp.toPx()
-                            drawLine(
-                                color = cyanActive.copy(alpha = 0.42f),
-                                start = Offset(pad, y),
-                                end = Offset(size.width - pad, y),
-                                strokeWidth = 4.5.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            )
-                            drawLine(
-                                color = cyanGlow,
-                                start = Offset(pad, y),
-                                end = Offset(size.width - pad, y),
-                                strokeWidth = 1.8.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            )
-                        }
-                    },
+                    .clip(tabShape),
                 contentAlignment = Alignment.Center,
             ) {
+                HudAssetBg(
+                    if (active) HudAssets.TabActive else HudAssets.TabInactive,
+                    Modifier.matchParentSize(),
+                    alpha = if (active) 0.98f else 0.86f,
+                    contentScale = ContentScale.FillBounds,
+                )
                 VisorText(
                     label.uppercase(Locale.US),
                     style = VisorType.micro.copy(
                         fontSize = (9.5.sp * textScale),
                         lineHeight = (11.sp * textScale),
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                         letterSpacing = 0.45.sp,
                     ),
-                    color = if (active) Color(0xFFF0FBFF) else Color(0xFF83A1BC),
+                    color = if (active) Color(0xFFF2F8FC) else Color(0xFF8FB4C7),
                     maxLines = 1,
                 )
             }
@@ -2291,24 +2265,22 @@ private fun BaseSlotRow(
                 }
             }
             if (actionLabel != null) {
-                // [V59b] Скошенная кнопка действия без обрезки текста на 90% / 100% / 110%.
+                // [V62b] Кнопка действия на `hud_btn_action_glow/normal`:
+                // ускорение за VC — янтарный текст без сплошной жёлтой заливки.
+                val isSpeedup = slot.isUpgrading
                 HudPressSurface(
-                    onClick = { if (slot.isUpgrading) onSpeedUp() else onUpgrade() },
+                    onClick = { if (isSpeedup) onSpeedUp() else onUpgrade() },
                     modifier = Modifier
                         .heightIn(min = 24.dp, max = 27.dp)
-                        .clip(buttonShape)
-                        .background(
-                            Color(0xFF0A1926).copy(alpha = 0.90f),
-                            buttonShape,
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = steelBorder.copy(alpha = if (slot.isUpgrading) 0.60f else 0.42f),
-                            shape = buttonShape,
-                        )
-                        .padding(horizontal = if (narrowDrawer) 5.dp else 7.dp, vertical = 3.dp),
+                        .clip(buttonShape),
                     contentAlignment = Alignment.Center,
                 ) {
+                    HudAssetBg(
+                        if (isSpeedup) HudAssets.ActionGlow else HudAssets.ActionNormal,
+                        Modifier.matchParentSize(),
+                        alpha = 0.94f,
+                        contentScale = ContentScale.FillBounds,
+                    )
                     VisorText(
                         actionLabel,
                         style = VisorType.micro.copy(
@@ -2317,8 +2289,13 @@ private fun BaseSlotRow(
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.15.sp,
                         ),
-                        color = Color(0xFFD6E6F2),
+                        color = if (isSpeedup && actionLabel.contains("VC")) {
+                            Color(0xFFF5C451)
+                        } else {
+                            Color(0xFFE6F1FB)
+                        },
                         maxLines = 1,
+                        modifier = Modifier.padding(horizontal = if (narrowDrawer) 6.dp else 8.dp, vertical = 3.dp),
                     )
                 }
             } else if (trailingGain != null) {

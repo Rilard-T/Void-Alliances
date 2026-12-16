@@ -4994,7 +4994,6 @@ private fun ExitConfirmDialog(
                         label = "ВЫЙТИ",
                         accent = accent,
                         onClick = onExit,
-                        labelColor = Color(0xFF080D16),
                         modifier = Modifier.weight(1f).heightIn(min = 32.dp),
                     )
                 }

@@ -175,7 +175,7 @@ fun SlotActionContent(
                     {
                         VisorIcon(
                             imageVector = VisorIcons.ResourceVoidCores,
-                            tint = VisorColors.BgDeep,
+                            tint = VisorColors.HudAmber,
                             size = 10.dp,
                         )
                     }
@@ -208,8 +208,8 @@ fun SlotActionContent(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(VisorColors.AccentSoftFill.copy(alpha = 0.5f), RoundedCornerShape(2.dp))
-                    .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
+                    .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                    .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
                     .padding(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -252,8 +252,8 @@ fun SlotActionContent(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(VisorColors.ProgressAttack.copy(alpha = 0.08f), RoundedCornerShape(2.dp))
-                        .border(1.dp, VisorColors.ProgressAttack.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                        .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                        .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
                         .padding(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {

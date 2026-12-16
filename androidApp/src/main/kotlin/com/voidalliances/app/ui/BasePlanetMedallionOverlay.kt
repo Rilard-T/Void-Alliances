@@ -171,6 +171,19 @@ fun PlanetBaseMedallionOverlay(
             return frame[index * 3 + 2] > 0.5f
         }
 
+        // [V62b] Безопасный горизонтальный кламп: при открытой правой шторке
+        // `БАЗЫ` маркеры и их подписи не заезжают под её левый край.
+        val drawerReservePx = if (drawerOpen) {
+            with(density) { (maxW * 0.40f).toPx() }
+        } else {
+            0f
+        }
+        val markerWidthPx = with(density) { 72.dp.toPx() }
+        val markerMinLeftPx = with(density) { 2.dp.toPx() }
+        val markerMaxLeftPx = (
+            with(density) { maxW.toPx() } - drawerReservePx - markerWidthPx - with(density) { 4.dp.toPx() }
+            ).coerceAtLeast(markerMinLeftPx)
+
         if (calloutAlpha > 0.01f) {
             // [V59b] Медальоны рисуются в нативных dp экрана (вне 640-скейла):
             // занятый слот 39 dp, пустой слот 33 dp.
@@ -197,7 +210,8 @@ fun PlanetBaseMedallionOverlay(
                         Modifier
                             .graphicsLayer {
                                 alpha = calloutAlpha * medTune.alpha
-                                translationX = posXPx - halfSlotBoxPx + medOffsetXPx + medContentXPx
+                                translationX = (posXPx - halfSlotBoxPx + medOffsetXPx + medContentXPx)
+                                    .coerceIn(markerMinLeftPx, markerMaxLeftPx)
                                 translationY = posYPx - (if (occupied) medallionCenterPx else emptyCenterPx) + medOffsetYPx + medContentYPx
                             }
                             .width(72.dp)
@@ -497,9 +511,13 @@ fun PlanetBaseMedallionOverlay(
                 if (!isVisible(index)) return@let
                 val (posX, posY) = position(index)
                 val calloutWidth = 168.dp
-                val placeLeft = drawerOpen || posX > maxW * 0.48f
+                // [V62b] Подпись правых слотов (2 часа и правее) уходит ВЛЕВО от
+                // иконки и никогда не заходит под шторку `БАЗЫ`.
+                val placeLeft = drawerOpen || posX > maxW * 0.40f
+                val drawerReserveDp = with(density) { drawerReservePx.toDp() }
+                val maxAnchorX = (maxW - calloutWidth - 12.dp - drawerReserveDp).coerceAtLeast(12.dp)
                 val rawAnchorX = if (placeLeft) posX - 38.dp - calloutWidth else posX + 38.dp
-                val anchorX = rawAnchorX.coerceIn(12.dp, (maxW - calloutWidth - 12.dp).coerceAtLeast(12.dp))
+                val anchorX = rawAnchorX.coerceIn(12.dp, maxAnchorX)
                 val anchorY = (posY - 54.dp).coerceIn(48.dp, (maxH - 96.dp).coerceAtLeast(48.dp))
                 val calloutAccent = if (CaptureDamage.needsRepair(slot)) VisorColors.ProgressAttack else accent
 
@@ -561,11 +579,33 @@ fun PlanetBaseMedallionOverlay(
                         }
                     }
                     slot.upgradeCompletesAt?.let { complete ->
-                        VisorText(
-                            "↻ ${formatDuration(complete - now)}",
-                            style = VisorType.micro,
-                            color = VisorColors.VesperaAccent,
-                        )
+                        // [V62b] Векторная мини-иконка часов вместо символа `↻`,
+                        // который читался как буква `G`.
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Canvas(
+                                Modifier.size(9.dp),
+                                ) {
+                                val c = Offset(size.width / 2f, size.height / 2f)
+                                val r = size.minDimension / 2f - 0.8.dp.toPx()
+                                val clockColor = VisorColors.HudTextSoft
+                                drawCircle(
+                                    color = clockColor,
+                                    radius = r,
+                                    center = c,
+                                    style = Stroke(1.dp.toPx()),
+                                )
+                                drawLine(clockColor, c, Offset(c.x, c.y - r * 0.55f), 1.dp.toPx())
+                                drawLine(clockColor, c, Offset(c.x + r * 0.45f, c.y), 1.dp.toPx())
+                            }
+                            VisorText(
+                                formatDuration(complete - now),
+                                style = VisorType.micro,
+                                color = VisorColors.HudTextSoft,
+                            )
+                        }
                     }
                 }
             }

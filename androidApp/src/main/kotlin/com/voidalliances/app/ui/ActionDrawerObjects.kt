@@ -408,8 +408,8 @@ fun AnomalyActionContent(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .background(VisorColors.VoidCores.copy(alpha = 0.08f), RoundedCornerShape(2.dp))
-                            .border(1.dp, VisorColors.VoidCores.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
+                            .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                            .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 6.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -548,8 +548,8 @@ fun CitadelActionContent(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(VisorColors.PirateRaid.copy(alpha = 0.10f), RoundedCornerShape(2.dp))
-                        .border(1.dp, VisorColors.PirateRaid.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                        .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                        .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
                         .padding(7.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -600,8 +600,8 @@ fun CitadelActionContent(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(VisorColors.BgDeep.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
-                        .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
+                        .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                        .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 5.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {

@@ -215,7 +215,7 @@ fun MissionFocusContent(
                     {
                         VisorIcon(
                             imageVector = VisorIcons.ResourceVoidCores,
-                            tint = VisorColors.BgDeep,
+                            tint = VisorColors.HudAmber,
                             size = 10.dp,
                         )
                     }
@@ -646,8 +646,8 @@ internal fun FleetShipSelectorRow(
             .then(
                 if (isFlagship) {
                     Modifier
-                        .background(VisorColors.VoidCores.copy(alpha = 0.08f), RoundedCornerShape(2.dp))
-                        .border(1.dp, VisorColors.VoidCores.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                        .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                        .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 3.dp)
                 } else {
                     Modifier

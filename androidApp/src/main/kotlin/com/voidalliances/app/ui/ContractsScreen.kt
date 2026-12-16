@@ -97,13 +97,19 @@ fun ContractsScreen(
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(10.dp),
+            // [V62b] Фиксированный адаптивный диапазон высоты: окно сразу
+            // раскрывается на 0.62..0.82 экрана и показывает 2–3 карточки
+            // контрактов вместо схлопнутой полоски в одну строку.
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = cardMaxWidth)
-                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
+                .heightIn(
+                    min = (maxHeight * 0.62f).coerceAtLeast(200.dp),
+                    max = (maxHeight * 0.82f).coerceAtLeast(240.dp),
+                ),
         ) {
             Column(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 // [CT-01] Сводка активного контракта всегда строится из живого
@@ -246,7 +252,7 @@ fun ContractsScreen(
                 LazyColumn(
                     Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
+                        .weight(1f)
                         .scrollEdgeFade(),
                     contentPadding = PaddingValues(bottom = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
