@@ -29,12 +29,26 @@ data class HudElementTune(
     val scale: Float = 1f,
     val alpha: Float = 1f,
     val bgAlpha: Float = 0.85f,
-    val borderAlpha: Float = 0.35f,
+    // [V61] При `useAsset = true` дополнительная рамка по умолчанию не нужна;
+    // при `borderAlpha > 0f` рисуется тонкая честная рамка.
+    val borderAlpha: Float = 0f,
     val glowAlpha: Float = 0.50f,
     val iconScale: Float = 1f,
     val textScale: Float = 1f,
     val gap: Float = 0f,
     val useAsset: Boolean = true,
+    // [V61] Полный контроль над внутренностями блока: сдвиг контента, иконок
+    // и текста по отдельности, независимый масштаб подложки/PNG и отступы.
+    val contentOffsetX: Float = 0f,
+    val contentOffsetY: Float = 0f,
+    val iconOffsetX: Float = 0f,
+    val iconOffsetY: Float = 0f,
+    val textOffsetX: Float = 0f,
+    val textOffsetY: Float = 0f,
+    val bgScaleX: Float = 1f,
+    val bgScaleY: Float = 1f,
+    val paddingH: Float = 0f,
+    val paddingV: Float = 0f,
 )
 
 /** [V60b] Десять независимых блоков HUD для live-инспектора. */
@@ -56,6 +70,8 @@ object HudElementSpec {
     private val keys = listOf(
         "offsetX", "offsetY", "width", "height", "scale", "alpha", "bgAlpha",
         "borderAlpha", "glowAlpha", "iconScale", "textScale", "gap", "useAsset",
+        "contentOffsetX", "contentOffsetY", "iconOffsetX", "iconOffsetY",
+        "textOffsetX", "textOffsetY", "bgScaleX", "bgScaleY", "paddingH", "paddingV",
     )
 
     fun toMap(block: HudBlock, t: HudElementTune): List<Pair<String, Float>> = listOf(
@@ -72,6 +88,16 @@ object HudElementSpec {
         "${block.prefix}.textScale" to t.textScale,
         "${block.prefix}.gap" to t.gap,
         "${block.prefix}.useAsset" to if (t.useAsset) 1f else 0f,
+        "${block.prefix}.contentOffsetX" to t.contentOffsetX,
+        "${block.prefix}.contentOffsetY" to t.contentOffsetY,
+        "${block.prefix}.iconOffsetX" to t.iconOffsetX,
+        "${block.prefix}.iconOffsetY" to t.iconOffsetY,
+        "${block.prefix}.textOffsetX" to t.textOffsetX,
+        "${block.prefix}.textOffsetY" to t.textOffsetY,
+        "${block.prefix}.bgScaleX" to t.bgScaleX,
+        "${block.prefix}.bgScaleY" to t.bgScaleY,
+        "${block.prefix}.paddingH" to t.paddingH,
+        "${block.prefix}.paddingV" to t.paddingV,
     )
 
     fun apply(block: HudBlock, base: HudElementTune, get: (String) -> Float?): HudElementTune {
@@ -90,6 +116,16 @@ object HudElementSpec {
             textScale = v("textScale", base.textScale).coerceIn(0.50f, 2.00f),
             gap = v("gap", base.gap).coerceIn(-10f, 40f),
             useAsset = v("useAsset", if (base.useAsset) 1f else 0f) >= 0.5f,
+            contentOffsetX = v("contentOffsetX", base.contentOffsetX).coerceIn(-80f, 80f),
+            contentOffsetY = v("contentOffsetY", base.contentOffsetY).coerceIn(-80f, 80f),
+            iconOffsetX = v("iconOffsetX", base.iconOffsetX).coerceIn(-60f, 60f),
+            iconOffsetY = v("iconOffsetY", base.iconOffsetY).coerceIn(-60f, 60f),
+            textOffsetX = v("textOffsetX", base.textOffsetX).coerceIn(-60f, 60f),
+            textOffsetY = v("textOffsetY", base.textOffsetY).coerceIn(-60f, 60f),
+            bgScaleX = v("bgScaleX", base.bgScaleX).coerceIn(0.50f, 2.00f),
+            bgScaleY = v("bgScaleY", base.bgScaleY).coerceIn(0.50f, 2.00f),
+            paddingH = v("paddingH", base.paddingH).coerceIn(-24f, 48f),
+            paddingV = v("paddingV", base.paddingV).coerceIn(-24f, 48f),
         )
     }
 
@@ -242,7 +278,9 @@ data class HudTunerConfig(
     val dockWings: HudElementTune = HudElementTune(),
     val bottomLeftControls: HudElementTune = HudElementTune(),
     val fleetCard: HudElementTune = HudElementTune(),
-    val visorFrame: HudElementTune = HudElementTune(),
+    // [V61] Визор — это PNG-контур: его тонкие рейлы управляются `borderAlpha`,
+    // поэтому дефолт для визора сохраняет прежнюю яркость `0.35f`.
+    val visorFrame: HudElementTune = HudElementTune(borderAlpha = 0.35f),
     val planetDrawer: HudElementTune = HudElementTune(),
     val planetMedallions: HudElementTune = HudElementTune(),
 ) {
@@ -275,7 +313,7 @@ data class HudTunerConfig(
     }
 
     /** [V60b] Сброс настроек одного блока к дефолту. */
-    fun resetElement(block: HudBlock): HudTunerConfig = withElement(block, HudElementTune())
+    fun resetElement(block: HudBlock): HudTunerConfig = withElement(block, defaultElement(block))
 
     /** Псевдоним `resTrapezoidHeightDp` для совместимости с HUD-кодом. */
     val resHeightDp: Float get() = resTrapezoidHeightDp
@@ -305,6 +343,12 @@ data class HudTunerConfig(
 
     companion object {
         val DEFAULT = HudTunerConfig()
+
+        /** [V61] Дефолтные настройки конкретного блока (визор сохраняет яркие рейлы). */
+        fun defaultElement(block: HudBlock): HudElementTune = when (block) {
+            HudBlock.VISOR_FRAME -> HudElementTune(borderAlpha = 0.35f)
+            else -> HudElementTune()
+        }
 
         /** Собрать конфиг из плоской карты: неизвестные ключи игнорируются. */
         fun fromValueMap(map: Map<String, Float>): HudTunerConfig {
@@ -695,7 +739,7 @@ object HudTunerPrefs {
      * чтобы реальные пропорции Planet Base в сетке `referenceHeight = 640f`
      * применились без ручной чистки настроек.
      */
-    const val DEFAULTS_VERSION = 9
+    const val DEFAULTS_VERSION = 10
 
     fun load(context: Context): HudTunerConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

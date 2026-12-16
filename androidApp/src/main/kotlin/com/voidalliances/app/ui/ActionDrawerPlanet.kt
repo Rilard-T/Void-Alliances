@@ -1542,9 +1542,8 @@ fun PlanetBaseSplitPanel(
                     }
                 }
                 .clip(panelShape)
-                .background(Brush.verticalGradient(listOf(glassTop, glassBottom)))
                 .then(
-                    if (!drawerTune.useAsset && drawerTune.borderAlpha > 0.001f) {
+                    if (drawerTune.borderAlpha > 0.001f) {
                         Modifier.border(
                             1.dp,
                             steelEdge.copy(alpha = drawerTune.borderAlpha.coerceIn(0f, 1f)),
@@ -1562,16 +1561,35 @@ fun PlanetBaseSplitPanel(
                 ),
         ) {
             // [V60b] Живой переключатель: PNG `hud_panel_frame_bg` / стекло Compose.
-            if (drawerTune.useAsset) {
-                HudAssetBg(
-                    HudAssets.PanelFrameBg,
-                    Modifier.matchParentSize(),
-                    alpha = drawerTune.bgAlpha,
-                    contentScale = ContentScale.FillBounds,
+            // [V61] `bgAlpha` — альфа подложки, `bgScaleX/Y` — только масштаб
+            // подложки/PNG, без искажения текста и иконок.
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        scaleX = drawerTune.bgScaleX.coerceIn(0.50f, 2.00f)
+                        scaleY = drawerTune.bgScaleY.coerceIn(0.50f, 2.00f)
+                    }
+                    .clip(panelShape),
+            ) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(Brush.verticalGradient(listOf(glassTop, glassBottom))),
                 )
+                if (drawerTune.useAsset) {
+                    HudAssetBg(
+                        HudAssets.PanelFrameBg,
+                        Modifier.matchParentSize(),
+                        alpha = drawerTune.bgAlpha,
+                        contentScale = ContentScale.FillBounds,
+                    )
+                }
             }
-            val innerPadH = tuner.planetDrawerPaddingDp.coerceIn(7f, 9f).dp
-            val innerPadV = (tuner.planetDrawerPaddingDp * 0.5f).coerceIn(6f, 8f).dp
+            val innerPadH = (tuner.planetDrawerPaddingDp.coerceIn(7f, 9f) + drawerTune.paddingH)
+                .coerceAtLeast(0f).dp
+            val innerPadV = (tuner.planetDrawerPaddingDp * 0.5f + drawerTune.paddingV)
+                .coerceAtLeast(0f).dp
             val framePadding = PaddingValues(
                 start = innerPadH,
                 end = innerPadH,
@@ -1579,7 +1597,13 @@ fun PlanetBaseSplitPanel(
                 bottom = innerPadV,
             )
             Column(
-                Modifier.fillMaxSize().padding(framePadding),
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationX = drawerTune.contentOffsetX.dp.toPx()
+                        translationY = drawerTune.contentOffsetY.dp.toPx()
+                    }
+                    .padding(framePadding),
                 verticalArrangement = Arrangement.spacedBy(
                     ((if (compact) 3f else 4f) + drawerTune.gap * 0.5f).coerceAtLeast(0f).dp,
                 ),
@@ -1591,12 +1615,27 @@ fun PlanetBaseSplitPanel(
                     ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    VisorIcon(
-                        imageVector = VisorIcons.factionEmblem(faction),
-                        tint = cyanFrame,
-                        size = 13.dp * drawerTune.iconScale,
-                    )
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    Box(
+                        Modifier.offset(
+                            x = drawerTune.iconOffsetX.dp,
+                            y = drawerTune.iconOffsetY.dp,
+                        ),
+                    ) {
+                        VisorIcon(
+                            imageVector = VisorIcons.factionEmblem(faction),
+                            tint = cyanFrame,
+                            size = 13.dp * drawerTune.iconScale,
+                        )
+                    }
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .offset(
+                                x = drawerTune.textOffsetX.dp,
+                                y = drawerTune.textOffsetY.dp,
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                    ) {
                         VisorText(
                             planet.name.uppercase(Locale.US),
                             style = VisorType.label.copy(

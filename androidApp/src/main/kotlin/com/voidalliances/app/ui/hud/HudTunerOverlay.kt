@@ -1,5 +1,8 @@
 package com.voidalliances.app.ui.hud
 
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -34,11 +37,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -46,13 +57,15 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * [V60b] Удобное live-меню полного контроля над HUD.
+ * [V61] Удобное live-меню полного контроля над HUD.
  *
- * - Полупрозрачная боковая панель `36%` ширины без тёмного scrim.
- * - В шапке `⇄` (перенос панели на другой край), `🎯` (выбор блока тапом),
- *   `👁` (свернуть в одну плавающую кнопку) и `✕` (закрыть редактор).
- * - 11 чипов блоков: `Общее` + 10 независимых блоков [HudBlock].
- * - Параметры каждого блока — из [HudElementTune], только реально работающие.
+ * - Плотная тёмная боковая панель `36%` ширины (`#06101B` alpha 0.95).
+ * - В шапке: `⇄` (перенос панели), `🎯` (выбор блока тапом), `✋` (прямое
+ *   перетаскивание), `#` (полноэкранная сетка выравнивания), `👁` (скрыть
+ *   панель) и `✕` (закрыть).
+ * - Сетка `#` рисуется поверх всего HUD и под панелью, симметрично от центра
+ *   экрана, без безопасных отступов и без перехвата касаний.
+ * - Параметры каждого блока сгруппированы в 4 секции.
  * - Внизу: `Сброс блока`, `Сброс всего` (2 тапа) и `📋 Копировать` (JSON).
  */
 @Composable
@@ -81,7 +94,10 @@ fun HudTunerOverlay(
     var selectedBlock by remember { mutableStateOf<HudBlock?>(null) }
     var resetAllArmed by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
+    var showGrid by remember { mutableStateOf(false) }
+    var originInRoot by remember { mutableStateOf(Offset.Zero) }
     val clipboard = LocalClipboardManager.current
+    val density = LocalDensity.current
     val picked = picker?.target
 
     // Тап по элементу (`🎯`) переключает инспектор на его блок.
@@ -106,7 +122,11 @@ fun HudTunerOverlay(
         picker?.highlighted = if (expanded && !minimized) targetForBlock(selectedBlock) else null
     }
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .onGloballyPositioned { originInRoot = it.positionInRoot() },
+    ) {
         if (minimized) {
             // Одна маленькая плавающая кнопка: 100% чистый экран.
             TunerButton(
@@ -118,9 +138,50 @@ fun HudTunerOverlay(
             return@BoxWithConstraints
         }
 
-        // Полноэкранный перехват тапа в режиме выбора (под панелью).
+        // ---------- Сетка `#`: поверх HUD, под панелью, без перехвата касаний ----------
+        if (showGrid) {
+            TunerGrid(modifier = Modifier.fillMaxSize())
+        }
+
+        // Полноэкранный перехват тапа/драга (под панелью).
         picker?.let { state ->
             TunerPickCatcher(picker = state, modifier = Modifier.fillMaxSize())
+        }
+
+        // ---------- Бейдж живых координат выбранного блока ----------
+        val blockForBadge = selectedBlock
+        if (blockForBadge != null) {
+            val target = targetForBlock(blockForBadge)
+            val rect = picker?.boundsOf(target)
+            val tune = config.element(blockForBadge)
+            val badgeX: Int
+            val badgeY: Int
+            if (rect != null) {
+                val localX = rect.left - originInRoot.x
+                val localY = rect.top - originInRoot.y
+                val bw = with(density) { 96.dp.toPx() }
+                val bh = with(density) { 18.dp.toPx() }
+                badgeX = localX.coerceIn(0f, (with(density) { maxWidth.toPx() } - bw).coerceAtLeast(0f)).roundToInt()
+                badgeY = (localY - bh - with(density) { 2.dp.toPx() })
+                    .coerceAtLeast(with(density) { 2.dp.toPx() }).roundToInt()
+            } else {
+                badgeX = with(density) { 8.dp.toPx() }.roundToInt()
+                badgeY = with(density) { 8.dp.toPx() }.roundToInt()
+            }
+            Box(
+                Modifier
+                    .offset { IntOffset(badgeX, badgeY) }
+                    .background(Color(0xFF06101B).copy(alpha = 0.92f), RoundedCornerShape(3.dp))
+                    .border(1.dp, Color(0xFFFFC857).copy(alpha = 0.85f), RoundedCornerShape(3.dp))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+            ) {
+                BasicText(
+                    text = "X: ${signedInt(tune.offsetX)}  Y: ${signedInt(tune.offsetY)}",
+                    style = HudType.Micro.copy(fontSize = 9.sp, color = Color(0xFFFFC857)),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
 
         val panelWidth = (maxWidth * 0.36f).coerceIn(260.dp, 520.dp)
@@ -132,14 +193,14 @@ fun HudTunerOverlay(
                 .width(panelWidth)
                 .fillMaxHeight()
                 .clip(shape)
-                .background(HudTokens.PanelBgBottom.copy(alpha = 0.80f), shape)
-                .border(1.dp, HudTokens.BorderDefault.copy(alpha = 0.50f), shape)
+                .background(Color(0xFF06101B).copy(alpha = 0.95f), shape)
+                .border(1.dp, HudTokens.BorderDefault.copy(alpha = 0.65f), shape)
                 .padding(PaddingValues(horizontal = 7.dp, vertical = 5.dp)),
         ) {
-            // ---------- Шапка: ⇄ / 🎯 / 👁 / ✕ ----------
+            // ---------- Шапка: ⇄ / 🎯 / ✋ / # / 👁 / ✕ ----------
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TunerButton("⇄") { onRight = !onRight }
@@ -148,16 +209,30 @@ fun HudTunerOverlay(
                         text = "🎯",
                         active = picker.pickMode,
                     ) { picker.changePickMode(!picker.pickMode) }
+                    TunerButton(
+                        text = "✋",
+                        active = picker.dragMode,
+                    ) { picker.changeDragMode(!picker.dragMode) }
                 }
+                TunerButton(
+                    text = "#",
+                    active = showGrid,
+                ) { showGrid = !showGrid }
                 BasicText(
-                    text = if (picker?.pickMode == true) "Нажмите на блок" else "HUD ИНСПЕКТОР",
+                    text = when {
+                        picker?.pickMode == true -> "ТАП ПО БЛОКУ"
+                        picker?.dragMode == true -> "ТЯНИ БЛОК"
+                        else -> "ИНСПЕКТОР"
+                    },
                     style = HudType.Micro.copy(
                         fontSize = 9.sp,
-                        color = if (picker?.pickMode == true) HudTokens.BorderActive else HudTokens.TextSecondary,
+                        color = if (picker?.pickMode == true || picker?.dragMode == true) {
+                            HudTokens.BorderActive
+                        } else HudTokens.TextSecondary,
                     ),
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier.weight(1f).padding(start = 4.dp),
+                    modifier = Modifier.weight(1f).padding(start = 3.dp),
                 )
                 TunerButton("👁") { minimized = true }
                 TunerButton("✕") { expanded = false }
@@ -184,6 +259,26 @@ fun HudTunerOverlay(
                         selectedBlock = block
                         if (picker != null) picker.clearTarget()
                     }
+                }
+            }
+            if (showGrid) {
+                Spacer(Modifier.height(3.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TunerButton(
+                        text = "Привязка",
+                        active = picker?.snapEnabled == true,
+                    ) { picker?.snapEnabled = !(picker?.snapEnabled ?: false) }
+                    BasicText(
+                        text = "шаг сетки 4 dp при ✋",
+                        style = HudType.Micro.copy(fontSize = 8.sp, color = HudTokens.TextSecondary),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.weight(1f).padding(start = 2.dp),
+                    )
                 }
             }
             Spacer(Modifier.height(3.dp))
@@ -223,32 +318,20 @@ fun HudTunerOverlay(
                         },
                     )
                     BasicText(
-                        text = "Выберите блок выше или нажмите 🎯 и коснитесь элемента HUD.",
+                        text = "Выберите блок выше или нажмите 🎯 и коснитесь элемента HUD. В режиме ✋ тяните любой блок пальцем.",
                         style = HudType.Micro.copy(fontSize = 9.sp, color = HudTokens.TextSecondary),
                         modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
                     )
                 } else {
                     val tune = config.element(block)
                     val visible = visibleParams(block)
-                    val defaults = HudElementTune()
+                    val defaults = HudTunerConfig.defaultElement(block)
                     val currentConfig by rememberUpdatedState(config)
                     val currentChange by rememberUpdatedState(onChange)
 
                     fun update(next: HudElementTune) {
                         currentChange(currentConfig.withElement(block, next))
                     }
-
-                    val positionParams = listOf(
-                        HudParamId.OFFSET_X, HudParamId.OFFSET_Y,
-                        HudParamId.WIDTH, HudParamId.HEIGHT, HudParamId.SCALE,
-                    ).filter { it in visible }
-                    val styleParams = listOf(
-                        HudParamId.ALPHA, HudParamId.BG_ALPHA, HudParamId.BORDER_ALPHA,
-                        HudParamId.GLOW_ALPHA, HudParamId.USE_ASSET,
-                    ).filter { it in visible }
-                    val contentParams = listOf(
-                        HudParamId.ICON_SCALE, HudParamId.TEXT_SCALE, HudParamId.GAP,
-                    ).filter { it in visible }
 
                     @Composable
                     fun renderList(params: List<HudParamId>) {
@@ -304,17 +387,43 @@ fun HudTunerOverlay(
                         }
                     }
 
+                    val positionParams = listOf(
+                        HudParamId.OFFSET_X, HudParamId.OFFSET_Y,
+                        HudParamId.WIDTH, HudParamId.HEIGHT, HudParamId.SCALE,
+                    ).filter { it in visible }
+                    val backgroundParams = listOf(
+                        HudParamId.USE_ASSET,
+                        HudParamId.BG_SCALE_X, HudParamId.BG_SCALE_Y,
+                        HudParamId.BG_ALPHA, HudParamId.BORDER_ALPHA,
+                        HudParamId.GLOW_ALPHA, HudParamId.ALPHA,
+                    ).filter { it in visible }
+                    val iconParams = listOf(
+                        HudParamId.ICON_OFFSET_X, HudParamId.ICON_OFFSET_Y,
+                        HudParamId.ICON_SCALE,
+                    ).filter { it in visible }
+                    val textParams = listOf(
+                        HudParamId.TEXT_OFFSET_X, HudParamId.TEXT_OFFSET_Y,
+                        HudParamId.TEXT_SCALE,
+                        HudParamId.CONTENT_OFFSET_X, HudParamId.CONTENT_OFFSET_Y,
+                        HudParamId.PADDING_H, HudParamId.PADDING_V,
+                        HudParamId.GAP,
+                    ).filter { it in visible }
+
                     if (positionParams.isNotEmpty()) {
-                        TunerGroupHeader("Позиция и размер")
+                        TunerGroupHeader("1. Блок (позиция и габариты)")
                         renderList(positionParams)
                     }
-                    if (styleParams.isNotEmpty()) {
-                        TunerGroupHeader("Стиль и прозрачность")
-                        renderList(styleParams)
+                    if (backgroundParams.isNotEmpty()) {
+                        TunerGroupHeader("2. Подложка / PNG")
+                        renderList(backgroundParams)
                     }
-                    if (contentParams.isNotEmpty()) {
-                        TunerGroupHeader("Контент")
-                        renderList(contentParams)
+                    if (iconParams.isNotEmpty()) {
+                        TunerGroupHeader("3. Иконки внутри")
+                        renderList(iconParams)
+                    }
+                    if (textParams.isNotEmpty()) {
+                        TunerGroupHeader("4. Текст и отступы")
+                        renderList(textParams)
                     }
                 }
             }
@@ -359,9 +468,121 @@ fun HudTunerOverlay(
     }
 }
 
+// ---------- Полноэкранная сетка выравнивания `#` ----------
+
+/**
+ * [V61] Чёткая симметричная сетка от центра экрана: мелкая `20 dp`, крупная
+ * `80 dp`, золотые центральные оси с засечками и линейка по верхнему и левому
+ * краю. Рисуется в полный размер экрана без каких-либо отступов и не
+ * перехватывает касания.
+ */
+@Composable
+private fun TunerGrid(modifier: Modifier = Modifier) {
+    val labelPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.MONOSPACE
+            textAlign = Paint.Align.CENTER
+            color = android.graphics.Color.argb(235, 255, 200, 87)
+        }
+    }
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        val cx = w / 2f
+        val cy = h / 2f
+        val minorStep = 20.dp.toPx()
+        val majorEvery = 4
+        val majorStep = minorStep * majorEvery
+        val cyan = Color(0xFF7CEEFF)
+        val minorColor = cyan.copy(alpha = 0.28f)
+        val majorColor = cyan.copy(alpha = 0.58f)
+        val darkUnder = Color(0xFF020A12).copy(alpha = 0.25f)
+        val majorStroke = 1.2.dp.toPx()
+        val gold = Color(0xFFFFC857).copy(alpha = 0.88f)
+        val goldStroke = 1.5.dp.toPx()
+
+        val maxIndex = (maxOf(cx, w - cx, cy, h - cy) / minorStep).toInt() + 1
+        for (i in 1..maxIndex) {
+            val d = i * minorStep
+            val major = i % majorEvery == 0
+            val color = if (major) majorColor else minorColor
+            val stroke = if (major) majorStroke else 1f
+            val xs = listOf(cx - d, cx + d)
+            val ys = listOf(cy - d, cy + d)
+            for (x in xs) {
+                if (x >= 0f && x <= w) {
+                    if (major) drawLine(darkUnder, Offset(x, 0f), Offset(x, h), stroke + 2f)
+                    drawLine(color, Offset(x, 0f), Offset(x, h), stroke)
+                }
+            }
+            for (y in ys) {
+                if (y >= 0f && y <= h) {
+                    if (major) drawLine(darkUnder, Offset(0f, y), Offset(w, y), stroke + 2f)
+                    drawLine(color, Offset(0f, y), Offset(w, y), stroke)
+                }
+            }
+        }
+
+        // Готовим золотые оси и засечки.
+        // Вертикальная ось X = 50%.
+        drawLine(gold, Offset(cx, 0f), Offset(cx, h), goldStroke)
+        // Горизонтальная ось Y = 50%.
+        drawLine(gold, Offset(0f, cy), Offset(w, cy), goldStroke)
+        val tickMinor = 4.dp.toPx()
+        val tickMajor = 8.dp.toPx()
+        for (i in 1..maxIndex) {
+            val d = i * minorStep
+            val len = if (i % majorEvery == 0) tickMajor else tickMinor
+            for (y in listOf(cy - d, cy + d)) {
+                if (y >= 0f && y <= h) {
+                    drawLine(gold, Offset(cx - len, y), Offset(cx + len, y), 1.2.dp.toPx())
+                }
+            }
+            for (x in listOf(cx - d, cx + d)) {
+                if (x >= 0f && x <= w) {
+                    drawLine(gold, Offset(x, cy - len), Offset(x, cy + len), 1.2.dp.toPx())
+                }
+            }
+        }
+
+        // Линейка по верхнему и левому краю: смещения от центра 0, 80, 160...
+        val rulerBg = Color(0xFF06101B).copy(alpha = 0.62f)
+        val rulerH = 13.dp.toPx()
+        val labelSize = 9.sp.toPx()
+        labelPaint.textSize = labelSize
+        val canvas = drawContext.canvas.nativeCanvas
+        val baselineTop = rulerH * 0.78f
+        val maxK = ((maxOf(cx, w - cx)) / majorStep).toInt() + 1
+        for (k in -maxK..maxK) {
+            val x = cx + k * majorStep
+            if (x < 0f || x > w) continue
+            val label = (kotlin.math.abs(k) * 80).toString()
+            val boxW = 24.dp.toPx()
+            drawRect(rulerBg, Offset((x - boxW / 2f).coerceIn(0f, (w - boxW).coerceAtLeast(0f)), 0f), Size(boxW, rulerH))
+            drawLine(gold.copy(alpha = 0.55f), Offset(x, rulerH - 3.dp.toPx()), Offset(x, rulerH), 1f)
+            canvas.drawText(label, x, baselineTop, labelPaint)
+        }
+        val maxKy = ((maxOf(cy, h - cy)) / majorStep).toInt() + 1
+        for (k in -maxKy..maxKy) {
+            val y = cy + k * majorStep
+            if (y < rulerH || y > h) continue
+            val label = (kotlin.math.abs(k) * 80).toString()
+            val boxW = 20.dp.toPx()
+            val boxH = 12.dp.toPx()
+            drawRect(
+                rulerBg,
+                Offset(0f, (y - boxH / 2f).coerceIn(rulerH, (h - boxH).coerceAtLeast(rulerH))),
+                Size(boxW, boxH),
+            )
+            canvas.drawText(label, boxW / 2f, y + labelSize * 0.34f, labelPaint)
+        }
+    }
+}
+
 // ---------- Служебные модели инспектора ----------
 
-private enum class HudParamKind { DP_SIGNED, DP_POS, SCALE, ALPHA, GAP, TOGGLE }
+private enum class HudParamKind { DP_SIGNED, DP_80, DP_60, DP_PAD, DP_POS, SCALE, BG_SCALE, ALPHA, GAP, TOGGLE }
 
 private data class HudParamRange(
     val min: Float,
@@ -380,15 +601,28 @@ private enum class HudParamId(val label: String, val kind: HudParamKind) {
     BG_ALPHA("Фон", HudParamKind.ALPHA),
     BORDER_ALPHA("Обводка", HudParamKind.ALPHA),
     GLOW_ALPHA("Свечение", HudParamKind.ALPHA),
-    ICON_SCALE("Иконки", HudParamKind.SCALE),
-    TEXT_SCALE("Шрифт", HudParamKind.SCALE),
+    ICON_SCALE("Размер иконки", HudParamKind.SCALE),
+    TEXT_SCALE("Размер шрифта", HudParamKind.SCALE),
     GAP("Зазор", HudParamKind.GAP),
     USE_ASSET("Ассет", HudParamKind.TOGGLE),
+    BG_SCALE_X("Подложка X", HudParamKind.BG_SCALE),
+    BG_SCALE_Y("Подложка Y", HudParamKind.BG_SCALE),
+    ICON_OFFSET_X("Иконка X", HudParamKind.DP_60),
+    ICON_OFFSET_Y("Иконка Y", HudParamKind.DP_60),
+    TEXT_OFFSET_X("Текст X", HudParamKind.DP_60),
+    TEXT_OFFSET_Y("Текст Y", HudParamKind.DP_60),
+    CONTENT_OFFSET_X("Контент X", HudParamKind.DP_80),
+    CONTENT_OFFSET_Y("Контент Y", HudParamKind.DP_80),
+    PADDING_H("Отступ гор.", HudParamKind.DP_PAD),
+    PADDING_V("Отступ верт.", HudParamKind.DP_PAD),
     ;
 
     val range: HudParamRange
         get() = when (kind) {
             HudParamKind.DP_SIGNED -> HudParamRange(-250f, 250f, 1f, 1f)
+            HudParamKind.DP_80 -> HudParamRange(-80f, 80f, 1f, 1f)
+            HudParamKind.DP_60 -> HudParamRange(-60f, 60f, 1f, 1f)
+            HudParamKind.DP_PAD -> HudParamRange(-24f, 48f, 1f, 1f)
             HudParamKind.DP_POS -> when (this) {
                 WIDTH -> HudParamRange(0f, 600f, 1f, 1f)
                 HEIGHT -> HudParamRange(0f, 320f, 1f, 1f)
@@ -398,20 +632,21 @@ private enum class HudParamId(val label: String, val kind: HudParamKind) {
                 ICON_SCALE, TEXT_SCALE -> HudParamRange(0.50f, 2.00f, 0.02f, 0.02f)
                 else -> HudParamRange(0.40f, 2.00f, 0.02f, 0.02f)
             }
+            HudParamKind.BG_SCALE -> HudParamRange(0.50f, 2.00f, 0.02f, 0.02f)
             HudParamKind.ALPHA -> HudParamRange(0f, 1f, 0.02f, 0.02f)
             HudParamKind.GAP -> HudParamRange(-10f, 40f, 1f, 1f)
             HudParamKind.TOGGLE -> HudParamRange(0f, 1f, 1f, 1f)
         }
 
     fun format(value: Float): String = when (kind) {
-        HudParamKind.DP_SIGNED -> {
+        HudParamKind.DP_SIGNED, HudParamKind.DP_80, HudParamKind.DP_60, HudParamKind.DP_PAD -> {
             val i = value.roundToInt()
             if (i >= 0) String.format(Locale.US, "+%d dp", i) else String.format(Locale.US, "%d dp", i)
         }
         HudParamKind.DP_POS -> {
             if (value <= 0.001f) "авто" else String.format(Locale.US, "%d dp", value.roundToInt())
         }
-        HudParamKind.SCALE -> String.format(Locale.US, "%.2fx", value)
+        HudParamKind.SCALE, HudParamKind.BG_SCALE -> String.format(Locale.US, "%.2fx", value)
         HudParamKind.ALPHA -> String.format(Locale.US, "%.2f", value)
         HudParamKind.GAP -> {
             val i = value.roundToInt()
@@ -422,42 +657,13 @@ private enum class HudParamId(val label: String, val kind: HudParamKind) {
 }
 
 private fun formatScale(value: Float): String = String.format(Locale.US, "%.2fx", value)
+private fun signedInt(value: Float): String {
+    val i = value.roundToInt()
+    return if (i >= 0) "+$i" else "$i"
+}
 
 /** Параметры, которые реально работают в выбранном блоке. */
-private fun visibleParams(block: HudBlock): Set<HudParamId> = when (block) {
-    HudBlock.RESOURCES_BAR,
-    HudBlock.PROFILE_BLOCK,
-    HudBlock.TOP_RIGHT_BUTTONS,
-    HudBlock.DOCK_WINGS,
-    -> HudParamId.entries.toSet()
-    HudBlock.DOCK_ORB -> setOf(
-        HudParamId.OFFSET_X, HudParamId.OFFSET_Y, HudParamId.WIDTH, HudParamId.SCALE,
-        HudParamId.ALPHA, HudParamId.BG_ALPHA, HudParamId.BORDER_ALPHA, HudParamId.GLOW_ALPHA,
-        HudParamId.ICON_SCALE, HudParamId.TEXT_SCALE, HudParamId.GAP,
-    )
-    HudBlock.BOTTOM_LEFT_CONTROLS -> setOf(
-        HudParamId.OFFSET_X, HudParamId.OFFSET_Y, HudParamId.WIDTH, HudParamId.HEIGHT,
-        HudParamId.SCALE, HudParamId.ALPHA, HudParamId.BG_ALPHA, HudParamId.BORDER_ALPHA,
-        HudParamId.ICON_SCALE, HudParamId.TEXT_SCALE, HudParamId.GAP, HudParamId.USE_ASSET,
-    )
-    HudBlock.FLEET_CARD -> setOf(
-        HudParamId.OFFSET_X, HudParamId.OFFSET_Y, HudParamId.WIDTH, HudParamId.HEIGHT,
-        HudParamId.SCALE, HudParamId.ALPHA, HudParamId.BG_ALPHA, HudParamId.BORDER_ALPHA,
-        HudParamId.GLOW_ALPHA, HudParamId.TEXT_SCALE, HudParamId.USE_ASSET,
-    )
-    HudBlock.VISOR_FRAME -> setOf(
-        HudParamId.OFFSET_X, HudParamId.OFFSET_Y, HudParamId.WIDTH, HudParamId.HEIGHT,
-        HudParamId.SCALE, HudParamId.ALPHA, HudParamId.BG_ALPHA, HudParamId.BORDER_ALPHA,
-        HudParamId.GLOW_ALPHA, HudParamId.USE_ASSET,
-    )
-    HudBlock.PLANET_DRAWER -> HudParamId.entries.toSet()
-    HudBlock.PLANET_MEDALLIONS -> setOf(
-        HudParamId.OFFSET_X, HudParamId.OFFSET_Y, HudParamId.WIDTH, HudParamId.HEIGHT,
-        HudParamId.SCALE, HudParamId.ALPHA, HudParamId.BG_ALPHA, HudParamId.BORDER_ALPHA,
-        HudParamId.GLOW_ALPHA, HudParamId.ICON_SCALE, HudParamId.TEXT_SCALE,
-        HudParamId.USE_ASSET,
-    )
-}
+private fun visibleParams(block: HudBlock): Set<HudParamId> = HudParamId.entries.toSet()
 
 private fun HudElementTune.get(param: HudParamId): Float = when (param) {
     HudParamId.OFFSET_X -> offsetX
@@ -473,6 +679,16 @@ private fun HudElementTune.get(param: HudParamId): Float = when (param) {
     HudParamId.TEXT_SCALE -> textScale
     HudParamId.GAP -> gap
     HudParamId.USE_ASSET -> if (useAsset) 1f else 0f
+    HudParamId.BG_SCALE_X -> bgScaleX
+    HudParamId.BG_SCALE_Y -> bgScaleY
+    HudParamId.ICON_OFFSET_X -> iconOffsetX
+    HudParamId.ICON_OFFSET_Y -> iconOffsetY
+    HudParamId.TEXT_OFFSET_X -> textOffsetX
+    HudParamId.TEXT_OFFSET_Y -> textOffsetY
+    HudParamId.CONTENT_OFFSET_X -> contentOffsetX
+    HudParamId.CONTENT_OFFSET_Y -> contentOffsetY
+    HudParamId.PADDING_H -> paddingH
+    HudParamId.PADDING_V -> paddingV
 }
 
 private fun HudElementTune.set(param: HudParamId, value: Float): HudElementTune = when (param) {
@@ -489,6 +705,16 @@ private fun HudElementTune.set(param: HudParamId, value: Float): HudElementTune 
     HudParamId.TEXT_SCALE -> copy(textScale = value.coerceIn(0.50f, 2.00f))
     HudParamId.GAP -> copy(gap = value.coerceIn(-10f, 40f))
     HudParamId.USE_ASSET -> copy(useAsset = value >= 0.5f)
+    HudParamId.BG_SCALE_X -> copy(bgScaleX = value.coerceIn(0.50f, 2.00f))
+    HudParamId.BG_SCALE_Y -> copy(bgScaleY = value.coerceIn(0.50f, 2.00f))
+    HudParamId.ICON_OFFSET_X -> copy(iconOffsetX = value.coerceIn(-60f, 60f))
+    HudParamId.ICON_OFFSET_Y -> copy(iconOffsetY = value.coerceIn(-60f, 60f))
+    HudParamId.TEXT_OFFSET_X -> copy(textOffsetX = value.coerceIn(-60f, 60f))
+    HudParamId.TEXT_OFFSET_Y -> copy(textOffsetY = value.coerceIn(-60f, 60f))
+    HudParamId.CONTENT_OFFSET_X -> copy(contentOffsetX = value.coerceIn(-80f, 80f))
+    HudParamId.CONTENT_OFFSET_Y -> copy(contentOffsetY = value.coerceIn(-80f, 80f))
+    HudParamId.PADDING_H -> copy(paddingH = value.coerceIn(-24f, 48f))
+    HudParamId.PADDING_V -> copy(paddingV = value.coerceIn(-24f, 48f))
 }
 
 private fun applyScalar(raw: Float, min: Float, max: Float, step: Float, emit: (Float) -> Unit) {
@@ -618,7 +844,7 @@ private fun TunerButton(
             ),
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.padding(horizontal = 5.dp),
+            modifier = Modifier.padding(horizontal = 4.dp),
         )
     }
 }

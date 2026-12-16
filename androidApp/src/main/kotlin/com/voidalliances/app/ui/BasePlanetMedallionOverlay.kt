@@ -91,6 +91,9 @@ fun PlanetBaseMedallionOverlay(
     val medScale = (medTune.scale * medGlobal).coerceIn(0.20f, 3.0f)
     val medOffsetXPx = with(density) { medTune.offsetX.dp.toPx() }
     val medOffsetYPx = with(density) { medTune.offsetY.dp.toPx() }
+    // [V61] Сдвиг внутренностей медальонов отдельно от блока.
+    val medContentXPx = with(density) { medTune.contentOffsetX.dp.toPx() }
+    val medContentYPx = with(density) { medTune.contentOffsetY.dp.toPx() }
     val occupiedSizeDp = ((if (medTune.width > 0f) medTune.width else 39f) * medScale).coerceAtLeast(12f)
     val emptySizeDp = ((if (medTune.height > 0f) medTune.height else 33f) * medScale).coerceAtLeast(10f)
     val frame = rememberProjectionFrame(projection)
@@ -194,8 +197,8 @@ fun PlanetBaseMedallionOverlay(
                         Modifier
                             .graphicsLayer {
                                 alpha = calloutAlpha * medTune.alpha
-                                translationX = posXPx - halfSlotBoxPx + medOffsetXPx
-                                translationY = posYPx - (if (occupied) medallionCenterPx else emptyCenterPx) + medOffsetYPx
+                                translationX = posXPx - halfSlotBoxPx + medOffsetXPx + medContentXPx
+                                translationY = posYPx - (if (occupied) medallionCenterPx else emptyCenterPx) + medOffsetYPx + medContentYPx
                             }
                             .width(72.dp)
                             .tunerTarget(TunerTarget.MEDALLIONS)
@@ -210,15 +213,51 @@ fun PlanetBaseMedallionOverlay(
                                 Modifier.size(occupiedSizeDp.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
+                                // [V61] Свечение работает и в PNG-режиме; `0f` — выключено.
+                                val assetGlow = (medTune.glowAlpha / 0.5f).coerceIn(0f, 2f)
+                                if (assetGlow > 0.01f) {
+                                    Canvas(Modifier.matchParentSize()) {
+                                        val r = size.minDimension / 2f
+                                        val c = Offset(size.width / 2f, size.height / 2f)
+                                        drawCircle(
+                                            brush = Brush.radialGradient(
+                                                colors = listOf(
+                                                    Color(0xFF4CEBFF).copy(alpha = (0.35f * assetGlow).coerceIn(0f, 1f)),
+                                                    Color.Transparent,
+                                                ),
+                                                center = c,
+                                                radius = r * 1.35f,
+                                            ),
+                                            radius = r * 1.35f,
+                                            center = c,
+                                        )
+                                    }
+                                }
                                 if (medTune.useAsset) {
                                     Image(
                                         painter = painterResource(HudAssets.OrbitalPinOccupied),
                                         contentDescription = null,
                                         modifier = Modifier
                                             .matchParentSize()
-                                            .graphicsLayer { alpha = medTune.bgAlpha.coerceIn(0f, 1f) },
+                                            .graphicsLayer {
+                                                scaleX = medTune.bgScaleX.coerceIn(0.50f, 2.00f)
+                                                scaleY = medTune.bgScaleY.coerceIn(0.50f, 2.00f)
+                                            },
                                         contentScale = ContentScale.Fit,
+                                        alpha = medTune.bgAlpha.coerceIn(0f, 1f),
                                     )
+                                    if (medTune.borderAlpha > 0.001f) {
+                                        Canvas(Modifier.matchParentSize()) {
+                                            val r = size.minDimension / 2f
+                                            val c = Offset(size.width / 2f, size.height / 2f)
+                                            drawCircle(
+                                                color = Color(0xFF4CEBFF).copy(alpha = medTune.borderAlpha.coerceIn(0f, 1f)),
+                                                radius = r * 0.94f,
+                                                center = c,
+                                                style = Stroke(1.2.dp.toPx()),
+                                            )
+                                        }
+                                    }
                                 } else {
                                     Canvas(Modifier.matchParentSize()) {
                                         val r = size.minDimension / 2f
@@ -254,18 +293,28 @@ fun PlanetBaseMedallionOverlay(
                                 val type = slot.type
                                 if (type != null) {
                                     if (needsRepair) {
-                                        VisorIcon(
-                                            imageVector = VisorIcons.buildingIcon(type),
-                                            tint = VisorColors.Warning,
-                                            size = 18.dp * medTune.iconScale,
-                                        )
+                                        Box(
+                                            Modifier.offset(
+                                                x = medTune.iconOffsetX.dp,
+                                                y = medTune.iconOffsetY.dp,
+                                            ),
+                                        ) {
+                                            VisorIcon(
+                                                imageVector = VisorIcons.buildingIcon(type),
+                                                tint = VisorColors.Warning,
+                                                size = 18.dp * medTune.iconScale,
+                                            )
+                                        }
                                     } else {
                                         Image(
                                             painter = painterResource(hudBuildingIconRes(type)),
                                             contentDescription = null,
                                             modifier = Modifier
                                                 .size(20.dp * medTune.iconScale)
-                                                .offset(y = (-2).dp),
+                                                .offset(
+                                                    x = medTune.iconOffsetX.dp,
+                                                    y = (-2f + medTune.iconOffsetY).dp,
+                                                ),
                                             contentScale = ContentScale.Fit,
                                         )
                                     }
@@ -297,10 +346,16 @@ fun PlanetBaseMedallionOverlay(
                             // Тёмная капсула уровня (`#07131E` alpha 0.88, стальная кромка 0.8 dp).
                             Box(
                                 Modifier
-                                    .offset(y = (-3).dp)
+                                    .offset(
+                                        x = medTune.textOffsetX.dp,
+                                        y = (-3f + medTune.textOffsetY).dp,
+                                    )
                                     .background(Color(0xFF07131E).copy(alpha = 0.88f), RoundedCornerShape(4.dp))
                                     .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    .padding(
+                                        horizontal = (5f + medTune.paddingH).coerceAtLeast(0f).dp,
+                                        vertical = (1f + medTune.paddingV).coerceAtLeast(0f).dp,
+                                    ),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 VisorText(
@@ -317,14 +372,54 @@ fun PlanetBaseMedallionOverlay(
                         } else {
                             // [V60b] Живой переключатель: PNG `hud_orbital_pin_empty` / стекло.
                             if (medTune.useAsset) {
-                                Image(
-                                    painter = painterResource(HudAssets.OrbitalPinEmpty),
-                                    contentDescription = null,
-                                    modifier = Modifier
-                                        .size(emptySizeDp.dp)
-                                        .graphicsLayer { alpha = medTune.bgAlpha.coerceIn(0f, 1f) },
-                                    contentScale = ContentScale.Fit,
-                                )
+                                Box(
+                                    Modifier.size(emptySizeDp.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    val assetGlow = (medTune.glowAlpha / 0.5f).coerceIn(0f, 2f)
+                                    if (assetGlow > 0.01f) {
+                                        Canvas(Modifier.matchParentSize()) {
+                                            val r = size.minDimension / 2f
+                                            val c = Offset(size.width / 2f, size.height / 2f)
+                                            drawCircle(
+                                                brush = Brush.radialGradient(
+                                                    colors = listOf(
+                                                        Color(0xFF4CEBFF).copy(alpha = (0.24f * assetGlow).coerceIn(0f, 1f)),
+                                                        Color.Transparent,
+                                                    ),
+                                                    center = c,
+                                                    radius = r * 1.35f,
+                                                ),
+                                                radius = r * 1.35f,
+                                                center = c,
+                                            )
+                                        }
+                                    }
+                                    Image(
+                                        painter = painterResource(HudAssets.OrbitalPinEmpty),
+                                        contentDescription = null,
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .graphicsLayer {
+                                                scaleX = medTune.bgScaleX.coerceIn(0.50f, 2.00f)
+                                                scaleY = medTune.bgScaleY.coerceIn(0.50f, 2.00f)
+                                            },
+                                        contentScale = ContentScale.Fit,
+                                        alpha = medTune.bgAlpha.coerceIn(0f, 1f),
+                                    )
+                                    if (medTune.borderAlpha > 0.001f) {
+                                        Canvas(Modifier.matchParentSize()) {
+                                            val r = size.minDimension / 2f
+                                            val c = Offset(size.width / 2f, size.height / 2f)
+                                            drawCircle(
+                                                color = Color(0xFF4CEBFF).copy(alpha = medTune.borderAlpha.coerceIn(0f, 1f)),
+                                                radius = r * 0.86f,
+                                                center = c,
+                                                style = Stroke(1.2.dp.toPx()),
+                                            )
+                                        }
+                                    }
+                                }
                             } else {
                                 Canvas(Modifier.size(emptySizeDp.dp)) {
                                     val r = size.minDimension / 2f

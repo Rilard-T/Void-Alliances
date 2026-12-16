@@ -1,5 +1,15 @@
 # PROJECT_STATUS.md — Void Alliances: Starlight
 
+## `[V61]` — сетка `#`, перетаскивание `✋`, внутренности блоков, живые ползунки PNG, ровные верхние кнопки и док
+
+- **Коммит:** см. `git log` (хэш в `main` указан в отчёте).
+- **Проверка:** `gradle -p androidApp compileDebugKotlin --offline` — `BUILD SUCCESSFUL`; `gradle test` — `BUILD SUCCESSFUL` (`0 FAILED`, `core` не менялся).
+- **`HudTunerConfig.kt`:** `DEFAULTS_VERSION = 10`. В `HudElementTune` аддитивно добавлены `contentOffsetX/Y` (`-80..80`), `iconOffsetX/Y` (`-60..60`), `textOffsetX/Y` (`-60..60`), `bgScaleX/Y` (`0.50..2.00`), `paddingH/V` (`-24..48`); дефолт `borderAlpha = 0f` (визор сохраняет `0.35f`). Все поля сериализуются в `SharedPreferences`, плоскую карту и JSON-экспорт `📋 Копировать`.
+- **`HudChrome.kt`:** хелперы `tunerGlow`, `bgScaled`, `AssetBorder`; все новые поля подключены в профиле, трапеции ресурсов, верхних кнопках, шаре/крыльях дока, нижних кнопках, карточке `ФЛОТ` и визоре. `bgAlpha` передаётся в `Image(alpha = …)`, `glowAlpha` управляет свечением (при `0f` его нет), `borderAlpha > 0f` рисует тонкую рамку и на PNG. 4 верхние кнопки рисуются одной высотой, по `Alignment.Top`, обрезаются общим `SlantedIconButtonShape` (`ContentScale.Crop`, `1.12x`), иконки центрированы и привязаны к `topRightButtons.iconOffsetX/Y/iconScale`. Док: PNG `hud_bottom_dock_bg` в родных пропорциях `623×203`, верхняя арка срезана `DockWingsClipShape`, шар рисуется поверх стыка, иконки/подписи приподняты и привязаны к `iconOffsetY/textOffsetY`.
+- **`ActionDrawerPlanet.kt` / `BasePlanetMedallionOverlay.kt`:** шторка и медальоны подключают все новые поля (`bgScale`, `iconOffset`, `textOffset`, `contentOffset`, `padding`), а также живые `glowAlpha`/`borderAlpha`/`bgAlpha` на PNG.
+- **`HudTunerOverlay.kt` / `HudTunerPick.kt`:** в шапке `⇄ 🎯 ✋ # 👁 ✕`; полноэкранная симметричная сетка `#` (`20 dp` / `80 dp`, золотые оси с засечками, линейки сверху/слева) поверх HUD и под панелью без перехвата касаний; тумблер `Привязка` (шаг `4 dp`). Режим `✋` перехватывает касания и тащит любой из блоков 1-в-1 с учётом плотности HUD; бейдж `X: +… Y: …` у выбранного блока; панель плотная (`#06101B` alpha 0.95) с 4 секциями параметров.
+- **Ограничения:** изменены только `HudTunerConfig.kt`, `HudTunerOverlay.kt`, `HudTunerPick.kt`, `HudChrome.kt`, `ActionDrawerPlanet.kt`, `BasePlanetMedallionOverlay.kt`, `PROJECT_STATUS.md`; 3D/камера, `MapLayers.kt`, `VisorStyle.kt`, `VoidAlliancesApp.kt` и `core/` не тронуты.
+
 ## `[V59b]` — часть 2/2: голографические медальоны `БАЗЫ`, фикс клиппинга шторки на `110%` и кадрирование 3D-планеты под HUD V59a
 
 - **Коммит:** см. `git log` (хэш в `main` указан в отчёте).

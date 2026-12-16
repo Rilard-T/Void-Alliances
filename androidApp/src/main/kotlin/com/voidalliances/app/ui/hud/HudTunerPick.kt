@@ -171,6 +171,9 @@ class TunerPickerState {
     /** `true` — включён режим `✋ ДВИГАТЬ` (перетаскивание блоков). */
     var dragMode by mutableStateOf(false)
 
+    /** [V61] Привязка к шагу сетки `4 dp` при перетаскивании `✋`. */
+    var snapEnabled by mutableStateOf(false)
+
     /** Выбранная цель: панель показывает только её параметры. */
     var target by mutableStateOf<TunerTarget?>(null)
         private set
@@ -187,13 +190,18 @@ class TunerPickerState {
 
     private val bounds = HashMap<TunerTarget, Rect>()
 
+    /** [V61] Плотность HUD-контента для каждой цели (px на 1 config-dp). */
+    private val densities = HashMap<TunerTarget, Float>()
+
     fun changePickMode(enabled: Boolean) {
         pickMode = enabled
+        if (enabled) dragMode = false
         if (!enabled) bounds.clear()
     }
 
     fun changeDragMode(enabled: Boolean) {
         dragMode = enabled
+        if (enabled) pickMode = false
         if (!enabled) bounds.clear()
     }
 
@@ -202,24 +210,40 @@ class TunerPickerState {
         expandSignal++
     }
 
-    fun register(target: TunerTarget, rect: Rect) {
+    fun register(target: TunerTarget, rect: Rect, density: Float = 1f) {
         bounds[target] = rect
+        if (density > 0f) densities[target] = density
     }
 
     fun clearTarget() {
         target = null
     }
 
+    /** [V61] Границы цели в корне экрана. */
+    fun boundsOf(target: TunerTarget?): Rect? = target?.let { bounds[it] }
+
+    /** [V61] Плотность HUD-контента цели (px на 1 config-dp). */
+    fun densityFor(target: TunerTarget?): Float = target?.let { densities[it] } ?: 0f
+
+    private fun hitAt(point: Offset): TunerTarget? = bounds.entries
+        .asSequence()
+        .filter { it.value.contains(point) }
+        .minByOrNull { it.value.width * it.value.height }
+        ?.key
+
     /** Тап по точке корня: самая маленькая цель под пальцем, иначе фон. */
     fun pickAt(point: Offset): TunerTarget {
-        val hit = bounds.entries
-            .asSequence()
-            .filter { it.value.contains(point) }
-            .minByOrNull { it.value.width * it.value.height }
-            ?.key
-        val picked = hit ?: sceneTarget()
+        val picked = hitAt(point) ?: sceneTarget()
         target = picked
         if (pickMode) pickMode = false
+        expandSignal++
+        return picked
+    }
+
+    /** [V61] Цель для старта перетаскивания `✋`: без отключения режима. */
+    fun pickForDrag(point: Offset): TunerTarget? {
+        val picked = hitAt(point) ?: return null
+        target = picked
         expandSignal++
         return picked
     }
@@ -238,6 +262,43 @@ val LocalTunerCleanPreview = compositionLocalOf { false }
  * полноэкранный слой тюнера и разрешает их по этим границам, поэтому клик не
  * уходит в игровую логику.
  */
+/** [V61] Блок инспектора для цели перетаскивания. */
+private fun TunerTarget?.blockForDrag(): HudBlock? = when (this) {
+    TunerTarget.RESOURCES -> HudBlock.RESOURCES_BAR
+    TunerTarget.PROFILE -> HudBlock.PROFILE_BLOCK
+    TunerTarget.TOP_BUTTONS -> HudBlock.TOP_RIGHT_BUTTONS
+    TunerTarget.DOCK_ORB -> HudBlock.DOCK_ORB
+    TunerTarget.DOCK, TunerTarget.DOCK_LEFT_WING, TunerTarget.DOCK_RIGHT_WING -> HudBlock.DOCK_WINGS
+    TunerTarget.OPS_CHIP -> HudBlock.BOTTOM_LEFT_CONTROLS
+    TunerTarget.FLEET_CARD -> HudBlock.FLEET_CARD
+    TunerTarget.VISOR_DECOR -> HudBlock.VISOR_FRAME
+    TunerTarget.PLANET_DRAWER -> HudBlock.PLANET_DRAWER
+    TunerTarget.MEDALLIONS -> HudBlock.PLANET_MEDALLIONS
+    else -> null
+}
+
+/**
+ * [V61] Перетаскивание цели в config-dp: блоки инспектора меняют `offsetX/Y`
+ * своего `HudElementTune`, остальные цели — прежние поля. При `snap = true`
+ * итоговое смещение блока округляется к шагу `4 dp`.
+ */
+fun TunerTarget.applyTunerDrag(
+    cfg: HudTunerConfig,
+    dxDp: Float,
+    dyDp: Float,
+    snap: Boolean = false,
+): HudTunerConfig {
+    val block = this.blockForDrag() ?: return applyDragDelta(cfg, dxDp, dyDp)
+    val tune = cfg.element(block)
+    var nx = (tune.offsetX + dxDp).coerceIn(-250f, 250f)
+    var ny = (tune.offsetY + dyDp).coerceIn(-250f, 250f)
+    if (snap) {
+        nx = Math.round(nx / 4f) * 4f
+        ny = Math.round(ny / 4f) * 4f
+    }
+    return cfg.withElement(block, tune.copy(offsetX = nx, offsetY = ny))
+}
+
 fun TunerTarget.applyDragDelta(cfg: HudTunerConfig, dx: Float, dy: Float): HudTunerConfig = when (this) {
     TunerTarget.PROFILE -> cfg.copy(
         profileOffsetX = (cfg.profileOffsetX + dx).coerceIn(-250f, 250f),
@@ -321,7 +382,7 @@ fun Modifier.tunerTarget(target: TunerTarget): Modifier = composed {
         val currentUpdater by rememberUpdatedState(updater)
         val highlighted = !cleanPreview && picker.highlighted == target
         this
-            .onGloballyPositioned { picker.register(target, it.boundsInRoot()) }
+            .onGloballyPositioned { picker.register(target, it.boundsInRoot(), density.density) }
             .then(
                 if (highlighted && !activePick && !activeDrag) {
                     Modifier.drawBehind {
@@ -358,9 +419,12 @@ fun Modifier.tunerTarget(target: TunerTarget): Modifier = composed {
                     Modifier.pointerInput(target, activeDrag) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()
-                            val dx = dragAmount.x / density.density
-                            val dy = dragAmount.y / density.density
-                            currentUpdater(target.applyDragDelta(currentTuner, dx, dy))
+                            val d = density.density.coerceAtLeast(0.01f)
+                            val dx = dragAmount.x / d
+                            val dy = dragAmount.y / d
+                            currentUpdater(
+                                target.applyTunerDrag(currentTuner, dx, dy, picker.snapEnabled),
+                            )
                         }
                     }
                 } else {
@@ -389,11 +453,52 @@ fun Modifier.tunerTarget(target: TunerTarget): Modifier = composed {
 fun TunerPickCatcher(picker: TunerPickerState, modifier: Modifier = Modifier) {
     if (!picker.pickMode && !picker.dragMode) return
     var origin by remember { mutableStateOf(Offset.Zero) }
+    val tuner = LocalHudTuner.current
+    val updater = LocalHudTunerUpdate.current
+    val currentTuner by rememberUpdatedState(tuner)
+    val currentUpdater by rememberUpdatedState(updater)
+    val pickMode = picker.pickMode
+    val dragMode = picker.dragMode
+    var dragTarget by remember { mutableStateOf<TunerTarget?>(null) }
+    var dragDensity by remember { mutableStateOf(1f) }
     Box(
         modifier
             .onGloballyPositioned { origin = it.positionInRoot() }
-            .pointerInput(picker) {
-                detectTapGestures { offset -> picker.pickAt(origin + offset) }
-            },
+            .then(
+                if (pickMode) {
+                    Modifier.pointerInput(picker.pickMode) {
+                        detectTapGestures { offset -> picker.pickAt(origin + offset) }
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                if (dragMode) {
+                    Modifier.pointerInput(picker.dragMode, picker.snapEnabled) {
+                        detectDragGestures(
+                            onDragStart = { offset ->
+                                val hit = picker.pickForDrag(origin + offset)
+                                dragTarget = hit
+                                dragDensity = picker.densityFor(hit).takeIf { it > 0f } ?: 1f
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                val hit = dragTarget ?: return@detectDragGestures
+                                val d = dragDensity.coerceAtLeast(0.01f)
+                                val dx = dragAmount.x / d
+                                val dy = dragAmount.y / d
+                                currentUpdater(
+                                    hit.applyTunerDrag(currentTuner, dx, dy, picker.snapEnabled),
+                                )
+                            },
+                            onDragEnd = { dragTarget = null },
+                            onDragCancel = { dragTarget = null },
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            ),
     )
 }
