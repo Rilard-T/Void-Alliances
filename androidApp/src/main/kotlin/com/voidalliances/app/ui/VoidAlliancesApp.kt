@@ -2740,24 +2740,9 @@ fun VoidAlliancesApp(
                 )
             }
 
-            // --- 2b. Боковые декоративные скобки визора ---------------------
-            // Только `Canvas`: без `clickable`/`pointerInput`, поэтому мёртвых зон
-            // на краях экрана нет и системный жест «Назад» работает как раньше.
-            if (visorVisible) {
-                VisorSideBrackets(
-                    status = when {
-                        hasRaidUnread -> VisorBracketStatus.DANGER
-                        state.activeRaids.any { it.arrivesAt > now } -> VisorBracketStatus.ALERT
-                        else -> VisorBracketStatus.IDLE
-                    },
-                    accent = accent,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .zIndex(11f),
-                )
-
-
-            }
+            // [V62c] Старый процедурный слой синих боковых скобок
+            // (`VisorSideBrackets`) удалён: визор и края экрана рисует только
+            // `visorFrame` в `HudChrome.kt`.
 
             // --- Тосты ошибок: капсула с подложкой вне зоны «ОПЕРАЦИИ» -------
             AnimatedVisibility(

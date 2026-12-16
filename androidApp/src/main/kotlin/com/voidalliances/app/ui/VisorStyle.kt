@@ -1,5 +1,6 @@
 package com.voidalliances.app.ui
 
+import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -77,6 +78,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -96,7 +99,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.vector.ImageVector
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -550,6 +556,106 @@ fun VisorCapsuleBox(
     )
 }
 
+/** [V62c] Пиксельные инсеты 9-slice PNG (в исходных пикселях файла). */
+data class NineSliceInsets(
+    val leftPx: Int,
+    val topPx: Int,
+    val rightPx: Int,
+    val bottomPx: Int,
+)
+
+/**
+ * [V62c] Реальные инсеты 9-slice по PNG из `res/drawable-nodpi/`.
+ * Углы хранят фаски и свечение, тянутся только центральные участки.
+ */
+fun nineSliceInsetsFor(@DrawableRes resId: Int): NineSliceInsets = when (resId) {
+    // hud_btn_action_glow.png (263×132, bbox 6..257 × 6..127): мягкое свечение
+    // и скруглённая фаска выходят за 40 px от каждого края.
+    R.drawable.hud_btn_action_glow -> NineSliceInsets(40, 40, 40, 40)
+    // hud_btn_action_normal.png (233×101) и muted (232×101): фаска ~12 px.
+    R.drawable.hud_btn_action_normal,
+    R.drawable.hud_btn_action_muted -> NineSliceInsets(16, 16, 16, 16)
+    // Вкладки: hud_tab_active (222×94), hud_tab_inactive (191×64).
+    R.drawable.hud_tab_active -> NineSliceInsets(14, 14, 14, 14)
+    R.drawable.hud_tab_inactive -> NineSliceInsets(12, 12, 12, 12)
+    // Будущий PNG-пак окон (hud_panel_frame_bg 397×417).
+    R.drawable.hud_panel_frame_bg -> NineSliceInsets(40, 40, 40, 40)
+    else -> NineSliceInsets(16, 16, 16, 16)
+}
+
+/**
+ * [V62c] Переиспользуемый 9-slice рендерер PNG на `Canvas`.
+ *
+ * `ImageBitmap` декодируется один раз на `resId` и кэшируется в `remember`.
+ * Четыре угла рисуются 1-в-1 без растяжения пропорций, центральные сегменты
+ * тянутся под размер контейнера. Если контейнер меньше суммы инсетов, углы
+ * пропорционально сжимаются, чтобы не накладываться и не обрезаться.
+ */
+@Composable
+fun NineSliceImage(
+    @DrawableRes resId: Int,
+    modifier: Modifier = Modifier,
+    insetLeftPx: Int = 16,
+    insetTopPx: Int = 16,
+    insetRightPx: Int = 16,
+    insetBottomPx: Int = 16,
+    alpha: Float = 1f,
+) {
+    val context = LocalContext.current
+    val bitmap = remember(resId) {
+        runCatching {
+            BitmapFactory.decodeResource(context.resources, resId)?.asImageBitmap()
+        }.getOrNull()
+    }
+    val a = alpha.coerceIn(0f, 1f)
+    if (bitmap == null || a <= 0.001f) return
+    Canvas(modifier) {
+        val sw = bitmap.width
+        val sh = bitmap.height
+        if (sw <= 0 || sh <= 0) return@Canvas
+        val il = insetLeftPx.coerceIn(0, sw / 2)
+        val ir = insetRightPx.coerceIn(0, sw - il)
+        val it = insetTopPx.coerceIn(0, sh / 2)
+        val ib = insetBottomPx.coerceIn(0, sh - it)
+        val dw = size.width.roundToInt()
+        val dh = size.height.roundToInt()
+        if (dw <= 0 || dh <= 0) return@Canvas
+        val cornerSumX = (il + ir).coerceAtLeast(1)
+        val cornerSumY = (it + ib).coerceAtLeast(1)
+        val scale = minOf(1f, dw.toFloat() / cornerSumX, dh.toFloat() / cornerSumY)
+        val dL = (il * scale).roundToInt().coerceIn(0, dw / 2)
+        val dR = (ir * scale).roundToInt().coerceIn(0, dw - dL)
+        val dT = (it * scale).roundToInt().coerceIn(0, dh / 2)
+        val dB = (ib * scale).roundToInt().coerceIn(0, dh - dT)
+        val srcX = intArrayOf(0, il, sw - ir, sw)
+        val srcY = intArrayOf(0, it, sh - ib, sh)
+        val dstX = intArrayOf(0, dL, dw - dR, dw)
+        val dstY = intArrayOf(0, dT, dh - dB, dh)
+        for (row in 0..2) {
+            val sY = srcY[row]
+            val sH = srcY[row + 1] - sY
+            val dY = dstY[row]
+            val dH = dstY[row + 1] - dY
+            if (sH <= 0 || dH <= 0) continue
+            for (col in 0..2) {
+                val sX = srcX[col]
+                val sW = srcX[col + 1] - sX
+                val dX = dstX[col]
+                val dW = dstX[col + 1] - dX
+                if (sW <= 0 || dW <= 0) continue
+                drawImage(
+                    image = bitmap,
+                    srcOffset = IntOffset(sX, sY),
+                    srcSize = IntSize(sW, sH),
+                    dstOffset = IntOffset(dX, dY),
+                    dstSize = IntSize(dW, dH),
+                    alpha = a,
+                )
+            }
+        }
+    }
+}
+
 /**
  * Единый контейнер VisorPanel (Visor HUD v2.2): скошенные со всех углов грани,
  * тёмный градиент `#0B1422` → `#060B14`, тонкая обводка `#1C324A` и
@@ -565,6 +671,9 @@ fun VisorPanel(
     showGrid: Boolean = false,
     consumeClicks: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(10.dp),
+    /** [V62c] Опциональная PNG-рамка окна (9-slice). `null` — чистое стекло. */
+    @DrawableRes frameRes: Int? = null,
+    frameInsets: NineSliceInsets = nineSliceInsetsFor(frameRes ?: 0),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tuner = LocalHudTuner.current
@@ -584,9 +693,10 @@ fun VisorPanel(
     } else {
         Modifier
     }
-    // [V62b] Единый контейнер гибридного HUD: матовое тёмное стекло `#07131E`,
-    // PNG-рамка `hud_panel_frame_bg`, спокойная стальная кромка `#3D5B70` и
-    // мягкий верхний белый блик. Никакой яркой сине-циановой двойной обводки.
+    // [V62c] Единый контейнер гибридного HUD: матовое тёмное стекло `#07131E`
+    // alpha 0.94, спокойная стальная кромка `#3D5B70` alpha 0.42 и мягкий
+    // верхний белый блик. Растянутый `hud_panel_frame_bg` с `FillBounds` убран;
+    // под будущий PNG-пак окон оставлен опциональный 9-slice `frameRes`.
     val baseAlpha = (containerAlpha / 0.98f).coerceIn(0f, 1f)
     val glassAlpha = (0.94f * baseAlpha * tuner.panelBgAlpha).coerceIn(0f, 1f)
     val borderAlpha = tuner.panelBorderAlpha.coerceIn(0f, 1f)
@@ -616,13 +726,17 @@ fun VisorPanel(
                 )
             },
     ) {
-        Image(
-            painter = painterResource(R.drawable.hud_panel_frame_bg),
-            contentDescription = null,
-            modifier = Modifier.matchParentSize(),
-            contentScale = ContentScale.FillBounds,
-            alpha = (0.92f * borderAlpha).coerceIn(0f, 1f),
-        )
+        if (frameRes != null) {
+            NineSliceImage(
+                resId = frameRes,
+                modifier = Modifier.matchParentSize(),
+                insetLeftPx = frameInsets.leftPx,
+                insetTopPx = frameInsets.topPx,
+                insetRightPx = frameInsets.rightPx,
+                insetBottomPx = frameInsets.bottomPx,
+                alpha = (0.92f * borderAlpha).coerceIn(0f, 1f),
+            )
+        }
         Column(modifier = Modifier.fillMaxWidth().padding(contentPadding), content = content)
     }
 }
@@ -1603,7 +1717,8 @@ private fun VisorPressSurface(
     // Всегда держим актуальную лямбду: иначе при неизменном `enabled` вызывается
     // устаревшее замыкание (ломало `-`/`+` в ActionDrawer и залипание скорости).
     val currentOnClick by rememberUpdatedState(onClick)
-    val backdropPainter = backdrop?.let { painterResource(it) }
+    // [V62c] PNG-подложка рисуется 9-slice без растяжения фасок и свечения.
+    val backdropInsets = backdrop?.let { nineSliceInsetsFor(it) }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val haptics = LocalHapticFeedback.current
@@ -1634,17 +1749,6 @@ private fun VisorPressSurface(
                 },
                 shape,
             )
-            .then(
-                if (backdropPainter != null) {
-                    Modifier.paint(
-                        painter = backdropPainter,
-                        contentScale = ContentScale.FillBounds,
-                        alpha = backdropAlpha.coerceIn(0f, 1f),
-                    )
-                } else {
-                    Modifier
-                },
-            )
             .border(
                 1.dp,
                 when {
@@ -1662,11 +1766,26 @@ private fun VisorPressSurface(
                     TacticalAudioEngine.play(TacticalSound.UI_TAP)
                     currentOnClick()
                 },
-            )
-            .padding(contentPadding),
+            ),
         contentAlignment = contentAlignment,
     ) {
-        content()
+        if (backdrop != null && backdropInsets != null) {
+            NineSliceImage(
+                resId = backdrop,
+                modifier = Modifier.matchParentSize(),
+                insetLeftPx = backdropInsets.leftPx,
+                insetTopPx = backdropInsets.topPx,
+                insetRightPx = backdropInsets.rightPx,
+                insetBottomPx = backdropInsets.bottomPx,
+                alpha = backdropAlpha.coerceIn(0f, 1f),
+            )
+        }
+        Box(
+            modifier = Modifier.matchParentSize().padding(contentPadding),
+            contentAlignment = contentAlignment,
+        ) {
+            content()
+        }
     }
 }
 
@@ -2481,9 +2600,6 @@ fun VisorTabStrip(
     }
 }
 
-/** Состояние боковых скобок визора: спокойное, входящий налёт, завершённая операция. */
-enum class VisorBracketStatus { IDLE, ALERT, DANGER }
-
 /**
  * [V26-08] Русские имена NPC-альянсов.
  *
@@ -2549,51 +2665,6 @@ fun localizeAllianceText(raw: String): String {
         }
     }
     return out
-}
-
-/**
- * Декоративные боковые скобки визора по центру левого и правого краёв экрана.
- *
- * Строго декоративные: рисунок целиком на `Canvas`, БЕЗ `clickable` и
- * `pointerInput`, чтобы не создавать мёртвых зон и не мешать камере и
- * системному жесту «Назад». Входящий налёт/завершённая операция мягко
- * подсвечивают левую скобку янтарным или красным.
- */
-@Composable
-fun VisorSideBrackets(
-    modifier: Modifier = Modifier,
-    status: VisorBracketStatus = VisorBracketStatus.IDLE,
-    accent: Color = VisorColors.AccentPrimary,
-) {
-    // [V27-07] Скобки больше не краснеют: единый голубой акцент `HudColors.Accent`
-    // с прозрачностью ~0.6. Событие (налёт) лишь немного усиливает яркость,
-    // поэтому край экрана не выглядит тревожной рамкой.
-    val bracketColor = HudColors.Accent
-    val leftAlpha = when (status) {
-        VisorBracketStatus.IDLE -> 0.60f
-        VisorBracketStatus.ALERT -> 0.72f
-        VisorBracketStatus.DANGER -> 0.80f
-    }
-    Canvas(modifier.fillMaxSize()) {
-        val h = size.height
-        val inset = 2.dp.toPx()
-        val half = h * 0.20f
-        val top = h * 0.50f - half
-        val bottom = h * 0.50f + half
-        // [V26-05] Только тонкая вертикальная линия и короткий засечек на концах:
-        // без жирных `[` `]`, без ромба и без постоянного красного свечения.
-        // Цвет меняется лишь при реальном налёте (ALERT) или важном событии (DANGER).
-        fun edge(x: Float, toRight: Boolean, color: Color, alpha: Float) {
-            val dir = if (toRight) 1f else -1f
-            drawLine(color.copy(alpha = alpha * 0.10f), Offset(x, top), Offset(x, bottom), 2.6.dp.toPx())
-            drawLine(color.copy(alpha = alpha), Offset(x, top), Offset(x, bottom), 0.9.dp.toPx())
-            val tick = 3.dp.toPx()
-            drawLine(color.copy(alpha = alpha * 0.7f), Offset(x, top), Offset(x + dir * tick, top), 0.9.dp.toPx())
-            drawLine(color.copy(alpha = alpha * 0.7f), Offset(x, bottom), Offset(x + dir * tick, bottom), 0.9.dp.toPx())
-        }
-        edge(inset, true, bracketColor, leftAlpha)
-        edge(size.width - inset, false, bracketColor, leftAlpha)
-    }
 }
 
 /**

@@ -41,6 +41,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -49,12 +50,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.voidalliances.app.R
+import com.voidalliances.app.ui.NineSliceImage
+import com.voidalliances.app.ui.nineSliceInsetsFor
+import kotlin.math.roundToInt
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.app.audio.TacticalAudioEngine
 import com.voidalliances.app.audio.TacticalSound
@@ -150,6 +157,7 @@ private fun Modifier.tunerGlow(
 
 /** [V61] Независимый масштаб подложки/PNG: иконки и текст не искажаются. */
 private fun Modifier.bgScaled(tune: HudElementTune): Modifier = graphicsLayer {
+    clip = false
     scaleX = tune.bgScaleX.coerceIn(0.50f, 2.00f)
     scaleY = tune.bgScaleY.coerceIn(0.50f, 2.00f)
 }
@@ -230,6 +238,41 @@ private val PROFILE_CHROME_SHAPE = ChamferedPanelShape(
     bottomLeft = 3.dp,
 )
 private val TOP_BUTTON_CHROME_SHAPE = SlantedIconButtonShape(10.dp)
+
+/** [V62c] Реальная пропорция непрозрачного PNG `hud_top_btn_normal/endcap` (122×94). */
+private const val TOP_BTN_ASSET_ASPECT = 122f / 94f
+
+/** [V62c] Реальный `srcOffset/srcSize` (alpha > 8) PNG верхних кнопок. */
+private fun topButtonSrcRect(asset: Int): Pair<IntOffset, IntSize> = when (asset) {
+    // hud_top_btn_active.png: 164×131, непрозрачный bbox 5..159 × 6..126.
+    HudAssets.TopBtnActive -> IntOffset(5, 6) to IntSize(154, 120)
+    // hud_top_btn_normal/endcap.png: 129×101, bbox 4..126 × 4..98.
+    else -> IntOffset(4, 4) to IntSize(122, 94)
+}
+
+/**
+ * [V62c] Оригинальная PNG-подложка верхней кнопки целиком: металлическая
+ * рамка и фаски не обрезаются `SlantedIconButtonShape` и не зумируются.
+ */
+@Composable
+private fun TopButtonPng(
+    asset: Int,
+    alpha: Float,
+    modifier: Modifier = Modifier,
+) {
+    val image = ImageBitmap.imageResource(asset)
+    Canvas(modifier.graphicsLayer { clip = false }) {
+        val (srcOffset, srcSize) = topButtonSrcRect(asset)
+        drawImage(
+            image = image,
+            srcOffset = srcOffset,
+            srcSize = srcSize,
+            dstOffset = IntOffset.Zero,
+            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+            alpha = alpha.coerceIn(0f, 1f),
+        )
+    }
+}
 private val TACTICAL_CHIP_SHAPE = ChamferedPanelShape(
     topLeft = 12.dp,
     topRight = 0.dp,
@@ -563,7 +606,9 @@ fun SciFiTopBar(
         val topBtnHeightDp = if (tbTune.height > 0f) tbTune.height else tuner.topButtonsSizeDp * btnScale
         val shownActions = actions.take(maxActions)
         val actionCount = shownActions.size.coerceAtLeast(1)
-        val desiredBtnW = if (tbTune.width > 0f) tbTune.width else tuner.topButtonsSizeDp * 1.04f * btnScale
+        // [V62c] Ширина по реальной пропорции непрозрачной области PNG.
+        val btnAspect = if (tbTune.useAsset) TOP_BTN_ASSET_ASPECT else 1.04f
+        val desiredBtnW = if (tbTune.width > 0f) tbTune.width else tuner.topButtonsSizeDp * btnAspect * btnScale
         val buttonsBlockWidth = (
             desiredBtnW * actionCount + tbGap * (actionCount - 1)
             ).coerceAtMost(maxWidth.value * 0.46f)
@@ -885,9 +930,10 @@ fun SciFiTopBar(
                 val totalGaps = tbGap * (count - 1)
                 val maxSlotBtnW = ((maxWidth.value - totalGaps) / count).coerceAtLeast(24f)
                 // [V59a] Скошенные тактические кнопки `64–66 dp` высотой с иконками `28–30 dp`.
-                val desiredW = if (tbTune.width > 0f) tbTune.width else tuner.topButtonsSizeDp * 1.04f * tabsScale
+                val assetAspect = if (tbTune.useAsset) TOP_BTN_ASSET_ASPECT else 1.04f
+                val desiredW = if (tbTune.width > 0f) tbTune.width else tuner.topButtonsSizeDp * assetAspect * tabsScale
                 val btnW = minOf(desiredW, maxSlotBtnW)
-                val btnH = if (tbTune.height > 0f) tbTune.height else btnW / 1.04f
+                val btnH = if (tbTune.height > 0f) tbTune.height else btnW / assetAspect
                 val iconSizeDp = ((btnH * 0.45f).coerceIn(18f, 34f) * tbTune.iconScale).dp
                 // [V61] Все 4 кнопки: одна высота, одна верхняя линия `Alignment.Top`,
                 // единый скошенный `TOP_BUTTON_CHROME_SHAPE`; PNG обрезается по нему
@@ -913,27 +959,14 @@ fun SciFiTopBar(
                                 .tunerGlow(tbTune.glowAlpha, 4f, 6f),
                             contentAlignment = Alignment.Center,
                         ) {
-                            // [V60b] Живой переключатель: PNG `hud_top_btn_*` / стекло.
-                            // [V61] `bgAlpha` в альфу PNG, `bgScaleX/Y` — масштаб подложки.
-                            Box(
-                                Modifier
-                                    .matchParentSize()
-                                    .clip(TOP_BUTTON_CHROME_SHAPE),
-                            ) {
+                            // [V62c] Живой переключатель: оригинальный PNG
+                            // `hud_top_btn_*` целиком по непрозрачному bbox.
+                            Box(Modifier.matchParentSize()) {
                                 if (tbTune.useAsset) {
-                                    Image(
-                                        painter = painterResource(asset),
-                                        contentDescription = null,
-                                        modifier = Modifier
-                                            .matchParentSize()
-                                            .graphicsLayer {
-                                                // [V62a] Микро-полоска кропа на левом краю 3-й/5-й кнопки
-                                                // убрана: небольшой запас `1.17x` уводит шов PNG за клип.
-                                                scaleX = tbTune.bgScaleX.coerceIn(0.50f, 2.00f) * 1.17f
-                                                scaleY = tbTune.bgScaleY.coerceIn(0.50f, 2.00f) * 1.17f
-                                            },
-                                        contentScale = ContentScale.Crop,
-                                        alpha = tbTune.bgAlpha.coerceIn(0f, 1f),
+                                    TopButtonPng(
+                                        asset = asset,
+                                        alpha = tbTune.bgAlpha,
+                                        modifier = Modifier.matchParentSize().bgScaled(tbTune),
                                     )
                                 } else {
                                     Box(Modifier.matchParentSize().bgScaled(tbTune)) {
@@ -1031,17 +1064,23 @@ fun BottomDockOrb(
     val glowFactor = (orbTune.glowAlpha / 0.5f).coerceIn(0f, 2f)
     val bgAlpha = orbTune.bgAlpha.coerceIn(0f, 1f)
     val borderAlpha = orbTune.borderAlpha.coerceIn(0f, 1f)
-    // [V62a] Холст шара с безопасным внутренним запасом: внешнее свечение и
-    // оба кольца рисуются целиком внутри `Canvas` и не режутся по верхней дуге.
-    val margin = size * 0.55f
+    // [V62c] Шар рисуется вообще без `HudPressSurface`/клипующей обёртки:
+    // `Canvas` больше, чем шар (запас >= 40 dp), с явным `clip = false`.
+    // Кольцо уложено в `radius <= size / 2 - strokeWidth`.
+    val margin = maxOf(size * 0.55f, 40.dp)
     val outerSize = size + margin * 2f
-    HudPressSurface(
-        onClick = null,
+    Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.requiredSize(outerSize).align(Alignment.Center)) {
-            val r = size.toPx() / 2f
+        Canvas(
+            Modifier
+                .requiredSize(outerSize)
+                .align(Alignment.Center)
+                .graphicsLayer { clip = false },
+        ) {
+            val strokeW = 1.dp.toPx()
+            val r = (size.toPx() / 2f - strokeW).coerceAtLeast(1f)
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
             // Мягкий ореол активного режима (при `glowAlpha = 0f` его нет).
             if (glowFactor > 0.01f) {
@@ -1081,13 +1120,13 @@ fun BottomDockOrb(
                     color = VISOR_STEEL_EDGE.copy(alpha = borderAlpha),
                     radius = r,
                     center = center,
-                    style = Stroke(width = 1.dp.toPx()),
+                    style = Stroke(width = strokeW),
                 )
                 drawCircle(
                     color = HudTokens.BorderActive.copy(alpha = (0.30f * borderAlpha).coerceIn(0f, 1f)),
                     radius = r * 0.78f,
                     center = center,
-                    style = Stroke(width = 1.dp.toPx()),
+                    style = Stroke(width = strokeW),
                 )
             }
         }
@@ -1267,12 +1306,19 @@ fun UnifiedBottomDock(
         orbTune.gap.coerceAtLeast(-2f) +
         orbOuterRadiusDp + orbLiftDp
     // [V62a] Сверху оставлен запас под ореол шара: дуга и свечение не обрезаются.
-    val dockHeightDp = orbCenterFromBottom + orbOuterRadiusDp + orbSizeDp * 0.55f
+    // [V62c] Дополнительный верхний запас 40 dp: ореол и дуга шара при
+    // `dockOrb.offsetY = 34 dp` не упираются в верх контейнера дока.
+    val dockHeightDp = orbCenterFromBottom + orbOuterRadiusDp + orbSizeDp * 0.55f + 40f
     val footHalfDp = minOf(44f * labelScale, innerArcRadiusDp * 0.86f)
     val wingIconSizeDp = (tuner.dockWingIconSizeDp * tuner.dockWingScale * wingsTune.iconScale)
         .coerceAtLeast(12f)
 
-    BoxWithConstraints(modifier.fillMaxWidth().height(dockHeightDp.dp)) {
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .height(dockHeightDp.dp)
+            .graphicsLayer { clip = false },
+    ) {
         val widthDp = maxWidth.value
         val cxDp = widthDp / 2f + tuner.dockOffsetX
         Canvas(Modifier.matchParentSize()) {
@@ -1447,7 +1493,10 @@ fun UnifiedBottomDock(
                         x = (orbCx - orbSizeDp / 2f).dp,
                         y = orbTopDp.dp,
                     )
-                    .graphicsLayer { alpha = orbTune.alpha },
+                    .graphicsLayer {
+                        alpha = orbTune.alpha
+                        clip = false
+                    },
                 size = orbSizeDp.dp,
             )
             // [V59a] Подпись активного режима строго на одной нижней линии с крыльями (`DOCK_LABEL_BOTTOM_DP`).
@@ -2366,13 +2415,18 @@ fun V41ActionButton(
         modifier = modifier.height(height),
         contentAlignment = Alignment.Center,
     ) {
-        // [V60b] `useAsset` переключает `hud_btn_action_*` / стекло Compose.
+        // [V62c] `useAsset` переключает `hud_btn_action_*` (9-slice) / стекло Compose.
         if (tune.useAsset) {
-            HudAssetBg(
-                if (glow) HudAssets.ActionGlow else HudAssets.ActionNormal,
-                Modifier.matchParentSize(),
+            val asset = if (glow) HudAssets.ActionGlow else HudAssets.ActionNormal
+            val insets = nineSliceInsetsFor(asset)
+            NineSliceImage(
+                resId = asset,
+                modifier = Modifier.matchParentSize(),
+                insetLeftPx = insets.leftPx,
+                insetTopPx = insets.topPx,
+                insetRightPx = insets.rightPx,
+                insetBottomPx = insets.bottomPx,
                 alpha = if (enabled) tune.bgAlpha else tune.bgAlpha * 0.45f,
-                contentScale = ContentScale.Crop,
             )
         } else {
             val shape = ChamferedPanelShape(
