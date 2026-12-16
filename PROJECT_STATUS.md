@@ -1,5 +1,15 @@
 # PROJECT_STATUS.md — Void Alliances: Starlight
 
+## `[V62a]` — дефолты V11, PNG-визор без синих линий, фикс среза шара дока, `ВАРП-МАЯК` и 3 чипа в инспекторе, широкое окно `ОПЕРАЦИИ`
+
+- **Проверка:** `gradle -p androidApp compileDebugKotlin` — `BUILD SUCCESSFUL`; `gradle test` — `BUILD SUCCESSFUL`.
+- **`HudTunerConfig.kt`:** `DEFAULTS_VERSION = 11`. Зашиты актуальные настройки пользователя в дефолты `resourcesBar`, `profileBlock`, `topRightButtons`, `dockOrb`, `dockWings`, `bottomLeftControls`, `fleetCard`, `visorFrame` (`borderAlpha = 0f`), `planetDrawer`, `planetMedallions`; `hudButtonBorderAlpha = 0f`. Добавлены 3 блока: `PROLOGUE_CHIP` (`Пролог`), `PROTECTORATE_CHIP` (`Протекторат`), `WARP_BEACON_CHIP` (`Варп-маяк`) с дефолтами `bgAlpha = 0.84f`, `borderAlpha = 0.42f`, `glowAlpha = 0f`; сохраняются в `SharedPreferences`, плоскую карту и JSON `📋 Копировать`.
+- **`HudChrome.kt`:** при `visorFrame.useAsset = true` `VisorEdges` рисует ТОЛЬКО PNG-ассеты визора (`hud_visor_*`) — процедурный `Canvas`-контур и серые/синие полосы отключены жёстко; `Canvas` остаётся только при ручном `useAsset = false`. Шар дока `BottomDockOrb` рисуется в `Canvas` с безопасным внутренним запасом (`margin = 0.55 × size`) поверх подложки: свечение и оба кольца — полные окружности 360° без среза на 12 часах; контейнер дока получил верхний запас. Верхние кнопки: PNG-подложка `1.17x` внутри клипа — убрана микро-полоска на левом крае. Новый `HudCalmChip` (тёмное матовое стекло `#081624` alpha 0.84 + стальной кант `#3D5B70` alpha 0.42) и `HudBackButton` в том же спокойном стиле.
+- **`VoidAlliancesApp.kt`:** `ВАРП-МАЯК` снова всегда на `СИСТЕМЕ` (`НЕ ПОСТРОЕН` / `АКТИВЕН` / `ПОВРЕЖДЁН N%`), клик открывает карточку своей колонии. `ПРОЛОГ`, `ПРОТЕКТОРАТ`, `ВАРП-МАЯК` привязаны к `prologueChip` / `protectorateChip` / `warpBeaconChip` и целям `PROLOGUE_CHIP`, `PROTECTORATE_CHIP`, `WARP_BEACON_CHIP`; старые `prologueOffsetX/Y` и `warpBeaconOffsetX/Y` в новом HUD не суммируются.
+- **`HudTunerPick.kt` / `HudTunerOverlay.kt`:** 3 новых цели зарегистрированы для тапа `🎯` и перетаскивания `✋` 1-в-1; чипы `Пролог`, `Протекторат`, `Варп-маяк` добавлены в инспектор.
+- **`ActiveOperationsHud.kt`:** окно `ОПЕРАЦИИ` для нового HUD — `~56%` ширины и до `65–72%` высоты экрана (`BoxWithConstraints`, `LazyColumn` без `.take(N)`), все активные операции с сразу видимыми 4–6 строками. Строка: бейдж типа (`СТРОЙКА`, `ФЛОТ`, `МИССИЯ`, `ИССЛЕД.`), название/маршрут `12.5 sp`, прогресс-бар `4 dp`, крупный таймер `15 sp`, кнопки `≥ 34 dp` (`УСКОРИТЬ · N VC`, `ОТМЕНА`). Оболочка — `#07131E` alpha 0.92, скошенные углы, стальной кант `#3D5B70` alpha 0.40.
+- **Ограничения:** изменены только `HudTunerConfig.kt`, `HudTunerOverlay.kt`, `HudTunerPick.kt`, `HudChrome.kt`, `ActiveOperationsHud.kt`, `VoidAlliancesApp.kt`, `PROJECT_STATUS.md`; запрещённые файлы и `core/` не тронуты.
+
 ## `[V61]` — сетка `#`, перетаскивание `✋`, внутренности блоков, живые ползунки PNG, ровные верхние кнопки и док
 
 - **Коммит:** см. `git log` (хэш в `main` указан в отчёте).

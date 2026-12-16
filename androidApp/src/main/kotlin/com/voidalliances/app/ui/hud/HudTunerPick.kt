@@ -104,6 +104,10 @@ enum class TunerTarget(
         "ПЛАШКА ВАРП-МАЯК",
         listOf("warpBeaconOffsetX", "warpBeaconOffsetY", "warpBeaconScale"),
     ),
+    /** [V62a] Три новых блока-чипа: `ПРОЛОГ`, `ПРОТЕКТОРАТ`, `ВАРП-МАЯК`. */
+    PROLOGUE_CHIP("ПРОЛОГ"),
+    PROTECTORATE_CHIP("ПРОТЕКТОРАТ"),
+    WARP_BEACON_CHIP("ВАРП-МАЯК"),
     MODAL_WINDOW(
         "МОДАЛЬНОЕ ОКНО",
         listOf("modalOffsetX", "modalOffsetY", "modalWidthScale", "modalHeightScale", "modalWidthFraction"),
@@ -274,6 +278,9 @@ private fun TunerTarget?.blockForDrag(): HudBlock? = when (this) {
     TunerTarget.VISOR_DECOR -> HudBlock.VISOR_FRAME
     TunerTarget.PLANET_DRAWER -> HudBlock.PLANET_DRAWER
     TunerTarget.MEDALLIONS -> HudBlock.PLANET_MEDALLIONS
+    TunerTarget.PROLOGUE_CHIP -> HudBlock.PROLOGUE_CHIP
+    TunerTarget.PROTECTORATE_CHIP -> HudBlock.PROTECTORATE_CHIP
+    TunerTarget.WARP_BEACON_CHIP -> HudBlock.WARP_BEACON_CHIP
     else -> null
 }
 

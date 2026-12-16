@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -85,6 +86,10 @@ private val VISOR_GLASS_BOTTOM = Color(0xFF071422)
 
 /** [V60a] Спокойная приглушённая стальная кромка тёмного стекла Compose. */
 private val VISOR_STEEL_EDGE = Color(0xFF3D5B70)
+
+/** [V62a] Спокойное тёмно-синее матовое стекло чипов (`#081624`). */
+private val CALM_GLASS_TOP = Color(0xFF0C1E2E)
+private val CALM_GLASS_BOTTOM = Color(0xFF081624)
 
 /** [V60b] Масштаб блока: локальный `scale` умножается на `globalHudScale`. */
 private fun HudElementTune.effScale(tuner: HudTunerConfig): Float =
@@ -922,8 +927,10 @@ fun SciFiTopBar(
                                         modifier = Modifier
                                             .matchParentSize()
                                             .graphicsLayer {
-                                                scaleX = tbTune.bgScaleX.coerceIn(0.50f, 2.00f) * 1.12f
-                                                scaleY = tbTune.bgScaleY.coerceIn(0.50f, 2.00f) * 1.12f
+                                                // [V62a] Микро-полоска кропа на левом краю 3-й/5-й кнопки
+                                                // убрана: небольшой запас `1.17x` уводит шов PNG за клип.
+                                                scaleX = tbTune.bgScaleX.coerceIn(0.50f, 2.00f) * 1.17f
+                                                scaleY = tbTune.bgScaleY.coerceIn(0.50f, 2.00f) * 1.17f
                                             },
                                         contentScale = ContentScale.Crop,
                                         alpha = tbTune.bgAlpha.coerceIn(0f, 1f),
@@ -1023,65 +1030,77 @@ fun BottomDockOrb(
     val orbTune = LocalHudTuner.current.dockOrb
     val glowFactor = (orbTune.glowAlpha / 0.5f).coerceIn(0f, 2f)
     val bgAlpha = orbTune.bgAlpha.coerceIn(0f, 1f)
+    val borderAlpha = orbTune.borderAlpha.coerceIn(0f, 1f)
+    // [V62a] Холст шара с безопасным внутренним запасом: внешнее свечение и
+    // оба кольца рисуются целиком внутри `Canvas` и не режутся по верхней дуге.
+    val margin = size * 0.55f
+    val outerSize = size + margin * 2f
     HudPressSurface(
         onClick = null,
-        // [V60a] Мягкий циановый ореол шара дока остаётся акцентом;
-        // жёсткие кислотные кольца сняты. [V60b] Свечение — из `dockOrb.glowAlpha`.
-        modifier = modifier.size(size).drawBehind {
-            val r = this.size.minDimension / 2f
-            val center = Offset(this.size.width / 2f, this.size.height / 2f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        HudTokens.CyanGlow.copy(alpha = (0.52f * glowFactor).coerceIn(0f, 1f)),
-                        HudTokens.CyanGlow.copy(alpha = (0.22f * glowFactor).coerceIn(0f, 1f)),
-                        Color.Transparent,
-                    ),
-                    center = center,
-                    radius = r * 1.50f,
-                ),
-                radius = r * 1.50f,
-                center = center,
-            )
-        },
+        modifier = modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier.size(size),
-            contentAlignment = Alignment.Center,
-        ) {
-            // [V61] `bgScaleX/Y` масштабирует только подложку шара, не иконку.
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .bgScaled(orbTune)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(
-                                HudTokens.ActiveTabBgTop.copy(alpha = bgAlpha),
-                                VISOR_GLASS_TOP.copy(alpha = bgAlpha),
-                                VISOR_GLASS_BOTTOM.copy(alpha = bgAlpha),
-                            ),
+        Canvas(Modifier.requiredSize(outerSize).align(Alignment.Center)) {
+            val r = size.toPx() / 2f
+            val center = Offset(this.size.width / 2f, this.size.height / 2f)
+            // Мягкий ореол активного режима (при `glowAlpha = 0f` его нет).
+            if (glowFactor > 0.01f) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            HudTokens.CyanGlow.copy(alpha = (0.52f * glowFactor).coerceIn(0f, 1f)),
+                            HudTokens.CyanGlow.copy(alpha = (0.22f * glowFactor).coerceIn(0f, 1f)),
+                            Color.Transparent,
                         ),
-                    )
-                    .border(
-                        1.dp,
-                        VISOR_STEEL_EDGE.copy(alpha = orbTune.borderAlpha.coerceIn(0f, 1f)),
-                        CircleShape,
+                        center = center,
+                        radius = r * 1.50f,
                     ),
-            )
-            // [V59a] Крупная иконка режима (~48% от диаметра шара `116 dp` -> ~56 dp).
-            // [V61] Иконка двигается отдельно `iconOffset` + `contentOffset`.
-            HudAssetIcon(
-                icon,
-                (size * 0.48f).coerceAtLeast(28.dp) * orbTune.iconScale,
-                modifier = Modifier.offset(
-                    x = (orbTune.contentOffsetX + orbTune.iconOffsetX).dp,
-                    y = (orbTune.contentOffsetY + orbTune.iconOffsetY).dp,
+                    radius = r * 1.50f,
+                    center = center,
+                )
+            }
+            // Подложка шара: `bgScaleX/Y` масштабирует только её, не иконку.
+            val sx = orbTune.bgScaleX.coerceIn(0.50f, 2.00f)
+            val sy = orbTune.bgScaleY.coerceIn(0.50f, 2.00f)
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        HudTokens.ActiveTabBgTop.copy(alpha = bgAlpha),
+                        VISOR_GLASS_TOP.copy(alpha = bgAlpha),
+                        VISOR_GLASS_BOTTOM.copy(alpha = bgAlpha),
+                    ),
+                    center = center,
+                    radius = r,
                 ),
+                topLeft = Offset(center.x - r * sx, center.y - r * sy),
+                size = Size(r * 2f * sx, r * 2f * sy),
             )
+            if (borderAlpha > 0.001f) {
+                // Внутреннее и внешнее кольца — полные окружности на 360°.
+                drawCircle(
+                    color = VISOR_STEEL_EDGE.copy(alpha = borderAlpha),
+                    radius = r,
+                    center = center,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+                drawCircle(
+                    color = HudTokens.BorderActive.copy(alpha = (0.30f * borderAlpha).coerceIn(0f, 1f)),
+                    radius = r * 0.78f,
+                    center = center,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            }
         }
+        // [V59a] Крупная иконка режима (~48% от диаметра шара).
+        // [V61] Иконка двигается отдельно `iconOffset` + `contentOffset`.
+        HudAssetIcon(
+            icon,
+            (size * 0.48f).coerceAtLeast(28.dp) * orbTune.iconScale,
+            modifier = Modifier.offset(
+                x = (orbTune.contentOffsetX + orbTune.iconOffsetX).dp,
+                y = (orbTune.contentOffsetY + orbTune.iconOffsetY).dp,
+            ),
+        )
     }
 }
 
@@ -1247,7 +1266,8 @@ fun UnifiedBottomDock(
     val orbCenterFromBottom = labelTopFromBottom + DOCK_ORB_LABEL_CLEARANCE_DP +
         orbTune.gap.coerceAtLeast(-2f) +
         orbOuterRadiusDp + orbLiftDp
-    val dockHeightDp = orbCenterFromBottom + orbOuterRadiusDp
+    // [V62a] Сверху оставлен запас под ореол шара: дуга и свечение не обрезаются.
+    val dockHeightDp = orbCenterFromBottom + orbOuterRadiusDp + orbSizeDp * 0.55f
     val footHalfDp = minOf(44f * labelScale, innerArcRadiusDp * 0.86f)
     val wingIconSizeDp = (tuner.dockWingIconSizeDp * tuner.dockWingScale * wingsTune.iconScale)
         .coerceAtLeast(12f)
@@ -2191,9 +2211,13 @@ fun VisorEdges(
 }
 
 /**
- * [V60b] Контур визора на готовых PNG-ассетах: боковые рейлы
+ * [V62a] Контур визора ТОЛЬКО из PNG-ассетов: боковые рейлы
  * `hud_visor_rail_left/right`, верхний соединитель `hud_visor_top_connector`
  * и четыре угловые вставки `hud_visor_edge_*`.
+ *
+ * Здесь нет ни одного процедурного `Canvas`-контура: никаких синих линий и
+ * скошенной проволоки под PNG. `bgAlpha` — прозрачность ассетов,
+ * `glowAlpha` мягко усиливает их, не добавляя линий.
  */
 @Composable
 private fun BoxScope.VisorAssetFrame(
@@ -2201,38 +2225,10 @@ private fun BoxScope.VisorAssetFrame(
     wDp: Float,
     hDp: Float,
 ) {
-    val strokeAlpha = (tune.borderAlpha / 0.35f).coerceIn(0f, 2f) *
-        (tune.bgAlpha / 0.85f).coerceIn(0f, 2f)
-    val alpha = strokeAlpha.coerceIn(0f, 1f)
-    if (alpha <= 0.001f) return
-    // [V61] Свечение визора поверх/под PNG: `glowAlpha = 0f` полностью его выключает.
+    val baseAlpha = tune.bgAlpha.coerceIn(0f, 1f)
+    if (baseAlpha <= 0.001f) return
     val glowA = tune.glowAlpha.coerceIn(0f, 1f)
-    if (glowA > 0.01f) {
-        Canvas(Modifier.matchParentSize()) {
-            val edge = 12.dp.toPx()
-            val glow = HudTokens.CyanGlow.copy(alpha = 0.26f * glowA)
-            drawRect(
-                brush = Brush.verticalGradient(listOf(glow, Color.Transparent), 0f, edge),
-                topLeft = Offset.Zero,
-                size = Size(size.width, edge),
-            )
-            drawRect(
-                brush = Brush.verticalGradient(listOf(Color.Transparent, glow), size.height - edge, size.height),
-                topLeft = Offset(0f, size.height - edge),
-                size = Size(size.width, edge),
-            )
-            drawRect(
-                brush = Brush.horizontalGradient(listOf(glow, Color.Transparent), 0f, edge),
-                topLeft = Offset.Zero,
-                size = Size(edge, size.height),
-            )
-            drawRect(
-                brush = Brush.horizontalGradient(listOf(Color.Transparent, glow), size.width - edge, size.width),
-                topLeft = Offset(size.width - edge, 0f),
-                size = Size(edge, size.height),
-            )
-        }
-    }
+    val alpha = (baseAlpha + glowA * 0.08f).coerceIn(0f, 1f)
     val bgScaleX = tune.bgScaleX.coerceIn(0.50f, 2.00f)
     val bgScaleY = tune.bgScaleY.coerceIn(0.50f, 2.00f)
     val railH = (hDp * 0.55f).coerceAtLeast(60f)
@@ -2435,6 +2431,13 @@ fun HudBackButton(
     modifier: Modifier = Modifier,
 ) {
     val tuner = LocalHudTuner.current
+    val shape = ChamferedPanelShape(
+        topLeft = 10.dp,
+        topRight = 0.dp,
+        bottomRight = 10.dp,
+        bottomLeft = 0.dp,
+    )
+    val bg = tuner.panelBgAlpha.coerceIn(0.72f, 0.92f) * 0.94f
     HudPressSurface(
         onClick = {
             TacticalAudioEngine.play(TacticalSound.UI_TAP)
@@ -2442,16 +2445,16 @@ fun HudBackButton(
         },
         modifier = modifier
             .heightIn(min = 40.dp)
-            .sciFiChrome(
-                ChamferedPanelShape(
-                    topLeft = 10.dp,
-                    topRight = 0.dp,
-                    bottomRight = 10.dp,
-                    bottomLeft = 0.dp,
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        CALM_GLASS_TOP.copy(alpha = bg),
+                        CALM_GLASS_BOTTOM.copy(alpha = bg),
+                    ),
                 ),
-                borderAlpha = tuner.hudButtonBorderAlpha.coerceAtLeast(0.55f),
-                bgAlpha = tuner.panelBgAlpha.coerceIn(0.65f, 1f),
-            ),
+            )
+            .border(1.dp, VISOR_STEEL_EDGE.copy(alpha = 0.42f), shape),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -2462,7 +2465,7 @@ fun HudBackButton(
             ChromeLabel(
                 "←",
                 HudType.Tab,
-                color = HudTokens.BorderActive,
+                color = VISOR_STEEL_EDGE,
                 scale = tuner.hudLabelTextScale,
             )
             ChromeLabel(
@@ -2471,6 +2474,111 @@ fun HudBackButton(
                 color = HudTokens.TextPrimary,
                 scale = tuner.hudLabelTextScale,
             )
+        }
+    }
+}
+
+/**
+ * [V62a] Спокойный чип в стиле нового HUD для блоков `ПРОЛОГ`, `ПРОТЕКТОРАТ`
+ * и `ВАРП-МАЯК`.
+ *
+ * Тёмно-синее матовое стекло `#081624` (`bgAlpha`, дефолт `0.84`) и
+ * приглушённый стальной кант `#3D5B70` (`borderAlpha`, дефолт `0.42`) без
+ * яркой неоново-синей обводки. Все поля `HudElementTune` применяются вживую,
+ * `target` регистрирует блок для `🎯` и `✋`.
+ */
+@Composable
+fun HudCalmChip(
+    text: String,
+    tune: HudElementTune,
+    modifier: Modifier = Modifier,
+    badge: Color? = null,
+    indicatorColor: Color? = null,
+    enabled: Boolean = true,
+    onClick: (() -> Unit)? = null,
+    target: TunerTarget? = null,
+) {
+    val shape = ChamferedPanelShape(
+        topLeft = 10.dp,
+        topRight = 0.dp,
+        bottomRight = 10.dp,
+        bottomLeft = 0.dp,
+    )
+    val bg = tune.bgAlpha.coerceIn(0f, 1f)
+    val border = tune.borderAlpha.coerceIn(0f, 1f)
+    var m = modifier
+        .offset(x = tune.offsetX.dp, y = tune.offsetY.dp)
+        .then(if (tune.width > 0f) Modifier.width(tune.width.dp) else Modifier)
+        .then(
+            if (tune.height > 0f) Modifier.height(tune.height.dp)
+            else Modifier.heightIn(min = 34.dp),
+        )
+        .graphicsLayer {
+            alpha = tune.alpha.coerceIn(0f, 1f)
+            val s = tune.scale.coerceIn(0.40f, 2.00f)
+            scaleX = s
+            scaleY = s
+        }
+    if (target != null) m = m.tunerTarget(target)
+    HudPressSurface(
+        onClick = if (enabled) onClick else null,
+        modifier = m,
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .tunerGlow(tune.glowAlpha, 4f, 6f)
+                .bgScaled(tune)
+                .clip(shape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            CALM_GLASS_TOP.copy(alpha = bg),
+                            CALM_GLASS_BOTTOM.copy(alpha = bg),
+                        ),
+                    ),
+                )
+                .then(
+                    if (border > 0.001f) {
+                        Modifier.border(1.dp, VISOR_STEEL_EDGE.copy(alpha = border), shape)
+                    } else {
+                        Modifier
+                    },
+                ),
+        )
+        Row(
+            Modifier
+                .graphicsLayer {
+                    translationX = tune.contentOffsetX.dp.toPx()
+                    translationY = tune.contentOffsetY.dp.toPx()
+                }
+                .padding(
+                    horizontal = (12f + tune.paddingH).coerceAtLeast(0f).dp,
+                    vertical = (6f + tune.paddingV).coerceAtLeast(0f).dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            if (indicatorColor != null) {
+                Box(
+                    Modifier
+                        .size((8f * tune.iconScale.coerceIn(0.50f, 2.00f)).dp)
+                        .background(indicatorColor, CircleShape),
+                )
+            }
+            BasicText(
+                text = text.uppercase(),
+                style = HudType.Tab.copy(
+                    fontSize = HudType.Tab.fontSize * tune.textScale.coerceIn(0.50f, 2.00f),
+                    color = if (enabled) HudTokens.TextPrimary else HudTokens.TextMuted,
+                ),
+                maxLines = 1,
+                softWrap = false,
+            )
+            if (badge != null) {
+                Box(Modifier.size(7.dp).background(badge, CircleShape))
+            }
         }
     }
 }

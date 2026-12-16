@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,9 +19,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -34,17 +38,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.voidalliances.app.ui.hud.ChamferedPanelShape
 import com.voidalliances.app.ui.hud.HudChip
 import com.voidalliances.app.ui.hud.HudColors
 import com.voidalliances.app.ui.hud.HudGlyph
 import com.voidalliances.app.ui.hud.HudIcons
+import com.voidalliances.app.ui.hud.HudPressSurface
+import com.voidalliances.app.ui.hud.HudTokens
 import com.voidalliances.core.balance.SpeedupKind
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.BuildingType
@@ -464,6 +474,17 @@ fun ActiveOperationsHud(
         if (expanded && !forceCollapse) {
             // [A1-fix] Ноль операций: вместо пустого тёмного блока — одна
             // компактная строка «Нет активных операций».
+            // [V62a] Новый HUD: широкая комфортная панель в спокойном стиле
+            // (`#07131E` alpha 0.92, скошенный угол, стальной кант `#3D5B70`).
+            if (hudStyle) {
+                OperationsHudWindow(
+                    totalOps = totalOps,
+                    operations = operations,
+                    anchorBottom = anchorBottom,
+                    onClose = { setExpanded(false) },
+                )
+                return
+            }
             if (operations.isEmpty()) {
                 Row(
                     Modifier
@@ -678,6 +699,303 @@ private fun OperationRow(
                     modifier = Modifier.widthIn(min = 86.dp).heightIn(min = 38.dp),
                 )
             }
+        }
+    }
+}
+
+// ---------- [V62a] Окно `ОПЕРАЦИИ` в стиле нового HUD ----------
+
+private val OPS_PANEL_TOP = Color(0xFF0B1C2B)
+private val OPS_PANEL_BOTTOM = Color(0xFF07131E)
+private val OPS_STEEL_EDGE = Color(0xFF3D5B70)
+private val OPS_ROW_BG = Color(0xFF0B1B2A)
+
+/**
+ * [V62a] Широкая панель `ОПЕРАЦИИ · N`: `~56%` ширины и до `65–72%` высоты
+ * экрана. Выводит ВСЕ активные операции в `LazyColumn` без жёстких лимитов,
+ * чтобы сразу были видны 4–6 строк.
+ *
+ * Оболочка — плотное тёмное стекло `#07131E` (`alpha 0.92`) со скошенными
+ * углами и спокойной стальной кромкой `#3D5B70` (`alpha 0.40`), без яркой
+ * неоново-синей обводки.
+ */
+@Composable
+private fun OperationsHudWindow(
+    totalOps: Int,
+    operations: List<ActiveOperationEntry>,
+    anchorBottom: Boolean,
+    onClose: () -> Unit,
+) {
+    BoxWithConstraints {
+        val panelW = (maxWidth * 0.56f).coerceIn(300.dp, 880.dp)
+        val heightFraction = if (anchorBottom) 0.74f else 0.62f
+        val panelMaxH = (maxHeight * heightFraction).coerceAtLeast(200.dp)
+        val shape = ChamferedPanelShape(
+            topLeft = 14.dp,
+            topRight = 4.dp,
+            bottomRight = 14.dp,
+            bottomLeft = 4.dp,
+        )
+        Column(
+            Modifier
+                .width(panelW)
+                .heightIn(max = panelMaxH)
+                .clip(shape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            OPS_PANEL_TOP.copy(alpha = 0.95f),
+                            OPS_PANEL_BOTTOM.copy(alpha = 0.92f),
+                        ),
+                    ),
+                )
+                .border(1.dp, OPS_STEEL_EDGE.copy(alpha = 0.40f), shape)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                HudGlyph(HudIcons.Tasks, 18.dp, HudTokens.BorderActive)
+                BasicText(
+                    text = "ОПЕРАЦИИ · $totalOps",
+                    style = TextStyle(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.5.sp,
+                        color = HudTokens.TextPrimary,
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.weight(1f),
+                )
+                val closeShape = ChamferedPanelShape(
+                    topLeft = 8.dp,
+                    topRight = 2.dp,
+                    bottomRight = 8.dp,
+                    bottomLeft = 2.dp,
+                )
+                HudPressSurface(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(closeShape)
+                        .background(OPS_ROW_BG.copy(alpha = 0.90f), closeShape)
+                        .border(1.dp, OPS_STEEL_EDGE.copy(alpha = 0.45f), closeShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        text = "✕",
+                        style = TextStyle(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = HudTokens.TextPrimary,
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (operations.isEmpty()) {
+                BasicText(
+                    text = "АКТИВНЫХ ОПЕРАЦИЙ НЕТ",
+                    style = TextStyle(fontSize = 13.sp, color = HudTokens.TextSecondary),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(operations, key = { it.key }) { op ->
+                        OperationHudRow(op = op)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun hudOperationTypeTag(tag: String): String = when (tag) {
+    "НАЛЁТ" -> "МИССИЯ"
+    "АТАКА", "ГРУЗ", "ПЕРЕБРОС", "КОЛОНИЯ", "РАЗВЕДКА", "РЕЙД", "ОРБИТА", "ВОЗВР" -> "ФЛОТ"
+    "ИССЛЕД" -> "ИССЛЕД."
+    else -> "СТРОЙКА"
+}
+
+@Composable
+private fun OperationHudRow(op: ActiveOperationEntry) {
+    val shape = ChamferedPanelShape(
+        topLeft = 8.dp,
+        topRight = 2.dp,
+        bottomRight = 8.dp,
+        bottomLeft = 2.dp,
+    )
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(OPS_ROW_BG.copy(alpha = 0.78f), shape)
+            .border(1.dp, OPS_STEEL_EDGE.copy(alpha = 0.28f), shape)
+            .padding(horizontal = 9.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (op.icon != null) {
+                HudGlyph(op.icon, 16.dp, op.tagColor)
+            }
+            val badgeShape = RoundedCornerShape(3.dp)
+            Box(
+                Modifier
+                    .background(op.tagColor.copy(alpha = 0.16f), badgeShape)
+                    .border(1.dp, op.tagColor.copy(alpha = 0.45f), badgeShape)
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+            ) {
+                BasicText(
+                    text = hudOperationTypeTag(op.tag),
+                    style = TextStyle(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.4.sp,
+                        color = op.tagColor,
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            BasicText(
+                text = op.title,
+                style = TextStyle(
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = HudTokens.TextPrimary,
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            BasicText(
+                text = op.status,
+                style = TextStyle(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum",
+                    color = if (op.status.startsWith("НА ОРБИТЕ")) op.tagColor else HudTokens.TextPrimary,
+                ),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        if (op.detail != null) {
+            BasicText(
+                text = op.detail,
+                style = TextStyle(fontSize = 10.5.sp, color = HudTokens.TextSecondary),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (op.progress != null) {
+            val barShape = RoundedCornerShape(2.dp)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(barShape)
+                    .background(HudTokens.SlotBg),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(op.progress.coerceIn(0f, 1f))
+                        .height(4.dp)
+                        .background(op.tagColor, barShape),
+                )
+            }
+        }
+        val recall = op.recallLabel?.replace("ВЕРНУТЬ", "ОТМЕНА")
+        val action = op.actionLabel?.replace("УСКОР.", "УСКОРИТЬ")?.replace("ФОРСАЖ", "УСКОРИТЬ")
+        if (recall != null || action != null) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (recall != null) {
+                    HudOperationButton(
+                        label = recall,
+                        enabled = true,
+                        showVc = false,
+                        onClick = op.onRecall,
+                    )
+                }
+                if (action != null) {
+                    HudOperationButton(
+                        label = action,
+                        enabled = op.actionEnabled,
+                        showVc = op.actionShowVcIcon,
+                        onClick = op.onAction,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Кнопка операции: `≥ 34 dp`, текст `11.5 sp` в одну строку, спокойное стекло. */
+@Composable
+private fun HudOperationButton(
+    label: String,
+    enabled: Boolean,
+    showVc: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = ChamferedPanelShape(
+        topLeft = 8.dp,
+        topRight = 3.dp,
+        bottomRight = 8.dp,
+        bottomLeft = 3.dp,
+    )
+    HudPressSurface(
+        onClick = if (enabled) onClick else null,
+        modifier = Modifier
+            .heightIn(min = 34.dp)
+            .widthIn(min = 102.dp)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF14304A).copy(alpha = if (enabled) 0.95f else 0.50f),
+                        Color(0xFF0B2236).copy(alpha = if (enabled) 0.95f else 0.50f),
+                    ),
+                ),
+            )
+            .border(1.dp, OPS_STEEL_EDGE.copy(alpha = 0.55f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (showVc) {
+                HudGlyph(HudIcons.Core, 12.dp, HudTokens.BadgeAmber)
+            }
+            BasicText(
+                text = label.uppercase(),
+                style = TextStyle(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.3.sp,
+                    color = if (enabled) HudTokens.TextPrimary else HudTokens.TextMuted,
+                ),
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }

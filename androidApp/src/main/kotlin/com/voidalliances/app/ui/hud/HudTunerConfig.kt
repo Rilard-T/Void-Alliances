@@ -51,7 +51,7 @@ data class HudElementTune(
     val paddingV: Float = 0f,
 )
 
-/** [V60b] Десять независимых блоков HUD для live-инспектора. */
+/** [V62a] Тринадцать независимых блоков HUD для live-инспектора. */
 enum class HudBlock(val title: String, val prefix: String) {
     RESOURCES_BAR("Ресурсы", "resourcesBar"),
     PROFILE_BLOCK("Профиль", "profileBlock"),
@@ -63,6 +63,9 @@ enum class HudBlock(val title: String, val prefix: String) {
     VISOR_FRAME("Визор", "visorFrame"),
     PLANET_DRAWER("Шторка", "planetDrawer"),
     PLANET_MEDALLIONS("Медальоны", "planetMedallions"),
+    PROLOGUE_CHIP("Пролог", "prologueChip"),
+    PROTECTORATE_CHIP("Протекторат", "protectorateChip"),
+    WARP_BEACON_CHIP("Варп-маяк", "warpBeaconChip"),
 }
 
 /** [V60b] Сериализация полей [HudElementTune] в плоскую карту и JSON. */
@@ -270,19 +273,69 @@ data class HudTunerConfig(
     val galaxyTabsOffsetY: Float = 0f,
 
     // ---------- 9. [V60b] LIVE-ИНСПЕКТОР БЛОКОВ HUD ----------
+    // [V62a] Актуальные настройки пользователя зашиты в дефолты (DEFAULTS_VERSION = 11).
     val globalHudScale: Float = 1f,
-    val resourcesBar: HudElementTune = HudElementTune(),
-    val profileBlock: HudElementTune = HudElementTune(),
-    val topRightButtons: HudElementTune = HudElementTune(),
-    val dockOrb: HudElementTune = HudElementTune(),
-    val dockWings: HudElementTune = HudElementTune(),
-    val bottomLeftControls: HudElementTune = HudElementTune(),
-    val fleetCard: HudElementTune = HudElementTune(),
-    // [V61] Визор — это PNG-контур: его тонкие рейлы управляются `borderAlpha`,
-    // поэтому дефолт для визора сохраняет прежнюю яркость `0.35f`.
-    val visorFrame: HudElementTune = HudElementTune(borderAlpha = 0.35f),
-    val planetDrawer: HudElementTune = HudElementTune(),
-    val planetMedallions: HudElementTune = HudElementTune(),
+    val resourcesBar: HudElementTune = HudElementTune(
+        offsetX = 0f, offsetY = -5f, width = 570f, height = 0f, scale = 1f,
+        alpha = 1f, bgAlpha = 0.96f, borderAlpha = 0f, glowAlpha = 0f,
+        iconScale = 1.40f, textScale = 0.88f,
+        contentOffsetX = -15f, contentOffsetY = -8f,
+        bgScaleX = 1.20f, bgScaleY = 1f, useAsset = true,
+    ),
+    val profileBlock: HudElementTune = HudElementTune(
+        offsetX = -30f, offsetY = 5f, scale = 0.90f, alpha = 1f,
+        bgAlpha = 1f, borderAlpha = 0f, glowAlpha = 0f,
+        iconScale = 1.50f, textScale = 1f, useAsset = true,
+    ),
+    val topRightButtons: HudElementTune = HudElementTune(
+        offsetX = 33f, offsetY = 5f, scale = 0.86f, alpha = 1f,
+        bgAlpha = 1f, borderAlpha = 0f, glowAlpha = 0f,
+        iconScale = 1f, textScale = 1f, useAsset = true,
+    ),
+    val dockOrb: HudElementTune = HudElementTune(
+        offsetX = 0f, offsetY = 34f, width = 110f, height = 0f, scale = 1f,
+        alpha = 1f, bgAlpha = 0.50f, borderAlpha = 1f, glowAlpha = 0.12f,
+        iconScale = 1.30f, textScale = 0.90f,
+        iconOffsetY = -3f, textOffsetY = 8f,
+        bgScaleX = 0.98f, bgScaleY = 0.96f, useAsset = true,
+    ),
+    val dockWings: HudElementTune = HudElementTune(
+        offsetX = 0f, offsetY = 15f, width = 0f, height = 87f, scale = 1f,
+        alpha = 1f, bgAlpha = 1f, borderAlpha = 0f, glowAlpha = 0f,
+        iconScale = 1.60f, textScale = 1f,
+        iconOffsetY = 7f, textOffsetY = 16f, useAsset = true,
+    ),
+    val bottomLeftControls: HudElementTune = HudElementTune(
+        offsetX = -3.5f, offsetY = -23.8f, scale = 1f, alpha = 1f,
+        bgAlpha = 1f, borderAlpha = 0f, glowAlpha = 0f,
+        iconScale = 1.50f, textScale = 1f, useAsset = true,
+    ),
+    val fleetCard: HudElementTune = HudElementTune(
+        offsetX = 1.8f, offsetY = -19.2f, scale = 0.64f, alpha = 1f,
+        bgAlpha = 0.85f, borderAlpha = 0f, glowAlpha = 0f,
+        iconScale = 1f, textScale = 1f, useAsset = true,
+    ),
+    // [V62a] Визор рисуется только PNG-ассетами: лишняя рамка снята (`borderAlpha = 0f`).
+    val visorFrame: HudElementTune = HudElementTune(
+        scale = 1.02f, alpha = 0.90f, bgAlpha = 0.90f,
+        borderAlpha = 0f, glowAlpha = 0.34f, useAsset = true,
+    ),
+    val planetDrawer: HudElementTune = HudElementTune(
+        bgAlpha = 0.85f, borderAlpha = 0f, glowAlpha = 0f, useAsset = true,
+    ),
+    val planetMedallions: HudElementTune = HudElementTune(
+        bgAlpha = 0.85f, borderAlpha = 0f, glowAlpha = 0.50f, useAsset = true,
+    ),
+    // [V62a] Три спокойных чипа-блока: тёмное матовое стекло + стальной кант.
+    val prologueChip: HudElementTune = HudElementTune(
+        bgAlpha = 0.84f, borderAlpha = 0.42f, glowAlpha = 0f, useAsset = true,
+    ),
+    val protectorateChip: HudElementTune = HudElementTune(
+        bgAlpha = 0.84f, borderAlpha = 0.42f, glowAlpha = 0f, useAsset = true,
+    ),
+    val warpBeaconChip: HudElementTune = HudElementTune(
+        bgAlpha = 0.84f, borderAlpha = 0.42f, glowAlpha = 0f, useAsset = true,
+    ),
 ) {
     /** [V60b] Настройки блока по его идентификатору. */
     fun element(block: HudBlock): HudElementTune = when (block) {
@@ -296,6 +349,9 @@ data class HudTunerConfig(
         HudBlock.VISOR_FRAME -> visorFrame
         HudBlock.PLANET_DRAWER -> planetDrawer
         HudBlock.PLANET_MEDALLIONS -> planetMedallions
+        HudBlock.PROLOGUE_CHIP -> prologueChip
+        HudBlock.PROTECTORATE_CHIP -> protectorateChip
+        HudBlock.WARP_BEACON_CHIP -> warpBeaconChip
     }
 
     /** [V60b] Заменить настройки одного блока, не трогая остальные. */
@@ -310,6 +366,9 @@ data class HudTunerConfig(
         HudBlock.VISOR_FRAME -> copy(visorFrame = tune)
         HudBlock.PLANET_DRAWER -> copy(planetDrawer = tune)
         HudBlock.PLANET_MEDALLIONS -> copy(planetMedallions = tune)
+        HudBlock.PROLOGUE_CHIP -> copy(prologueChip = tune)
+        HudBlock.PROTECTORATE_CHIP -> copy(protectorateChip = tune)
+        HudBlock.WARP_BEACON_CHIP -> copy(warpBeaconChip = tune)
     }
 
     /** [V60b] Сброс настроек одного блока к дефолту. */
@@ -344,11 +403,8 @@ data class HudTunerConfig(
     companion object {
         val DEFAULT = HudTunerConfig()
 
-        /** [V61] Дефолтные настройки конкретного блока (визор сохраняет яркие рейлы). */
-        fun defaultElement(block: HudBlock): HudElementTune = when (block) {
-            HudBlock.VISOR_FRAME -> HudElementTune(borderAlpha = 0.35f)
-            else -> HudElementTune()
-        }
+        /** [V62a] Дефолтные настройки конкретного блока — актуальные значения пользователя. */
+        fun defaultElement(block: HudBlock): HudElementTune = DEFAULT.element(block)
 
         /** Собрать конфиг из плоской карты: неизвестные ключи игнорируются. */
         fun fromValueMap(map: Map<String, Float>): HudTunerConfig {
@@ -739,7 +795,7 @@ object HudTunerPrefs {
      * чтобы реальные пропорции Planet Base в сетке `referenceHeight = 640f`
      * применились без ручной чистки настроек.
      */
-    const val DEFAULTS_VERSION = 10
+    const val DEFAULTS_VERSION = 11
 
     fun load(context: Context): HudTunerConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

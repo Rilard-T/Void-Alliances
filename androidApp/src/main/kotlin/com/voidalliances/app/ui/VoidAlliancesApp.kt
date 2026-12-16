@@ -13,6 +13,7 @@ import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.SystemCameraFocus
 import com.voidalliances.app.render.rememberProjectionFrame
 import com.voidalliances.app.ui.hud.HudBackButton
+import com.voidalliances.app.ui.hud.HudCalmChip
 import com.voidalliances.app.ui.hud.HudChip
 import com.voidalliances.app.ui.hud.HudAssets
 import com.voidalliances.app.ui.hud.HudChromeAction
@@ -1353,23 +1354,14 @@ fun VoidAlliancesApp(
                                 if (state.profileInitialized && v41Prologue.visible &&
                                     focusedPlanetId == null && pendingRemoteExitId == null && !planetDepartureActive
                                 ) {
-                                    HudChip(
-                                        text = "Пролог · ${v41Prologue.claimedCount}/${v41Prologue.total}",
-                                        active = showPrologue,
+                                    // [V62a] Чип `ПРОЛОГ` — самостоятельный блок:
+                                    // только `prologueChip`, старые `prologueOffsetX/Y` не суммируются.
+                                    HudCalmChip(
+                                        text = "ПРОЛОГ · ${v41Prologue.claimedCount}/${v41Prologue.total}",
+                                        tune = hudTunerConfig.prologueChip,
                                         badge = if (v41Prologue.hasClaimable) HudTokens.BadgeAmber else null,
-                                        compact = true,
                                         onClick = { showPrologue = true },
-                                        modifier = Modifier
-                                            .offset(
-                                                x = hudTunerConfig.prologueOffsetX.dp,
-                                                y = hudTunerConfig.prologueOffsetY.dp,
-                                            )
-                                            .graphicsLayer(
-                                                scaleX = hudTunerConfig.prologueScale,
-                                                scaleY = hudTunerConfig.prologueScale,
-                                                transformOrigin = TransformOrigin(0f, 0.5f),
-                                            )
-                                            .tunerTarget(TunerTarget.PROLOGUE_BADGE),
+                                        target = TunerTarget.PROLOGUE_CHIP,
                                     )
                                 }
                                 battleBannerReport?.let { latestReport ->
@@ -1448,7 +1440,14 @@ fun VoidAlliancesApp(
                                 Column(
                                     modifier = Modifier.padding(top = hudTopInsetBelowBar),
                                     horizontalAlignment = Alignment.End,
-                                ) { SystemProtectorateBadge() }
+                                ) {
+                                    // [V62a] `ПРОТЕКТОРАТ` — самостоятельный блок в `HUD-ИНСПЕКТОРЕ`.
+                                    HudCalmChip(
+                                        text = "ПРОТЕКТОРАТ",
+                                        tune = hudTunerConfig.protectorateChip,
+                                        target = TunerTarget.PROTECTORATE_CHIP,
+                                    )
+                                }
                             }
                         },
                         bottomStart = {
@@ -1458,26 +1457,32 @@ fun VoidAlliancesApp(
                             ) {
                                 if (!overlayOpen) {
                                     val systemBeacon = state.warpBeacons[activeSystemId]
-                                    // [V55] Чистый левый нижний угол над `ОПЕРАЦИИ · 0`:
-                                    // показываем статус маяка только если маяк реально построен.
-                                    if (systemBeacon != null && focusedPlanetId == null &&
+                                    // [V62a] `ВАРП-МАЯК` всегда на `СИСТЕМЕ`: и когда не
+                                    // построен (можно открыть и построить), и когда построен.
+                                    if (focusedPlanetId == null &&
                                         pendingRemoteExitId == null && !planetDepartureActive
                                     ) {
-                                        val isOp = systemBeacon.isOperational(
+                                        val isOp = systemBeacon?.isOperational(
                                             state.balanceConfig.warpBeacons.operationalIntegrityFloor,
-                                        )
-                                        val beaconAccent = if (isOp) HudTokens.BorderActive else HudTokens.BadgeAmber
-                                        val beaconLabel = if (isOp) {
-                                            "Варп-маяк · Активен"
-                                        } else {
-                                            "Варп-маяк · Повреждён ${systemBeacon.integrity}%"
+                                        ) == true
+                                        val beaconAccent = when {
+                                            systemBeacon == null -> HudTokens.TextSecondary
+                                            isOp -> HudTokens.BorderActive
+                                            else -> HudTokens.BadgeAmber
+                                        }
+                                        val beaconLabel = when {
+                                            systemBeacon == null -> "ВАРП-МАЯК · НЕ ПОСТРОЕН"
+                                            isOp -> "ВАРП-МАЯК · АКТИВЕН"
+                                            else -> "ВАРП-МАЯК · ПОВРЕЖДЁН ${systemBeacon.integrity}%"
                                         }
                                         val beaconPlanet = state.planets.firstOrNull {
                                             it.ownerId == state.player.id && it.systemId == activeSystemId
                                         }
-                                        HudStatusStrip(
+                                        HudCalmChip(
                                             text = beaconLabel,
-                                            color = beaconAccent,
+                                            tune = hudTunerConfig.warpBeaconChip,
+                                            indicatorColor = beaconAccent,
+                                            enabled = beaconPlanet != null,
                                             onClick = beaconPlanet?.let { planet ->
                                                 {
                                                     clearSelection()
@@ -1486,18 +1491,7 @@ fun VoidAlliancesApp(
                                                     planetPanelOpen = true
                                                 }
                                             },
-                                            modifier = Modifier
-                                                .widthIn(max = 236.dp)
-                                                .offset(
-                                                    x = hudTunerConfig.warpBeaconOffsetX.dp,
-                                                    y = hudTunerConfig.warpBeaconOffsetY.dp,
-                                                )
-                                                .graphicsLayer(
-                                                    scaleX = hudTunerConfig.warpBeaconScale,
-                                                    scaleY = hudTunerConfig.warpBeaconScale,
-                                                    transformOrigin = TransformOrigin(0f, 1f),
-                                                )
-                                                .tunerTarget(TunerTarget.WARP_BEACON_BADGE),
+                                            target = TunerTarget.WARP_BEACON_CHIP,
                                         )
                                     }
                                 }
@@ -1521,7 +1515,8 @@ fun VoidAlliancesApp(
                                     expandedOverride = hudOpsExpanded,
                                     onExpandedChange = { hudOpsExpanded = it },
                                     onOperationCountChange = { hudOpsCount = it },
-                                    modifier = Modifier.widthIn(max = 340.dp),
+                                    // [V62a] Ширину и высоту окна `ОПЕРАЦИИ` считает само окно.
+                                    modifier = Modifier,
                                 )
                             }
                         },
@@ -1804,18 +1799,23 @@ fun VoidAlliancesApp(
                                 // старый дублирующий чип варп-маяка в MapLayers удалён, а тап по полосе
                                 // открывает карточку своей колонии системы.
                                 val systemBeacon = state.warpBeacons[activeSystemId]
-                                // [V55] Чистый левый нижний угол: полоса маяка только если маяк построен.
-                                if (systemBeacon != null && focusedPlanetId == null &&
+                                // [V62a] `ВАРП-МАЯК` всегда на `СИСТЕМЕ`: и когда не построен,
+                                // и когда построен.
+                                if (focusedPlanetId == null &&
                                     pendingRemoteExitId == null && !planetDepartureActive
                                 ) {
-                                    val isOp = systemBeacon.isOperational(
+                                    val isOp = systemBeacon?.isOperational(
                                         state.balanceConfig.warpBeacons.operationalIntegrityFloor,
-                                    )
-                                    val beaconAccent = if (isOp) HudColors.Accent else HudColors.Warning
-                                    val beaconLabel = if (isOp) {
-                                        "Варп-маяк · Активен"
-                                    } else {
-                                        "Варп-маяк · Повреждён ${systemBeacon.integrity}%"
+                                    ) == true
+                                    val beaconAccent = when {
+                                        systemBeacon == null -> HudColors.TextSecondary
+                                        isOp -> HudColors.Accent
+                                        else -> HudColors.Warning
+                                    }
+                                    val beaconLabel = when {
+                                        systemBeacon == null -> "Варп-маяк · Не построен"
+                                        isOp -> "Варп-маяк · Активен"
+                                        else -> "Варп-маяк · Повреждён ${systemBeacon.integrity}%"
                                     }
                                     val beaconPlanet = state.planets.firstOrNull {
                                         it.ownerId == state.player.id && it.systemId == activeSystemId
@@ -2313,23 +2313,14 @@ fun VoidAlliancesApp(
                                 if (state.profileInitialized && v41Prologue.visible &&
                                     focusedPlanetId == null && pendingRemoteExitId == null && !planetDepartureActive
                                 ) {
-                                    HudChip(
-                                        text = "Пролог · ${v41Prologue.claimedCount}/${v41Prologue.total}",
-                                        active = showPrologue,
+                                    // [V62a] Чип `ПРОЛОГ` — самостоятельный блок:
+                                    // только `prologueChip`, старые `prologueOffsetX/Y` не суммируются.
+                                    HudCalmChip(
+                                        text = "ПРОЛОГ · ${v41Prologue.claimedCount}/${v41Prologue.total}",
+                                        tune = hudTunerConfig.prologueChip,
                                         badge = if (v41Prologue.hasClaimable) HudTokens.BadgeAmber else null,
-                                        compact = true,
                                         onClick = { showPrologue = true },
-                                        modifier = Modifier
-                                            .offset(
-                                                x = hudTunerConfig.prologueOffsetX.dp,
-                                                y = hudTunerConfig.prologueOffsetY.dp,
-                                            )
-                                            .graphicsLayer(
-                                                scaleX = hudTunerConfig.prologueScale,
-                                                scaleY = hudTunerConfig.prologueScale,
-                                                transformOrigin = TransformOrigin(0f, 0.5f),
-                                            )
-                                            .tunerTarget(TunerTarget.PROLOGUE_BADGE),
+                                        target = TunerTarget.PROLOGUE_CHIP,
                                     )
                                 }
                                 battleBannerReport?.let { latestReport ->
@@ -2555,12 +2546,12 @@ fun VoidAlliancesApp(
                                 if (state.profileInitialized && prologueStatus.visible &&
                                     focusedPlanetId == null && pendingRemoteExitId == null && !planetDepartureActive
                                 ) {
-                                    HudChip(
-                                        text = "Пролог · ${prologueStatus.claimedCount}/${prologueStatus.total}",
-                                        active = showPrologue,
-                                        badge = if (prologueStatus.hasClaimable) HudColors.Warning else null,
-                                        compact = true,
+                                    HudCalmChip(
+                                        text = "ПРОЛОГ · ${prologueStatus.claimedCount}/${prologueStatus.total}",
+                                        tune = hudTunerConfig.prologueChip,
+                                        badge = if (prologueStatus.hasClaimable) HudTokens.BadgeAmber else null,
                                         onClick = { showPrologue = true },
+                                        target = TunerTarget.PROLOGUE_CHIP,
                                     )
                                 }
                                 battleBannerReport?.let { latestReport ->

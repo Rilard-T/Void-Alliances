@@ -734,6 +734,9 @@ private fun blockForTarget(target: TunerTarget?): HudBlock? = when (target) {
     TunerTarget.VISOR_DECOR -> HudBlock.VISOR_FRAME
     TunerTarget.PLANET_DRAWER -> HudBlock.PLANET_DRAWER
     TunerTarget.MEDALLIONS -> HudBlock.PLANET_MEDALLIONS
+    TunerTarget.PROLOGUE_CHIP -> HudBlock.PROLOGUE_CHIP
+    TunerTarget.PROTECTORATE_CHIP -> HudBlock.PROTECTORATE_CHIP
+    TunerTarget.WARP_BEACON_CHIP -> HudBlock.WARP_BEACON_CHIP
     else -> null
 }
 
@@ -748,6 +751,9 @@ private fun targetForBlock(block: HudBlock?): TunerTarget? = when (block) {
     HudBlock.VISOR_FRAME -> TunerTarget.VISOR_DECOR
     HudBlock.PLANET_DRAWER -> TunerTarget.PLANET_DRAWER
     HudBlock.PLANET_MEDALLIONS -> TunerTarget.MEDALLIONS
+    HudBlock.PROLOGUE_CHIP -> TunerTarget.PROLOGUE_CHIP
+    HudBlock.PROTECTORATE_CHIP -> TunerTarget.PROTECTORATE_CHIP
+    HudBlock.WARP_BEACON_CHIP -> TunerTarget.WARP_BEACON_CHIP
     null -> null
 }
 
