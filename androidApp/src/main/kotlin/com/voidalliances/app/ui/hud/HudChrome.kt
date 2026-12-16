@@ -174,6 +174,32 @@ private class DockWingsClipShape : Shape {
 
 private val DOCK_WINGS_CLIP_SHAPE = DockWingsClipShape()
 
+/** [V61] Половина PNG дока (левая/правая): крылья слушают свои offset независимо. */
+private class DockHalfClipShape(private val rightHalf: Boolean) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val top = size.height * 0.36f
+        val mid = size.width / 2f
+        val path = Path().apply {
+            if (rightHalf) {
+                moveTo(mid, top)
+                lineTo(size.width, top)
+                lineTo(size.width, size.height)
+                lineTo(mid, size.height)
+            } else {
+                moveTo(0f, top)
+                lineTo(mid, top)
+                lineTo(mid, size.height)
+                lineTo(0f, size.height)
+            }
+            close()
+        }
+        return Outline.Generic(path)
+    }
+}
+
+private val DOCK_LEFT_HALF_SHAPE = DockHalfClipShape(false)
+private val DOCK_RIGHT_HALF_SHAPE = DockHalfClipShape(true)
+
 private val RES_GLASS_SHAPE = ChamferedPanelShape(
     topLeft = 14.dp,
     topRight = 14.dp,
@@ -1312,14 +1338,16 @@ fun UnifiedBottomDock(
             // [V61] Реальные пропорции PNG `hud_bottom_dock_bg` (623×203), без
             // искажения; верхняя арка срезана, чтобы не было ступенек на стыке с шаром.
             val pngH = pngW * (203f / 623f)
+            // [V61] Левая и правая половины PNG рисуются отдельно: левое крыло
+            // слушает `dockLeftWingOffsetX/Y`, правое — `dockRightWingOffsetX/Y`.
+            val pngBaseX = tuner.dockOffsetX + wingsTune.offsetX + wingsTune.contentOffsetX
             Image(
                 painter = painterResource(HudAssets.BottomDockBg),
                 contentDescription = null,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .offset(
-                        x = (tuner.dockOffsetX + tuner.dockLeftWingOffsetX +
-                            wingsTune.offsetX + wingsTune.contentOffsetX).dp,
+                        x = (pngBaseX + tuner.dockLeftWingOffsetX).dp,
                         y = (tuner.dockOffsetY + tuner.dockLeftWingOffsetY + wingsTune.offsetY).dp,
                     )
                     .size(width = pngW.dp, height = pngH.dp)
@@ -1328,7 +1356,27 @@ fun UnifiedBottomDock(
                         scaleX = wingsTune.bgScaleX.coerceIn(0.50f, 2.00f)
                         scaleY = wingsTune.bgScaleY.coerceIn(0.50f, 2.00f)
                         clip = true
-                        shape = DOCK_WINGS_CLIP_SHAPE
+                        shape = DOCK_LEFT_HALF_SHAPE
+                    },
+                contentScale = ContentScale.Fit,
+                alpha = wingsTune.bgAlpha.coerceIn(0f, 1f),
+            )
+            Image(
+                painter = painterResource(HudAssets.BottomDockBg),
+                contentDescription = null,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(
+                        x = (pngBaseX + tuner.dockRightWingOffsetX).dp,
+                        y = (tuner.dockOffsetY + tuner.dockRightWingOffsetY + wingsTune.offsetY).dp,
+                    )
+                    .size(width = pngW.dp, height = pngH.dp)
+                    .graphicsLayer {
+                        alpha = wingsTune.alpha
+                        scaleX = wingsTune.bgScaleX.coerceIn(0.50f, 2.00f)
+                        scaleY = wingsTune.bgScaleY.coerceIn(0.50f, 2.00f)
+                        clip = true
+                        shape = DOCK_RIGHT_HALF_SHAPE
                     },
                 contentScale = ContentScale.Fit,
                 alpha = wingsTune.bgAlpha.coerceIn(0f, 1f),

@@ -1499,9 +1499,10 @@ fun PlanetBaseSplitPanel(
         )
         val compact = availHeight < 310.dp
         val narrowDrawer = drawerWidth < 295.dp
-        // Не даём сдвигу тюнера выдавить шторку за правый край экрана.
+        // [V61] Даём шторке свободно ехать за пальцем в обе стороны (`✋` 1-в-1),
+        // но не выкидываем её целиком за край экрана.
         val clampedOffsetX = (tuner.planetDrawerOffsetX + drawerTune.offsetX)
-            .coerceIn(-availWidth.value * 0.25f, 0f).dp
+            .coerceIn(-availWidth.value * 0.6f, availWidth.value * 0.6f).dp
         val clampedOffsetY = (tuner.planetDrawerOffsetY + drawerTune.offsetY)
             .coerceIn(-availHeight.value * 0.5f, availHeight.value * 0.5f).dp
         val panelChamfer = 15.dp
@@ -1596,13 +1597,20 @@ fun PlanetBaseSplitPanel(
                 top = innerPadV,
                 bottom = innerPadV,
             )
+            // [V61] Контент и подложка — разные слои: подложка остаётся на месте
+            // (только `bgScaleX/Y`/`bgAlpha`), а `contentOffsetX/Y` двигает
+            // исключительно тексты, иконки и строки внутри шторки.
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .offset(
+                        x = drawerTune.contentOffsetX.dp,
+                        y = drawerTune.contentOffsetY.dp,
+                    ),
+            ) {
             Column(
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        translationX = drawerTune.contentOffsetX.dp.toPx()
-                        translationY = drawerTune.contentOffsetY.dp.toPx()
-                    }
                     .padding(framePadding),
                 verticalArrangement = Arrangement.spacedBy(
                     ((if (compact) 3f else 4f) + drawerTune.gap * 0.5f).coerceAtLeast(0f).dp,
@@ -1913,6 +1921,7 @@ fun PlanetBaseSplitPanel(
                         }
                     }
                 }
+            }
             }
         }
     }

@@ -461,6 +461,11 @@ fun TunerPickCatcher(picker: TunerPickerState, modifier: Modifier = Modifier) {
     val dragMode = picker.dragMode
     var dragTarget by remember { mutableStateOf<TunerTarget?>(null) }
     var dragDensity by remember { mutableStateOf(1f) }
+    // [V61] Копим смещение от конфига на старте драга: несколько pointer-событий
+    // в одном кадре не теряют дельту, блок идёт 1-в-1 за пальцем.
+    var dragBase by remember { mutableStateOf(HudTunerConfig.DEFAULT) }
+    var dragTotalX by remember { mutableStateOf(0f) }
+    var dragTotalY by remember { mutableStateOf(0f) }
     Box(
         modifier
             .onGloballyPositioned { origin = it.positionInRoot() }
@@ -475,21 +480,34 @@ fun TunerPickCatcher(picker: TunerPickerState, modifier: Modifier = Modifier) {
             )
             .then(
                 if (dragMode) {
-                    Modifier.pointerInput(picker.dragMode, picker.snapEnabled) {
-                        detectDragGestures(
+                    // [V61] Тап в режиме `✋` выбирает блок в инспекторе (без запуска игры).
+                    Modifier
+                        .pointerInput(picker.dragMode) {
+                            detectTapGestures { offset ->
+                                picker.pickForDrag(origin + offset)
+                            }
+                        }
+                        .pointerInput(picker.dragMode, picker.snapEnabled) {
+                            detectDragGestures(
                             onDragStart = { offset ->
                                 val hit = picker.pickForDrag(origin + offset)
                                 dragTarget = hit
+                                dragBase = currentTuner
+                                dragTotalX = 0f
+                                dragTotalY = 0f
+                                // [V61] 1-в-1: экранные px делятся на плотность HUD-слоя
+                                // выбранного блока (`px` на 1 config-dp), поэтому блок
+                                // едет точно за пальцем при любом масштабе HUD.
                                 dragDensity = picker.densityFor(hit).takeIf { it > 0f } ?: 1f
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
                                 val hit = dragTarget ?: return@detectDragGestures
                                 val d = dragDensity.coerceAtLeast(0.01f)
-                                val dx = dragAmount.x / d
-                                val dy = dragAmount.y / d
+                                dragTotalX += dragAmount.x / d
+                                dragTotalY += dragAmount.y / d
                                 currentUpdater(
-                                    hit.applyTunerDrag(currentTuner, dx, dy, picker.snapEnabled),
+                                    hit.applyTunerDrag(dragBase, dragTotalX, dragTotalY, picker.snapEnabled),
                                 )
                             },
                             onDragEnd = { dragTarget = null },
