@@ -1,0 +1,10 @@
+HUD Modals Pack V62 — Android drawable-nodpi ready PNGs
+All PNGs are alpha-cleaned, tightly trimmed, and sized for crisp Android UI.
+
+hud_modal_frame_large.png: 1280x688 px | 9-slice insets (L,T,R,B) = (217, 165, 217, 165)
+hud_modal_frame_compact.png: 960x645 px | 9-slice insets (L,T,R,B) = (182, 154, 182, 154)
+hud_modal_card_bg.png: 960x168 px | 9-slice insets (L,T,R,B) = (57, 42, 57, 42)
+hud_modal_btn_primary.png: 768x178 px | 9-slice insets (L,T,R,B) = (76, 53, 76, 53)
+hud_modal_btn_secondary.png: 768x166 px | 9-slice insets (L,T,R,B) = (69, 46, 69, 46)
+hud_modal_close_bg.png: 256x256 px | 1:1 (no 9-slice stretch)
+hud_dock_orb_ring.png: 512x512 px | 1:1 (no 9-slice stretch)
