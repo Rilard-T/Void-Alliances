@@ -25,7 +25,7 @@ object HudTokens {
 
     // --- Контуры и свет ---------------------------------------------------
     val BorderDefault = Color(0x882E5F7E)
-    val BorderActive = Color(0xFF5CE1FF)
+    val BorderActive = Color(0xFF5CE1F0)
 
     /** Верхний блик панели: тонкая светлая линия по верхней грани. */
     val TopEdgeHighlight = Color(0x558AE8FF)

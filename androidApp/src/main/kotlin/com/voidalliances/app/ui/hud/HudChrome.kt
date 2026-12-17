@@ -111,12 +111,12 @@ private const val MAX_TOP_ACTIONS = 6
 /** [V54] Альфа единого тонкого контура визора. */
 private const val VISOR_STROKE_ALPHA = 0.52f
 
-/** [V59a] Плотное тёмно-синее стекло визора (`#071422`, alpha ~0.88). */
-private val VISOR_GLASS_TOP = Color(0xFF0B1C2E)
-private val VISOR_GLASS_BOTTOM = Color(0xFF071422)
+/** [V62d-1] Глубокое тёмно-циановое стекло визора. */
+private val VISOR_GLASS_TOP = Color(0xFF0D2736)
+private val VISOR_GLASS_BOTTOM = Color(0xFF071722)
 
-/** [V60a] Спокойная приглушённая стальная кромка тёмного стекла Compose. */
-private val VISOR_STEEL_EDGE = Color(0xFF3D5B70)
+/** [V62d-1] Холодно-циановая 1dp-окантовка тёмного стекла Compose. */
+private val VISOR_STEEL_EDGE = Color(0xFF4EB2C8)
 
 /** [V62a] Спокойное тёмно-синее матовое стекло чипов (`#081624`). */
 private val CALM_GLASS_TOP = Color(0xFF0C1E2E)
@@ -1195,8 +1195,8 @@ fun BottomDockOrb(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (onClick != null && pressed) 0.95f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        targetValue = if (onClick != null && pressed) 0.985f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "dockOrbPress",
     )
     val margin = maxOf(size * 0.55f, 40.dp)
@@ -1244,19 +1244,50 @@ fun BottomDockOrb(
                 )
             }
         }
-        Image(
-            painter = painterResource(HudAssets.DockOrbRing),
-            contentDescription = label,
-            contentScale = ContentScale.Fit,
-            alpha = ringAlpha.coerceIn(0f, 1f),
-            modifier = Modifier
+        // [V62d] Векторное кольцо орба вместо растрового PNG: чёткая гранёная геометрия
+        // без мыла при скейле.
+        Canvas(
+            Modifier
                 .requiredSize(size)
                 .graphicsLayer {
                     clip = false
                     scaleX = sx
                     scaleY = sy
                 },
-        )
+        ) {
+            val r = this.size.minDimension / 2f
+            val c = Offset(this.size.width / 2f, this.size.height / 2f)
+            val edge = VISOR_STEEL_EDGE.copy(alpha = (0.85f * ringAlpha).coerceIn(0f, 1f))
+            val glassTop = Color(0xFF103446).copy(alpha = (0.90f * ringAlpha).coerceIn(0f, 1f))
+            val glassBottom = Color(0xFF071925).copy(alpha = (0.94f * ringAlpha).coerceIn(0f, 1f))
+            val outerR = r - 1.dp.toPx()
+            drawCircle(
+                brush = Brush.verticalGradient(listOf(glassTop, glassBottom), startY = c.y - outerR, endY = c.y + outerR),
+                radius = outerR,
+                center = c,
+            )
+            drawCircle(
+                color = edge,
+                radius = outerR,
+                center = c,
+                style = Stroke(width = 1.dp.toPx()),
+            )
+            drawCircle(
+                color = edge.copy(alpha = edge.alpha * 0.55f),
+                radius = (outerR - 3.dp.toPx()).coerceAtLeast(1f),
+                center = c,
+                style = Stroke(width = 1.dp.toPx()),
+            )
+            drawArc(
+                color = Color.White.copy(alpha = (0.30f * ringAlpha).coerceIn(0f, 1f)),
+                startAngle = 205f,
+                sweepAngle = 130f,
+                useCenter = false,
+                topLeft = Offset(c.x - outerR, c.y - outerR),
+                size = Size(outerR * 2f, outerR * 2f),
+                style = Stroke(width = 1.dp.toPx()),
+            )
+        }
         HudAssetIcon(
             icon,
             (size * 0.34f).coerceAtLeast(24.dp) * orbTune.iconScale,
@@ -1491,7 +1522,7 @@ fun UnifiedBottomDock(
             // [V60a] Спокойная стальная кромка крыльев вместо кислотного циана.
             // [V60b] При `useAsset = true` рисуется PNG `hud_bottom_dock_bg`,
             // параметрические крылья остаются для `useAsset = false`.
-            val border = VISOR_STEEL_EDGE.copy(alpha = wingsTune.borderAlpha.coerceIn(0f, 1f))
+                            val border = VISOR_STEEL_EDGE.copy(alpha = maxOf(wingsTune.borderAlpha, 0.62f).coerceIn(0f, 1f))
             val stroke = Stroke(width = 1.dp.toPx())
             val glowFactor = wingsTune.glowAlpha.coerceIn(0f, 1f)
             fun leftWingPath(): Path {
@@ -1606,34 +1637,35 @@ fun UnifiedBottomDock(
                 contentScale = ContentScale.Fit,
                 alpha = wingsTune.bgAlpha.coerceIn(0f, 1f),
             )
-            if (wingsTune.borderAlpha > 0.001f) {
-                Canvas(Modifier.matchParentSize()) {
-                    val H = size.height
-                    val ww = wingWidthDp.dp.toPx()
-                    val wh = wingHeightDp.dp.toPx()
-                    val R = innerArcRadiusDp.dp.toPx()
-                    val ch = DOCK_WING_CHAMFER_DP.dp.toPx()
-                    val foot = footHalfDp.dp.toPx().coerceAtMost(R * 0.9f)
-                    val arcCxDefault = (cxDp + tuner.dockOrbOffsetX).dp.toPx()
-                    val orbScreenY = dockHeightDp - orbCenterFromBottom + tuner.dockOrbOffsetY
-                    val arcCyDefault = orbScreenY.dp.toPx()
-                    val border = VISOR_STEEL_EDGE.copy(alpha = wingsTune.borderAlpha.coerceIn(0f, 1f))
-                    val stroke = Stroke(width = 1.dp.toPx())
-                    val leftX = arcCxDefault + (tuner.dockLeftWingOffsetX + wingsTune.offsetX).dp.toPx()
-                    val leftY = arcCyDefault + (tuner.dockLeftWingOffsetY + wingsTune.offsetY).dp.toPx()
-                    drawPath(
-                        dockWingPath(true, leftX, leftY, H, ww, wh, R, foot, ch),
-                        color = if (galaxyActive) HudTokens.BorderActive.copy(alpha = 0.65f) else border,
-                        style = stroke,
-                    )
-                    val rightX = arcCxDefault + (tuner.dockRightWingOffsetX + wingsTune.offsetX).dp.toPx()
-                    val rightY = arcCyDefault + (tuner.dockRightWingOffsetY + wingsTune.offsetY).dp.toPx()
-                    drawPath(
-                        dockWingPath(false, rightX, rightY, H, ww, wh, R, foot, ch),
-                        color = if (empireActive) HudTokens.BorderActive.copy(alpha = 0.65f) else border,
-                        style = stroke,
-                    )
-                }
+            // [V62d] Чёткая векторная гранёная кромка поверх PNG (PNG остаётся
+            // фактурой стекла и не мылит геометрию крыльев).
+            val edgeAlpha = maxOf(wingsTune.borderAlpha, 0.62f).coerceIn(0f, 1f)
+            Canvas(Modifier.matchParentSize()) {
+                val H = size.height
+                val ww = wingWidthDp.dp.toPx()
+                val wh = wingHeightDp.dp.toPx()
+                val R = innerArcRadiusDp.dp.toPx()
+                val ch = DOCK_WING_CHAMFER_DP.dp.toPx()
+                val foot = footHalfDp.dp.toPx().coerceAtMost(R * 0.9f)
+                val arcCxDefault = (cxDp + tuner.dockOrbOffsetX).dp.toPx()
+                val orbScreenY = dockHeightDp - orbCenterFromBottom + tuner.dockOrbOffsetY
+                val arcCyDefault = orbScreenY.dp.toPx()
+                val border = VISOR_STEEL_EDGE.copy(alpha = edgeAlpha)
+                val stroke = Stroke(width = 1.dp.toPx())
+                val leftX = arcCxDefault + (tuner.dockLeftWingOffsetX + wingsTune.offsetX).dp.toPx()
+                val leftY = arcCyDefault + (tuner.dockLeftWingOffsetY + wingsTune.offsetY).dp.toPx()
+                drawPath(
+                    dockWingPath(true, leftX, leftY, H, ww, wh, R, foot, ch),
+                    color = if (galaxyActive) HudTokens.BorderActive.copy(alpha = 0.80f) else border,
+                    style = stroke,
+                )
+                val rightX = arcCxDefault + (tuner.dockRightWingOffsetX + wingsTune.offsetX).dp.toPx()
+                val rightY = arcCyDefault + (tuner.dockRightWingOffsetY + wingsTune.offsetY).dp.toPx()
+                drawPath(
+                    dockWingPath(false, rightX, rightY, H, ww, wh, R, foot, ch),
+                    color = if (empireActive) HudTokens.BorderActive.copy(alpha = 0.80f) else border,
+                    style = stroke,
+                )
             }
         }
         Box(Modifier.matchParentSize()) {
