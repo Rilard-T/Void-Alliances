@@ -17,6 +17,9 @@ import sys
 from pathlib import Path
 
 LOCKED_LIST_PATH = Path(".agents/locked_files.txt")
+PROJECT_STATUS_PATH = Path("PROJECT_STATUS.md")
+MAX_PROJECT_STATUS_LINES = 75
+MAX_PROJECT_STATUS_BYTES = 10_240
 LOCK_START_RE = re.compile(r"//\s*@LOCKED\(id=([^)\s]+)\)")
 LOCK_END_RE = re.compile(r"//\s*@END-LOCKED\b")
 HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -182,10 +185,36 @@ def hunk_overlaps_block(old_start: int, old_count: int, block_start: int, block_
     return not (old_end < block_start or old_start > block_end)
 
 
+def check_project_status_limits() -> list[str]:
+    if not PROJECT_STATUS_PATH.is_file():
+        return []
+    raw = PROJECT_STATUS_PATH.read_bytes()
+    lines = raw.decode("utf-8", errors="replace").splitlines()
+    violations: list[str] = []
+    if len(lines) > MAX_PROJECT_STATUS_LINES:
+        violations.append(
+            f"LOCK VIOLATION: PROJECT_STATUS.md has {len(lines)} lines (limit {MAX_PROJECT_STATUS_LINES}). "
+            "Rotate older passes into CHANGELOG.md and keep only current state + last 2-3 passes."
+        )
+    if len(raw) > MAX_PROJECT_STATUS_BYTES:
+        violations.append(
+            f"LOCK VIOLATION: PROJECT_STATUS.md has {len(raw)} bytes (limit {MAX_PROJECT_STATUS_BYTES}). "
+            "Rotate older passes into CHANGELOG.md and keep only current state + last 2-3 passes."
+        )
+    return violations
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify Void Alliances regression locks.")
     parser.add_argument("--base", help="Base git ref to diff against (e.g. origin/main).")
     args = parser.parse_args()
+
+    status_violations = check_project_status_limits()
+    if status_violations:
+        print("REGRESSION LOCK CHECK FAILED:", file=sys.stderr)
+        for v in status_violations:
+            print(f"  - {v}", file=sys.stderr)
+        return 1
 
     try:
         base_ref, diff_args = resolve_diff_mode(args.base)

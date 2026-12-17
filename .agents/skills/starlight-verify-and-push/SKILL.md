@@ -12,7 +12,7 @@ Before running builds, verify your diff (`git status`, `git diff`):
 - **Minimal diff:** touch only files required by the task; no unrelated refactors.
 - **Forbidden:** never run local `assembleDebug` (APKs build only in GitHub Actions); never split `.kt` files into `.chunks`; never add `Math.random()` in simulation; never introduce `PWR` or victory conditions; never add 3D combat/cockpits or ship cosmetics.
 - **Skills folder:** do not edit files under `.agents/skills/` unless explicitly requested.
-- **Docs:** update `PROJECT_STATUS.md` (and `repo-map.md` only if package/file structure changed).
+- **Docs:** update `PROJECT_STATUS.md` (keep `<= 75` lines: current state + last 2–3 passes, rotating older entries into `CHANGELOG.md`) and `repo-map.md` only if package/file structure changed.
 ## 3. Mandatory Offline Checks
 Run `bash .agents/skills/starlight-verify-and-push/scripts/verify.sh` (incremental `gradle test --offline` + `gradle -p androidApp compileDebugKotlin --offline` by default; pass `--clean` if you suspect a cache issue) or manually run both `gradle test --offline` and `gradle -p androidApp compileDebugKotlin --offline`. Both must finish with `BUILD SUCCESSFUL` and `0 FAILED` after the final code edit.
 ## 4. Commit, Push & Concise Report
