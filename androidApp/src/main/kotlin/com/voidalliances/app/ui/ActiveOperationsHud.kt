@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,7 +39,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -726,8 +723,13 @@ private fun OperationsHudWindow(
     anchorBottom: Boolean,
     onClose: () -> Unit,
 ) {
-    BoxWithConstraints {
-        val panelW = (maxWidth * 0.56f).coerceIn(300.dp, 880.dp)
+    // [V62d-3] Панель прижата к левому нижнему углу: контейнер не имеет
+    // обработчиков касаний, поэтому тапы справа от панели проходят на карту.
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.BottomStart,
+    ) {
+        val panelW = (maxWidth * 0.56f).coerceIn(300.dp, 460.dp)
         val heightFraction = if (anchorBottom) 0.74f else 0.62f
         val panelMaxH = (maxHeight * heightFraction).coerceAtLeast(200.dp)
         val shape = ChamferedPanelShape(
@@ -738,6 +740,7 @@ private fun OperationsHudWindow(
         )
         Column(
             Modifier
+                .align(Alignment.BottomStart)
                 .width(panelW)
                 .heightIn(max = panelMaxH)
                 .clip(shape)
@@ -805,11 +808,15 @@ private fun OperationsHudWindow(
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
                 )
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                // Высота по контенту: без пустого "хвоста" после короткой операции.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = (panelMaxH - 62.dp).coerceAtLeast(80.dp))
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items(operations, key = { it.key }) { op ->
+                    operations.forEach { op ->
                         OperationHudRow(op = op)
                     }
                 }

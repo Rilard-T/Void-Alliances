@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -1663,27 +1664,38 @@ fun BattleSummaryDialog(
     val outcome = outcomeLabel(report, localPlayerId)
     val headlineColor = if (outcome == "ПОРАЖЕНИЕ") VisorColors.Danger else accent
     val noLandingTroops = report.survivingAttackerTroops.isEmpty() && report.attackerLosses.troops.isEmpty()
+    val loot = report.lootedResources
+    val hasLoot = loot.metal > 0.5 || loot.gas > 0.5 || loot.crystals > 0.5
+    val colonyStatus = when {
+        report.isPlanetCaptured -> "КОЛОНИЯ ЗАХВАЧЕНА"
+        report.homeSystemProtected -> "РОДНАЯ СИСТЕМА ЗАЩИЩЕНА"
+        noLandingTroops -> "ДЕСАНТ НЕ ВЫСАЖЕН"
+        outcome == "ПОБЕДА" -> "ОРБИТА ВЗЯТА · ГАРНИЗОН ДЕРЖИТ ПЛАНЕТУ"
+        else -> "АТАКА ОТБИТА"
+    }
 
     BackHandler(onBack = onDismiss)
 
     VisorModalBackdrop(
         onDismiss = onDismiss,
-        backdropAlpha = 0.86f,
+        backdropAlpha = 0.65f,
+        compact = true,
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
         modifier = Modifier.zIndex(40f),
     ) {
+        val panelMaxHeight = (maxHeight * 0.92f).coerceAtLeast(180.dp)
         VisorPanel(
             accent = headlineColor,
             containerAlpha = 0.98f,
             consumeClicks = true,
-            contentPadding = PaddingValues(10.dp),
-            fillHeight = true,
-            frameRes = com.voidalliances.app.R.drawable.hud_modal_frame_large,
+            contentPadding = PaddingValues(12.dp),
+            frameRes = com.voidalliances.app.R.drawable.hud_modal_frame_compact,
             modifier = Modifier
-                .fillMaxWidth(visorModalWidthFraction())
-                .fillMaxHeight(visorModalHeightFraction()),
+                .fillMaxWidth(visorCompactModalWidthFraction())
+                .wrapContentHeight()
+                .heightIn(max = panelMaxHeight),
         ) {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 VisorModalHeader(
                     title = reportHeaderTitle(report),
                     subtitle = "${report.operationKind.title} · $outcome",
@@ -1695,29 +1707,29 @@ fun BattleSummaryDialog(
                     Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
-                        .scrollEdgeFade()
                         .verticalScroll(rememberScrollState())
-                        .padding(bottom = 8.dp),
+                        .padding(bottom = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorBadge(text = outcome, color = headlineColor)
+                        VisorText(
+                            "ИТОГ: $colonyStatus",
+                            style = VisorType.label,
+                            color = headlineColor,
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     VisorText(
                         "РАУНДЫ: ${report.spaceRounds} КОСМ. / ${report.groundRounds} НАЗ.",
                         style = VisorType.micro,
                         color = VisorColors.TextSecondary,
                     )
-                    if (!report.isPlanetCaptured) {
-                        VisorText(
-                            when {
-                                report.homeSystemProtected -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · РОДНАЯ СИСТЕМА ЗАЩИЩЕНА"
-                                noLandingTroops -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · ДЕСАНТ НЕ ВЫСАЖЕН"
-                                outcome == "ПОБЕДА" -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · ОРБИТУ УДЕРЖАЛ ГАРНИЗОН"
-                                else -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА · АТАКА ОТБИТА"
-                            },
-                            style = VisorType.micro,
-                            color = VisorColors.Warning,
-                            maxLines = 2,
-                        )
-                    }
                     if (report.flagshipFate.isNotBlank()) {
                         VisorText(
                             report.flagshipFate.uppercase(),
@@ -1726,17 +1738,36 @@ fun BattleSummaryDialog(
                             maxLines = 3,
                         )
                     }
-                    if (report.groundSectors.isNotEmpty()) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            VisorText(
-                                "СЕКТОРЫ: УДЕРЖАНО ${report.groundSectors.count { it.status == GroundSectorStatus.HELD }} · " +
-                                    "ПРОРВАНО ${report.groundSectors.count { it.status == GroundSectorStatus.BREACHED }} · " +
-                                    "ЗАХВАЧЕНО ${report.groundSectors.count { it.status == GroundSectorStatus.CAPTURED }}",
-                                style = VisorType.micro,
-                                color = VisorColors.TextPrimary,
-                                maxLines = 2,
-                            )
+                    if (hasLoot) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorText("ТРОФЕИ", style = VisorType.label, color = VisorColors.Gas)
+                            if (loot.metal > 0.5) {
+                                VisorIcon(VisorIcons.ResourceMetal, tint = VisorColors.Metal, size = 12.dp)
+                                VisorText("+${formatAmount(loot.metal)}", style = VisorType.micro, color = VisorColors.TextPrimary)
+                            }
+                            if (loot.gas > 0.5) {
+                                VisorIcon(VisorIcons.ResourceGas, tint = VisorColors.Gas, size = 12.dp)
+                                VisorText("+${formatAmount(loot.gas)}", style = VisorType.micro, color = VisorColors.TextPrimary)
+                            }
+                            if (loot.crystals > 0.5) {
+                                VisorIcon(VisorIcons.ResourceCrystal, tint = VisorColors.Crystals, size = 12.dp)
+                                VisorText("+${formatAmount(loot.crystals)}", style = VisorType.micro, color = VisorColors.TextPrimary)
+                            }
                         }
+                    }
+                    if (report.groundSectors.isNotEmpty()) {
+                        VisorText(
+                            "СЕКТОРЫ: УДЕРЖАНО ${report.groundSectors.count { it.status == GroundSectorStatus.HELD }} · " +
+                                "ПРОРВАНО ${report.groundSectors.count { it.status == GroundSectorStatus.BREACHED }} · " +
+                                "ЗАХВАЧЕНО ${report.groundSectors.count { it.status == GroundSectorStatus.CAPTURED }}",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                            maxLines = 2,
+                        )
                         val totalDamage = report.buildingDamage.sumOf { it.damagePercent }
                         if (totalDamage > 0) {
                             VisorText(
@@ -1748,8 +1779,7 @@ fun BattleSummaryDialog(
                             )
                         }
                     }
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.BorderSubtle))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         LossesWell(
                             title = "ПОТЕРИ АТАКУЮЩЕГО",
                             color = VisorColors.AccentPrimary,
@@ -1775,14 +1805,14 @@ fun BattleSummaryDialog(
                             label = "СХЕМА БОЯ",
                             onClick = onWatchReplay,
                             accent = accent,
-                            modifier = Modifier.weight(1f).heightIn(min = 28.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 36.dp),
                         )
                     }
                     VisorSecondaryButton(
                         label = "ЗАКРЫТЬ",
                         onClick = onDismiss,
                         accent = VisorColors.TextSecondary,
-                        modifier = Modifier.weight(1f).heightIn(min = 32.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 36.dp),
                     )
                 }
             }

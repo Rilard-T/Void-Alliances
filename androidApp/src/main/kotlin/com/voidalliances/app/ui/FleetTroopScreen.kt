@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.tooling.preview.Preview
@@ -1218,11 +1220,7 @@ private fun EscortHangarSection(
         val onPlanet = available[ship] ?: 0
         val slot = FlagshipHangar.slotCost(ship).coerceAtLeast(1)
         val canLoadMore = onPlanet > 0 && entry.escortFree >= slot
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        FleetStepperRow {
             VisorIcon(
                 imageVector = VisorIcons.shipSilhouette(ship.hull),
                 tint = if (onBoard > 0) VisorColors.AccentHighlight else VisorColors.TextSecondary,
@@ -1246,21 +1244,24 @@ private fun EscortHangarSection(
                     accent = accent,
                     enabled = onBoard > 0,
                     onClick = { onTransfer(ship, -1) },
-                    modifier = Modifier.width(30.dp).heightIn(min = 24.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
                 )
                 VisorSecondaryButton(
                     label = "+",
                     accent = accent,
                     enabled = canLoadMore,
                     onClick = { onTransfer(ship, 1) },
-                    modifier = Modifier.width(30.dp).heightIn(min = 24.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
                 )
                 VisorSecondaryButton(
                     label = "МАКС",
                     accent = accent,
                     enabled = canLoadMore,
                     onClick = { onTransfer(ship, onPlanet) },
-                    modifier = Modifier.width(52.dp).heightIn(min = 24.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                    modifier = Modifier.widthIn(min = 60.dp).heightIn(min = 34.dp),
                 )
             }
         }
@@ -1296,6 +1297,27 @@ private fun EscortHangarSection(
         style = VisorType.micro,
         color = if (reason != null) VisorColors.Warning else VisorColors.TextSecondary,
         maxLines = 2,
+    )
+}
+
+/** [V62d-3] Плотная полупрозрачная строка степпера: ширина ограничена, кнопки рядом с подписью. */
+@Composable
+private fun FleetStepperRow(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val shape = remember { CutCornerShape(4.dp) }
+    Row(
+        modifier = modifier
+            .widthIn(max = 460.dp)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(VisorColors.HudGlass.copy(alpha = 0.55f), shape)
+            .border(1.dp, VisorColors.HudSteel.copy(alpha = 0.22f), shape)
+            .padding(horizontal = 7.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
     )
 }
 
@@ -1351,11 +1373,7 @@ private fun TroopExchangeSection(
                 if (onPlanet <= 0 && onboard <= 0) return@forEach
                 val otherWeight = FleetLoadout.loadWeight(plan - troop).toDouble()
                 val max = FleetLoadout.maxTroops(troop, onPlanet, otherWeight, capacity)
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                FleetStepperRow {
                     VisorIcon(
                         imageVector = VisorIcons.troopIcon(troop),
                         tint = if (onboard > 0) VisorColors.Gas else VisorColors.TextSecondary,
@@ -1387,7 +1405,8 @@ private fun TroopExchangeSection(
                                     ),
                                 )
                             },
-                            modifier = Modifier.width(30.dp).heightIn(min = 24.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                            modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
                         )
                         VisorSecondaryButton(
                             label = "+",
@@ -1402,7 +1421,8 @@ private fun TroopExchangeSection(
                                     ),
                                 )
                             },
-                            modifier = Modifier.width(30.dp).heightIn(min = 24.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                            modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
                         )
                         VisorSecondaryButton(
                             label = "ВСЁ",
@@ -1413,7 +1433,8 @@ private fun TroopExchangeSection(
                                     FleetLoadout.normalize(ships, garrison, plan + (troop to max)),
                                 )
                             },
-                            modifier = Modifier.width(46.dp).heightIn(min = 24.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.widthIn(min = 52.dp).heightIn(min = 34.dp),
                         )
                     }
                 }
@@ -1799,11 +1820,8 @@ private fun TransportColonyCard(
             }
         }
 
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        // [V62d-3] Та же плотная строка степпера, что у эскорта, десанта и груза.
+        FleetStepperRow {
             VisorText(
                 "ТРАНСПОРТОВ В РЕЙС",
                 style = VisorType.micro,
@@ -1814,19 +1832,22 @@ private fun TransportColonyCard(
                 label = "−",
                 enabled = sendCount > 0,
                 onClick = { transportCount = (sendCount - 1).coerceAtLeast(0) },
-                modifier = Modifier.width(30.dp).heightIn(min = 24.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
             )
             VisorSecondaryButton(
                 label = "+",
                 enabled = sendCount < totalTransports,
                 onClick = { transportCount = (sendCount + 1).coerceAtMost(totalTransports) },
-                modifier = Modifier.width(30.dp).heightIn(min = 24.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
             )
             VisorSecondaryButton(
                 label = "ВСЕ",
                 enabled = sendCount < totalTransports,
                 onClick = { transportCount = null },
-                modifier = Modifier.width(46.dp).heightIn(min = 24.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.widthIn(min = 52.dp).heightIn(min = 34.dp),
             )
         }
 
@@ -1947,11 +1968,7 @@ private fun TransportCargoRow(
     color: Color,
     onClickDelta: (Double) -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    FleetStepperRow {
         HudGlyph(icon = icon, size = 14.dp, tint = HudColors.Accent)
         VisorText(
             "$label ${wholeAmount(amount)} / ${wholeAmount(stock)}",
@@ -1963,19 +1980,22 @@ private fun TransportCargoRow(
             label = "−",
             enabled = amount > 0.0,
             onClick = { onClickDelta((amount - step).coerceAtLeast(0.0)) },
-            modifier = Modifier.width(30.dp).heightIn(min = 24.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+            modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
         )
         VisorSecondaryButton(
             label = "+",
             enabled = free > 0.0 && stock > amount,
             onClick = { onClickDelta(minOf(amount + step, amount + free, stock)) },
-            modifier = Modifier.width(30.dp).heightIn(min = 24.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+            modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
         )
         VisorSecondaryButton(
             label = "МАКС",
             enabled = free > 0.0 && stock > amount,
             onClick = { onClickDelta(minOf(stock, amount + free)) },
-            modifier = Modifier.width(52.dp).heightIn(min = 24.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.widthIn(min = 60.dp).heightIn(min = 34.dp),
         )
     }
 }
