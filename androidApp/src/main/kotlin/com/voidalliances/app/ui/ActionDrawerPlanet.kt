@@ -161,6 +161,8 @@ fun PlanetActionContent(
     onBuildWarpBeacon: (() -> Unit)? = null,
     /** Отремонтировать повреждённый варп-маяк со склада этой колонии. */
     onRepairWarpBeacon: (() -> Unit)? = null,
+    /** Показывать ли подзаголовок биома/орбиты/ШТАБа (отключается во вкладке БАЗА -> ИНФО). */
+    showSubtitle: Boolean = true,
 ) {
     val damagedSlots = planet.slots.filter { CaptureDamage.needsRepair(it) }
     val damagedCount = damagedSlots.size
@@ -170,15 +172,18 @@ fun PlanetActionContent(
     // Название планеты и бейдж состояния уже закреплены в шапке `ActionDrawer`
     // снаружи прокрутки — здесь не дублируем строку с именем колонии.
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    VisorText(
-        "${planet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${planet.orbit} · ШТАБ УР. ${planet.hqLevel}" +
-            if (orbitalDefenseLevel > 0) " · ОБОРОНА УР. $orbitalDefenseLevel" else "",
-        style = VisorType.micro,
-        color = VisorColors.TextDim,
-    )
+    if (showSubtitle) {
+        VisorText(
+            "${planet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${planet.orbit} · ШТАБ УР. ${planet.hqLevel}" +
+                if (orbitalDefenseLevel > 0) " · ОБОРОНА УР. $orbitalDefenseLevel" else "",
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+        )
+    }
     LazyColumn(
         Modifier.fillMaxWidth().weight(1f),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
     item {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -298,10 +303,10 @@ fun PlanetActionContent(
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(VisorColors.Void.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
-                .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
-                .padding(7.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .background(VisorColors.Void.copy(alpha = 0.65f), RoundedCornerShape(drawerCardRadius()))
+                .border(1.dp, VisorColors.Hairline, RoundedCornerShape(drawerCardRadius()))
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -310,9 +315,10 @@ fun PlanetActionContent(
             ) {
                 VisorIcon(VisorIcons.BuildingOrbitalDefense, tint = statusColor, size = 12.dp)
                 VisorText(
-                    "ВАРП-МАЯК СИСТЕМЫ",
-                    style = VisorType.micro,
+                    "ВАРП-МАЯК",
+                    style = VisorType.label,
                     color = accent,
+                    maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
                 VisorBadge(text = status, color = statusColor)
@@ -324,7 +330,7 @@ fun PlanetActionContent(
                             "${formatAmount(beaconCost.gas)} GAS · ${formatAmount(beaconCost.crystals)} CRY",
                         style = VisorType.micro,
                         color = if (localResources.covers(beaconCost)) VisorColors.TextDim else VisorColors.Danger,
-                        maxLines = 2,
+                        maxLines = 3,
                     )
                     if (onBuildWarpBeacon != null) {
                         VisorPrimaryButton(
@@ -342,7 +348,7 @@ fun PlanetActionContent(
                             "${formatAmount(beaconRepairCost.gas)} GAS · ${formatAmount(beaconRepairCost.crystals)} CRY",
                         style = VisorType.micro,
                         color = if (localResources.covers(beaconRepairCost)) VisorColors.TextDim else VisorColors.Danger,
-                        maxLines = 2,
+                        maxLines = 3,
                     )
                     if (onRepairWarpBeacon != null) {
                         VisorPrimaryButton(
@@ -594,6 +600,8 @@ fun RemotePlanetActionContent(
     onClose: () -> Unit,
     /** [17a] Стартовая вкладка: своя колония — 0 ПЕРЕБРОСКА / 1 ТРАНСПОРТ. */
     initialTabIndex: Int = 0,
+    onOpenShipyard: ((planetId: String) -> Unit)? = null,
+    onOpenFleet: (() -> Unit)? = null,
 ) {
     // [DR-04] Одна колонка с вкладками вместо тесной двухколоночной сетки:
     // чипы колоний, кнопки MAX и правый край больше не обрезаются.
@@ -602,6 +610,7 @@ fun RemotePlanetActionContent(
     }
     val liveTargetPlanet = state.planet(targetPlanet.id) ?: targetPlanet
     val isOwnTarget = liveTargetPlanet.id in ownedPlanetIds || liveTargetPlanet.ownerId == state.player.id
+    val isColonizeTarget = !isOwnTarget && liveTargetPlanet.ownerId == null
     val owner = liveTargetPlanet.ownerId?.let { state.playerById(it) }
     val minCaptureHq = state.balanceConfig.capture.minimumHqLevel
     // Протекторат ограничивает игрока, а не цель: пока ШТАБ игрока ниже порога,
@@ -791,6 +800,33 @@ fun RemotePlanetActionContent(
     LaunchedEffect(isOwnTarget) {
         if (isOwnTarget && tabIndex > 1) tabIndex = 0
     }
+    val bodyScroll = rememberScrollState()
+    LaunchedEffect(tabIndex, liveTargetPlanet.id) {
+        bodyScroll.scrollTo(0)
+    }
+
+    val deadEndActions: @Composable () -> Unit = {
+        if (onOpenShipyard != null || onOpenFleet != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (onOpenShipyard != null) {
+                    VisorSecondaryButton(
+                        label = "К ВЕРФИ",
+                        accent = accent,
+                        onClick = { onOpenShipyard(selectedOrigin.id) },
+                        modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                    )
+                }
+                if (onOpenFleet != null) {
+                    VisorSecondaryButton(
+                        label = "ФЛОТ",
+                        accent = VisorColors.AccentPrimary,
+                        onClick = onOpenFleet,
+                        modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                    )
+                }
+            }
+        }
+    }
 
     val originChips: @Composable () -> Unit = {
         if (selectableOrigins.size > 1) {
@@ -800,11 +836,19 @@ fun RemotePlanetActionContent(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 selectableOrigins.forEach { origin ->
+                    val originShipCount = when {
+                        (isOwnTarget && tabIndex == 1) || (!isOwnTarget && tabIndex == 2) ->
+                            FleetLoadout.transportShips(origin.stationedFleet).values.sum()
+                        !isOwnTarget && tabIndex == 1 ->
+                            FleetLoadout.combatShips(origin.stationedFleet)
+                                .filterKeys { it.hull != ShipClass.CARRIER }
+                                .values.sum()
+                        else -> FleetLoadout.combatShips(origin.stationedFleet).values.sum()
+                    }
                     VisorChip(
                         // [V40-04] Полное имя планеты без `HELIOS PRI...`;
                         // ряд уже в горизонтальном скролле, ширина адаптивная.
-                        label = "${origin.name.uppercase(Locale.US)} · " +
-                            FleetLoadout.combatShips(origin.stationedFleet).values.sum(),
+                        label = "${origin.name.uppercase(Locale.US)} · $originShipCount",
                         selected = origin.id == selectedOrigin.id,
                         accent = accent,
                         onClick = {
@@ -813,7 +857,8 @@ fun RemotePlanetActionContent(
                                 applyOriginDraft(origin)
                             }
                         },
-                        modifier = Modifier.heightIn(min = 24.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                        modifier = Modifier.heightIn(min = 26.dp),
                     )
                 }
             }
@@ -824,7 +869,7 @@ fun RemotePlanetActionContent(
         val flagshipCandidates = FleetLoadout.flagshipCandidates(combatAvailable)
         if (flagshipCandidates.isEmpty()) {
             VisorText(
-                "НЕТ НОСИТЕЛЯ · ДЛЯ ШТУРМА И ДЕСАНТА НУЖЕН ФЛАГМАН",
+                "На орбите выбранной колонии нет флагмана",
                 style = VisorType.micro,
                 color = VisorColors.ProgressAttack,
                 maxLines = 2,
@@ -1037,10 +1082,18 @@ fun RemotePlanetActionContent(
     }
 
     val strikeSection: @Composable () -> Unit = {
-        VisorText("БОЕВОЙ СТРОЙ · ШТУРМ", style = VisorType.label, color = accent)
-        // [QA-10] Страховка перед необратимым штурмом.
         VisorText(
-            "При поражении флагман уйдёт в аварийный варп на ремонт и не погибнет",
+            if (isColonizeTarget) "ЭКСПЕДИЦИЯ · КОЛОНИЗАЦИЯ" else "БОЕВОЙ СТРОЙ · ШТУРМ",
+            style = VisorType.label,
+            color = accent,
+        )
+        // [QA-10] Страховка перед необратимым штурмом или подсказка для колонизации.
+        VisorText(
+            if (isColonizeTarget) {
+                "Для колонизации нужен носитель или транспорт. После прибытия планета станет вашей колонией."
+            } else {
+                "При поражении флагман уйдёт в аварийный варп на ремонт и не погибнет"
+            },
             style = VisorType.micro,
             color = VisorColors.TextSecondary,
             maxLines = 2,
@@ -1051,14 +1104,20 @@ fun RemotePlanetActionContent(
                 style = VisorType.micro,
                 color = VisorColors.ProgressAttack,
             )
+            deadEndActions()
         } else {
             flagshipSection()
+            if (flagship == null && (!isColonizeTarget || isInterSystem || transportAvailable.isEmpty())) {
+                deadEndActions()
+            }
             if (escortAvailable.isEmpty()) {
-                VisorText(
-                    "НЕТ ЭСКОРТА НА ОРБИТЕ · НОСИТЕЛЬ УЖЕ В ШАПКЕ ФЛОТА",
-                    style = VisorType.micro,
-                    color = VisorColors.TextDim,
-                )
+                if (flagship != null) {
+                    VisorText(
+                        "НЕТ ЭСКОРТА НА ОРБИТЕ · НОСИТЕЛЬ УЖЕ В ШАПКЕ ФЛОТА",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                    )
+                }
             } else {
                 escortAvailable.forEach { (ship, maxCount) ->
                     FleetShipSelectorRow(
@@ -1066,6 +1125,21 @@ fun RemotePlanetActionContent(
                         selectedCount = selectedShips[ship] ?: 0,
                         maxCount = maxCount,
                         isFlagship = ship == flagship,
+                        accent = accent,
+                        stats = emptyList(),
+                        onUpdateCount = { next ->
+                            selectedShips = if (next == 0) selectedShips - ship else selectedShips + (ship to next)
+                        },
+                    )
+                }
+            }
+            if (isColonizeTarget && !isInterSystem && transportAvailable.isNotEmpty()) {
+                transportAvailable.forEach { (ship, maxCount) ->
+                    FleetShipSelectorRow(
+                        ship = ship,
+                        selectedCount = selectedShips[ship] ?: 0,
+                        maxCount = maxCount,
+                        isFlagship = false,
                         accent = accent,
                         stats = emptyList(),
                         onUpdateCount = { next ->
@@ -1117,6 +1191,7 @@ fun RemotePlanetActionContent(
                 color = VisorColors.VesperaSecondary,
                 maxLines = 2,
             )
+            deadEndActions()
         } else {
             escortAvailable.forEach { (ship, maxCount) ->
                 FleetShipSelectorRow(
@@ -1164,6 +1239,7 @@ fun RemotePlanetActionContent(
         )
         if (transportAvailable.isEmpty()) {
             VisorText("НЕТ ТРАНСПОРТОВ НА ОРБИТЕ", style = VisorType.micro, color = VisorColors.TextDim)
+            deadEndActions()
         } else {
             transportAvailable.forEach { (ship, maxCount) ->
                 FleetShipSelectorRow(
@@ -1257,12 +1333,17 @@ fun RemotePlanetActionContent(
             maxLines = 2,
         )
         flagshipSection()
+        if (flagship == null) {
+            deadEndActions()
+        }
         if (escortAvailable.isEmpty()) {
-            VisorText(
-                "НЕТ ЭСКОРТА НА ОРБИТЕ · НОСИТЕЛЬ УЖЕ В ШАПКЕ ФЛОТА",
-                style = VisorType.micro,
-                color = VisorColors.TextDim,
-            )
+            if (flagship != null) {
+                VisorText(
+                    "НЕТ ЭСКОРТА НА ОРБИТЕ · НОСИТЕЛЬ УЖЕ В ШАПКЕ ФЛОТА",
+                    style = VisorType.micro,
+                    color = VisorColors.TextDim,
+                )
+            }
         } else {
             escortAvailable.forEach { (ship, maxCount) ->
                 FleetShipSelectorRow(
@@ -1313,25 +1394,7 @@ fun RemotePlanetActionContent(
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        // Закреплённая шапка цели.
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VisorIcon(
-                imageVector = VisorIcons.factionEmblem(owner?.faction ?: state.player.faction),
-                tint = if (owner == null) VisorColors.TextDim else VisorColors.RivalAccent,
-                size = 13.dp,
-            )
-            // [V51] Дубль имени убран: имя цели уже в шапке шторки.
-            Spacer(Modifier.weight(1f))
-            if (underProtectorate) {
-                VisorBadge(text = "ЩИТ НОВИЧКА", color = VisorColors.VesperaSecondary)
-            }
-        }
-        // [V58] Разносим метаданные и владельца на 2 аккуратные однострочные строки,
-        // чтобы имя владельца не разрывалось на одинокое слово на второй строке.
+        // Компактная закреплённая шапка цели: метаданные и владелец в 2 строки без пустой полосы.
         Column(
             Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1344,19 +1407,38 @@ fun RemotePlanetActionContent(
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
-            VisorText(
-                "ВЛАДЕЛЕЦ: ${if (isOwnTarget) state.player.nickname else localizedCommanderName(owner?.nickname ?: "НЕЙТРАЛ")}",
-                style = VisorType.micro,
-                color = if (owner == null || isOwnTarget) VisorColors.TextSecondary else VisorColors.RivalAccent,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorIcon(
+                    imageVector = VisorIcons.factionEmblem(owner?.faction ?: state.player.faction),
+                    tint = if (owner == null) VisorColors.TextDim else VisorColors.RivalAccent,
+                    size = 13.dp,
+                )
+                VisorText(
+                    "ВЛАДЕЛЕЦ: ${if (isOwnTarget) state.player.nickname else localizedCommanderName(owner?.nickname ?: "НЕЙТРАЛ")}",
+                    style = VisorType.micro,
+                    color = if (owner == null || isOwnTarget) VisorColors.TextSecondary else VisorColors.RivalAccent,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (underProtectorate) {
+                    VisorBadge(text = "ЩИТ НОВИЧКА", color = VisorColors.VesperaSecondary)
+                }
+            }
         }
         VisorTabStrip(
             tabs = if (isOwnTarget) {
                 listOf("ПЕРЕБРОСКА ФЛОТА" to null, "ТРАНСПОРТ" to null)
             } else {
-                listOf("ШТУРМ" to null, "РАЗВЕДКА" to null, "ТРАНСПОРТ" to null)
+                listOf(
+                    (if (isColonizeTarget) "КОЛОНИЗАЦИЯ" else "ШТУРМ") to null,
+                    "РАЗВЕДКА" to null,
+                    "ТРАНСПОРТ" to null,
+                )
             },
             selectedIndex = tabIndex.coerceAtMost(if (isOwnTarget) 1 else 2),
             accent = accent,
@@ -1368,8 +1450,9 @@ fun RemotePlanetActionContent(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 6.dp),
+                .scrollEdgeFade(height = 10.dp)
+                .verticalScroll(bodyScroll)
+                .padding(top = 6.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             originChips()
@@ -1853,8 +1936,23 @@ fun PlanetBaseSplitPanel(
                                 Modifier
                                     .fillMaxWidth()
                                     .weight(1f)
+                                    .drawWithContent {
+                                        drawContent()
+                                        val fade = 18.dp.toPx().coerceAtMost(size.height * 0.30f)
+                                        if (fade > 0f) {
+                                            drawRect(
+                                                brush = Brush.verticalGradient(
+                                                    colors = listOf(Color.Transparent, Color(0xFF071422).copy(alpha = 0.92f)),
+                                                    startY = size.height - fade,
+                                                    endY = size.height,
+                                                ),
+                                                topLeft = Offset(0f, size.height - fade),
+                                                size = androidx.compose.ui.geometry.Size(size.width, fade),
+                                            )
+                                        }
+                                    }
                                     .verticalScroll(rememberScrollState())
-                                    .padding(bottom = 3.dp),
+                                    .padding(bottom = 14.dp),
                                 verticalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 planet.slots.forEach { slot ->
@@ -2128,6 +2226,8 @@ private fun BaseSlotRow(
             }
             BuildingType.STORAGE ->
                 "склад ${formatAmount(Economy.storageCapacityFor(lvl, planet.hqLevel))}"
+            BuildingType.ORBITAL_DEFENSE ->
+                "ПВО: $lvl бат."
             else -> {
                 val techLabLevel = planet.slots
                     .filter { it.type == BuildingType.TECH_LAB }
@@ -2158,19 +2258,25 @@ private fun BaseSlotRow(
         if (slot.integrity < 100) add("ЦЕЛ. ${slot.integrity}%")
         if (remainingMs == null && effectLine != null) add(effectLine)
     }.joinToString(" · ").ifEmpty { null }
-    val canUpgrade = type != BuildingType.HQ && !slot.isUpgrading &&
-        !needsRepair && slot.level > 0
+    val levelCap = balanceConfig.levels.maxLevelFor(type)
+    val atMaxLevel = slot.level >= levelCap
+    val upgradeCost = if (!atMaxLevel && slot.level > 0) Economy.upgradeCost(type, slot.level) else null
+    val hasUpgradeRes = upgradeCost == null || planet.resources.covers(upgradeCost)
+    val canUpgrade = !slot.isUpgrading &&
+        !needsRepair &&
+        slot.level > 0 &&
+        !atMaxLevel &&
+        (type != BuildingType.HQ || hasUpgradeRes)
     val speedupCost = if (slot.isUpgrading) {
         balanceConfig.speedup.costForMs(remainingMs ?: 0L, SpeedupKind.STANDARD)
     } else {
         0L
     }
-    val upgradePriceLabel = if (canUpgrade) {
-        val cost = Economy.upgradeCost(type, slot.level)
+    val upgradePriceLabel = if (canUpgrade && upgradeCost != null) {
         when {
-            cost.metal > 0.0 -> "${formatAmount(cost.metal)} MTL"
-            cost.gas > 0.0 -> "${formatAmount(cost.gas)} GAS"
-            cost.crystals > 0.0 -> "${formatAmount(cost.crystals)} CRY"
+            upgradeCost.metal > 0.0 -> "${formatAmount(upgradeCost.metal)} MTL"
+            upgradeCost.gas > 0.0 -> "${formatAmount(upgradeCost.gas)} GAS"
+            upgradeCost.crystals > 0.0 -> "${formatAmount(upgradeCost.crystals)} CRY"
             else -> null
         }
     } else {
@@ -2185,10 +2291,20 @@ private fun BaseSlotRow(
         canUpgrade -> listOfNotNull("УЛУЧШИТЬ", upgradePriceLabel).joinToString(" · ")
         else -> null
     }
+    val hqStatusLabel = if (type == BuildingType.HQ && actionLabel == null) {
+        when {
+            needsRepair -> "РЕМОНТ"
+            atMaxLevel -> "МАКС."
+            !hasUpgradeRes -> "НЕХВАТКА"
+            else -> null
+        }
+    } else {
+        null
+    }
     val levelBarFraction: Float = when {
         upgradeProgress != null -> upgradeProgress
         else -> {
-            val cap = balanceConfig.levels.maxLevelFor(type).coerceAtLeast(1)
+            val cap = levelCap.coerceAtLeast(1)
             (slot.effectiveLevel.toFloat() / cap.toFloat()).coerceIn(0f, 1f)
         }
     }
@@ -2201,7 +2317,16 @@ private fun BaseSlotRow(
     } else {
         null
     }
-    val trailingGain = productionGainLabel ?: if (actionLabel == null && type != BuildingType.HQ) effectLine else null
+    val trailingGain = productionGainLabel ?: hqStatusLabel ?: if (actionLabel == null) {
+        if (atMaxLevel) "МАКС." else effectLine
+    } else {
+        null
+    }
+    val trailingColor = when (hqStatusLabel) {
+        "РЕМОНТ", "НЕХВАТКА" -> VisorColors.Warning
+        "МАКС." -> VisorColors.AccentHighlight
+        else -> cyanBright
+    }
     val levelCaption = "УР. ${slot.effectiveLevel}"
     val rowCaption = listOfNotNull(levelCaption, caption).joinToString(" · ").ifBlank { null }
     val rowHeightDp = com.voidalliances.app.ui.hud.LocalHudTuner.current
@@ -2337,7 +2462,7 @@ private fun BaseSlotRow(
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.15.sp,
                     ),
-                    color = cyanBright,
+                    color = trailingColor,
                     maxLines = 1,
                 )
             }

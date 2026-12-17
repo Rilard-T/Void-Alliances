@@ -96,8 +96,11 @@ fun AnomalyActionContent(
     onFlagshipChange: (String, ShipType) -> Unit = { _, _ -> },
     onRaid: (Planet, Map<ShipType, Int>) -> Unit,
     onClose: () -> Unit,
+    onOpenShipyard: ((planetId: String) -> Unit)? = null,
+    onOpenFleet: (() -> Unit)? = null,
 ) {
     val peaceful = anomaly.isPeaceful
+    val peacefulTextColor = Color(0xFFB8D0E4)
     // Храним только id планеты-источника, чтобы 500мс-обновление GameState не
     // сбрасывало выбор второй и последующих колоний обратно на стартовую планету.
     // Для мирного сигнала сразу подбираем ближайшую нашу планету (включая другие
@@ -221,25 +224,25 @@ fun AnomalyActionContent(
     val orbitMs = state.balanceConfig.missions.anomalyOrbitMs
     val travelMs = if (selectedFleet.isEmpty()) 0L else Economy.anomalyTravelSeconds(distance, selectedFleet, state.player.faction, state.balanceConfig, state.techTree) * 1000L
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Закреплённая шапка окна сигнала: при прокрутке заголовок не уезжает
-        // на верхнюю кромку карточки и не обрезается.
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                VisorIcon(
-                    imageVector = if (peaceful) VisorIcons.BuildingScanner else VisorIcons.FactionPirates,
-                    tint = if (peaceful) VisorColors.XylarAccent else VisorColors.PirateRaid,
-                    size = 14.dp,
-                )
-                VisorText(anomaly.type.displayName.uppercase(Locale.US), style = VisorType.label, color = VisorColors.VesperaAccent)
-            }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Закреплённая строка статуса сигнала (без дубля заголовка ActionDrawer).
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorIcon(
+                imageVector = if (peaceful) VisorIcons.BuildingScanner else VisorIcons.FactionPirates,
+                tint = if (peaceful) peacefulTextColor else VisorColors.PirateRaid,
+                size = 14.dp,
+            )
             VisorText(
-                "ИСТЕКАЕТ: ${formatDuration(anomaly.expiresAt - now)} · ${if (peaceful) "МИРНЫЙ СИГНАЛ" else "РИСК ${anomaly.riskLevel} · ЭТАПОВ ${anomaly.stages}"}",
+                "ИСТЕКАЕТ: ${formatDuration(anomaly.expiresAt - now)} · " +
+                    if (peaceful) "МИРНЫЙ СИГНАЛ" else "РИСК ${anomaly.riskLevel} · ЭТАПОВ ${anomaly.stages}",
                 style = VisorType.micro,
-                color = if (peaceful) VisorColors.XylarAccent else VisorColors.TextDim,
+                color = if (peaceful) peacefulTextColor else VisorColors.TextDim,
+                maxLines = 2,
+                modifier = Modifier.weight(1f),
             )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
@@ -248,9 +251,9 @@ fun AnomalyActionContent(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .scrollEdgeFade()
+                .scrollEdgeFade(height = 10.dp)
                 .verticalScroll(bodyScroll)
-                .padding(bottom = 12.dp),
+                .padding(top = 6.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (originOptions.size > 1) {
@@ -267,21 +270,25 @@ fun AnomalyActionContent(
                         } else {
                             FleetLoadout.combatShips(origin.stationedFleet).values.sum()
                         }
-                        VisorButton(
+                        VisorChip(
                             label = "${origin.name.uppercase(Locale.US)} · $originShipCount",
-                            accent = if (origin.id == selectedOrigin.id) accent else VisorColors.TextDim,
+                            selected = origin.id == selectedOrigin.id,
+                            accent = accent,
                             onClick = {
                                 if (origin.id != selectedOriginId) {
                                     selectedOriginId = origin.id
                                     applyOriginDraft(origin)
                                 }
                             },
-                            modifier = Modifier.height(22.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                            modifier = Modifier.heightIn(min = 24.dp),
                         )
                     }
                 }
             }
-            PlanetStock(selectedOrigin.resources, accent)
+            VisorStatWell(Modifier.fillMaxWidth()) {
+                PlanetStock(selectedOrigin.resources, accent)
+            }
             VisorText(
                 if (travelMs > 0L) "ПОЛЁТ ${formatDuration(travelMs)} + ОРБИТА ${formatDuration(orbitMs)}"
                 else "ОРБИТАЛЬНАЯ ПРОЦЕДУРА: ${formatDuration(orbitMs)}",
@@ -307,7 +314,7 @@ fun AnomalyActionContent(
             }
             val scannerLevel = selectedOrigin.scannerLevel
             if (peaceful) {
-                VisorText("МИРНЫЙ СИГНАЛ: ОХРАНЫ НЕТ", style = VisorType.micro, color = VisorColors.XylarAccent)
+                VisorText("МИРНЫЙ СИГНАЛ: ОХРАНЫ НЕТ", style = VisorType.micro, color = peacefulTextColor)
             } else {
                 // [V24-06] Фракция охраны — по-русски, без сырого `Xylar Hive`.
                 VisorText("ОХРАНА (${anomaly.guardFaction.displayNameRu}): ${anomaly.guardFleet.values.sum()} КОР.", style = VisorType.micro, color = VisorColors.ProgressAttack)
@@ -369,9 +376,9 @@ fun AnomalyActionContent(
                         VisorChip(
                             label = "ПЕРЕХВАТЧИКИ",
                             selected = !peacefulCombatFleet,
-                            accent = VisorColors.XylarAccent,
+                            accent = VisorColors.AccentPrimary,
                             onClick = { peacefulCombatFleet = false },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).heightIn(min = 26.dp),
                         )
                         VisorChip(
                             label = "С НОСИТЕЛЕМ",
@@ -379,7 +386,7 @@ fun AnomalyActionContent(
                             accent = accent,
                             enabled = canUseCombatFleet,
                             onClick = { peacefulCombatFleet = true },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).heightIn(min = 26.dp),
                         )
                     }
                     VisorText(
@@ -389,7 +396,7 @@ fun AnomalyActionContent(
                             "ОТРЯД ПЕРЕХВАТЧИКОВ · НОСИТЕЛЬ НЕ ТРЕБУЕТСЯ"
                         },
                         style = VisorType.micro,
-                        color = VisorColors.XylarAccent,
+                        color = if (peacefulCombatFleet) VisorColors.Warning else peacefulTextColor,
                         maxLines = 2,
                     )
                     if (peaceful) {
@@ -472,6 +479,28 @@ fun AnomalyActionContent(
                 )
             } else {
                 VisorText("НЕТ СВОБОДНОГО ФЛОТА НА ${selectedOrigin.name.uppercase(Locale.US)}", style = VisorType.micro, color = VisorColors.ProgressAttack)
+            }
+            if ((displayShips.isEmpty() || (!peacefulWithoutFlagship && flagship == null)) &&
+                (onOpenShipyard != null || onOpenFleet != null)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (onOpenShipyard != null) {
+                        VisorSecondaryButton(
+                            label = "К ВЕРФИ",
+                            accent = accent,
+                            onClick = { onOpenShipyard(selectedOrigin.id) },
+                            modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                        )
+                    }
+                    if (onOpenFleet != null) {
+                        VisorSecondaryButton(
+                            label = "ФЛОТ",
+                            accent = VisorColors.AccentPrimary,
+                            onClick = onOpenFleet,
+                            modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                        )
+                    }
+                }
             }
         }
 

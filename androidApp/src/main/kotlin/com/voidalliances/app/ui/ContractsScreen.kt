@@ -79,13 +79,18 @@ fun ContractsScreen(
     var planetId by remember(ownedPlanets.map { it.id }) {
         mutableStateOf(ownedPlanets.firstOrNull()?.id)
     }
-    var expandedId by remember { mutableStateOf<String?>(null) }
     var declineTarget by remember { mutableStateOf<NpcContract?>(null) }
     val selectedPlanet: Planet? = ownedPlanets.firstOrNull { it.id == planetId } ?: ownedPlanets.firstOrNull()
     val broker = NpcBroker.ordered()[brokerIndex.coerceIn(0, NpcBroker.ordered().lastIndex)]
     val standing = board.standingFor(broker)
     val brokerColor = brokerColor(broker)
     val offers = board.offers.filter { it.broker == broker }
+    var expandedId by remember(broker) {
+        mutableStateOf(
+            offers.firstOrNull { it.status == com.voidalliances.core.contracts.ContractStatus.ACTIVE }?.id
+                ?: offers.firstOrNull()?.id,
+        )
+    }
 
     BackHandler(onBack = onClose)
 
@@ -105,7 +110,7 @@ fun ContractsScreen(
                 .widthIn(max = cardMaxWidth)
                 .heightIn(
                     min = (maxHeight * 0.62f).coerceAtLeast(200.dp),
-                    max = (maxHeight * 0.82f).coerceAtLeast(240.dp),
+                    max = (maxHeight * 0.91f).coerceAtLeast(240.dp),
                 ),
         ) {
             Column(
@@ -138,25 +143,25 @@ fun ContractsScreen(
                     ?.let { id -> offers.firstOrNull { it.id == id }?.let(::listOf) }
                     ?: offers.ifEmpty { listOfNotNull(activeContract) }
 
-                // [V58] Объединяем служебные ряды в 2 компактные строки, чтобы без скролла
-                // отображались 2–3 контракта вместо одного.
-                // Строка 1: вкладки фракций + компактный выбор колонии-склада.
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorTabStrip(
-                        tabs = NpcBroker.ordered().map { brokerTabLabel(it) to brokerColor(it) },
-                        selectedIndex = brokerIndex,
-                        accent = accent,
-                        onSelect = { brokerIndex = it },
-                        height = 22.dp,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (ownedPlanets.isNotEmpty()) {
+                // Вкладки фракций и отдельная строка выбора колонии-склада.
+                VisorTabStrip(
+                    tabs = NpcBroker.ordered().map { brokerTabLabel(it) to brokerColor(it) },
+                    selectedIndex = brokerIndex,
+                    accent = accent,
+                    onSelect = { brokerIndex = it },
+                    height = 22.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (ownedPlanets.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorText("СКЛАД:", style = VisorType.micro, color = VisorColors.TextSecondary)
                         Row(
                             Modifier
+                                .weight(1f)
                                 .clipToBounds()
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -174,7 +179,7 @@ fun ContractsScreen(
                                     leading = {
                                         Box(
                                             Modifier
-                                                .size(5.dp)
+                                                .size(6.dp)
                                                 .background(
                                                     if (hasEnough) VisorColors.AccentHighlight else VisorColors.TextSecondary.copy(alpha = 0.45f),
                                                     CircleShape,
@@ -182,8 +187,8 @@ fun ContractsScreen(
                                         )
                                     },
                                     onClick = { planetId = planet.id },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                    modifier = Modifier.heightIn(min = 22.dp),
+                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                                    modifier = Modifier.heightIn(min = 24.dp),
                                 )
                             }
                         }
@@ -254,8 +259,8 @@ fun ContractsScreen(
                         .fillMaxWidth()
                         .weight(1f)
                         .scrollEdgeFade(),
-                    contentPadding = PaddingValues(bottom = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(bottom = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     if (offers.isEmpty()) {
                         item(key = "empty") {
@@ -524,13 +529,13 @@ private fun ContractCard(
     }
     VisorPanelShell(
         accent = if (expanded) VisorColors.AccentHighlight else VisorColors.AccentPrimary,
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
     ) {
         VisorPressableBox(
             onClick = onToggle,
             accent = VisorColors.AccentPrimary,
-            fill = VisorColors.BgDeep,
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
+            fill = VisorColors.HudGlass.copy(alpha = 0.88f),
+            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
@@ -581,7 +586,7 @@ private fun ContractCard(
         ) {
             HudGlyph(icon = resourceIcon, size = 13.dp, tint = HudColors.Accent)
             VisorText(
-                "ПОСТАВЛЕНО ${contract.deliveredAmount} / ${contract.requiredAmount} " +
+                "${brokerTabLabel(contract.broker)} · ПОСТАВЛЕНО ${contract.deliveredAmount} / ${contract.requiredAmount} " +
                     "${contract.resource.shortLabel} · ${if (expired) "СРОК ИСТЁК" else "ДО ${timeLabel(contract.expiresAt, now)}"}",
                 style = VisorType.micro,
                 color = if (expired) VisorColors.Danger else VisorColors.TextSecondary,

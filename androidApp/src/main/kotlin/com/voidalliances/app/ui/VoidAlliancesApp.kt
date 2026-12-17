@@ -366,7 +366,7 @@ fun VoidAlliancesApp(
         DevLog.info("App", "Void Alliances started: planets=${state.planets.size}, systems=${state.systems.size}")
     }
     LaunchedEffect(state.empireEvents) {
-        state.empireEvents.forEach { evt ->
+        state.empireEvents.filterNot(::isEmptyOfflineSummaryEvent).forEach { evt ->
             if (loggedEventIds.add(evt.id)) {
                 DevLog.info("Empire", "${evt.kind.name}: ${evt.title}${if (evt.detail.isNotBlank()) " — ${evt.detail}" else ""}")
             }
@@ -1236,18 +1236,22 @@ fun VoidAlliancesApp(
                     null
                 }
             }
-            val unreadEmpireEvents = state.empireEvents.count { it.id !in seenEmpireEventIds }
+            val unreadEmpireEvents = state.empireEvents.count {
+                !isEmptyOfflineSummaryEvent(it) && it.id !in seenEmpireEventIds
+            }
             val hasRaidUnread = state.empireEvents.any {
-                it.id !in seenEmpireEventIds &&
+                !isEmptyOfflineSummaryEvent(it) &&
+                    it.id !in seenEmpireEventIds &&
                     (it.kind == EmpireEventKind.PIRATE_RAID || it.kind == EmpireEventKind.PIRATE_RAID_WARNING)
             }
             val activeSystemName = activeSystemId?.let { state.system(it)?.name } ?: "—"
             val scaleHeaderLabel = when (scale) {
                 // [V25-04] В демо-режиме в капсуле — реальное число демо-систем,
                 // а не размер обычного сейва игрока.
-                MapScale.GALAXY -> "ГАЛАКТИКА · ${
-                    if (galaxyDemoEnabled) GALAXY_DEMO_SYSTEM_COUNT else state.systems.size
-                } СИСТЕМ"
+                MapScale.GALAXY -> {
+                    val sysCount = if (galaxyDemoEnabled) GALAXY_DEMO_SYSTEM_COUNT else state.systems.size
+                    "ГАЛАКТИКА · $sysCount ${ruPlural(sysCount, "СИСТЕМА", "СИСТЕМЫ", "СИСТЕМ")}"
+                }
                 MapScale.SYSTEM -> "СИСТЕМА · ${activeSystemName.uppercase()}"
                 MapScale.BASE -> "БАЗА · ${(ownPlanet?.name ?: "—").uppercase()}"
             }
@@ -3247,6 +3251,15 @@ fun VoidAlliancesApp(
                                         }
                                     },
                                     initialTabIndex = remoteStartTab,
+                                    onOpenShipyard = { originId ->
+                                        clearSelection()
+                                        openBaseFor(originId)
+                                        baseTab = BasePlanetTab.BUILDINGS
+                                    },
+                                    onOpenFleet = {
+                                        clearSelection()
+                                        showFleetTroops = true
+                                    },
                                 )
                             }
                             selectedAnomaly != null -> {
@@ -3289,6 +3302,15 @@ fun VoidAlliancesApp(
                                         }
                                     },
                                     onClose = { selectedAnomalyId = null },
+                                    onOpenShipyard = { originId ->
+                                        clearSelection()
+                                        openBaseFor(originId)
+                                        baseTab = BasePlanetTab.BUILDINGS
+                                    },
+                                    onOpenFleet = {
+                                        clearSelection()
+                                        showFleetTroops = true
+                                    },
                                 )
                             }
                             selectedCitadel != null -> {
@@ -3701,6 +3723,7 @@ fun VoidAlliancesApp(
                                 onRepairWarpBeacon = {
                                     run(TacticalSound.BUILD_START) { game.repairWarpBeacon(ownPlanet.id) }
                                 },
+                                showSubtitle = false,
                             )
                         },
                         // [V43] Кнопка `УЛУЧШИТЬ` закреплена внизу панели слота.
@@ -4101,6 +4124,11 @@ fun VoidAlliancesApp(
                             },
                             onCancelResearch = { run { game.cancelResearch() } },
                             onSpeedUpResearch = { run { game.speedUpResearch() } },
+                            onOpenBaseForLab = { targetPlanetId ->
+                                showTech = false
+                                openBaseFor(targetPlanetId)
+                                baseTab = BasePlanetTab.BUILDINGS
+                            },
                             onClose = { showTech = false },
                         )
                     }
@@ -4496,12 +4524,12 @@ private fun KeyArtSplashOverlay(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .height(120.dp)
+                            .height(84.dp)
                             .align(Alignment.BottomCenter)
                             .background(
                                 Brush.verticalGradient(
                                     0f to Color.Transparent,
-                                    1f to VisorColors.BgDeep.copy(alpha = 0.92f),
+                                    1f to VisorColors.BgDeep.copy(alpha = 0.52f),
                                 ),
                             ),
                     )
@@ -4536,14 +4564,15 @@ private fun OtaSplashStatusBar(
                 Brush.verticalGradient(
                     listOf(
                         Color.Transparent,
-                        VisorColors.Scrim.copy(alpha = 0.86f),
-                        VisorColors.BgDeep.copy(alpha = 0.97f),
+                        VisorColors.Scrim.copy(alpha = 0.48f),
+                        VisorColors.BgDeep.copy(alpha = 0.72f),
                     ),
                 ),
             )
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         VisorText(
             "VOID ALLIANCES · STARLIGHT",
@@ -4557,8 +4586,7 @@ private fun OtaSplashStatusBar(
                     style = VisorType.telemetry,
                     color = VisorColors.TextPrimary,
                 )
-                // [V52] Зазор 12 dp: полоса прогресса не прилипает к строке статуса.
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(4.dp))
                 OtaIndeterminateLine()
             }
 
@@ -4593,18 +4621,23 @@ private fun OtaSplashStatusBar(
                     style = VisorType.telemetry,
                     color = VisorColors.TextPrimary,
                 )
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(VisorColors.BorderSubtle),
-                ) {
+                val trackShape = remember { RoundedCornerShape(999.dp) }
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier
-                            .fillMaxWidth(state.progress.coerceIn(0f, 1f))
+                            .fillMaxWidth(0.40f)
                             .height(3.dp)
-                            .background(VisorColors.AccentHighlight),
-                    )
+                            .clip(trackShape)
+                            .background(VisorColors.BorderSubtle),
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(state.progress.coerceIn(0f, 1f))
+                                .height(3.dp)
+                                .clip(trackShape)
+                                .background(VisorColors.AccentHighlight),
+                        )
+                    }
                 }
             }
 
@@ -4686,26 +4719,31 @@ private fun OtaSplashStatusBar(
 private fun OtaIndeterminateLine() {
     val transition = rememberInfiniteTransition(label = "ota-splash")
     val sweep by transition.animateFloat(
-        initialValue = 0.05f,
-        targetValue = 0.95f,
+        initialValue = 0.08f,
+        targetValue = 0.92f,
         animationSpec = infiniteRepeatable(
             animation = tween(900),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "ota-splash-sweep",
     )
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(2.dp)
-            .background(VisorColors.BorderSubtle),
-    ) {
+    val trackShape = remember { RoundedCornerShape(999.dp) }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Box(
             Modifier
-                .fillMaxWidth(sweep)
-                .height(2.dp)
-                .background(VisorColors.AccentHighlight),
-        )
+                .fillMaxWidth(0.40f)
+                .height(2.5.dp)
+                .clip(trackShape)
+                .background(VisorColors.BorderSubtle.copy(alpha = 0.75f)),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(sweep)
+                    .height(2.5.dp)
+                    .clip(trackShape)
+                    .background(VisorColors.AccentHighlight),
+            )
+        }
     }
 }
 
@@ -4745,13 +4783,60 @@ private fun localizeEmpireEventText(raw: String): String {
     return result
 }
 
-private fun isEmptyOfflineSummaryEvent(event: EmpireEvent): Boolean =
-    event.kind == EmpireEventKind.OFFLINE_SUMMARY &&
+private val ZERO_MIN_REGEX = Regex("""\b0\s*МИН\b""", RegexOption.IGNORE_CASE)
+private val NON_ZERO_DIGIT_REGEX = Regex("""[1-9]""")
+
+private fun isEmptyOfflineSummaryEvent(event: EmpireEvent): Boolean {
+    if (event.kind != EmpireEventKind.OFFLINE_SUMMARY) return false
+    val allZeroCounters = event.detail.isBlank() || (
         event.detail.contains("ПОСТРОЙКИ 0") &&
-        event.detail.contains("КОРАБЛИ 0") &&
-        event.detail.contains("ДЕСАНТ 0") &&
-        event.detail.contains("МИССИИ 0") &&
-        event.detail.contains("НАЛЁТЫ 0")
+            event.detail.contains("КОРАБЛИ 0") &&
+            event.detail.contains("ДЕСАНТ 0") &&
+            event.detail.contains("МИССИИ 0") &&
+            event.detail.contains("НАЛЁТЫ 0")
+        )
+    if (allZeroCounters) return true
+    return ZERO_MIN_REGEX.containsMatchIn(event.title) &&
+        !NON_ZERO_DIGIT_REGEX.containsMatchIn(event.detail)
+}
+
+private enum class EmpireLogFilter(val label: String) {
+    ALL("ВСЕ"),
+    COMBAT("БОИ"),
+    BUILD("СТРОЙКА"),
+    FLEET("ФЛОТ"),
+}
+
+private fun matchesLogFilter(kind: EmpireEventKind, filter: EmpireLogFilter): Boolean = when (filter) {
+    EmpireLogFilter.ALL -> true
+    EmpireLogFilter.COMBAT -> kind in setOf(
+        EmpireEventKind.BATTLE_WON,
+        EmpireEventKind.BATTLE_LOST,
+        EmpireEventKind.PLANET_CAPTURED,
+        EmpireEventKind.PIRATE_RAID,
+        EmpireEventKind.PIRATE_RAID_WARNING,
+        EmpireEventKind.ANOMALY_RAIDED,
+        EmpireEventKind.ANOMALY_FAILED,
+        EmpireEventKind.ALLIANCE_SUPPORT,
+    )
+    EmpireLogFilter.BUILD -> kind in setOf(
+        EmpireEventKind.BUILDING_COMPLETED,
+        EmpireEventKind.SHIP_BUILT,
+        EmpireEventKind.TROOP_BUILT,
+        EmpireEventKind.ORBITAL_DEFENSE_BUILT,
+        EmpireEventKind.COLONY_REPAIRED,
+    )
+    EmpireLogFilter.FLEET -> kind in setOf(
+        EmpireEventKind.FLEET_LAUNCHED,
+        EmpireEventKind.FLEET_RETURNED,
+        EmpireEventKind.DEPLOY_COMPLETED,
+        EmpireEventKind.TRANSPORT_COMPLETED,
+        EmpireEventKind.COLONIZATION_COMPLETED,
+        EmpireEventKind.SPY_COMPLETED,
+        EmpireEventKind.ANOMALY_SCOUTED,
+        EmpireEventKind.MISSION_CANCELLED,
+    )
+}
 
 private fun empireEventIcon(kind: EmpireEventKind): Int = when (kind) {
     EmpireEventKind.BUILDING_COMPLETED,
@@ -4799,8 +4884,12 @@ private fun EmpireLogDialog(
     onClose: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
-    val visibleEvents = remember(events) {
-        events.filterNot(::isEmptyOfflineSummaryEvent).takeLast(24).reversed()
+    var filter by remember { mutableStateOf(EmpireLogFilter.ALL) }
+    val nonEmptyEvents = remember(events) {
+        events.filterNot(::isEmptyOfflineSummaryEvent)
+    }
+    val visibleEvents = remember(nonEmptyEvents, filter) {
+        nonEmptyEvents.filter { matchesLogFilter(it.kind, filter) }.takeLast(24).reversed()
     }
     VisorModalBackdrop(onDismiss = onClose) {
         VisorPanel(
@@ -4824,6 +4913,24 @@ private fun EmpireLogDialog(
                     onClose = onClose,
                     accent = VisorColors.AccentPrimary,
                 )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    EmpireLogFilter.entries.forEach { option ->
+                        VisorChip(
+                            label = option.label,
+                            selected = filter == option,
+                            accent = VisorColors.AccentPrimary,
+                            onClick = { filter = option },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                            modifier = Modifier.heightIn(min = 24.dp),
+                        )
+                    }
+                }
                 LazyColumn(
                     Modifier
                         .fillMaxWidth()

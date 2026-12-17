@@ -404,6 +404,19 @@ fun rankFor(hq: Int): String = when {
     else -> "Адмирал"
 }
 
+/** Склонение русских существительных по числу (`1 колония`, `2 колонии`, `5 колоний`). */
+fun ruPlural(count: Int, one: String, few: String, many: String): String {
+    val abs = kotlin.math.abs(count)
+    val mod100 = abs % 100
+    val mod10 = abs % 10
+    return when {
+        mod100 in 11..14 -> many
+        mod10 == 1 -> one
+        mod10 in 2..4 -> few
+        else -> many
+    }
+}
+
 fun Faction.visorAccent(): Color = visorPalette().accent
 
 fun Faction.visorSecondary(): Color = visorPalette().secondary
@@ -1192,12 +1205,17 @@ fun ProfileDialog(
     // Ступень разведки налётов по лучшему сканеру империи: точный отсчёт
     // до прибытия открывается со среднего сканера ([RaidIntel]).
     val raidScannerLevel = profile.colonies.maxOfOrNull { it.scannerLevel } ?: 0
-    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    var confirmRemoveRookieShield by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(
+        onBack = {
+            if (confirmRemoveRookieShield) confirmRemoveRookieShield = false else onDismiss()
+        },
+    )
     VisorModalBackdrop(
         onDismiss = onDismiss,
     ) {
         val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
-        val twoColumns = spec.widthClass != HudWidthClass.NARROW
+        val twoColumns = maxWidth >= 520.dp
         VisorPanel(
             accent = accent,
             containerAlpha = 0.98f,
@@ -1210,13 +1228,11 @@ fun ProfileDialog(
         ) {
             VisorModalHeader(
                 title = player.nickname.uppercase(Locale.US),
-                subtitle = "${profile.rank} · ${player.faction.visorPalette().title} · ${profile.colonyCount} КОЛОНИЙ",
+                subtitle = "${profile.rank} · ${player.faction.visorPalette().title} · " +
+                    "${profile.colonyCount} ${ruPlural(profile.colonyCount, "КОЛОНИЯ", "КОЛОНИИ", "КОЛОНИЙ")}",
                 accent = accent,
                 onClose = onDismiss,
                 leading = { PlayerAvatar(player.faction, player.nickname, size = 28.dp) },
-                trailingExtra = {
-                    HudGlyph(icon = HudIcons.Emblem, size = 18.dp, tint = HudColors.Accent)
-                },
             )
             Spacer(Modifier.height(6.dp))
                 VisorStatWell(Modifier.fillMaxWidth()) {
@@ -1255,8 +1271,10 @@ fun ProfileDialog(
                         if (rookieShieldEnabled) {
                             VisorSecondaryButton(
                                 label = "СНЯТЬ",
-                                accent = VisorColors.AccentPrimary,
-                                onClick = { onToggleRookieShield(false) },
+                                accent = VisorColors.Warning,
+                                labelColor = VisorColors.HudAmber,
+                                borderColor = VisorColors.Warning.copy(alpha = 0.65f),
+                                onClick = { confirmRemoveRookieShield = true },
                                 modifier = Modifier.widthIn(min = 84.dp).heightIn(min = 28.dp),
                             )
                         } else {
@@ -1279,6 +1297,7 @@ fun ProfileDialog(
                             .fillMaxWidth()
                             .weight(1f, fill = false),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top,
                     ) {
                         Column(
                             Modifier
@@ -1339,6 +1358,60 @@ fun ProfileDialog(
                                     ?.let { it.arrivesAt - now },
                                 onClick = { onSelectPlanet(colony.planetId) },
                             )
+                        }
+                    }
+                }
+            }
+            if (confirmRemoveRookieShield) {
+                VisorModalBackdrop(
+                    onDismiss = { confirmRemoveRookieShield = false },
+                    compact = true,
+                ) {
+                    VisorPanel(
+                        accent = VisorColors.Warning,
+                        containerAlpha = 0.99f,
+                        consumeClicks = true,
+                        contentPadding = PaddingValues(12.dp),
+                        frameRes = R.drawable.hud_modal_frame_compact,
+                        modifier = Modifier
+                            .fillMaxWidth(visorCompactModalWidthFraction())
+                            .widthIn(max = 420.dp),
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            VisorModalHeader(
+                                title = "ЩИТ НОВИЧКА",
+                                hudIcon = HudIcons.Emblem,
+                                accent = VisorColors.Warning,
+                                onClose = { confirmRemoveRookieShield = false },
+                            )
+                            VisorText(
+                                "Снять щит новичка? Колонии станут доступны для налётов",
+                                style = VisorType.body,
+                                color = VisorColors.TextPrimary,
+                                maxLines = 3,
+                            )
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                VisorSecondaryButton(
+                                    label = "ОТМЕНА",
+                                    accent = VisorColors.AccentPrimary,
+                                    onClick = { confirmRemoveRookieShield = false },
+                                    modifier = Modifier.weight(1f).heightIn(min = 28.dp),
+                                )
+                                VisorDangerButton(
+                                    label = "СНЯТЬ ЩИТ",
+                                    onClick = {
+                                        confirmRemoveRookieShield = false
+                                        onToggleRookieShield(false)
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 28.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -1675,17 +1748,29 @@ fun ColonyRow(
                         color = VisorColors.PirateRaid,
                     )
                 }
-                VisorText(
-                    "MTL ${formatAmount(colony.resources.metal)} · ФЛОТ ${colony.fleetCount}",
-                    style = VisorType.micro,
+                VisorBadge(
+                    text = "ШТАБ ${colony.hqLevel}",
                     color = accent,
                 )
             }
             VisorText(
-                "${colony.systemName} · ${colony.biomeName} · ШТАБ ${colony.hqLevel}" +
-                    if (colony.isUpgrading) " · В РАБОТЕ" else "",
+                "${colony.systemName} · ${colony.biomeName}" +
+                    (if (colony.isUpgrading) " · В РАБОТЕ" else "") +
+                    " · ФЛОТ ${colony.fleetCount}",
                 style = VisorType.micro,
                 color = VisorColors.TextSecondary,
+                maxLines = 2,
+            )
+            VisorText(
+                "СКЛАД: MTL ${formatAmount(colony.resources.metal)} · GAS ${formatAmount(colony.resources.gas)} · CRY ${formatAmount(colony.resources.crystals)}",
+                style = VisorType.micro,
+                color = VisorColors.TextPrimary,
+                maxLines = 2,
+            )
+            VisorText(
+                "ДОБЫЧА/Ч: +${formatEchoRatePerHour(colony.production.metal)} MTL · +${formatEchoRatePerHour(colony.production.gas)} GAS · +${formatEchoRatePerHour(colony.production.crystals)} CRY",
+                style = VisorType.micro,
+                color = VisorColors.HudTextSoft,
                 maxLines = 2,
             )
             // Бонусы зданий этой планеты: они не переносятся на другие колонии.
@@ -2122,6 +2207,7 @@ fun VisorSecondaryButton(
     contentPadding: PaddingValues = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
     style: TextStyle = VisorType.micro,
     labelColor: Color? = null,
+    borderColor: Color = Color.Transparent,
 ) {
     val shape = remember { CutCornerShape(5.dp) }
     val amber = label.contains("VC", ignoreCase = true)
@@ -2131,7 +2217,7 @@ fun VisorSecondaryButton(
         shape = shape,
         fill = Color.Transparent,
         pressedFill = VisorColors.HudSteel.copy(alpha = 0.35f),
-        border = Color.Transparent,
+        border = borderColor,
         pressedBorder = VisorColors.HudSteel.copy(alpha = 0.65f),
         onClick = onClick,
         modifier = modifier,
@@ -2226,10 +2312,10 @@ fun VisorChip(
     VisorPressSurface(
         enabled = enabled,
         shape = shape,
-        fill = if (selected) VisorColors.HudCard.copy(alpha = 0.96f) else VisorColors.HudCard.copy(alpha = 0.76f),
+        fill = if (selected) VisorColors.AccentSoftFill.copy(alpha = 0.92f) else VisorColors.HudCard.copy(alpha = 0.80f),
         pressedFill = VisorColors.HudSteel.copy(alpha = 0.38f),
-        border = if (selected) VisorColors.HudSteel.copy(alpha = 0.78f) else VisorColors.HudSteel.copy(alpha = 0.32f),
-        pressedBorder = VisorColors.HudSteel,
+        border = if (selected) accent.copy(alpha = 0.88f) else VisorColors.HudSteel.copy(alpha = 0.42f),
+        pressedBorder = accent,
         onClick = onClick,
         modifier = modifier,
         contentPadding = PaddingValues(0.dp),

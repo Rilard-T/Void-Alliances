@@ -166,7 +166,7 @@ fun EmpireOverviewDialog(
                                             tint = HudColors.Accent,
                                         )
                                         VisorText(
-                                            "${system.name.uppercase(Locale.US)} · ${planetsInSystem.size} ${colonyWord(planetsInSystem.size).uppercase(Locale.US)}",
+                                            "${system.name.uppercase(Locale.US)} · ${planetsInSystem.size} ${ruPlural(planetsInSystem.size, "колония", "колонии", "колоний")}",
                                             style = VisorType.label,
                                             color = VisorColors.TextPrimary,
                                             maxLines = 1,
@@ -201,17 +201,6 @@ fun EmpireOverviewDialog(
                 }
             }
         }
-    }
-}
-
-private fun colonyWord(count: Int): String {
-    val mod100 = count % 100
-    val mod10 = count % 10
-    return when {
-        mod100 in 11..14 -> "колоний"
-        mod10 == 1 -> "колония"
-        mod10 in 2..4 -> "колонии"
-        else -> "колоний"
     }
 }
 

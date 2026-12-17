@@ -67,6 +67,7 @@ fun TechScreen(
     onStartResearch: (techId: String, planetId: String) -> Unit = { _, _ -> },
     onCancelResearch: () -> Unit = {},
     onSpeedUpResearch: (() -> Unit)? = null,
+    onOpenBaseForLab: ((planetId: String) -> Unit)? = null,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -81,6 +82,29 @@ fun TechScreen(
     val selectedPlanet = ownedPlanets.firstOrNull { it.id == planetId } ?: ownedPlanets.firstOrNull()
     val techLabLevel = remember(state.player.id, state.planets) {
         TechTree.empireTechLabLevel(state.planets, state.player.id)
+    }
+    val labTargetPlanetId = remember(ownedPlanets, selectedPlanet?.id, techLabLevel) {
+        val hasFreeGroundSlot: (Planet) -> Boolean = { p ->
+            p.slots.any { it.type == null && !it.isOrbitalSlot }
+        }
+        if (techLabLevel <= 0) {
+            selectedPlanet?.takeIf(hasFreeGroundSlot)?.id
+                ?: ownedPlanets.firstOrNull(hasFreeGroundSlot)?.id
+                ?: selectedPlanet?.id
+                ?: ownedPlanets.firstOrNull()?.id
+        } else {
+            val bestLab = ownedPlanets
+                .filter { it.techLabLevel > 0 }
+                .sortedWith(
+                    compareByDescending<Planet> { it.techLabLevel }
+                        .thenByDescending { it.id == selectedPlanet?.id },
+                )
+                .firstOrNull()
+            bestLab?.id
+                ?: ownedPlanets.firstOrNull(hasFreeGroundSlot)?.id
+                ?: selectedPlanet?.id
+                ?: ownedPlanets.firstOrNull()?.id
+        }
     }
     val activeResearch = tree.research
     val inProgressId = TechTree.inProgress(tree)
@@ -107,48 +131,53 @@ fun TechScreen(
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
                 .widthIn(max = cardMaxWidth)
-                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
+                .heightIn(max = (maxHeight * 0.91f).coerceAtLeast(240.dp)),
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 VisorModalHeader(
                     title = "ТЕХНОЛОГИИ",
-                    subtitle = "ИЗУЧЕНО ${completed.size} / ${TechTree.technologies.size} · ЛАБ ИМПЕРИИ УР. $techLabLevel",
+                    subtitle = "ИЗУЧЕНО ${completed.size} / ${TechTree.technologies.size} · МАКС. ЛАБ.: УР. $techLabLevel",
                     hudIcon = HudIcons.Science,
                     onClose = onClose,
                     accent = VisorColors.AccentPrimary,
                 )
 
-                // [QA-08] Подпись «СКЛАД СПИСАНИЯ» вынесена на отдельную строку:
-                // в общем horizontalScroll она наезжала на первый чип колонии
-                // и на длинные имена вроде HELIOS PRIME.
+                // [QA-08] Подпись «СКЛАД:» закреплена слева, чипы колоний скроллятся справа.
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         VisorText("СКЛАД:", style = VisorType.micro, color = VisorColors.TextSecondary)
-                        ownedPlanets.forEach { planet ->
-                            val canAffordAny = availableTechs.any { planet.resources.covers(it.cost) }
-                            VisorChip(
-                                label = planet.name.uppercase(Locale.US),
-                                selected = planet.id == selectedPlanet?.id,
-                                accent = VisorColors.AccentPrimary,
-                                leading = {
-                                    Box(
-                                        Modifier
-                                            .size(6.dp)
-                                            .background(
-                                                if (canAffordAny) VisorColors.AccentHighlight else VisorColors.TextSecondary.copy(alpha = 0.45f),
-                                                CircleShape,
-                                            ),
-                                    )
-                                },
-                                onClick = { planetId = planet.id },
-                                modifier = Modifier.heightIn(min = 24.dp),
-                            )
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ownedPlanets.forEach { planet ->
+                                val canAffordAny = availableTechs.any { planet.resources.covers(it.cost) }
+                                VisorChip(
+                                    label = planet.name.uppercase(Locale.US),
+                                    selected = planet.id == selectedPlanet?.id,
+                                    accent = VisorColors.AccentPrimary,
+                                    leading = {
+                                        Box(
+                                            Modifier
+                                                .size(6.dp)
+                                                .background(
+                                                    if (canAffordAny) VisorColors.AccentHighlight else VisorColors.TextSecondary.copy(alpha = 0.45f),
+                                                    CircleShape,
+                                                ),
+                                        )
+                                    },
+                                    onClick = { planetId = planet.id },
+                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                                    modifier = Modifier.heightIn(min = 24.dp),
+                                )
+                            }
                         }
                     }
                     if (selectedPlanet != null) {
@@ -182,7 +211,7 @@ fun TechScreen(
                 LazyColumn(
                     // [V56] Адаптивная высота и плотный шаг: на экране помещается 3–4 технологии.
                     Modifier.fillMaxWidth().weight(1f, fill = false).scrollEdgeFade(),
-                    contentPadding = PaddingValues(bottom = 8.dp),
+                    contentPadding = PaddingValues(bottom = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (activeResearch != null) {
@@ -245,6 +274,7 @@ fun TechScreen(
                         } else {
                             0L
                         }
+                        val needsTechLab = !isCompleted && !isInProgress && techLabLevel < tech.requiredTechLabLevel
                         TechCard(
                             tech = tech,
                             accent = accent,
@@ -255,6 +285,13 @@ fun TechScreen(
                             busyWithOtherResearch = busyWithOtherResearch,
                             missingResources = missingResources,
                             missingCores = missingCores,
+                            needsTechLab = needsTechLab,
+                            hasZeroTechLab = techLabLevel <= 0,
+                            onGoToBaseForLab = if (needsTechLab && onOpenBaseForLab != null && labTargetPlanetId != null) {
+                                { onOpenBaseForLab(labTargetPlanetId) }
+                            } else {
+                                null
+                            },
                             onStart = {
                                 val targetPlanet = selectedPlanet ?: return@TechCard
                                 onStartResearch(tech.id, targetPlanet.id)
@@ -359,6 +396,9 @@ private fun TechCard(
     busyWithOtherResearch: Boolean = false,
     missingResources: String?,
     missingCores: Long,
+    needsTechLab: Boolean = false,
+    hasZeroTechLab: Boolean = false,
+    onGoToBaseForLab: (() -> Unit)? = null,
     onStart: () -> Unit,
 ) {
     val hasPlanet = selectedPlanetName != null
@@ -382,7 +422,7 @@ private fun TechCard(
 
     VisorPanelShell(
         accent = cardAccent,
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
     ) {
         Row(
             Modifier.fillMaxWidth(),
@@ -442,19 +482,29 @@ private fun TechCard(
                 }
             }
             if (!completed && !inProgress) {
-                VisorGlassButton(
-                    label = when {
-                        busyWithOtherResearch -> "ЗАНЯТО"
-                        techBlockReason != null -> "ЗАКРЫТО"
-                        !hasResources -> "НЕХВАТКА"
-                        tech.vcCost > 0L -> "ИЗУЧИТЬ · ${tech.vcCost} VC"
-                        else -> "ИССЛЕДОВАТЬ"
-                    },
-                    accent = VisorColors.AccentPrimary,
-                    enabled = canStart,
-                    onClick = onStart,
-                    modifier = Modifier.heightIn(min = 26.dp),
-                )
+                if (needsTechLab && onGoToBaseForLab != null) {
+                    VisorSecondaryButton(
+                        label = if (hasZeroTechLab) "ПОСТРОИТЬ ЛАБ." else "К БАЗЕ",
+                        accent = VisorColors.AccentPrimary,
+                        leading = { HudGlyph(HudIcons.Wrench, 11.dp, HudColors.Accent) },
+                        onClick = onGoToBaseForLab,
+                        modifier = Modifier.heightIn(min = 26.dp),
+                    )
+                } else {
+                    VisorGlassButton(
+                        label = when {
+                            busyWithOtherResearch -> "ЗАНЯТО"
+                            techBlockReason != null -> "ЗАКРЫТО"
+                            !hasResources -> "НЕХВАТКА"
+                            tech.vcCost > 0L -> "ИЗУЧИТЬ · ${tech.vcCost} VC"
+                            else -> "ИССЛЕДОВАТЬ"
+                        },
+                        accent = VisorColors.AccentPrimary,
+                        enabled = canStart,
+                        onClick = onStart,
+                        modifier = Modifier.heightIn(min = 26.dp),
+                    )
+                }
             }
         }
     }
