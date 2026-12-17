@@ -268,9 +268,9 @@ fun HudPressSurface(
     val pressed by interaction.collectIsPressedAsState()
     val haptics = LocalHapticFeedback.current
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
+        targetValue = if (pressed) 0.985f else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
+            dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium,
         ),
         label = "hudPressScale",
