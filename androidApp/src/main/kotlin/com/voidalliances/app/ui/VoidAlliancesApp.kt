@@ -108,6 +108,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -413,6 +414,8 @@ fun VoidAlliancesApp(
                     // [V27-01] Из боя/карты сцена системы уже снята: сразу целевой кадр.
                     baseEntrySnap = true
                     baseLeaving = false
+                    systemPullBackToken = 0
+                    systemResetToken = 0
                     baseApproachToken++
                     scale = MapScale.BASE
                 }
@@ -624,11 +627,13 @@ fun VoidAlliancesApp(
             return
         }
         baseLeaving = false
-        // [V50] Новый вход отменяет хвост прошлого отлёта.
+        // [V50] Новый вход отменяет хвост прошлого отлёта и любые токены сброса системы.
         pendingRemoteExitId = null
         remoteExitToken++
         planetDepartureActive = false
         planetDepartureToken++
+        systemPullBackToken = 0
+        systemResetToken = 0
         // [V26-03] Целевая колония и её система фиксируются до смены режима:
         // вход из ИМПЕРИИ/ГАЛАКТИКИ всегда открывает систему этой колонии.
         selectedPlanetId = target.id
@@ -652,9 +657,8 @@ fun VoidAlliancesApp(
                 scale = MapScale.BASE
             }
         } else {
-            // [V27-01] Сцена системы ещё не показана: без мгновенной посадки
-            // первый кадр давал мелкую планету, ползущую к центру.
-            baseEntrySnap = true
+            // [V63c] Вход из ГАЛАКТИКИ / ИМПЕРИИ: плавный подлёт и приближение к планете.
+            baseEntrySnap = false
             baseApproachToken++
             scale = MapScale.BASE
         }
@@ -1016,8 +1020,8 @@ fun VoidAlliancesApp(
                             // [T1] Модалка поверх сцены — полная пауза 3D-отрисовки.
                             renderPaused = modalOpen,
                             // [V20-07] Возврат с планеты в обзор системы.
-                            pullBackToken = systemPullBackToken,
-                            systemResetToken = systemResetToken,
+                            pullBackToken = if (scale == MapScale.BASE || focusedPlanetId != null) 0 else systemPullBackToken,
+                            systemResetToken = if (scale == MapScale.BASE || focusedPlanetId != null) 0 else systemResetToken,
                             pullBackPlanetId = focusedPlanetId ?: ownPlanet?.id,
                             // [V48] Единый режим планетарного зума: и своя колония,
                             // и чужая/нейтральная планета получают тот же кадр.
@@ -2914,10 +2918,12 @@ fun VoidAlliancesApp(
                     // [V50] Вертикаль шторки чужой планеты = шторка БАЗЫ:
                     // от `safeTopBelowBar` до нижнего края экрана.
                     val remoteDrawerHudScale = (maxHeight / 640.dp).coerceIn(0.5f, 1.25f)
+                    val safeBottomInset = safeInsets.asPaddingValues().calculateBottomPadding()
                     val remoteDrawerTop = (safeTopBelowBar + hudTunerConfig.planetDrawerTopOffsetDp.dp) * remoteDrawerHudScale
-                    val remoteDrawerBottom = (
-                        hudTunerConfig.bottomMarginDp.dp + hudTunerConfig.planetDrawerBottomOffsetDp.dp
-                    ) * remoteDrawerHudScale
+                    val remoteDrawerBottom = maxOf(
+                        12.dp,
+                        (hudTunerConfig.bottomMarginDp.dp + hudTunerConfig.planetDrawerBottomOffsetDp.dp) * remoteDrawerHudScale,
+                    ) + safeBottomInset
                     val remoteDrawerEnd = hudTunerConfig.safeRightDp.dp * remoteDrawerHudScale
                     val isCompactSystemFocusDrawer = scale == MapScale.SYSTEM &&
                         (planetPanelOpen || selectedMission != null || selectedStationedPlanet != null) &&
@@ -3427,13 +3433,12 @@ fun VoidAlliancesApp(
                         .coerceIn(0.30f, 0.56f)
                         .coerceAtMost(freeRightFraction.coerceAtLeast(0.30f))
                     val basePanelTop = (safeTopBelowBar + hudTunerConfig.planetDrawerTopOffsetDp.dp) * hudToScreen
-                    val rawBasePanelBottom = (
-                        hudTunerConfig.bottomMarginDp.dp + hudTunerConfig.planetDrawerBottomOffsetDp.dp
-                    ) * hudToScreen
-                    val dockWingClearance = (
-                        hudTunerConfig.dockWingHeightDp * hudTunerConfig.dockWingScale + 10f
-                    ).dp * hudToScreen
-                    val basePanelBottom = maxOf(rawBasePanelBottom, dockWingClearance)
+                    // [V63c] Правое крыло дока заканчивается левее панели БАЗЫ (freeRightFraction),
+                    // поэтому панель спускается почти до нижнего края экрана с зазором 8–10 dp.
+                    val basePanelBottom = maxOf(
+                        8.dp,
+                        (hudTunerConfig.planetDrawerBottomOffsetDp.dp * hudToScreen),
+                    )
                     // [A1-fix] Раньше здесь складывались рамка `HudOverlay` (`24 dp`)
                     // и `safeRightDp` (`24 dp`) — получалось `48 dp` на сторону.
                     // Панель живёт вне `HudOverlay`, поэтому достаточно `safeRightDp`:
@@ -4785,16 +4790,24 @@ private fun localizeEmpireEventText(raw: String): String {
 
 private val ZERO_MIN_REGEX = Regex("""\b0\s*МИН\b""", RegexOption.IGNORE_CASE)
 private val NON_ZERO_DIGIT_REGEX = Regex("""[1-9]""")
+private val OFFLINE_REPORT_TITLE_REGEX = Regex("""(ОФ+ЛАЙН|ОНЛАЙН\s*:\s*ОФ+ЛАЙН)""", RegexOption.IGNORE_CASE)
+private val ZERO_BUILDINGS_REGEX = Regex("""ПОСТРОЙКИ\s*:?\s*0\b""", RegexOption.IGNORE_CASE)
+private val ZERO_SHIPS_REGEX = Regex("""КОРАБЛИ\s*:?\s*0\b""", RegexOption.IGNORE_CASE)
+private val ZERO_TROOPS_REGEX = Regex("""ДЕСАНТ\s*:?\s*0\b""", RegexOption.IGNORE_CASE)
+private val ZERO_MISSIONS_REGEX = Regex("""МИССИИ\s*:?\s*0\b""", RegexOption.IGNORE_CASE)
+private val ZERO_RAIDS_REGEX = Regex("""НАЛ[ЕЁ]ТЫ\s*:?\s*0\b""", RegexOption.IGNORE_CASE)
 
 private fun isEmptyOfflineSummaryEvent(event: EmpireEvent): Boolean {
-    if (event.kind != EmpireEventKind.OFFLINE_SUMMARY) return false
-    val allZeroCounters = event.detail.isBlank() || (
-        event.detail.contains("ПОСТРОЙКИ 0") &&
-            event.detail.contains("КОРАБЛИ 0") &&
-            event.detail.contains("ДЕСАНТ 0") &&
-            event.detail.contains("МИССИИ 0") &&
-            event.detail.contains("НАЛЁТЫ 0")
-        )
+    val isOfflineReport = event.kind == EmpireEventKind.OFFLINE_SUMMARY ||
+        OFFLINE_REPORT_TITLE_REGEX.containsMatchIn(event.title)
+    if (!isOfflineReport) return false
+    if (event.detail.isBlank()) return true
+    if (!NON_ZERO_DIGIT_REGEX.containsMatchIn(event.detail)) return true
+    val allZeroCounters = ZERO_BUILDINGS_REGEX.containsMatchIn(event.detail) &&
+        ZERO_SHIPS_REGEX.containsMatchIn(event.detail) &&
+        ZERO_TROOPS_REGEX.containsMatchIn(event.detail) &&
+        ZERO_MISSIONS_REGEX.containsMatchIn(event.detail) &&
+        ZERO_RAIDS_REGEX.containsMatchIn(event.detail)
     if (allZeroCounters) return true
     return ZERO_MIN_REGEX.containsMatchIn(event.title) &&
         !NON_ZERO_DIGIT_REGEX.containsMatchIn(event.detail)
@@ -4897,13 +4910,14 @@ private fun EmpireLogDialog(
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
+            fillHeight = true,
             frameRes = R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .heightIn(max = (maxHeight * 0.91f).coerceAtLeast(240.dp)),
+                .fillMaxHeight(visorModalHeightFraction()),
         ) {
             Column(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 VisorModalHeader(
@@ -4934,7 +4948,7 @@ private fun EmpireLogDialog(
                 LazyColumn(
                     Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
+                        .weight(1f)
                         .scrollEdgeFade(),
                     contentPadding = PaddingValues(top = 2.dp, bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -5054,19 +5068,19 @@ private fun ColonySlotsRegistryModal(
 ) {
     BackHandler(onBack = onClose)
     VisorModalBackdrop(onDismiss = onClose, modifier = modifier) {
-        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
         VisorPanel(
             accent = accent,
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(10.dp),
+            fillHeight = true,
+            frameRes = R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .widthIn(max = spec.modalMaxWidth.coerceAtMost(560.dp))
-                .heightIn(max = (maxHeight * 0.90f).coerceAtLeast(220.dp)),
+                .fillMaxHeight(visorModalHeightFraction()),
         ) {
             Column(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 VisorModalHeader(
@@ -5088,7 +5102,7 @@ private fun ColonySlotsRegistryModal(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
+                        .weight(1f)
                         .scrollEdgeFade(),
                     contentPadding = PaddingValues(bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),

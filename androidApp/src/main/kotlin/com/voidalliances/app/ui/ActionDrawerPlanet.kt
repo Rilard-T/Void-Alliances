@@ -1393,7 +1393,7 @@ fun RemotePlanetActionContent(
         else -> null
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         // Компактная закреплённая шапка цели: метаданные и владелец в 2 строки без пустой полосы.
         Column(
             Modifier.fillMaxWidth(),
@@ -1450,9 +1450,9 @@ fun RemotePlanetActionContent(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .scrollEdgeFade(height = 10.dp)
+                .scrollEdgeFade(height = 8.dp)
                 .verticalScroll(bodyScroll)
-                .padding(top = 6.dp, bottom = 12.dp),
+                .padding(top = 4.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             originChips()
@@ -1465,52 +1465,59 @@ fun RemotePlanetActionContent(
             }
         }
         // Закреплённый низ: ровно одна основная кнопка и понятная причина блокировки.
-        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-        if (blockReason != null) {
-            VisorText(blockReason, style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+            if (blockReason != null) {
+                VisorText(blockReason, style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
+            }
+            val launchLabel = when {
+                isOwnTarget -> if (tabIndex == 0) "ПЕРЕБРОСКА" else "ТРАНСПОРТ"
+                tabIndex == 1 -> "РАЗВЕДКА"
+                tabIndex == 2 -> "ТРАНСПОРТ"
+                targetPlanet.ownerId == null -> "КОЛОНИЗАЦИЯ"
+                else -> "ОТПРАВИТЬ ФЛОТ • АТАКА"
+            }
+            VisorPrimaryButton(
+                label = launchLabel,
+                accent = accent,
+                enabled = blockReason == null && canLaunch,
+                onClick = {
+                    when {
+                        isOwnTarget && tabIndex == 0 -> onLaunchMission(
+                            selectedOrigin, MissionType.DEPLOY, selectedFleet, selectedTroops,
+                            Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal),
+                        )
+                        isOwnTarget -> onLaunchMission(
+                            selectedOrigin, MissionType.TRANSPORT, selectedFleet, emptyMap(),
+                            Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal),
+                        )
+                        tabIndex == 1 -> onLaunchMission(
+                            selectedOrigin, MissionType.SPY, spyFleet, emptyMap(), Resources(),
+                        )
+                        tabIndex == 2 -> onLaunchMission(
+                            selectedOrigin,
+                            MissionType.TRANSPORT,
+                            selectedFleet,
+                            emptyMap(),
+                            Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal),
+                        )
+                        targetPlanet.ownerId == null -> onLaunchMission(
+                            selectedOrigin, MissionType.COLONIZE, selectedFleet, selectedTroops,
+                            Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal),
+                        )
+                        else -> onLaunchMission(
+                            selectedOrigin, MissionType.ATTACK, combatSelectedFleet, selectedTroops, Resources(),
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
+            )
         }
-        val launchLabel = when {
-            isOwnTarget -> if (tabIndex == 0) "ПЕРЕБРОСКА" else "ТРАНСПОРТ"
-            tabIndex == 1 -> "РАЗВЕДКА"
-            tabIndex == 2 -> "ТРАНСПОРТ"
-            targetPlanet.ownerId == null -> "КОЛОНИЗАЦИЯ"
-            else -> "ОТПРАВИТЬ ФЛОТ • АТАКА"
-        }
-        VisorPrimaryButton(
-            label = launchLabel,
-            accent = accent,
-            enabled = blockReason == null && canLaunch,
-            onClick = {
-                when {
-                    isOwnTarget && tabIndex == 0 -> onLaunchMission(
-                        selectedOrigin, MissionType.DEPLOY, selectedFleet, selectedTroops,
-                        Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal),
-                    )
-                    isOwnTarget -> onLaunchMission(
-                        selectedOrigin, MissionType.TRANSPORT, selectedFleet, emptyMap(),
-                        Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal),
-                    )
-                    tabIndex == 1 -> onLaunchMission(
-                        selectedOrigin, MissionType.SPY, spyFleet, emptyMap(), Resources(),
-                    )
-                    tabIndex == 2 -> onLaunchMission(
-                        selectedOrigin,
-                        MissionType.TRANSPORT,
-                        selectedFleet,
-                        emptyMap(),
-                        Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal),
-                    )
-                    targetPlanet.ownerId == null -> onLaunchMission(
-                        selectedOrigin, MissionType.COLONIZE, selectedFleet, selectedTroops,
-                        Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal),
-                    )
-                    else -> onLaunchMission(
-                        selectedOrigin, MissionType.ATTACK, combatSelectedFleet, selectedTroops, Resources(),
-                    )
-                }
-            },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
-        )
     }
 }
 
@@ -1573,8 +1580,8 @@ fun PlanetBaseSplitPanel(
         contentAlignment = Alignment.CenterEnd,
     ) {
         val safeEnd = 6.dp
-        val safeTop = 6.dp
-        val safeBottom = 6.dp
+        val safeTop = 3.dp
+        val safeBottom = 3.dp
         val availWidth = (maxWidth - safeEnd).coerceAtLeast(180.dp)
         val availHeight = (maxHeight - safeTop - safeBottom).coerceAtLeast(160.dp)
         val drawerWidth = (
@@ -1675,8 +1682,8 @@ fun PlanetBaseSplitPanel(
             }
             val innerPadH = (tuner.planetDrawerPaddingDp.coerceIn(7f, 9f) + drawerTune.paddingH)
                 .coerceAtLeast(0f).dp
-            val innerPadV = (tuner.planetDrawerPaddingDp * 0.5f + drawerTune.paddingV)
-                .coerceAtLeast(0f).dp
+            val innerPadV = (tuner.planetDrawerPaddingDp * 0.35f + drawerTune.paddingV)
+                .coerceAtLeast(4f).dp
             val framePadding = PaddingValues(
                 start = innerPadH,
                 end = innerPadH,
@@ -1699,16 +1706,28 @@ fun PlanetBaseSplitPanel(
                     .fillMaxSize()
                     .padding(framePadding),
                 verticalArrangement = Arrangement.spacedBy(
-                    ((if (compact) 3f else 4f) + drawerTune.gap * 0.5f).coerceAtLeast(0f).dp,
+                    ((if (compact) 2f else 3f) + drawerTune.gap * 0.5f).coerceAtLeast(0f).dp,
                 ),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(
-                        (5f + drawerTune.gap * 0.5f).coerceAtLeast(0f).dp,
+                        (4f + drawerTune.gap * 0.4f).coerceAtLeast(0f).dp,
                     ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (onPrevColony != null) {
+                        VisorPressableBox(
+                            onClick = onPrevColony,
+                            accent = VisorColors.HudSteel,
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.width(18.dp).height(20.dp),
+                        ) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                VisorText("<", style = VisorType.label, color = Color(0xFFE6F1FC))
+                            }
+                        }
+                    }
                     Box(
                         Modifier.offset(
                             x = drawerTune.iconOffsetX.dp,
@@ -1718,7 +1737,7 @@ fun PlanetBaseSplitPanel(
                         VisorIcon(
                             imageVector = VisorIcons.factionEmblem(faction),
                             tint = cyanFrame,
-                            size = 13.dp * drawerTune.iconScale,
+                            size = 12.dp * drawerTune.iconScale,
                         )
                     }
                     Column(
@@ -1733,64 +1752,56 @@ fun PlanetBaseSplitPanel(
                         VisorText(
                             planet.name.uppercase(Locale.US),
                             style = VisorType.label.copy(
-                                fontSize = (11.5.sp * tuner.panelTitleTextScale.coerceIn(0.85f, 1.15f) *
+                                fontSize = (10.5.sp * tuner.panelTitleTextScale.coerceIn(0.85f, 1.15f) *
                                     drawerTune.textScale.coerceIn(0.5f, 2f)),
-                                lineHeight = (13.5.sp * tuner.panelTitleTextScale.coerceIn(0.85f, 1.15f) *
+                                lineHeight = (12.5.sp * tuner.panelTitleTextScale.coerceIn(0.85f, 1.15f) *
                                     drawerTune.textScale.coerceIn(0.5f, 2f)),
                                 fontWeight = FontWeight.Bold,
                             ),
                             color = Color(0xFFF0FAFF),
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
+                            overflow = TextOverflow.Visible,
                         )
                     }
-                    if (onPrevColony != null && onNextColony != null) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                    if (onNextColony != null) {
+                        VisorPressableBox(
+                            onClick = onNextColony,
+                            accent = VisorColors.HudSteel,
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.width(18.dp).height(20.dp),
                         ) {
-                            VisorPressableBox(
-                                onClick = onPrevColony,
-                                accent = VisorColors.HudSteel,
-                                contentPadding = PaddingValues(0.dp),
-                                modifier = Modifier.width(22.dp).height(22.dp),
-                            ) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    VisorText("<", style = VisorType.label, color = Color(0xFFE6F1FC))
-                                }
-                            }
-                            VisorPressableBox(
-                                onClick = onNextColony,
-                                accent = VisorColors.HudSteel,
-                                contentPadding = PaddingValues(0.dp),
-                                modifier = Modifier.width(22.dp).height(22.dp),
-                            ) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    VisorText(">", style = VisorType.label, color = Color(0xFFE6F1FC))
-                                }
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                VisorText(">", style = VisorType.label, color = Color(0xFFE6F1FC))
                             }
                         }
                     }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        "${planet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${planet.orbit} · " +
+                            "ШТАБ УР. ${planet.hqLevel}",
+                        style = VisorType.micro.copy(
+                            fontSize = (8.5.sp * tuner.panelBodyTextScale.coerceIn(0.85f, 1.12f) *
+                                drawerTune.textScale.coerceIn(0.5f, 2f)),
+                            lineHeight = (10.5.sp * tuner.panelBodyTextScale.coerceIn(0.85f, 1.12f) *
+                                drawerTune.textScale.coerceIn(0.5f, 2f)),
+                        ),
+                        color = VisorColors.TextDim,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                     if (damagedCount > 0) {
                         VisorBadge(text = "ПОВР. $damagedCount", color = VisorColors.Warning)
                     } else {
                         VisorBadge(text = "ИНФРА 100%", color = VisorColors.Gas)
                     }
                 }
-                VisorText(
-                    "${planet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${planet.orbit} · " +
-                        "ШТАБ УР. ${planet.hqLevel}",
-                    style = VisorType.micro.copy(
-                        fontSize = (9.sp * tuner.panelBodyTextScale.coerceIn(0.85f, 1.12f) *
-                            drawerTune.textScale.coerceIn(0.5f, 2f)),
-                        lineHeight = (11.sp * tuner.panelBodyTextScale.coerceIn(0.85f, 1.12f) *
-                            drawerTune.textScale.coerceIn(0.5f, 2f)),
-                    ),
-                    color = VisorColors.TextDim,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth(),
-                )
                 Box(Modifier.fillMaxWidth().height(1.dp).background(steelEdge.copy(alpha = 0.38f)))
                 // [V59b] Скошенные табы СЛОТЫ | ФЛОТ | ИНФО с ярким циановым свечением активной вкладки.
                 BasePlanetChamferTabs(
@@ -1817,7 +1828,7 @@ fun PlanetBaseSplitPanel(
                                 .weight(1f)
                                 .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
                                 .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 3.5.dp),
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1841,7 +1852,7 @@ fun PlanetBaseSplitPanel(
                                 .weight(1f)
                                 .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
                                 .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 3.5.dp),
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1952,8 +1963,8 @@ fun PlanetBaseSplitPanel(
                                         }
                                     }
                                     .verticalScroll(rememberScrollState())
-                                    .padding(bottom = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    .padding(bottom = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 planet.slots.forEach { slot ->
                                     BaseSlotRow(
@@ -2082,7 +2093,7 @@ private fun BasePlanetChamferTabs(
                 onClick = { if (!active) onSelect(index) },
                 modifier = Modifier
                     .weight(1f)
-                    .height(26.dp)
+                    .height(22.dp)
                     .clip(tabShape),
                 contentAlignment = Alignment.Center,
             ) {
@@ -2143,7 +2154,7 @@ private fun BaseSlotRow(
             onClick = onClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 34.dp)
+                .heightIn(min = 32.dp)
                 .clip(rowShape)
                 .background(cardBg, rowShape)
                 .border(0.8.dp, steelBorder.copy(alpha = 0.32f), rowShape),
@@ -2152,9 +2163,9 @@ private fun BaseSlotRow(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 7.dp, vertical = 5.dp),
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(
                     Modifier
@@ -2329,8 +2340,12 @@ private fun BaseSlotRow(
     }
     val levelCaption = "УР. ${slot.effectiveLevel}"
     val rowCaption = listOfNotNull(levelCaption, caption).joinToString(" · ").ifBlank { null }
-    val rowHeightDp = com.voidalliances.app.ui.hud.LocalHudTuner.current
-        .drawerRowHeightDp.coerceIn(37f, 40f).dp
+    val tunerRow = com.voidalliances.app.ui.hud.LocalHudTuner.current.drawerRowHeightDp
+    val rowHeightDp = (if (tunerRow == com.voidalliances.app.ui.hud.HudTunerConfig.DEFAULT.drawerRowHeightDp) {
+        35f
+    } else {
+        tunerRow.coerceIn(32f, 44f)
+    }).dp
 
     HudPressSurface(
         onClick = onClick,
@@ -2349,21 +2364,21 @@ private fun BaseSlotRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 7.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 2.5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             // [V60a] Готовая PNG-иконка постройки `ic_bldg_*`.
             Image(
                 painter = painterResource(hudBuildingIconRes(type)),
                 contentDescription = null,
-                modifier = Modifier.width(20.dp).height(20.dp),
+                modifier = Modifier.width(18.dp).height(18.dp),
                 contentScale = ContentScale.Fit,
                 alpha = if (needsRepair) 0.75f else 1f,
             )
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.5.dp),
+                verticalArrangement = Arrangement.spacedBy(1.5.dp),
             ) {
                 VisorText(
                     title.uppercase(Locale.US),
@@ -2377,7 +2392,7 @@ private fun BaseSlotRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // [V59b] Длинная выразительная циановая полоса прогресса (4.5 dp, #3CE4FF на #13293D)
+                // [V59b] Длинная выразительная циановая полоса прогресса (3.5 dp, #3CE4FF на #13293D)
                 // на всю ширину центральной колонки.
                 val visibleBarFraction = when {
                     levelBarFraction <= 0f -> 0f
@@ -2387,15 +2402,15 @@ private fun BaseSlotRow(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(4.5.dp)
-                        .background(Color(0xFF13293D), RoundedCornerShape(2.25.dp))
-                        .border(0.5.dp, Color(0xFF214666), RoundedCornerShape(2.25.dp)),
+                        .height(3.5.dp)
+                        .background(Color(0xFF13293D), RoundedCornerShape(2.dp))
+                        .border(0.5.dp, Color(0xFF214666), RoundedCornerShape(2.dp)),
                 ) {
                     if (visibleBarFraction > 0f) {
                         Box(
                             Modifier
                                 .fillMaxWidth(visibleBarFraction)
-                                .height(4.5.dp)
+                                .height(3.5.dp)
                                 .background(
                                     brush = Brush.horizontalGradient(
                                         colors = listOf(Color(0xFF22C4EC), cyanBright),

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -121,19 +122,18 @@ fun TechScreen(
     BackHandler(onBack = onClose)
 
     VisorModalBackdrop(onDismiss = onClose, modifier = modifier) {
-        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
-        val cardMaxWidth = if (spec.drawerTwoColumns) maxOf(spec.modalMaxWidth, 640.dp) else spec.modalMaxWidth
         VisorPanel(
             accent = accent,
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(10.dp),
+            fillHeight = true,
+            frameRes = com.voidalliances.app.R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .widthIn(max = cardMaxWidth)
-                .heightIn(max = (maxHeight * 0.91f).coerceAtLeast(240.dp)),
+                .fillMaxHeight(visorModalHeightFraction()),
         ) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 VisorModalHeader(
                     title = "ТЕХНОЛОГИИ",
                     subtitle = "ИЗУЧЕНО ${completed.size} / ${TechTree.technologies.size} · МАКС. ЛАБ.: УР. $techLabLevel",
@@ -210,7 +210,7 @@ fun TechScreen(
 
                 LazyColumn(
                     // [V56] Адаптивная высота и плотный шаг: на экране помещается 3–4 технологии.
-                    Modifier.fillMaxWidth().weight(1f, fill = false).scrollEdgeFade(),
+                    Modifier.fillMaxWidth().weight(1f).scrollEdgeFade(),
                     contentPadding = PaddingValues(bottom = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {

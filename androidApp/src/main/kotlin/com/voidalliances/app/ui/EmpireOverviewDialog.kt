@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -95,13 +96,14 @@ fun EmpireOverviewDialog(
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(10.dp),
+            fillHeight = true,
             frameRes = R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .heightIn(max = (maxHeight * 0.91f).coerceAtLeast(240.dp)),
+                .fillMaxHeight(visorModalHeightFraction()),
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 VisorModalHeader(
@@ -133,7 +135,7 @@ fun EmpireOverviewDialog(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
+                        .weight(1f)
                         .scrollEdgeFade(),
                     contentPadding = PaddingValues(bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),

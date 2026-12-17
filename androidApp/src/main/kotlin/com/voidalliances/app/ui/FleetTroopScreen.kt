@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -238,20 +239,19 @@ fun FleetTroopScreen(
         onDismiss = onClose,
         modifier = modifier,
     ) {
-        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
-        val cardMaxWidth = if (spec.drawerTwoColumns) maxOf(spec.modalMaxWidth, 640.dp) else spec.modalMaxWidth
         VisorPanel(
             accent = accent,
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(10.dp),
+            fillHeight = true,
+            frameRes = com.voidalliances.app.R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .widthIn(max = cardMaxWidth)
-                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
+                .fillMaxHeight(visorModalHeightFraction()),
         ) {
             Column(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 // Шапка и вкладки закреплены: прокручивается только список карточек.
@@ -278,7 +278,7 @@ fun FleetTroopScreen(
                             // в фон панели без жёсткой линии обреза.
                             Modifier
                                 .fillMaxWidth()
-                                .weight(1f, fill = false)
+                                .weight(1f)
                                 .scrollEdgeFade(),
                             contentPadding = PaddingValues(bottom = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -441,7 +441,7 @@ fun FleetTroopScreen(
                         LazyColumn(
                             Modifier
                                 .fillMaxWidth()
-                                .weight(1f, fill = false)
+                                .weight(1f)
                                 .scrollEdgeFade(),
                             state = transportListState,
                             contentPadding = PaddingValues(bottom = 24.dp),
@@ -556,13 +556,14 @@ internal fun FlagshipRenameDialog(
 ) {
     var draft by remember(initialName) { mutableStateOf(initialName) }
     BackHandler(onBack = onDismiss)
-    VisorModalBackdrop(onDismiss = onDismiss, applyImePadding = true) {
+    VisorModalBackdrop(onDismiss = onDismiss, applyImePadding = true, compact = true) {
         VisorPanel(
             accent = accent,
             containerAlpha = 0.99f,
             consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
-            modifier = Modifier.fillMaxWidth(0.9f).widthIn(max = 420.dp),
+            frameRes = com.voidalliances.app.R.drawable.hud_modal_frame_compact,
+            modifier = Modifier.fillMaxWidth(visorCompactModalWidthFraction()).widthIn(max = 420.dp),
         ) {
             Column(
                 Modifier

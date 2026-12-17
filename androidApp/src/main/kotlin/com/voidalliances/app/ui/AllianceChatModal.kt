@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -138,20 +139,19 @@ fun AllianceCompactModal(
     VisorModalBackdrop(
         onDismiss = onClose,
         applyImePadding = true,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
         modifier = modifier.zIndex(30f),
     ) {
-        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
-        val maxPanelHeight = minOf(maxHeight, (maxHeight * 0.96f).coerceAtLeast(120.dp))
         VisorPanel(
             accent = accent,
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(10.dp),
+            fillHeight = true,
+            frameRes = com.voidalliances.app.R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .widthIn(max = spec.modalMaxWidth.coerceAtMost(560.dp))
-                .heightIn(max = maxPanelHeight),
+                .fillMaxHeight(visorModalHeightFraction()),
         ) {
             // Закреплённая шапка
             VisorModalHeader(

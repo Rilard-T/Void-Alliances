@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1668,21 +1669,21 @@ fun BattleSummaryDialog(
     VisorModalBackdrop(
         onDismiss = onDismiss,
         backdropAlpha = 0.86f,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
         modifier = Modifier.zIndex(40f),
     ) {
-        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
         VisorPanel(
             accent = headlineColor,
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(10.dp),
+            fillHeight = true,
+            frameRes = com.voidalliances.app.R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .widthIn(max = spec.modalMaxWidth.coerceAtMost(560.dp))
-                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
+                .fillMaxHeight(visorModalHeightFraction()),
         ) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 VisorModalHeader(
                     title = reportHeaderTitle(report),
                     subtitle = "${report.operationKind.title} · $outcome",

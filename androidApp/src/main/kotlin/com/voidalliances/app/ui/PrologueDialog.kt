@@ -65,21 +65,20 @@ fun PrologueDialog(
     VisorModalBackdrop(
         onDismiss = onClose,
         modifier = modifier.zIndex(40f),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
     ) {
-        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
-        val cardMaxWidth = if (spec.drawerTwoColumns) maxOf(spec.modalMaxWidth, 640.dp) else spec.modalMaxWidth
         VisorPanel(
             accent = accent,
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
+            fillHeight = true,
+            frameRes = com.voidalliances.app.R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .widthIn(max = cardMaxWidth)
-                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
+                .fillMaxHeight(visorModalHeightFraction()),
         ) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 VisorModalHeader(
                     title = liaisonTitle(state.player.faction),
                     subtitle = "СВЯЗНОЙ · НЕОБЯЗАТЕЛЬНЫЙ ПРОЛОГ",

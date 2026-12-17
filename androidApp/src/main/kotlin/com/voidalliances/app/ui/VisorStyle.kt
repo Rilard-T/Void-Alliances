@@ -302,16 +302,19 @@ private val LocalInsideModalBackdrop = compositionLocalOf { false }
 /** Признак компактного диалога внутри `VisorModalBackdrop`. */
 private val LocalVisorModalCompact = compositionLocalOf { false }
 
-/** [V63a] Полноэкранная доля ширины основных меню (`~0.95f` по умолчанию). */
+/** [V63c] Полноэкранная доля ширины основных меню (`~0.96f` по умолчанию). */
 @Composable
 fun visorModalWidthFraction(): Float {
     val configured = LocalHudTuner.current.modalWidthFraction
     return if (configured == HudTunerConfig.DEFAULT.modalWidthFraction) {
-        0.95f
+        0.96f
     } else {
         configured.coerceIn(0.40f, 0.98f)
     }
 }
+
+/** [V63c] Полноэкранная доля высоты основных меню (`~0.94f`). */
+fun visorModalHeightFraction(): Float = 0.94f
 
 /** [V63a] Доля ширины компактных диалогов (`ВЫХОД`, `ПОКА ВАС НЕ БЫЛО`, подтверждения). */
 fun visorCompactModalWidthFraction(): Float = 0.60f
@@ -607,12 +610,12 @@ fun nineSliceInsetsFor(@DrawableRes resId: Int): NineSliceInsets = when (resId) 
     R.drawable.hud_tab_inactive -> NineSliceInsets(12, 12, 12, 12)
     // Будущий PNG-пак окон (hud_panel_frame_bg 397×417).
     R.drawable.hud_panel_frame_bg -> NineSliceInsets(40, 40, 40, 40)
-    // [V63a] Модальные рамы, карточки и кнопки из пака V62/V63a.
-    R.drawable.hud_modal_frame_large -> NineSliceInsets(217, 165, 217, 165)
-    R.drawable.hud_modal_frame_compact -> NineSliceInsets(182, 154, 182, 154)
-    R.drawable.hud_modal_card_bg -> NineSliceInsets(57, 42, 57, 42)
-    R.drawable.hud_modal_btn_primary -> NineSliceInsets(76, 53, 76, 53)
-    R.drawable.hud_modal_btn_secondary -> NineSliceInsets(69, 46, 69, 46)
+    // [V63c] Чистый стеклянный пак V63 (androidApp/NINE_SLICE_INSETS.txt).
+    R.drawable.hud_modal_frame_large -> NineSliceInsets(32, 32, 32, 32)
+    R.drawable.hud_modal_frame_compact -> NineSliceInsets(30, 30, 30, 30)
+    R.drawable.hud_modal_card_bg -> NineSliceInsets(22, 22, 22, 22)
+    R.drawable.hud_modal_btn_primary -> NineSliceInsets(26, 26, 26, 26)
+    R.drawable.hud_modal_btn_secondary -> NineSliceInsets(24, 24, 24, 24)
     else -> NineSliceInsets(16, 16, 16, 16)
 }
 
@@ -704,6 +707,8 @@ fun VisorPanel(
     showGrid: Boolean = false,
     consumeClicks: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(10.dp),
+    /** [V63c] Растягивать внутреннюю колонку по высоте (для полноэкранных меню и шторок). */
+    fillHeight: Boolean = false,
     /** [V62c] Опциональная PNG-рамка окна (9-slice). `null` — чистое стекло. */
     @DrawableRes frameRes: Int? = null,
     frameInsets: NineSliceInsets = nineSliceInsetsFor(frameRes ?: 0),
@@ -788,7 +793,10 @@ fun VisorPanel(
                     alpha = (0.96f * baseAlpha * tuner.panelBgAlpha.coerceAtLeast(0.75f)).coerceIn(0f, 1f),
                 )
             }
-            Column(modifier = Modifier.fillMaxWidth().padding(contentPadding), content = content)
+            Column(
+                modifier = (if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth()).padding(contentPadding),
+                content = content,
+            )
         }
     }
 
@@ -799,7 +807,7 @@ fun VisorPanel(
             } else {
                 R.drawable.hud_modal_frame_large
             }
-            renderPanelBody(autoFrame, Modifier.fillMaxWidth())
+            renderPanelBody(autoFrame, if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
         }
     } else {
         val fixedFrame = frameRes ?: if (insideModal && isCompactModal) {
@@ -844,7 +852,7 @@ fun VisorModalBackdrop(
     backdropAlpha: Float = 0.78f,
     applyImePadding: Boolean = false,
     compact: Boolean = false,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+    contentPadding: PaddingValues? = null,
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
@@ -912,21 +920,33 @@ fun VisorModalBackdrop(
             LocalVisorModalCompact provides compact,
             LocalVisorModalBodyScale provides tuner.panelBodyTextScale.coerceIn(0.4f, 2.5f),
         ) {
-            val heightCap = if (compact) {
-                (screenMaxHeight * 0.72f).coerceAtLeast(180.dp)
+            val resolvedPadding = contentPadding ?: if (compact) {
+                PaddingValues(horizontal = 10.dp, vertical = 8.dp)
             } else {
-                (screenMaxHeight * 0.91f).coerceAtLeast(220.dp)
+                PaddingValues(horizontal = 4.dp, vertical = 4.dp)
             }
-            BoxWithConstraints(
-                modifier = Modifier
+            val containerMod = if (compact) {
+                val heightCap = (screenMaxHeight * 0.78f).coerceAtLeast(180.dp)
+                Modifier
                     .align(Alignment.Center)
                     .fillMaxWidth()
                     .then(if (applyImePadding) Modifier.imePadding() else Modifier)
                     .safeDrawingPadding()
-                    .padding(contentPadding)
+                    .padding(resolvedPadding)
                     .heightIn(max = heightCap)
                     .wrapContentHeight(Alignment.CenterVertically)
-                    .then(modalTransform),
+                    .then(modalTransform)
+            } else {
+                Modifier
+                    .align(Alignment.Center)
+                    .fillMaxSize()
+                    .then(if (applyImePadding) Modifier.imePadding() else Modifier)
+                    .safeDrawingPadding()
+                    .padding(resolvedPadding)
+                    .then(modalTransform)
+            }
+            BoxWithConstraints(
+                modifier = containerMod,
                 contentAlignment = contentAlignment,
                 content = content,
             )
@@ -1111,6 +1131,7 @@ fun VisorText(
     style: TextStyle = VisorType.label,
     color: Color = VisorColors.TextPrimary,
     maxLines: Int = 1,
+    softWrap: Boolean = true,
     overflow: TextOverflow = TextOverflow.Ellipsis,
 ) {
     val bodyScale = LocalVisorModalBodyScale.current
@@ -1136,6 +1157,7 @@ fun VisorText(
         modifier = modifier,
         style = resolvedStyle,
         maxLines = maxLines,
+        softWrap = softWrap,
         overflow = overflow,
     )
 }
@@ -1221,10 +1243,11 @@ fun ProfileDialog(
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(10.dp),
+            fillHeight = true,
             frameRes = R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .heightIn(max = (maxHeight * 0.91f).coerceAtLeast(220.dp)),
+                .fillMaxHeight(visorModalHeightFraction()),
         ) {
             VisorModalHeader(
                 title = player.nickname.uppercase(Locale.US),
@@ -1295,7 +1318,7 @@ fun ProfileDialog(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .weight(1f, fill = false),
+                            .weight(1f),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
@@ -1338,7 +1361,7 @@ fun ProfileDialog(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .weight(1f, fill = false)
+                            .weight(1f)
                             .verticalScroll(rememberScrollState())
                             .padding(bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1447,10 +1470,11 @@ fun CosmeticsDialog(
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
+            fillHeight = true,
             frameRes = R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .heightIn(max = (maxHeight * 0.91f).coerceAtLeast(220.dp)),
+                .fillMaxHeight(visorModalHeightFraction()),
         ) {
             VisorModalHeader(
                 title = "КОСМЕТИКА ПЛАНЕТ И ЗВЁЗД",
@@ -1463,7 +1487,7 @@ fun CosmeticsDialog(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
+                    .weight(1f)
                     .scrollEdgeFade()
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 12.dp),

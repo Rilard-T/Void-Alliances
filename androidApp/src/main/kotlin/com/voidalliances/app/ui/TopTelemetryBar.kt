@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -617,10 +618,11 @@ fun SettingsDialog(
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(10.dp),
+            fillHeight = true,
             frameRes = R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .heightIn(max = (maxHeight * 0.91f).coerceAtLeast(220.dp)),
+                .fillMaxHeight(visorModalHeightFraction()),
         ) {
             VisorModalHeader(
                 title = "НАСТРОЙКИ",
@@ -633,7 +635,7 @@ fun SettingsDialog(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
+                    .weight(1f)
                     .scrollEdgeFade()
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 6.dp),
@@ -1143,21 +1145,32 @@ fun SettingsDialog(
                     }
                 }
 
-                // Компактная строка версии сборки без англоязычных хвостов
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(VisorColors.HudSteel.copy(alpha = 0.28f)),
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 val shaLabel = if (BuildConfig.GIT_SHA == "local") "ЛОКАЛЬНАЯ" else BuildConfig.GIT_SHA.take(7)
                 VisorText(
                     "СБОРКА ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · $shaLabel · ВЫПУСК ${BuildConfig.BUILD_RUN}",
                     style = VisorType.micro,
                     color = VisorColors.TextSecondary.copy(alpha = 0.75f),
                     maxLines = 2,
+                    modifier = Modifier.weight(1f),
                 )
                 if (onRequestExit != null) {
-                    Spacer(Modifier.height(4.dp))
-                    VisorSecondaryButton(
+                    VisorDangerButton(
                         label = "ВЫЙТИ ИЗ ПРИЛОЖЕНИЯ",
                         onClick = onRequestExit,
-                        labelColor = Color(0xFFFFA8A8),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                        modifier = Modifier.heightIn(min = 28.dp),
                     )
                 }
             }

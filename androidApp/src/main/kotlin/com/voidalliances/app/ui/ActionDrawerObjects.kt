@@ -224,7 +224,7 @@ fun AnomalyActionContent(
     val orbitMs = state.balanceConfig.missions.anomalyOrbitMs
     val travelMs = if (selectedFleet.isEmpty()) 0L else Economy.anomalyTravelSeconds(distance, selectedFleet, state.player.faction, state.balanceConfig, state.techTree) * 1000L
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // Закреплённая строка статуса сигнала (без дубля заголовка ActionDrawer).
         Row(
             Modifier.fillMaxWidth(),
@@ -251,10 +251,10 @@ fun AnomalyActionContent(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .scrollEdgeFade(height = 10.dp)
+                .scrollEdgeFade(height = 8.dp)
                 .verticalScroll(bodyScroll)
-                .padding(top = 6.dp, bottom = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(top = 4.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             if (originOptions.size > 1) {
                 VisorText("ИСТОЧНИК ВЫЛЕТА", style = VisorType.label, color = accent)
@@ -505,38 +505,45 @@ fun AnomalyActionContent(
         }
 
         // Закреплённый низ: причина блокировки и кнопка запуска вылета.
-        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-        val anomalyHint = when {
-            displayShips.isEmpty() -> "ЗАБЛОКИРОВАНО: НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}"
-            !canLaunch -> "ЗАБЛОКИРОВАНО: ВЫБЕРИТЕ ХОТЯ БЫ ОДИН КОРАБЛЬ"
-            missingRequired -> "ЗАБЛОКИРОВАНО: НУЖНЫ ${anomaly.requiredShipClasses.joinToString(", ") { it.displayName }}"
-            !peaceful && !hasFlagship -> "ЗАБЛОКИРОВАНО: НУЖЕН НОСИТЕЛЬ-ФЛАГМАН В СОСТАВЕ"
-            !peaceful && !hasCombatShip -> "ЗАБЛОКИРОВАНО: НУЖЕН БОЕВОЙ КОРАБЛЬ"
-            else -> null
-        }
-        if (anomalyHint != null) {
-            VisorText(anomalyHint, style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
-        }
-        val launchEnabled = canLaunch && !missingRequired &&
-            (peacefulWithoutFlagship || (hasFlagship && hasCombatShip))
-        if (peaceful) {
-            // [V47] Тактическая палитра Visor HUD v2.2: глубокий сине-стальной
-            // фон и циановая обводка вместо фиолетовой заливки.
-            VisorGlassButton(
-                label = "СБОР / ИССЛЕДОВАНИЕ",
-                accent = VisorColors.AccentPrimary,
-                enabled = launchEnabled,
-                onClick = { onRaid(selectedOrigin, selectedFleet) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
-            )
-        } else {
-            VisorPrimaryButton(
-                label = "БОЕВОЙ ВЫЛЕТ (PvE)",
-                accent = accent,
-                enabled = launchEnabled,
-                onClick = { onRaid(selectedOrigin, selectedFleet) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
-            )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+            val anomalyHint = when {
+                displayShips.isEmpty() -> "ЗАБЛОКИРОВАНО: НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}"
+                !canLaunch -> "ЗАБЛОКИРОВАНО: ВЫБЕРИТЕ ХОТЯ БЫ ОДИН КОРАБЛЬ"
+                missingRequired -> "ЗАБЛОКИРОВАНО: НУЖНЫ ${anomaly.requiredShipClasses.joinToString(", ") { it.displayName }}"
+                !peaceful && !hasFlagship -> "ЗАБЛОКИРОВАНО: НУЖЕН НОСИТЕЛЬ-ФЛАГМАН В СОСТАВЕ"
+                !peaceful && !hasCombatShip -> "ЗАБЛОКИРОВАНО: НУЖЕН БОЕВОЙ КОРАБЛЬ"
+                else -> null
+            }
+            if (anomalyHint != null) {
+                VisorText(anomalyHint, style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
+            }
+            val launchEnabled = canLaunch && !missingRequired &&
+                (peacefulWithoutFlagship || (hasFlagship && hasCombatShip))
+            if (peaceful) {
+                // [V47] Тактическая палитра Visor HUD v2.2: глубокий сине-стальной
+                // фон и циановая обводка вместо фиолетовой заливки.
+                VisorGlassButton(
+                    label = "СБОР / ИССЛЕДОВАНИЕ",
+                    accent = VisorColors.AccentPrimary,
+                    enabled = launchEnabled,
+                    onClick = { onRaid(selectedOrigin, selectedFleet) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
+                )
+            } else {
+                VisorPrimaryButton(
+                    label = "БОЕВОЙ ВЫЛЕТ (PvE)",
+                    accent = accent,
+                    enabled = launchEnabled,
+                    onClick = { onRaid(selectedOrigin, selectedFleet) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
+                )
+            }
         }
     }
 }
@@ -561,7 +568,7 @@ fun CitadelActionContent(
         planet.ownerId == state.player.id &&
             planet.stationedFleet.any { (ship, count) -> count > 0 && ship.hull == ShipClass.CARRIER }
     }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         VisorText(
             "МЕЖЗВЁЗДЬЕ · СИЛА ОХРАНЫ ${citadel.powerTier} · ДО ИСЧЕЗНОВЕНИЯ ${formatDuration((citadel.expiresAtMs - now).coerceAtLeast(0L))}",
             style = VisorType.micro,
@@ -650,11 +657,13 @@ fun CitadelActionContent(
                 }
             }
         }
-        VisorSecondaryButton(
-            label = "ЗАКРЫТЬ",
-            accent = accent,
-            onClick = onClose,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
-        )
+        Column(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+            VisorSecondaryButton(
+                label = "ЗАКРЫТЬ",
+                accent = accent,
+                onClick = onClose,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
+            )
+        }
     }
 }

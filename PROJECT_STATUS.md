@@ -4,9 +4,14 @@
 Лимит файла `<= 75` строк контролируется `scripts/check_locks.py`: при добавлении нового прохода переносить старые записи в `CHANGELOG.md`.
 
 ## Текущее состояние (`main`)
-- **Последний проход:** `[V63b]` (`verify.sh`: `check_locks.py OK`, `gradle test --offline: 413 PASSED`, `compileDebugKotlin --offline: OK`).
-- **Активный HUD:** гибридный Visor HUD + 7 PNG-модалок (`NineSliceImage`, инсеты в `androidApp/NINE_SLICE_INSETS.txt`), `HudTunerConfig DEFAULTS_VERSION = 11` (`TUNER` сохранён), постоянный док `ГАЛАКТИКА | СИСТЕМА | ИМПЕРИЯ` (`currentSystemId`).
+- **Последний проход:** `[V63c]` (`verify.sh` с `UNLOCK=bottom-dock-orb`: `check_locks.py OK`, `gradle test --offline: BUILD SUCCESSFUL`, `compileDebugKotlin --offline: BUILD SUCCESSFUL`).
+- **Активный HUD:** чистый стеклянный пак V63 (`NineSliceImage`, инсеты в `androidApp/NINE_SLICE_INSETS.txt`), полноэкранные меню (`0.96f × 0.94f`), `HudTunerConfig DEFAULTS_VERSION = 11`, постоянный док `ГАЛАКТИКА | СИСТЕМА | ИМПЕРИЯ`.
 - **Замки регрессий:** `.agents/locked_files.txt` (`StarSystemRenderer.kt`, `SystemCameraController.kt`, `Shaders.kt`) и `// @LOCKED` в `HudChrome.kt` (`bottom-dock-orb`, `top-right-buttons`).
+
+## `[V63c]` — стеклянный пак V63, полный экран 96%×94% и фиксы `140968.mp4`
+- **Стеклянный пак V63 и док:** `NINE_SLICE_INSETS.txt` перенесён в `androidApp/`, инсеты в `VisorStyle.kt` обновлены под чистые стеклянные PNG (`32/30/22/26/24 px`); убрано принудительное свечение активного крыла дока (строго по `glowAlpha`), подпись `СИСТЕМА` посажена внутрь кольца `hud_dock_orb_ring`.
+- **Полноэкранные меню:** `VisorModalBackdrop` и основные модальные окна (`КОНТРАКТЫ`, `ТЕХНОЛОГИИ`, `ЖУРНАЛ`, `ФЛОТ`, `ECHO`, `ИМПЕРИЯ`, `НАСТРОЙКИ`, `АЛЬЯНС`, `ПРОЛОГ`, `DEV`) переведены на `~0.96f × ~0.94f` (`hud_modal_frame_large`), компактные диалоги оставлены на `hud_modal_frame_compact`.
+- **Фиксы `2b3453e`:** на `БАЗЕ` опущен низ панели до `8 dp` и уплотнены строки (`35 dp`), стрелки `<`/`>` вокруг полного имени планеты; плавный подлёт камеры при выборе колонии из `ИМПЕРИИ`; фильтр пустых отчётов `ОНЛАЙН: ОФФЛАЙН ЗА N МИН`; закреплённая нижняя кнопка в карточках планет/аномалий и `ВЫЙТИ ИЗ ПРИЛОЖЕНИЯ` в футере `НАСТРОЕК`.
 
 ## `[V63b]` — контент модалок, карточки вылета, тупики, журнал, `ruPlural`, сплэш
 - Починен `matchParentSize()` в `VisorPressSurface`, восстановлены `КОНТРАКТЫ`, `ТЕХНОЛОГИИ`, `ФЛОТ`, `АСТЕРОИДНЫЙ ТАЙНИК`, `ИСТОЧНИК ВЫЛЕТА` и `ECHO`.
@@ -16,9 +21,6 @@
 - 7 новых PNG через `NineSliceImage`; разделены полноэкранные меню и компактные диалоги, заголовки `13.5 sp` без `|`, выход в `НАСТРОЙКАХ`.
 - Фиксированный док `ГАЛАКТИКА | СИСТЕМА | ИМПЕРИЯ` + `currentSystemId` + карусели `<`/`>`, адаптивный `SciFiTopBar` + 3-сек тултип, `scripts/check_locks.py`.
 
-## `[V62c]` — чистка Visor HUD и 9-slice кэш
-- Удалён старый слой `VisorSideBrackets`, исправлен клип круга дока, добавлен кэшируемый `NineSliceImage`.
-
-## Следующий шаг (`[V63c]`)
+## Следующий шаг
 - 3D-проход: облака по биомам, мягкие френелевские атмосферы, контраст `RHEA 2`, корона звезды, `VEGA DRIFT`, `KRIOS 1`, туманности и зоны альянсов `ГАЛАКТИКИ`.
 - Правки в `StarSystemRenderer.kt`, `SystemCameraController.kt`, `Shaders.kt` выполнять только с явным `UNLOCK`.

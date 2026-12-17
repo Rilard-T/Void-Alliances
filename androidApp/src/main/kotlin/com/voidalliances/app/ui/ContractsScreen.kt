@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -95,26 +96,19 @@ fun ContractsScreen(
     BackHandler(onBack = onClose)
 
     VisorModalBackdrop(onDismiss = onClose, modifier = modifier) {
-        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
-        val cardMaxWidth = if (spec.drawerTwoColumns) maxOf(spec.modalMaxWidth, 640.dp) else spec.modalMaxWidth
         VisorPanel(
             accent = accent,
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(10.dp),
-            // [V62b] Фиксированный адаптивный диапазон высоты: окно сразу
-            // раскрывается на 0.62..0.82 экрана и показывает 2–3 карточки
-            // контрактов вместо схлопнутой полоски в одну строку.
+            fillHeight = true,
+            frameRes = com.voidalliances.app.R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .widthIn(max = cardMaxWidth)
-                .heightIn(
-                    min = (maxHeight * 0.62f).coerceAtLeast(200.dp),
-                    max = (maxHeight * 0.91f).coerceAtLeast(240.dp),
-                ),
+                .fillMaxHeight(visorModalHeightFraction()),
         ) {
             Column(
-                Modifier.fillMaxWidth().weight(1f),
+                Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 // [CT-01] Сводка активного контракта всегда строится из живого
@@ -447,14 +441,15 @@ private fun DeclineConfirmCard(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    VisorModalBackdrop(onDismiss = onCancel) {
+    VisorModalBackdrop(onDismiss = onCancel, compact = true) {
         VisorPanel(
             accent = VisorColors.Danger,
             containerAlpha = 0.99f,
             consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
+            frameRes = com.voidalliances.app.R.drawable.hud_modal_frame_compact,
             modifier = Modifier
-                .fillMaxWidth(0.86f)
+                .fillMaxWidth(visorCompactModalWidthFraction())
                 .widthIn(max = 420.dp),
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {

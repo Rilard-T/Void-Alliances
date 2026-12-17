@@ -117,7 +117,8 @@ fun ActionDrawer(
             containerAlpha = 0.97f,
             chamfer = 10.dp,
             consumeClicks = true,
-            contentPadding = PaddingValues(10.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            fillHeight = true,
             modifier = Modifier
                 .fillMaxWidth(widthFraction)
                 .widthIn(min = minWidth, max = maxWidth)
@@ -128,7 +129,7 @@ fun ActionDrawer(
             ) {
                 Column(
                     Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     VisorModalHeader(
                         title = headerTitle ?: "ПАНЕЛЬ",

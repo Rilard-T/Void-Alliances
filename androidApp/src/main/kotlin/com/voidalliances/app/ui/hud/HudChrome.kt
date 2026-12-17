@@ -1184,6 +1184,7 @@ fun BottomDockOrb(
     modifier: Modifier = Modifier,
     size: Dp = 58.dp,
     active: Boolean = true,
+    labelScale: Float = 1f,
     onClick: (() -> Unit)? = null,
 ) {
     val orbTune = LocalHudTuner.current.dockOrb
@@ -1258,12 +1259,25 @@ fun BottomDockOrb(
         )
         HudAssetIcon(
             icon,
-            (size * 0.48f).coerceAtLeast(28.dp) * orbTune.iconScale,
+            (size * 0.34f).coerceAtLeast(24.dp) * orbTune.iconScale,
             alpha = if (active) 1f else 0.78f,
             modifier = Modifier.offset(
                 x = (orbTune.contentOffsetX + orbTune.iconOffsetX).dp,
-                y = (orbTune.contentOffsetY + orbTune.iconOffsetY).dp,
+                y = (orbTune.contentOffsetY + orbTune.iconOffsetY - 8f).dp,
             ),
+        )
+        ChromeLabel(
+            text = label,
+            style = HudType.Tab,
+            color = if (active) HudTokens.BorderActive else HudTokens.TextSecondary,
+            scale = labelScale * orbTune.textScale,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = size * 0.20f)
+                .offset(
+                    x = (orbTune.contentOffsetX + orbTune.textOffsetX).dp,
+                    y = (-(orbTune.contentOffsetY + orbTune.textOffsetY * 0.75f)).dp,
+                ),
         )
     }
 }
@@ -1493,7 +1507,7 @@ fun UnifiedBottomDock(
             if (!wingsTune.useAsset) {
                 run {
                     val path = leftWingPath()
-                    val leftGlow = if (galaxyActive) maxOf(glowFactor, 0.45f) else glowFactor
+                    val leftGlow = if (galaxyActive) glowFactor else glowFactor * 0.65f
                     if (leftGlow > 0.01f) {
                         drawPath(
                             path,
@@ -1510,7 +1524,7 @@ fun UnifiedBottomDock(
                 }
                 run {
                     val path = rightWingPath()
-                    val rightGlow = if (empireActive) maxOf(glowFactor, 0.45f) else glowFactor
+                    val rightGlow = if (empireActive) glowFactor else glowFactor * 0.65f
                     if (rightGlow > 0.01f) {
                         drawPath(
                             path,
@@ -1526,7 +1540,7 @@ fun UnifiedBottomDock(
                     )
                 }
             } else {
-                val leftGlow = if (galaxyActive) maxOf(glowFactor, 0.40f) else glowFactor
+                val leftGlow = if (galaxyActive) glowFactor else glowFactor * 0.65f
                 if (leftGlow > 0.01f) {
                     drawPath(
                         leftWingPath(),
@@ -1534,7 +1548,7 @@ fun UnifiedBottomDock(
                         style = Stroke(width = 10.dp.toPx()),
                     )
                 }
-                val rightGlow = if (empireActive) maxOf(glowFactor, 0.40f) else glowFactor
+                val rightGlow = if (empireActive) glowFactor else glowFactor * 0.65f
                 if (rightGlow > 0.01f) {
                     drawPath(
                         rightWingPath(),
@@ -1623,13 +1637,14 @@ fun UnifiedBottomDock(
             }
         }
         Box(Modifier.matchParentSize()) {
-            // Центральный шар: всегда `СИСТЕМА`.
+            // Центральный шар: всегда `СИСТЕМА` (иконка + подпись внутри кольца).
             val orbCx = cxDp + tuner.dockOrbOffsetX + orbTune.offsetX
             val orbTopDp = dockHeightDp - orbCenterFromBottom + tuner.dockOrbOffsetY + orbTune.offsetY - orbSizeDp / 2f
             BottomDockOrb(
                 icon = HudAssets.ModeSystem,
                 label = HudTab.SYSTEM.label,
                 active = systemActive,
+                labelScale = labelScale,
                 onClick = { onSelect(HudTab.SYSTEM) },
                 modifier = Modifier
                     .offset(
@@ -1643,36 +1658,6 @@ fun UnifiedBottomDock(
                     .tunerTarget(TunerTarget.DOCK_ORB),
                 size = orbSizeDp.dp,
             )
-            // Подпись центрального слота `СИСТЕМА` строго на одной линии с крыльями.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .offset(
-                        x = (tuner.dockOffsetX + orbTune.textOffsetX + orbTune.contentOffsetX).dp,
-                        y = (-(DOCK_CONTENT_LIFT_DP + orbTune.textOffsetY + orbTune.contentOffsetY)).dp,
-                    )
-                    .padding(
-                        start = orbTune.paddingH.coerceAtLeast(0f).dp,
-                        end = orbTune.paddingH.coerceAtLeast(0f).dp,
-                        bottom = DOCK_LABEL_BOTTOM_DP.dp,
-                    )
-                    .width(180.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {
-                        TacticalAudioEngine.play(TacticalSound.UI_TAP)
-                        onSelect(HudTab.SYSTEM)
-                    },
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                ChromeLabel(
-                    HudTab.SYSTEM.label,
-                    HudType.Tab,
-                    color = if (systemActive) HudTokens.BorderActive else HudTokens.TextSecondary,
-                    scale = labelScale * orbTune.textScale,
-                )
-            }
             // Левое крыло: всегда `ГАЛАКТИКА`.
             Box(
                 Modifier
@@ -1720,6 +1705,18 @@ fun UnifiedBottomDock(
                                 y = (-(DOCK_CONTENT_LIFT_DP + wingsTune.textOffsetY + wingsTune.contentOffsetY)).dp,
                             ),
                         )
+                        if (galaxyActive) {
+                            Box(
+                                Modifier
+                                    .offset(
+                                        x = (wingsTune.textOffsetX + wingsTune.contentOffsetX).dp,
+                                        y = (-(DOCK_CONTENT_LIFT_DP + wingsTune.textOffsetY + wingsTune.contentOffsetY)).dp,
+                                    )
+                                    .width(26.dp)
+                                    .height(1.5.dp)
+                                    .background(HudTokens.BorderActive.copy(alpha = 0.78f)),
+                            )
+                        }
                     }
                 }
             }
@@ -1770,6 +1767,18 @@ fun UnifiedBottomDock(
                                 y = (-(DOCK_CONTENT_LIFT_DP + wingsTune.textOffsetY + wingsTune.contentOffsetY)).dp,
                             ),
                         )
+                        if (empireActive) {
+                            Box(
+                                Modifier
+                                    .offset(
+                                        x = (wingsTune.textOffsetX + wingsTune.contentOffsetX).dp,
+                                        y = (-(DOCK_CONTENT_LIFT_DP + wingsTune.textOffsetY + wingsTune.contentOffsetY)).dp,
+                                    )
+                                    .width(26.dp)
+                                    .height(1.5.dp)
+                                    .background(HudTokens.BorderActive.copy(alpha = 0.78f)),
+                            )
+                        }
                     }
                     if (empireColonyCount > 0 || empireAlertLevel != EmpireAlertLevel.NONE) {
                         Row(
