@@ -1,10 +1,20 @@
 package com.voidalliances.app.ui.hud
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -29,8 +39,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,18 +66,25 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.voidalliances.app.R
 import com.voidalliances.app.ui.NineSliceImage
+import com.voidalliances.app.ui.VisorIcon
+import com.voidalliances.app.ui.VisorIcons
 import com.voidalliances.app.ui.nineSliceInsetsFor
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.app.audio.TacticalAudioEngine
@@ -187,21 +211,21 @@ private class DockWingsClipShape : Shape {
 
 private val DOCK_WINGS_CLIP_SHAPE = DockWingsClipShape()
 
-/** [V61] Половина PNG дока (левая/правая): крылья слушают свои offset независимо. */
+/** [V63a] Половина PNG дока: вырезает центральную арку целиком, оставляя только крылья. */
 private class DockHalfClipShape(private val rightHalf: Boolean) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val top = size.height * 0.36f
-        val mid = size.width / 2f
         val path = Path().apply {
             if (rightHalf) {
-                moveTo(mid, top)
-                lineTo(size.width, top)
+                val left = size.width * 0.645f
+                moveTo(left, 0f)
+                lineTo(size.width, 0f)
                 lineTo(size.width, size.height)
-                lineTo(mid, size.height)
+                lineTo(left, size.height)
             } else {
-                moveTo(0f, top)
-                lineTo(mid, top)
-                lineTo(mid, size.height)
+                val right = size.width * 0.355f
+                moveTo(0f, 0f)
+                lineTo(right, 0f)
+                lineTo(right, size.height)
                 lineTo(0f, size.height)
             }
             close()
@@ -292,8 +316,10 @@ object HudAssets {
     val TopResourcesBg = R.drawable.hud_top_resources_bg
     val TopProfileBg = R.drawable.hud_top_profile_bg
     val BottomDockBg = R.drawable.hud_bottom_dock_bg
+    val DockOrbRing = R.drawable.hud_dock_orb_ring
     val FleetCardBg = R.drawable.hud_fleet_card_bg
     val PanelFrameBg = R.drawable.hud_panel_frame_bg
+    val ModalCloseBg = R.drawable.hud_modal_close_bg
 
     // Визорные вставки
     val VisorRailLeft = R.drawable.hud_visor_rail_left
@@ -423,6 +449,7 @@ private fun ChromeLabel(
     modifier: Modifier = Modifier,
     color: Color? = null,
     scale: Float = 1f,
+    overflow: TextOverflow = TextOverflow.Ellipsis,
 ) {
     val sized = if (scale == 1f) style else style.copy(fontSize = style.fontSize * scale)
     BasicText(
@@ -431,6 +458,7 @@ private fun ChromeLabel(
         style = if (color == null) sized else sized.copy(color = color),
         maxLines = 1,
         softWrap = false,
+        overflow = overflow,
     )
 }
 
@@ -550,12 +578,12 @@ data class HudChromeAction(
     val untinted: Boolean = false,
 )
 
+/** [V63a] Уровень статуса империи для маячка на крыле `ИМПЕРИЯ`. */
+enum class EmpireAlertLevel { NONE, AMBER, RED }
+
 /**
  * Верхний бар V41: профиль и контекст слева, трапеция ресурсов по центру,
  * ряд скошенных кнопок справа. Высота роли `46 dp`.
- *
- * Панель уходит от вырезов экрана и закруглений: `safeDrawing` плюс внешний
- * отступ `14 x 8 dp`.
  */
 @Composable
 fun SciFiTopBar(
@@ -570,12 +598,18 @@ fun SciFiTopBar(
     onProfileClick: () -> Unit = {},
     /** `Σ`: суммарный склад империи. `null` — значка нет (`БАЗА`). */
     onSigmaClick: (() -> Unit)? = null,
+    /** [V63a] Показывать ли значок `Σ` (скрыт на экране `БАЗА`). */
+    showSigma: Boolean = (onSigmaClick != null),
+    /** [V63a] Сводка добычи/склада для 3-секундного тултипа по тапу на ресурсы. */
+    productionTooltipText: String? = null,
+    /** [V63a] Стрелки перелистывания систем на экране `СИСТЕМА`. */
+    onPrevContext: (() -> Unit)? = null,
+    onNextContext: (() -> Unit)? = null,
     /** [V43] Сколько скошенных кнопок помещается: `4` на `СИСТЕМЕ`/`БАЗЕ`, `6` на `ГАЛАКТИКЕ`. */
     maxActions: Int = MAX_TOP_ACTIONS,
 ) {
     // [V44] Живые метрики верхнего бара из `HUD & 3D TUNER`.
     val tuner = LocalHudTuner.current
-    val barHeight = tuner.topBarHeightDp.dp
     val resTune = tuner.resourcesBar
     val profTune = tuner.profileBlock
     val tbTune = tuner.topRightButtons
@@ -586,70 +620,57 @@ fun SciFiTopBar(
     // [V44c] Ряд кнопок экрана `ГАЛАКТИКА` (6 кнопок) — масштаб из вкладки
     // `ГАЛАКТИКА`; на 4 кнопках `СИСТЕМЫ`/`БАЗЫ` масштаб не меняется.
     val tabsScale = if (maxActions > 4) tuner.galaxyTabsScale.coerceIn(0.4f, 2.5f) else 1f
-    BoxWithConstraints(
+    val topBtnHeightDp = if (tbTune.height > 0f) tbTune.height else tuner.topButtonsSizeDp * tabsScale
+    val barHeightDp = maxOf(tuner.topBarHeightDp, tuner.resHeightDp, tuner.topButtonsSizeDp, topBtnHeightDp)
+
+    var showTooltip by remember { mutableStateOf(false) }
+    var tooltipSeq by remember { mutableIntStateOf(0) }
+    LaunchedEffect(showTooltip, tooltipSeq) {
+        if (showTooltip) {
+            delay(3000L)
+            showTooltip = false
+        }
+    }
+
+    SubcomposeLayout(
         modifier = modifier
             .fillMaxWidth()
-            // [V45] Без системного safeDrawing: отступ HUD только через tuner.safeLeftDp.
-            // [V44] Регулируемый safe-area: левый слот прижат к левому краю,
-            // правый — ровно к правому, без пустой дыры справа.
             .padding(
                 start = tuner.safeLeftDp.dp,
                 end = tuner.safeRightDp.dp,
                 top = tuner.topMarginDp.dp,
                 bottom = 0.dp,
             ),
-    ) {
-        // [V59a] Профиль, трапеция и кнопки — независимые слоты одного `Box`:
-        // правые кнопки `64–66 dp` высотой (`1.04 : 1` под скос) с иконками `28–30 dp`.
-        val btnScale = if (maxActions > 4) tuner.galaxyTabsScale.coerceIn(0.4f, 2.5f) else 1f
-        val tbGap = (tuner.topButtonsGapDp + tbTune.gap).coerceAtLeast(0f)
-        val topBtnHeightDp = if (tbTune.height > 0f) tbTune.height else tuner.topButtonsSizeDp * btnScale
-        val shownActions = actions.take(maxActions)
-        val actionCount = shownActions.size.coerceAtLeast(1)
-        // [V62c] Ширина по реальной пропорции непрозрачной области PNG.
-        val btnAspect = if (tbTune.useAsset) TOP_BTN_ASSET_ASPECT else 1.04f
-        val desiredBtnW = if (tbTune.width > 0f) tbTune.width else tuner.topButtonsSizeDp * btnAspect * btnScale
-        val buttonsBlockWidth = (
-            desiredBtnW * actionCount + tbGap * (actionCount - 1)
-            ).coerceAtMost(maxWidth.value * 0.46f)
-        val centerX = maxWidth.value / 2f
-        val profileRight = tuner.profileWidthDp + tuner.profileOffsetX.coerceAtLeast(0f)
-        val buttonsLeft = maxWidth.value - buttonsBlockWidth -
-            tuner.topButtonsOffsetX.coerceAtLeast(0f)
-        val availableHalf = minOf(
-            centerX - (profileRight + 8f),
-            (buttonsLeft - 8f) - centerX,
-        )
-        // Свободная ширина между профилем и правыми кнопками (симметрично центру).
-        val availableWidthBetweenProfileAndRightButtons = (availableHalf * 2f).coerceAtLeast(160f)
-        // [V58] Фактическая ширина экрана в dp HUD (`HudOverlay` использует referenceHeight = 640):
-        // на 20:9 это ~1422 dp, поэтому трапеция берёт ~39% ширины экрана вместо жёстких 340 dp (~24%).
-        val fullWidthHudDp = maxWidth.value + tuner.safeLeftDp + tuner.safeRightDp
-        val resWidthDp = (if (resTune.width > 0f) resTune.width else computeResTrapezoidWidthDp(fullWidthHudDp, tuner))
-            .coerceAtMost(availableWidthBetweenProfileAndRightButtons)
-            .dp
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(
-                    maxOf(tuner.topBarHeightDp, tuner.resHeightDp, tuner.topButtonsSizeDp, topBtnHeightDp).dp,
-                ),
-        ) {
-            // Слева: профиль на `hud_top_profile_bg` и контекстная подпись экрана.
-            // Слот с весом не даёт профилю заехать под трапецию.
-            val profW = if (profTune.width > 0f) profTune.width else tuner.profileWidthDp
-            val profH = if (profTune.height > 0f) profTune.height else tuner.topBarHeightDp
-            val profGap = profTune.gap.coerceAtLeast(-6f)
-            Box(Modifier.align(Alignment.CenterStart).fillMaxHeight()) {
+    ) { constraints ->
+        val maxW = constraints.maxWidth
+        val maxWDp = maxW.toDp().value
+        val barH = barHeightDp.dp.roundToPx()
+        val gapPx = 8.dp.roundToPx()
+
+        val profW = if (profTune.width > 0f) profTune.width else tuner.profileWidthDp
+        val profH = if (profTune.height > 0f) profTune.height else tuner.topBarHeightDp
+        val profGap = profTune.gap.coerceAtLeast(-6f)
+
+        val shown = actions.take(maxActions)
+        val count = shown.size.coerceAtLeast(1)
+        val tbGap = maxOf(4f, tuner.topButtonsGapDp + tbTune.gap).coerceAtMost(12f)
+        val maxButtonsW = (maxWDp * 0.44f).coerceAtLeast(140f)
+        val desiredBtnSize = if (tbTune.width > 0f) {
+            tbTune.width
+        } else if (tbTune.height > 0f) {
+            tbTune.height
+        } else {
+            tuner.topButtonsSizeDp * tabsScale
+        }
+        val maxSlotBtnSize = ((maxButtonsW - tbGap * (count - 1)) / count).coerceAtLeast(26f)
+        val btnSizeDp = minOf(desiredBtnSize, maxSlotBtnSize)
+        val buttonsBlockWidthDp = btnSizeDp * count + tbGap * (count - 1)
+
+        val profilePlaceables = subcompose("profile") {
             HudPressSurface(
                 onClick = onProfileClick,
-                // Ширина по тексту, но не шире слота: длинное имя не заходит
-                // под трапецию ресурсов.
-                modifier = Modifier.align(Alignment.CenterStart)
-                    .widthIn(
-                        min = (profW * 0.8f).dp,
-                        max = profW.dp,
-                    )
+                modifier = Modifier
+                    .widthIn(min = (profW * 0.8f).dp, max = profW.dp)
                     .height(profH.dp)
                     .offset(
                         x = (tuner.profileOffsetX + profTune.offsetX).dp,
@@ -664,9 +685,6 @@ fun SciFiTopBar(
                     .tunerTarget(TunerTarget.PROFILE),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                // [V60b] Живой переключатель: PNG `hud_top_profile_bg` / стекло Compose.
-                // [V61] `bgAlpha` — альфа подложки, `glowAlpha` — свечение,
-                // `bgScaleX/Y` — только масштаб подложки.
                 Box(
                     Modifier
                         .matchParentSize()
@@ -697,11 +715,13 @@ fun SciFiTopBar(
                             translationY = profTune.contentOffsetY.dp.toPx()
                         }
                         .padding(
-                            horizontal = (12f + profGap + profTune.paddingH).coerceAtLeast(0f).dp,
-                            vertical = profTune.paddingV.coerceAtLeast(0f).dp,
+                            start = (12f + profGap + profTune.paddingH).coerceAtLeast(4f).dp,
+                            end = (16f + profGap + profTune.paddingH).coerceAtLeast(14f).dp,
+                            top = profTune.paddingV.coerceAtLeast(0f).dp,
+                            bottom = profTune.paddingV.coerceAtLeast(0f).dp,
                         ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy((10f + profGap).coerceAtLeast(0f).dp),
+                    horizontalArrangement = Arrangement.spacedBy((9f + profGap).coerceAtLeast(2f).dp),
                 ) {
                     HudGlyph(
                         HudIcons.Emblem,
@@ -714,21 +734,58 @@ fun SciFiTopBar(
                     )
                     Column(
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .offset(x = profTune.textOffsetX.dp, y = profTune.textOffsetY.dp)
-                            .padding(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                            .padding(vertical = 3.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         ChromeLabel(
                             playerTitle,
                             HudType.Heading,
                             scale = profileText * tuner.profileScale * profTune.textScale,
                         )
-                        ChromeLabel(
-                            contextLabel,
-                            HudType.Caption,
-                            color = HudTokens.TextSecondary,
-                            scale = profileText * tuner.profileScale * profTune.textScale * 1.04f,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            ChromeLabel(
+                                contextLabel,
+                                HudType.Caption.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                                color = HudTokens.TextSecondary,
+                                scale = profileText * tuner.profileScale * profTune.textScale,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (onPrevContext != null && onNextContext != null) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    @Composable
+                                    fun stepChip(glyph: String, onStep: () -> Unit) {
+                                        Box(
+                                            Modifier
+                                                .size(18.dp)
+                                                .clip(CutCornerShape(3.dp))
+                                                .background(Color(0xCC0A1926))
+                                                .border(0.8.dp, VISOR_STEEL_EDGE.copy(alpha = 0.55f), CutCornerShape(3.dp))
+                                                .clickable {
+                                                    TacticalAudioEngine.play(TacticalSound.UI_TAP)
+                                                    onStep()
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            BasicText(
+                                                text = glyph,
+                                                style = HudType.Micro.copy(
+                                                    fontSize = 10.sp,
+                                                    color = HudTokens.TextPrimary,
+                                                ),
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                    stepChip("<", onPrevContext)
+                                    stepChip(">", onNextContext)
+                                }
+                            }
+                        }
                     }
                 }
                 if (profileAlert) {
@@ -738,19 +795,164 @@ fun SciFiTopBar(
                     )
                 }
             }
-            }
+        }.map { it.measure(Constraints(maxWidth = maxW, maxHeight = barH)) }
 
-            // Центр: трапеция ресурсов. Ширина/высота/сдвиг — только из тюнера;
-            // контур и стык с верхней линией визора рисуются по тем же размерам,
-            // `resOffsetX/Y` сдвигает всю трапецию целиком.
+        val buttonsPlaceables = subcompose("buttons") {
+            // @LOCKED(id=top-right-buttons)
+            Box(
+                Modifier
+                    .width(buttonsBlockWidthDp.dp)
+                    .height(barHeightDp.dp)
+                    .offset(
+                        x = (tuner.topButtonsOffsetX + tbTune.offsetX).dp,
+                        y = (tuner.topButtonsOffsetY + tbTune.offsetY).dp,
+                    )
+                    .graphicsLayer {
+                        alpha = tbTune.alpha
+                        val s = tbTune.effScale(tuner)
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .tunerTarget(TunerTarget.TOP_BUTTONS),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                val iconSizeDp = ((btnSizeDp * 0.44f).coerceIn(16f, 32f) * tbTune.iconScale).dp
+                Row(
+                    modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(tbGap.dp, Alignment.End),
+                ) {
+                    shown.forEach { action ->
+                        HudPressSurface(
+                            onClick = action.onClick,
+                            modifier = Modifier
+                                .size(btnSizeDp.dp)
+                                .tunerGlow(
+                                    if (action.active) maxOf(tbTune.glowAlpha, 0.35f) else tbTune.glowAlpha,
+                                    4f,
+                                    6f,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(Modifier.matchParentSize()) {
+                                if (tbTune.useAsset) {
+                                    Image(
+                                        painter = painterResource(HudAssets.ModalCloseBg),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Fit,
+                                        alpha = tbTune.bgAlpha.coerceIn(0f, 1f),
+                                        modifier = Modifier.matchParentSize().bgScaled(tbTune),
+                                    )
+                                } else {
+                                    Box(Modifier.matchParentSize().bgScaled(tbTune)) {
+                                        GlassPanelBg(
+                                            CircleShape,
+                                            tbTune.bgAlpha,
+                                            tbTune.borderAlpha,
+                                            Modifier.matchParentSize(),
+                                        )
+                                    }
+                                }
+                                if (action.active) {
+                                    Box(
+                                        Modifier
+                                            .matchParentSize()
+                                            .padding(4.dp)
+                                            .border(
+                                                1.dp,
+                                                HudTokens.BorderActive.copy(alpha = 0.72f),
+                                                CutCornerShape(6.dp),
+                                            ),
+                                    )
+                                }
+                            }
+                            Row(
+                                Modifier
+                                    .graphicsLayer {
+                                        translationX = tbTune.contentOffsetX.dp.toPx()
+                                        translationY = tbTune.contentOffsetY.dp.toPx()
+                                    }
+                                    .padding(
+                                        horizontal = (4f + tbTune.paddingH).coerceAtLeast(0f).dp,
+                                        vertical = tbTune.paddingV.coerceAtLeast(0f).dp,
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                val iconModifier = Modifier.offset(
+                                    x = tbTune.iconOffsetX.dp,
+                                    y = tbTune.iconOffsetY.dp,
+                                )
+                                if (action.untinted) {
+                                    HudAssetIcon(action.icon, iconSizeDp, iconModifier)
+                                } else {
+                                    HudGlyph(
+                                        action.icon,
+                                        iconSizeDp,
+                                        if (action.active) HudTokens.BorderActive else HudTokens.TextPrimary,
+                                        iconModifier,
+                                    )
+                                }
+                                action.label?.let {
+                                    ChromeLabel(
+                                        it,
+                                        HudType.Tab,
+                                        color = HudTokens.TextPrimary,
+                                        scale = labelText * tbTune.textScale,
+                                        modifier = Modifier.offset(
+                                            x = tbTune.textOffsetX.dp,
+                                            y = tbTune.textOffsetY.dp,
+                                        ),
+                                    )
+                                }
+                            }
+                            val counter = action.counter
+                            if (counter != null) {
+                                Box(
+                                    Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp)
+                                        .widthIn(min = 16.dp).height(16.dp)
+                                        .background(HudTokens.BadgeAlert, CircleShape)
+                                        .padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    ChromeLabel(counter, HudType.Micro, color = Color.White, scale = 1.05f)
+                                }
+                            } else if (action.alert) {
+                                Box(
+                                    Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp)
+                                        .size(8.dp)
+                                        .background(HudTokens.BadgeAlert, CircleShape),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            // @END-LOCKED
+        }.map { it.measure(Constraints(maxWidth = maxW, maxHeight = barH)) }
+
+        val profileW = profilePlaceables.maxOfOrNull { it.width } ?: 0
+        val buttonsW = buttonsPlaceables.maxOfOrNull { it.width } ?: 0
+        val profOffsetXPx = (tuner.profileOffsetX + profTune.offsetX).dp.roundToPx()
+        val btnOffsetXPx = (tuner.topButtonsOffsetX + tbTune.offsetX).dp.roundToPx()
+        val leftObstacleEnd = (profileW + profOffsetXPx).coerceAtLeast(0)
+        val rightObstacleStart = (maxW - buttonsW + btnOffsetXPx).coerceAtMost(maxW)
+        val leftEdge = (leftObstacleEnd + gapPx).coerceAtMost(maxW)
+        val rightEdge = (rightObstacleStart - gapPx).coerceAtLeast(leftEdge)
+        val availResPx = (rightEdge - leftEdge).coerceAtLeast(136.dp.roundToPx())
+
+        val fullWidthHudDp = maxWDp + tuner.safeLeftDp + tuner.safeRightDp
+        val desiredResWidthDp = if (resTune.width > 0f) resTune.width else computeResTrapezoidWidthDp(fullWidthHudDp, tuner)
+        val desiredResPx = desiredResWidthDp.dp.roundToPx().coerceAtLeast(1)
+        val actualResPx = minOf(desiredResPx, availResPx)
+        val actualResDp = actualResPx.toDp()
+        val compactScale = (actualResPx.toFloat() / desiredResPx.toFloat()).coerceIn(0.60f, 1f)
+
+        val resPlaceables = subcompose("resources") {
+            val resInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .offset(
-                        x = (tuner.resOffsetX + resTune.offsetX).dp,
-                        y = (tuner.resOffsetY + resTune.offsetY - tuner.topMarginDp).dp,
-                    )
-                    .width(resWidthDp)
+                    .width(actualResDp)
                     .height(resHeight)
                     .graphicsLayer {
                         alpha = resTune.alpha
@@ -759,9 +961,16 @@ fun SciFiTopBar(
                         scaleY = s
                     }
                     .tunerTarget(TunerTarget.RESOURCES)
+                    .clickable(
+                        interactionSource = resInteraction,
+                        indication = null,
+                        enabled = !productionTooltipText.isNullOrBlank(),
+                    ) {
+                        TacticalAudioEngine.play(TacticalSound.UI_TAP)
+                        showTooltip = !showTooltip
+                        tooltipSeq++
+                    }
                     .drawBehind {
-                        // [V60a] На реальном PNG `hud_top_resources_bg` остаётся только
-                        // мягкое нижнее свечение трапеции — акцент стиля визора.
                         val w = size.width
                         val h = size.height
                         val slant = minOf(24.dp.toPx(), w * 0.085f)
@@ -840,8 +1049,8 @@ fun SciFiTopBar(
                         )
                     }
                 }
-                // `Σ`, `MTL`, `GAS`, `CRY`, `VC` равномерно по внутренней ширине
-                // на всех экранах (включая `БАЗУ`).
+                val itemScale = compactScale.coerceAtLeast(0.74f)
+                val horizPad = ((24f * compactScale) + resTune.gap * 0.5f + resTune.paddingH).coerceAtLeast(4f).dp
                 Row(
                     Modifier
                         .fillMaxSize()
@@ -850,35 +1059,35 @@ fun SciFiTopBar(
                             translationY = resTune.contentOffsetY.dp.toPx()
                         }
                         .padding(
-                            horizontal = (26f + resTune.gap + resTune.paddingH).coerceAtLeast(2f).dp,
+                            horizontal = horizPad,
                             vertical = resTune.paddingV.coerceAtLeast(0f).dp,
                         ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    val resSigmaDp = (tuner.resSigmaSizeDp * resTune.iconScale).dp
-                    val resIconDp = (tuner.resIconSizeDp * resTune.iconScale).dp
-                    HudPressSurface(
-                        onClick = onSigmaClick,
-                        modifier = Modifier
-                            .offset(x = resTune.iconOffsetX.dp, y = resTune.iconOffsetY.dp)
-                            .size(resSigmaDp + 2.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                    val resSigmaDp = (tuner.resSigmaSizeDp * resTune.iconScale * itemScale).dp
+                    val resIconDp = (tuner.resIconSizeDp * resTune.iconScale * itemScale).dp
+                    if (showSigma) {
                         Box(
                             Modifier
+                                .offset(x = resTune.iconOffsetX.dp, y = resTune.iconOffsetY.dp)
                                 .size(resSigmaDp)
                                 .background(VISOR_GLASS_BOTTOM.copy(alpha = 0.65f), CircleShape)
                                 .border(1.dp, VISOR_STEEL_EDGE.copy(alpha = 0.38f), CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
-                            ChromeLabel("Σ", HudType.Tab, color = HudTokens.TextPrimary, scale = resText * resTune.textScale)
+                            ChromeLabel(
+                                "Σ",
+                                HudType.Tab,
+                                color = HudTokens.TextPrimary,
+                                scale = resText * resTune.textScale * itemScale,
+                            )
                         }
                     }
                     resources.forEach { resource ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy((5f * compactScale).coerceAtLeast(2f).dp),
                         ) {
                             val iconModifier = Modifier.offset(
                                 x = resTune.iconOffsetX.dp,
@@ -893,7 +1102,7 @@ fun SciFiTopBar(
                                 resource.value,
                                 HudType.ResourceValue,
                                 color = resource.tint,
-                                scale = resText * resTune.textScale,
+                                scale = resText * resTune.textScale * itemScale,
                                 modifier = Modifier.offset(
                                     x = resTune.textOffsetX.dp,
                                     y = resTune.textOffsetY.dp,
@@ -903,145 +1112,59 @@ fun SciFiTopBar(
                     }
                 }
             }
+        }.map { it.measure(Constraints.fixedWidth(actualResPx)) }
 
-            // Справа: плотный ряд скошенных кнопок на `hud_top_btn_*`.
-            // Слот с весом прижимает кнопки к краю и держит их вне трапеции.
-            // [V46] Правые кнопки всегда управляются `TOP_BUTTONS` (`topButtonsOffsetX/Y`);
-            // `GALAXY_TABS` привязан к ряду вкладок `КОСМОС / АЛЬЯНСЫ / АКТИВНОСТЬ`.
-            BoxWithConstraints(
-                Modifier
-                    .align(Alignment.CenterEnd)
-                    .width(buttonsBlockWidth.dp)
-                    .fillMaxHeight()
-                    .offset(
-                        x = (tuner.topButtonsOffsetX + tbTune.offsetX).dp,
-                        y = (tuner.topButtonsOffsetY + tbTune.offsetY).dp,
-                    )
-                    .graphicsLayer {
-                        alpha = tbTune.alpha
-                        val s = tbTune.effScale(tuner)
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .tunerTarget(TunerTarget.TOP_BUTTONS),
+        val resPlaceable = resPlaceables.firstOrNull()
+        val resW = resPlaceable?.width ?: actualResPx
+        val resH = resPlaceable?.height ?: resHeight.roundToPx()
+        val centeredResX = (maxW - resW) / 2
+        val clampedResX = centeredResX.coerceIn(leftEdge, (rightEdge - resW).coerceAtLeast(leftEdge))
+        val resX = clampedResX + (tuner.resOffsetX + resTune.offsetX).dp.roundToPx()
+        val resY = (tuner.resOffsetY + resTune.offsetY - tuner.topMarginDp).dp.roundToPx()
+
+        val tooltipPlaceables = subcompose("tooltip") {
+            AnimatedVisibility(
+                visible = showTooltip && !productionTooltipText.isNullOrBlank(),
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(220)),
             ) {
-                val shown = actions.take(maxActions)
-                val count = shown.size.coerceAtLeast(1)
-                val totalGaps = tbGap * (count - 1)
-                val maxSlotBtnW = ((maxWidth.value - totalGaps) / count).coerceAtLeast(24f)
-                // [V59a] Скошенные тактические кнопки `64–66 dp` высотой с иконками `28–30 dp`.
-                val assetAspect = if (tbTune.useAsset) TOP_BTN_ASSET_ASPECT else 1.04f
-                val desiredW = if (tbTune.width > 0f) tbTune.width else tuner.topButtonsSizeDp * assetAspect * tabsScale
-                val btnW = minOf(desiredW, maxSlotBtnW)
-                val btnH = if (tbTune.height > 0f) tbTune.height else btnW / assetAspect
-                val iconSizeDp = ((btnH * 0.45f).coerceIn(18f, 34f) * tbTune.iconScale).dp
-                // [V61] Все 4 кнопки: одна высота, одна верхняя линия `Alignment.Top`,
-                // единый скошенный `TOP_BUTTON_CHROME_SHAPE`; PNG обрезается по нему
-                // без торчащих тёмных углов и ступенек.
-                Row(
-                    modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(
-                        tbGap.dp,
-                        Alignment.End,
-                    ),
+                val pillShape = remember { CutCornerShape(6.dp) }
+                Box(
+                    Modifier
+                        .clip(pillShape)
+                        .background(Color(0xEB081624), pillShape)
+                        .border(1.dp, VISOR_STEEL_EDGE.copy(alpha = 0.55f), pillShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
-                    shown.forEachIndexed { index, action ->
-                        val asset = when {
-                            action.active -> HudAssets.TopBtnActive
-                            index == shown.lastIndex -> HudAssets.TopBtnEndcap
-                            else -> HudAssets.TopBtnNormal
-                        }
-                        HudPressSurface(
-                            onClick = action.onClick,
-                            modifier = Modifier
-                                .size(width = btnW.dp, height = btnH.dp)
-                                .tunerGlow(tbTune.glowAlpha, 4f, 6f),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            // [V62c] Живой переключатель: оригинальный PNG
-                            // `hud_top_btn_*` целиком по непрозрачному bbox.
-                            Box(Modifier.matchParentSize()) {
-                                if (tbTune.useAsset) {
-                                    TopButtonPng(
-                                        asset = asset,
-                                        alpha = tbTune.bgAlpha,
-                                        modifier = Modifier.matchParentSize().bgScaled(tbTune),
-                                    )
-                                } else {
-                                    Box(Modifier.matchParentSize().bgScaled(tbTune)) {
-                                        GlassPanelBg(
-                                            TOP_BUTTON_CHROME_SHAPE,
-                                            tbTune.bgAlpha,
-                                            tbTune.borderAlpha,
-                                            Modifier.matchParentSize(),
-                                        )
-                                    }
-                                }
-                            }
-                            AssetBorder(TOP_BUTTON_CHROME_SHAPE, tbTune.borderAlpha)
-                            Row(
-                                Modifier
-                                    .graphicsLayer {
-                                        translationX = tbTune.contentOffsetX.dp.toPx()
-                                        translationY = tbTune.contentOffsetY.dp.toPx()
-                                    }
-                                    .padding(
-                                        horizontal = ((if (action.label != null) 4f else 6f) + tbTune.paddingH)
-                                            .coerceAtLeast(0f).dp,
-                                        vertical = tbTune.paddingV.coerceAtLeast(0f).dp,
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(if (action.label != null) 2.dp else 4.dp),
-                            ) {
-                                val iconModifier = Modifier.offset(
-                                    x = tbTune.iconOffsetX.dp,
-                                    y = tbTune.iconOffsetY.dp,
-                                )
-                                if (action.untinted) {
-                                    HudAssetIcon(action.icon, iconSizeDp, iconModifier)
-                                } else {
-                                    HudGlyph(
-                                        action.icon,
-                                        iconSizeDp,
-                                        if (action.active) HudTokens.BorderActive else HudTokens.TextPrimary,
-                                        iconModifier,
-                                    )
-                                }
-                                action.label?.let {
-                                    ChromeLabel(
-                                        it,
-                                        HudType.Tab,
-                                        color = HudTokens.TextPrimary,
-                                        scale = labelText * tbTune.textScale,
-                                        modifier = Modifier.offset(
-                                            x = tbTune.textOffsetX.dp,
-                                            y = tbTune.textOffsetY.dp,
-                                        ),
-                                    )
-                                }
-                            }
-                            val counter = action.counter
-                            if (counter != null) {
-                                Box(
-                                    Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 6.dp)
-                                        .widthIn(min = 18.dp).height(18.dp)
-                                        .background(HudTokens.BadgeAlert, CircleShape)
-                                        .padding(horizontal = 4.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    ChromeLabel(counter, HudType.Micro, color = Color.White, scale = 1.15f)
-                                }
-                            } else if (action.alert) {
-                                Box(
-                                    Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 8.dp)
-                                        .size(9.dp)
-                                        .background(HudTokens.BadgeAlert, CircleShape),
-                                )
-                            }
-                        }
-                    }
+                    BasicText(
+                        text = productionTooltipText.orEmpty(),
+                        style = HudType.Caption.copy(
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            color = HudTokens.TextPrimary,
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
+            }
+        }.map { it.measure(Constraints(maxWidth = (maxW - 16.dp.roundToPx()).coerceAtLeast(100))) }
+
+        layout(maxW, barH) {
+            profilePlaceables.forEach { p ->
+                p.placeRelative(0, (barH - p.height) / 2)
+            }
+            resPlaceables.forEach { p ->
+                p.placeRelative(resX, resY)
+            }
+            buttonsPlaceables.forEach { p ->
+                p.placeRelative(maxW - p.width, (barH - p.height) / 2)
+            }
+            tooltipPlaceables.forEach { p ->
+                val tx = (resX + (resW - p.width) / 2).coerceIn(0, (maxW - p.width).coerceAtLeast(0))
+                val ty = (resY + resH + 4.dp.roundToPx()).coerceAtLeast(resH + 2.dp.roundToPx())
+                p.placeRelative(tx, ty)
             }
         }
     }
@@ -1053,88 +1176,90 @@ fun SciFiTopBar(
  * Круглый индикатор активного режима: двойное циановое кольцо и свечение `CyanGlow`.
  * Диаметр `58 dp`, иконка режима — цветной ассет `ic_mode_*`.
  */
+// @LOCKED(id=bottom-dock-orb)
 @Composable
 fun BottomDockOrb(
     @DrawableRes icon: Int,
     label: String,
     modifier: Modifier = Modifier,
     size: Dp = 58.dp,
+    active: Boolean = true,
+    onClick: (() -> Unit)? = null,
 ) {
     val orbTune = LocalHudTuner.current.dockOrb
-    val glowFactor = (orbTune.glowAlpha / 0.5f).coerceIn(0f, 2f)
-    val bgAlpha = orbTune.bgAlpha.coerceIn(0f, 1f)
-    val borderAlpha = orbTune.borderAlpha.coerceIn(0f, 1f)
-    // [V62c] Шар рисуется вообще без `HudPressSurface`/клипующей обёртки:
-    // `Canvas` больше, чем шар (запас >= 40 dp), с явным `clip = false`.
-    // Кольцо уложено в `radius <= size / 2 - strokeWidth`.
+    val glowFactor = if (active) (orbTune.glowAlpha / 0.5f).coerceIn(0f, 2f) else 0f
+    val ringAlpha = (orbTune.bgAlpha * 2f).coerceIn(0.60f, 1f) * (if (active) 1f else 0.78f)
+    val sx = orbTune.bgScaleX.coerceIn(0.50f, 2.00f)
+    val sy = orbTune.bgScaleY.coerceIn(0.50f, 2.00f)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (onClick != null && pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "dockOrbPress",
+    )
     val margin = maxOf(size * 0.55f, 40.dp)
     val outerSize = size + margin * 2f
+    val clickMod = if (onClick != null) {
+        Modifier.clickable(interactionSource = interactionSource, indication = null) {
+            TacticalAudioEngine.play(TacticalSound.UI_TAP)
+            onClick()
+        }
+    } else {
+        Modifier
+    }
     Box(
-        modifier = modifier.size(size),
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                clip = false
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .then(clickMod),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(
-            Modifier
-                .requiredSize(outerSize)
-                .align(Alignment.Center)
-                .graphicsLayer { clip = false },
-        ) {
-            val strokeW = 1.dp.toPx()
-            val r = (size.toPx() / 2f - strokeW).coerceAtLeast(1f)
-            val center = Offset(this.size.width / 2f, this.size.height / 2f)
-            // Мягкий ореол активного режима (при `glowAlpha = 0f` его нет).
-            if (glowFactor > 0.01f) {
+        if (glowFactor > 0.01f) {
+            Canvas(
+                Modifier
+                    .requiredSize(outerSize)
+                    .align(Alignment.Center)
+                    .graphicsLayer { clip = false },
+            ) {
+                val r = (size.toPx() / 2f).coerceAtLeast(1f)
+                val center = Offset(this.size.width / 2f, this.size.height / 2f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            HudTokens.CyanGlow.copy(alpha = (0.52f * glowFactor).coerceIn(0f, 1f)),
-                            HudTokens.CyanGlow.copy(alpha = (0.22f * glowFactor).coerceIn(0f, 1f)),
+                            HudTokens.CyanGlow.copy(alpha = (0.50f * glowFactor).coerceIn(0f, 1f)),
+                            HudTokens.CyanGlow.copy(alpha = (0.20f * glowFactor).coerceIn(0f, 1f)),
                             Color.Transparent,
                         ),
                         center = center,
-                        radius = r * 1.50f,
+                        radius = r * 1.45f,
                     ),
-                    radius = r * 1.50f,
+                    radius = r * 1.45f,
                     center = center,
-                )
-            }
-            // Подложка шара: `bgScaleX/Y` масштабирует только её, не иконку.
-            val sx = orbTune.bgScaleX.coerceIn(0.50f, 2.00f)
-            val sy = orbTune.bgScaleY.coerceIn(0.50f, 2.00f)
-            drawOval(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        HudTokens.ActiveTabBgTop.copy(alpha = bgAlpha),
-                        VISOR_GLASS_TOP.copy(alpha = bgAlpha),
-                        VISOR_GLASS_BOTTOM.copy(alpha = bgAlpha),
-                    ),
-                    center = center,
-                    radius = r,
-                ),
-                topLeft = Offset(center.x - r * sx, center.y - r * sy),
-                size = Size(r * 2f * sx, r * 2f * sy),
-            )
-            if (borderAlpha > 0.001f) {
-                // Внутреннее и внешнее кольца — полные окружности на 360°.
-                drawCircle(
-                    color = VISOR_STEEL_EDGE.copy(alpha = borderAlpha),
-                    radius = r,
-                    center = center,
-                    style = Stroke(width = strokeW),
-                )
-                drawCircle(
-                    color = HudTokens.BorderActive.copy(alpha = (0.30f * borderAlpha).coerceIn(0f, 1f)),
-                    radius = r * 0.78f,
-                    center = center,
-                    style = Stroke(width = strokeW),
                 )
             }
         }
-        // [V59a] Крупная иконка режима (~48% от диаметра шара).
-        // [V61] Иконка двигается отдельно `iconOffset` + `contentOffset`.
+        Image(
+            painter = painterResource(HudAssets.DockOrbRing),
+            contentDescription = label,
+            contentScale = ContentScale.Fit,
+            alpha = ringAlpha.coerceIn(0f, 1f),
+            modifier = Modifier
+                .requiredSize(size)
+                .graphicsLayer {
+                    clip = false
+                    scaleX = sx
+                    scaleY = sy
+                },
+        )
         HudAssetIcon(
             icon,
             (size * 0.48f).coerceAtLeast(28.dp) * orbTune.iconScale,
+            alpha = if (active) 1f else 0.78f,
             modifier = Modifier.offset(
                 x = (orbTune.contentOffsetX + orbTune.iconOffsetX).dp,
                 y = (orbTune.contentOffsetY + orbTune.iconOffsetY).dp,
@@ -1142,12 +1267,13 @@ fun BottomDockOrb(
         )
     }
 }
+// @END-LOCKED
 
 /**
  * Нижний док V41 для всех трёх режимов.
  *
- * Совместимая обёртка над [UnifiedBottomDock]: старые вызовы сохраняют
- * сигнатуру, но геометрия дока собирается заново в одном координатном блоке.
+ * Совместимая обёртка над [UnifiedBottomDock]: фиксированные слоты
+ * `ГАЛАКТИКА | СИСТЕМА | ИМПЕРИЯ`.
  */
 @Composable
 fun SciFiBottomDock(
@@ -1162,6 +1288,10 @@ fun SciFiBottomDock(
     onBaseActionClick: (() -> Unit)? = null,
     fleetCount: String? = null,
     onFleetClick: (() -> Unit)? = null,
+    onEmpireClick: (() -> Unit)? = null,
+    empireColonyCount: Int = 0,
+    empireAlertLevel: EmpireAlertLevel = EmpireAlertLevel.NONE,
+    hideFleetCard: Boolean = false,
     /** Сохранено для совместимости: высота дока считается из геометрии. */
     height: Dp = 64.dp,
 ) {
@@ -1177,6 +1307,10 @@ fun SciFiBottomDock(
         onBaseActionClick = onBaseActionClick,
         fleetCount = fleetCount,
         onFleetClick = onFleetClick,
+        onEmpireClick = onEmpireClick,
+        empireColonyCount = empireColonyCount,
+        empireAlertLevel = empireAlertLevel,
+        hideFleetCard = hideFleetCard,
     )
 }
 
@@ -1279,15 +1413,19 @@ fun UnifiedBottomDock(
     onBaseActionClick: (() -> Unit)? = null,
     fleetCount: String? = null,
     onFleetClick: (() -> Unit)? = null,
+    onEmpireClick: (() -> Unit)? = null,
+    empireColonyCount: Int = 0,
+    empireAlertLevel: EmpireAlertLevel = EmpireAlertLevel.NONE,
+    hideFleetCard: Boolean = false,
 ) {
     val tuner = LocalHudTuner.current
     val orbTune = tuner.dockOrb
     val wingsTune = tuner.dockWings
     val leftTune = tuner.bottomLeftControls
     val global = tuner.globalHudScale.coerceIn(0.70f, 1.40f)
-    val others = HudTab.entries.filter { it != selected }
-    val wingStart = others.getOrNull(0)
-    val wingEnd = others.getOrNull(1)
+    val galaxyActive = selected == HudTab.GALAXY
+    val systemActive = selected == HudTab.SYSTEM
+    val empireActive = selected == HudTab.BASE
     val labelScale = tuner.hudLabelTextScale
     val labelHeightDp = 13f * labelScale
     val orbBaseDp = if (orbTune.width > 0f) orbTune.width else tuner.dockOrbSizeDp * tuner.dockOrbScale
@@ -1300,15 +1438,13 @@ fun UnifiedBottomDock(
     val wingHeightDp = (baseWingH * wingsTune.scale * global).coerceAtLeast(28f)
     val wingLabelScale = labelScale * wingsTune.textScale
     val labelTopFromBottom = DOCK_LABEL_BOTTOM_DP + labelHeightDp
-    // [V49] `dockOrbLiftDp` теперь реально приподнимает шар над подписями.
+    // [V63a] Базовый подъём +6 dp: нижний край `hud_dock_orb_ring` на 6 часах не режется границей экрана.
     val orbLiftDp = tuner.dockOrbLiftDp.coerceIn(0f, 60f)
-    val orbCenterFromBottom = labelTopFromBottom + DOCK_ORB_LABEL_CLEARANCE_DP +
+    val orbCenterFromBottom = labelTopFromBottom + DOCK_ORB_LABEL_CLEARANCE_DP + 6f +
         orbTune.gap.coerceAtLeast(-2f) +
         orbOuterRadiusDp + orbLiftDp
     // [V62a] Сверху оставлен запас под ореол шара: дуга и свечение не обрезаются.
-    // [V62c] Дополнительный верхний запас 40 dp: ореол и дуга шара при
-    // `dockOrb.offsetY = 34 dp` не упираются в верх контейнера дока.
-    val dockHeightDp = orbCenterFromBottom + orbOuterRadiusDp + orbSizeDp * 0.55f + 40f
+    val dockHeightDp = orbCenterFromBottom + orbOuterRadiusDp + orbSizeDp * 0.55f + 46f
     val footHalfDp = minOf(44f * labelScale, innerArcRadiusDp * 0.86f)
     val wingIconSizeDp = (tuner.dockWingIconSizeDp * tuner.dockWingScale * wingsTune.iconScale)
         .coerceAtLeast(12f)
@@ -1355,43 +1491,54 @@ fun UnifiedBottomDock(
                 return dockWingPath(false, rightX, rightY, H, ww, wh, R, foot, ch)
             }
             if (!wingsTune.useAsset) {
-                if (wingStart != null) {
+                run {
                     val path = leftWingPath()
-                    if (glowFactor > 0.01f) {
+                    val leftGlow = if (galaxyActive) maxOf(glowFactor, 0.45f) else glowFactor
+                    if (leftGlow > 0.01f) {
                         drawPath(
                             path,
-                            color = HudTokens.CyanGlow.copy(alpha = 0.24f * glowFactor),
+                            color = HudTokens.CyanGlow.copy(alpha = 0.28f * leftGlow),
                             style = Stroke(width = 9.dp.toPx()),
                         )
                     }
                     drawPath(path, brush = fill)
-                    drawPath(path, color = border, style = stroke)
+                    drawPath(
+                        path,
+                        color = if (galaxyActive) HudTokens.BorderActive.copy(alpha = 0.65f) else border,
+                        style = stroke,
+                    )
                 }
-                if (wingEnd != null) {
+                run {
                     val path = rightWingPath()
-                    if (glowFactor > 0.01f) {
+                    val rightGlow = if (empireActive) maxOf(glowFactor, 0.45f) else glowFactor
+                    if (rightGlow > 0.01f) {
                         drawPath(
                             path,
-                            color = HudTokens.CyanGlow.copy(alpha = 0.24f * glowFactor),
+                            color = HudTokens.CyanGlow.copy(alpha = 0.28f * rightGlow),
                             style = Stroke(width = 9.dp.toPx()),
                         )
                     }
                     drawPath(path, brush = fill)
-                    drawPath(path, color = border, style = stroke)
+                    drawPath(
+                        path,
+                        color = if (empireActive) HudTokens.BorderActive.copy(alpha = 0.65f) else border,
+                        style = stroke,
+                    )
                 }
-            } else if (glowFactor > 0.01f) {
-                // [V61] Свечение PNG-крыльев под ассетом; при `glowAlpha = 0f` отключено.
-                if (wingStart != null) {
+            } else {
+                val leftGlow = if (galaxyActive) maxOf(glowFactor, 0.40f) else glowFactor
+                if (leftGlow > 0.01f) {
                     drawPath(
                         leftWingPath(),
-                        color = HudTokens.CyanGlow.copy(alpha = 0.32f * glowFactor),
+                        color = HudTokens.CyanGlow.copy(alpha = 0.34f * leftGlow),
                         style = Stroke(width = 10.dp.toPx()),
                     )
                 }
-                if (wingEnd != null) {
+                val rightGlow = if (empireActive) maxOf(glowFactor, 0.40f) else glowFactor
+                if (rightGlow > 0.01f) {
                     drawPath(
                         rightWingPath(),
-                        color = HudTokens.CyanGlow.copy(alpha = 0.32f * glowFactor),
+                        color = HudTokens.CyanGlow.copy(alpha = 0.34f * rightGlow),
                         style = Stroke(width = 10.dp.toPx()),
                     )
                 }
@@ -1401,11 +1548,9 @@ fun UnifiedBottomDock(
         if (wingsTune.useAsset) {
             val pngW = ((if (wingsTune.width > 0f) wingsTune.width else unifiedDockHalfWidthDp(tuner) * 2f) *
                 wingsTune.scale * global).coerceAtLeast(80f)
-            // [V61] Реальные пропорции PNG `hud_bottom_dock_bg` (623×203), без
-            // искажения; верхняя арка срезана, чтобы не было ступенек на стыке с шаром.
+            // [V63a] Реальные пропорции PNG `hud_bottom_dock_bg` (623×203), центральная
+            // арка полностью вырезана `DOCK_LEFT/RIGHT_HALF_SHAPE`, поверх стыка — 360° шар.
             val pngH = pngW * (203f / 623f)
-            // [V61] Левая и правая половины PNG рисуются отдельно: левое крыло
-            // слушает `dockLeftWingOffsetX/Y`, правое — `dockRightWingOffsetX/Y`.
             val pngBaseX = tuner.dockOffsetX + wingsTune.offsetX + wingsTune.contentOffsetX
             Image(
                 painter = painterResource(HudAssets.BottomDockBg),
@@ -1460,34 +1605,32 @@ fun UnifiedBottomDock(
                     val arcCyDefault = orbScreenY.dp.toPx()
                     val border = VISOR_STEEL_EDGE.copy(alpha = wingsTune.borderAlpha.coerceIn(0f, 1f))
                     val stroke = Stroke(width = 1.dp.toPx())
-                    if (wingStart != null) {
-                        val leftX = arcCxDefault + (tuner.dockLeftWingOffsetX + wingsTune.offsetX).dp.toPx()
-                        val leftY = arcCyDefault + (tuner.dockLeftWingOffsetY + wingsTune.offsetY).dp.toPx()
-                        drawPath(
-                            dockWingPath(true, leftX, leftY, H, ww, wh, R, foot, ch),
-                            color = border,
-                            style = stroke,
-                        )
-                    }
-                    if (wingEnd != null) {
-                        val rightX = arcCxDefault + (tuner.dockRightWingOffsetX + wingsTune.offsetX).dp.toPx()
-                        val rightY = arcCyDefault + (tuner.dockRightWingOffsetY + wingsTune.offsetY).dp.toPx()
-                        drawPath(
-                            dockWingPath(false, rightX, rightY, H, ww, wh, R, foot, ch),
-                            color = border,
-                            style = stroke,
-                        )
-                    }
+                    val leftX = arcCxDefault + (tuner.dockLeftWingOffsetX + wingsTune.offsetX).dp.toPx()
+                    val leftY = arcCyDefault + (tuner.dockLeftWingOffsetY + wingsTune.offsetY).dp.toPx()
+                    drawPath(
+                        dockWingPath(true, leftX, leftY, H, ww, wh, R, foot, ch),
+                        color = if (galaxyActive) HudTokens.BorderActive.copy(alpha = 0.65f) else border,
+                        style = stroke,
+                    )
+                    val rightX = arcCxDefault + (tuner.dockRightWingOffsetX + wingsTune.offsetX).dp.toPx()
+                    val rightY = arcCyDefault + (tuner.dockRightWingOffsetY + wingsTune.offsetY).dp.toPx()
+                    drawPath(
+                        dockWingPath(false, rightX, rightY, H, ww, wh, R, foot, ch),
+                        color = if (empireActive) HudTokens.BorderActive.copy(alpha = 0.65f) else border,
+                        style = stroke,
+                    )
                 }
             }
         }
         Box(Modifier.matchParentSize()) {
-            // Центральный шар: центр поднят над подписями с запасом 5 dp.
+            // Центральный шар: всегда `СИСТЕМА`.
             val orbCx = cxDp + tuner.dockOrbOffsetX + orbTune.offsetX
             val orbTopDp = dockHeightDp - orbCenterFromBottom + tuner.dockOrbOffsetY + orbTune.offsetY - orbSizeDp / 2f
             BottomDockOrb(
-                icon = dockIcon(selected),
-                label = selected.label,
+                icon = HudAssets.ModeSystem,
+                label = HudTab.SYSTEM.label,
+                active = systemActive,
+                onClick = { onSelect(HudTab.SYSTEM) },
                 modifier = Modifier
                     .offset(
                         x = (orbCx - orbSizeDp / 2f).dp,
@@ -1496,10 +1639,11 @@ fun UnifiedBottomDock(
                     .graphicsLayer {
                         alpha = orbTune.alpha
                         clip = false
-                    },
+                    }
+                    .tunerTarget(TunerTarget.DOCK_ORB),
                 size = orbSizeDp.dp,
             )
-            // [V59a] Подпись активного режима строго на одной нижней линии с крыльями (`DOCK_LABEL_BOTTOM_DP`).
+            // Подпись центрального слота `СИСТЕМА` строго на одной линии с крыльями.
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1512,114 +1656,158 @@ fun UnifiedBottomDock(
                         end = orbTune.paddingH.coerceAtLeast(0f).dp,
                         bottom = DOCK_LABEL_BOTTOM_DP.dp,
                     )
-                    .width(180.dp),
+                    .width(180.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        TacticalAudioEngine.play(TacticalSound.UI_TAP)
+                        onSelect(HudTab.SYSTEM)
+                    },
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 ChromeLabel(
-                    selected.label,
+                    HudTab.SYSTEM.label,
                     HudType.Tab,
-                    color = HudTokens.BorderActive,
+                    color = if (systemActive) HudTokens.BorderActive else HudTokens.TextSecondary,
                     scale = labelScale * orbTune.textScale,
                 )
             }
-            // Левое крыло: иконка по центру над подписью, само крыло кликабельно.
-            wingStart?.let { tab ->
-                Box(
-                    Modifier
-                        .offset(
-                            x = (cxDp - innerArcRadiusDp - wingWidthDp +
-                                tuner.dockLeftWingOffsetX + wingsTune.offsetX).dp,
-                            y = (dockHeightDp - wingHeightDp + tuner.dockLeftWingOffsetY +
-                                wingsTune.offsetY).dp,
-                        )
-                        .size(width = wingWidthDp.dp, height = wingHeightDp.dp)
-                        .graphicsLayer { alpha = wingsTune.alpha },
+            // Левое крыло: всегда `ГАЛАКТИКА`.
+            Box(
+                Modifier
+                    .offset(
+                        x = (cxDp - innerArcRadiusDp - wingWidthDp +
+                            tuner.dockLeftWingOffsetX + wingsTune.offsetX).dp,
+                        y = (dockHeightDp - wingHeightDp + tuner.dockLeftWingOffsetY +
+                            wingsTune.offsetY).dp,
+                    )
+                    .size(width = wingWidthDp.dp, height = wingHeightDp.dp)
+                    .graphicsLayer { alpha = wingsTune.alpha },
+            ) {
+                HudPressSurface(
+                    onClick = { onSelect(HudTab.GALAXY) },
+                    modifier = Modifier.matchParentSize().tunerTarget(TunerTarget.DOCK_LEFT_WING),
+                    contentAlignment = Alignment.BottomCenter,
                 ) {
-                    HudPressSurface(
-                        onClick = { onSelect(tab) },
-                        modifier = Modifier.matchParentSize().tunerTarget(TunerTarget.DOCK_LEFT_WING),
-                        contentAlignment = Alignment.BottomCenter,
+                    Column(
+                        Modifier.padding(
+                            start = wingsTune.paddingH.coerceAtLeast(0f).dp,
+                            end = wingsTune.paddingH.coerceAtLeast(0f).dp,
+                            bottom = DOCK_LABEL_BOTTOM_DP.dp,
+                        ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(
+                            (4f + wingsTune.gap).coerceAtLeast(0f).dp,
+                        ),
                     ) {
-                        Column(
-                            Modifier.padding(
-                                start = wingsTune.paddingH.coerceAtLeast(0f).dp,
-                                end = wingsTune.paddingH.coerceAtLeast(0f).dp,
-                                bottom = DOCK_LABEL_BOTTOM_DP.dp,
+                        HudAssetIcon(
+                            HudAssets.ModeGalaxy,
+                            wingIconSizeDp.dp,
+                            alpha = if (galaxyActive) 1f else 0.78f,
+                            modifier = Modifier.offset(
+                                x = (wingsTune.iconOffsetX + wingsTune.contentOffsetX).dp,
+                                y = (-(DOCK_CONTENT_LIFT_DP + 1f + wingsTune.iconOffsetY + wingsTune.contentOffsetY)).dp,
                             ),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(
-                                (4f + wingsTune.gap).coerceAtLeast(0f).dp,
+                        )
+                        ChromeLabel(
+                            HudTab.GALAXY.label,
+                            HudType.Tab,
+                            color = if (galaxyActive) HudTokens.BorderActive else HudTokens.TextSecondary,
+                            scale = wingLabelScale,
+                            modifier = Modifier.offset(
+                                x = (wingsTune.textOffsetX + wingsTune.contentOffsetX).dp,
+                                y = (-(DOCK_CONTENT_LIFT_DP + wingsTune.textOffsetY + wingsTune.contentOffsetY)).dp,
                             ),
-                        ) {
-                            HudAssetIcon(
-                                dockIcon(tab),
-                                wingIconSizeDp.dp,
-                                modifier = Modifier.offset(
-                                    x = (wingsTune.iconOffsetX + wingsTune.contentOffsetX).dp,
-                                    y = (-(DOCK_CONTENT_LIFT_DP + 1f + wingsTune.iconOffsetY + wingsTune.contentOffsetY)).dp,
-                                ),
-                            )
-                            ChromeLabel(
-                                tab.label,
-                                HudType.Tab,
-                                color = HudTokens.TextSecondary,
-                                scale = wingLabelScale,
-                                modifier = Modifier.offset(
-                                    x = (wingsTune.textOffsetX + wingsTune.contentOffsetX).dp,
-                                    y = (-(DOCK_CONTENT_LIFT_DP + wingsTune.textOffsetY + wingsTune.contentOffsetY)).dp,
-                                ),
-                            )
-                        }
+                        )
                     }
                 }
             }
-            // Правое крыло.
-            wingEnd?.let { tab ->
-                Box(
-                    Modifier
-                        .offset(
-                            x = (cxDp + innerArcRadiusDp +
-                                tuner.dockRightWingOffsetX + wingsTune.offsetX).dp,
-                            y = (dockHeightDp - wingHeightDp + tuner.dockRightWingOffsetY +
-                                wingsTune.offsetY).dp,
-                        )
-                        .size(width = wingWidthDp.dp, height = wingHeightDp.dp)
-                        .graphicsLayer { alpha = wingsTune.alpha },
+            // Правое крыло: всегда `ИМПЕРИЯ` со счётчиком колоний и статус-маячком.
+            Box(
+                Modifier
+                    .offset(
+                        x = (cxDp + innerArcRadiusDp +
+                            tuner.dockRightWingOffsetX + wingsTune.offsetX).dp,
+                        y = (dockHeightDp - wingHeightDp + tuner.dockRightWingOffsetY +
+                            wingsTune.offsetY).dp,
+                    )
+                    .size(width = wingWidthDp.dp, height = wingHeightDp.dp)
+                    .graphicsLayer { alpha = wingsTune.alpha },
+            ) {
+                HudPressSurface(
+                    onClick = { (onEmpireClick ?: { onSelect(HudTab.BASE) }).invoke() },
+                    modifier = Modifier.matchParentSize().tunerTarget(TunerTarget.DOCK_RIGHT_WING),
+                    contentAlignment = Alignment.BottomCenter,
                 ) {
-                    HudPressSurface(
-                        onClick = { onSelect(tab) },
-                        modifier = Modifier.matchParentSize().tunerTarget(TunerTarget.DOCK_RIGHT_WING),
-                        contentAlignment = Alignment.BottomCenter,
+                    Column(
+                        Modifier.padding(
+                            start = wingsTune.paddingH.coerceAtLeast(0f).dp,
+                            end = wingsTune.paddingH.coerceAtLeast(0f).dp,
+                            bottom = DOCK_LABEL_BOTTOM_DP.dp,
+                        ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(
+                            (4f + wingsTune.gap).coerceAtLeast(0f).dp,
+                        ),
                     ) {
-                        Column(
-                            Modifier.padding(
-                                start = wingsTune.paddingH.coerceAtLeast(0f).dp,
-                                end = wingsTune.paddingH.coerceAtLeast(0f).dp,
-                                bottom = DOCK_LABEL_BOTTOM_DP.dp,
+                        VisorIcon(
+                            imageVector = VisorIcons.HudEmpire,
+                            tint = if (empireActive) HudTokens.BorderActive else HudTokens.TextSecondary,
+                            size = wingIconSizeDp.dp,
+                            modifier = Modifier.offset(
+                                x = (wingsTune.iconOffsetX + wingsTune.contentOffsetX).dp,
+                                y = (-(DOCK_CONTENT_LIFT_DP + 1f + wingsTune.iconOffsetY + wingsTune.contentOffsetY)).dp,
                             ),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(
-                                (4f + wingsTune.gap).coerceAtLeast(0f).dp,
+                        )
+                        ChromeLabel(
+                            "ИМПЕРИЯ",
+                            HudType.Tab,
+                            color = if (empireActive) HudTokens.BorderActive else HudTokens.TextSecondary,
+                            scale = wingLabelScale,
+                            modifier = Modifier.offset(
+                                x = (wingsTune.textOffsetX + wingsTune.contentOffsetX).dp,
+                                y = (-(DOCK_CONTENT_LIFT_DP + wingsTune.textOffsetY + wingsTune.contentOffsetY)).dp,
                             ),
+                        )
+                    }
+                    if (empireColonyCount > 0 || empireAlertLevel != EmpireAlertLevel.NONE) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 5.dp, end = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            HudAssetIcon(
-                                dockIcon(tab),
-                                wingIconSizeDp.dp,
-                                modifier = Modifier.offset(
-                                    x = (wingsTune.iconOffsetX + wingsTune.contentOffsetX).dp,
-                                    y = (-(DOCK_CONTENT_LIFT_DP + 1f + wingsTune.iconOffsetY + wingsTune.contentOffsetY)).dp,
-                                ),
-                            )
-                            ChromeLabel(
-                                tab.label,
-                                HudType.Tab,
-                                color = HudTokens.TextSecondary,
-                                scale = wingLabelScale,
-                                modifier = Modifier.offset(
-                                    x = (wingsTune.textOffsetX + wingsTune.contentOffsetX).dp,
-                                    y = (-(DOCK_CONTENT_LIFT_DP + wingsTune.textOffsetY + wingsTune.contentOffsetY)).dp,
-                                ),
-                            )
+                            if (empireColonyCount > 0) {
+                                Box(
+                                    Modifier
+                                        .background(Color(0xD9081624), CutCornerShape(4.dp))
+                                        .border(0.8.dp, VISOR_STEEL_EDGE.copy(alpha = 0.55f), CutCornerShape(4.dp))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    ChromeLabel(
+                                        empireColonyCount.toString(),
+                                        HudType.Micro,
+                                        color = if (empireActive) HudTokens.BorderActive else HudTokens.TextPrimary,
+                                        scale = 0.95f,
+                                    )
+                                }
+                            }
+                            if (empireAlertLevel != EmpireAlertLevel.NONE) {
+                                val dotColor = when (empireAlertLevel) {
+                                    EmpireAlertLevel.RED -> HudTokens.BadgeAlert
+                                    EmpireAlertLevel.AMBER -> HudTokens.BadgeAmber
+                                    EmpireAlertLevel.NONE -> Color.Transparent
+                                }
+                                Box(
+                                    Modifier
+                                        .size(8.dp)
+                                        .background(dotColor, CircleShape)
+                                        .border(0.8.dp, Color(0xFF060E18), CircleShape),
+                                )
+                            }
                         }
                     }
                 }
@@ -1707,16 +1895,16 @@ fun UnifiedBottomDock(
                                     vertical = leftTune.paddingV.coerceAtLeast(0f).dp,
                                 ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
-                            HudGlyph(
-                                HudIcons.HomeArrow,
-                                chipIconDp,
-                                HudTokens.TextSecondary,
-                                Modifier.offset(x = leftTune.iconOffsetX.dp, y = leftTune.iconOffsetY.dp),
+                            VisorIcon(
+                                imageVector = VisorIcons.Home,
+                                tint = HudTokens.TextSecondary,
+                                size = (chipIconDp * 0.72f).coerceAtLeast(14.dp),
+                                modifier = Modifier.offset(x = leftTune.iconOffsetX.dp, y = leftTune.iconOffsetY.dp),
                             )
                             ChromeLabel(
-                                "◄ ДОМ",
+                                "ДОМ",
                                 HudType.Heading,
                                 color = HudTokens.TextPrimary,
                                 scale = chipLabelScale,
@@ -1837,7 +2025,7 @@ fun UnifiedBottomDock(
             }
             // Карточка `ФЛОТ`: чертёжная сетка на фоне, крупная голограмма
             // корабля по центру-справа без обрезки, слово `ФЛОТ` внизу слева.
-            if (selected != HudTab.BASE) {
+            if (!hideFleetCard && selected != HudTab.BASE) {
                 val fleetTune = tuner.fleetCard
                 val fleetScale = fleetTune.scale * global
                 val fleetW = ((if (fleetTune.width > 0f) fleetTune.width else tuner.fleetCardWidthDp) * fleetScale).dp

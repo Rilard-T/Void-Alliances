@@ -12,7 +12,7 @@ import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.SystemCameraFocus
 import com.voidalliances.app.render.rememberProjectionFrame
-import com.voidalliances.app.ui.hud.HudBackButton
+import com.voidalliances.app.ui.hud.EmpireAlertLevel
 import com.voidalliances.app.ui.hud.HudCalmChip
 import com.voidalliances.app.ui.hud.HudChip
 import com.voidalliances.app.ui.hud.HudAssets
@@ -55,6 +55,7 @@ import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.economy.CaptureDamage
+import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.economy.commanderProfile
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
@@ -124,6 +125,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -152,9 +154,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
@@ -173,6 +180,7 @@ import com.voidalliances.app.ota.OtaUpdater
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** [17a] Доля ширины экрана под открытую 3D-сферу планеты на Split-экране БАЗЫ. */
 // [V38-02] Панель колонии — 34% ширины (`~272 dp` на 800×360): слотов и
@@ -1170,6 +1178,64 @@ fun VoidAlliancesApp(
 
             // --- 2. Основной адаптивный HUD визора поверх OpenGL-сцены (zIndex 10f) ---
             val ownedPlanets = state.planets.filter { it.ownerId == state.player.id }
+            val ownedPlanetIds = remember(ownedPlanets) { ownedPlanets.mapTo(HashSet()) { it.id } }
+            val ownedSystems = remember(state.systems, ownedPlanets) {
+                state.systems.filter { sys -> ownedPlanets.any { it.systemId == sys.id } }
+            }
+            val homeSystemId = ownedPlanets.firstOrNull()?.systemId ?: state.systems.firstOrNull()?.id
+            val empireAlertLevel = remember(ownedPlanets, state.activeRaids, now) {
+                val hasDamage = ownedPlanets.any { p ->
+                    p.slots.any { it.type != null && it.integrity < 100 }
+                }
+                val hasRaid = state.activeRaids.any {
+                    it.arrivesAt > now && it.targetPlanetId in ownedPlanetIds
+                }
+                when {
+                    hasDamage || hasRaid -> EmpireAlertLevel.RED
+                    ownedPlanets.any { p ->
+                        val cap = Economy.storageCapacity(p).coerceAtLeast(1.0)
+                        val nearFull = maxOf(p.resources.metal, p.resources.gas, p.resources.crystals) >= cap * 0.95
+                        val idleBuild = p.slots.none { it.isUpgrading }
+                        nearFull || idleBuild
+                    } -> EmpireAlertLevel.AMBER
+                    else -> EmpireAlertLevel.NONE
+                }
+            }
+            val productionTooltipText = remember(scale, ownPlanet, ownedPlanets, state.player.faction, balanceConfig, state.techTree) {
+                fun rateStr(perHour: Double): String = when {
+                    perHour >= 1000.0 -> formatAmount(perHour)
+                    perHour >= 10.0 -> String.format(Locale.US, "%.0f", perHour)
+                    perHour > 0.0 -> String.format(Locale.US, "%.1f", perHour)
+                    else -> "0"
+                }
+                fun fillPct(p: Planet): Int {
+                    val cap = Economy.storageCapacity(p).coerceAtLeast(1.0)
+                    return ((maxOf(p.resources.metal, p.resources.gas, p.resources.crystals) / cap) * 100.0)
+                        .roundToInt()
+                        .coerceIn(0, 100)
+                }
+                if (scale == MapScale.BASE && ownPlanet != null) {
+                    val prod = Economy.productionPerSecond(ownPlanet, state.player.faction, balanceConfig, state.techTree)
+                    val pct = fillPct(ownPlanet)
+                    "+${rateStr(prod.metal * 3600.0)}/ч MTL · +${rateStr(prod.gas * 3600.0)}/ч GAS · +${rateStr(prod.crystals * 3600.0)}/ч CRY · Склад $pct%"
+                } else if (ownedPlanets.isNotEmpty()) {
+                    var sumM = 0.0
+                    var sumG = 0.0
+                    var sumC = 0.0
+                    var maxPct = 0
+                    ownedPlanets.forEach { p ->
+                        val prod = Economy.productionPerSecond(p, state.player.faction, balanceConfig, state.techTree)
+                        sumM += prod.metal
+                        sumG += prod.gas
+                        sumC += prod.crystals
+                        val pct = fillPct(p)
+                        if (pct > maxPct) maxPct = pct
+                    }
+                    "+${rateStr(sumM * 3600.0)}/ч MTL · +${rateStr(sumG * 3600.0)}/ч GAS · +${rateStr(sumC * 3600.0)}/ч CRY · Склад $maxPct%"
+                } else {
+                    null
+                }
+            }
             val unreadEmpireEvents = state.empireEvents.count { it.id !in seenEmpireEventIds }
             val hasRaidUnread = state.empireEvents.any {
                 it.id !in seenEmpireEventIds &&
@@ -1241,12 +1307,17 @@ fun VoidAlliancesApp(
                 val navigateHud: (MapScale) -> Unit = { nextScale ->
                     if (nextScale == MapScale.BASE && ownPlanet != null) {
                         openBaseFor(ownPlanet.id)
-                    } else if (nextScale == MapScale.SYSTEM && scale == MapScale.BASE) {
-                        clearSelection()
-                        leaveBaseForSystem()
-                    } else if (nextScale == MapScale.SYSTEM && focusedPlanetId != null) {
-                        // [V50] Нижний док тоже выводит из планетарного зума в Overview.
-                        closePlanetFocus()
+                    } else if (nextScale == MapScale.SYSTEM) {
+                        if (focusedPlanetId != null || selectedRemotePlanetId != null || approachPlanetId != null) {
+                            closePlanetFocus()
+                        } else if (
+                            selectedAnomalyId != null || selectedCitadelId != null ||
+                            selectedMissionId != null || selectedStationedFleetPlanetId != null ||
+                            planetPanelOpen
+                        ) {
+                            clearSelection()
+                            systemResetToken++
+                        }
                     } else {
                         approachPlanetId = null
                         scale = nextScale
@@ -1308,19 +1379,6 @@ fun VoidAlliancesApp(
                                 Modifier.padding(top = hudTopInsetBelowBar),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                // [V43] Плоская кнопка `ИМПЕРИЯ · N` убрана: угол
-                                // перегружен, на концепте её нет. Вход в `ИМПЕРИЮ`
-                                // остаётся по тапу на `Σ` в капсуле ресурсов.
-                                // [V55] Единая кнопка возврата `← СИСТЕМА` / `← ОБЗОР СИСТЕМЫ`
-                                // в левом верхнем углу строго под `ECHO`.
-                                if (!modalOpen &&
-                                    (focusedPlanetId != null || (systemCameraFocus != null && !overlayOpen))
-                                ) {
-                                    HudBackButton(
-                                        label = if (focusedPlanetId != null) "СИСТЕМА" else "ОБЗОР СИСТЕМЫ",
-                                        onClick = { closePlanetFocus() },
-                                    )
-                                }
                                 val v41Raid = state.activeRaids
                                     .filter { it.arrivesAt > now }
                                     .minByOrNull { it.arrivesAt }
@@ -1431,8 +1489,32 @@ fun VoidAlliancesApp(
                                 },
                                 profileAlert = pendingAllianceApps > 0,
                                 onProfileClick = { showProfile = true },
-                                // [V43] `Σ` в трапеции ресурсов ведёт в `ИМПЕРИЮ`.
-                                onSigmaClick = { showEmpireOverview = true },
+                                showSigma = true,
+                                productionTooltipText = productionTooltipText,
+                                onPrevContext = if (ownedSystems.size >= 2) {
+                                    {
+                                        val idx = ownedSystems.indexOfFirst { it.id == activeSystemId }.coerceAtLeast(0)
+                                        val prev = ownedSystems[(idx - 1 + ownedSystems.size) % ownedSystems.size]
+                                        selectedSystemId = prev.id
+                                        ownedPlanets.firstOrNull { it.systemId == prev.id }?.let { selectedPlanetId = it.id }
+                                        clearSelection()
+                                        systemResetToken++
+                                    }
+                                } else {
+                                    null
+                                },
+                                onNextContext = if (ownedSystems.size >= 2) {
+                                    {
+                                        val idx = ownedSystems.indexOfFirst { it.id == activeSystemId }.coerceAtLeast(0)
+                                        val next = ownedSystems[(idx + 1) % ownedSystems.size]
+                                        selectedSystemId = next.id
+                                        ownedPlanets.firstOrNull { it.systemId == next.id }?.let { selectedPlanetId = it.id }
+                                        clearSelection()
+                                        systemResetToken++
+                                    }
+                                } else {
+                                    null
+                                },
                             )
                         },
                         topEnd = {
@@ -1465,25 +1547,32 @@ fun VoidAlliancesApp(
                                         val isOp = systemBeacon?.isOperational(
                                             state.balanceConfig.warpBeacons.operationalIntegrityFloor,
                                         ) == true
+                                        val beaconPlanet = state.planets.firstOrNull {
+                                            it.ownerId == state.player.id && it.systemId == activeSystemId
+                                        }
+                                        val reqHq = state.balanceConfig.warpBeacons.requiredHqLevel
+                                        val maxHqInSystem = state.planets
+                                            .filter { it.ownerId == state.player.id && it.systemId == activeSystemId }
+                                            .maxOfOrNull { it.hqLevel } ?: 0
+                                        val beaconAvailable = beaconPlanet != null && maxHqInSystem >= reqHq
                                         val beaconAccent = when {
+                                            systemBeacon == null && !beaconAvailable -> HudTokens.TextMuted
                                             systemBeacon == null -> HudTokens.TextSecondary
                                             isOp -> HudTokens.BorderActive
                                             else -> HudTokens.BadgeAmber
                                         }
                                         val beaconLabel = when {
+                                            systemBeacon == null && !beaconAvailable -> "ВАРП-МАЯК · ШТАБ $reqHq"
                                             systemBeacon == null -> "ВАРП-МАЯК · НЕ ПОСТРОЕН"
                                             isOp -> "ВАРП-МАЯК · АКТИВЕН"
                                             else -> "ВАРП-МАЯК · ПОВРЕЖДЁН ${systemBeacon.integrity}%"
-                                        }
-                                        val beaconPlanet = state.planets.firstOrNull {
-                                            it.ownerId == state.player.id && it.systemId == activeSystemId
                                         }
                                         HudCalmChip(
                                             text = beaconLabel,
                                             tune = hudTunerConfig.warpBeaconChip,
                                             indicatorColor = beaconAccent,
-                                            enabled = beaconPlanet != null,
-                                            onClick = beaconPlanet?.let { planet ->
+                                            enabled = systemBeacon != null || beaconAvailable,
+                                            onClick = beaconPlanet?.takeIf { systemBeacon != null || beaconAvailable }?.let { planet ->
                                                 {
                                                     clearSelection()
                                                     selectedPlanetId = planet.id
@@ -1538,6 +1627,13 @@ fun VoidAlliancesApp(
                                 onOpsClick = { hudOpsExpanded = !hudOpsExpanded },
                                 onFleetClick = { showFleetTroops = true },
                                 fleetCount = hudFleetCount,
+                                onEmpireClick = {
+                                    showEmpireOverview = true
+                                    hudOpsExpanded = false
+                                },
+                                empireColonyCount = ownedPlanets.size,
+                                empireAlertLevel = empireAlertLevel,
+                                hideFleetCard = drawerOpen,
                                 modifier = Modifier.padding(horizontal = 4.dp),
                             )
                         },
@@ -1807,23 +1903,30 @@ fun VoidAlliancesApp(
                                     val isOp = systemBeacon?.isOperational(
                                         state.balanceConfig.warpBeacons.operationalIntegrityFloor,
                                     ) == true
+                                    val beaconPlanet = state.planets.firstOrNull {
+                                        it.ownerId == state.player.id && it.systemId == activeSystemId
+                                    }
+                                    val reqHq = state.balanceConfig.warpBeacons.requiredHqLevel
+                                    val maxHqInSystem = state.planets
+                                        .filter { it.ownerId == state.player.id && it.systemId == activeSystemId }
+                                        .maxOfOrNull { it.hqLevel } ?: 0
+                                    val beaconAvailable = beaconPlanet != null && maxHqInSystem >= reqHq
                                     val beaconAccent = when {
+                                        systemBeacon == null && !beaconAvailable -> HudColors.TextSecondary.copy(alpha = 0.6f)
                                         systemBeacon == null -> HudColors.TextSecondary
                                         isOp -> HudColors.Accent
                                         else -> HudColors.Warning
                                     }
                                     val beaconLabel = when {
+                                        systemBeacon == null && !beaconAvailable -> "Варп-маяк · Штаб $reqHq"
                                         systemBeacon == null -> "Варп-маяк · Не построен"
                                         isOp -> "Варп-маяк · Активен"
                                         else -> "Варп-маяк · Повреждён ${systemBeacon.integrity}%"
                                     }
-                                    val beaconPlanet = state.planets.firstOrNull {
-                                        it.ownerId == state.player.id && it.systemId == activeSystemId
-                                    }
                                     HudStatusStrip(
                                         text = beaconLabel,
                                         color = beaconAccent,
-                                        onClick = beaconPlanet?.let { planet ->
+                                        onClick = beaconPlanet?.takeIf { systemBeacon != null || beaconAvailable }?.let { planet ->
                                             {
                                                 clearSelection()
                                                 selectedPlanetId = planet.id
@@ -1878,6 +1981,7 @@ fun VoidAlliancesApp(
                 )
                 val navigateHud: (MapScale) -> Unit = { nextScale ->
                     if (nextScale == MapScale.SYSTEM) {
+                        selectedSystemId = basePlanet.systemId
                         clearSelection()
                         leaveBaseForSystem()
                     } else {
@@ -1931,23 +2035,6 @@ fun VoidAlliancesApp(
                     HudOverlay(
                         modifier = Modifier.fillMaxSize().zIndex(10f),
                         userScale = HudScalePrefs.factor(hudScalePercent),
-                        // [A1] `← СИСТЕМА`: компактная кнопка строго ниже плашки
-                        // профиля (`safeTopBelowBar`) с отступом `safeLeftDp`.
-                        // Возвращает на `СИСТЕМУ` и сбрасывает камеру к центру звезды.
-                        topStart = {
-                            Column(
-                                Modifier.padding(top = hudTopInsetBelowBar),
-                            ) {
-                                // [V55] Единая позиция `← СИСТЕМА` строго под `ECHO` (без двойного отступа).
-                                HudBackButton(
-                                    label = "СИСТЕМА",
-                                    onClick = {
-                                        clearSelection()
-                                        leaveBaseForSystem()
-                                    },
-                                )
-                            }
-                        },
                         topCenter = {
                             V41HudTopBar(
                                 contextLabel = scaleHeaderLabel,
@@ -2004,8 +2091,8 @@ fun VoidAlliancesApp(
                                 },
                                 profileAlert = pendingAllianceApps > 0,
                                 onProfileClick = { showProfile = true },
-                                // [V43] `Σ` в трапеции ресурсов ведёт в `ИМПЕРИЮ`.
-                                onSigmaClick = { showEmpireOverview = true },
+                                showSigma = false,
+                                productionTooltipText = productionTooltipText,
                             )
                         },
                         bottomStart = {
@@ -2052,6 +2139,13 @@ fun VoidAlliancesApp(
                                 onOpsClick = { hudOpsExpanded = !hudOpsExpanded },
                                 baseActionLabel = "СЛОТЫ",
                                 onBaseActionClick = { showBaseSlots = true },
+                                onEmpireClick = {
+                                    showEmpireOverview = true
+                                    hudOpsExpanded = false
+                                },
+                                empireColonyCount = ownedPlanets.size,
+                                empireAlertLevel = empireAlertLevel,
+                                hideFleetCard = true,
                                 modifier = Modifier.padding(horizontal = 4.dp),
                             )
                         },
@@ -2172,6 +2266,14 @@ fun VoidAlliancesApp(
                 val navigateHud: (MapScale) -> Unit = { nextScale ->
                     if (nextScale == MapScale.BASE && ownPlanet != null) {
                         openBaseFor(ownPlanet.id)
+                    } else if (nextScale == MapScale.SYSTEM) {
+                        val targetSysId = selectedSystemId?.takeIf { sid ->
+                            state.systems.any { it.id == sid }
+                        } ?: homeSystemId
+                        selectedSystemId = targetSysId
+                        approachPlanetId = null
+                        scale = MapScale.SYSTEM
+                        clearSelection()
                     } else {
                         approachPlanetId = null
                         scale = nextScale
@@ -2391,8 +2493,8 @@ fun VoidAlliancesApp(
                                 },
                                 profileAlert = pendingAllianceApps > 0,
                                 onProfileClick = { showProfile = true },
-                                // [V43] `Σ` в трапеции ресурсов ведёт в `ИМПЕРИЮ`.
-                                onSigmaClick = { showEmpireOverview = true },
+                                showSigma = true,
+                                productionTooltipText = productionTooltipText,
                             )
                         },
                         bottomStart = {
@@ -2445,6 +2547,13 @@ fun VoidAlliancesApp(
                                 onHomeClick = { galaxyMapActions.cycleHome() },
                                 onFleetClick = { showFleetTroops = true },
                                 fleetCount = hudFleetCount,
+                                onEmpireClick = {
+                                    showEmpireOverview = true
+                                    hudOpsExpanded = false
+                                },
+                                empireColonyCount = ownedPlanets.size,
+                                empireAlertLevel = empireAlertLevel,
+                                hideFleetCard = drawerOpen,
                             )
                         },
                     )
@@ -2704,14 +2813,6 @@ fun VoidAlliancesApp(
                                 leading = { HudGlyph(HudIcons.MenuGrid, 20.dp, HudColors.TextPrimary) },
                                 trailing = { HudGlyph(HudIcons.Emblem, 26.dp) },
                                 onClick = { showProfile = true },
-                            )
-                            // [V50] `← СИСТЕМА` строго под плашкой профиля, как на чужой планете.
-                            HudBackButton(
-                                label = "СИСТЕМА",
-                                onClick = {
-                                    clearSelection()
-                                    leaveBaseForSystem()
-                                },
                             )
                         }
                     },
@@ -3298,15 +3399,19 @@ fun VoidAlliancesApp(
                             hudTunerConfig.dockOrbSizeDp * hudTunerConfig.dockOrbScale * 0.5f * 1.12f +
                             hudTunerConfig.dockWingGapDp.coerceAtLeast(0f) + 14f
                         ) * (maxHeight / 640.dp)
-                    val freeRightFraction = 0.5f +
-                        ((dockHalfScreenDp.dp + 14.dp) / maxWidth).coerceAtLeast(0f)
+                    val freeRightFraction = (0.5f -
+                        ((dockHalfScreenDp.dp + 14.dp) / maxWidth)).coerceAtLeast(0.30f)
                     val drawerWidthFraction = hudTunerConfig.planetDrawerWidthFraction
                         .coerceIn(0.30f, 0.56f)
                         .coerceAtMost(freeRightFraction.coerceAtLeast(0.30f))
                     val basePanelTop = (safeTopBelowBar + hudTunerConfig.planetDrawerTopOffsetDp.dp) * hudToScreen
-                    val basePanelBottom = (
+                    val rawBasePanelBottom = (
                         hudTunerConfig.bottomMarginDp.dp + hudTunerConfig.planetDrawerBottomOffsetDp.dp
                     ) * hudToScreen
+                    val dockWingClearance = (
+                        hudTunerConfig.dockWingHeightDp * hudTunerConfig.dockWingScale + 10f
+                    ).dp * hudToScreen
+                    val basePanelBottom = maxOf(rawBasePanelBottom, dockWingClearance)
                     // [A1-fix] Раньше здесь складывались рамка `HudOverlay` (`24 dp`)
                     // и `safeRightDp` (`24 dp`) — получалось `48 dp` на сторону.
                     // Панель живёт вне `HudOverlay`, поэтому достаточно `safeRightDp`:
@@ -3339,6 +3444,24 @@ fun VoidAlliancesApp(
                             slot.type?.let { type ->
                                 run { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
                             }
+                        },
+                        onPrevColony = if (ownedPlanets.size >= 2) {
+                            {
+                                val idx = ownedPlanets.indexOfFirst { it.id == ownPlanet.id }.coerceAtLeast(0)
+                                val prev = ownedPlanets[(idx - 1 + ownedPlanets.size) % ownedPlanets.size]
+                                openBaseFor(prev.id)
+                            }
+                        } else {
+                            null
+                        },
+                        onNextColony = if (ownedPlanets.size >= 2) {
+                            {
+                                val idx = ownedPlanets.indexOfFirst { it.id == ownPlanet.id }.coerceAtLeast(0)
+                                val next = ownedPlanets[(idx + 1) % ownedPlanets.size]
+                                openBaseFor(next.id)
+                            }
+                        } else {
+                            null
                         },
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
@@ -3802,6 +3925,10 @@ fun VoidAlliancesApp(
                             },
                             speedLabel = speedLabel,
                             onCycleSpeed = cycleSimulationSpeed,
+                            onRequestExit = {
+                                showSettings = false
+                                showExitConfirm = true
+                            },
                             onDismiss = { showSettings = false },
                         )
                     }
@@ -3934,7 +4061,19 @@ fun VoidAlliancesApp(
                             now = now,
                             onSelectColony = { colony ->
                                 showEmpireOverview = false
+                                selectedSystemId = colony.systemId
                                 openBaseFor(colony.id)
+                            },
+                            onSelectSystem = { sys ->
+                                showEmpireOverview = false
+                                selectedSystemId = sys.id
+                                ownedPlanets.firstOrNull { it.systemId == sys.id }?.let { selectedPlanetId = it.id }
+                                baseLeaving = false
+                                basePanelVisible = false
+                                approachPlanetId = null
+                                clearSelection()
+                                scale = MapScale.SYSTEM
+                                systemResetToken++
                             },
                             onClose = { showEmpireOverview = false },
                         )
@@ -4088,18 +4227,20 @@ fun VoidAlliancesApp(
                         BackHandler(onBack = { showOfflineSummary = false })
                         VisorModalBackdrop(
                             onDismiss = { showOfflineSummary = false },
+                            compact = true,
                         ) {
                             val summary = state.lastOfflineSummary
                             val elapsed = game.offlineElapsedMs
-                            val panelMaxHeight = (maxHeight * 0.92f).coerceAtLeast(220.dp)
+                            val panelMaxHeight = (maxHeight * 0.72f).coerceAtLeast(200.dp)
                             VisorPanel(
                                 accent = accent,
                                 containerAlpha = 0.98f,
                                 consumeClicks = true,
                                 contentPadding = PaddingValues(12.dp),
+                                frameRes = R.drawable.hud_modal_frame_compact,
                                 modifier = Modifier
-                                    .fillMaxWidth(visorModalWidthFraction())
-                                    .widthIn(max = 460.dp)
+                                    .fillMaxWidth(visorCompactModalWidthFraction())
+                                    .wrapContentHeight()
                                     .heightIn(max = panelMaxHeight),
                             ) {
                                 Column(
@@ -4662,16 +4803,15 @@ private fun EmpireLogDialog(
         events.filterNot(::isEmptyOfflineSummaryEvent).takeLast(24).reversed()
     }
     VisorModalBackdrop(onDismiss = onClose) {
-        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
         VisorPanel(
             accent = VisorColors.AccentPrimary,
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
+            frameRes = R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .widthIn(max = spec.modalMaxWidth)
-                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
+                .heightIn(max = (maxHeight * 0.91f).coerceAtLeast(240.dp)),
         ) {
             Column(
                 Modifier.fillMaxWidth(),
@@ -4937,6 +5077,33 @@ private fun ColonySlotRegistryItem(
  * [V10-01] Подтверждение выхода из приложения: системная кнопка «Назад» на
  * корневом уровне не закрывает игру без предупреждения.
  */
+private val ExitDoorIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "ExitDoor",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(13f, 4f)
+            lineTo(6f, 4f)
+            lineTo(6f, 20f)
+            lineTo(13f, 20f)
+            moveTo(10f, 12f)
+            lineTo(20f, 12f)
+            moveTo(16.5f, 8.5f)
+            lineTo(20f, 12f)
+            lineTo(16.5f, 15.5f)
+        }
+    }.build()
+}
+
 @Composable
 private fun ExitConfirmDialog(
     accent: Color,
@@ -4944,20 +5111,28 @@ private fun ExitConfirmDialog(
     onExit: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
-    VisorModalBackdrop(onDismiss = onDismiss) {
+    VisorModalBackdrop(onDismiss = onDismiss, compact = true) {
         VisorPanel(
             accent = accent,
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
+            frameRes = R.drawable.hud_modal_frame_compact,
             modifier = Modifier
-                .fillMaxWidth(visorModalWidthFraction())
-                .widthIn(max = 420.dp),
+                .fillMaxWidth(visorCompactModalWidthFraction())
+                .wrapContentHeight()
+                .heightIn(max = (maxHeight * 0.72f).coerceAtLeast(180.dp)),
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 VisorModalHeader(
                     title = "ВЫХОД ИЗ ПРИЛОЖЕНИЯ",
-                    hudIcon = HudIcons.Settings,
+                    leading = {
+                        VisorIcon(
+                            imageVector = ExitDoorIcon,
+                            tint = VisorColors.TextPrimary,
+                            size = 15.dp,
+                        )
+                    },
                     accent = accent,
                     onClose = onDismiss,
                 )
@@ -4968,18 +5143,18 @@ private fun ExitConfirmDialog(
                     maxLines = 4,
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    VisorSecondaryButton(
+                    VisorPrimaryButton(
                         label = "ОСТАТЬСЯ",
                         accent = accent,
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f).heightIn(min = 32.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 34.dp),
                     )
-                    // Контрастная тёмная подпись `#080D16` на светлой циановой заливке.
-                    VisorPrimaryButton(
+                    VisorSecondaryButton(
                         label = "ВЫЙТИ",
                         accent = accent,
+                        labelColor = Color(0xFFFFA2A2),
                         onClick = onExit,
-                        modifier = Modifier.weight(1f).heightIn(min = 32.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 34.dp),
                     )
                 }
             }
@@ -5011,6 +5186,10 @@ private fun V41HudTopBar(
     profileAlert: Boolean,
     onProfileClick: () -> Unit,
     onSigmaClick: (() -> Unit)? = null,
+    showSigma: Boolean = (onSigmaClick != null),
+    productionTooltipText: String? = null,
+    onPrevContext: (() -> Unit)? = null,
+    onNextContext: (() -> Unit)? = null,
 ) {
     // [V43] Строго по концептам: на `СИСТЕМЕ` и `БАЗЕ` — 4 кнопки
     // (Контракты, Технологии, Журнал событий, Настройки), на `ГАЛАКТИКЕ` — 6
@@ -5029,8 +5208,11 @@ private fun V41HudTopBar(
         actions = visibleActions,
         profileAlert = profileAlert,
         onProfileClick = onProfileClick,
-        // [V49] `Σ` обязательна на всех экранах, включая `БАЗУ`.
         onSigmaClick = onSigmaClick,
+        showSigma = showSigma,
+        productionTooltipText = productionTooltipText,
+        onPrevContext = onPrevContext,
+        onNextContext = onNextContext,
         maxActions = if (galaxyScreen) 6 else 4,
     )
 }
@@ -5074,14 +5256,14 @@ private fun GalaxyMapLegend(
     if (!showAlliances && !showActivity) return
     Column(
         Modifier
-            .background(Color(0xB3080D16), RoundedCornerShape(4.dp))
+            .background(Color(0xD907131E), RoundedCornerShape(6.dp))
             .border(
                 1.dp,
-                VisorColors.AccentPrimary.copy(alpha = 0.30f),
-                RoundedCornerShape(4.dp),
+                VisorColors.HudSteel.copy(alpha = 0.50f),
+                RoundedCornerShape(6.dp),
             )
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(1.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         if (showAlliances) {
             // [V47] Легенда альянсов — только на вкладке `АЛЬЯНСЫ`.
@@ -5092,8 +5274,8 @@ private fun GalaxyMapLegend(
             if (flightCount + threatCount == 0) {
                 VisorText(
                     "Активных угроз и перелётов нет",
-                    style = VisorType.micro,
-                    color = VisorColors.TextSecondary,
+                    style = VisorType.micro.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
+                    color = VisorColors.HudTextSoft,
                     maxLines = 1,
                 )
             } else {
@@ -5109,10 +5291,15 @@ private fun GalaxyMapLegend(
 private fun GalaxyLegendRow(color: Color, label: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.size(6.dp).background(color, CircleShape))
-        VisorText(label, style = VisorType.micro, color = VisorColors.TextSecondary, maxLines = 1)
+        Box(Modifier.size(7.dp).background(color, CircleShape))
+        VisorText(
+            label,
+            style = VisorType.micro.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
+            color = Color(0xFFE6F1FC),
+            maxLines = 1,
+        )
     }
 }
 

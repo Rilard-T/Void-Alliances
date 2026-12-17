@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import com.voidalliances.app.BuildConfig
+import com.voidalliances.app.R
 import com.voidalliances.app.audio.TacticalAudioEngine
 import com.voidalliances.app.audio.TacticalSound
 import com.voidalliances.app.debug.DevLog
@@ -517,6 +518,7 @@ fun SettingsDialog(
     /** [V43] Текущая скорость времени для переключателя в верхнем блоке. */
     speedLabel: String? = null,
     onCycleSpeed: (() -> Unit)? = null,
+    onRequestExit: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -602,7 +604,6 @@ fun SettingsDialog(
         gfx = PlanetLightSettings.graphicsQuality
         renderProfile = PlanetLightSettings.renderProfile
     }
-    val specFallbackWidth = 520.dp
     val otaUpdateReady = fullOta.phase == ApkOtaPhase.AVAILABLE || fullOta.phase == ApkOtaPhase.DOWNLOADED
     val localizedDebugBiome = remember(debugBiomeName) {
         Biome.entries.firstOrNull { it.name == debugBiomeName }?.displayName ?: debugBiomeName.ifBlank { "—" }
@@ -611,16 +612,15 @@ fun SettingsDialog(
     VisorModalBackdrop(
         onDismiss = onDismiss,
     ) {
-        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
         VisorPanel(
             accent = VisorColors.AccentPrimary,
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(10.dp),
+            frameRes = R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .widthIn(max = spec.modalMaxWidth.coerceAtMost(specFallbackWidth))
-                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(220.dp)),
+                .heightIn(max = (maxHeight * 0.91f).coerceAtLeast(220.dp)),
         ) {
             VisorModalHeader(
                 title = "НАСТРОЙКИ",
@@ -1151,6 +1151,15 @@ fun SettingsDialog(
                     color = VisorColors.TextSecondary.copy(alpha = 0.75f),
                     maxLines = 2,
                 )
+                if (onRequestExit != null) {
+                    Spacer(Modifier.height(4.dp))
+                    VisorSecondaryButton(
+                        label = "ВЫЙТИ ИЗ ПРИЛОЖЕНИЯ",
+                        onClick = onRequestExit,
+                        labelColor = Color(0xFFFFA8A8),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                    )
+                }
             }
         }
     }

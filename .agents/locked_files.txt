@@ -1,0 +1,4 @@
+# Locked 3D/camera/shader files — edits require UNLOCK=<filename> in env or commit message.
+StarSystemRenderer.kt
+SystemCameraController.kt
+Shaders.kt

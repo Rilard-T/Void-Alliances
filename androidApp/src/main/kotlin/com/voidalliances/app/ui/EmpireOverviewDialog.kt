@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.voidalliances.app.R
 import com.voidalliances.app.ui.hud.HudColors
 import com.voidalliances.app.ui.hud.HudGlyph
 import com.voidalliances.app.ui.hud.HudIcons
@@ -62,15 +63,30 @@ fun EmpireOverviewDialog(
     onSelectColony: (Planet) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onSelectSystem: (StarSystem) -> Unit = {},
 ) {
     val ownedPlanets = remember(state.player.id, state.planets) {
         state.planets.filter { it.ownerId == state.player.id }
     }
+    val systemGroups = remember(state.systems, ownedPlanets) {
+        val bySystem = ownedPlanets.groupBy { it.systemId }
+        val ordered = mutableListOf<Pair<StarSystem, List<Planet>>>()
+        state.systems.forEach { sys ->
+            val list = bySystem[sys.id]
+            if (!list.isNullOrEmpty()) {
+                ordered += sys to list
+            }
+        }
+        bySystem.forEach { (sysId, list) ->
+            if (ordered.none { it.first.id == sysId }) {
+                ordered += StarSystem(id = sysId, name = sysId, x = 0.0, y = 0.0) to list
+            }
+        }
+        ordered
+    }
     BackHandler(onBack = onClose)
 
     VisorModalBackdrop(onDismiss = onClose, modifier = modifier) {
-        val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
-        val cardMaxWidth = if (spec.drawerTwoColumns) maxOf(spec.modalMaxWidth, 560.dp) else spec.modalMaxWidth
         val totalMetal = remember(ownedPlanets) { ownedPlanets.sumOf { it.resources.metal } }
         val totalGas = remember(ownedPlanets) { ownedPlanets.sumOf { it.resources.gas } }
         val totalCrystals = remember(ownedPlanets) { ownedPlanets.sumOf { it.resources.crystals } }
@@ -79,10 +95,10 @@ fun EmpireOverviewDialog(
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(10.dp),
+            frameRes = R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .widthIn(max = cardMaxWidth)
-                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(240.dp)),
+                .heightIn(max = (maxHeight * 0.91f).coerceAtLeast(240.dp)),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -131,26 +147,71 @@ fun EmpireOverviewDialog(
                             )
                         }
                     } else {
-                        items(ownedPlanets, key = { it.id }) { planet ->
-                            val activeRaid = state.activeRaids
-                                .filter { it.targetPlanetId == planet.id && it.arrivesAt > now }
-                                .minByOrNull { it.arrivesAt }
-                            EmpireColonyRow(
-                                planet = planet,
-                                player = state.player,
-                                selected = planet.id == selectedPlanetId,
-                                incomingRaid = activeRaid,
-                                accent = VisorColors.AccentPrimary,
-                                now = now,
-                                balanceConfig = state.balanceConfig,
-                                techTree = state.techTree,
-                                onClick = { onSelectColony(planet) },
-                            )
+                        systemGroups.forEach { (system, planetsInSystem) ->
+                            item(key = "sys_${system.id}") {
+                                VisorPressableBox(
+                                    onClick = { onSelectSystem(system) },
+                                    accent = VisorColors.AccentPrimary,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        HudGlyph(
+                                            icon = HudIcons.NavSystem,
+                                            size = 14.dp,
+                                            tint = HudColors.Accent,
+                                        )
+                                        VisorText(
+                                            "${system.name.uppercase(Locale.US)} · ${planetsInSystem.size} ${colonyWord(planetsInSystem.size).uppercase(Locale.US)}",
+                                            style = VisorType.label,
+                                            color = VisorColors.TextPrimary,
+                                            maxLines = 1,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        VisorText(
+                                            "СИСТЕМА →",
+                                            style = VisorType.micro,
+                                            color = VisorColors.AccentPrimary,
+                                        )
+                                    }
+                                }
+                            }
+                            items(planetsInSystem, key = { it.id }) { planet ->
+                                val activeRaid = state.activeRaids
+                                    .filter { it.targetPlanetId == planet.id && it.arrivesAt > now }
+                                    .minByOrNull { it.arrivesAt }
+                                EmpireColonyRow(
+                                    planet = planet,
+                                    player = state.player,
+                                    selected = planet.id == selectedPlanetId,
+                                    incomingRaid = activeRaid,
+                                    accent = VisorColors.AccentPrimary,
+                                    now = now,
+                                    balanceConfig = state.balanceConfig,
+                                    techTree = state.techTree,
+                                    onClick = { onSelectColony(planet) },
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+private fun colonyWord(count: Int): String {
+    val mod100 = count % 100
+    val mod10 = count % 10
+    return when {
+        mod100 in 11..14 -> "колоний"
+        mod10 == 1 -> "колония"
+        mod10 in 2..4 -> "колонии"
+        else -> "колоний"
     }
 }
 
@@ -224,6 +285,25 @@ private fun EmpireColonyRow(
                     maxLines = 2,
                     modifier = Modifier.weight(1f),
                 )
+                val hasActiveWork = activeSlot != null || firstShipOrder != null || firstTroopOrder != null
+                val hasDamaged = planet.slots.any { it.type != null && it.integrity < 100 }
+                val storageCap = Economy.storageCapacity(planet).coerceAtLeast(1.0)
+                val storageNearFull = maxOf(
+                    planet.resources.metal,
+                    planet.resources.gas,
+                    planet.resources.crystals,
+                ) >= storageCap * 0.95
+                if (hasActiveWork) {
+                    HudGlyph(icon = HudIcons.Wrench, size = 13.dp, tint = HudColors.Accent)
+                }
+                if (carriers.isNotEmpty()) {
+                    HudGlyph(icon = HudIcons.Fleet, size = 13.dp, tint = Color(0xFFE6F1FC))
+                }
+                if (hasDamaged) {
+                    VisorIcon(imageVector = VisorIcons.AlertDamage, tint = VisorColors.Danger, size = 13.dp)
+                } else if (storageNearFull) {
+                    HudGlyph(icon = HudIcons.Box, size = 13.dp, tint = VisorColors.Warning)
+                }
                 VisorBadge(
                     text = "ШТАБ ${planet.hqLevel}",
                     color = if (selected) VisorColors.AccentHighlight else VisorColors.AccentPrimary,

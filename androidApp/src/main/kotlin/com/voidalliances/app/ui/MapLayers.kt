@@ -1,5 +1,6 @@
 package com.voidalliances.app.ui
 
+import com.voidalliances.app.R
 import com.voidalliances.app.render.CrossSystemLeg
 import com.voidalliances.app.render.SceneLayout
 import com.voidalliances.app.render.ScreenProjection
@@ -49,6 +50,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.voidalliances.app.ui.hud.HudAssetIcon
 import com.voidalliances.app.ui.hud.HudAssets
+import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.app.ui.hud.HudTokens
 import com.voidalliances.app.ui.hud.LocalHudChromeV41
 import androidx.compose.foundation.layout.width
@@ -3122,16 +3124,32 @@ fun GalaxyMapLayer(
 
         // --- Панель навигации: поиск по системам/координатам и закладки ---
         if (navOpen) {
-            VisorPanelShell(
+            VisorPanel(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = 12.dp, top = 128.dp)
-                    .width(244.dp),
+                    .width(276.dp),
                 accent = accent,
-                contentPadding = PaddingValues(8.dp),
+                consumeClicks = true,
+                contentPadding = PaddingValues(10.dp),
+                frameRes = R.drawable.hud_modal_frame_compact,
             ) {
+                VisorModalHeader(
+                    title = when (navTab) {
+                        GalaxyNavTab.COLONIES -> "КОЛОНИИ"
+                        GalaxyNavTab.SEARCH -> "ПОИСК"
+                        GalaxyNavTab.BOOKMARKS -> "ЗАКЛАДКИ"
+                    },
+                    hudIcon = when (navTab) {
+                        GalaxyNavTab.COLONIES -> HudIcons.NavBase
+                        GalaxyNavTab.SEARCH -> HudIcons.Search
+                        GalaxyNavTab.BOOKMARKS -> HudIcons.Bookmark
+                    },
+                    accent = accent,
+                    onClose = { navOpen = false },
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -3158,21 +3176,6 @@ fun GalaxyMapLayer(
                         accent = accent,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
                     )
-                    Box(Modifier.weight(1f))
-                    VisorPressableBox(
-                        onClick = { navOpen = false },
-                        accent = accent,
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.size(24.dp),
-                    ) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            VisorText(
-                                "×",
-                                style = VisorType.label,
-                                color = VisorColors.TextPrimary,
-                            )
-                        }
-                    }
                 }
 
                 if (navTab != GalaxyNavTab.BOOKMARKS) {

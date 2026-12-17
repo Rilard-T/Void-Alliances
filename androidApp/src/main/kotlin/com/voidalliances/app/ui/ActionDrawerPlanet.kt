@@ -1472,6 +1472,9 @@ fun PlanetBaseSplitPanel(
     onUpgradeSlot: (BuildingSlot) -> Unit = {},
     /** [V43] Закреплённая кнопка `УЛУЧШИТЬ` под содержимым слота. */
     onStartUpgrade: ((BuildingSlot, BuildingType) -> Unit)? = null,
+    /** [V63a] Быстрое перелистывание колоний `<` / `>` в шапке БАЗЫ. */
+    onPrevColony: (() -> Unit)? = null,
+    onNextColony: (() -> Unit)? = null,
 ) {
     val damagedCount = planet.slots.count { CaptureDamage.needsRepair(it) }
     val selectedSlot = selectedSlotId?.let { planet.slot(it) }
@@ -1657,6 +1660,33 @@ fun PlanetBaseSplitPanel(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    if (onPrevColony != null && onNextColony != null) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorPressableBox(
+                                onClick = onPrevColony,
+                                accent = VisorColors.HudSteel,
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.width(22.dp).height(22.dp),
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    VisorText("<", style = VisorType.label, color = Color(0xFFE6F1FC))
+                                }
+                            }
+                            VisorPressableBox(
+                                onClick = onNextColony,
+                                accent = VisorColors.HudSteel,
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.width(22.dp).height(22.dp),
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    VisorText(">", style = VisorType.label, color = Color(0xFFE6F1FC))
+                                }
+                            }
+                        }
                     }
                     if (damagedCount > 0) {
                         VisorBadge(text = "ПОВР. $damagedCount", color = VisorColors.Warning)

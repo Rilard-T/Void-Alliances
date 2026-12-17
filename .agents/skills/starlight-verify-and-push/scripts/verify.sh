@@ -20,6 +20,17 @@ if git diff --unified=0 -- '*.kt' | grep -E '^\+.*Math\.random\(' >/dev/null 2>&
   exit 1
 fi
 
+echo "==> Checking regression locks (scripts/check_locks.py)..."
+if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
+  PY_CMD="python3"
+elif command -v python >/dev/null 2>&1 && python --version >/dev/null 2>&1; then
+  PY_CMD="python"
+else
+  echo "ERROR: Python 3 not found for scripts/check_locks.py"
+  exit 1
+fi
+"$PY_CMD" scripts/check_locks.py
+
 resolve_gradle() {
   if [ -x "./gradlew" ]; then
     echo "./gradlew"

@@ -1,5 +1,25 @@
 # PROJECT_STATUS.md — Void Alliances: Starlight
 
+## `[V63a]` — часть 1/3: 9-slice рамы/карточки/кнопки из 7 PNG, фиксированный док `ГАЛАКТИКА | СИСТЕМА | ИМПЕРИЯ`, `currentSystemId`, адаптивный верхний бар и механические замки
+
+- **Коммит:** см. `git log` в `main`.
+- **Проверка:** `verify.sh` (JDK 17 `C:\jdk17\jdk-17.0.13+11`, Gradle 8.9 `--offline`, `ANDROID_HOME`): `scripts/check_locks.py` — `OK: regression locks passed`; `gradle test --offline` — `BUILD SUCCESSFUL` (`413 PASSED, 0 FAILED` на `--rerun-tasks`); `gradle -p androidApp compileDebugKotlin --offline` — `BUILD SUCCESSFUL` (без `assembleDebug`).
+- **Сборка ресурсов (`NINE_SLICE_INSETS.txt`):** файл-справочник из коммита `c4de61d` перенесён из `androidApp/src/main/res/drawable-nodpi/NINE_SLICE_INSETS.txt` в `androidApp/NINE_SLICE_INSETS.txt`, так как `.txt` внутри `res/drawable-nodpi/` ломал `:mergeDebugResources`.
+- **Механические замки регрессий:** добавлены `.agents/locked_files.txt` (`StarSystemRenderer.kt`, `SystemCameraController.kt`, `Shaders.kt`) и `scripts/check_locks.py` (запрет правок locked-файлов без `UNLOCK=<file>`, возврата `VisorSideBrackets`, `ContentScale.FillBounds` на `hud_modal_*`/`hud_btn_action_*` и правок внутри `// @LOCKED(id=...)`..`// @END-LOCKED` без `UNLOCK=<id>`). Подключено в `.agents/skills/starlight-verify-and-push/scripts/verify.sh` и `.github/workflows/build-apk.yml` (`fetch-depth: 2` + шаг `Check regression locks`); принятые секции `bottom-dock-orb` и `top-right-buttons` в `HudChrome.kt` защищены `@LOCKED`.
+- **7 PNG и окна (`VisorStyle.kt`, `TopTelemetryBar.kt`, `VoidAlliancesApp.kt`):**
+  - В `nineSliceInsetsFor` подключены `hud_modal_frame_large` (217/165), `hud_modal_frame_compact` (182/154), `hud_modal_card_bg` (57/42), `hud_modal_btn_primary` (76/53), `hud_modal_btn_secondary` (69/46); в `VisorModalHeader` подключён `hud_modal_close_bg` (`30 dp` 1:1), убрана вертикальная полоса `|`, заголовок `13.5 sp SemiBold`, подзаголовок `10 sp`.
+  - Полноэкранные меню (`0.95f` × `0.91f` с `safeDrawingPadding`) vs компактные диалоги (`0.60f` × `wrapContentHeight` до `0.72f`: `ВЫХОД`, `ПОКА ВАС НЕ БЫЛО`, подтверждения/переименование).
+  - В `ExitConfirmDialog` иконка заменена на векторную дверь `ExitDoorIcon`, кнопка `ВЫЙТИ` переведена на `VisorSecondaryButton` без яркого циана; в `НАСТРОЙКАХ` (`TopTelemetryBar.kt`) добавлена кнопка `ВЫЙТИ ИЗ ПРИЛОЖЕНИЯ`.
+- **Фиксированный док, `currentSystemId` и статусы (`HudChrome.kt`, `EmpireOverviewDialog.kt`, `ActionDrawerPlanet.kt`, `VoidAlliancesApp.kt`):**
+  - В `DockHalfClipShape` вырезана центральная арка `hud_bottom_dock_bg`; `BottomDockOrb` переведён на `hud_dock_orb_ring.png` (`1:1`, `clip = false`, `+6 dp` базового подъёма).
+  - Слоты дока зафиксированы: `ГАЛАКТИКА` | `СИСТЕМА` | `ИМПЕРИЯ` (`VisorIcons.HudEmpire` + счётчик колоний + красная/янтарная статус-точка).
+  - Реализовано правило `currentSystemId` (`selectedSystemId`), сброс фокуса системы по повторному тапу на `СИСТЕМА`, удаление дублирующего `← СИСТЕМА` (`HudBackButton`), стрелки `<`/`>` для колоний на `БАЗЕ` и систем в `СИСТЕМЕ`, зазор `ActionDrawerPlanet` над крылом `ИМПЕРИЯ`.
+  - `EmpireOverviewDialog`: группировка по системам с кликабельными заголовками (переход в 3D `СИСТЕМУ`), клик по планете открывает `БАЗУ`, 3 компактные иконки статуса (стройка, флагман, ремонт/склад >=95%).
+- **Верхний бар и швы HUD (`HudChrome.kt`, `MapLayers.kt`, `VoidAlliancesApp.kt`):**
+  - Верхние правые кнопки (4 и 6) переведены на `hud_modal_close_bg` (`1:1`, зазор `4–5 dp`, бейджи внутри угла).
+  - `SciFiTopBar` переведён на `SubcomposeLayout` — полоса ресурсов адаптируется без обрезки на `ГАЛАКТИКЕ` (6 кнопок); короткий тап открывает 3-секундную неблокирующую сводку добычи и склада; `Σ` скрыта на `БАЗЕ`; подпись профиля `9 sp` с правым отступом `16 dp`; на `ГАЛАКТИКЕ` `ДОМ` с одной иконкой `VisorIcons.Home`; `ФЛОТ` скрывается под открытой шторкой; `ВАРП-МАЯК · ШТАБ 4` при недоступности; попапы Поиск/Закладки на `hud_modal_frame_compact` + `VisorModalHeader`; легенда `АЛЬЯНСЫ` `10.5 sp`.
+- **Ограничения:** `core/`, 3D-математика, шейдеры, `HudTunerConfig.kt` (`DEFAULTS_VERSION = 11`) и `VisorSideBrackets` не тронуты; `assembleDebug` не запускался.
+
 ## `[V62c]` — удалён старый синий слой по краям, фикс среза шара дока, оригинальная форма верхних кнопок, 9-slice PNG кнопок и окон
 
 - **Коммит:** см. `git log` в `main`.

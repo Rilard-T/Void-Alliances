@@ -46,6 +46,7 @@ import com.voidalliances.app.ui.hud.HudColors
 import com.voidalliances.app.ui.hud.HudGlyph
 import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.app.ui.hud.HudStatTag
+import com.voidalliances.app.ui.hud.HudTunerConfig
 import com.voidalliances.app.ui.hud.LocalHudTuner
 import com.voidalliances.app.ui.hud.TunerTarget
 import com.voidalliances.app.ui.hud.tunerTarget
@@ -298,9 +299,22 @@ val LocalVisorModalBodyScale = compositionLocalOf { 1f }
 /** Признак вложенного `VisorModalBackdrop`, чтобы не удваивать сдвиг и масштаб тюнера. */
 private val LocalInsideModalBackdrop = compositionLocalOf { false }
 
-/** [V56] Единая доля ширины модальных окон (потолок `0.76f` под смартфон). */
+/** Признак компактного диалога внутри `VisorModalBackdrop`. */
+private val LocalVisorModalCompact = compositionLocalOf { false }
+
+/** [V63a] Полноэкранная доля ширины основных меню (`~0.95f` по умолчанию). */
 @Composable
-fun visorModalWidthFraction(): Float = LocalHudTuner.current.modalWidthFraction.coerceIn(0.40f, 0.76f)
+fun visorModalWidthFraction(): Float {
+    val configured = LocalHudTuner.current.modalWidthFraction
+    return if (configured == HudTunerConfig.DEFAULT.modalWidthFraction) {
+        0.95f
+    } else {
+        configured.coerceIn(0.40f, 0.98f)
+    }
+}
+
+/** [V63a] Доля ширины компактных диалогов (`ВЫХОД`, `ПОКА ВАС НЕ БЫЛО`, подтверждения). */
+fun visorCompactModalWidthFraction(): Float = 0.60f
 
 fun formatAmount(value: Double): String {
     val rounded = value.roundToLong()
@@ -580,6 +594,12 @@ fun nineSliceInsetsFor(@DrawableRes resId: Int): NineSliceInsets = when (resId) 
     R.drawable.hud_tab_inactive -> NineSliceInsets(12, 12, 12, 12)
     // Будущий PNG-пак окон (hud_panel_frame_bg 397×417).
     R.drawable.hud_panel_frame_bg -> NineSliceInsets(40, 40, 40, 40)
+    // [V63a] Модальные рамы, карточки и кнопки из пака V62/V63a.
+    R.drawable.hud_modal_frame_large -> NineSliceInsets(217, 165, 217, 165)
+    R.drawable.hud_modal_frame_compact -> NineSliceInsets(182, 154, 182, 154)
+    R.drawable.hud_modal_card_bg -> NineSliceInsets(57, 42, 57, 42)
+    R.drawable.hud_modal_btn_primary -> NineSliceInsets(76, 53, 76, 53)
+    R.drawable.hud_modal_btn_secondary -> NineSliceInsets(69, 46, 69, 46)
     else -> NineSliceInsets(16, 16, 16, 16)
 }
 
@@ -700,51 +720,87 @@ fun VisorPanel(
     val baseAlpha = (containerAlpha / 0.98f).coerceIn(0f, 1f)
     val glassAlpha = (0.94f * baseAlpha * tuner.panelBgAlpha).coerceIn(0f, 1f)
     val borderAlpha = tuner.panelBorderAlpha.coerceIn(0f, 1f)
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(VisorColors.HudGlass.copy(alpha = glassAlpha), shape)
-            .then(
-                if (borderAlpha > 0.001f) {
-                    Modifier.border(1.dp, VisorColors.HudSteel.copy(alpha = 0.42f * borderAlpha), shape)
-                } else {
-                    Modifier
-                },
-            )
-            .then(clickBlocker)
-            .drawBehind {
-                if (borderAlpha <= 0.01f) return@drawBehind
-                val c = chamfer.toPx().coerceAtMost(minOf(size.width, size.height) * 0.25f)
-                val y = 1.dp.toPx()
-                drawLine(
-                    Brush.horizontalGradient(
-                        listOf(Color.Transparent, Color.White.copy(alpha = 0.12f * borderAlpha), Color.Transparent),
-                    ),
-                    Offset(c + 6.dp.toPx(), y),
-                    Offset((size.width - c - 6.dp.toPx()).coerceAtLeast(c + 7.dp.toPx()), y),
-                    strokeWidth = 1.dp.toPx(),
-                )
-            },
-    ) {
-        if (frameRes != null) {
-            NineSliceImage(
-                resId = frameRes,
-                modifier = Modifier.matchParentSize(),
-                insetLeftPx = frameInsets.leftPx,
-                insetTopPx = frameInsets.topPx,
-                insetRightPx = frameInsets.rightPx,
-                insetBottomPx = frameInsets.bottomPx,
-                alpha = (0.92f * borderAlpha).coerceIn(0f, 1f),
-            )
+    val insideModal = LocalInsideModalBackdrop.current
+    val isCompactModal = LocalVisorModalCompact.current
+
+    @Composable
+    fun renderPanelBody(@DrawableRes resolvedFrame: Int?, boxModifier: Modifier) {
+        val resolvedInsets = if (resolvedFrame != null && resolvedFrame != frameRes) {
+            nineSliceInsetsFor(resolvedFrame)
+        } else {
+            frameInsets
         }
-        Column(modifier = Modifier.fillMaxWidth().padding(contentPadding), content = content)
+        val useFramePng = resolvedFrame != null
+        Box(
+            modifier = boxModifier
+                .then(
+                    if (useFramePng) {
+                        clickBlocker
+                    } else {
+                        Modifier
+                            .clip(shape)
+                            .background(VisorColors.HudGlass.copy(alpha = glassAlpha), shape)
+                            .then(
+                                if (borderAlpha > 0.001f) {
+                                    Modifier.border(1.dp, VisorColors.HudSteel.copy(alpha = 0.42f * borderAlpha), shape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .then(clickBlocker)
+                            .drawBehind {
+                                if (borderAlpha <= 0.01f) return@drawBehind
+                                val c = chamfer.toPx().coerceAtMost(minOf(size.width, size.height) * 0.25f)
+                                val y = 1.dp.toPx()
+                                drawLine(
+                                    Brush.horizontalGradient(
+                                        listOf(Color.Transparent, Color.White.copy(alpha = 0.12f * borderAlpha), Color.Transparent),
+                                    ),
+                                    Offset(c + 6.dp.toPx(), y),
+                                    Offset((size.width - c - 6.dp.toPx()).coerceAtLeast(c + 7.dp.toPx()), y),
+                                    strokeWidth = 1.dp.toPx(),
+                                )
+                            }
+                    },
+                ),
+        ) {
+            if (resolvedFrame != null) {
+                NineSliceImage(
+                    resId = resolvedFrame,
+                    modifier = Modifier.matchParentSize(),
+                    insetLeftPx = resolvedInsets.leftPx,
+                    insetTopPx = resolvedInsets.topPx,
+                    insetRightPx = resolvedInsets.rightPx,
+                    insetBottomPx = resolvedInsets.bottomPx,
+                    alpha = (0.96f * baseAlpha * tuner.panelBgAlpha.coerceAtLeast(0.75f)).coerceIn(0f, 1f),
+                )
+            }
+            Column(modifier = Modifier.fillMaxWidth().padding(contentPadding), content = content)
+        }
+    }
+
+    if (frameRes == null && insideModal && !isCompactModal) {
+        BoxWithConstraints(modifier = modifier, propagateMinConstraints = true) {
+            val autoFrame = if (maxWidth <= 450.dp) {
+                R.drawable.hud_modal_frame_compact
+            } else {
+                R.drawable.hud_modal_frame_large
+            }
+            renderPanelBody(autoFrame, Modifier.fillMaxWidth())
+        }
+    } else {
+        val fixedFrame = frameRes ?: if (insideModal && isCompactModal) {
+            R.drawable.hud_modal_frame_compact
+        } else {
+            null
+        }
+        renderPanelBody(fixedFrame, modifier)
     }
 }
 
 /**
  * [V62b] Единая оболочка модального окна нового гибридного HUD.
- * Тонкая обёртка над [VisorPanel]: тёмное стекло `#07131E` + PNG
- * `hud_panel_frame_bg` + стальная кромка, без неоновой обводки.
+ * Тонкая обёртка над [VisorPanel]: PNG `hud_modal_frame_large/compact` 9-slice.
  */
 @Composable
 fun VisorModalSurface(
@@ -752,6 +808,7 @@ fun VisorModalSurface(
     accent: Color = VisorColors.AccentPrimary,
     containerAlpha: Float = 0.98f,
     chamfer: Dp = 10.dp,
+    compact: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(10.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -762,6 +819,7 @@ fun VisorModalSurface(
         chamfer = chamfer,
         consumeClicks = true,
         contentPadding = contentPadding,
+        frameRes = if (compact) R.drawable.hud_modal_frame_compact else R.drawable.hud_modal_frame_large,
         content = content,
     )
 }
@@ -772,7 +830,8 @@ fun VisorModalBackdrop(
     modifier: Modifier = Modifier,
     backdropAlpha: Float = 0.78f,
     applyImePadding: Boolean = false,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+    compact: Boolean = false,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
@@ -837,12 +896,14 @@ fun VisorModalBackdrop(
         }
         CompositionLocalProvider(
             LocalInsideModalBackdrop provides true,
+            LocalVisorModalCompact provides compact,
             LocalVisorModalBodyScale provides tuner.panelBodyTextScale.coerceIn(0.4f, 2.5f),
         ) {
-            // [V51] Контейнер модальных окон больше не растягивается на весь
-            // экран: высота адаптивная (`wrapContentHeight`), потолок — 0.86
-            // высоты экрана. При малом числе записей внизу не остаётся
-            // пустой тёмной полосы.
+            val heightCap = if (compact) {
+                (screenMaxHeight * 0.72f).coerceAtLeast(180.dp)
+            } else {
+                (screenMaxHeight * 0.91f).coerceAtLeast(220.dp)
+            }
             BoxWithConstraints(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -850,7 +911,7 @@ fun VisorModalBackdrop(
                     .then(if (applyImePadding) Modifier.imePadding() else Modifier)
                     .safeDrawingPadding()
                     .padding(contentPadding)
-                    .heightIn(max = (screenMaxHeight * 0.86f).coerceAtLeast(200.dp))
+                    .heightIn(max = heightCap)
                     .wrapContentHeight(Alignment.CenterVertically)
                     .then(modalTransform),
                 contentAlignment = contentAlignment,
@@ -895,16 +956,10 @@ fun VisorModalHeader(
                         Modifier
                     },
                 )
-                .padding(start = 8.dp, end = 5.dp, top = 4.dp, bottom = 4.dp),
+                .padding(start = 8.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier
-                    .width(2.5.dp)
-                    .height(18.dp)
-                    .background(VisorColors.HudSteel.copy(alpha = 0.78f), RoundedCornerShape(1.dp)),
-            )
             if (hudIcon != null) {
                 HudGlyph(icon = hudIcon, size = 15.dp, tint = HudColors.Accent)
             } else if (leading != null) {
@@ -915,10 +970,10 @@ fun VisorModalHeader(
                     VisorText(
                         title,
                         style = VisorType.title.copy(
-                            fontSize = 15.5.sp * titleScale,
-                            lineHeight = 18.sp * titleScale,
+                            fontSize = 13.5.sp * titleScale,
+                            lineHeight = 16.sp * titleScale,
                             fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.6.sp,
+                            letterSpacing = 0.5.sp,
                         ),
                         color = Color(0xFFF2F8FC),
                         maxLines = 2,
@@ -927,8 +982,8 @@ fun VisorModalHeader(
                         VisorText(
                             subtitle,
                             style = VisorType.micro.copy(
-                                fontSize = 10.5.sp * bodyScale,
-                                lineHeight = 12.5.sp * bodyScale,
+                                fontSize = 10.sp * bodyScale,
+                                lineHeight = 12.sp * bodyScale,
                             ),
                             color = VisorColors.HudTextSoft,
                             maxLines = 2,
@@ -942,21 +997,29 @@ fun VisorModalHeader(
             CompositionLocalProvider(LocalVisorModalBodyScale provides 1f) {
                 VisorPressSurface(
                     enabled = true,
-                    shape = remember { CutCornerShape(5.dp) },
-                    fill = VisorColors.HudCard.copy(alpha = 0.90f),
-                    pressedFill = VisorColors.HudSteel.copy(alpha = 0.55f),
-                    border = VisorColors.HudSteel.copy(alpha = 0.45f),
-                    pressedBorder = VisorColors.HudSteel,
+                    shape = CircleShape,
+                    fill = Color.Transparent,
+                    pressedFill = VisorColors.HudSteel.copy(alpha = 0.35f),
+                    border = Color.Transparent,
+                    pressedBorder = VisorColors.HudSteel.copy(alpha = 0.7f),
                     onClick = onClose,
                     contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.widthIn(min = 30.dp).heightIn(min = 28.dp),
+                    modifier = Modifier.size(30.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    VisorText(
-                        "✕",
-                        style = VisorType.title.copy(fontSize = 11.sp, lineHeight = 13.sp, letterSpacing = 0.sp),
-                        color = Color(0xFFEAF4FB),
-                    )
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Image(
+                            painter = painterResource(R.drawable.hud_modal_close_bg),
+                            contentDescription = "Закрыть",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        VisorText(
+                            "✕",
+                            style = VisorType.title.copy(fontSize = 12.sp, lineHeight = 13.sp, letterSpacing = 0.sp),
+                            color = Color(0xFFEAF4FB),
+                        )
+                    }
                 }
             }
         }
@@ -1140,10 +1203,10 @@ fun ProfileDialog(
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(10.dp),
+            frameRes = R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .widthIn(max = spec.modalMaxWidth)
-                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(220.dp)),
+                .heightIn(max = (maxHeight * 0.91f).coerceAtLeast(220.dp)),
         ) {
             VisorModalHeader(
                 title = player.nickname.uppercase(Locale.US),
@@ -1311,10 +1374,10 @@ fun CosmeticsDialog(
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(12.dp),
+            frameRes = R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .widthIn(max = spec.modalMaxWidth.coerceAtMost(560.dp))
-                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(220.dp)),
+                .heightIn(max = (maxHeight * 0.91f).coerceAtLeast(220.dp)),
         ) {
             VisorModalHeader(
                 title = "КОСМЕТИКА ПЛАНЕТ И ЗВЁЗД",
@@ -1467,10 +1530,10 @@ fun StartProfileDialog(
             containerAlpha = 0.98f,
             consumeClicks = true,
             contentPadding = PaddingValues(14.dp),
+            frameRes = R.drawable.hud_modal_frame_large,
             modifier = Modifier
                 .fillMaxWidth(visorModalWidthFraction())
-                .widthIn(max = 440.dp)
-                .heightIn(max = (maxHeight * 0.92f).coerceAtLeast(220.dp)),
+                .heightIn(max = (maxHeight * 0.91f).coerceAtLeast(220.dp)),
         ) {
             Column(
                 Modifier
@@ -1485,19 +1548,18 @@ fun StartProfileDialog(
                         .clip(headerShape)
                         .background(VisorColors.HudGlass.copy(alpha = (0.94f * tuner.panelBgAlpha).coerceIn(0f, 1f)), headerShape)
                         .border(0.8.dp, VisorColors.HudSteel.copy(alpha = 0.38f * tuner.panelBorderAlpha.coerceIn(0f, 1f)), headerShape)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.width(2.5.dp).height(22.dp).background(VisorColors.HudSteel.copy(alpha = 0.78f), RoundedCornerShape(1.dp)))
                     HudGlyph(icon = HudIcons.Emblem, size = 18.dp, tint = HudColors.Accent)
                     CompositionLocalProvider(LocalVisorModalBodyScale provides 1f) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             VisorText(
                                 "НОВЫЙ КОМАНДИР",
                                 style = VisorType.title.copy(
-                                    fontSize = 15.5.sp * titleScale,
-                                    lineHeight = 18.sp * titleScale,
+                                    fontSize = 13.5.sp * titleScale,
+                                    lineHeight = 16.sp * titleScale,
                                     fontWeight = FontWeight.SemiBold,
                                 ),
                                 color = Color(0xFFF2F8FC),
@@ -1506,8 +1568,8 @@ fun StartProfileDialog(
                             VisorText(
                                 "ВВЕДИТЕ ИМЯ И ВЫБЕРИТЕ СОЮЗ",
                                 style = VisorType.micro.copy(
-                                    fontSize = 10.5.sp * bodyScale,
-                                    lineHeight = 12.5.sp * bodyScale,
+                                    fontSize = 10.sp * bodyScale,
+                                    lineHeight = 12.sp * bodyScale,
                                 ),
                                 color = VisorColors.HudTextSoft,
                                 maxLines = 2,
@@ -1733,6 +1795,11 @@ private fun VisorPressSurface(
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
+    val activeBorder = when {
+        !enabled -> disabledBorder
+        pressed -> pressedBorder
+        else -> border
+    }
     Box(
         modifier = modifier
             .graphicsLayer {
@@ -1740,7 +1807,7 @@ private fun VisorPressSurface(
                 scaleY = scale
             }
             .alpha(if (enabled) 1f else disabledAlpha)
-            .clip(shape)
+            .then(if (backdrop == null) Modifier.clip(shape) else Modifier)
             .background(
                 when {
                     !enabled && disabledFill != null -> disabledFill
@@ -1749,14 +1816,12 @@ private fun VisorPressSurface(
                 },
                 shape,
             )
-            .border(
-                1.dp,
-                when {
-                    !enabled -> disabledBorder
-                    pressed -> pressedBorder
-                    else -> border
+            .then(
+                if (activeBorder == Color.Transparent) {
+                    Modifier
+                } else {
+                    Modifier.border(1.dp, activeBorder, shape)
                 },
-                shape,
             )
             .clickable(
                 interactionSource = interactionSource,
@@ -1781,7 +1846,7 @@ private fun VisorPressSurface(
             )
         }
         Box(
-            modifier = Modifier.matchParentSize().padding(contentPadding),
+            modifier = Modifier.padding(contentPadding),
             contentAlignment = contentAlignment,
         ) {
             content()
@@ -1961,23 +2026,22 @@ fun VisorPrimaryButton(
     labelColor: Color? = null,
 ) {
     val shape = remember { CutCornerShape(5.dp) }
-    // [V62b] Основное действие — единая стеклянная кнопка на `hud_btn_action_glow`
-    // (в выкл. — `hud_btn_action_muted`), без кричащей плоской заливки.
+    // [V63a] Основное действие — PNG `hud_modal_btn_primary` через 9-slice.
     VisorPressSurface(
         enabled = enabled,
         shape = shape,
         fill = Color.Transparent,
         pressedFill = accent.copy(alpha = 0.14f),
-        border = VisorColors.HudSteel.copy(alpha = 0.42f),
-        pressedBorder = VisorColors.HudSteel,
+        border = Color.Transparent,
+        pressedBorder = VisorColors.HudSteel.copy(alpha = 0.65f),
         onClick = onClick,
         modifier = modifier,
         contentPadding = contentPadding,
-        disabledAlpha = 0.92f,
+        disabledAlpha = 0.94f,
         disabledFill = Color.Transparent,
-        disabledBorder = VisorColors.HudSteel.copy(alpha = 0.30f),
-        backdrop = if (enabled) R.drawable.hud_btn_action_glow else R.drawable.hud_btn_action_muted,
-        backdropAlpha = if (enabled) 0.95f else 0.50f,
+        disabledBorder = Color.Transparent,
+        backdrop = if (enabled) R.drawable.hud_modal_btn_primary else R.drawable.hud_modal_btn_secondary,
+        backdropAlpha = if (enabled) 0.96f else 0.36f,
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1987,7 +2051,7 @@ fun VisorPrimaryButton(
             VisorText(
                 label.uppercase(Locale.US),
                 style = style,
-                color = labelColor ?: if (enabled) Color(0xFFF2F8FC) else VisorColors.TextSecondary,
+                color = labelColor ?: if (enabled) Color(0xFFF2F8FC) else Color(0xFF8CA4B8).copy(alpha = 0.85f),
             )
         }
     }
@@ -2011,23 +2075,22 @@ fun VisorGlassButton(
 ) {
     val shape = remember { CutCornerShape(5.dp) }
     val amber = label.contains("VC", ignoreCase = true)
-    // [V62b] Единая стеклянная кнопка действия на `hud_btn_action_normal`.
-    // Цены в VC подсвечиваются янтарным текстом, без сплошной жёлтой заливки.
+    // [V63a] Единая кнопка действия на `hud_modal_btn_secondary` через 9-slice.
     VisorPressSurface(
         enabled = enabled,
         shape = shape,
         fill = Color.Transparent,
         pressedFill = accent.copy(alpha = 0.14f),
-        border = VisorColors.HudSteel.copy(alpha = 0.40f),
-        pressedBorder = VisorColors.HudSteel,
+        border = Color.Transparent,
+        pressedBorder = VisorColors.HudSteel.copy(alpha = 0.65f),
         onClick = onClick,
         modifier = modifier,
         contentPadding = contentPadding,
-        disabledAlpha = 0.92f,
+        disabledAlpha = 0.94f,
         disabledFill = Color.Transparent,
-        disabledBorder = VisorColors.HudSteel.copy(alpha = 0.28f),
-        backdrop = R.drawable.hud_btn_action_normal,
-        backdropAlpha = if (enabled) 0.94f else 0.45f,
+        disabledBorder = Color.Transparent,
+        backdrop = R.drawable.hud_modal_btn_secondary,
+        backdropAlpha = if (enabled) 0.94f else 0.36f,
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2038,7 +2101,7 @@ fun VisorGlassButton(
                 label.uppercase(Locale.US),
                 style = style,
                 color = when {
-                    !enabled -> VisorColors.TextSecondary
+                    !enabled -> Color(0xFF8CA4B8).copy(alpha = 0.85f)
                     amber -> VisorColors.HudAmber
                     else -> Color(0xFFF2F8FC)
                 },
@@ -2047,7 +2110,7 @@ fun VisorGlassButton(
     }
 }
 
-/** Второстепенное действие: тёмная заливка `SurfaceElevated` и чёткая рамка `1.dp`. */
+/** Второстепенное действие: 9-slice `hud_modal_btn_secondary` и читаемый текст. */
 @Composable
 fun VisorSecondaryButton(
     label: String,
@@ -2058,25 +2121,26 @@ fun VisorSecondaryButton(
     leading: (@Composable () -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
     style: TextStyle = VisorType.micro,
+    labelColor: Color? = null,
 ) {
     val shape = remember { CutCornerShape(5.dp) }
     val amber = label.contains("VC", ignoreCase = true)
-    // [V62b] Второстепенное действие на `hud_btn_action_normal` (в выкл. — muted).
+    // [V63a] Второстепенное действие на `hud_modal_btn_secondary` через 9-slice.
     VisorPressSurface(
         enabled = enabled,
         shape = shape,
         fill = Color.Transparent,
-        pressedFill = VisorColors.HudSteel.copy(alpha = 0.40f),
-        border = VisorColors.HudSteel.copy(alpha = 0.36f),
-        pressedBorder = VisorColors.HudSteel,
+        pressedFill = VisorColors.HudSteel.copy(alpha = 0.35f),
+        border = Color.Transparent,
+        pressedBorder = VisorColors.HudSteel.copy(alpha = 0.65f),
         onClick = onClick,
         modifier = modifier,
         contentPadding = contentPadding,
-        disabledAlpha = 0.92f,
+        disabledAlpha = 0.94f,
         disabledFill = Color.Transparent,
-        disabledBorder = VisorColors.HudSteel.copy(alpha = 0.26f),
-        backdrop = if (enabled) R.drawable.hud_btn_action_normal else R.drawable.hud_btn_action_muted,
-        backdropAlpha = if (enabled) 0.92f else 0.45f,
+        disabledBorder = Color.Transparent,
+        backdrop = R.drawable.hud_modal_btn_secondary,
+        backdropAlpha = if (enabled) 0.94f else 0.36f,
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2087,7 +2151,8 @@ fun VisorSecondaryButton(
                 label.uppercase(Locale.US),
                 style = style,
                 color = when {
-                    !enabled -> VisorColors.TextSecondary
+                    !enabled -> Color(0xFF8CA4B8).copy(alpha = 0.85f)
+                    labelColor != null -> labelColor
                     amber -> VisorColors.HudAmber
                     else -> Color(0xFFE6F1FB)
                 },
@@ -2096,7 +2161,7 @@ fun VisorSecondaryButton(
     }
 }
 
-/** Деструктивное действие: приглушённая тёмно-красная заливка с рамкой `Danger`. */
+/** Деструктивное действие: спокойная `hud_modal_btn_secondary` со сдержанным красным тоном. */
 @Composable
 fun VisorDangerButton(
     label: String,
@@ -2108,19 +2173,22 @@ fun VisorDangerButton(
     style: TextStyle = VisorType.micro,
 ) {
     val shape = remember { CutCornerShape(5.dp) }
-    // [V62b] Деструктивное действие на приглушённом `hud_btn_action_muted`.
+    // [V63a] Деструктивное действие на `hud_modal_btn_secondary` без яркого циана.
     VisorPressSurface(
         enabled = enabled,
         shape = shape,
         fill = Color.Transparent,
         pressedFill = VisorColors.Danger.copy(alpha = 0.22f),
-        border = VisorColors.Danger.copy(alpha = 0.55f),
+        border = VisorColors.Danger.copy(alpha = 0.45f),
         pressedBorder = VisorColors.Danger,
         onClick = onClick,
         modifier = modifier,
         contentPadding = contentPadding,
-        backdrop = R.drawable.hud_btn_action_muted,
-        backdropAlpha = 0.92f,
+        disabledAlpha = 0.94f,
+        disabledFill = Color.Transparent,
+        disabledBorder = VisorColors.Danger.copy(alpha = 0.20f),
+        backdrop = R.drawable.hud_modal_btn_secondary,
+        backdropAlpha = if (enabled) 0.92f else 0.36f,
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2130,7 +2198,7 @@ fun VisorDangerButton(
             VisorText(
                 label.uppercase(Locale.US),
                 style = style,
-                color = Color(0xFFFFD4D4),
+                color = if (enabled) Color(0xFFFFB2B2) else Color(0xFF8CA4B8).copy(alpha = 0.85f),
             )
         }
     }
@@ -2280,29 +2348,28 @@ fun VisorPanelShell(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tuner = LocalHudTuner.current
-    val bgAlpha = (0.80f * containerAlpha.coerceIn(0f, 1f) * tuner.panelBgAlpha).coerceIn(0f, 1f)
-    val borderAlpha = tuner.panelBorderAlpha.coerceIn(0f, 1f)
-    val shape = remember { RoundedCornerShape(7.dp) }
-    // [V62b] Единая утопленная карточка нового HUD: `#0A1926` alpha 0.80,
-    // скругление 7 dp, спокойный стальной бордер 0.8 dp `#3D5B70` alpha 0.32.
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(VisorColors.HudCard.copy(alpha = bgAlpha), shape)
-            .then(
-                if (borderAlpha > 0.001f) {
-                    Modifier.border(0.8.dp, VisorColors.HudSteel.copy(alpha = 0.32f * borderAlpha), shape)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(contentPadding),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        content = content,
-    )
+    val cardAlpha = (0.94f * containerAlpha.coerceIn(0f, 1f) * tuner.panelBgAlpha.coerceAtLeast(0.70f)).coerceIn(0f, 1f)
+    val cardInsets = nineSliceInsetsFor(R.drawable.hud_modal_card_bg)
+    // [V63a] Карточка списков на `hud_modal_card_bg` через 9-slice.
+    Box(modifier = modifier) {
+        NineSliceImage(
+            resId = R.drawable.hud_modal_card_bg,
+            modifier = Modifier.matchParentSize(),
+            insetLeftPx = cardInsets.leftPx,
+            insetTopPx = cardInsets.topPx,
+            insetRightPx = cardInsets.rightPx,
+            insetBottomPx = cardInsets.bottomPx,
+            alpha = cardAlpha,
+        )
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(contentPadding),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            content = content,
+        )
+    }
 }
 
-/** Углублённый тёмный скошенный блок `#060B14` под статы, ресурсы и счётчики. */
+/** Углублённый блок под статы, ресурсы и счётчики на `hud_modal_card_bg`. */
 @Composable
 fun VisorStatWell(
     modifier: Modifier = Modifier,
@@ -2310,26 +2377,26 @@ fun VisorStatWell(
     content: @Composable RowScope.() -> Unit,
 ) {
     val tuner = LocalHudTuner.current
-    val bgAlpha = (0.78f * tuner.panelBgAlpha).coerceIn(0f, 1f)
-    val borderAlpha = tuner.panelBorderAlpha.coerceIn(0f, 1f)
-    val shape = remember { RoundedCornerShape(6.dp) }
-    // [V62b] Углублённый блок в стиле нового HUD: тёмное стекло + стальная кромка.
-    Row(
-        modifier = modifier
-            .clip(shape)
-            .background(VisorColors.HudGlass.copy(alpha = bgAlpha), shape)
-            .then(
-                if (borderAlpha > 0.001f) {
-                    Modifier.border(0.8.dp, VisorColors.HudSteel.copy(alpha = 0.28f * borderAlpha), shape)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(contentPadding),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
+    val cardAlpha = (0.88f * tuner.panelBgAlpha.coerceAtLeast(0.70f)).coerceIn(0f, 1f)
+    val cardInsets = nineSliceInsetsFor(R.drawable.hud_modal_card_bg)
+    // [V63a] Углублённый блок на `hud_modal_card_bg` через 9-slice.
+    Box(modifier = modifier) {
+        NineSliceImage(
+            resId = R.drawable.hud_modal_card_bg,
+            modifier = Modifier.matchParentSize(),
+            insetLeftPx = cardInsets.leftPx,
+            insetTopPx = cardInsets.topPx,
+            insetRightPx = cardInsets.rightPx,
+            insetBottomPx = cardInsets.bottomPx,
+            alpha = cardAlpha,
+        )
+        Row(
+            modifier = Modifier.padding(contentPadding),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
 }
 
 /** Видимая шкала прогресса: тёмная дорожка с рамкой и циановая заливка. */
@@ -2430,20 +2497,22 @@ fun VisorButton(
         enabled = enabled,
         shape = shape,
         fill = Color.Transparent,
-        pressedFill = VisorColors.HudSteel.copy(alpha = 0.40f),
-        border = if (accent == VisorColors.Danger) VisorColors.Danger.copy(alpha = 0.55f) else VisorColors.HudSteel.copy(alpha = 0.36f),
-        pressedBorder = VisorColors.HudSteel,
+        pressedFill = VisorColors.HudSteel.copy(alpha = 0.35f),
+        border = if (accent == VisorColors.Danger) VisorColors.Danger.copy(alpha = 0.45f) else Color.Transparent,
+        pressedBorder = VisorColors.HudSteel.copy(alpha = 0.65f),
         onClick = onClick,
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = 2.dp),
-        disabledAlpha = 0.72f,
-        backdrop = if (enabled) R.drawable.hud_btn_action_normal else R.drawable.hud_btn_action_muted,
-        backdropAlpha = if (enabled) 0.92f else 0.45f,
+        disabledAlpha = 0.94f,
+        disabledFill = Color.Transparent,
+        disabledBorder = Color.Transparent,
+        backdrop = R.drawable.hud_modal_btn_secondary,
+        backdropAlpha = if (enabled) 0.94f else 0.36f,
     ) {
         VisorText(
             label.uppercase(Locale.US),
             style = VisorType.micro,
-            color = if (enabled) Color(0xFFE6F1FB) else disabledLabelColor,
+            color = if (enabled) Color(0xFFE6F1FB) else disabledLabelColor.copy(alpha = 0.85f),
         )
     }
 }
