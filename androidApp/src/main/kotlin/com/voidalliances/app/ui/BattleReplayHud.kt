@@ -1524,8 +1524,11 @@ private fun DrawScope.drawGroundHolo(
     )
 }
 
-/** Момент перехода к наземному штурму из событий или отчёта. */
+/** Момент перехода к наземному штурму из событий или отчёта; `null` — наземной фазы не было. */
 private fun groundAssaultStartMs(report: BattleReport): Long? {
+    // Чисто космический бой (пиратский рейд/цитадель, разбитый атакующий, 0 наземных
+    // раундов и планета не захвачена): реплей заканчивается сразу после космической фазы.
+    if (!report.hasPlanetGroundPhase()) return null
     val transition = report.events.filterIsInstance<PhaseTransition>()
         .firstOrNull { it.newPhase == BattlePhase.GROUND_ASSAULT }
     if (transition != null) return transition.timestampMs

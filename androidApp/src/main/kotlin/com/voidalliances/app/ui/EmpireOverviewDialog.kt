@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
@@ -86,6 +87,8 @@ fun EmpireOverviewDialog(
         ordered
     }
     BackHandler(onBack = onClose)
+    // Состояние прокрутки живёт на уровне диалога и не зависит от тиков `state`/`now`.
+    val colonyListState = rememberLazyListState()
 
     VisorModalBackdrop(onDismiss = onClose, modifier = modifier) {
         val totalMetal = remember(ownedPlanets) { ownedPlanets.sumOf { it.resources.metal } }
@@ -133,6 +136,7 @@ fun EmpireOverviewDialog(
                 }
 
                 LazyColumn(
+                    state = colonyListState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -182,7 +186,7 @@ fun EmpireOverviewDialog(
                                     }
                                 }
                             }
-                            items(planetsInSystem, key = { it.id }) { planet ->
+                            items(planetsInSystem, key = { "colony_${it.id}" }) { planet ->
                                 val activeRaid = state.activeRaids
                                     .filter { it.targetPlanetId == planet.id && it.arrivesAt > now }
                                     .minByOrNull { it.arrivesAt }

@@ -3,6 +3,7 @@ package com.voidalliances.core.fleet
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.FleetMission
+import com.voidalliances.core.model.FlagshipConditions
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.MissionType
@@ -273,6 +274,7 @@ object FleetLoadout {
         targetSystemId: String? = null,
         excludePlanetId: String? = null,
         preferTransports: Boolean = false,
+        now: Long = state.serverTimestamp,
     ): Planet {
         val candidates = if (excludePlanetId != null) {
             originOptions.filter { it.id != excludePlanetId }.ifEmpty { originOptions }
@@ -285,7 +287,16 @@ object FleetLoadout {
             } else {
                 combatShips(planet.stationedFleet)
             }
-            ships.values.any { it > 0 }
+            ships.any { (ship, count) ->
+                count > 0 && (
+                    preferTransports ||
+                        ship.hull != ShipClass.CARRIER ||
+                        // Повреждённый флагман на ремонте не считается боеготовым кораблём.
+                        (0 until count).any { slot ->
+                            FlagshipConditions.ofSlot(state.player, planet.id, ship, slot).isCombatReady(now)
+                        }
+                    )
+            }
         }
         if (ready.isEmpty()) {
             return resolveOrigin(originOptions, fallbackOrigin.id, fallbackOrigin, excludePlanetId)

@@ -207,7 +207,11 @@ data class BattleReport(
     fun toReplay(): BattleReplay {
         val lastTimestamp = events.maxOfOrNull { it.timestampMs } ?: 0L
         val withDurations = events.filterIsInstance<SquadManeuver>().maxOfOrNull { it.timestampMs + it.durationMs } ?: 0L
-        val phaseDuration = events.filterIsInstance<PhaseTransition>().onEach { /* стоим */ }.maxOfOrNull { it.timestampMs + it.durationMs } ?: 0L
+        // Наземная фаза удлиняет таймлайн только если была реально: бой или захват планеты.
+        val hasGroundPhase = groundRounds > 0 || isPlanetCaptured
+        val phaseDuration = events.filterIsInstance<PhaseTransition>()
+            .filter { hasGroundPhase || it.newPhase != BattlePhase.GROUND_ASSAULT }
+            .maxOfOrNull { it.timestampMs + it.durationMs } ?: 0L
         val maxEnd = maxOf(lastTimestamp, withDurations, phaseDuration)
         return BattleReplay(
             report = this,

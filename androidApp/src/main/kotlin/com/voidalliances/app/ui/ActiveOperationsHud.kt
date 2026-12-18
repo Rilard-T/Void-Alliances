@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import com.voidalliances.app.ui.hud.LocalHudTuner
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -428,7 +429,9 @@ fun ActiveOperationsHud(
     }
     val totalOps = operations.size
     // [V41a] Счётчик для кнопки `ОПЕРАЦИИ · N` в нижнем доке.
-    LaunchedEffect(totalOps) { onOperationCountChange?.invoke(totalOps) }
+    // SideEffect (а не LaunchedEffect по ключу): счётчик дока всегда равен длине
+    // списка `operations`, показываемого в панели, и не залипает на устаревшем значении.
+    SideEffect { onOperationCountChange?.invoke(totalOps) }
 
     Column(
         modifier = modifier.wrapContentSize(if (anchorBottom) Alignment.BottomStart else Alignment.TopStart),

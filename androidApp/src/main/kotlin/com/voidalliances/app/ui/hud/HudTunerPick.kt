@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.boundsInRoot
@@ -201,13 +202,11 @@ class TunerPickerState {
     fun changePickMode(enabled: Boolean) {
         pickMode = enabled
         if (enabled) dragMode = false
-        if (!enabled) bounds.clear()
     }
 
     fun changeDragMode(enabled: Boolean) {
         dragMode = enabled
         if (enabled) pickMode = false
-        if (!enabled) bounds.clear()
     }
 
     fun selectTarget(target: TunerTarget) {
@@ -478,6 +477,14 @@ fun TunerPickCatcher(picker: TunerPickerState, modifier: Modifier = Modifier) {
     Box(
         modifier
             .onGloballyPositioned { origin = it.positionInRoot() }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            }
             .then(
                 if (pickMode) {
                     Modifier.pointerInput(picker.pickMode) {

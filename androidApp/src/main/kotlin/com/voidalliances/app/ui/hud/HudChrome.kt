@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -1348,7 +1349,8 @@ private fun DockWingPart(
     onClick: () -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    Box(modifier.graphicsLayer { clip = false; alpha = partAlpha }) {
+    val boxMod = if (partAlpha < 0.999f) modifier.graphicsLayer { clip = false; alpha = partAlpha } else modifier
+    Box(boxMod) {
         HudPressSurface(
             onClick = onClick,
             modifier = Modifier.matchParentSize(),
@@ -1440,6 +1442,12 @@ fun UnifiedBottomDock(
     val rightWingIconDp = (wingIconSizeDp * rightWingTune.iconScale * rightContentScale).coerceAtLeast(12f).dp
     val leftWingLabelScale = labelScale * leftWingTune.textScale * leftContentScale
     val rightWingLabelScale = labelScale * rightWingTune.textScale * rightContentScale
+    // [V63d] Единый источник сдвига частей дока: слайдеры (`dock*WingOffset*`), блок инспектора
+    // (`HudElementTune.offset*`) и drag суммируются один раз и применяются к PNG, иконке, тексту и хитбоксу.
+    val leftWingOffX = tuner.dockLeftWingOffsetX + leftWingTune.offsetX
+    val leftWingOffY = tuner.dockLeftWingOffsetY + leftWingTune.offsetY
+    val rightWingOffX = tuner.dockRightWingOffsetX + rightWingTune.offsetX
+    val rightWingOffY = tuner.dockRightWingOffsetY + rightWingTune.offsetY
 
     BoxWithConstraints(
         modifier
@@ -1476,13 +1484,13 @@ fun UnifiedBottomDock(
                 VISOR_STEEL_EDGE.copy(alpha = maxOf(tune.borderAlpha, 0.62f).coerceIn(0f, 1f))
             val stroke = Stroke(width = 1.dp.toPx())
             fun leftWingPath(): Path {
-                val leftX = arcCxDefault + (tuner.dockLeftWingOffsetX + leftWingTune.offsetX).dp.toPx()
-                val leftY = arcCyDefault + (tuner.dockLeftWingOffsetY + leftWingTune.offsetY).dp.toPx()
+                val leftX = arcCxDefault + leftWingOffX.dp.toPx()
+                val leftY = arcCyDefault + leftWingOffY.dp.toPx()
                 return dockWingPath(true, leftX, leftY, H, ww, wh, R, foot, ch)
             }
             fun rightWingPath(): Path {
-                val rightX = arcCxDefault + (tuner.dockRightWingOffsetX + rightWingTune.offsetX).dp.toPx()
-                val rightY = arcCyDefault + (tuner.dockRightWingOffsetY + rightWingTune.offsetY).dp.toPx()
+                val rightX = arcCxDefault + rightWingOffX.dp.toPx()
+                val rightY = arcCyDefault + rightWingOffY.dp.toPx()
                 return dockWingPath(false, rightX, rightY, H, ww, wh, R, foot, ch)
             }
             if (!leftWingTune.useAsset || !rightWingTune.useAsset) {
@@ -1535,11 +1543,10 @@ fun UnifiedBottomDock(
                 bgAlpha = leftWingTune.bgAlpha,
                     modifier = Modifier
                         .offset(
-                            x = (cxDp + leftWingTune.offsetX + tuner.dockLeftWingOffsetX -
-                                innerArcRadiusDp - leftPartW).dp,
-                            y = (dockHeightDp - leftPartH + tuner.dockOffsetY +
-                                tuner.dockLeftWingOffsetY + leftWingTune.offsetY).dp,
+                            x = (cxDp + leftWingOffX - innerArcRadiusDp - leftPartW).dp,
+                            y = (dockHeightDp - leftPartH + tuner.dockOffsetY + leftWingOffY).dp,
                         )
+                        .zIndex(1f)
                         .size(width = leftPartW.dp, height = leftPartH.dp)
                         .tunerTarget(TunerTarget.DOCK_LEFT_WING),
                     onClick = { onSelect(HudTab.GALAXY) },
@@ -1597,11 +1604,10 @@ fun UnifiedBottomDock(
                     bgAlpha = rightWingTune.bgAlpha,
                     modifier = Modifier
                         .offset(
-                            x = (cxDp + rightWingTune.offsetX + tuner.dockRightWingOffsetX +
-                                innerArcRadiusDp).dp,
-                            y = (dockHeightDp - rightPartH + tuner.dockOffsetY +
-                                tuner.dockRightWingOffsetY + rightWingTune.offsetY).dp,
+                            x = (cxDp + rightWingOffX + innerArcRadiusDp).dp,
+                            y = (dockHeightDp - rightPartH + tuner.dockOffsetY + rightWingOffY).dp,
                         )
+                        .zIndex(1f)
                         .size(width = rightPartW.dp, height = rightPartH.dp)
                         .tunerTarget(TunerTarget.DOCK_RIGHT_WING),
                     onClick = { (onEmpireClick ?: { onSelect(HudTab.BASE) }).invoke() },
@@ -1685,6 +1691,7 @@ fun UnifiedBottomDock(
                         alpha = orbTune.alpha
                         clip = false
                     }
+                    .zIndex(2f)
                     .tunerTarget(TunerTarget.DOCK_ORB),
                 size = orbSizeDp.dp,
             )

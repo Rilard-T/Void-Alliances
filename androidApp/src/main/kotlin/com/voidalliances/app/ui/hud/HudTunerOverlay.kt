@@ -93,6 +93,14 @@ fun HudTunerOverlay(
     LaunchedEffect(suppressed) {
         if (suppressed) picker?.highlighted = null
     }
+    // Закрытый инспектор не оставляет ни рамку выделения, ни режимы 🎯/✋.
+    LaunchedEffect(expanded) {
+        if (!expanded) {
+            picker?.highlighted = null
+            picker?.changePickMode(false)
+            picker?.changeDragMode(false)
+        }
+    }
     if (!expanded || suppressed) return
 
     var onRight by remember { mutableStateOf(true) }
@@ -256,9 +264,36 @@ fun HudTunerOverlay(
                     text = "Общее",
                     active = selectedBlock == null,
                 ) { selectedBlock = null }
-                HudBlock.entries.forEach { block ->
+                HudBlock.entries.filter { it !in DOCK_CHIP_BLOCKS }.forEach { block ->
                     TunerButton(
                         text = block.title,
+                        active = selectedBlock == block,
+                    ) {
+                        selectedBlock = block
+                        if (picker != null) picker.clearTarget()
+                    }
+                }
+            }
+            // Три части дока — отдельной нескроллируемой строкой, всегда целиком на виду.
+            Spacer(Modifier.height(3.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicText(
+                    text = "ДОК",
+                    style = HudType.Micro.copy(fontSize = 9.sp, color = HudTokens.TextSecondary),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                DOCK_CHIP_BLOCKS.forEach { block ->
+                    TunerButton(
+                        text = when (block) {
+                            HudBlock.DOCK_LEFT_WING -> "Крыло 1"
+                            HudBlock.DOCK_RIGHT_WING -> "Крыло 2"
+                            else -> "Круг"
+                        },
                         active = selectedBlock == block,
                     ) {
                         selectedBlock = block
@@ -666,6 +701,9 @@ private fun signedInt(value: Float): String {
     val i = value.roundToInt()
     return if (i >= 0) "+$i" else "$i"
 }
+
+/** Блоки дока: выводятся отдельной строкой чипов с короткими названиями. */
+private val DOCK_CHIP_BLOCKS = listOf(HudBlock.DOCK_LEFT_WING, HudBlock.DOCK_RIGHT_WING, HudBlock.DOCK_ORB)
 
 /** Параметры, которые реально работают в выбранном блоке. */
 private fun visibleParams(block: HudBlock): Set<HudParamId> {
