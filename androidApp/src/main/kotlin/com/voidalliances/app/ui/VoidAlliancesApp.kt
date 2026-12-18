@@ -3367,15 +3367,13 @@ fun VoidAlliancesApp(
                                     citadel = selectedCitadel,
                                     now = now,
                                     accent = accent,
-                                    onAttack = { planet ->
-                                        val ships = planet.stationedFleet
-                                            .filterKeys { it.hull != com.voidalliances.core.model.ShipClass.CARGO }
-                                        if (ships.isNotEmpty()) {
+                                    onAttack = { planet, chosenShips ->
+                                        if (chosenShips.isNotEmpty()) {
                                             run(TacticalSound.WARP_ENGAGE) {
                                                 game.attackPirateCitadel(
                                                     originPlanetId = planet.id,
                                                     citadelId = selectedCitadel.id,
-                                                    ships = ships,
+                                                    ships = chosenShips,
                                                 )
                                             }
                                             selectedCitadelId = null
@@ -4242,11 +4240,10 @@ fun VoidAlliancesApp(
                                 run(TacticalSound.WARP_ENGAGE) {
                                     // Личное имя носителя кочует на ключ планеты назначения:
                                     // иначе после переброски флагман потерял бы своё название.
+                                    // [V62e-4c] Сначала фиксируем имя, затем выполняем
+                                    // успешную переброску, и только после неё переименовываем:
+                                    // при отказе launchFleet состояние остаётся прежним.
                                     val relocateName = FlagshipNames.nameOf(state.player, originId, flagship)
-                                    game.renameFlagship(
-                                        FlagshipNames.key(targetId, flagship),
-                                        relocateName,
-                                    )
                                     // Ангар физически лежит в flagshipLoads, а launchFleet
                                     // списывает корабли с орбиты: перед переброской
                                     // возвращаем эскорт на планету, иначе сервер его не найдёт.
@@ -4261,6 +4258,10 @@ fun VoidAlliancesApp(
                                             ships = ships,
                                             troops = troops,
                                         )
+                                    )
+                                    game.renameFlagship(
+                                        FlagshipNames.key(targetId, flagship),
+                                        relocateName,
                                     )
                                 }
                             },

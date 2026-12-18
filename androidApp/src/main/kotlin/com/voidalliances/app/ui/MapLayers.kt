@@ -6,6 +6,7 @@ import com.voidalliances.app.render.SceneLayout
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.rememberProjectionFrame
 import com.voidalliances.core.economy.CaptureDamage
+import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
@@ -89,6 +90,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -1275,60 +1277,114 @@ fun SystemAnomalyLayer(
         val maxH = maxHeight
         val planets = state.planets.filter { it.systemId == activeSystemId }
         val anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
+        // [V62e-4c] Солнце и планеты — препятствия для 2D-биллбордов событий.
+        val sunX = maxW * 0.5f
+        val sunY = maxH * 0.40f
+        val planetCenters = planets.indices.mapNotNull { planetIdx ->
+            val hasPlanetProjection = projection != null && frame.size >= planetIdx * 3 + 3
+            if (!hasPlanetProjection || frame[planetIdx * 3 + 2] <= 0.5f) {
+                null
+            } else {
+                val px = with(density) { frame[planetIdx * 3].toDp() }
+                val py = with(density) { frame[planetIdx * 3 + 1].toDp() }
+                px to py
+            }
+        }
 
         anomalies.forEachIndexed { index, a ->
             val projectionIndex = planets.size + index
             val hasProjection = projection != null && frame.size >= projectionIndex * 3 + 3
             if (hasProjection && frame[projectionIndex * 3 + 2] <= 0.5f) return@forEachIndexed
-            val posX: Dp
-            val posY: Dp
+            val rawX: Dp
+            val rawY: Dp
             if (hasProjection) {
-                posX = with(density) { frame[projectionIndex * 3].toDp() }
-                posY = with(density) { frame[projectionIndex * 3 + 1].toDp() }
+                rawX = with(density) { frame[projectionIndex * 3].toDp() }
+                rawY = with(density) { frame[projectionIndex * 3 + 1].toDp() }
             } else {
-                posX = maxW * 0.75f
-                posY = maxH * (0.25f + index * 0.15f)
+                rawX = maxW * 0.75f
+                rawY = maxH * (0.25f + index * 0.15f)
             }
+            // [V62e-4c] Защитное смещение: биллборд не налезает на солнце и планеты.
+            var cx = rawX
+            var cy = rawY
+            fun pushAway(ox: Dp, oy: Dp, clearance: Dp) {
+                val dx = (cx - ox).value
+                val dy = (cy - oy).value
+                val dist = hypot(dx, dy)
+                val clear = clearance.value
+                if (dist < clear) {
+                    val nx = if (dist > 0.5f) dx / dist else 0.62f
+                    val ny = if (dist > 0.5f) dy / dist else -0.78f
+                    cx = ox + (nx * clear).dp
+                    cy = oy + (ny * clear).dp
+                }
+            }
+            pushAway(sunX, sunY, 66.dp)
+            planetCenters.forEach { (px, py) -> pushAway(px, py, 52.dp) }
+            cx = cx.coerceIn(58.dp, (maxW - 58.dp).coerceAtLeast(58.dp))
+            cy = cy.coerceIn(58.dp, (maxH - 46.dp).coerceAtLeast(58.dp))
+
             val selected = selectedAnomalyId == a.id
             val anomalyColor = if (a.isPeaceful) VisorColors.XylarAccent else VisorColors.VesperaAccent
+            val anomalyIcon = when (a.type) {
+                AnomalyType.PIRATE_AMBUSH -> VisorIcons.FactionPirates
+                AnomalyType.DERELICT_CRUISER -> VisorIcons.Radar
+                AnomalyType.ASTEROID_CACHE -> VisorIcons.BuildingScanner
+            }
             val currentAnomaly by rememberUpdatedState(a)
             val currentOnAnomaly by rememberUpdatedState(onAnomaly)
             Box(
-                // [V40-02] Рамка аномалии центрирована ровно на точке
-                // проекции `anomalyWorldPos()`: 24-dp ромб с тем же `Y = 0`
-                // и той же `vpMatrix`, что и 3D-значок, — совпадение 1-в-1.
+                // [V62e-4c] Экранный биллборд: фиксированный размер в dp, без
+                // перспективного сплющивания. Центр значка совпадает с точкой проекции.
                 Modifier
-                    .offset(x = posX - 36.dp, y = posY - 12.dp)
-                    .width(72.dp)
+                    .offset(x = cx - 58.dp, y = cy - 16.dp)
+                    .width(116.dp)
                     .pointerInput(a.id) { detectTapGestures { currentOnAnomaly(currentAnomaly) } },
                 contentAlignment = Alignment.TopCenter,
             ) {
-                Canvas(Modifier.size(24.dp)) {
-                    val path = Path().apply {
-                        moveTo(size.width / 2f, 0f)
-                        lineTo(size.width, size.height / 2f)
-                        lineTo(size.width / 2f, size.height)
-                        lineTo(0f, size.height / 2f)
-                        close()
-                    }
-                    drawPath(path, color = anomalyColor.copy(alpha = 0.16f))
-                    drawPath(path, color = anomalyColor, style = Stroke(1.4.dp.toPx()))
-                    if (!a.isPeaceful) {
-                        drawCircle(color = VisorColors.ProgressAttack, radius = 2.5.dp.toPx(), center = Offset(size.width * 0.75f, size.height * 0.25f))
-                    }
-                }
-                if (selected) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Box(
                         Modifier
-                            .padding(top = 28.dp)
-                            .background(VisorColors.Panel.copy(alpha = 0.88f), RoundedCornerShape(2.dp))
-                            .border(1.dp, anomalyColor.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
+                            .size(if (selected) 34.dp else 30.dp)
+                            .background(VisorColors.BgDeep.copy(alpha = 0.90f), CircleShape)
+                            .border(
+                                width = if (selected) 2.dp else 1.4.dp,
+                                color = anomalyColor.copy(alpha = if (selected) 1f else 0.85f),
+                                shape = CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        VisorIcon(
+                            imageVector = anomalyIcon,
+                            tint = anomalyColor,
+                            size = 17.dp,
+                        )
+                        if (!a.isPeaceful) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 1.dp, y = (-1).dp)
+                                    .size(7.dp)
+                                    .background(VisorColors.ProgressAttack, CircleShape),
+                            )
+                        }
+                    }
+                    Row(
+                        Modifier
+                            .background(VisorColors.Panel.copy(alpha = 0.88f), RoundedCornerShape(3.dp))
+                            .border(1.dp, anomalyColor.copy(alpha = 0.60f), RoundedCornerShape(3.dp))
                             .padding(horizontal = 5.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         VisorText(
-                            a.type.displayName,
+                            shortLabel(a.type.displayName.uppercase(Locale.US), 16),
                             style = VisorType.micro,
                             color = anomalyColor,
+                            maxLines = 1,
                         )
                     }
                 }
@@ -1408,6 +1464,16 @@ private data class GalaxyAllianceZone(
     val gy: Double,
     val radius: Double,
     val own: Boolean,
+)
+
+/** [V62e-4c] Маршрут летящего флота игрока на карте Галактика (включая цитадели). */
+private data class GalaxyMissionRoute(
+    val mission: FleetMission,
+    val startGx: Double,
+    val startGy: Double,
+    val endGx: Double,
+    val endGy: Double,
+    val citadelTarget: Boolean,
 )
 
 /** Подпись фона (сектор, зона альянса): ставится последней и только на свободное место. */
@@ -2088,13 +2154,49 @@ fun GalaxyMapLayer(
     fun projectSystem(system: StarSystem, w: Float, h: Float, zoom: Float, pan: Offset): Offset =
         projectPoint(system.x, system.y, w, h, zoom, pan)
 
-    val interSystemMissions = remember(state.fleets, state.planets) {
+    // [V62e-4c] Все активные межзвёздные миссии игрока: атаки цитаделей,
+    // переброски, транспорт, разведка, колонизация, рейды и возвраты.
+    val galaxyMissionRoutes = remember(
+        state.fleets,
+        state.planets,
+        state.systems,
+        state.pirateCitadels,
+        state.player.id,
+    ) {
         state.fleets.mapNotNull { mission ->
-            val (originSysId, targetSysId) = state.missionSystems(mission)
-            if (originSysId == null || targetSysId == null || originSysId == targetSysId) return@mapNotNull null
-            val originSys = state.system(originSysId) ?: return@mapNotNull null
-            val targetSys = state.system(targetSysId) ?: return@mapNotNull null
-            Triple(mission, originSys, targetSys)
+            if (mission.ownerId != state.player.id) return@mapNotNull null
+            val originPlanet = state.planet(mission.originPlanetId) ?: return@mapNotNull null
+            val originSys = state.system(originPlanet.systemId) ?: return@mapNotNull null
+            val citadel = mission.targetCitadelId?.let { id ->
+                state.pirateCitadels.firstOrNull { it.id == id }
+            }
+            val targetGx: Double
+            val targetGy: Double
+            if (citadel != null) {
+                targetGx = citadel.gx
+                targetGy = citadel.gy
+            } else {
+                val targetSysId = mission.targetPlanetId?.let { state.planet(it)?.systemId }
+                    ?: mission.targetAnomalyId?.let { state.anomaly(it)?.systemId }
+                    ?: mission.targetSystemId
+                val targetSys = targetSysId?.let { state.system(it) } ?: return@mapNotNull null
+                if (targetSys.id == originSys.id) return@mapNotNull null
+                targetGx = targetSys.x
+                targetGy = targetSys.y
+            }
+            val returning = mission.status == MissionStatus.RETURNING
+            val startGx = if (returning) targetGx else originSys.x
+            val startGy = if (returning) targetGy else originSys.y
+            val endGx = if (returning) originSys.x else targetGx
+            val endGy = if (returning) originSys.y else targetGy
+            GalaxyMissionRoute(
+                mission = mission,
+                startGx = startGx,
+                startGy = startGy,
+                endGx = endGx,
+                endGy = endGy,
+                citadelTarget = citadel != null || mission.targetCitadelId != null,
+            )
         }
     }
 
@@ -2754,50 +2856,114 @@ fun GalaxyMapLayer(
                 }
             }
 
-            // --- 7. Активность: межсистемные варп-коридоры ---
-            if (showActivity) {
-                interSystemMissions.forEach { (mission, originSys, targetSys) ->
-                    val isReturning = mission.status == MissionStatus.RETURNING
-                    val startSys = if (isReturning) targetSys else originSys
-                    val endSys = if (isReturning) originSys else targetSys
-                    val a = projectSystem(startSys, w, h, zoom, pan)
-                    val b = projectSystem(endSys, w, h, zoom, pan)
-                    if (!a.isOnScreen(w, h, margin) && !b.isOnScreen(w, h, margin)) return@forEach
-                    val ctrl = Offset((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f - 6.dp.toPx())
-                    val routePath = Path().apply {
-                        moveTo(a.x, a.y)
-                        quadraticTo(ctrl.x, ctrl.y, b.x, b.y)
-                    }
-                    // Цвет по враждебности владельца: свой транспорт не мигает красным.
-                    val color = when {
-                        state.isHostileOwner(mission.ownerId) -> VisorColors.ProgressAttack
-                        isReturning -> accent
-                        mission.missionType.name == "ATTACK" -> VisorColors.AegisAccent
-                        else -> VisorColors.VesperaAccent
-                    }
-                    // [A1-fix] Вкладка `АКТИВНОСТЬ`: активные полёты ярче и
-                    // отмечены кольцом на системе-цели.
-                    drawPath(
-                        routePath,
-                        color = color.copy(alpha = if (lod == GalaxyLod.FAR) 0.5f else 0.85f),
-                        style = Stroke(width = if (lod == GalaxyLod.FAR) 1.2.dp.toPx() else 1.8.dp.toPx()),
-                    )
+            // --- 7. [V62e-4c] Маршруты и маркеры флотов игрока (вкл. цитадели) ---
+            galaxyMissionRoutes.forEach { route ->
+                val mission = route.mission
+                val a = projectPoint(route.startGx, route.startGy, w, h, zoom, pan)
+                val b = projectPoint(route.endGx, route.endGy, w, h, zoom, pan)
+                if (!a.isOnScreen(w, h, margin) && !b.isOnScreen(w, h, margin)) return@forEach
+                val isArrived = mission.status == MissionStatus.ARRIVED
+                val isCombat = mission.missionType == MissionType.ATTACK
+                // Циан — транспорт/разведка/переброска; янтарь — рейд; красный — штурм цитадели.
+                val color = when {
+                    route.citadelTarget -> VisorColors.PirateRaid
+                    isCombat -> VisorColors.Warning
+                    else -> VisorColors.AccentHighlight
+                }
+                val routeAlpha = if (showActivity) 1f else 0.55f
+                drawLine(
+                    color = color.copy(alpha = 0.14f * routeAlpha),
+                    start = a,
+                    end = b,
+                    strokeWidth = 3.dp.toPx(),
+                )
+                drawLine(
+                    color = color.copy(alpha = 0.80f * routeAlpha),
+                    start = a,
+                    end = b,
+                    strokeWidth = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(
+                        floatArrayOf(9.dp.toPx(), 6.dp.toPx()),
+                        0f,
+                    ),
+                )
+                drawCircle(color = color.copy(alpha = 0.70f), radius = 3.dp.toPx(), center = a)
+
+                val dirX = b.x - a.x
+                val dirY = b.y - a.y
+                val len = hypot(dirX, dirY).coerceAtLeast(1e-3f)
+                val ux = dirX / len
+                val uy = dirY / len
+                val progress = when {
+                    isArrived -> 1f
+                    mission.arrivalTime > mission.departureTime ->
+                        ((now - mission.departureTime).toFloat() /
+                            (mission.arrivalTime - mission.departureTime).toFloat()).coerceIn(0f, 1f)
+                    else -> 1f
+                }
+                val px = a.x + dirX * progress
+                val py = a.y + dirY * progress
+                val markerSize = (if (lod == GalaxyLod.FAR) 6.dp else 8.dp).toPx()
+
+                // Пульсирующий индикатор у цели в фазе ожидания/орбиты.
+                if (isArrived) {
+                    val pulse = ((now % 1400L).toFloat() / 1400f)
                     drawCircle(
-                        color = color.copy(alpha = 0.55f),
-                        radius = 11.dp.toPx(),
+                        color = color.copy(alpha = (0.70f * (1f - pulse)).coerceIn(0f, 1f)),
+                        radius = (10.dp + 14.dp * pulse).toPx(),
                         center = b,
                         style = Stroke(1.4.dp.toPx()),
                     )
-                    if (lod != GalaxyLod.FAR) {
-                        val progress = if (mission.arrivalTime > mission.departureTime) {
-                            ((now - mission.departureTime).toFloat() / (mission.arrivalTime - mission.departureTime).toFloat()).coerceIn(0f, 1f)
-                        } else 1f
-                        val s = 1f - progress
-                        val mx = s * s * a.x + 2 * s * progress * ctrl.x + progress * progress * b.x
-                        val my = s * s * a.y + 2 * s * progress * ctrl.y + progress * progress * b.y
-                        drawCircle(color = color.copy(alpha = 0.30f), radius = 9f, center = Offset(mx, my))
-                        drawCircle(color = color, radius = 4.2f, center = Offset(mx, my))
+                    drawCircle(
+                        color = color.copy(alpha = 0.32f),
+                        radius = 7.dp.toPx(),
+                        center = b,
+                    )
+                }
+
+                // Шеврон, ориентированный по курсу полёта.
+                val nx = -uy
+                val ny = ux
+                val chevron = Path().apply {
+                    moveTo(px + ux * markerSize, py + uy * markerSize)
+                    lineTo(
+                        px - ux * markerSize * 0.85f + nx * markerSize * 0.85f,
+                        py - uy * markerSize * 0.85f + ny * markerSize * 0.85f,
+                    )
+                    lineTo(px - ux * markerSize * 0.35f, py - uy * markerSize * 0.35f)
+                    lineTo(
+                        px - ux * markerSize * 0.85f - nx * markerSize * 0.85f,
+                        py - uy * markerSize * 0.85f - ny * markerSize * 0.85f,
+                    )
+                    close()
+                }
+                drawPath(
+                    chevron,
+                    color = Color(0xFF040811).copy(alpha = 0.85f * routeAlpha),
+                    style = Stroke(
+                        width = markerSize * 0.95f + 1.5.dp.toPx(),
+                        join = StrokeJoin.Round,
+                    ),
+                )
+                drawPath(chevron, color = color.copy(alpha = routeAlpha))
+
+                if (lod != GalaxyLod.FAR) {
+                    val tag = when {
+                        route.citadelTarget -> "ШТУРМ"
+                        mission.missionType == MissionType.ATTACK -> "РЕЙД"
+                        mission.missionType == MissionType.TRANSPORT -> "ГРУЗ"
+                        mission.missionType == MissionType.DEPLOY -> "ПЕРЕБРОС"
+                        mission.missionType == MissionType.COLONIZE -> "КОЛОН."
+                        else -> "РАЗВЕДКА"
                     }
+                    drawLabel(
+                        text = if (isArrived) "$tag · ОРБИТА" else tag,
+                        centerX = px,
+                        topY = py - 22.dp.toPx(),
+                        style = VisorType.micro.copy(fontSize = 7.5.sp),
+                        color = color,
+                        attempts = 2,
+                    )
                 }
             }
 

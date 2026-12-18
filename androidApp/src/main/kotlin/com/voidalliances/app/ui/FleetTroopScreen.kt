@@ -331,11 +331,22 @@ fun FleetTroopScreen(
                                 } else {
                                     null
                                 }
+                                // [V62e-4c] Свободные боевые корабли на других
+                                // колониях — чтобы подсказка объясняла, где они есть.
+                                val otherColonyEscorts = ownedPlanets
+                                    .filter { it.id != entry.planetId }
+                                    .mapNotNull { colony ->
+                                        val free = FleetLoadout.combatShips(colony.stationedFleet)
+                                            .filterKeys { it.hull != ShipClass.CARRIER && it.hull != ShipClass.CARGO }
+                                            .values.sum()
+                                        if (free > 0) colony.name.uppercase(Locale.US) to free else null
+                                    }
                                 FlagshipEntryCard(
                                     entry = entry,
                                     name = FlagshipNames.nameOf(state.player, entry.planetId, entry.ship),
                                     accent = accent,
                                     now = now,
+                                    otherColonyEscorts = otherColonyEscorts,
                                     condition = com.voidalliances.core.model.FlagshipConditions.of(
                                         state.player,
                                         entry.planetId,
@@ -834,6 +845,8 @@ private fun FlagshipEntryCard(
     /** Колония-донор с транспортами и ресурсами на апгрейд при нехватке на месте. */
     donorColony: Planet? = null,
     onDeliverFromDonor: ((Planet) -> Unit)? = null,
+    /** [V62e-4c] Другие колонии со свободными боевыми кораблями (имя → число). */
+    otherColonyEscorts: List<Pair<String, Int>> = emptyList(),
 ) {
     var moving by remember(entry.planetId, entry.ship.id) { mutableStateOf(false) }
     var targetId by remember(entry.planetId, entry.ship.id) { mutableStateOf<String?>(null) }
@@ -842,6 +855,9 @@ private fun FlagshipEntryCard(
     val upgradeCost = nextTier?.let { FlagshipUpgrade.cost(entry.ship, it) }
     val affordable = upgradeCost != null && entry.planetResources.covers(upgradeCost)
     val atMaxTier = entry.ship.tier == ShipTier.MK3
+    // [V62e-4c] Пока флагман повреждён/ремонтируется, апгрейд и переброска
+    // недоступны и в сервере, и в UI.
+    val flagshipRepairLock = condition.damaged && !condition.isCombatReady(now)
 
     VisorPanelShell(
         accent = VisorColors.AccentPrimary,
@@ -1035,6 +1051,7 @@ private fun FlagshipEntryCard(
             onTransfer = onTransferEscort,
             onLoadAuto = onLoadEscortAuto,
             onUnloadAll = onUnloadEscortAll,
+            otherColonyEscorts = otherColonyEscorts,
         )
 
         // [QA-06] Пустой обмен десантом не разворачиваем в блок — только
@@ -1103,12 +1120,24 @@ private fun FlagshipEntryCard(
                 }
             }
             VisorSecondaryButton(
-                label = "УЛУЧШИТЬ ДО ${nextTier.name}",
+                label = if (flagshipRepairLock) {
+                    "НЕДОСТУПНО ВО ВРЕМЯ РЕМОНТА"
+                } else {
+                    "УЛУЧШИТЬ ДО ${nextTier.name}"
+                },
                 accent = VisorColors.AccentPrimary,
-                enabled = affordable,
+                enabled = affordable && !flagshipRepairLock,
                 onClick = onUpgrade,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
             )
+            if (flagshipRepairLock) {
+                VisorText(
+                    "НЕДОСТУПНО ВО ВРЕМЯ РЕМОНТА",
+                    style = VisorType.micro,
+                    color = VisorColors.Warning,
+                    maxLines = 2,
+                )
+            }
             if (!affordable) {
                 VisorText(
                     "НЕ ХВАТАЕТ РЕСУРСОВ НА СКЛАДЕ ${entry.planetName.uppercase(Locale.US)}",
@@ -1132,9 +1161,13 @@ private fun FlagshipEntryCard(
         // (карандаш в шапке); встроенного поля и дубля ОТМЕНА больше нет.
         if (!moving) {
             VisorSecondaryButton(
-                label = if (targets.isEmpty()) "ПЕРЕБРОСИТЬ НЕКУДА" else "ПЕРЕБРОСИТЬ НА КОЛОНИЮ",
+                label = when {
+                    flagshipRepairLock -> "НЕДОСТУПНО ВО ВРЕМЯ РЕМОНТА"
+                    targets.isEmpty() -> "ПЕРЕБРОСИТЬ НЕКУДА"
+                    else -> "ПЕРЕБРОСИТЬ НА КОЛОНИЮ"
+                },
                 accent = accent,
-                enabled = targets.isNotEmpty(),
+                enabled = targets.isNotEmpty() && !flagshipRepairLock,
                 onClick = { moving = true },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
             )
@@ -1167,9 +1200,9 @@ private fun FlagshipEntryCard(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 VisorGlassButton(
-                    label = "ПЕРЕБРОСИТЬ НОСИТЕЛЬ",
+                    label = if (flagshipRepairLock) "РЕМОНТ" else "ПЕРЕБРОСИТЬ НОСИТЕЛЬ",
                     accent = accent,
-                    enabled = targetId != null,
+                    enabled = targetId != null && !flagshipRepairLock,
                     onClick = {
                         targetId?.let { id ->
                             onRelocate(id)
@@ -1210,6 +1243,7 @@ private fun EscortHangarSection(
     onTransfer: (ShipType, Int) -> Unit,
     onLoadAuto: () -> Unit,
     onUnloadAll: () -> Unit,
+    otherColonyEscorts: List<Pair<String, Int>> = emptyList(),
 ) {
     val onboard = entry.escort
         .filterKeys { FlagshipHangar.isHangarCapable(it) }
@@ -1304,9 +1338,16 @@ private fun EscortHangarSection(
     }
 
     // Короткая и понятная причина, почему погрузка сейчас недоступна.
+    // [V62e-4c] Явно называем планету флагмана и подсказываем, где есть корабли.
+    val noneHere = "НА ${entry.planetName.uppercase(Locale.US)} НЕТ СВОБОДНЫХ КОРАБЛЕЙ" +
+        if (otherColonyEscorts.isEmpty()) {
+            ""
+        } else {
+            " (ЕСТЬ НА " + otherColonyEscorts.joinToString(", ") { "${it.first}: ${it.second}" } + ")"
+        }
     val reason = when {
         entry.escortFree == 0 -> "АНГАР ПОЛОН: ЗАНЯТЫ ВСЕ ${entry.escortCapacity} СЛОТОВ"
-        available.isEmpty() && onboard.isEmpty() -> "НЕТ СВОБОДНЫХ КОРАБЛЕЙ В ГАРНИЗОНЕ ПЛАНЕТЫ"
+        available.isEmpty() && onboard.isEmpty() -> noneHere
         available.isEmpty() -> "ВСЕ БОЕВЫЕ КОРАБЛИ УЖЕ В АНГАРЕ"
         else -> null
     }
@@ -1315,7 +1356,7 @@ private fun EscortHangarSection(
             ?: "В АНГАР ИДУТ ПЕРЕХВАТЧИКИ, ИСТРЕБИТЕЛИ И БОМБАРДИРОВЩИКИ",
         style = VisorType.micro,
         color = if (reason != null) VisorColors.Warning else VisorColors.TextSecondary,
-        maxLines = 2,
+        maxLines = 3,
     )
 }
 

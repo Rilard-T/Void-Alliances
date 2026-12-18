@@ -1786,6 +1786,15 @@ class LocalAuthoritativeServer(
         if (flagship.hull != ShipClass.CARRIER) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Апгрейдится только флагман-авианосец")
         }
+        // [V62e-4c] Сломанный/ремонтируемый флагман не апгрейдится: иначе
+        // эксплойт позволял мгновенно «починить» его сменой тира.
+        val upgradeCondition = FlagshipConditions.of(current.player, planetId, flagship)
+        if (!upgradeCondition.isCombatReady(now)) {
+            throw GameException(
+                GameErrorCode.FLAGSHIP_DAMAGED,
+                "НЕДОСТУПНО ВО ВРЕМЯ РЕМОНТА: флагман на планете ${planet.name} ремонтируется"
+            )
+        }
         val oldType = flagship.blueprint
         val ownFleet = normalizeFleet(planet.stationedFleet)
         if ((ownFleet[oldType] ?: 0) <= 0) {
@@ -2456,15 +2465,16 @@ class LocalAuthoritativeServer(
                 "Транспорт не участвует в боевом штурме — оставьте его для грузов и снабжения"
             )
         }
-        // Повреждённый аварийным варпом флагман не выходит в бой, пока идёт ремонт.
-        if (isCombatAssault) {
+        // Повреждённый аварийным варпом флагман не выходит в бой и не
+        // перебрасывается на другую колонию, пока идёт ремонт.
+        if (isCombatAssault || request.missionType == MissionType.DEPLOY) {
             val damagedCarrier = FlagshipOps.blockedCombatCarrier(current, origin.id, ships, now)
             if (damagedCarrier != null) {
                 val condition = FlagshipConditions.of(current.player, origin.id, damagedCarrier)
                 throw GameException(
                     GameErrorCode.FLAGSHIP_DAMAGED,
-                    "Флагман ${damagedCarrier.hull.displayName} повреждён (" +
-                        "${condition.damagePercent}%) и не может вылетать: сначала завершите ремонт"
+                    "НЕДОСТУПНО ВО ВРЕМЯ РЕМОНТА: флагман ${damagedCarrier.hull.displayName} повреждён (" +
+                        "${condition.damagePercent}%) и не может вылетать/перебрасываться: сначала завершите ремонт"
                 )
             }
         }

@@ -326,7 +326,12 @@ fun ActiveOperationsHud(
             val orbitRemaining = mission.orbitRemainingSeconds(now) * 1000L
             val isReturning = mission.status == MissionStatus.RETURNING
             val route = if (isReturning) "$targetName → $originName" else "$originName → $targetName"
-            val noGroundForce = mission.missionType == MissionType.ATTACK && !mission.hasGroundAssaultForce
+            // [V62e-4c] Приписка «(БЕЗ ДЕСАНТА)» нужна только наземному штурму
+            // планеты без войск. Чисто космические миссии и цитадели её не получают.
+            val spaceOnlyMission = mission.targetCitadelId != null || mission.targetAnomalyId != null
+            val noGroundForce = mission.missionType == MissionType.ATTACK &&
+                !spaceOnlyMission &&
+                !mission.hasGroundAssaultForce
             val tag = when {
                 isArrived -> "ОРБИТА"
                 isReturning -> "ВОЗВР"
@@ -385,16 +390,29 @@ fun ActiveOperationsHud(
                     tagColor = tagColor,
                     icon = missionIcon,
                     title = if (noGroundForce) "$route (БЕЗ ДЕСАНТА)" else route,
-                    status = if (isArrived) "НА ОРБИТЕ · ${formatDuration(orbitRemaining)}"
-                    else formatDuration(mission.arrivalTime - now),
+                    status = if (isArrived) {
+                        // [V62e-4c] Понятная фаза ожидания на орбите.
+                        val phase = if (mission.missionType == MissionType.ATTACK) {
+                            "ПОДГОТОВКА К БОЮ"
+                        } else {
+                            "ОРБИТАЛЬНАЯ ПРОЦЕДУРА"
+                        }
+                        "$phase · ${formatDuration(orbitRemaining)}"
+                    } else {
+                        formatDuration(mission.arrivalTime - now)
+                    },
                     detail = composition.ifEmpty { null },
                     progress = flightProgress,
                     actionLabel = if (isArrived) {
-                        formatMissionCompleteLabel(
-                            missionType = mission.missionType,
-                            remainingMs = boostRemainingMs,
-                            cost = boostCost,
-                        )
+                        // [V62e-4c] Обработчик `collectMission` досрочно завершает
+                        // орбитальную процедуру (бесплатно или за VC), поэтому
+                        // подпись говорит прямо, что делает кнопка.
+                        when {
+                            mission.missionType == MissionType.SPY && boostRemainingMs <= 0L ->
+                                "ЗАБРАТЬ ОТЧЁТ"
+                            boostCost > 0L -> "ЗАВЕРШИТЬ СЕЙЧАС · $boostCost VC"
+                            else -> "ЗАВЕРШИТЬ СЕЙЧАС"
+                        }
                     } else {
                         null
                     },
@@ -664,7 +682,10 @@ private fun OperationRow(
                     fontSize = 13.sp,
                     fontFeatureSettings = "tnum",
                 ),
-                color = if (status.startsWith("НА ОРБИТЕ")) tagColor else VisorColors.TextPrimary,
+                color = if (
+                    status.startsWith("ПОДГОТОВКА К БОЮ") ||
+                    status.startsWith("ОРБИТАЛЬНАЯ ПРОЦЕДУРА")
+                ) tagColor else VisorColors.TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -891,7 +912,10 @@ private fun OperationHudRow(op: ActiveOperationEntry) {
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFeatureSettings = "tnum",
-                    color = if (op.status.startsWith("НА ОРБИТЕ")) op.tagColor else HudTokens.TextPrimary,
+                    color = if (
+                        op.status.startsWith("ПОДГОТОВКА К БОЮ") ||
+                        op.status.startsWith("ОРБИТАЛЬНАЯ ПРОЦЕДУРА")
+                    ) op.tagColor else HudTokens.TextPrimary,
                 ),
                 maxLines = 1,
                 softWrap = false,

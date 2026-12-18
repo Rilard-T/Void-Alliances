@@ -14,6 +14,7 @@ import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FlagshipConditions
 import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.FlagshipLoadoutTemplate
 import com.voidalliances.core.model.FlagshipNames
@@ -34,6 +35,7 @@ import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.model.TroopCatalog
 import com.voidalliances.core.model.WarpBeaconState
 import com.voidalliances.core.raid.ActiveRaid
+import com.voidalliances.core.raid.PirateCitadelOps
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.tech.TechTreeState
 import androidx.compose.animation.AnimatedVisibility
@@ -566,13 +568,73 @@ fun CitadelActionContent(
     citadel: PirateCitadel,
     now: Long,
     accent: Color,
-    onAttack: (Planet) -> Unit,
+    onAttack: (Planet, Map<ShipType, Int>) -> Unit,
     onClose: () -> Unit = {},
 ) {
-    val candidates = state.planets.filter { planet ->
-        planet.ownerId == state.player.id &&
-            planet.stationedFleet.any { (ship, count) -> count > 0 && ship.hull == ShipClass.CARRIER }
+    // [V62e-4c] Штурм цитадели: выбор колонии-источника (автовыбор через
+    // resolveReadyOrigin), выбор флагмана и состава эскорта через общий
+    // FleetShipSelectorRow / FleetStepperRow и честная оценка соотношения сил.
+    val ownedPlanets = state.planets.filter { planet -> planet.ownerId == state.player.id }
+    val carrierColonies = ownedPlanets.filter { planet ->
+        FleetLoadout.combatShips(planet.stationedFleet).keys.any { it.hull == ShipClass.CARRIER }
     }
+    val autoOrigin = carrierColonies.takeIf { it.isNotEmpty() }?.let {
+        FleetLoadout.resolveReadyOrigin(
+            state = state,
+            originOptions = it,
+            fallbackOrigin = it.first(),
+            targetSystemId = null,
+        )
+    }
+    var selectedOriginId by remember(citadel.id) { mutableStateOf<String?>(autoOrigin?.id) }
+    val selectedOrigin = carrierColonies.firstOrNull { it.id == selectedOriginId } ?: autoOrigin
+    var selectedShips by remember(citadel.id) { mutableStateOf<Map<ShipType, Int>>(emptyMap()) }
+
+    val displayShips = selectedOrigin?.let { FleetLoadout.combatShips(it.stationedFleet) }.orEmpty()
+    val flagship = FleetLoadout.resolveFlagship(displayShips, null)
+    val flagships = FleetLoadout.flagshipCandidates(displayShips)
+    val flagshipReady = if (selectedOrigin != null && flagship != null) {
+        FlagshipConditions.of(state.player, selectedOrigin.id, flagship).isCombatReady(now)
+    } else {
+        true
+    }
+
+    LaunchedEffect(citadel.id, selectedOrigin?.id) {
+        val origin = selectedOrigin ?: return@LaunchedEffect
+        val draft = FleetLoadout.draftForOrigin(origin = origin, includeFlagship = true)
+        selectedShips = FleetLoadout.combatShips(draft.selectedShips)
+    }
+    LaunchedEffect(selectedOrigin?.id, displayShips) {
+        var next = selectedShips
+        if (flagship != null && (next[flagship] ?: 0) < 1) {
+            next = next + (flagship to 1)
+        }
+        val clamped = next.mapNotNull { (ship, count) ->
+            val max = displayShips[ship] ?: 0
+            val fit = count.coerceAtMost(max)
+            if (fit > 0) ship to fit else null
+        }.toMap()
+        if (clamped != selectedShips) selectedShips = clamped
+    }
+
+    val selectedFleet = selectedShips.filterValues { it > 0 }
+    val hasFlagship = MissionRules.hasFlagship(selectedFleet)
+    val guardFleet = PirateCitadelOps.guardFleet(citadel)
+
+    fun fleetPower(ships: Map<ShipType, Int>): Double =
+        ships.entries.sumOf { (ship, count) ->
+            (ship.stats.hp + ship.stats.shield + ship.stats.damage * 2.0) * count.coerceAtLeast(0)
+        }
+    val guardPower = fleetPower(guardFleet)
+    val ourPower = fleetPower(selectedFleet)
+    val oddsRatio = if (guardPower > 0.0) ourPower / guardPower else if (ourPower > 0.0) 2.0 else 0.0
+    val (oddsText, oddsColor) = when {
+        selectedFleet.isEmpty() -> "ВЫБЕРИТЕ ФЛОТ" to VisorColors.TextSecondary
+        oddsRatio >= 1.25 -> "ВЫСОКИЕ ШАНСЫ" to VisorColors.Gas
+        oddsRatio >= 0.8 -> "РИСКОВАННО" to VisorColors.Warning
+        else -> "ОПАСНО: ПЕРЕВЕС ОХРАНЫ" to VisorColors.ProgressAttack
+    }
+
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         VisorText(
             "МЕЖЗВЁЗДЬЕ · СИЛА ОХРАНЫ ${citadel.powerTier} · ДО ИСЧЕЗНОВЕНИЯ ${formatDuration((citadel.expiresAtMs - now).coerceAtLeast(0L))}",
@@ -624,7 +686,7 @@ fun CitadelActionContent(
                     )
                 }
             }
-            if (candidates.isEmpty()) {
+            if (carrierColonies.isEmpty()) {
                 item {
                     VisorText(
                         "Нет готового флагмана на орбите колонии",
@@ -633,41 +695,174 @@ fun CitadelActionContent(
                         maxLines = 2,
                     )
                 }
-            }
-            items(candidates.size) { index ->
-                val planet = candidates[index]
-                val ships = planet.stationedFleet.filterKeys { it.hull != ShipClass.CARGO }
-                val shipCount = ships.values.sum()
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
-                        .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 5.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    VisorText(
-                        "${planet.name.uppercase(Locale.US)} · $shipCount КОР.",
-                        style = VisorType.micro,
-                        color = VisorColors.TextPrimary,
-                        maxLines = 1,
-                    )
-                    VisorPrimaryButton(
-                        label = "ШТУРМОВАТЬ ЦИТАДЕЛЬ",
-                        accent = VisorColors.PirateRaid,
-                        enabled = shipCount > 0,
-                        onClick = { onAttack(planet) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
-                    )
+            } else if (selectedOrigin != null) {
+                item {
+                    VisorText("ИСТОЧНИК ВЫЛЕТА", style = VisorType.label, color = accent)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        carrierColonies.forEach { origin ->
+                            val originShips = FleetLoadout.combatShips(origin.stationedFleet).values.sum()
+                            VisorChip(
+                                label = "${origin.name.uppercase(Locale.US)} · $originShips",
+                                selected = origin.id == selectedOrigin.id,
+                                accent = accent,
+                                onClick = {
+                                    if (origin.id != selectedOrigin.id) selectedOriginId = origin.id
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                                modifier = Modifier.heightIn(min = 24.dp),
+                            )
+                        }
+                    }
+                }
+                item {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                            .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 5.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorBadge(text = "★ НОСИТЕЛЬ · ФЛАГМАН", color = VisorColors.VoidCores)
+                            VisorText(
+                                flagship?.let { "${it.hull.displayName} ${it.tier.name}" } ?: "НЕ ВЫБРАН",
+                                style = VisorType.micro,
+                                color = VisorColors.TextPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (flagships.size > 1) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                flagships.forEach { ship ->
+                                    VisorChip(
+                                        label = "${ship.hull.displayName} ${ship.tier.name}",
+                                        selected = ship == flagship,
+                                        accent = VisorColors.VoidCores,
+                                        onClick = {
+                                            selectedShips = selectedShips
+                                                .filterKeys { it.hull != ShipClass.CARRIER } + (ship to 1)
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+                        if (flagship == null) {
+                            VisorText(
+                                "НУЖЕН ФЛАГМАН-НОСИТЕЛЬ НА ОРБИТЕ ЭТОЙ КОЛОНИИ",
+                                style = VisorType.micro,
+                                color = VisorColors.Danger,
+                                maxLines = 2,
+                            )
+                        } else if (!flagshipReady) {
+                            VisorText(
+                                "НЕДОСТУПНО ВО ВРЕМЯ РЕМОНТА: ФЛАГМАН НЕ ГОТОВ К ВЫЛЕТУ",
+                                style = VisorType.micro,
+                                color = VisorColors.Warning,
+                                maxLines = 2,
+                            )
+                        }
+                    }
+                }
+                displayShips.filterKeys { it.hull != ShipClass.CARRIER }.forEach { (ship, maxCount) ->
+                    item(key = "citadel-ship-${selectedOrigin.id}-${ship.id}") {
+                        FleetShipSelectorRow(
+                            ship = ship,
+                            selectedCount = selectedShips[ship] ?: 0,
+                            maxCount = maxCount,
+                            isFlagship = false,
+                            accent = accent,
+                            controlsEnabled = flagship != null,
+                            stats = shipStatReadouts(ship),
+                            onUpdateCount = { next ->
+                                selectedShips = if (next == 0) {
+                                    selectedShips - ship
+                                } else {
+                                    selectedShips + (ship to next)
+                                }
+                            },
+                        )
+                    }
+                }
+                item {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                            .border(0.8.dp, oddsColor.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 7.dp, vertical = 5.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        VisorText(
+                            "ОЦЕНКА СИЛ · ФЛОТ ${formatAmount(ourPower)} ПРОТИВ ОХРАНЫ ${formatAmount(guardPower)}",
+                            style = VisorType.micro,
+                            color = VisorColors.TextSecondary,
+                            maxLines = 2,
+                        )
+                        VisorText(
+                            oddsText,
+                            style = VisorType.label,
+                            color = oddsColor,
+                            maxLines = 2,
+                        )
+                        VisorText(
+                            "ОХРАНА: ${guardFleet.values.sum()} КОР. · " +
+                                guardFleet.entries.joinToString(" · ") {
+                                    "${it.key.hull.displayName} ${it.key.tier.name} ×${it.value}"
+                                },
+                            style = VisorType.micro,
+                            color = VisorColors.TextDim,
+                            maxLines = 2,
+                        )
+                    }
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+        val launchEnabled = selectedOrigin != null &&
+            selectedFleet.isNotEmpty() &&
+            hasFlagship &&
+            flagshipReady &&
+            selectedFleet.keys.none { it.hull == ShipClass.CARGO }
+        Column(
+            Modifier.fillMaxWidth().padding(bottom = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            if (selectedOrigin != null && !launchEnabled) {
+                val hint = when {
+                    flagship == null -> "НУЖЕН ФЛАГМАН-НОСИТЕЛЬ"
+                    !flagshipReady -> "НЕДОСТУПНО ВО ВРЕМЯ РЕМОНТА: ФЛАГМАН НЕ ГОТОВ"
+                    !hasFlagship -> "ВЫБЕРИТЕ ФЛАГМАН В СОСТАВЕ ФЛОТА"
+                    selectedFleet.isEmpty() -> "ВЫБЕРИТЕ ХОТЯ БЫ ОДИН КОРАБЛЬ"
+                    else -> "ПРОВЕРЬТЕ СОСТАВ ФЛОТА"
+                }
+                VisorText(hint, style = VisorType.micro, color = VisorColors.Warning, maxLines = 2)
+            }
+            VisorPrimaryButton(
+                label = if (selectedFleet.isEmpty()) {
+                    "ШТУРМОВАТЬ ЦИТАДЕЛЬ"
+                } else {
+                    "ШТУРМОВАТЬ ЦИТАДЕЛЬ · ${selectedFleet.values.sum()} КОР."
+                },
+                accent = VisorColors.PirateRaid,
+                enabled = launchEnabled,
+                onClick = {
+                    val origin = selectedOrigin
+                    if (origin != null) onAttack(origin, selectedFleet)
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
+            )
             VisorSecondaryButton(
                 label = "ЗАКРЫТЬ",
                 accent = accent,
                 onClick = onClose,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
             )
         }
     }

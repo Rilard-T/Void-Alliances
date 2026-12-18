@@ -286,6 +286,10 @@ fun StationedFleetFocusContent(
     val hasCarrier = activeShips.keys.any { it.hull == ShipClass.CARRIER }
     val troopCap = activeShips.entries.sumOf { (ship, count) -> ship.stats.troopCapacity * count }
     val garrisonCount = planet.garrison.values.sum()
+    // [V62e-4c] Сломанный/ремонтируемый флагман нельзя апгрейдить.
+    val flagshipRepairLock = flagshipCondition != null &&
+        flagshipCondition.damaged &&
+        !flagshipCondition.isCombatReady(now)
 
     Row(
         Modifier.fillMaxWidth(),
@@ -444,11 +448,23 @@ fun StationedFleetFocusContent(
                     modifier = Modifier.weight(1f),
                 )
                 VisorSecondaryButton(
-                    label = "УЛУЧШИТЬ ДО ${nextTier.name}",
+                    label = if (flagshipRepairLock) {
+                        "НЕДОСТУПНО ВО ВРЕМЯ РЕМОНТА"
+                    } else {
+                        "УЛУЧШИТЬ ДО ${nextTier.name}"
+                    },
                     accent = VisorColors.VoidCores,
-                    enabled = affordable,
+                    enabled = affordable && !flagshipRepairLock,
                     onClick = onUpgradeFlagship,
                     modifier = Modifier.weight(1f),
+                )
+            }
+            if (flagshipRepairLock) {
+                VisorText(
+                    "НЕДОСТУПНО ВО ВРЕМЯ РЕМОНТА",
+                    style = VisorType.micro,
+                    color = VisorColors.Warning,
+                    maxLines = 2,
                 )
             }
             if (!affordable) {
@@ -607,7 +623,8 @@ fun StationedFleetFocusContent(
         }
         val escortReason = when {
             escortFree == 0 -> "АНГАР ПОЛОН: ЗАНЯТЫ ВСЕ $escortCapacity СЛОТОВ"
-            escortAvailable.isEmpty() && escortOnboard.isEmpty() -> "НЕТ СВОБОДНЫХ КОРАБЛЕЙ В ГАРНИЗОНЕ ПЛАНЕТЫ"
+            escortAvailable.isEmpty() && escortOnboard.isEmpty() ->
+                "НА ${planet.name.uppercase(Locale.US)} НЕТ СВОБОДНЫХ КОРАБЛЕЙ В ГАРНИЗОНЕ"
             escortAvailable.isEmpty() -> "ВСЕ БОЕВЫЕ КОРАБЛИ УЖЕ В АНГАРЕ"
             else -> null
         }
