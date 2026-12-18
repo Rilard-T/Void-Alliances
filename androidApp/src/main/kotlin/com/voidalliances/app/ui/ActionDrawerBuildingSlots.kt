@@ -77,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
@@ -384,23 +385,22 @@ fun SlotActionContent(
             mutableStateOf<BuildingType?>(types.firstOrNull())
         }
         VisorText("ВЫБЕРИТЕ ПОСТРОЙКУ", style = VisorType.micro, color = accent)
-        // [V26-07] Сетка из 4 построек в ряд: 11 типов дают 3 строки вместо 4,
-        // поэтому предпросмотр и кнопка `ПОСТРОИТЬ` видны без лишней прокрутки.
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            types.chunked(4).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    row.forEach { type ->
-                        VisorChip(
-                            label = shortName(type),
-                            selected = type == selectedBuildType,
-                            accent = accent,
-                            onClick = { selectedBuildType = type },
-                            contentPadding = PaddingValues(horizontal = 3.dp, vertical = 1.dp),
-                            modifier = Modifier.weight(1f).height(24.dp),
-                        )
-                    }
-                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                }
+        // [V62e-3] Горизонтальный скролл чипов: названия («КРИСТАЛЛЫ»,
+        // «ЛАБОРАТОРИЯ») идут в натуральную ширину и не режутся многоточием.
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            types.forEach { type ->
+                VisorChip(
+                    label = shortName(type),
+                    selected = type == selectedBuildType,
+                    accent = accent,
+                    onClick = { selectedBuildType = type },
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 1.dp),
+                    modifier = Modifier.height(24.dp),
+                )
             }
         }
         val previewType = selectedBuildType
@@ -446,17 +446,21 @@ fun SlotActionContent(
                         color = VisorColors.TextDim,
                     )
                 }
+                // [V62e-3] Описание эффекта выводится полностью, без обрезки
+                // «усиливает ...» у Орбитальной обороны и других построек.
                 VisorText(
                     "${buildEffect.current} · ${sentenceCase(buildEffect.description)}",
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
-                    maxLines = 2,
+                    maxLines = 4,
+                    overflow = TextOverflow.Clip,
                 )
                 VisorText(
                     "${formatAmount(buildCost.metal)} MTL · ${formatAmount(buildCost.gas)} GAS · ${formatAmount(buildCost.crystals)} CRY",
                     style = VisorType.micro,
                     color = if (canAfford) VisorColors.TextPrimary else VisorColors.ProgressAttack,
-                    maxLines = 2,
+                    maxLines = 3,
+                    overflow = TextOverflow.Clip,
                 )
                 if (blockedByHq || !canAfford) {
                     VisorText(
@@ -464,7 +468,8 @@ fun SlotActionContent(
                         else "НЕ ХВАТАЕТ РЕСУРСОВ НА СКЛАДЕ ПЛАНЕТЫ",
                         style = VisorType.micro,
                         color = VisorColors.ProgressAttack,
-                        maxLines = 2,
+                        maxLines = 3,
+                        overflow = TextOverflow.Clip,
                     )
                 }
                 VisorGlassButton(

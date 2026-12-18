@@ -1797,18 +1797,65 @@ fun ColonyRow(
                 color = VisorColors.TextSecondary,
                 maxLines = 2,
             )
-            VisorText(
-                "СКЛАД: MTL ${formatAmount(colony.resources.metal)} · GAS ${formatAmount(colony.resources.gas)} · CRY ${formatAmount(colony.resources.crystals)}",
-                style = VisorType.micro,
-                color = VisorColors.TextPrimary,
-                maxLines = 2,
-            )
-            VisorText(
-                "ДОБЫЧА/Ч: +${formatEchoRatePerHour(colony.production.metal)} MTL · +${formatEchoRatePerHour(colony.production.gas)} GAS · +${formatEchoRatePerHour(colony.production.crystals)} CRY",
-                style = VisorType.micro,
-                color = VisorColors.HudTextSoft,
-                maxLines = 2,
-            )
+            // [V62e-3] Структурированные строки колонии вместо плотной стены
+            // моноширинного текста: склад и добыча с иконками ресурсов.
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorText("СКЛАД", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 1)
+                HudStatTag(
+                    icon = HudIcons.Metal,
+                    text = formatAmount(colony.resources.metal),
+                    tint = VisorColors.Metal,
+                    textColor = VisorColors.TextPrimary,
+                    iconSize = 11.dp,
+                )
+                HudStatTag(
+                    icon = HudIcons.Fuel,
+                    text = formatAmount(colony.resources.gas),
+                    tint = VisorColors.Gas,
+                    textColor = VisorColors.TextPrimary,
+                    iconSize = 11.dp,
+                )
+                HudStatTag(
+                    icon = HudIcons.Crystal,
+                    text = formatAmount(colony.resources.crystals),
+                    tint = VisorColors.Crystals,
+                    textColor = VisorColors.TextPrimary,
+                    iconSize = 11.dp,
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HudGlyph(HudIcons.Pickaxe, 10.dp, accent)
+                VisorText("ДОБЫЧА", style = VisorType.micro, color = accent, maxLines = 1)
+                HudStatTag(
+                    icon = HudIcons.Metal,
+                    text = "+${formatEchoRatePerHour(colony.production.metal)}/ч",
+                    tint = VisorColors.Metal,
+                    textColor = VisorColors.Metal,
+                    iconSize = 10.dp,
+                )
+                HudStatTag(
+                    icon = HudIcons.Fuel,
+                    text = "+${formatEchoRatePerHour(colony.production.gas)}/ч",
+                    tint = VisorColors.Gas,
+                    textColor = VisorColors.Gas,
+                    iconSize = 10.dp,
+                )
+                HudStatTag(
+                    icon = HudIcons.Crystal,
+                    text = "+${formatEchoRatePerHour(colony.production.crystals)}/ч",
+                    tint = VisorColors.Crystals,
+                    textColor = VisorColors.Crystals,
+                    iconSize = 10.dp,
+                )
+            }
             // Бонусы зданий этой планеты: они не переносятся на другие колонии.
             colony.bonuses.forEach { bonus ->
                 VisorText(

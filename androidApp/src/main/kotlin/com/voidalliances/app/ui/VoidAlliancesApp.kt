@@ -4089,6 +4089,8 @@ fun VoidAlliancesApp(
                             onClose = { showBaseSlots = false },
                             onPickSlot = { slotId ->
                                 showBaseSlots = false
+                                baseTab = BasePlanetTab.BUILDINGS
+                                basePanelVisible = true
                                 selectedSlotId = slotId
                                 planetPanelOpen = false
                                 selectedRemotePlanetId = null
@@ -4634,42 +4636,25 @@ private fun KeyArtSplashOverlay(
                         detectTapGestures(onTap = {})
                     },
             )
-            // [V58] Нижний градиент и текст версии гаснут до начала fade-out сплэша.
+            // [V58] Текст версии гаснет до начала fade-out сплэша.
             AnimatedVisibility(
                 visible = showStatusText,
                 enter = fadeIn(tween(100)),
                 exit = fadeOut(tween(180)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
+                    .align(Alignment.TopCenter)
                     .zIndex(1f),
             ) {
-                // [V62d-3] Полоса жёстко у нижнего края: контент выровнен по
-                // BottomCenter внутри нижнего слоя сплэша.
-                Box(
-                    Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(84.dp)
-                            .align(Alignment.BottomCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    1f to VisorColors.BgDeep.copy(alpha = 0.52f),
-                                ),
-                            ),
-                    )
-                    OtaSplashStatusBar(
-                        state = otaState,
-                        onUpdate = { OtaUpdater.startDownload(scope) },
-                        onRetry = { OtaUpdater.retry(scope) },
-                        onInstall = { OtaUpdater.install(context) },
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
-                }
+                // [V62e-3] Статус OTA закреплён у верхнего края с safeDrawingPadding:
+                // логотип STARLIGHT в нижней части арта остаётся полностью открытым.
+                OtaSplashStatusBar(
+                    state = otaState,
+                    onUpdate = { OtaUpdater.startDownload(scope) },
+                    onRetry = { OtaUpdater.retry(scope) },
+                    onInstall = { OtaUpdater.install(context) },
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
             }
         }
     }
@@ -4692,24 +4677,19 @@ private fun OtaSplashStatusBar(
             .background(
                 Brush.verticalGradient(
                     listOf(
+                        VisorColors.BgDeep.copy(alpha = 0.78f),
+                        VisorColors.Scrim.copy(alpha = 0.40f),
                         Color.Transparent,
-                        VisorColors.Scrim.copy(alpha = 0.48f),
-                        VisorColors.BgDeep.copy(alpha = 0.72f),
                     ),
                 ),
             )
-            // [V62d-3] Полоса и текст у самого нижнего края с учётом системных панелей,
-            // чтобы центр сплэш-арта и логотип оставались открытыми.
+            // [V62e-3] Верхний край с учётом системных панелей и выреза:
+            // статус не касается логотипа «STARLIGHT» внизу сплэш-арта.
             .safeDrawingPadding()
-            .padding(horizontal = 20.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        VisorText(
-            "VOID ALLIANCES · STARLIGHT",
-            style = VisorType.micro,
-            color = VisorColors.TextSecondary,
-        )
         when (phase) {
             ApkOtaPhase.CHECKING -> {
                 VisorText(
@@ -4772,15 +4752,14 @@ private fun OtaSplashStatusBar(
                 }
             }
 
-            ApkOtaPhase.NONE -> Column {
+            ApkOtaPhase.NONE -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 VisorText(
                     "ВЕРСИЯ АКТУАЛЬНА · ${BuildConfig.VERSION_NAME}",
                     style = VisorType.telemetry,
                     color = VisorColors.TextPrimary,
                 )
-                state.detail?.let {
-                    VisorText(it, style = VisorType.micro, color = VisorColors.TextDim)
-                }
+                // [V62e-3] Технический отладочный счётчик (`manifest=... · 2D=... · 3D=...`)
+                // скрыт из пользовательского сплэша: остаётся только статус версии.
             }
 
             ApkOtaPhase.ERROR -> if (state.updateConfirmed) {
@@ -5200,10 +5179,11 @@ private fun ColonySlotsRegistryModal(
             consumeClicks = true,
             contentPadding = PaddingValues(10.dp),
             fillHeight = true,
-            frameRes = R.drawable.hud_modal_frame_large,
+            frameRes = R.drawable.hud_modal_frame_compact,
             modifier = Modifier
-                .fillMaxWidth(visorModalWidthFraction())
-                .fillMaxHeight(visorModalHeightFraction()),
+                .fillMaxWidth(visorCompactModalWidthFraction())
+                .widthIn(max = 460.dp)
+                .fillMaxHeight(0.78f),
         ) {
             Column(
                 Modifier.fillMaxSize(),

@@ -274,26 +274,34 @@ fun ContractsScreen(
                     }
 
                     items(offers, key = { it.id }) { contract ->
-                        ContractCard(
-                            contract = contract,
-                            accent = brokerColor(contract.broker),
-                            now = now,
-                            planet = selectedPlanet,
-                            expanded = expandedId == contract.id,
-                            onToggle = {
-                                expandedId = if (expandedId == contract.id) null else contract.id
-                            },
-                            onAccept = {
-                                val planet = selectedPlanet
-                                if (planet != null) onAccept(contract.id, planet.id)
-                            },
-                            onDeliver = {
-                                val planet = selectedPlanet
-                                if (planet != null) onDeliver(contract.id, planet.id)
-                            },
-                            onReplace = { onReplace(contract.id) },
-                            onDeclineRequest = { declineTarget = contract },
-                        )
+                        // [V62e-3] Карточка не растягивается на всю ширину пустого окна:
+                        // ограниченная ширина по центру, кнопки сбалансированы по контенту.
+                        Box(
+                            Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            ContractCard(
+                                contract = contract,
+                                accent = brokerColor(contract.broker),
+                                now = now,
+                                planet = selectedPlanet,
+                                expanded = expandedId == contract.id,
+                                onToggle = {
+                                    expandedId = if (expandedId == contract.id) null else contract.id
+                                },
+                                onAccept = {
+                                    val planet = selectedPlanet
+                                    if (planet != null) onAccept(contract.id, planet.id)
+                                },
+                                onDeliver = {
+                                    val planet = selectedPlanet
+                                    if (planet != null) onDeliver(contract.id, planet.id)
+                                },
+                                onReplace = { onReplace(contract.id) },
+                                onDeclineRequest = { declineTarget = contract },
+                                modifier = Modifier.widthIn(max = 560.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -514,6 +522,7 @@ private fun ContractCard(
     onDeliver: () -> Unit,
     onReplace: () -> Unit,
     onDeclineRequest: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val expired = contract.expiresAt in 1..now
     val available = planet?.resources?.amountOf(contract.resource) ?: 0.0
@@ -523,6 +532,7 @@ private fun ContractCard(
         ContractResource.CRYSTALS -> HudIcons.Crystal
     }
     VisorPanelShell(
+        modifier = modifier,
         accent = if (expanded) VisorColors.AccentHighlight else VisorColors.AccentPrimary,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
     ) {

@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -909,7 +910,10 @@ private fun FlagshipEntryCard(
                             color = VisorColors.TextSecondary,
                             maxLines = 2,
                         )
+                        // [V62e-3] Строка статуса/HP флагмана занимает всю ширину
+                        // шапки: значения `0 / 2` и `0 / 280` не обрезаются.
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -918,12 +922,14 @@ private fun FlagshipEntryCard(
                                 text = "${entry.escortSlots} / ${entry.escortCapacity}",
                                 tint = HudColors.Accent,
                                 iconSize = 13.dp,
+                                modifier = Modifier.weight(1f),
                             )
                             HudStatTag(
                                 icon = HudIcons.Target,
                                 text = "${entry.troopUsedText} / ${entry.troopCapacityText}",
                                 tint = HudColors.Accent,
                                 iconSize = 13.dp,
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
@@ -1006,11 +1012,19 @@ private fun FlagshipEntryCard(
                 "ЭСКОРТ ${entry.escortSlots} / ${entry.escortCapacity}",
                 style = VisorType.micro,
                 color = VisorColors.TextPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
+                modifier = Modifier.weight(1f),
             )
             VisorText(
                 "ДЕСАНТ ${entry.troopUsedText} / ${entry.troopCapacityText}",
                 style = VisorType.micro,
                 color = VisorColors.TextPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
+                modifier = Modifier.weight(1f),
             )
             // [QA-12] Ресурсного трюма у флагмана нет — только эскорт и десант.
         }
@@ -1305,16 +1319,15 @@ private fun EscortHangarSection(
     )
 }
 
-/** [V62d-3] Плотная полупрозрачная строка степпера: ширина ограничена, кнопки рядом с подписью. */
+/** [V62e-3] Плотная полупрозрачная строка степпера на всю доступную ширину колонки. */
 @Composable
-private fun FleetStepperRow(
+internal fun FleetStepperRow(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
     val shape = remember { CutCornerShape(4.dp) }
     Row(
         modifier = modifier
-            .widthIn(max = 460.dp)
             .fillMaxWidth()
             .clip(shape)
             .background(VisorColors.HudGlass.copy(alpha = 0.55f), shape)
@@ -1802,161 +1815,189 @@ private fun TransportColonyCard(
 
         if (!expanded) return@VisorPanelShell
 
-        if (targets.isEmpty()) {
-            VisorText(
-                "НЕТ ДРУГИХ КОЛОНИЙ — ГРУЗОВОЙ РЕЙС ОТПРАВИТЬ НЕКУДА",
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
-                maxLines = 2,
-            )
-        } else {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                targets.forEach { target ->
-                    VisorChip(
-                        label = shortLabel(target.name.uppercase(Locale.US), 20),
-                        selected = target.id == selected,
-                        accent = VisorColors.AccentPrimary,
-                        onClick = { targetId = target.id },
-                    )
+        // [V62e-3] На широком экране — сбалансированные 2 колонки: слева маршрут
+        // и число транспортов, справа груз и кнопки запуска. На узком — 1 колонка.
+        val routeControls: @Composable () -> Unit = {
+            if (targets.isEmpty()) {
+                VisorText(
+                    "НЕТ ДРУГИХ КОЛОНИЙ — ГРУЗОВОЙ РЕЙС ОТПРАВИТЬ НЕКУДА",
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 2,
+                )
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    targets.forEach { target ->
+                        VisorChip(
+                            label = shortLabel(target.name.uppercase(Locale.US), 20),
+                            selected = target.id == selected,
+                            accent = VisorColors.AccentPrimary,
+                            onClick = { targetId = target.id },
+                        )
+                    }
                 }
+            }
+            // [V62d-3] Та же плотная строка степпера, что у эскорта, десанта и груза.
+            FleetStepperRow {
+                VisorText(
+                    "ТРАНСПОРТОВ В РЕЙС",
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                VisorSecondaryButton(
+                    label = "−",
+                    enabled = sendCount > 0,
+                    onClick = { transportCount = (sendCount - 1).coerceAtLeast(0) },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
+                )
+                VisorSecondaryButton(
+                    label = "+",
+                    enabled = sendCount < totalTransports,
+                    onClick = { transportCount = (sendCount + 1).coerceAtMost(totalTransports) },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
+                )
+                VisorSecondaryButton(
+                    label = "ВСЕ",
+                    enabled = sendCount < totalTransports,
+                    onClick = { transportCount = null },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                    modifier = Modifier.widthIn(min = 52.dp).heightIn(min = 34.dp),
+                )
+            }
+            val timings = selected?.let {
+                FleetLoadout.transportRunTimings(state, summary.planetId, it, sendShips)
+            }
+            if (timings != null) {
+                // [QA-06] Пустой перегон идёт в один конец: транспорты остаются на
+                // планете назначения, поэтому ложного «ВОЗВРАТ: ...» больше нет.
+                VisorText(
+                    if (emptyRun) {
+                        "В ПУТИ: ${formatDuration(timings.outboundMs)} · ОСТАНЕТСЯ НА ПЛАНЕТЕ"
+                    } else {
+                        transportTimingLine(timings)
+                    },
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 2,
+                )
             }
         }
 
-        // [V62d-3] Та же плотная строка степпера, что у эскорта, десанта и груза.
-        FleetStepperRow {
+        val cargoControls: @Composable () -> Unit = {
             VisorText(
-                "ТРАНСПОРТОВ В РЕЙС",
+                "ГРУЗ ${wholeAmount(cargo.totalUnits)} / ${wholeAmount(capacity)} · " +
+                    "СКЛАД MTL ${wholeAmount(resources.metal)} · " +
+                    "GAS ${wholeAmount(resources.gas)} · " +
+                    "CRY ${wholeAmount(resources.crystals)}",
                 style = VisorType.micro,
-                color = VisorColors.TextSecondary,
-                modifier = Modifier.weight(1f),
-            )
-            VisorSecondaryButton(
-                label = "−",
-                enabled = sendCount > 0,
-                onClick = { transportCount = (sendCount - 1).coerceAtLeast(0) },
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
-            )
-            VisorSecondaryButton(
-                label = "+",
-                enabled = sendCount < totalTransports,
-                onClick = { transportCount = (sendCount + 1).coerceAtMost(totalTransports) },
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
-            )
-            VisorSecondaryButton(
-                label = "ВСЕ",
-                enabled = sendCount < totalTransports,
-                onClick = { transportCount = null },
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                modifier = Modifier.widthIn(min = 52.dp).heightIn(min = 34.dp),
-            )
-        }
-
-        VisorText(
-            "ГРУЗ ${wholeAmount(cargo.totalUnits)} / ${wholeAmount(capacity)} · " +
-                "СКЛАД MTL ${wholeAmount(resources.metal)} · " +
-                "GAS ${wholeAmount(resources.gas)} · " +
-                "CRY ${wholeAmount(resources.crystals)}",
-            style = VisorType.micro,
-            color = if (capacity > 0.0 && free <= 0.0) VisorColors.Warning else VisorColors.TextSecondary,
-            maxLines = 2,
-        )
-        VisorProgressBar(
-            fraction = if (capacity > 0.0) (cargo.totalUnits / capacity).toFloat().coerceIn(0f, 1f) else 0f,
-            fillColor = VisorColors.AccentHighlight,
-        )
-
-        TransportCargoRow(
-            icon = HudIcons.Metal,
-            label = "MTL",
-            color = VisorColors.TextPrimary,
-            amount = cargo.metal,
-            stock = resources.metal,
-            free = (capacity - cargo.gas - cargo.crystals).coerceAtLeast(0.0),
-            step = 100.0,
-            onClickDelta = { apply(Resources(metal = it, gas = cargo.gas, crystals = cargo.crystals)) },
-        )
-        TransportCargoRow(
-            icon = HudIcons.Fuel,
-            label = "GAS",
-            color = VisorColors.TextPrimary,
-            amount = cargo.gas,
-            stock = resources.gas,
-            free = (capacity - cargo.metal - cargo.crystals).coerceAtLeast(0.0),
-            step = 100.0,
-            onClickDelta = { apply(Resources(metal = cargo.metal, gas = it, crystals = cargo.crystals)) },
-        )
-        TransportCargoRow(
-            icon = HudIcons.Crystal,
-            label = "CRY",
-            color = VisorColors.TextPrimary,
-            amount = cargo.crystals,
-            stock = resources.crystals,
-            free = (capacity - cargo.metal - cargo.gas).coerceAtLeast(0.0),
-            step = 50.0,
-            onClickDelta = { apply(Resources(metal = cargo.metal, gas = cargo.gas, crystals = it)) },
-        )
-
-        val timings = selected?.let {
-            FleetLoadout.transportRunTimings(state, summary.planetId, it, sendShips)
-        }
-        if (timings != null) {
-            // [QA-06] Пустой перегон идёт в один конец: транспорты остаются на
-            // планете назначения, поэтому ложного «ВОЗВРАТ: ...» больше нет.
-            VisorText(
-                if (emptyRun) {
-                    "В ПУТИ: ${formatDuration(timings.outboundMs)} · ОСТАНЕТСЯ НА ПЛАНЕТЕ"
-                } else {
-                    transportTimingLine(timings)
-                },
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
+                color = if (capacity > 0.0 && free <= 0.0) VisorColors.Warning else VisorColors.TextSecondary,
                 maxLines = 2,
             )
-        }
-
-        if (blocked != null) {
-            VisorText(blocked, style = VisorType.micro, color = VisorColors.Warning, maxLines = 2)
-        } else {
-            VisorText(
-                if (emptyRun) "Перегон без груза: транспорт просто сменит планету."
-                else "К ОТПРАВКЕ: ${wholeAmount(cargo.totalUnits)} ГРУЗА · $sendCount ТРАНСПОРТ(ОВ)",
-                style = VisorType.micro,
-                color = VisorColors.Gas,
-                maxLines = 2,
+            VisorProgressBar(
+                fraction = if (capacity > 0.0) (cargo.totalUnits / capacity).toFloat().coerceIn(0f, 1f) else 0f,
+                fillColor = VisorColors.AccentHighlight,
             )
-        }
-
-        // Ровно одна кнопка отправки на карточку.
-        VisorGlassButton(
-            label = if (emptyRun) "ПЕРЕГНАТЬ ПУСТЫМ" else "ОТПРАВИТЬ РЕЙС",
-            accent = accent,
-            enabled = blocked == null,
-            onClick = {
-                if (selected != null && blocked == null) {
-                    onLaunchTransport(summary.planetId, selected, sendShips, cargo)
-                    resetDraft()
-                }
-            },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
-        )
-        // Тот же выбранный маршрут и груз превращаются в повторяемый рейс:
-        // отдельные списки планет и объёмов не дублируются.
-        if (!emptyRun && blocked == null && selected != null) {
-            VisorSecondaryButton(
-                label = "СДЕЛАТЬ АВТО-МАРШРУТОМ",
-                enabled = true,
+            TransportCargoRow(
+                icon = HudIcons.Metal,
+                label = "MTL",
+                color = VisorColors.TextPrimary,
+                amount = cargo.metal,
+                stock = resources.metal,
+                free = (capacity - cargo.gas - cargo.crystals).coerceAtLeast(0.0),
+                step = 100.0,
+                onClickDelta = { apply(Resources(metal = it, gas = cargo.gas, crystals = cargo.crystals)) },
+            )
+            TransportCargoRow(
+                icon = HudIcons.Fuel,
+                label = "GAS",
+                color = VisorColors.TextPrimary,
+                amount = cargo.gas,
+                stock = resources.gas,
+                free = (capacity - cargo.metal - cargo.crystals).coerceAtLeast(0.0),
+                step = 100.0,
+                onClickDelta = { apply(Resources(metal = cargo.metal, gas = it, crystals = cargo.crystals)) },
+            )
+            TransportCargoRow(
+                icon = HudIcons.Crystal,
+                label = "CRY",
+                color = VisorColors.TextPrimary,
+                amount = cargo.crystals,
+                stock = resources.crystals,
+                free = (capacity - cargo.metal - cargo.gas).coerceAtLeast(0.0),
+                step = 50.0,
+                onClickDelta = { apply(Resources(metal = cargo.metal, gas = cargo.gas, crystals = it)) },
+            )
+            if (blocked != null) {
+                VisorText(blocked, style = VisorType.micro, color = VisorColors.Warning, maxLines = 2)
+            } else {
+                VisorText(
+                    if (emptyRun) "Перегон без груза: транспорт просто сменит планету."
+                    else "К ОТПРАВКЕ: ${wholeAmount(cargo.totalUnits)} ГРУЗА · $sendCount ТРАНСПОРТ(ОВ)",
+                    style = VisorType.micro,
+                    color = VisorColors.Gas,
+                    maxLines = 2,
+                )
+            }
+            // Ровно одна кнопка отправки на карточку.
+            VisorGlassButton(
+                label = if (emptyRun) "ПЕРЕГНАТЬ ПУСТЫМ" else "ОТПРАВИТЬ РЕЙС",
                 accent = accent,
+                enabled = blocked == null,
                 onClick = {
-                    onCreateAutoRoute(selected, cargo)
-                    resetDraft()
+                    if (selected != null && blocked == null) {
+                        onLaunchTransport(summary.planetId, selected, sendShips, cargo)
+                        resetDraft()
+                    }
                 },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
             )
+            // Тот же выбранный маршрут и груз превращаются в повторяемый рейс:
+            // отдельные списки планет и объёмов не дублируются.
+            if (!emptyRun && blocked == null && selected != null) {
+                VisorSecondaryButton(
+                    label = "СДЕЛАТЬ АВТО-МАРШРУТОМ",
+                    enabled = true,
+                    accent = accent,
+                    onClick = {
+                        onCreateAutoRoute(selected, cargo)
+                        resetDraft()
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
+                )
+            }
+        }
+
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 600.dp) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) { routeControls() }
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) { cargoControls() }
+                }
+            } else {
+                Column(
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    routeControls()
+                    cargoControls()
+                }
+            }
         }
     }
 }

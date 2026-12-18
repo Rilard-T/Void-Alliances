@@ -1028,23 +1028,22 @@ fun RemotePlanetActionContent(
                         val usedByOthers = (usedWeight - sel * weight).coerceAtLeast(0)
                         val maxCount = DropStepper.maxCount(troop, availableTroops, usedByOthers, capacityUnits)
                         val remainingOnPlanet = (availableTroops - sel).coerceAtLeast(0)
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        // [V62e-3] Строка десанта — тот же компактный степпер
+                        // `FleetStepperRow` с удобными кнопками `− / + / ВСЕ`.
+                        FleetStepperRow {
                             VisorIcon(
                                 imageVector = VisorIcons.troopIcon(troop),
                                 tint = if (sel > 0) VisorColors.Gas else VisorColors.TextSecondary,
-                                size = 12.dp,
+                                size = 13.dp,
                             )
                             VisorText(
                                 "${troop.displayName}: $sel (СВОБ. $remainingOnPlanet)",
                                 style = VisorType.micro,
                                 color = VisorColors.TextPrimary,
+                                maxLines = 1,
                                 modifier = Modifier.weight(1f),
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 VisorSecondaryButton(
                                     label = "−",
                                     accent = accent,
@@ -1055,28 +1054,28 @@ fun RemotePlanetActionContent(
                                             if (next == 0) selectedTroops - troop else selectedTroops + (troop to next),
                                         )
                                     },
-                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
-                                    modifier = Modifier.heightIn(min = 22.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                    modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
                                 )
                                 VisorSecondaryButton(
-                                    label = "+1",
+                                    label = "+",
                                     accent = VisorColors.Gas,
                                     enabled = sel < maxCount,
                                     onClick = {
                                         updateTroops(selectedTroops + (troop to (sel + 1).coerceAtMost(maxCount)))
                                     },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                    modifier = Modifier.heightIn(min = 22.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                    modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
                                 )
                                 VisorSecondaryButton(
-                                    label = "МАКС",
+                                    label = "ВСЕ",
                                     accent = VisorColors.Gas,
                                     enabled = sel < maxCount,
                                     onClick = {
                                         updateTroops(selectedTroops + (troop to maxCount))
                                     },
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                    modifier = Modifier.heightIn(min = 22.dp),
+                                    modifier = Modifier.widthIn(min = 52.dp).heightIn(min = 34.dp),
                                 )
                             }
                         }
@@ -1802,14 +1801,16 @@ fun PlanetBaseSplitPanel(
                                 drawerTune.textScale.coerceIn(0.5f, 2f)),
                         ),
                         color = VisorColors.TextDim,
-                        maxLines = 2,
+                        // [V62e-3] Запас в 3 строки и compact-бейдж: «ШТАБ УР. N»
+                        // больше не обрезается на узкой панели.
+                        maxLines = 3,
                         overflow = TextOverflow.Clip,
                         modifier = Modifier.weight(1f),
                     )
                     if (damagedCount > 0) {
                         VisorBadge(text = "ПОВР. $damagedCount", color = VisorColors.Warning)
                     } else {
-                        VisorBadge(text = "ИНФРА 100%", color = VisorColors.Gas)
+                        VisorBadge(text = "ИНФРА", color = VisorColors.Gas)
                     }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(steelEdge.copy(alpha = 0.38f)))
@@ -1823,63 +1824,67 @@ fun PlanetBaseSplitPanel(
                 )
                 if (!compact || v41) {
                     val production = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
-                    val productionPerHourTotal =
-                        (production.metal + production.gas + production.crystals) * Economy.SECONDS_PER_HOUR
-                    val storedTotal =
-                        planet.resources.metal + planet.resources.gas + planet.resources.crystals
-                    // [V62d-4] Два колодца ДОБЫЧА / СКЛАД друг под другом:
-                    // на узкой панели БАЗЫ ключевые цифры не обрезаются.
+                    val hour = Economy.SECONDS_PER_HOUR
+                    // [V62e-3] Максимально плотные строки ДОБЫЧА / СКЛАД с иконками
+                    // ресурсов: две узкие строки вместо двух карточек, чтобы список
+                    // слотов получил основную высоту панели.
+                    val metricStyle = VisorType.micro.copy(
+                        fontSize = if (narrowDrawer) 8.sp else 8.5.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.1.sp,
+                    )
                     Column(
                         Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
-                                .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(5.dp))
+                                .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(5.dp))
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            HudGlyph(HudIcons.Pickaxe, 11.dp, cyanFrame)
-                            VisorText(
-                                "ДОБЫЧА: +${formatAmount(productionPerHourTotal)}/ч",
-                                style = VisorType.micro.copy(
-                                    fontSize = if (narrowDrawer) 8.5.sp else 9.sp,
-                                    lineHeight = 10.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    letterSpacing = 0.15.sp,
-                                ),
-                                color = cyanFrame,
-                                maxLines = 2,
-                                overflow = TextOverflow.Clip,
-                                modifier = Modifier.weight(1f),
-                            )
+                            HudGlyph(HudIcons.Pickaxe, 10.dp, cyanFrame)
+                            VisorText("ДОБЫЧА", style = metricStyle, color = cyanFrame, maxLines = 1, softWrap = false)
+                            Row(
+                                Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                HudGlyph(HudIcons.Metal, 9.dp, VisorColors.Metal)
+                                VisorText("+${formatAmount(production.metal * hour)}/ч", style = metricStyle, color = VisorColors.Metal, maxLines = 1, softWrap = false)
+                                HudGlyph(HudIcons.Fuel, 9.dp, VisorColors.Gas)
+                                VisorText("+${formatAmount(production.gas * hour)}/ч", style = metricStyle, color = VisorColors.Gas, maxLines = 1, softWrap = false)
+                                HudGlyph(HudIcons.Crystal, 9.dp, VisorColors.Crystals)
+                                VisorText("+${formatAmount(production.crystals * hour)}/ч", style = metricStyle, color = VisorColors.Crystals, maxLines = 1, softWrap = false)
+                            }
                         }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
-                                .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(5.dp))
+                                .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(5.dp))
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            HudGlyph(HudIcons.Box, 11.dp, cyanFrame)
-                            VisorText(
-                                "СКЛАД: ${formatAmount(storedTotal)}",
-                                style = VisorType.micro.copy(
-                                    fontSize = if (narrowDrawer) 8.5.sp else 9.sp,
-                                    lineHeight = 10.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    letterSpacing = 0.15.sp,
-                                ),
-                                color = Color(0xFFEAF7FF),
-                                maxLines = 2,
-                                overflow = TextOverflow.Clip,
-                                modifier = Modifier.weight(1f),
-                            )
+                            HudGlyph(HudIcons.Box, 10.dp, cyanFrame)
+                            VisorText("СКЛАД", style = metricStyle, color = Color(0xFFEAF7FF), maxLines = 1, softWrap = false)
+                            Row(
+                                Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                HudGlyph(HudIcons.Metal, 9.dp, VisorColors.Metal)
+                                VisorText(formatAmount(planet.resources.metal), style = metricStyle, color = Color(0xFFEAF7FF), maxLines = 1, softWrap = false)
+                                HudGlyph(HudIcons.Fuel, 9.dp, VisorColors.Gas)
+                                VisorText(formatAmount(planet.resources.gas), style = metricStyle, color = Color(0xFFEAF7FF), maxLines = 1, softWrap = false)
+                                HudGlyph(HudIcons.Crystal, 9.dp, VisorColors.Crystals)
+                                VisorText(formatAmount(planet.resources.crystals), style = metricStyle, color = Color(0xFFEAF7FF), maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 }

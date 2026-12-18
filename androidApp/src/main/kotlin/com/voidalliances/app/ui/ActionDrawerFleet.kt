@@ -663,22 +663,9 @@ internal fun FleetShipSelectorRow(
     controlsEnabled: Boolean = true,
     onUpdateCount: (Int) -> Unit,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(
-                if (isFlagship) {
-                    Modifier
-                        .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
-                        .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                } else {
-                    Modifier
-                },
-            ),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    // [V62e-3] Строка выбора корабля переведена на общий компактный степпер
+    // `FleetStepperRow` с удобными кнопками `− / + / ВСЕ` в стиле окна ФЛОТ.
+    FleetStepperRow {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 VisorBadge(text = shipRoleBadge(ship.hull), color = if (isFlagship) VisorColors.VoidCores else accent)
@@ -703,26 +690,29 @@ internal fun FleetShipSelectorRow(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            VisorButton(
-                label = "-",
+            VisorSecondaryButton(
+                label = "−",
                 accent = accent,
                 enabled = controlsEnabled && selectedCount > 0,
                 onClick = { onUpdateCount((selectedCount - 1).coerceAtLeast(0)) },
-                modifier = Modifier.width(26.dp).height(22.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
             )
-            VisorButton(
+            VisorSecondaryButton(
                 label = "+",
                 accent = accent,
                 enabled = controlsEnabled && selectedCount < maxCount,
                 onClick = { onUpdateCount((selectedCount + 1).coerceAtMost(maxCount)) },
-                modifier = Modifier.width(26.dp).height(22.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
             )
-            VisorButton(
+            VisorSecondaryButton(
                 label = "ВСЕ",
                 accent = accent,
                 enabled = controlsEnabled && selectedCount < maxCount,
                 onClick = { onUpdateCount(maxCount) },
-                modifier = Modifier.width(38.dp).height(22.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.widthIn(min = 52.dp).heightIn(min = 34.dp),
             )
         }
     }

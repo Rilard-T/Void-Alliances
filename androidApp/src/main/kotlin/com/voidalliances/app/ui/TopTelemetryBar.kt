@@ -638,7 +638,9 @@ fun SettingsDialog(
                     .weight(1f)
                     .scrollEdgeFade()
                     .verticalScroll(rememberScrollState())
-                    .padding(bottom = 6.dp),
+                    // [V62e-3] Нижний отступ прокрутки: заголовок «ГРАФИКА И ОСВЕЩЕНИЕ»
+                    // не упирается и не режется над закреплённым футером выхода.
+                    .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 // --- 1. [V52] Главный блок пользователя: масштаб HUD, звук,
