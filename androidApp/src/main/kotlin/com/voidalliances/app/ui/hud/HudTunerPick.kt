@@ -86,16 +86,16 @@ enum class TunerTarget(
         listOf("fleetCardWidthDp", "fleetCardHeightDp", "fleetOffsetX", "fleetOffsetY"),
     ),
     DOCK_ORB(
-        "ЦЕНТРАЛЬНЫЙ ШАР ДОКА",
-        listOf("dockOrbOffsetX", "dockOrbOffsetY", "dockOrbSizeDp", "dockOrbScale", "dockOrbLiftDp", "dockOrbLabelGapDp"),
+        "ДОК: КРУГ",
+        listOf("dockOrbOffsetX", "dockOrbOffsetY", "dockOrbSizeDp", "dockOrbScale"),
     ),
     DOCK_LEFT_WING(
-        "ЛЕВОЕ КРЫЛО ДОКА",
-        listOf("dockLeftWingOffsetX", "dockLeftWingOffsetY", "dockLeftWingScale", "dockWingWidthDp", "dockWingHeightDp", "dockWingScale", "dockWingIconSizeDp"),
+        "ДОК: КРЫЛО 1",
+        listOf("dockLeftWingOffsetX", "dockLeftWingOffsetY", "dockLeftWingScale"),
     ),
     DOCK_RIGHT_WING(
-        "ПРАВОЕ КРЫЛО ДОКА",
-        listOf("dockRightWingOffsetX", "dockRightWingOffsetY", "dockRightWingScale", "dockWingWidthDp", "dockWingHeightDp", "dockWingScale", "dockWingIconSizeDp"),
+        "ДОК: КРЫЛО 2",
+        listOf("dockRightWingOffsetX", "dockRightWingOffsetY", "dockRightWingScale"),
     ),
     PROLOGUE_BADGE(
         "ПЛАШКА ПРОЛОГ",
@@ -273,7 +273,8 @@ private fun TunerTarget?.blockForDrag(): HudBlock? = when (this) {
     TunerTarget.PROFILE -> HudBlock.PROFILE_BLOCK
     TunerTarget.TOP_BUTTONS -> HudBlock.TOP_RIGHT_BUTTONS
     TunerTarget.DOCK_ORB -> HudBlock.DOCK_ORB
-    TunerTarget.DOCK, TunerTarget.DOCK_LEFT_WING, TunerTarget.DOCK_RIGHT_WING -> HudBlock.DOCK_WINGS
+    TunerTarget.DOCK_LEFT_WING -> HudBlock.DOCK_LEFT_WING
+    TunerTarget.DOCK_RIGHT_WING -> HudBlock.DOCK_RIGHT_WING
     TunerTarget.OPS_CHIP -> HudBlock.BOTTOM_LEFT_CONTROLS
     TunerTarget.FLEET_CARD -> HudBlock.FLEET_CARD
     TunerTarget.VISOR_DECOR -> HudBlock.VISOR_FRAME

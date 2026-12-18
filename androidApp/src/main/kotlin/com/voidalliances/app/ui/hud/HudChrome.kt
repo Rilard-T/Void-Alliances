@@ -1399,7 +1399,8 @@ fun UnifiedBottomDock(
 ) {
     val tuner = LocalHudTuner.current
     val orbTune = tuner.dockOrb
-    val wingsTune = tuner.dockWings
+    val leftWingTune = tuner.dockLeftWing
+    val rightWingTune = tuner.dockRightWing
     val leftTune = tuner.bottomLeftControls
     val global = tuner.globalHudScale.coerceIn(0.70f, 1.40f)
     val galaxyActive = selected == HudTab.GALAXY
@@ -1411,11 +1412,8 @@ fun UnifiedBottomDock(
     val orbSizeDp = (orbBaseDp * orbTune.scale * global).coerceAtLeast(12f)
     val orbOuterRadiusDp = orbSizeDp * 0.5f * DOCK_ORB_GLOW_FACTOR
     val innerArcRadiusDp = orbOuterRadiusDp + tuner.dockWingGapDp.coerceAtLeast(0f)
-    val baseWingW = if (wingsTune.width > 0f) wingsTune.width else tuner.dockWingWidthDp * tuner.dockWingScale
-    val baseWingH = if (wingsTune.height > 0f) wingsTune.height else tuner.dockWingHeightDp * tuner.dockWingScale
-    val wingWidthDp = (baseWingW * wingsTune.scale * global).coerceAtLeast(40f)
-    val wingHeightDp = (baseWingH * wingsTune.scale * global).coerceAtLeast(28f)
-    val wingLabelScale = labelScale * wingsTune.textScale
+    val wingWidthDp = (tuner.dockWingWidthDp * tuner.dockWingScale * global).coerceAtLeast(40f)
+    val wingHeightDp = (tuner.dockWingHeightDp * tuner.dockWingScale * global).coerceAtLeast(28f)
     val labelTopFromBottom = DOCK_LABEL_BOTTOM_DP + labelHeightDp
     // [V63a] Базовый подъём +6 dp: нижний край `hud_dock_orb_ring` на 6 часах не режется границей экрана.
     val orbLiftDp = tuner.dockOrbLiftDp.coerceIn(0f, 60f)
@@ -1425,20 +1423,23 @@ fun UnifiedBottomDock(
     // [V62a] Сверху оставлен запас под ореол шара: дуга и свечение не обрезаются.
     val dockHeightDp = orbCenterFromBottom + orbOuterRadiusDp + orbSizeDp * 0.55f + 46f
     val footHalfDp = minOf(44f * labelScale, innerArcRadiusDp * 0.86f)
-    val wingIconSizeDp = (tuner.dockWingIconSizeDp * tuner.dockWingScale * wingsTune.iconScale)
+    val wingIconSizeDp = (tuner.dockWingIconSizeDp * tuner.dockWingScale)
         .coerceAtLeast(12f)
-    // [V62e-1] Три независимые PNG-части: крыло 1, крыло 2 и круг идут своими офсетами/масштабами.
-    val fullBasePngW = if (wingsTune.width > 0f) wingsTune.width else unifiedDockHalfWidthDp(tuner) * 2f
-    val leftWingScale = wingsTune.scale * tuner.dockLeftWingScale * global
-    val rightWingScale = wingsTune.scale * tuner.dockRightWingScale * global
-    val leftPartW = (fullBasePngW * (221f / 623f) * leftWingScale).coerceAtLeast(40f)
-    val leftPartH = (fullBasePngW * (203f / 623f) * leftWingScale).coerceAtLeast(36f)
-    val rightPartW = (fullBasePngW * (221f / 623f) * rightWingScale).coerceAtLeast(40f)
-    val rightPartH = (fullBasePngW * (203f / 623f) * rightWingScale).coerceAtLeast(36f)
-    val leftWingIconDp = (wingIconSizeDp * tuner.dockLeftWingScale).coerceAtLeast(12f).dp
-    val rightWingIconDp = (wingIconSizeDp * tuner.dockRightWingScale).coerceAtLeast(12f).dp
-    val leftWingLabelScale = wingLabelScale * tuner.dockLeftWingScale
-    val rightWingLabelScale = wingLabelScale * tuner.dockRightWingScale
+    // [V62e-4a] Три независимые PNG-части: у каждого крыла и круга свой блок инспектора.
+    val leftFullBasePngW = if (leftWingTune.width > 0f) leftWingTune.width else unifiedDockHalfWidthDp(tuner) * 2f
+    val rightFullBasePngW = if (rightWingTune.width > 0f) rightWingTune.width else unifiedDockHalfWidthDp(tuner) * 2f
+    val leftPartScale = leftWingTune.scale * tuner.dockLeftWingScale * global
+    val rightPartScale = rightWingTune.scale * tuner.dockRightWingScale * global
+    val leftPartW = (leftFullBasePngW * (221f / 623f) * leftPartScale).coerceAtLeast(40f)
+    val leftPartH = (leftFullBasePngW * (203f / 623f) * leftPartScale).coerceAtLeast(36f)
+    val rightPartW = (rightFullBasePngW * (221f / 623f) * rightPartScale).coerceAtLeast(40f)
+    val rightPartH = (rightFullBasePngW * (203f / 623f) * rightPartScale).coerceAtLeast(36f)
+    val leftContentScale = leftWingTune.scale * tuner.dockLeftWingScale
+    val rightContentScale = rightWingTune.scale * tuner.dockRightWingScale
+    val leftWingIconDp = (wingIconSizeDp * leftWingTune.iconScale * leftContentScale).coerceAtLeast(12f).dp
+    val rightWingIconDp = (wingIconSizeDp * rightWingTune.iconScale * rightContentScale).coerceAtLeast(12f).dp
+    val leftWingLabelScale = labelScale * leftWingTune.textScale * leftContentScale
+    val rightWingLabelScale = labelScale * rightWingTune.textScale * rightContentScale
 
     BoxWithConstraints(
         modifier
@@ -1459,33 +1460,36 @@ fun UnifiedBottomDock(
             val arcCxDefault = (cxDp + tuner.dockOrbOffsetX).dp.toPx()
             val orbScreenY = dockHeightDp - orbCenterFromBottom + tuner.dockOrbOffsetY
             val arcCyDefault = orbScreenY.dp.toPx()
-            val wingAlpha = wingsTune.bgAlpha.coerceIn(0f, 1f)
-            val fill = Brush.verticalGradient(
-                listOf(
-                    VISOR_GLASS_TOP.copy(alpha = (wingAlpha + 0.04f).coerceAtMost(0.96f)),
-                    VISOR_GLASS_BOTTOM.copy(alpha = (wingAlpha + 0.08f).coerceAtMost(0.98f)),
-                ),
-            )
             // [V60a] Спокойная стальная кромка крыльев вместо кислотного циана.
             // [V60b] При `useAsset = true` рисуется PNG `hud_bottom_dock_bg`,
             // параметрические крылья остаются для `useAsset = false`.
-                            val border = VISOR_STEEL_EDGE.copy(alpha = maxOf(wingsTune.borderAlpha, 0.62f).coerceIn(0f, 1f))
+            fun wingFill(tune: HudElementTune): Brush {
+                val wingAlpha = tune.bgAlpha.coerceIn(0f, 1f)
+                return Brush.verticalGradient(
+                    listOf(
+                        VISOR_GLASS_TOP.copy(alpha = (wingAlpha + 0.04f).coerceAtMost(0.96f)),
+                        VISOR_GLASS_BOTTOM.copy(alpha = (wingAlpha + 0.08f).coerceAtMost(0.98f)),
+                    ),
+                )
+            }
+            fun wingBorder(tune: HudElementTune): Color =
+                VISOR_STEEL_EDGE.copy(alpha = maxOf(tune.borderAlpha, 0.62f).coerceIn(0f, 1f))
             val stroke = Stroke(width = 1.dp.toPx())
-            val glowFactor = wingsTune.glowAlpha.coerceIn(0f, 1f)
             fun leftWingPath(): Path {
-                val leftX = arcCxDefault + (tuner.dockLeftWingOffsetX + wingsTune.offsetX).dp.toPx()
-                val leftY = arcCyDefault + (tuner.dockLeftWingOffsetY + wingsTune.offsetY).dp.toPx()
+                val leftX = arcCxDefault + (tuner.dockLeftWingOffsetX + leftWingTune.offsetX).dp.toPx()
+                val leftY = arcCyDefault + (tuner.dockLeftWingOffsetY + leftWingTune.offsetY).dp.toPx()
                 return dockWingPath(true, leftX, leftY, H, ww, wh, R, foot, ch)
             }
             fun rightWingPath(): Path {
-                val rightX = arcCxDefault + (tuner.dockRightWingOffsetX + wingsTune.offsetX).dp.toPx()
-                val rightY = arcCyDefault + (tuner.dockRightWingOffsetY + wingsTune.offsetY).dp.toPx()
+                val rightX = arcCxDefault + (tuner.dockRightWingOffsetX + rightWingTune.offsetX).dp.toPx()
+                val rightY = arcCyDefault + (tuner.dockRightWingOffsetY + rightWingTune.offsetY).dp.toPx()
                 return dockWingPath(false, rightX, rightY, H, ww, wh, R, foot, ch)
             }
-            if (!wingsTune.useAsset) {
+            if (!leftWingTune.useAsset || !rightWingTune.useAsset) {
                 run {
                     val path = leftWingPath()
-                    val leftGlow = if (galaxyActive) glowFactor else glowFactor * 0.65f
+                    val leftGlowFactor = leftWingTune.glowAlpha.coerceIn(0f, 1f)
+                    val leftGlow = if (galaxyActive) leftGlowFactor else leftGlowFactor * 0.65f
                     if (leftGlow > 0.01f) {
                         drawPath(
                             path,
@@ -1493,16 +1497,17 @@ fun UnifiedBottomDock(
                             style = Stroke(width = 9.dp.toPx()),
                         )
                     }
-                    drawPath(path, brush = fill)
+                    drawPath(path, brush = wingFill(leftWingTune))
                     drawPath(
                         path,
-                        color = if (galaxyActive) HudTokens.BorderActive.copy(alpha = 0.65f) else border,
+                        color = if (galaxyActive) HudTokens.BorderActive.copy(alpha = 0.65f) else wingBorder(leftWingTune),
                         style = stroke,
                     )
                 }
                 run {
                     val path = rightWingPath()
-                    val rightGlow = if (empireActive) glowFactor else glowFactor * 0.65f
+                    val rightGlowFactor = rightWingTune.glowAlpha.coerceIn(0f, 1f)
+                    val rightGlow = if (empireActive) rightGlowFactor else rightGlowFactor * 0.65f
                     if (rightGlow > 0.01f) {
                         drawPath(
                             path,
@@ -1510,10 +1515,10 @@ fun UnifiedBottomDock(
                             style = Stroke(width = 9.dp.toPx()),
                         )
                     }
-                    drawPath(path, brush = fill)
+                    drawPath(path, brush = wingFill(rightWingTune))
                     drawPath(
                         path,
-                        color = if (empireActive) HudTokens.BorderActive.copy(alpha = 0.65f) else border,
+                        color = if (empireActive) HudTokens.BorderActive.copy(alpha = 0.65f) else wingBorder(rightWingTune),
                         style = stroke,
                     )
                 }
@@ -1521,19 +1526,19 @@ fun UnifiedBottomDock(
         }
         Box(Modifier.matchParentSize()) {
             // Крылья рисуются первыми, круг — поверх их внутренних кромок.
-            val wingImage = if (wingsTune.useAsset) dockBgImage else null
+            val leftWingImage = if (leftWingTune.useAsset) dockBgImage else null
             DockWingPart(
-                image = wingImage,
+                image = leftWingImage,
                 srcOffset = IntOffset(0, 0),
                 srcSize = IntSize(221, 203),
-                partAlpha = wingsTune.alpha,
-                bgAlpha = wingsTune.bgAlpha,
+                partAlpha = leftWingTune.alpha,
+                bgAlpha = leftWingTune.bgAlpha,
                     modifier = Modifier
                         .offset(
-                            x = (cxDp + wingsTune.offsetX + tuner.dockLeftWingOffsetX -
+                            x = (cxDp + leftWingTune.offsetX + tuner.dockLeftWingOffsetX -
                                 innerArcRadiusDp - leftPartW).dp,
                             y = (dockHeightDp - leftPartH + tuner.dockOffsetY +
-                                tuner.dockLeftWingOffsetY + wingsTune.offsetY).dp,
+                                tuner.dockLeftWingOffsetY + leftWingTune.offsetY).dp,
                         )
                         .size(width = leftPartW.dp, height = leftPartH.dp)
                         .tunerTarget(TunerTarget.DOCK_LEFT_WING),
@@ -1541,13 +1546,13 @@ fun UnifiedBottomDock(
                 ) {
                     Column(
                         Modifier.padding(
-                            start = wingsTune.paddingH.coerceAtLeast(0f).dp,
-                            end = wingsTune.paddingH.coerceAtLeast(0f).dp,
+                            start = leftWingTune.paddingH.coerceAtLeast(0f).dp,
+                            end = leftWingTune.paddingH.coerceAtLeast(0f).dp,
                             bottom = DOCK_LABEL_BOTTOM_DP.dp,
                         ),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(
-                            (4f + wingsTune.gap).coerceAtLeast(0f).dp,
+                            (4f + leftWingTune.gap).coerceAtLeast(0f).dp,
                         ),
                     ) {
                         HudAssetIcon(
@@ -1555,8 +1560,8 @@ fun UnifiedBottomDock(
                             leftWingIconDp,
                             alpha = if (galaxyActive) 1f else 0.78f,
                             modifier = Modifier.offset(
-                                x = (wingsTune.iconOffsetX + wingsTune.contentOffsetX).dp,
-                                y = (-(DOCK_CONTENT_LIFT_DP + 1f + wingsTune.iconOffsetY + wingsTune.contentOffsetY)).dp,
+                                x = (leftWingTune.iconOffsetX + leftWingTune.contentOffsetX).dp,
+                                y = (-(DOCK_CONTENT_LIFT_DP + 1f + leftWingTune.iconOffsetY + leftWingTune.contentOffsetY)).dp,
                             ),
                         )
                         ChromeLabel(
@@ -1565,16 +1570,16 @@ fun UnifiedBottomDock(
                             color = if (galaxyActive) HudTokens.BorderActive else HudTokens.TextSecondary,
                             scale = leftWingLabelScale,
                             modifier = Modifier.offset(
-                                x = (wingsTune.textOffsetX + wingsTune.contentOffsetX).dp,
-                                y = (-(DOCK_CONTENT_LIFT_DP + wingsTune.textOffsetY + wingsTune.contentOffsetY)).dp,
+                                x = (leftWingTune.textOffsetX + leftWingTune.contentOffsetX).dp,
+                                y = (-(DOCK_CONTENT_LIFT_DP + leftWingTune.textOffsetY + leftWingTune.contentOffsetY)).dp,
                             ),
                         )
                         if (galaxyActive) {
                             Box(
                                 Modifier
                                     .offset(
-                                        x = (wingsTune.textOffsetX + wingsTune.contentOffsetX).dp,
-                                        y = (-(DOCK_CONTENT_LIFT_DP + wingsTune.textOffsetY + wingsTune.contentOffsetY)).dp,
+                                        x = (leftWingTune.textOffsetX + leftWingTune.contentOffsetX).dp,
+                                        y = (-(DOCK_CONTENT_LIFT_DP + leftWingTune.textOffsetY + leftWingTune.contentOffsetY)).dp,
                                     )
                                     .width(26.dp)
                                     .height(1.5.dp)
@@ -1583,18 +1588,19 @@ fun UnifiedBottomDock(
                         }
                     }
                 }
+                val rightWingImage = if (rightWingTune.useAsset) dockBgImage else null
                 DockWingPart(
-                    image = wingImage,
+                    image = rightWingImage,
                     srcOffset = IntOffset(623 - 221, 0),
                     srcSize = IntSize(221, 203),
-                    partAlpha = wingsTune.alpha,
-                    bgAlpha = wingsTune.bgAlpha,
+                    partAlpha = rightWingTune.alpha,
+                    bgAlpha = rightWingTune.bgAlpha,
                     modifier = Modifier
                         .offset(
-                            x = (cxDp + wingsTune.offsetX + tuner.dockRightWingOffsetX +
+                            x = (cxDp + rightWingTune.offsetX + tuner.dockRightWingOffsetX +
                                 innerArcRadiusDp).dp,
                             y = (dockHeightDp - rightPartH + tuner.dockOffsetY +
-                                tuner.dockRightWingOffsetY + wingsTune.offsetY).dp,
+                                tuner.dockRightWingOffsetY + rightWingTune.offsetY).dp,
                         )
                         .size(width = rightPartW.dp, height = rightPartH.dp)
                         .tunerTarget(TunerTarget.DOCK_RIGHT_WING),
@@ -1602,13 +1608,13 @@ fun UnifiedBottomDock(
                 ) {
                     Column(
                         Modifier.padding(
-                            start = wingsTune.paddingH.coerceAtLeast(0f).dp,
-                            end = wingsTune.paddingH.coerceAtLeast(0f).dp,
+                            start = rightWingTune.paddingH.coerceAtLeast(0f).dp,
+                            end = rightWingTune.paddingH.coerceAtLeast(0f).dp,
                             bottom = DOCK_LABEL_BOTTOM_DP.dp,
                         ),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(
-                            (4f + wingsTune.gap).coerceAtLeast(0f).dp,
+                            (4f + rightWingTune.gap).coerceAtLeast(0f).dp,
                         ),
                     ) {
                         VisorIcon(
@@ -1616,8 +1622,8 @@ fun UnifiedBottomDock(
                             tint = if (empireActive) HudTokens.BorderActive else HudTokens.TextSecondary,
                             size = rightWingIconDp,
                             modifier = Modifier.offset(
-                                x = (wingsTune.iconOffsetX + wingsTune.contentOffsetX).dp,
-                                y = (-(DOCK_CONTENT_LIFT_DP + 1f + wingsTune.iconOffsetY + wingsTune.contentOffsetY)).dp,
+                                x = (rightWingTune.iconOffsetX + rightWingTune.contentOffsetX).dp,
+                                y = (-(DOCK_CONTENT_LIFT_DP + 1f + rightWingTune.iconOffsetY + rightWingTune.contentOffsetY)).dp,
                             ),
                         )
                         ChromeLabel(
@@ -1626,16 +1632,16 @@ fun UnifiedBottomDock(
                             color = if (empireActive) HudTokens.BorderActive else HudTokens.TextSecondary,
                             scale = rightWingLabelScale,
                             modifier = Modifier.offset(
-                                x = (wingsTune.textOffsetX + wingsTune.contentOffsetX).dp,
-                                y = (-(DOCK_CONTENT_LIFT_DP + wingsTune.textOffsetY + wingsTune.contentOffsetY)).dp,
+                                x = (rightWingTune.textOffsetX + rightWingTune.contentOffsetX).dp,
+                                y = (-(DOCK_CONTENT_LIFT_DP + rightWingTune.textOffsetY + rightWingTune.contentOffsetY)).dp,
                             ),
                         )
                         if (empireActive) {
                             Box(
                                 Modifier
                                     .offset(
-                                        x = (wingsTune.textOffsetX + wingsTune.contentOffsetX).dp,
-                                        y = (-(DOCK_CONTENT_LIFT_DP + wingsTune.textOffsetY + wingsTune.contentOffsetY)).dp,
+                                        x = (rightWingTune.textOffsetX + rightWingTune.contentOffsetX).dp,
+                                        y = (-(DOCK_CONTENT_LIFT_DP + rightWingTune.textOffsetY + rightWingTune.contentOffsetY)).dp,
                                     )
                                     .width(26.dp)
                                     .height(1.5.dp)

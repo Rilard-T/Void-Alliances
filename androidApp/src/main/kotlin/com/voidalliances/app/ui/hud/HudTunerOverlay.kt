@@ -79,6 +79,8 @@ fun HudTunerOverlay(
     expandSignal: Int = 0,
     /** Состояние режима `🎯 ВЫБОР`; `null` — режим недоступен. */
     picker: TunerPickerState? = null,
+    /** [V62e-4a] Временное скрытие панели, пока открыта игровая модалка/шторка. */
+    suppressed: Boolean = false,
 ) {
     var expanded by remember { mutableStateOf(initiallyExpanded) }
     var minimized by remember { mutableStateOf(false) }
@@ -88,7 +90,10 @@ fun HudTunerOverlay(
             minimized = false
         }
     }
-    if (!expanded) return
+    LaunchedEffect(suppressed) {
+        if (suppressed) picker?.highlighted = null
+    }
+    if (!expanded || suppressed) return
 
     var onRight by remember { mutableStateOf(true) }
     var selectedBlock by remember { mutableStateOf<HudBlock?>(null) }
@@ -118,8 +123,8 @@ fun HudTunerOverlay(
         }
     }
     // Тонкая пунктирная рамка выбранного блока, пока инспектор открыт.
-    LaunchedEffect(selectedBlock, expanded, minimized) {
-        picker?.highlighted = if (expanded && !minimized) targetForBlock(selectedBlock) else null
+    LaunchedEffect(selectedBlock, expanded, minimized, suppressed) {
+        picker?.highlighted = if (expanded && !minimized && !suppressed) targetForBlock(selectedBlock) else null
     }
 
     BoxWithConstraints(
@@ -663,7 +668,29 @@ private fun signedInt(value: Float): String {
 }
 
 /** Параметры, которые реально работают в выбранном блоке. */
-private fun visibleParams(block: HudBlock): Set<HudParamId> = HudParamId.entries.toSet()
+private fun visibleParams(block: HudBlock): Set<HudParamId> {
+    val hidden = when (block) {
+        // [V62e-4a] У крыльев дока убраны мёртвые «Подложка X/Y», «Обводка»,
+        // «Свечение» и неиспользуемая высота; у круга — неиспользуемые поля.
+        HudBlock.DOCK_LEFT_WING, HudBlock.DOCK_RIGHT_WING -> setOf(
+            HudParamId.HEIGHT,
+            HudParamId.BORDER_ALPHA,
+            HudParamId.GLOW_ALPHA,
+            HudParamId.BG_SCALE_X,
+            HudParamId.BG_SCALE_Y,
+        )
+        HudBlock.DOCK_ORB -> setOf(
+            HudParamId.HEIGHT,
+            HudParamId.BORDER_ALPHA,
+            HudParamId.BG_SCALE_X,
+            HudParamId.BG_SCALE_Y,
+            HudParamId.PADDING_H,
+            HudParamId.PADDING_V,
+        )
+        else -> emptySet()
+    }
+    return HudParamId.entries.toSet() - hidden
+}
 
 private fun HudElementTune.get(param: HudParamId): Float = when (param) {
     HudParamId.OFFSET_X -> offsetX
@@ -728,7 +755,8 @@ private fun blockForTarget(target: TunerTarget?): HudBlock? = when (target) {
     TunerTarget.PROFILE -> HudBlock.PROFILE_BLOCK
     TunerTarget.TOP_BUTTONS -> HudBlock.TOP_RIGHT_BUTTONS
     TunerTarget.DOCK_ORB -> HudBlock.DOCK_ORB
-    TunerTarget.DOCK, TunerTarget.DOCK_LEFT_WING, TunerTarget.DOCK_RIGHT_WING -> HudBlock.DOCK_WINGS
+    TunerTarget.DOCK_LEFT_WING -> HudBlock.DOCK_LEFT_WING
+    TunerTarget.DOCK_RIGHT_WING -> HudBlock.DOCK_RIGHT_WING
     TunerTarget.OPS_CHIP -> HudBlock.BOTTOM_LEFT_CONTROLS
     TunerTarget.FLEET_CARD -> HudBlock.FLEET_CARD
     TunerTarget.VISOR_DECOR -> HudBlock.VISOR_FRAME
@@ -745,7 +773,8 @@ private fun targetForBlock(block: HudBlock?): TunerTarget? = when (block) {
     HudBlock.PROFILE_BLOCK -> TunerTarget.PROFILE
     HudBlock.TOP_RIGHT_BUTTONS -> TunerTarget.TOP_BUTTONS
     HudBlock.DOCK_ORB -> TunerTarget.DOCK_ORB
-    HudBlock.DOCK_WINGS -> TunerTarget.DOCK_LEFT_WING
+    HudBlock.DOCK_LEFT_WING -> TunerTarget.DOCK_LEFT_WING
+    HudBlock.DOCK_RIGHT_WING -> TunerTarget.DOCK_RIGHT_WING
     HudBlock.BOTTOM_LEFT_CONTROLS -> TunerTarget.OPS_CHIP
     HudBlock.FLEET_CARD -> TunerTarget.FLEET_CARD
     HudBlock.VISOR_FRAME -> TunerTarget.VISOR_DECOR

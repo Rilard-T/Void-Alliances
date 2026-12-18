@@ -56,8 +56,9 @@ enum class HudBlock(val title: String, val prefix: String) {
     RESOURCES_BAR("Ресурсы", "resourcesBar"),
     PROFILE_BLOCK("Профиль", "profileBlock"),
     TOP_RIGHT_BUTTONS("Кнопки верх", "topRightButtons"),
-    DOCK_ORB("Док: шар", "dockOrb"),
-    DOCK_WINGS("Док: крылья", "dockWings"),
+    DOCK_LEFT_WING("Док: Крыло 1", "dockLeftWing"),
+    DOCK_RIGHT_WING("Док: Крыло 2", "dockRightWing"),
+    DOCK_ORB("Док: Круг", "dockOrb"),
     BOTTOM_LEFT_CONTROLS("Низ слева", "bottomLeftControls"),
     FLEET_CARD("Флот", "fleetCard"),
     VISOR_FRAME("Визор", "visorFrame"),
@@ -301,7 +302,13 @@ data class HudTunerConfig(
         iconOffsetY = -3f, textOffsetY = 8f,
         bgScaleX = 0.98f, bgScaleY = 0.96f, useAsset = true,
     ),
-    val dockWings: HudElementTune = HudElementTune(
+    val dockLeftWing: HudElementTune = HudElementTune(
+        offsetX = 0f, offsetY = 15f, width = 0f, height = 87f, scale = 1f,
+        alpha = 1f, bgAlpha = 1f, borderAlpha = 0f, glowAlpha = 0f,
+        iconScale = 1.60f, textScale = 1f,
+        iconOffsetY = 7f, textOffsetY = 16f, useAsset = true,
+    ),
+    val dockRightWing: HudElementTune = HudElementTune(
         offsetX = 0f, offsetY = 15f, width = 0f, height = 87f, scale = 1f,
         alpha = 1f, bgAlpha = 1f, borderAlpha = 0f, glowAlpha = 0f,
         iconScale = 1.60f, textScale = 1f,
@@ -344,8 +351,9 @@ data class HudTunerConfig(
         HudBlock.RESOURCES_BAR -> resourcesBar
         HudBlock.PROFILE_BLOCK -> profileBlock
         HudBlock.TOP_RIGHT_BUTTONS -> topRightButtons
+        HudBlock.DOCK_LEFT_WING -> dockLeftWing
+        HudBlock.DOCK_RIGHT_WING -> dockRightWing
         HudBlock.DOCK_ORB -> dockOrb
-        HudBlock.DOCK_WINGS -> dockWings
         HudBlock.BOTTOM_LEFT_CONTROLS -> bottomLeftControls
         HudBlock.FLEET_CARD -> fleetCard
         HudBlock.VISOR_FRAME -> visorFrame
@@ -361,8 +369,9 @@ data class HudTunerConfig(
         HudBlock.RESOURCES_BAR -> copy(resourcesBar = tune)
         HudBlock.PROFILE_BLOCK -> copy(profileBlock = tune)
         HudBlock.TOP_RIGHT_BUTTONS -> copy(topRightButtons = tune)
+        HudBlock.DOCK_LEFT_WING -> copy(dockLeftWing = tune)
+        HudBlock.DOCK_RIGHT_WING -> copy(dockRightWing = tune)
         HudBlock.DOCK_ORB -> copy(dockOrb = tune)
-        HudBlock.DOCK_WINGS -> copy(dockWings = tune)
         HudBlock.BOTTOM_LEFT_CONTROLS -> copy(bottomLeftControls = tune)
         HudBlock.FLEET_CARD -> copy(fleetCard = tune)
         HudBlock.VISOR_FRAME -> copy(visorFrame = tune)

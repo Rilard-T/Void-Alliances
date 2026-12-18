@@ -4544,6 +4544,8 @@ fun VoidAlliancesApp(
                 // [V44e] Выбор элемента тоже разворачивает панель.
                 expandSignal = hudTunerExpandSignal + tunerPicker.expandSignal,
                 picker = tunerPicker,
+                // [V62e-4a] Модалки и шторки важнее инспектора: панель временно скрывается.
+                suppressed = overlayOpen,
                 modifier = Modifier.zIndex(100f),
             )
         }
