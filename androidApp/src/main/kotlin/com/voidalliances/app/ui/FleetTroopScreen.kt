@@ -468,10 +468,15 @@ fun FleetTroopScreen(
                                 )
                             }
                             if (transportSummaries.isEmpty()) {
+                                val transportsInTransit = transportMissions
+                                    .sumOf { mission -> FleetLoadout.transportShips(mission.ships).values.sum() }
                                 item(key = "cargo-empty") {
                                     VisorText(
-                                        if (summaries.isEmpty()) "НЕТ КОЛОНИЙ ПОД КОНТРОЛЕМ"
-                                        else "НЕТ ТРАНСПОРТОВ НА КОЛОНИЯХ — ПОСТРОЙТЕ ТРАНСПОРТ В ВЕРФИ",
+                                        when {
+                                            summaries.isEmpty() -> "НЕТ КОЛОНИЙ ПОД КОНТРОЛЕМ"
+                                            transportsInTransit > 0 -> "0 СВОБОДНЫХ ТРАНСПОРТОВ — ДОЖДИТЕСЬ ВОЗВРАТА ИЗ РЕЙСА"
+                                            else -> "НЕТ ТРАНСПОРТОВ НА КОЛОНИЯХ — ПОСТРОЙТЕ ТРАНСПОРТ В ВЕРФИ"
+                                        },
                                         style = VisorType.micro,
                                         color = VisorColors.TextSecondary,
                                         maxLines = 2,
@@ -2059,17 +2064,20 @@ private fun transportRunLine(mission: FleetMission, state: GameState, now: Long)
         MissionStatus.RETURNING -> "ВОЗВРАТ ${formatDuration(mission.remainingSeconds(now) * 1000L)}"
     }
     val cargo = cargoLine(mission.cargo)
-    return "${origin.uppercase(Locale.US)} → ${target.uppercase(Locale.US)} · $cargo · $timer"
+    val returning = mission.status == MissionStatus.RETURNING
+    val from = if (returning) target else origin
+    val to = if (returning) origin else target
+    return "${from.uppercase(Locale.US)} → ${to.uppercase(Locale.US)} · $cargo · $timer"
 }
 
-/** Груз рейса в терминологии `MTL / GAS / CRY`; пустой трюм — «0 ГРУЗА». */
+/** Груз рейса в терминологии `MTL / GAS / CRY`; пустой трюм — «ТРЮМ ПУСТ». */
 private fun cargoLine(cargo: Resources): String {
     val parts = buildList {
         if (cargo.metal > Resources.EPSILON) add("MTL ${wholeAmount(cargo.metal)}")
         if (cargo.gas > Resources.EPSILON) add("GAS ${wholeAmount(cargo.gas)}")
         if (cargo.crystals > Resources.EPSILON) add("CRY ${wholeAmount(cargo.crystals)}")
     }
-    return if (parts.isEmpty()) "0 ГРУЗА" else parts.joinToString(" · ")
+    return if (parts.isEmpty()) "ТРЮМ ПУСТ" else parts.joinToString(" · ")
 }
 
 /** Позиция флагмана в миссии: тип миссии, цель и таймер. */

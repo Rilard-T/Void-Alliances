@@ -371,12 +371,12 @@ fun SlotActionContent(
             }
         }
     } else {
-        val types = if (slot.isOrbitalSlot) {
-            listOf(BuildingType.ORBITAL_DEFENSE)
-        } else {
-            BuildingType.entries.filter {
-                it != BuildingType.ORBITAL_DEFENSE && (it != BuildingType.HQ || planet.hqLevel == 0)
-            }
+        // Любой свободный слот планеты принимает все разрешённые постройки;
+        // сохраняются только лимиты копий: один ШТАБ и одна ОРБИТАЛЬНАЯ ОБОРОНА.
+        val hasOrbitalDefense = planet.slots.any { it.type == BuildingType.ORBITAL_DEFENSE }
+        val types = BuildingType.entries.filter {
+            (it != BuildingType.HQ || planet.hqLevel == 0) &&
+                (it != BuildingType.ORBITAL_DEFENSE || !hasOrbitalDefense)
         }
         // [V9-08] Компактные низкие чипы выбора построек (26 dp), чтобы
         // карточка предпросмотра и кнопка ПОСТРОИТЬ помещались без скролла.
@@ -651,7 +651,7 @@ fun SlotActionContent(
                 // [QA-12] У носителя только десант: ресурсный трюм есть у транспорта.
                 val capacityText = when (hull) {
                     ShipClass.CARRIER -> "ДЕСАНТ ${formatAmount(shipType.stats.troopCapacity)}"
-                    ShipClass.CARGO -> "ТРЮМ ${formatAmount(shipType.stats.cargoCapacity)}"
+                    ShipClass.CARGO -> "ТРЮМ ${formatAmount(FleetLoadout.cargoCapacity(mapOf(shipType to 1)))}"
                     else -> ""
                 }
                 // [QA-10] Статы — векторные иконки и целые числа.

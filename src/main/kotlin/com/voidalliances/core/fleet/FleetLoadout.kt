@@ -262,6 +262,51 @@ object FleetLoadout {
     }
 
     /**
+     * Источник вылета по умолчанию: ближайшая колония с готовым флотом
+     * (боевым или транспортным для транспортной вкладки). Если готового
+     * флота нет ни на одной колонии — остаётся обычный [resolveOrigin].
+     */
+    fun resolveReadyOrigin(
+        state: GameState,
+        originOptions: List<Planet>,
+        fallbackOrigin: Planet,
+        targetSystemId: String? = null,
+        excludePlanetId: String? = null,
+        preferTransports: Boolean = false,
+    ): Planet {
+        val candidates = if (excludePlanetId != null) {
+            originOptions.filter { it.id != excludePlanetId }.ifEmpty { originOptions }
+        } else {
+            originOptions
+        }
+        val ready = candidates.filter { planet ->
+            val ships = if (preferTransports) {
+                transportShips(planet.stationedFleet)
+            } else {
+                combatShips(planet.stationedFleet)
+            }
+            ships.values.any { it > 0 }
+        }
+        if (ready.isEmpty()) {
+            return resolveOrigin(originOptions, fallbackOrigin.id, fallbackOrigin, excludePlanetId)
+        }
+        val target = targetSystemId?.let { state.system(it) }
+        return ready.minWithOrNull(
+            compareBy<Planet>(
+                { planet ->
+                    val sys = state.system(planet.systemId)
+                    if (sys != null && target != null) {
+                        kotlin.math.hypot(sys.x - target.x, sys.y - target.y)
+                    } else {
+                        Double.MAX_VALUE
+                    }
+                },
+                { it.id },
+            )
+        ) ?: fallbackOrigin
+    }
+
+    /**
      * Стартовый черновик миссии после открытия или смены планеты-источника:
      * полностью сбрасывает хвосты от прежней планеты, подбирает флагман-авианосец
      * выбранной планеты и нормализует сохранённый план десанта по её гарнизону.

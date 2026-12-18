@@ -109,7 +109,12 @@ fun AnomalyActionContent(
         val initial = if (peaceful) {
             FleetLoadout.resolvePeacefulAnomalyOrigin(state, originOptions, originPlanet, anomaly)
         } else {
-            FleetLoadout.resolveOrigin(originOptions, originPlanet.id, originPlanet)
+            FleetLoadout.resolveReadyOrigin(
+                state = state,
+                originOptions = originOptions,
+                fallbackOrigin = originPlanet,
+                targetSystemId = anomaly.systemId,
+            )
         }
         mutableStateOf(initial.id)
     }

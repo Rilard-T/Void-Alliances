@@ -386,14 +386,16 @@ private fun ReportTab(
                     style = VisorType.micro,
                     color = VisorColors.TextSecondary,
                 )
+                val captured = report.isPlanetCaptured
+                val raidWon = report.winnerId == report.attackerPlayerId
                 VisorText(
-                    if (report.isPlanetCaptured) {
-                        "ПЛАНЕТА ЗАХВАЧЕНА"
-                    } else {
-                        "ПЛАНЕТА НЕ ЗАХВАЧЕНА"
+                    when {
+                        captured -> "ПЛАНЕТА ЗАХВАЧЕНА"
+                        report.isCitadelRaid() -> if (raidWon) "ЗАСАДА УНИЧТОЖЕНА" else "РЕЙД ОТБИТ"
+                        else -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА"
                     },
                     style = VisorType.micro,
-                    color = if (report.isPlanetCaptured) VisorColors.Gas else VisorColors.Warning,
+                    color = if (captured || (report.isCitadelRaid() && raidWon)) VisorColors.Gas else VisorColors.Warning,
                 )
             }
             if (report.flagshipFate.isNotBlank()) {
@@ -478,6 +480,7 @@ private fun ReportTab(
         }
 
         // --- Наземная фаза ---
+        if (report.hasPlanetGroundPhase()) {
         VisorPanelShell(accent = HoloDefender, modifier = Modifier.fillMaxWidth()) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -528,6 +531,7 @@ private fun ReportTab(
                     BuildingIntegrityRow(damage)
                 }
             }
+        }
         }
     }
 }
@@ -1645,6 +1649,13 @@ fun BattleReplayScreen(
     }
 }
 
+private fun BattleReport.isCitadelRaid(): Boolean =
+    operationKind == BattleOperationKind.PIRATE_RAID
+
+/** Наземная фаза была: у пиратского рейда в космосе планетных секторов нет. */
+private fun BattleReport.hasPlanetGroundPhase(): Boolean =
+    !isCitadelRaid() && (groundRounds > 0 || isPlanetCaptured)
+
 fun BattleReport.isBloodlessCapture(): Boolean =
     spaceRounds == 0 &&
         groundRounds == 0 &&
@@ -1663,10 +1674,14 @@ fun BattleSummaryDialog(
 ) {
     val outcome = outcomeLabel(report, localPlayerId)
     val headlineColor = if (outcome == "ПОРАЖЕНИЕ") VisorColors.Danger else accent
+    val playerId = localPlayerId.ifBlank { report.attackerPlayerId }
+    val isCitadelRaid = report.isCitadelRaid()
+    val showGround = report.hasPlanetGroundPhase()
     val noLandingTroops = report.survivingAttackerTroops.isEmpty() && report.attackerLosses.troops.isEmpty()
     val loot = report.lootedResources
-    val hasLoot = loot.metal > 0.5 || loot.gas > 0.5 || loot.crystals > 0.5
+    val hasLoot = loot.metal > 0.5 || loot.gas > 0.5 || loot.crystals > 0.5 || report.rewardVoidCores > 0L
     val colonyStatus = when {
+        isCitadelRaid -> if (report.winnerId == playerId) "ЗАСАДА УНИЧТОЖЕНА · ТРОФЕИ ЗАХВАЧЕНЫ" else "РЕЙД ОТБИТ · ФЛОТ ОТСТУПИЛ"
         report.isPlanetCaptured -> "КОЛОНИЯ ЗАХВАЧЕНА"
         report.homeSystemProtected -> "РОДНАЯ СИСТЕМА ЗАЩИЩЕНА"
         noLandingTroops -> "ДЕСАНТ НЕ ВЫСАЖЕН"
@@ -1757,9 +1772,13 @@ fun BattleSummaryDialog(
                                 VisorIcon(VisorIcons.ResourceCrystal, tint = VisorColors.Crystals, size = 12.dp)
                                 VisorText("+${formatAmount(loot.crystals)}", style = VisorType.micro, color = VisorColors.TextPrimary)
                             }
+                            if (report.rewardVoidCores > 0L) {
+                                VisorIcon(VisorIcons.ResourceVoidCores, tint = VisorColors.VoidCores, size = 12.dp)
+                                VisorText("+${report.rewardVoidCores} VC", style = VisorType.micro, color = VisorColors.TextPrimary)
+                            }
                         }
                     }
-                    if (report.groundSectors.isNotEmpty()) {
+                    if (showGround && report.groundSectors.isNotEmpty()) {
                         VisorText(
                             "СЕКТОРЫ: УДЕРЖАНО ${report.groundSectors.count { it.status == GroundSectorStatus.HELD }} · " +
                                 "ПРОРВАНО ${report.groundSectors.count { it.status == GroundSectorStatus.BREACHED }} · " +

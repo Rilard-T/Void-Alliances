@@ -275,18 +275,6 @@ class LocalAuthoritativeServer(
                 "Слот $slotId занят зданием ${slot.type}; снести здание нельзя"
             )
         }
-        if (slot.isOrbitalSlot && buildingType != BuildingType.ORBITAL_DEFENSE) {
-            throw GameException(
-                GameErrorCode.INVALID_REQUEST,
-                "На орбитальном слоте можно строить только орбитальную оборону"
-            )
-        }
-        if (!slot.isOrbitalSlot && buildingType == BuildingType.ORBITAL_DEFENSE) {
-            throw GameException(
-                GameErrorCode.INVALID_REQUEST,
-                "Орбитальная оборона строится в выделенном орбитальном слоте"
-            )
-        }
         // Потолок уровней настраивается в балансе: штаб и обычные здания
         // растут раздельно. Уже более высокий уровень из старого сейва не
         // понижается — блокируется только следующая прокачка.
@@ -301,6 +289,11 @@ class LocalAuthoritativeServer(
         // но разрешаем улучшение уже существующего штаба выше 2-го уровня.
         if (buildingType == BuildingType.HQ && slot.type == null && planet.hqLevel > 0) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "На планете уже есть штаб")
+        }
+        if (buildingType == BuildingType.ORBITAL_DEFENSE && slot.type == null &&
+            planet.slots.any { it.type == BuildingType.ORBITAL_DEFENSE }
+        ) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "На планете уже есть орбитальная оборона")
         }
 
         val targetLevel = slot.level + 1

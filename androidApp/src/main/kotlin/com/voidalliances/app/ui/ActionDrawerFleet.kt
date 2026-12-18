@@ -188,13 +188,15 @@ fun MissionFocusContent(
                 maxLines = 2,
             )
         }
-        if (mission.cargo.totalUnits > 0.0) {
-            VisorText(
-                "ГРУЗ: ${formatAmount(mission.cargo.metal)} MTL · ${formatAmount(mission.cargo.gas)} GAS · ${formatAmount(mission.cargo.crystals)} CRY",
-                style = VisorType.micro,
-                color = VisorColors.TextDim,
-            )
-        }
+        VisorText(
+            if (mission.cargo.totalUnits > 0.0) {
+                "ГРУЗ: ${formatAmount(mission.cargo.metal)} MTL · ${formatAmount(mission.cargo.gas)} GAS · ${formatAmount(mission.cargo.crystals)} CRY"
+            } else {
+                "ГРУЗ: ТРЮМ ПУСТ"
+            },
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+        )
     }
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

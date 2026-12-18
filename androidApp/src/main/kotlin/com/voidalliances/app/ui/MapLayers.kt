@@ -2146,7 +2146,6 @@ fun GalaxyMapLayer(
     val tapKey = state.systems.size to state.systems.firstOrNull()?.id
     val tapZoom by rememberUpdatedState(zoomScale)
     val tapPan by rememberUpdatedState(panOffset)
-    val tapActivity by rememberUpdatedState(showActivity)
     val tapCitadels by rememberUpdatedState(state.pirateCitadels.filter { it.discoveredByPlayer && it.isActiveAt(now) })
     val tapBookmarks by rememberUpdatedState(bookmarks)
 
@@ -2277,25 +2276,24 @@ fun GalaxyMapLayer(
                                             bestSystem = system
                                         }
                                     }
-                                    if (tapActivity) {
-                                        val citadelRadius = 28.dp.toPx()
-                                        var bestCitadel: PirateCitadel? = null
-                                        var bestCitadelDist = citadelRadius * citadelRadius
-                                        tapCitadels.forEach { citadel ->
-                                            val p = projectPoint(citadel.gx, citadel.gy, viewW, viewH, zoom, pan)
-                                            val dx = p.x - downPos.x
-                                            val dy = p.y - downPos.y
-                                            val d = dx * dx + dy * dy
-                                            if (d <= bestCitadelDist) {
-                                                bestCitadelDist = d
-                                                bestCitadel = citadel
-                                            }
+                                    // Раскрытые сканером цитадели кликабельны на любой вкладке.
+                                    val citadelRadius = 28.dp.toPx()
+                                    var bestCitadel: PirateCitadel? = null
+                                    var bestCitadelDist = citadelRadius * citadelRadius
+                                    tapCitadels.forEach { citadel ->
+                                        val p = projectPoint(citadel.gx, citadel.gy, viewW, viewH, zoom, pan)
+                                        val dx = p.x - downPos.x
+                                        val dy = p.y - downPos.y
+                                        val d = dx * dx + dy * dy
+                                        if (d <= bestCitadelDist) {
+                                            bestCitadelDist = d
+                                            bestCitadel = citadel
                                         }
-                                        if (bestCitadel != null) {
-                                            navOpen = false
-                                            currentOnCitadel(bestCitadel!!)
-                                            break
-                                        }
+                                    }
+                                    if (bestCitadel != null) {
+                                        navOpen = false
+                                        currentOnCitadel(bestCitadel!!)
+                                        break
                                     }
                                     bestSystem?.let {
                                         navOpen = false
@@ -2872,10 +2870,10 @@ fun GalaxyMapLayer(
             }
 
             // --- 10. Пиратские цитадели: крупные цели на любом зуме ---
-            if (showActivity) {
-                state.pirateCitadels
-                    .filter { it.discoveredByPlayer && it.isActiveAt(now) }
-                    .forEach { citadel ->
+            // Раскрытая глубоким сканером цель видна всегда, не только на вкладке «АКТИВНОСТЬ».
+            state.pirateCitadels
+                .filter { it.discoveredByPlayer && it.isActiveAt(now) }
+                .forEach { citadel ->
                         val p = projectPoint(citadel.gx, citadel.gy, w, h, zoom, pan)
                         val r = if (lod == GalaxyLod.FAR) 9f else 13f
                         if (!p.isOnScreen(w, h, 40.dp.toPx())) return@forEach
@@ -2906,7 +2904,6 @@ fun GalaxyMapLayer(
                             )
                         }
                     }
-            }
 
             // --- 11. Подписи систем: LOD по масштабу, только видимые ---
             if (showLabels) {

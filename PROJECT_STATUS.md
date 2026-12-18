@@ -4,9 +4,12 @@
 Лимит файла `<= 75` строк контролируется `scripts/check_locks.py`: при добавлении нового прохода переносить старые записи в `CHANGELOG.md`.
 
 ## Текущее состояние (`main`)
-- **Последний проход:** `[V63c]` (`verify.sh` с `UNLOCK=bottom-dock-orb`: `check_locks.py OK`, `gradle test --offline: BUILD SUCCESSFUL`, `compileDebugKotlin --offline: BUILD SUCCESSFUL`).
+- **Последний проход:** `[V62e-2]` (`check_locks.py OK`, `git diff --check OK`; Gradle в VM недоступен).
 - **Активный HUD:** чистый стеклянный пак V63 (`NineSliceImage`, инсеты в `androidApp/NINE_SLICE_INSETS.txt`), полноэкранные меню (`0.96f × 0.94f`), `HudTunerConfig DEFAULTS_VERSION = 11`, постоянный док `ГАЛАКТИКА | СИСТЕМА | ИМПЕРИЯ`.
 - **Замки регрессий:** `.agents/locked_files.txt` (`StarSystemRenderer.kt`, `SystemCameraController.kt`, `Shaders.kt`) и `// @LOCKED` в `HudChrome.kt` (`bottom-dock-orb`, `top-right-buttons`).
+
+## `[V62e-2]` — сканер на карте, слоты, автовыбор флота, отчёт рейда, транспорт
+- Раскрытые сканером цитадели видны и кликабельны на карте ГАЛАКТИКА без вкладки активности; снят лок орбитального слота (лимиты HQ/обороны сохранены); автовыбор колонии с готовым флотом; итог пиратского рейда с VC и без планетных секторов, отчёт не перехватывает модалки; разворот маршрута возврата, подсказка «0 свободных транспортов», «ТРЮМ ПУСТ».
 
 ## `[V63c]` — стеклянный пак V63, полный экран 96%×94% и фиксы `140968.mp4`
 - **Стеклянный пак V63 и док:** `NINE_SLICE_INSETS.txt` перенесён в `androidApp/`, инсеты в `VisorStyle.kt` обновлены под чистые стеклянные PNG (`32/30/22/26/24 px`); убрано принудительное свечение активного крыла дока (строго по `glowAlpha`), подпись `СИСТЕМА` посажена внутрь кольца `hud_dock_orb_ring`.

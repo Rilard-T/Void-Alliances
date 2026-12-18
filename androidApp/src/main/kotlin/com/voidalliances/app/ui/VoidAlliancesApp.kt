@@ -354,6 +354,8 @@ fun VoidAlliancesApp(
     var showAdminPanel by remember { mutableStateOf(false) }
     var activeReplay by remember { mutableStateOf<BattleReplay?>(null) }
     var battleSummaryReport by remember { mutableStateOf<BattleReport?>(null) }
+    // Отчёт ждёт закрытия активной модалки/шторки, не всплывая поверх действия игрока.
+    var pendingBattleSummary by remember { mutableStateOf<BattleReport?>(null) }
     var battleBannerReport by remember { mutableStateOf<BattleReport?>(null) }
     var dismissedMissionIds by remember { mutableStateOf(emptySet<String>()) }
     var dismissedReportIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -420,7 +422,7 @@ fun VoidAlliancesApp(
                 }
             }
             if (activeReplay == null) {
-                battleSummaryReport = newest
+                pendingBattleSummary = newest
             }
         }
     }
@@ -470,6 +472,14 @@ fun VoidAlliancesApp(
         showPrologue || showBaseSlots || showEmpireOverview || orbitFlagshipRenameTarget != null ||
         showExitConfirm || !state.profileInitialized
     val overlayOpen = modalOpen || drawerOpen
+    // Отложенный отчёт боя открывается сам только после закрытия чужих модалок/шторки.
+    LaunchedEffect(pendingBattleSummary, overlayOpen, activeReplay) {
+        val pending = pendingBattleSummary
+        if (pending != null && activeReplay == null && !overlayOpen) {
+            battleSummaryReport = pending
+            pendingBattleSummary = null
+        }
+    }
     // Сводка офлайна ждёт полной готовности стейта и загрузки: никогда не
     // появляется поверх «ЗАГРУЗКА ДАННЫХ» с нулями `+0 M · +0 G · +0 C`.
     val gameStateReady = state.serverTimestamp > 0L && state.systems.isNotEmpty()
@@ -1433,7 +1443,10 @@ fun VoidAlliancesApp(
                                         HudChip(
                                             text = if (latestReport.winnerId == state.player.id) "Бой завершён · отчёт" else "Бой завершён",
                                             compact = true,
-                                            onClick = { battleSummaryReport = latestReport },
+                                            onClick = {
+                                                pendingBattleSummary = null
+                                                battleSummaryReport = latestReport
+                                            },
                                         )
                                     }
                                 }
@@ -1791,13 +1804,19 @@ fun VoidAlliancesApp(
                                             VisorButton(
                                                 label = "ОТЧЁТ",
                                                 accent = bannerAccent,
-                                                onClick = { battleSummaryReport = latestReport },
+                                                onClick = {
+                                                    pendingBattleSummary = null
+                                                    battleSummaryReport = latestReport
+                                                },
                                                 modifier = Modifier.width(56.dp).height(20.dp),
                                             )
                                             VisorButton(
                                                 label = "×",
                                                 accent = VisorColors.TextDim,
-                                                onClick = { battleBannerReport = null },
+                                                onClick = {
+                                                    battleBannerReport = null
+                                                    pendingBattleSummary = null
+                                                },
                                                 modifier = Modifier.width(22.dp).height(20.dp),
                                             )
                                         }
@@ -2438,7 +2457,10 @@ fun VoidAlliancesApp(
                                         HudChip(
                                             text = if (latestReport.winnerId == state.player.id) "Бой завершён · отчёт" else "Бой завершён",
                                             compact = true,
-                                            onClick = { battleSummaryReport = latestReport },
+                                            onClick = {
+                                                pendingBattleSummary = null
+                                                battleSummaryReport = latestReport
+                                            },
                                         )
                                     }
                                 }
@@ -2683,7 +2705,10 @@ fun VoidAlliancesApp(
                                             },
                                             accent = "Отчёт",
                                             compact = true,
-                                            onClick = { battleSummaryReport = latestReport },
+                                            onClick = {
+                                                pendingBattleSummary = null
+                                                battleSummaryReport = latestReport
+                                            },
                                         )
                                     }
                                 }
@@ -2992,7 +3017,7 @@ fun VoidAlliancesApp(
                             // [V11-07] Один заголовок: тип постройки или ПУСТОЙ
                             // СЛОТ · #N (номер слота больше не отдельной строкой).
                             slot != null -> slot.type?.displayName?.uppercase(java.util.Locale.US)
-                                ?: if (slot.isOrbitalSlot) "ПУСТОЙ ОРБИТАЛЬНЫЙ СЛОТ" else "ПУСТОЙ СЛОТ"
+                                ?: "ПУСТОЙ СЛОТ"
                             planetPanelOwnsScroll -> ownPlanet.name.uppercase(java.util.Locale.US)
                             // [A5] Реальное имя выбранного объекта вместо `ПАНЕЛЬ`.
                             remotePlanet != null -> remotePlanet.name.uppercase(java.util.Locale.US)

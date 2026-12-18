@@ -626,11 +626,13 @@ fun RemotePlanetActionContent(
     }
     var selectedOriginId by remember(targetPlanet.id, originPlanet.id) {
         mutableStateOf(
-            FleetLoadout.resolveOrigin(
+            FleetLoadout.resolveReadyOrigin(
+                state = state,
                 originOptions = originOptions,
-                selectedOriginId = originPlanet.id,
                 fallbackOrigin = originPlanet,
+                targetSystemId = targetPlanet.systemId,
                 excludePlanetId = if (isOwnTarget) targetPlanet.id else null,
+                preferTransports = isOwnTarget && initialTabIndex == 1,
             ).id,
         )
     }
@@ -754,6 +756,9 @@ fun RemotePlanetActionContent(
     val selectedFleet = selectedShips.filterValues { it > 0 }
     val combatAvailable = FleetLoadout.combatShips(availableShips)
     val transportAvailable = FleetLoadout.transportShips(availableShips)
+    val transportsInTransit = state.fleets
+        .filter { it.ownerId == state.player.id && it.missionType == MissionType.TRANSPORT }
+        .sumOf { mission -> FleetLoadout.transportShips(mission.ships).values.sum() }
     val combatSelectedFleet = FleetLoadout.combatShips(selectedFleet)
     val transportSelectedFleet = FleetLoadout.transportShips(selectedFleet)
     // [QA-02] Носитель не участвует в выборе счётчиков `− / + / MAX` ни в одном
@@ -776,7 +781,7 @@ fun RemotePlanetActionContent(
     val hasColonizeHull = selectedFleet.keys.any { it.hull == ShipClass.CARRIER || it.hull == ShipClass.CARGO }
 
     val fleetPower = selectedFleet.entries.sumOf { (ship, count) -> ship.stats.damage * count }
-    val cargoCapacity = selectedFleet.entries.sumOf { (ship, count) -> ship.stats.cargoCapacity * count }
+    val cargoCapacity = FleetLoadout.cargoCapacity(selectedFleet)
     val troopCapacity = selectedFleet.entries.sumOf { (ship, count) -> ship.stats.troopCapacity * count }
     LaunchedEffect(selectedOrigin.id, cargoCapacity, selectedOrigin.resources) {
         val clamped = FleetLoadout.clampCargo(
@@ -1238,7 +1243,12 @@ fun RemotePlanetActionContent(
             maxLines = 2,
         )
         if (transportAvailable.isEmpty()) {
-            VisorText("НЕТ ТРАНСПОРТОВ НА ОРБИТЕ", style = VisorType.micro, color = VisorColors.TextDim)
+            VisorText(
+                if (transportsInTransit > 0) "0 СВОБОДНЫХ ТРАНСПОРТОВ — ДОЖДИТЕСЬ ВОЗВРАТА"
+                else "НЕТ ТРАНСПОРТОВ НА ОРБИТЕ",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+            )
             deadEndActions()
         } else {
             transportAvailable.forEach { (ship, maxCount) ->
@@ -1249,7 +1259,7 @@ fun RemotePlanetActionContent(
                     isFlagship = false,
                     accent = VisorColors.VesperaSecondary,
                     stats = listOf(
-                        VisorIcons.CargoContainer to ship.stats.cargoCapacity,
+                        VisorIcons.CargoContainer to FleetLoadout.cargoCapacity(mapOf(ship to 1)),
                         VisorIcons.StatSpeed to ship.stats.speed,
                     ),
                     onUpdateCount = { next ->
@@ -2149,7 +2159,7 @@ private fun BaseSlotRow(
 
     // [V59b] Чистая строка пустого слота `[+] ПУСТОЙ СЛОТ` без лишней пустой шкалы.
     if (type == null) {
-        val emptyLabel = if (slot.isOrbitalSlot) "ПУСТОЙ ОРБИТАЛЬНЫЙ СЛОТ" else "ПУСТОЙ СЛОТ"
+        val emptyLabel = "ПУСТОЙ СЛОТ"
         HudPressSurface(
             onClick = onClick,
             modifier = Modifier
