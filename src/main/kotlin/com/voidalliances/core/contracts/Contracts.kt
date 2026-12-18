@@ -49,7 +49,7 @@ enum class NpcBroker(
     /** [V24-12] Русское имя связного для карточек и журнала событий. */
     val displayNameRu: String
         get() = when (this) {
-            AEGIS_UNION -> "Пакт Эгиды"
+            AEGIS_UNION -> "Союз Эгиды"
             VESPERA_PACT -> "Пакт Весперы"
             XYLAR_HIVE -> "Улей Ксилар"
         }

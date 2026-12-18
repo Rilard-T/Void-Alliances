@@ -93,9 +93,9 @@ fun ActionDrawer(
     onClose: () -> Unit = {},
     /** When false the content owns its scrolling and can pin a footer to the drawer bottom. */
     scrollable: Boolean = true,
-    widthFraction: Float = 0.43f,
+    widthFraction: Float = 0.45f,
     minWidth: Dp = 260.dp,
-    maxWidth: Dp = 350.dp,
+    maxWidth: Dp = 380.dp,
     headerTitle: String? = null,
     headerBadge: String? = null,
     headerBadgeColor: Color = VisorColors.ProgressAttack,

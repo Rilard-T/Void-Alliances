@@ -624,6 +624,13 @@ fun SettingsDialog(
                 .fillMaxWidth(visorModalWidthFraction())
                 .fillMaxHeight(visorModalHeightFraction()),
         ) {
+            // [V62e-4b] Явная вертикальная структура: шапка, прокручиваемая
+            // область `weight(1f)` и отдельный закреплённый футер. Границы
+            // областей разделены, поэтому контент не наезжает на футер.
+            Column(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
             VisorModalHeader(
                 title = "НАСТРОЙКИ",
                 subtitle = "ИНТЕРФЕЙС, ГРАФИКА И ЗВУК",
@@ -631,16 +638,17 @@ fun SettingsDialog(
                 onClose = onDismiss,
                 accent = VisorColors.AccentPrimary,
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             Column(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .scrollEdgeFade()
                     .verticalScroll(rememberScrollState())
-                    // [V62e-3] Нижний отступ прокрутки: заголовок «ГРАФИКА И ОСВЕЩЕНИЕ»
-                    // не упирается и не режется над закреплённым футером выхода.
-                    .padding(bottom = 24.dp),
+                    // [V62e-4b] Достаточный нижний запас прокрутки и отсутствие
+                    // нижнего fade: последний блок «ГРАФИКА И ОСВЕЩЕНИЕ» /
+                    // «КАЧЕСТВО ГРАФИКИ» виден целиком и заканчивается строго
+                    // над разделителем футера.
+                    .padding(top = 2.dp, bottom = 36.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 // --- 1. [V52] Главный блок пользователя: масштаб HUD, звук,
@@ -1148,13 +1156,19 @@ fun SettingsDialog(
                 }
 
             }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(VisorColors.BgDeep.copy(alpha = 0.30f))
+                    .padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
             Box(
                 Modifier
                     .fillMaxWidth()
                     .height(1.dp)
                     .background(VisorColors.HudSteel.copy(alpha = 0.28f)),
             )
-            Spacer(Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1175,6 +1189,8 @@ fun SettingsDialog(
                         modifier = Modifier.heightIn(min = 28.dp),
                     )
                 }
+            }
+            }
             }
         }
     }

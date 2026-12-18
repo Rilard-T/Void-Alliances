@@ -2,6 +2,7 @@ package com.voidalliances.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import com.voidalliances.app.ui.hud.HudColors
 import com.voidalliances.app.ui.hud.HudGlyph
 import com.voidalliances.app.ui.hud.HudIcons
@@ -32,11 +34,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.voidalliances.core.contracts.BrokerStanding
+import com.voidalliances.core.contracts.ContractKind
 import com.voidalliances.core.contracts.ContractResource
 import com.voidalliances.core.contracts.Contracts
 import com.voidalliances.core.contracts.NpcBroker
@@ -118,7 +122,7 @@ fun ContractsScreen(
                 }
                 val activeSummary = if (activeContract != null) {
                     "АКТИВ: " + shortLabel(
-                        activeContract.title.ifBlank { activeContract.kind.displayName },
+                        contractDisplayTitle(activeContract).ifBlank { activeContract.kind.displayName },
                         18,
                     )
                 } else {
@@ -463,7 +467,7 @@ private fun DeclineConfirmCard(
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 VisorModalHeader(
                     title = "ОТКАЗ ОТ КОНТРАКТА",
-                    subtitle = contract.title,
+                    subtitle = contractDisplayTitle(contract),
                     hudIcon = HudIcons.Tasks,
                     accent = VisorColors.Danger,
                     onClose = onCancel,
@@ -548,10 +552,9 @@ private fun ContractCard(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HudGlyph(icon = HudIcons.Tasks, size = 13.dp, tint = HudColors.Accent)
-                VisorBadge(text = contract.kind.displayName, color = VisorColors.AccentPrimary)
+                ContractKindBadge(contract.kind)
                 VisorText(
-                    contract.title,
+                    contractDisplayTitle(contract),
                     style = VisorType.label,
                     color = VisorColors.TextPrimary,
                     maxLines = 1,
@@ -602,7 +605,7 @@ private fun ContractCard(
 
         if (expanded) {
             VisorText(
-                sentenceCase(contract.detail),
+                sentenceCase(contractDisplayDetail(contract)),
                 style = VisorType.micro,
                 color = VisorColors.TextSecondary,
                 maxLines = 3,
@@ -693,6 +696,47 @@ private fun BoxDivider() {
             .height(1.dp)
             .background(VisorColors.Hairline),
     )
+}
+
+/**
+ * [V62e-4b] Текстовые исправления на стороне показа: старые сохранения
+ * могли помнить «ПЕЛЕНГ ТИВИНЫ» и «Пакт Эгиды» в уже выданных контрактах.
+ */
+private fun contractDisplayTitle(contract: NpcContract): String =
+    contract.title.replace("ТИВИНЫ", "ТИШИНЫ")
+
+private fun contractDisplayDetail(contract: NpcContract): String =
+    contract.detail
+        .replace("Пакт Эгиды", "Союз Эгиды")
+        .replace("ПАКТ ЭГИДЫ", "СОЮЗ ЭГИДЫ")
+        .replace("ТИВИНЫ", "ТИШИНЫ")
+
+/** Крупная контрастная плашка категории контракта с читаемым глифом. */
+@Composable
+private fun ContractKindBadge(kind: ContractKind) {
+    val badgeColor = when (kind) {
+        ContractKind.DEFENSE -> Color(0xFF67D8FF)
+        ContractKind.RECON -> Color(0xFF7FF0C4)
+        ContractKind.LOGISTICS -> Color(0xFFFFD166)
+    }
+    val glyph = when (kind) {
+        ContractKind.DEFENSE -> VisorIcons.ShieldDefense
+        ContractKind.RECON -> VisorIcons.Radar
+        ContractKind.LOGISTICS -> VisorIcons.CargoContainer
+    }
+    val shape = remember { CutCornerShape(3.dp) }
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(badgeColor.copy(alpha = 0.20f), shape)
+            .border(1.dp, badgeColor.copy(alpha = 0.80f), shape)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HudGlyph(imageVector = glyph, size = 15.dp, tint = badgeColor)
+        VisorText(kind.displayName, style = VisorType.micro, color = badgeColor)
+    }
 }
 
 /** Единая тактическая палитра Starlight HUD и сохранение иконки вида NPC-связного. */

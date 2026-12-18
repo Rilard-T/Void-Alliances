@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -86,8 +87,21 @@ fun PrologueDialog(
                     onClose = onClose,
                     accent = accent,
                 )
+                // [V62e-4b] Разделитель и вертикальный зазор между шапкой
+                // «ПАКТ ВЕСПЕРЫ» и счётчиком «ЗАБРАНО X / Y»: текст больше
+                // не наползает на нижнюю кромку шапки и не срезается сверху.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp)
+                        .height(1.dp)
+                        .background(VisorColors.HudSteel.copy(alpha = 0.28f)),
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp, bottom = 2.dp)
+                        .heightIn(min = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

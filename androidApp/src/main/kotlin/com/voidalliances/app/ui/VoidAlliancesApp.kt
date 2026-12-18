@@ -83,6 +83,7 @@ import com.voidalliances.core.net.RaidAnomalyRequest
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RookieShield
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -2955,6 +2956,13 @@ fun VoidAlliancesApp(
                         (hudTunerConfig.bottomMarginDp.dp + hudTunerConfig.planetDrawerBottomOffsetDp.dp) * remoteDrawerHudScale,
                     ) + safeBottomInset
                     val remoteDrawerEnd = hudTunerConfig.safeRightDp.dp * remoteDrawerHudScale
+                    // [V62e-4b] Шторка не заходит на правое крыло дока `ИМПЕРИЯ`:
+                    // нижний край поднят над его тап-зоной.
+                    val dockClearanceBottom = bottomClearanceAboveDock(
+                        hudTunerConfig,
+                        maxHeight,
+                        hudScalePercent,
+                    )
                     val isCompactSystemFocusDrawer = scale == MapScale.SYSTEM &&
                         (planetPanelOpen || selectedMission != null || selectedStationedPlanet != null) &&
                         slot == null &&
@@ -3010,7 +3018,7 @@ fun VoidAlliancesApp(
                             spec.drawerMaxWidthFraction
                         },
                         minWidth = if (isCompactSystemFocusDrawer) 220.dp else 260.dp,
-                        maxWidth = if (isCompactSystemFocusDrawer) androidx.compose.ui.unit.Dp.Unspecified else 350.dp,
+                        maxWidth = if (isCompactSystemFocusDrawer) androidx.compose.ui.unit.Dp.Unspecified else 380.dp,
                         // [QA-08] Заголовок слота постройки (или ПВО) закреплён
                         // в шапке дровера вместе с `[ X ]` снаружи прокрутки.
                         headerTitle = when {
@@ -3062,7 +3070,10 @@ fun VoidAlliancesApp(
                             .graphicsLayer { alpha = if (remotePlanet != null) remoteDrawerAlpha else 1f }
                             .padding(
                                 top = if (remotePlanet != null) remoteDrawerTop else 66.dp,
-                                bottom = if (remotePlanet != null) remoteDrawerBottom else 42.dp,
+                                bottom = maxOf(
+                                    if (remotePlanet != null) remoteDrawerBottom else 42.dp,
+                                    dockClearanceBottom,
+                                ),
                                 end = if (remotePlanet != null) remoteDrawerEnd else 6.dp,
                             )
                             .zIndex(15f),
@@ -3444,32 +3455,32 @@ fun VoidAlliancesApp(
                         flagshipPlans[ownPlanet.id],
                     )
                     val splitSystemName = state.system(ownPlanet.systemId)?.name ?: ownPlanet.systemId
-                    // [V46c] Реальные границы панели БАЗЫ от экрана и тюнера:
-                    // ширина строго по `planetDrawerWidthFraction` (без потолка `320 dp`),
-                    // верх — ниже правых кнопок бара (`safeTopBelowBar + planetDrawerTopOffsetDp`),
-                    // низ — до нижнего края (`bottomMarginDp + planetDrawerBottomOffsetDp`,
-                    // без вычета высоты центрального дока), справа — `safeRightDp`.
+                    // [V62e-4b] Реальные границы панели БАЗЫ от экрана и тюнера:
+                    // ширина 42–46% экрана (ориентир 340–380 dp на смартфоне в
+                    // ландшафте) с безопасным coerceIn, чтобы 3D-планета слева
+                    // оставалась хорошо видна и кликабельна, а названия построек
+                    // не резались троеточием. Верх — ниже правых кнопок бара
+                    // (`safeTopBelowBar + planetDrawerTopOffsetDp`), низ — выше
+                    // тап-зоны правого крыла дока, справа — `safeRightDp`.
                     val hudToScreen = (maxHeight / 640.dp).coerceIn(0.5f, 1.25f)
-                    // [A1-visual] Шторка `HELIOS PRIME` не пересекает правое крыло дока:
-                    // ширина ограничена свободным местом справа от дока + `14 dp`.
-                    // [V47] Та же формула ширины, что у `UnifiedBottomDock`.
-                    val dockHalfScreenDp = (
-                        hudTunerConfig.dockWingWidthDp * hudTunerConfig.dockWingScale +
-                            hudTunerConfig.dockOrbSizeDp * hudTunerConfig.dockOrbScale * 0.5f * 1.12f +
-                            hudTunerConfig.dockWingGapDp.coerceAtLeast(0f) + 14f
-                        ) * (maxHeight / 640.dp)
-                    val freeRightFraction = (0.5f -
-                        ((dockHalfScreenDp.dp + 14.dp) / maxWidth)).coerceAtLeast(0.30f)
-                    val drawerWidthFraction = hudTunerConfig.planetDrawerWidthFraction
-                        .coerceIn(0.30f, 0.56f)
-                        .coerceAtMost(freeRightFraction.coerceAtLeast(0.30f))
+                    val basePanelWidthFraction = hudTunerConfig.planetDrawerWidthFraction
+                        .coerceIn(0.42f, 0.46f)
+                    val basePanelWidth = (maxWidth * basePanelWidthFraction)
+                        .coerceIn(340.dp, 380.dp)
+                        .coerceAtMost(maxWidth * 0.46f)
                     val basePanelTop = (safeTopBelowBar + hudTunerConfig.planetDrawerTopOffsetDp.dp) * hudToScreen
-                    // [V63c] Правое крыло дока заканчивается левее панели БАЗЫ (freeRightFraction),
-                    // поэтому панель спускается почти до нижнего края экрана с зазором 8–10 dp.
-                    val basePanelBottom = maxOf(
+                    // [V62e-4b] Низ панели поднят над интерактивной зоной правого
+                    // крыла дока (`ИМПЕРИЯ`): широкая панель 340–380 dp иначе
+                    // перекрывала его тап-зону. `HudScaleScope` ниже умножает dp
+                    // на пресет HUD, поэтому делим на него для точного зазора.
+                    val basePanelBottomRaw = maxOf(
                         8.dp,
                         (hudTunerConfig.planetDrawerBottomOffsetDp.dp * hudToScreen),
                     )
+                    val basePanelBottom = maxOf(
+                        basePanelBottomRaw,
+                        bottomClearanceAboveDock(hudTunerConfig, maxHeight, hudScalePercent),
+                    ) / HudScalePrefs.factor(hudScalePercent)
                     // [A1-fix] Раньше здесь складывались рамка `HudOverlay` (`24 dp`)
                     // и `safeRightDp` (`24 dp`) — получалось `48 dp` на сторону.
                     // Панель живёт вне `HudOverlay`, поэтому достаточно `safeRightDp`:
@@ -3524,7 +3535,7 @@ fun VoidAlliancesApp(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .fillMaxHeight()
-                            .fillMaxWidth(drawerWidthFraction)
+                            .width(basePanelWidth)
                             .padding(top = basePanelTop, bottom = basePanelBottom, end = basePanelEnd)
                             .graphicsLayer {
                                 translationX = basePanelShift * (size.width + basePanelEnd.toPx())
@@ -4581,6 +4592,7 @@ private fun KeyArtSplashOverlay(
     val scope = rememberCoroutineScope()
     val otaState by OtaUpdater.state.collectAsState()
     var visible by remember { mutableStateOf(true) }
+    var artVisible by remember { mutableStateOf(true) }
     var showStatusText by remember { mutableStateOf(true) }
     LaunchedEffect(visible) { onVisibilityChange(visible) }
 
@@ -4601,8 +4613,14 @@ private fun KeyArtSplashOverlay(
             delay(1_350L)
             showStatusText = false
             delay(250L)
+            // [V62e-4b] Сначала арт гаснет на непрозрачной подложке `BgDeep`,
+            // и только потом сплэш-слой снимается мгновенно: полупрозрачный
+            // логотип STARLIGHT больше не накладывается поверх нижнего дока.
+            artVisible = false
+            delay(200L)
             visible = false
         } else {
+            artVisible = true
             showStatusText = true
         }
     }
@@ -4613,17 +4631,26 @@ private fun KeyArtSplashOverlay(
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(120)),
-        exit = fadeOut(tween(450)),
+        // [V62e-4b] Чистое снятие слоя: арт уже погашен на сплошном фоне,
+        // поэтому исчезновение без fade-out не оставляет «призрака» над HUD.
+        exit = ExitTransition.None,
         modifier = modifier.fillMaxSize(),
     ) {
         Box(Modifier.fillMaxSize().background(VisorColors.BgDeep)) {
-            Image(
-                painter = painterResource(R.drawable.splash_key_art),
-                contentDescription = null,
-                // `Fit` вместо `Crop`: на 20:9 логотип STARLIGHT виден целиком.
-                contentScale = ContentScale.Fit,
+            AnimatedVisibility(
+                visible = artVisible,
+                enter = fadeIn(tween(120)),
+                exit = fadeOut(tween(180)),
                 modifier = Modifier.fillMaxSize(),
-            )
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.splash_key_art),
+                    contentDescription = null,
+                    // `Fit` вместо `Crop`: на 20:9 логотип STARLIGHT виден целиком.
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             // Прозрачный перехватчик касаний: жесты гасятся здесь и не доходят
             // до карты под сплэшем, но состояние игры не меняется.
             Box(
@@ -5637,4 +5664,44 @@ private fun SystemAnomalyHoloLayer(
             }
         }
     }
+}
+
+/**
+ * [V62e-4b] Нижний зазор для правых панелей: высота интерактивной части
+ * нижнего дока (`ИМПЕРИЯ` / крыло) над нижним краем экрана плюс 8 dp.
+ * Повторяет геометрию `UnifiedBottomDock` (`HudChrome.kt`) и масштаб
+ * `HudOverlay` (`screenHeight / 640 * HUD-пресет`), не меняя сам док.
+ */
+private fun bottomClearanceAboveDock(
+    tuner: HudTunerConfig,
+    screenHeight: androidx.compose.ui.unit.Dp,
+    hudScalePercent: Int,
+): androidx.compose.ui.unit.Dp {
+    val global = tuner.globalHudScale.coerceIn(0.70f, 1.40f)
+    val orbTune = tuner.dockOrb
+    val orbBaseDp = if (orbTune.width > 0f) orbTune.width else tuner.dockOrbSizeDp * tuner.dockOrbScale
+    val orbSizeDp = (orbBaseDp * orbTune.scale * global).coerceAtLeast(12f)
+    val orbOuterRadiusDp = orbSizeDp * 0.5f * 1.04f
+    val labelHeightDp = 13f * tuner.hudLabelTextScale
+    val orbCenterFromBottom = 5f + labelHeightDp + 2f + 6f +
+        orbTune.gap.coerceAtLeast(-2f) + orbOuterRadiusDp + tuner.dockOrbLiftDp.coerceIn(0f, 60f)
+    val dockHeightDp = orbCenterFromBottom + orbOuterRadiusDp + orbSizeDp * 0.55f + 46f
+    val rightWingTune = tuner.dockRightWing
+    val halfWidthDp = orbOuterRadiusDp + tuner.dockWingGapDp.coerceAtLeast(0f) +
+        tuner.dockWingWidthDp * tuner.dockWingScale + 16f
+    val rightFullBaseW = if (rightWingTune.width > 0f) rightWingTune.width else halfWidthDp * 2f
+    val rightPartH = (rightFullBaseW * (203f / 623f) *
+        (rightWingTune.scale * tuner.dockRightWingScale * global)).coerceAtLeast(36f)
+    val wingTopFromBottom = rightPartH - tuner.dockOffsetY -
+        tuner.dockRightWingOffsetY - rightWingTune.offsetY
+    val orbTopFromBottom = orbCenterFromBottom - tuner.dockOffsetY -
+        tuner.dockOrbOffsetY - orbTune.offsetY + orbSizeDp * 0.5f
+    val interactiveTop = maxOf(
+        wingTopFromBottom,
+        orbTopFromBottom,
+        dockHeightDp - orbCenterFromBottom - orbSizeDp * 0.5f,
+    ).coerceAtLeast(0f)
+    val overlayScale = (screenHeight.value / 640f).coerceIn(0.5f, 1.25f) *
+        HudScalePrefs.factor(hudScalePercent)
+    return (interactiveTop * overlayScale).dp + 8.dp
 }

@@ -51,18 +51,20 @@ data class HudLayoutSpec(
                     HudWidthClass.STANDARD -> 128.dp
                     HudWidthClass.WIDE -> 140.dp
                 },
-                // [V27-05] Правая панель колонии — ~38–40% ширины экрана: на
-                // 800×360 это ~320 dp вместо прежних ~55%, поэтому панель не
-                // давит на 3D-планету и не наезжает на нижнюю навигацию.
+                // [V62e-4b] Правая панель колонии — 42–46% ширины экрана
+                // (ориентир 340–380 dp на смартфоне в ландшафте): названия
+                // построек «ЛАБОРАТОРИЯ», «ТОРГОВЫЙ ПОСТ» и «ОРБИТАЛЬНАЯ
+                // ОБОРОНА» свободно помещаются без троеточий, а 3D-планета
+                // слева остаётся видимой и кликабельной.
                 drawerMaxWidthFraction = when (widthClass) {
-                    HudWidthClass.NARROW -> 0.52f
-                    HudWidthClass.STANDARD -> 0.40f
-                    HudWidthClass.WIDE -> 0.36f
+                    HudWidthClass.NARROW -> 0.46f
+                    HudWidthClass.STANDARD -> 0.44f
+                    HudWidthClass.WIDE -> 0.42f
                 },
                 ownPlanetDrawerFraction = when (widthClass) {
-                    HudWidthClass.NARROW -> 0.48f
-                    HudWidthClass.STANDARD -> 0.38f
-                    HudWidthClass.WIDE -> 0.35f
+                    HudWidthClass.NARROW -> 0.46f
+                    HudWidthClass.STANDARD -> 0.44f
+                    HudWidthClass.WIDE -> 0.40f
                 },
                 drawerTwoColumns = maxWidth >= 600.dp,
                 modalMaxWidth = if (widthClass == HudWidthClass.WIDE) 640.dp else 560.dp,

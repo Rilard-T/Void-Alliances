@@ -71,9 +71,25 @@ import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
 import kotlinx.coroutines.delay
+import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+/**
+ * [V62e-4b] Текст судьбы флагмана без дубля «ФЛАГМАН ФЛАГМАН».
+ * Имя по умолчанию — «ФЛАГМАН», а ядро уже добавляет префикс «Флагман»,
+ * поэтому сводка боя схлопывает повторный префикс в один.
+ */
+private fun formattedFlagshipFate(raw: String): String {
+    val upper = raw.uppercase(Locale.US)
+    if (!upper.startsWith("ФЛАГМАН ")) return upper
+    var rest = upper.removePrefix("ФЛАГМАН ").trimStart()
+    while (rest.startsWith("ФЛАГМАН ") || rest.startsWith("ФЛАГМАН(")) {
+        rest = rest.removePrefix("ФЛАГМАН").trimStart()
+    }
+    return if (rest.isBlank()) "ФЛАГМАН" else "ФЛАГМАН $rest"
+}
 
 /** Вкладки тактического экрана: чистый отчёт и 2D-голографическая запись. */
 private enum class ReplayTab(val title: String) {
@@ -401,7 +417,7 @@ private fun ReportTab(
             if (report.flagshipFate.isNotBlank()) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.BorderSubtle))
                 VisorText(
-                    report.flagshipFate.uppercase(),
+                    formattedFlagshipFate(report.flagshipFate),
                     style = VisorType.micro,
                     color = VisorColors.Warning,
                     maxLines = 3,
@@ -1747,7 +1763,7 @@ fun BattleSummaryDialog(
                     )
                     if (report.flagshipFate.isNotBlank()) {
                         VisorText(
-                            report.flagshipFate.uppercase(),
+                            formattedFlagshipFate(report.flagshipFate),
                             style = VisorType.micro,
                             color = VisorColors.Warning,
                             maxLines = 3,

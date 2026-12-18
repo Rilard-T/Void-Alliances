@@ -1581,9 +1581,11 @@ fun PlanetBaseSplitPanel(
     val tuner = com.voidalliances.app.ui.hud.LocalHudTuner.current
     val drawerTune = tuner.planetDrawer
     val drawerGlobal = tuner.globalHudScale.coerceIn(0.70f, 1.40f)
-    // [V59b] Жёстко привязываем ширину (~38–40% экрана) и отступы к реальным
-    // BoxWithConstraints.maxWidth / maxHeight (в активной LocalDensity, включая
-    // hudScale = 90% / 100% / 110%): 0 px клиппинга на любом масштабе.
+    // [V62e-4b] Панель БАЗЫ занимает всю выделенную ширину (42–46% экрана,
+    // ориентир 340–380 dp) без внутреннего сжатия 0.92: «ЛАБОРАТОРИЯ»,
+    // «ТОРГОВЫЙ ПОСТ» и «ОРБИТАЛЬНАЯ ОБОРОНА» помещаются без троеточий.
+    // Ширина и отступы привязаны к реальным BoxWithConstraints.maxWidth / maxHeight
+    // (в активной LocalDensity, включая hudScale = 90% / 100% / 110%).
     BoxWithConstraints(
         modifier = modifier,
         contentAlignment = Alignment.CenterEnd,
@@ -1594,7 +1596,7 @@ fun PlanetBaseSplitPanel(
         val availWidth = (maxWidth - safeEnd).coerceAtLeast(180.dp)
         val availHeight = (maxHeight - safeTop - safeBottom).coerceAtLeast(160.dp)
         val drawerWidth = (
-            if (drawerTune.width > 0f) drawerTune.width.dp else availWidth * 0.92f
+            if (drawerTune.width > 0f) drawerTune.width.dp else availWidth
             ).coerceIn(
             180.dp.coerceAtMost(availWidth),
             availWidth,
