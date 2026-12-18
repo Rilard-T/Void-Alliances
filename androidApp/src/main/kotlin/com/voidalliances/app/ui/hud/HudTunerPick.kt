@@ -76,7 +76,8 @@ enum class TunerTarget(
             "hudLabelTextScale", "bottomMarginDp", "safeLeftDp",
             "opsOffsetX", "opsOffsetY", "fleetOffsetX", "fleetOffsetY",
             "dockOffsetX", "dockOffsetY", "dockOrbOffsetX", "dockOrbOffsetY",
-            "dockLeftWingOffsetX", "dockLeftWingOffsetY", "dockRightWingOffsetX", "dockRightWingOffsetY",
+            "dockLeftWingOffsetX", "dockLeftWingOffsetY", "dockLeftWingScale",
+            "dockRightWingOffsetX", "dockRightWingOffsetY", "dockRightWingScale",
             "dockWingGapDp", "dockOrbScale", "dockWingScale",
         ),
     ),
@@ -90,11 +91,11 @@ enum class TunerTarget(
     ),
     DOCK_LEFT_WING(
         "ЛЕВОЕ КРЫЛО ДОКА",
-        listOf("dockLeftWingOffsetX", "dockLeftWingOffsetY", "dockWingWidthDp", "dockWingHeightDp", "dockWingScale", "dockWingIconSizeDp"),
+        listOf("dockLeftWingOffsetX", "dockLeftWingOffsetY", "dockLeftWingScale", "dockWingWidthDp", "dockWingHeightDp", "dockWingScale", "dockWingIconSizeDp"),
     ),
     DOCK_RIGHT_WING(
         "ПРАВОЕ КРЫЛО ДОКА",
-        listOf("dockRightWingOffsetX", "dockRightWingOffsetY", "dockWingWidthDp", "dockWingHeightDp", "dockWingScale", "dockWingIconSizeDp"),
+        listOf("dockRightWingOffsetX", "dockRightWingOffsetY", "dockRightWingScale", "dockWingWidthDp", "dockWingHeightDp", "dockWingScale", "dockWingIconSizeDp"),
     ),
     PROLOGUE_BADGE(
         "ПЛАШКА ПРОЛОГ",

@@ -148,8 +148,8 @@ data class HudTunerConfig(
     val topBarHeightDp: Float = 66f,
     val profileWidthDp: Float = 264f,
     val profileScale: Float = 1f,
-    // [V59a] Трапеция ресурсов (~36–38% ширины экрана, высота 64 dp = 10% высоты).
-    val resTrapezoidMinWidthDp: Float = 420f,
+    // [V62e-1] Фиксированная ширина полосы ресурсов в dp (без привязки к ширине экрана).
+    val resTrapezoidMinWidthDp: Float = 570f,
     val resTrapezoidHeightDp: Float = 64f,
     val resIconSizeDp: Float = 26f,
     val resSigmaSizeDp: Float = 34f,
@@ -187,8 +187,10 @@ data class HudTunerConfig(
     val dockOrbOffsetY: Float = 0f,
     val dockLeftWingOffsetX: Float = 0f,
     val dockLeftWingOffsetY: Float = 0f,
+    val dockLeftWingScale: Float = 1f,
     val dockRightWingOffsetX: Float = 0f,
     val dockRightWingOffsetY: Float = 0f,
+    val dockRightWingScale: Float = 1f,
     // [A1-visual] Зазор между крылом и внешним кольцом шара.
     val dockWingGapDp: Float = 5f,
     val dockOrbScale: Float = 1f,
@@ -276,7 +278,7 @@ data class HudTunerConfig(
     // [V62a] Актуальные настройки пользователя зашиты в дефолты (DEFAULTS_VERSION = 11).
     val globalHudScale: Float = 1f,
     val resourcesBar: HudElementTune = HudElementTune(
-        offsetX = 0f, offsetY = -5f, width = 570f, height = 0f, scale = 1f,
+        offsetX = 0f, offsetY = -5f, width = 0f, height = 0f, scale = 1f,
         alpha = 1f, bgAlpha = 0.96f, borderAlpha = 0f, glowAlpha = 0f,
         iconScale = 1.40f, textScale = 0.88f,
         contentOffsetX = -15f, contentOffsetY = -8f,
@@ -293,7 +295,7 @@ data class HudTunerConfig(
         iconScale = 1f, textScale = 1f, useAsset = true,
     ),
     val dockOrb: HudElementTune = HudElementTune(
-        offsetX = 0f, offsetY = 34f, width = 110f, height = 0f, scale = 1f,
+        offsetX = 0f, offsetY = 34f, width = 0f, height = 0f, scale = 1f,
         alpha = 1f, bgAlpha = 0.50f, borderAlpha = 1f, glowAlpha = 0.12f,
         iconScale = 1.30f, textScale = 0.90f,
         iconOffsetY = -3f, textOffsetY = 8f,
@@ -636,6 +638,10 @@ object HudTunerSpec {
             { it.dockRightWingOffsetX }, { c, v -> c.copy(dockRightWingOffsetX = v) }),
         p("dockRightWingOffsetY", "Сдвиг Y правого крыла", HudTunerTab.DOCK, -250f, 250f, 1f,
             { it.dockRightWingOffsetY }, { c, v -> c.copy(dockRightWingOffsetY = v) }),
+        p("dockLeftWingScale", "Масштаб левого крыла", HudTunerTab.DOCK, 0.40f, 2.50f, 0.05f,
+            { it.dockLeftWingScale }, { c, v -> c.copy(dockLeftWingScale = v) }),
+        p("dockRightWingScale", "Масштаб правого крыла", HudTunerTab.DOCK, 0.40f, 2.50f, 0.05f,
+            { it.dockRightWingScale }, { c, v -> c.copy(dockRightWingScale = v) }),
         p("dockWingGapDp", "Зазор крыльев", HudTunerTab.DOCK, -40f, 80f, 1f,
             { it.dockWingGapDp }, { c, v -> c.copy(dockWingGapDp = v) }),
         p("dockOrbScale", "Масштаб шара", HudTunerTab.DOCK, 0.5f, 2.0f, 0.05f,
@@ -795,7 +801,7 @@ object HudTunerPrefs {
      * чтобы реальные пропорции Planet Base в сетке `referenceHeight = 640f`
      * применились без ручной чистки настроек.
      */
-    const val DEFAULTS_VERSION = 11
+    const val DEFAULTS_VERSION = 12
 
     fun load(context: Context): HudTunerConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

@@ -1198,9 +1198,7 @@ fun VoidAlliancesApp(
                     hasDamage || hasRaid -> EmpireAlertLevel.RED
                     ownedPlanets.any { p ->
                         val cap = Economy.storageCapacity(p).coerceAtLeast(1.0)
-                        val nearFull = maxOf(p.resources.metal, p.resources.gas, p.resources.crystals) >= cap * 0.95
-                        val idleBuild = p.slots.none { it.isUpgrading }
-                        nearFull || idleBuild
+                        maxOf(p.resources.metal, p.resources.gas, p.resources.crystals) >= cap * 0.95
                     } -> EmpireAlertLevel.AMBER
                     else -> EmpireAlertLevel.NONE
                 }
@@ -1639,7 +1637,6 @@ fun VoidAlliancesApp(
                                     showEmpireOverview = true
                                     hudOpsExpanded = false
                                 },
-                                empireColonyCount = ownedPlanets.size,
                                 empireAlertLevel = empireAlertLevel,
                                 hideFleetCard = drawerOpen,
                                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -2155,7 +2152,6 @@ fun VoidAlliancesApp(
                                     showEmpireOverview = true
                                     hudOpsExpanded = false
                                 },
-                                empireColonyCount = ownedPlanets.size,
                                 empireAlertLevel = empireAlertLevel,
                                 hideFleetCard = true,
                                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -2565,7 +2561,6 @@ fun VoidAlliancesApp(
                                     showEmpireOverview = true
                                     hudOpsExpanded = false
                                 },
-                                empireColonyCount = ownedPlanets.size,
                                 empireAlertLevel = empireAlertLevel,
                                 hideFleetCard = drawerOpen,
                             )
