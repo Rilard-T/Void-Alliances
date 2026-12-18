@@ -93,8 +93,10 @@ fun ActionDrawer(
     onClose: () -> Unit = {},
     /** When false the content owns its scrolling and can pin a footer to the drawer bottom. */
     scrollable: Boolean = true,
+    // [V62e-5a] Временные шторки планет/сигналов: 340–380 dp по ширине
+    // и полная высота панели без нижнего зазора под док.
     widthFraction: Float = 0.45f,
-    minWidth: Dp = 260.dp,
+    minWidth: Dp = 320.dp,
     maxWidth: Dp = 380.dp,
     headerTitle: String? = null,
     headerBadge: String? = null,
@@ -114,7 +116,7 @@ fun ActionDrawer(
         val tuner = LocalHudTuner.current
         VisorPanel(
             accent = accent,
-            containerAlpha = 0.97f,
+            containerAlpha = 0.92f,
             chamfer = 10.dp,
             consumeClicks = true,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),

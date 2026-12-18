@@ -383,8 +383,8 @@ fun PlanetActionContent(
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(drawerCardRadius()))
-                .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(drawerCardRadius()))
+                .background(Color(0xFF0F1D2B).copy(alpha = 0.80f), RoundedCornerShape(drawerCardRadius()))
+                .border(0.8.dp, Color(0xFF2E526B).copy(alpha = 0.32f), RoundedCornerShape(drawerCardRadius()))
                 .padding(7.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -883,8 +883,8 @@ fun RemotePlanetActionContent(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(drawerCardRadius()))
-                    .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(drawerCardRadius()))
+                    .background(Color(0xFF0F1D2B).copy(alpha = 0.80f), RoundedCornerShape(drawerCardRadius()))
+                    .border(0.8.dp, Color(0xFF2E526B).copy(alpha = 0.32f), RoundedCornerShape(drawerCardRadius()))
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1613,10 +1613,10 @@ fun PlanetBaseSplitPanel(
         val panelShape = remember {
             CutCornerShape(topStart = panelChamfer, topEnd = 3.dp, bottomEnd = 6.dp, bottomStart = 3.dp)
         }
-        val glassTop = Color(0xFF0A1B2E).copy(alpha = drawerTune.bgAlpha.coerceIn(0f, 1f))
-        val glassBottom = Color(0xFF071422).copy(alpha = drawerTune.bgAlpha.coerceIn(0f, 1f))
-        val cyanFrame = Color(0xFF3CE4FF)
-        val steelEdge = Color(0xFF3D5B70)
+        val glassTop = Color(0xFF09131E).copy(alpha = drawerTune.bgAlpha.coerceIn(0f, 1f))
+        val glassBottom = Color(0xFF0D1B28).copy(alpha = drawerTune.bgAlpha.coerceIn(0f, 1f))
+        val cyanFrame = Color(0xFF67D8EE)
+        val steelEdge = Color(0xFF2E526B)
 
         Box(
             Modifier
@@ -1760,19 +1760,41 @@ fun PlanetBaseSplitPanel(
                             ),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
+                        // [V62e-5a] Компактная шапка «HELIOS PRIME · ШТАБ УР. 4»
+                        // в одну строку с бейджем и тонкой подписью биома/орбиты.
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorText(
+                                "${planet.name.uppercase(Locale.US)} · ШТАБ УР. ${planet.hqLevel}",
+                                style = VisorType.label.copy(
+                                    fontSize = (10.5.sp * tuner.panelTitleTextScale.coerceIn(0.85f, 1.15f) *
+                                        drawerTune.textScale.coerceIn(0.5f, 2f)),
+                                    lineHeight = (12.sp * tuner.panelTitleTextScale.coerceIn(0.85f, 1.15f) *
+                                        drawerTune.textScale.coerceIn(0.5f, 2f)),
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = Color(0xFFEAF2F8),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (damagedCount > 0) {
+                                VisorBadge(text = "ПОВР. $damagedCount", color = VisorColors.Warning)
+                            } else {
+                                VisorBadge(text = "ИНФРА", color = VisorColors.Gas)
+                            }
+                        }
                         VisorText(
-                            planet.name.uppercase(Locale.US),
-                            style = VisorType.label.copy(
-                                fontSize = (10.5.sp * tuner.panelTitleTextScale.coerceIn(0.85f, 1.15f) *
-                                    drawerTune.textScale.coerceIn(0.5f, 2f)),
-                                lineHeight = (12.5.sp * tuner.panelTitleTextScale.coerceIn(0.85f, 1.15f) *
-                                    drawerTune.textScale.coerceIn(0.5f, 2f)),
-                                fontWeight = FontWeight.Bold,
+                            "${planet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${planet.orbit}",
+                            style = VisorType.micro.copy(
+                                fontSize = (7.5.sp * drawerTune.textScale.coerceIn(0.5f, 2f)),
+                                lineHeight = (9.sp * drawerTune.textScale.coerceIn(0.5f, 2f)),
                             ),
-                            color = Color(0xFFF0FAFF),
+                            color = VisorColors.TextSecondary,
                             maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Visible,
                         )
                     }
                     if (onNextColony != null) {
@@ -1788,34 +1810,7 @@ fun PlanetBaseSplitPanel(
                         }
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorText(
-                        "${planet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${planet.orbit} · " +
-                            "ШТАБ УР. ${planet.hqLevel}",
-                        style = VisorType.micro.copy(
-                            fontSize = (8.5.sp * tuner.panelBodyTextScale.coerceIn(0.85f, 1.12f) *
-                                drawerTune.textScale.coerceIn(0.5f, 2f)),
-                            lineHeight = (10.5.sp * tuner.panelBodyTextScale.coerceIn(0.85f, 1.12f) *
-                                drawerTune.textScale.coerceIn(0.5f, 2f)),
-                        ),
-                        color = VisorColors.TextDim,
-                        // [V62e-3] Запас в 3 строки и compact-бейдж: «ШТАБ УР. N»
-                        // больше не обрезается на узкой панели.
-                        maxLines = 3,
-                        overflow = TextOverflow.Clip,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (damagedCount > 0) {
-                        VisorBadge(text = "ПОВР. $damagedCount", color = VisorColors.Warning)
-                    } else {
-                        VisorBadge(text = "ИНФРА", color = VisorColors.Gas)
-                    }
-                }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(steelEdge.copy(alpha = 0.38f)))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Divider))
                 // [V59b] Скошенные табы СЛОТЫ | ФЛОТ | ИНФО с ярким циановым свечением активной вкладки.
                 BasePlanetChamferTabs(
                     labels = BasePlanetTab.values().map { it.title },
@@ -1843,8 +1838,8 @@ fun PlanetBaseSplitPanel(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(5.dp))
-                                .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(5.dp))
+                                .background(Color(0xFF0F1D2B).copy(alpha = 0.86f), RoundedCornerShape(5.dp))
+                                .border(1.dp, Color(0xFF264359), RoundedCornerShape(5.dp))
                                 .padding(horizontal = 5.dp, vertical = 1.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1867,25 +1862,25 @@ fun PlanetBaseSplitPanel(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(5.dp))
-                                .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(5.dp))
+                                .background(Color(0xFF0F1D2B).copy(alpha = 0.86f), RoundedCornerShape(5.dp))
+                                .border(1.dp, Color(0xFF264359), RoundedCornerShape(5.dp))
                                 .padding(horizontal = 5.dp, vertical = 1.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             HudGlyph(HudIcons.Box, 10.dp, cyanFrame)
-                            VisorText("СКЛАД", style = metricStyle, color = Color(0xFFEAF7FF), maxLines = 1, softWrap = false)
+                            VisorText("СКЛАД", style = metricStyle, color = Color(0xFFEAF2F8), maxLines = 1, softWrap = false)
                             Row(
                                 Modifier.weight(1f),
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 HudGlyph(HudIcons.Metal, 9.dp, VisorColors.Metal)
-                                VisorText(formatAmount(planet.resources.metal), style = metricStyle, color = Color(0xFFEAF7FF), maxLines = 1, softWrap = false)
+                                VisorText(formatAmount(planet.resources.metal), style = metricStyle, color = Color(0xFFEAF2F8), maxLines = 1, softWrap = false)
                                 HudGlyph(HudIcons.Fuel, 9.dp, VisorColors.Gas)
-                                VisorText(formatAmount(planet.resources.gas), style = metricStyle, color = Color(0xFFEAF7FF), maxLines = 1, softWrap = false)
+                                VisorText(formatAmount(planet.resources.gas), style = metricStyle, color = Color(0xFFEAF2F8), maxLines = 1, softWrap = false)
                                 HudGlyph(HudIcons.Crystal, 9.dp, VisorColors.Crystals)
-                                VisorText(formatAmount(planet.resources.crystals), style = metricStyle, color = Color(0xFFEAF7FF), maxLines = 1, softWrap = false)
+                                VisorText(formatAmount(planet.resources.crystals), style = metricStyle, color = Color(0xFFEAF2F8), maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -1970,7 +1965,7 @@ fun PlanetBaseSplitPanel(
                                         if (fade > 0f) {
                                             drawRect(
                                                 brush = Brush.verticalGradient(
-                                                    colors = listOf(Color.Transparent, Color(0xFF071422).copy(alpha = 0.92f)),
+                                                    colors = listOf(Color.Transparent, Color(0xFF0D1B28).copy(alpha = 0.92f)),
                                                     startY = size.height - fade,
                                                     endY = size.height,
                                                 ),
@@ -2021,40 +2016,43 @@ fun PlanetBaseSplitPanel(
                                     }
                                 }
                             }
-                            // [V59b] Аккуратный футер (СЛОТЫ: N / M слева + ТАП — ДЕТАЛИ справа) без обрезки.
-                            Box(Modifier.fillMaxWidth().height(1.dp).background(steelEdge.copy(alpha = 0.38f)))
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 19.dp)
-                                    .padding(vertical = 1.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                val builtCount = planet.slots.count { it.type != null }
-                                VisorText(
-                                    "СЛОТЫ: $builtCount / ${planet.slots.size}",
-                                    style = VisorType.micro.copy(
-                                        fontSize = 9.sp,
-                                        lineHeight = 11.sp,
-                                    ),
-                                    color = VisorColors.TextDim,
-                                    maxLines = 1,
-                                )
+                            // [V62e-5a] В компактной высоте футер скрыт: список
+                            // слотов получает больше места (4–5 строк).
+                            if (!compact) {
+                                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Divider))
                                 Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 19.dp)
+                                        .padding(vertical = 1.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    HudGlyph(HudIcons.Target, 10.dp, cyanFrame.copy(alpha = 0.88f))
+                                    val builtCount = planet.slots.count { it.type != null }
                                     VisorText(
-                                        "ТАП — ДЕТАЛИ",
+                                        "СЛОТЫ: $builtCount / ${planet.slots.size}",
                                         style = VisorType.micro.copy(
                                             fontSize = 9.sp,
                                             lineHeight = 11.sp,
                                         ),
-                                        color = VisorColors.TextDim,
+                                        color = VisorColors.TextSecondary,
                                         maxLines = 1,
                                     )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        HudGlyph(HudIcons.Target, 10.dp, cyanFrame.copy(alpha = 0.88f))
+                                        VisorText(
+                                            "ТАП — ДЕТАЛИ",
+                                            style = VisorType.micro.copy(
+                                                fontSize = 9.sp,
+                                                lineHeight = 11.sp,
+                                            ),
+                                            color = VisorColors.TextSecondary,
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -2114,11 +2112,31 @@ private fun BasePlanetChamferTabs(
                     .clip(tabShape),
                 contentAlignment = Alignment.Center,
             ) {
-                HudAssetBg(
-                    if (active) HudAssets.TabActive else HudAssets.TabInactive,
-                    Modifier.matchParentSize(),
-                    alpha = if (active) 0.98f else 0.86f,
-                    contentScale = ContentScale.FillBounds,
+                // [V62e-5a] Активная вкладка: градиент #163B50 и ледяная
+                // кромка #67D8EE; неактивная — тёмный сланец и сталь #264359.
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(
+                            brush = if (active) {
+                                Brush.verticalGradient(
+                                    listOf(VisorColors.AccentSoftFill, VisorColors.HudCardDeep),
+                                )
+                            } else {
+                                Brush.verticalGradient(
+                                    listOf(
+                                        VisorColors.HudCard.copy(alpha = 0.88f),
+                                        VisorColors.HudGlass.copy(alpha = 0.88f),
+                                    ),
+                                )
+                            },
+                            shape = tabShape,
+                        )
+                        .border(
+                            1.dp,
+                            if (active) VisorColors.AccentHighlight.copy(alpha = 0.90f) else VisorColors.BorderSubtle,
+                            tabShape,
+                        ),
                 )
                 VisorText(
                     label.uppercase(Locale.US),
@@ -2128,7 +2146,7 @@ private fun BasePlanetChamferTabs(
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                         letterSpacing = 0.45.sp,
                     ),
-                    color = if (active) Color(0xFFF2F8FC) else Color(0xFF8FB4C7),
+                    color = if (active) VisorColors.TextPrimary else VisorColors.TextSecondary,
                     maxLines = 1,
                 )
             }
@@ -2160,9 +2178,9 @@ private fun BaseSlotRow(
     val type = slot.type
     val rowShape = remember { CutCornerShape(topStart = 6.dp, topEnd = 2.dp, bottomEnd = 4.dp, bottomStart = 2.dp) }
     val buttonShape = remember { CutCornerShape(topStart = 5.dp, topEnd = 2.dp, bottomEnd = 5.dp, bottomStart = 2.dp) }
-    val cyanBright = Color(0xFF3CE4FF)
-    val cardBg = Color(0xFF0A1926).copy(alpha = 0.78f)
-    val steelBorder = Color(0xFF3D5B70)
+    val cyanBright = Color(0xFF67D8EE)
+    val cardBg = Color(0xFF0F1D2B).copy(alpha = 0.86f)
+    val steelBorder = Color(0xFF264359)
 
     // [V59b] Чистая строка пустого слота `[+] ПУСТОЙ СЛОТ` без лишней пустой шкалы.
     if (type == null) {
@@ -2174,7 +2192,7 @@ private fun BaseSlotRow(
                 .heightIn(min = 32.dp)
                 .clip(rowShape)
                 .background(cardBg, rowShape)
-                .border(0.8.dp, steelBorder.copy(alpha = 0.32f), rowShape),
+                .border(1.dp, steelBorder, rowShape),
             contentAlignment = Alignment.CenterStart,
         ) {
             Row(
@@ -2188,7 +2206,7 @@ private fun BaseSlotRow(
                     Modifier
                         .width(19.dp)
                         .height(19.dp)
-                        .background(Color(0xFF0A1926).copy(alpha = 0.90f), RoundedCornerShape(4.dp))
+                        .background(Color(0xFF0F1D2B).copy(alpha = 0.90f), RoundedCornerShape(4.dp))
                         .border(0.8.dp, steelBorder.copy(alpha = 0.45f), RoundedCornerShape(4.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2358,10 +2376,12 @@ private fun BaseSlotRow(
     val levelCaption = "УР. ${slot.effectiveLevel}"
     val rowCaption = listOfNotNull(levelCaption, caption).joinToString(" · ").ifBlank { null }
     val tunerRow = com.voidalliances.app.ui.hud.LocalHudTuner.current.drawerRowHeightDp
+    // [V62e-5a] Плотная строка слота: 32 dp по умолчанию, чтобы в панель
+    // БАЗЫ одновременно помещалось 4–5 слотов.
     val rowHeightDp = (if (tunerRow == com.voidalliances.app.ui.hud.HudTunerConfig.DEFAULT.drawerRowHeightDp) {
-        35f
+        32f
     } else {
-        tunerRow.coerceIn(32f, 44f)
+        tunerRow.coerceIn(28f, 40f)
     }).dp
 
     HudPressSurface(
@@ -2372,8 +2392,8 @@ private fun BaseSlotRow(
             .clip(rowShape)
             .background(cardBg, rowShape)
             .border(
-                width = 0.8.dp,
-                color = steelBorder.copy(alpha = if (slot.isUpgrading) 0.55f else 0.32f),
+                width = 1.dp,
+                color = if (slot.isUpgrading) VisorColors.AccentHighlight.copy(alpha = 0.70f) else steelBorder,
                 shape = rowShape,
             ),
         contentAlignment = Alignment.CenterStart,
@@ -2415,7 +2435,7 @@ private fun BaseSlotRow(
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.35.sp,
                     ),
-                    color = Color(0xFFEDF8FF),
+                    color = Color(0xFFEAF2F8),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -2430,8 +2450,8 @@ private fun BaseSlotRow(
                     Modifier
                         .fillMaxWidth()
                         .height(3.5.dp)
-                        .background(Color(0xFF13293D), RoundedCornerShape(2.dp))
-                        .border(0.5.dp, Color(0xFF214666), RoundedCornerShape(2.dp)),
+                        .background(Color(0xFF122334), RoundedCornerShape(2.dp))
+                        .border(0.5.dp, Color(0xFF264359), RoundedCornerShape(2.dp)),
                 ) {
                     if (visibleBarFraction > 0f) {
                         Box(
@@ -2440,7 +2460,7 @@ private fun BaseSlotRow(
                                 .height(3.5.dp)
                                 .background(
                                     brush = Brush.horizontalGradient(
-                                        colors = listOf(Color(0xFF22C4EC), cyanBright),
+                                        colors = listOf(Color(0xFF52C7E0), cyanBright),
                                     ),
                                     shape = RoundedCornerShape(2.25.dp),
                                 ),
@@ -2455,7 +2475,7 @@ private fun BaseSlotRow(
                             lineHeight = 10.sp,
                             letterSpacing = 0.15.sp,
                         ),
-                        color = Color(0xFF8AA8C4),
+                        color = Color(0xFF89A3B8),
                         maxLines = 2,
                         overflow = TextOverflow.Clip,
                     )
@@ -2476,11 +2496,22 @@ private fun BaseSlotRow(
                         .clip(buttonShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    HudAssetBg(
-                        if (isSpeedup) HudAssets.ActionGlow else HudAssets.ActionNormal,
-                        Modifier.matchParentSize(),
-                        alpha = 0.94f,
-                        contentScale = ContentScale.FillBounds,
+                    // [V62e-5a] Кнопка действия: тёмное стекло #102434/#132C40,
+                    // тонкая рамка #3B7B96/#52C7E0 и светлый текст #E6F4FA.
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(VisorColors.ActionFillTop, VisorColors.ActionFillBottom),
+                                ),
+                                buttonShape,
+                            )
+                            .border(
+                                1.dp,
+                                if (isSpeedup) VisorColors.ActionBorderActive else VisorColors.ActionBorder,
+                                buttonShape,
+                            ),
                     )
                     VisorText(
                         actionLabel,
@@ -2493,7 +2524,7 @@ private fun BaseSlotRow(
                         color = if (isSpeedup && actionLabel.contains("VC")) {
                             Color(0xFFF5C451)
                         } else {
-                            Color(0xFFE6F1FB)
+                            VisorColors.ActionText
                         },
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = if (narrowDrawer) 6.dp else 8.dp, vertical = 3.dp),
@@ -2560,11 +2591,29 @@ private fun SlotStickyUpgrade(
         modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
         contentAlignment = Alignment.Center,
     ) {
-        HudAssetBg(
-            if (enabled) HudAssets.ActionNormal else HudAssets.ActionMuted,
-            Modifier.matchParentSize(),
-            alpha = if (enabled) 1f else 0.55f,
-            contentScale = ContentScale.FillBounds,
+        // [V62e-5a] Кнопка действия: тёмное стекло #102434/#132C40,
+        // рамка #52C7E0 или стальная #264359 в недоступном состоянии.
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        if (enabled) {
+                            listOf(VisorColors.ActionFillTop, VisorColors.ActionFillBottom)
+                        } else {
+                            listOf(
+                                VisorColors.HudGlass.copy(alpha = 0.90f),
+                                VisorColors.HudCard.copy(alpha = 0.90f),
+                            )
+                        },
+                    ),
+                    CutCornerShape(5.dp),
+                )
+                .border(
+                    1.dp,
+                    if (enabled) VisorColors.ActionBorderActive.copy(alpha = 0.85f) else VisorColors.BorderSubtle,
+                    CutCornerShape(5.dp),
+                ),
         )
         VisorText(
             label.uppercase(Locale.US),
@@ -2574,7 +2623,7 @@ private fun SlotStickyUpgrade(
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.4.sp,
             ),
-            color = if (enabled) VisorColors.TextPrimary else VisorColors.TextSecondary,
+            color = if (enabled) VisorColors.ActionText else VisorColors.TextSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 10.dp),

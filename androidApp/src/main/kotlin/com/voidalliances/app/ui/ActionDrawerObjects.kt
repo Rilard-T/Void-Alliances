@@ -422,8 +422,8 @@ fun AnomalyActionContent(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
-                            .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
+                            .background(Color(0xFF0F1D2B).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                            .border(0.8.dp, Color(0xFF2E526B).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 6.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -651,8 +651,8 @@ fun CitadelActionContent(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
-                        .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
+                        .background(Color(0xFF0F1D2B).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                        .border(0.8.dp, Color(0xFF2E526B).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
                         .padding(7.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -721,8 +721,8 @@ fun CitadelActionContent(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
-                            .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
+                            .background(Color(0xFF0F1D2B).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                            .border(0.8.dp, Color(0xFF2E526B).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 6.dp, vertical = 5.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -795,7 +795,7 @@ fun CitadelActionContent(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                            .background(Color(0xFF0F1D2B).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
                             .border(0.8.dp, oddsColor.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 7.dp, vertical = 5.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),

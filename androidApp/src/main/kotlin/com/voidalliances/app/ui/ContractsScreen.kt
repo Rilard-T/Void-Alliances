@@ -3,7 +3,9 @@ package com.voidalliances.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,7 @@ import com.voidalliances.app.ui.hud.HudGlyph
 import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.app.ui.hud.HudStatTag
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +42,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
 import com.voidalliances.core.contracts.BrokerStanding
 import com.voidalliances.core.contracts.ContractKind
 import com.voidalliances.core.contracts.ContractResource
@@ -85,6 +90,14 @@ fun ContractsScreen(
         mutableStateOf(ownedPlanets.firstOrNull()?.id)
     }
     var declineTarget by remember { mutableStateOf<NpcContract?>(null) }
+    // [V62e-5a] Короткая подпись причины при тапе по недоступной кнопке.
+    var actionNotice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(actionNotice) {
+        if (actionNotice != null) {
+            delay(2_400L)
+            actionNotice = null
+        }
+    }
     val selectedPlanet: Planet? = ownedPlanets.firstOrNull { it.id == planetId } ?: ownedPlanets.firstOrNull()
     val broker = NpcBroker.ordered()[brokerIndex.coerceIn(0, NpcBroker.ordered().lastIndex)]
     val standing = board.standingFor(broker)
@@ -278,34 +291,32 @@ fun ContractsScreen(
                     }
 
                     items(offers, key = { it.id }) { contract ->
-                        // [V62e-3] Карточка не растягивается на всю ширину пустого окна:
-                        // ограниченная ширина по центру, кнопки сбалансированы по контенту.
-                        Box(
-                            Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.TopCenter,
-                        ) {
-                            ContractCard(
-                                contract = contract,
-                                accent = brokerColor(contract.broker),
-                                now = now,
-                                planet = selectedPlanet,
-                                expanded = expandedId == contract.id,
-                                onToggle = {
-                                    expandedId = if (expandedId == contract.id) null else contract.id
-                                },
-                                onAccept = {
-                                    val planet = selectedPlanet
-                                    if (planet != null) onAccept(contract.id, planet.id)
-                                },
-                                onDeliver = {
-                                    val planet = selectedPlanet
-                                    if (planet != null) onDeliver(contract.id, planet.id)
-                                },
-                                onReplace = { onReplace(contract.id) },
-                                onDeclineRequest = { declineTarget = contract },
-                                modifier = Modifier.widthIn(max = 560.dp),
-                            )
-                        }
+                        // [V62e-5a] Снят узкий кап 560 dp: карточки равномерно
+                        // заполняют 100% ширины модалки; ограничена только
+                        // ширина блока кнопок действий справа.
+                        ContractCard(
+                            contract = contract,
+                            accent = brokerColor(contract.broker),
+                            now = now,
+                            planet = selectedPlanet,
+                            standing = board.standingFor(contract.broker),
+                            expanded = expandedId == contract.id,
+                            onToggle = {
+                                expandedId = if (expandedId == contract.id) null else contract.id
+                            },
+                            onAccept = {
+                                val planet = selectedPlanet
+                                if (planet != null) onAccept(contract.id, planet.id)
+                            },
+                            onDeliver = {
+                                val planet = selectedPlanet
+                                if (planet != null) onDeliver(contract.id, planet.id)
+                            },
+                            onReplace = { onReplace(contract.id) },
+                            onDeclineRequest = { declineTarget = contract },
+                            onBlockedAction = { reason -> actionNotice = reason },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
@@ -324,6 +335,16 @@ fun ContractsScreen(
                 },
                 onCancel = { declineTarget = null },
             )
+        }
+        actionNotice?.let { notice ->
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 20.dp)
+                    .zIndex(6f),
+            ) {
+                VisorToast(message = notice, tone = VisorColors.Warning, prefix = "НЕДОСТУПНО")
+            }
         }
     }
 }
@@ -453,7 +474,7 @@ private fun DeclineConfirmCard(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    VisorModalBackdrop(onDismiss = onCancel, compact = true) {
+    VisorModalBackdrop(onDismiss = onCancel, compact = true, modifier = Modifier.zIndex(5f)) {
         VisorPanel(
             accent = VisorColors.Danger,
             containerAlpha = 0.99f,
@@ -527,9 +548,35 @@ private fun ContractCard(
     onReplace: () -> Unit,
     onDeclineRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    standing: BrokerStanding? = null,
+    onBlockedAction: (String) -> Unit = {},
 ) {
     val expired = contract.expiresAt in 1..now
     val available = planet?.resources?.amountOf(contract.resource) ?: 0.0
+    // [V62e-5a] Причины недоступности действий: ни одна кнопка не «молчит».
+    val brokerStanding = standing ?: BrokerStanding(broker = contract.broker)
+    val cooldownRemaining = (brokerStanding.cooldownUntil - now).coerceAtLeast(0L)
+    val acceptReason: String? = when {
+        expired -> "СРОК КОНТРАКТА ИСТЁК"
+        planet == null -> "НЕТ КОЛОНИИ-СКЛАДА"
+        cooldownRemaining > 0L -> "СВЯЗНОЙ НА КУЛДАУНЕ: ЧЕРЕЗ ${durationLabel(cooldownRemaining)}"
+        else -> null
+    }
+    val replaceReason: String? = when {
+        expired -> "СРОК КОНТРАКТА ИСТЁК"
+        cooldownRemaining > 0L -> "ЗАМЕНА НЕДОСТУПНА: ЧЕРЕЗ ${durationLabel(cooldownRemaining)}"
+        else -> null
+    }
+    val declineReason: String? = if (cooldownRemaining > 0L) {
+        "ОТКАЗ ДОСТУПЕН ЧЕРЕЗ ${durationLabel(cooldownRemaining)}"
+    } else {
+        null
+    }
+    val deliverReason: String? = when {
+        expired -> "СРОК КОНТРАКТА ИСТЁК"
+        available < 1.0 -> "УСЛОВИЕ НЕ ВЫПОЛНЕНО: ${contract.deliveredAmount}/${contract.requiredAmount} ${contract.resource.shortLabel}"
+        else -> null
+    }
     val resourceIcon = when (contract.resource) {
         ContractResource.METAL -> HudIcons.Metal
         ContractResource.GAS -> HudIcons.Fuel
@@ -635,55 +682,127 @@ private fun ContractCard(
             )
 
             if (contract.status == com.voidalliances.core.contracts.ContractStatus.OFFERED) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    // [V43] Тёмное стекло Visor вместо сплошной яркой заливки.
-                    VisorGlassButton(
-                        label = "ПРИНЯТЬ",
-                        accent = VisorColors.AccentPrimary,
-                        enabled = !expired && planet != null,
-                        onClick = onAccept,
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 30.dp),
-                    )
-                    VisorSecondaryButton(
-                        label = "ЗАМЕНИТЬ",
-                        accent = VisorColors.AccentPrimary,
-                        enabled = !expired,
-                        onClick = onReplace,
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 30.dp),
-                    )
-                    VisorDangerButton(
-                        label = "ОТКАЗАТЬСЯ",
-                        onClick = onDeclineRequest,
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 30.dp),
+                // [V62e-5a] Блок кнопок действий ограничен по ширине и прижат
+                // вправо, а сама карточка занимает 100% ширины модалки.
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    Row(
+                        Modifier.widthIn(max = 420.dp).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ContractActionButton(
+                            label = "ПРИНЯТЬ",
+                            reason = acceptReason,
+                            onClick = onAccept,
+                            onBlocked = onBlockedAction,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ContractActionButton(
+                            label = "ЗАМЕНИТЬ",
+                            reason = replaceReason,
+                            onClick = onReplace,
+                            onBlocked = onBlockedAction,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ContractActionButton(
+                            label = "ОТКАЗАТЬСЯ",
+                            reason = declineReason,
+                            onClick = onDeclineRequest,
+                            onBlocked = onBlockedAction,
+                            danger = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                val firstReason = acceptReason ?: replaceReason ?: declineReason
+                if (firstReason != null) {
+                    VisorText(
+                        firstReason,
+                        style = VisorType.micro,
+                        color = VisorColors.Warning,
+                        maxLines = 2,
                     )
                 }
             } else {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    VisorGlassButton(
-                        label = "СДАТЬ",
-                        accent = VisorColors.AccentPrimary,
-                        enabled = available >= 1.0 && !expired,
-                        onClick = onDeliver,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 30.dp),
-                    )
-                    VisorDangerButton(
-                        label = "ОТКАЗАТЬСЯ",
-                        onClick = onDeclineRequest,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 30.dp),
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    Row(
+                        Modifier.widthIn(max = 420.dp).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ContractActionButton(
+                            label = "СДАТЬ",
+                            reason = deliverReason,
+                            onClick = onDeliver,
+                            onBlocked = onBlockedAction,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ContractActionButton(
+                            label = "ОТКАЗАТЬСЯ",
+                            reason = declineReason,
+                            onClick = onDeclineRequest,
+                            onBlocked = onBlockedAction,
+                            danger = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                val firstReason = deliverReason ?: declineReason
+                if (firstReason != null) {
+                    VisorText(
+                        firstReason,
+                        style = VisorType.micro,
+                        color = VisorColors.Warning,
+                        maxLines = 2,
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * [V62e-5a] Кнопка действия контракта с явным disabled-стилем и коротким
+ * тостом причины при тапе по недоступному действию.
+ */
+@Composable
+private fun ContractActionButton(
+    label: String,
+    reason: String?,
+    onClick: () -> Unit,
+    onBlocked: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    danger: Boolean = false,
+    accent: Color = VisorColors.AccentPrimary,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
+) {
+    Box(modifier) {
+        if (danger) {
+            VisorDangerButton(
+                label = label,
+                enabled = reason == null,
+                onClick = onClick,
+                contentPadding = contentPadding,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
+            )
+        } else {
+            VisorGlassButton(
+                label = label,
+                accent = accent,
+                enabled = reason == null,
+                onClick = onClick,
+                contentPadding = contentPadding,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
+            )
+        }
+        if (reason != null) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .clip(CutCornerShape(5.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onBlocked(reason) },
+            )
         }
     }
 }
@@ -715,7 +834,7 @@ private fun contractDisplayDetail(contract: NpcContract): String =
 @Composable
 private fun ContractKindBadge(kind: ContractKind) {
     val badgeColor = when (kind) {
-        ContractKind.DEFENSE -> Color(0xFF67D8FF)
+        ContractKind.DEFENSE -> Color(0xFF67D8EE)
         ContractKind.RECON -> Color(0xFF7FF0C4)
         ContractKind.LOGISTICS -> Color(0xFFFFD166)
     }

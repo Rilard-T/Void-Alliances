@@ -132,7 +132,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -186,7 +188,7 @@ import kotlin.math.roundToInt
 /** [17a] Доля ширины экрана под открытую 3D-сферу планеты на Split-экране БАЗЫ. */
 // [V38-02] Панель колонии — 34% ширины (`~272 dp` на 800×360): слотов и
 // кнопок видно больше, 3D-планете остаётся две трети кадра.
-private const val BASE_SPLIT_3D_FRACTION = 0.66f
+private const val BASE_SPLIT_3D_FRACTION = 0.62f
 
 /**
  * [V39-04] Сдвиг центра проекции под Split-панель БАЗЫ.
@@ -2951,18 +2953,14 @@ fun VoidAlliancesApp(
                     val remoteDrawerHudScale = (maxHeight / 640.dp).coerceIn(0.5f, 1.25f)
                     val safeBottomInset = safeInsets.asPaddingValues().calculateBottomPadding()
                     val remoteDrawerTop = (safeTopBelowBar + hudTunerConfig.planetDrawerTopOffsetDp.dp) * remoteDrawerHudScale
-                    val remoteDrawerBottom = maxOf(
-                        12.dp,
-                        (hudTunerConfig.bottomMarginDp.dp + hudTunerConfig.planetDrawerBottomOffsetDp.dp) * remoteDrawerHudScale,
-                    ) + safeBottomInset
+                    // [V62e-5a] Нижний зазор шторки — 8–10 dp от края экрана.
+                    // Гигантский отступ над доком (81 dp) убран: шторка тянется
+                    // на всю свободную высоту, а нижняя кнопка действия закреплена.
+                    val remoteDrawerBottom = (
+                        (hudTunerConfig.bottomMarginDp.dp + hudTunerConfig.planetDrawerBottomOffsetDp.dp) *
+                            remoteDrawerHudScale
+                        ).coerceIn(8.dp, 10.dp) + safeBottomInset
                     val remoteDrawerEnd = hudTunerConfig.safeRightDp.dp * remoteDrawerHudScale
-                    // [V62e-4b] Шторка не заходит на правое крыло дока `ИМПЕРИЯ`:
-                    // нижний край поднят над его тап-зоной.
-                    val dockClearanceBottom = bottomClearanceAboveDock(
-                        hudTunerConfig,
-                        maxHeight,
-                        hudScalePercent,
-                    )
                     val isCompactSystemFocusDrawer = scale == MapScale.SYSTEM &&
                         (planetPanelOpen || selectedMission != null || selectedStationedPlanet != null) &&
                         slot == null &&
@@ -3017,8 +3015,8 @@ fun VoidAlliancesApp(
                         } else {
                             spec.drawerMaxWidthFraction
                         },
-                        minWidth = if (isCompactSystemFocusDrawer) 220.dp else 260.dp,
-                        maxWidth = if (isCompactSystemFocusDrawer) androidx.compose.ui.unit.Dp.Unspecified else 380.dp,
+                        minWidth = 320.dp,
+                        maxWidth = 380.dp,
                         // [QA-08] Заголовок слота постройки (или ПВО) закреплён
                         // в шапке дровера вместе с `[ X ]` снаружи прокрутки.
                         headerTitle = when {
@@ -3069,11 +3067,8 @@ fun VoidAlliancesApp(
                             .align(Alignment.CenterEnd)
                             .graphicsLayer { alpha = if (remotePlanet != null) remoteDrawerAlpha else 1f }
                             .padding(
-                                top = if (remotePlanet != null) remoteDrawerTop else 66.dp,
-                                bottom = maxOf(
-                                    if (remotePlanet != null) remoteDrawerBottom else 42.dp,
-                                    dockClearanceBottom,
-                                ),
+                                top = if (remotePlanet != null) remoteDrawerTop else 60.dp,
+                                bottom = if (remotePlanet != null) remoteDrawerBottom else 10.dp,
                                 end = if (remotePlanet != null) remoteDrawerEnd else 6.dp,
                             )
                             .zIndex(15f),
@@ -3461,24 +3456,19 @@ fun VoidAlliancesApp(
                     // (`safeTopBelowBar + planetDrawerTopOffsetDp`), низ — выше
                     // тап-зоны правого крыла дока, справа — `safeRightDp`.
                     val hudToScreen = (maxHeight / 640.dp).coerceIn(0.5f, 1.25f)
+                    // [V62e-5a] Правая панель БАЗЫ: 37–40% ширины экрана
+                    // (~300–325 dp на смартфоне), полная высота от нижнего края
+                    // верхней панели кнопок до 8–10 dp от низа экрана.
                     val basePanelWidthFraction = hudTunerConfig.planetDrawerWidthFraction
-                        .coerceIn(0.42f, 0.46f)
+                        .coerceIn(0.37f, 0.40f)
                     val basePanelWidth = (maxWidth * basePanelWidthFraction)
-                        .coerceIn(340.dp, 380.dp)
-                        .coerceAtMost(maxWidth * 0.46f)
-                    val basePanelTop = (safeTopBelowBar + hudTunerConfig.planetDrawerTopOffsetDp.dp) * hudToScreen
-                    // [V62e-4b] Низ панели поднят над интерактивной зоной правого
-                    // крыла дока (`ИМПЕРИЯ`): широкая панель 340–380 dp иначе
-                    // перекрывала его тап-зону. `HudScaleScope` ниже умножает dp
-                    // на пресет HUD, поэтому делим на него для точного зазора.
-                    val basePanelBottomRaw = maxOf(
-                        8.dp,
-                        (hudTunerConfig.planetDrawerBottomOffsetDp.dp * hudToScreen),
-                    )
-                    val basePanelBottom = maxOf(
-                        basePanelBottomRaw,
-                        bottomClearanceAboveDock(hudTunerConfig, maxHeight, hudScalePercent),
-                    ) / HudScalePrefs.factor(hudScalePercent)
+                        .coerceIn(300.dp, 325.dp)
+                        .coerceAtMost(maxWidth * 0.40f)
+                    val basePanelTop = (safeTopBelowBar + hudTunerConfig.planetDrawerTopOffsetDp.dp * 0.5f) * hudToScreen
+                    val basePanelBottomRaw = (
+                        hudTunerConfig.planetDrawerBottomOffsetDp.dp * hudToScreen
+                        ).coerceIn(8.dp, 10.dp)
+                    val basePanelBottom = basePanelBottomRaw / HudScalePrefs.factor(hudScalePercent)
                     // [A1-fix] Раньше здесь складывались рамка `HudOverlay` (`24 dp`)
                     // и `safeRightDp` (`24 dp`) — получалось `48 dp` на сторону.
                     // Панель живёт вне `HudOverlay`, поэтому достаточно `safeRightDp`:
@@ -4899,6 +4889,9 @@ fun formatEventTime(timestamp: Long, now: Long): String {
 /** Заменяет сырые имена enum построек, корпусов, войск и фракций в записях журнала на русские названия. */
 private fun localizeEmpireEventText(raw: String): String {
     var result = localizeAllianceText(raw)
+    // [V62e-5a] Имя флагмана по умолчанию — «ФЛАГМАН», а ядро добавляет
+    // префикс «Флагман»: в журнале убираем дубль «ФЛАГМАН ФЛАГМАН».
+    result = result.replace(Regex("""ФЛАГМАН\s+ФЛАГМАН\b""", RegexOption.IGNORE_CASE), "ФЛАГМАН")
     BuildingType.entries
         .sortedByDescending { it.name.length }
         .forEach { type ->
@@ -5085,8 +5078,8 @@ private fun EmpireLogDialog(
                         .fillMaxWidth()
                         .weight(1f)
                         .scrollEdgeFade(),
-                    contentPadding = PaddingValues(top = 2.dp, bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     if (visibleEvents.isEmpty()) {
                         item(key = "empty-events") {
@@ -5102,52 +5095,72 @@ private fun EmpireLogDialog(
                                 event.kind == EmpireEventKind.BATTLE_LOST ||
                                 event.kind == EmpireEventKind.ANOMALY_FAILED
                             val eventColor = if (isDanger) VisorColors.Danger else VisorColors.AccentPrimary
-                            VisorPanelShell(accent = eventColor) {
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                            // [V62e-5a] Компактная тактическая строка журнала: слева
+                            // метка и таймстамп, в центре 2 строки текста, справа
+                            // компактная кнопка отчёта. Отступы 6 dp по вертикали.
+                            val rowShape = CutCornerShape(4.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(rowShape)
+                                    .background(VisorColors.HudCard.copy(alpha = 0.86f), rowShape)
+                                    .border(1.dp, VisorColors.BorderSubtle.copy(alpha = 0.85f), rowShape)
+                                    .padding(horizontal = 7.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .width(3.dp)
+                                        .height(26.dp)
+                                        .background(eventColor.copy(alpha = 0.85f), RoundedCornerShape(2.dp)),
+                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(1.dp),
                                 ) {
                                     HudGlyph(
                                         icon = empireEventIcon(event.kind),
-                                        size = 15.dp,
+                                        size = 13.dp,
                                         tint = if (isDanger) HudColors.Alert else HudColors.Accent,
                                     )
-                                    VisorBadge(
-                                        text = event.kind.displayName,
-                                        color = eventColor,
-                                    )
-                                    Spacer(Modifier.weight(1f))
                                     VisorText(
                                         formatEventTime(event.timestamp, now),
-                                        style = VisorType.micro,
+                                        style = VisorType.micro.copy(fontSize = 7.5.sp, lineHeight = 9.sp),
                                         color = VisorColors.TextSecondary,
+                                        maxLines = 1,
                                     )
                                 }
-                                VisorText(
-                                    localizeEmpireEventText(event.title),
-                                    style = VisorType.label,
-                                    color = VisorColors.TextPrimary,
-                                    maxLines = 3,
-                                )
-                                if (event.detail.isNotBlank()) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                                ) {
                                     VisorText(
-                                        localizeEmpireEventText(event.detail),
-                                        style = VisorType.body,
+                                        localizeEmpireEventText(event.title),
+                                        style = VisorType.label.copy(
+                                            fontSize = 9.5.sp,
+                                            lineHeight = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = if (isDanger) Color(0xFFFFC2C2) else VisorColors.TextPrimary,
+                                        maxLines = 1,
+                                    )
+                                    val detail = localizeEmpireEventText(event.detail)
+                                    VisorText(
+                                        if (detail.isNotBlank()) "${event.kind.displayName} · $detail" else event.kind.displayName,
+                                        style = VisorType.micro.copy(fontSize = 8.sp, lineHeight = 9.5.sp),
                                         color = VisorColors.TextSecondary,
-                                        maxLines = 4,
+                                        maxLines = 1,
                                     )
                                 }
                                 if (event.battleId != null) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                        VisorSecondaryButton(
-                                            label = "БОЕВОЙ ОТЧЁТ",
-                                            accent = VisorColors.AccentPrimary,
-                                            leading = { HudGlyph(HudIcons.Target, 12.dp, HudColors.Accent) },
-                                            onClick = { onOpenBattleReport(event.battleId) },
-                                            modifier = Modifier.heightIn(min = 24.dp),
-                                        )
-                                    }
+                                    VisorSecondaryButton(
+                                        label = "ОТЧЁТ",
+                                        accent = VisorColors.AccentPrimary,
+                                        onClick = { onOpenBattleReport(event.battleId) },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                        modifier = Modifier.heightIn(min = 22.dp),
+                                    )
                                 }
                             }
                         }
@@ -5665,44 +5678,4 @@ private fun SystemAnomalyHoloLayer(
             }
         }
     }
-}
-
-/**
- * [V62e-4b] Нижний зазор для правых панелей: высота интерактивной части
- * нижнего дока (`ИМПЕРИЯ` / крыло) над нижним краем экрана плюс 8 dp.
- * Повторяет геометрию `UnifiedBottomDock` (`HudChrome.kt`) и масштаб
- * `HudOverlay` (`screenHeight / 640 * HUD-пресет`), не меняя сам док.
- */
-private fun bottomClearanceAboveDock(
-    tuner: HudTunerConfig,
-    screenHeight: androidx.compose.ui.unit.Dp,
-    hudScalePercent: Int,
-): androidx.compose.ui.unit.Dp {
-    val global = tuner.globalHudScale.coerceIn(0.70f, 1.40f)
-    val orbTune = tuner.dockOrb
-    val orbBaseDp = if (orbTune.width > 0f) orbTune.width else tuner.dockOrbSizeDp * tuner.dockOrbScale
-    val orbSizeDp = (orbBaseDp * orbTune.scale * global).coerceAtLeast(12f)
-    val orbOuterRadiusDp = orbSizeDp * 0.5f * 1.04f
-    val labelHeightDp = 13f * tuner.hudLabelTextScale
-    val orbCenterFromBottom = 5f + labelHeightDp + 2f + 6f +
-        orbTune.gap.coerceAtLeast(-2f) + orbOuterRadiusDp + tuner.dockOrbLiftDp.coerceIn(0f, 60f)
-    val dockHeightDp = orbCenterFromBottom + orbOuterRadiusDp + orbSizeDp * 0.55f + 46f
-    val rightWingTune = tuner.dockRightWing
-    val halfWidthDp = orbOuterRadiusDp + tuner.dockWingGapDp.coerceAtLeast(0f) +
-        tuner.dockWingWidthDp * tuner.dockWingScale + 16f
-    val rightFullBaseW = if (rightWingTune.width > 0f) rightWingTune.width else halfWidthDp * 2f
-    val rightPartH = (rightFullBaseW * (203f / 623f) *
-        (rightWingTune.scale * tuner.dockRightWingScale * global)).coerceAtLeast(36f)
-    val wingTopFromBottom = rightPartH - tuner.dockOffsetY -
-        tuner.dockRightWingOffsetY - rightWingTune.offsetY
-    val orbTopFromBottom = orbCenterFromBottom - tuner.dockOffsetY -
-        tuner.dockOrbOffsetY - orbTune.offsetY + orbSizeDp * 0.5f
-    val interactiveTop = maxOf(
-        wingTopFromBottom,
-        orbTopFromBottom,
-        dockHeightDp - orbCenterFromBottom - orbSizeDp * 0.5f,
-    ).coerceAtLeast(0f)
-    val overlayScale = (screenHeight.value / 640f).coerceIn(0.5f, 1.25f) *
-        HudScalePrefs.factor(hudScalePercent)
-    return (interactiveTop * overlayScale).dp + 8.dp
 }

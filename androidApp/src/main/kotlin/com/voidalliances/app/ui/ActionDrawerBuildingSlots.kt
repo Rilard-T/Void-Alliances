@@ -209,8 +209,8 @@ fun SlotActionContent(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
-                    .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
+                    .background(Color(0xFF0F1D2B).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                    .border(0.8.dp, Color(0xFF264359).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
                     .padding(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -253,8 +253,8 @@ fun SlotActionContent(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
-                        .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
+                        .background(Color(0xFF0F1D2B).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                        .border(0.8.dp, Color(0xFF264359).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
                         .padding(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {

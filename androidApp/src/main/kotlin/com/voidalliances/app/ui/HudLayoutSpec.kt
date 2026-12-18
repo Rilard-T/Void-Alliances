@@ -51,20 +51,19 @@ data class HudLayoutSpec(
                     HudWidthClass.STANDARD -> 128.dp
                     HudWidthClass.WIDE -> 140.dp
                 },
-                // [V62e-4b] Правая панель колонии — 42–46% ширины экрана
-                // (ориентир 340–380 dp на смартфоне в ландшафте): названия
-                // построек «ЛАБОРАТОРИЯ», «ТОРГОВЫЙ ПОСТ» и «ОРБИТАЛЬНАЯ
-                // ОБОРОНА» свободно помещаются без троеточий, а 3D-планета
-                // слева остаётся видимой и кликабельной.
+                // [V62e-5a] Временные шторки планет/сигналов — 340–380 dp
+                // (на 800 dp в ландшафте ~352–368 dp) с полноценным скроллом.
                 drawerMaxWidthFraction = when (widthClass) {
-                    HudWidthClass.NARROW -> 0.46f
+                    HudWidthClass.NARROW -> 0.56f
                     HudWidthClass.STANDARD -> 0.44f
-                    HudWidthClass.WIDE -> 0.42f
+                    HudWidthClass.WIDE -> 0.32f
                 },
+                // [V62e-5a] Правая панель БАЗЫ — 37–40% ширины экрана
+                // (~300–325 dp на смартфоне), не наползает на центральный док.
                 ownPlanetDrawerFraction = when (widthClass) {
-                    HudWidthClass.NARROW -> 0.46f
-                    HudWidthClass.STANDARD -> 0.44f
-                    HudWidthClass.WIDE -> 0.40f
+                    HudWidthClass.NARROW -> 0.40f
+                    HudWidthClass.STANDARD -> 0.39f
+                    HudWidthClass.WIDE -> 0.37f
                 },
                 drawerTwoColumns = maxWidth >= 600.dp,
                 modalMaxWidth = if (widthClass == HudWidthClass.WIDE) 640.dp else 560.dp,
