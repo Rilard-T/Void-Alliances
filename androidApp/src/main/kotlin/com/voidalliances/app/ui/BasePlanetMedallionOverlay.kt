@@ -1,10 +1,6 @@
 package com.voidalliances.app.ui
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -36,8 +32,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -45,6 +43,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,7 +56,10 @@ import com.voidalliances.app.ui.hud.tunerTarget
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.rememberProjectionFrame
 import com.voidalliances.core.economy.CaptureDamage
+import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Planet
+import com.voidalliances.core.tech.TechTreeState
 import java.util.Locale
 
 /**
@@ -83,6 +85,7 @@ fun PlanetBaseMedallionOverlay(
     showInfoButton: Boolean = true,
     drawerOpen: Boolean = false,
     labelInsets: WindowInsets = WindowInsets(0),
+    techTree: TechTreeState = TechTreeState(),
 ) {
     val density = LocalDensity.current
     val hudTuner = LocalHudTuner.current
@@ -103,16 +106,6 @@ fun PlanetBaseMedallionOverlay(
         animationSpec = tween(durationMillis = if (showCallouts) 280 else 160),
         label = "baseSlotMarkerAlpha",
     )
-    val pulse by rememberInfiniteTransition(label = "baseMedallionPulse").animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 850),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "baseMedallionPulseAlpha",
-    )
-
     BoxWithConstraints(modifier.fillMaxSize()) {
         val maxW = maxWidth
         val maxH = maxHeight
@@ -194,12 +187,31 @@ fun PlanetBaseMedallionOverlay(
             val holoCyanInner = Color(0xFFA8F6FF)
             val holoGlassCenter = Color(0xFF13486B).copy(alpha = 0.74f)
             val holoGlassEdge = Color(0xFF0A283D).copy(alpha = 0.70f)
+            val techLabLevel = planet.slots
+                .filter { it.type == BuildingType.TECH_LAB }
+                .maxOfOrNull { it.effectiveLevel } ?: 0
             planet.slots.forEachIndexed { index, slot ->
                 if (!isVisible(index)) return@forEachIndexed
                 key(planet.id, slot.slotId) {
                     val (posXPx, posYPx) = positionPx(index)
-                    val occupied = slot.type != null
-                    val constructing = occupied && (slot.isUpgrading || slot.level < 1)
+                    val slotType = slot.type
+                    val occupied = slotType != null
+                    val completesAt = slot.upgradeCompletesAt
+                    val constructing = occupied && completesAt != null
+                    val buildColor = if (slot.level < 1) Color(0xFF4CEBFF) else Color(0xFFFFB347)
+                    val progress: Float? = if (constructing && slotType != null && completesAt != null) {
+                        val totalMs = Economy.upgradeDurationSeconds(
+                            type = slotType,
+                            currentLevel = slot.level,
+                            hqLevel = planet.hqLevel,
+                            techLabLevel = techLabLevel,
+                            techTree = techTree,
+                        ).coerceAtLeast(1L) * 1000L
+                        val remainingMs = (completesAt - now).coerceAtLeast(0L)
+                        (1f - remainingMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        null
+                    }
                     val needsRepair = CaptureDamage.needsRepair(slot)
                     val ringColor = when {
                         needsRepair -> VisorColors.ProgressAttack
@@ -304,8 +316,9 @@ fun PlanetBaseMedallionOverlay(
                                         )
                                     }
                                 }
-                                val type = slot.type
+                                val type = slotType
                                 if (type != null) {
+                                    val vectorIcon = VisorIcons.buildingVectorIconOrNull(type)
                                     if (needsRepair) {
                                         Box(
                                             Modifier.offset(
@@ -317,6 +330,19 @@ fun PlanetBaseMedallionOverlay(
                                                 imageVector = VisorIcons.buildingIcon(type),
                                                 tint = VisorColors.Warning,
                                                 size = 18.dp * medTune.iconScale,
+                                            )
+                                        }
+                                    } else if (vectorIcon != null) {
+                                        Box(
+                                            Modifier.offset(
+                                                x = medTune.iconOffsetX.dp,
+                                                y = medTune.iconOffsetY.dp,
+                                            ),
+                                        ) {
+                                            VisorIcon(
+                                                imageVector = vectorIcon,
+                                                tint = holoCyanInner,
+                                                size = 20.dp * medTune.iconScale,
                                             )
                                         }
                                     } else {
@@ -333,25 +359,34 @@ fun PlanetBaseMedallionOverlay(
                                         )
                                     }
                                 }
-                                // Акцент выбранного/строящегося слота — тонкое кольцо поверх PNG.
-                                if (selected || constructing) {
+                                // [V62d-4] Прогресс-дуга строго по окружности базового
+                                // кольца (тот же центр и радиус): циан — стройка,
+                                // янтарь — апгрейд. Без активного таймера дуги нет.
+                                if (selected || progress != null) {
                                     Canvas(Modifier.matchParentSize()) {
                                         val r = size.minDimension / 2f
-                                        val c = Offset(size.width / 2f, size.height * 0.44f)
-                                        if (constructing) {
-                                            drawCircle(
-                                                color = VisorColors.Warning.copy(alpha = 0.30f + 0.55f * pulse),
-                                                radius = r * 0.94f,
-                                                center = c,
-                                                style = Stroke(1.6.dp.toPx()),
-                                            )
-                                        }
+                                        val c = Offset(size.width / 2f, size.height / 2f)
+                                        val ringRadius = r * 0.94f
                                         if (selected) {
                                             drawCircle(
                                                 color = ringColor.copy(alpha = 0.92f),
-                                                radius = r * 0.94f,
+                                                radius = ringRadius,
                                                 center = c,
                                                 style = Stroke(1.4.dp.toPx()),
+                                            )
+                                        }
+                                        if (progress != null) {
+                                            drawArc(
+                                                color = buildColor,
+                                                startAngle = -90f,
+                                                sweepAngle = 360f * progress,
+                                                useCenter = false,
+                                                topLeft = Offset(c.x - ringRadius, c.y - ringRadius),
+                                                size = Size(ringRadius * 2f, ringRadius * 2f),
+                                                style = Stroke(
+                                                    width = 2.2.dp.toPx(),
+                                                    cap = StrokeCap.Round,
+                                                ),
                                             )
                                         }
                                     }
@@ -382,6 +417,28 @@ fun PlanetBaseMedallionOverlay(
                                     ),
                                     color = Color(0xFFF4FBFF),
                                 )
+                            }
+                            if (constructing && completesAt != null) {
+                                Box(
+                                    Modifier
+                                        .padding(top = 1.dp)
+                                        .background(Color(0xFF07131E).copy(alpha = 0.88f), RoundedCornerShape(3.dp))
+                                        .border(0.8.dp, buildColor.copy(alpha = 0.55f), RoundedCornerShape(3.dp))
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    VisorText(
+                                        formatDuration((completesAt - now).coerceAtLeast(0L)),
+                                        style = VisorType.micro.copy(
+                                            fontSize = (8.5.sp * medTune.textScale.coerceIn(0.5f, 2f)),
+                                            lineHeight = (9.5.sp * medTune.textScale.coerceIn(0.5f, 2f)),
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                        color = buildColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Clip,
+                                    )
+                                }
                             }
                         } else {
                             // [V60b] Живой переключатель: PNG `hud_orbital_pin_empty` / стекло.

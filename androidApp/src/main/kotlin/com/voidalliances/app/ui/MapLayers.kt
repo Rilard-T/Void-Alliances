@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import com.voidalliances.app.ui.hud.HudAssetIcon
 import com.voidalliances.app.ui.hud.HudAssets
@@ -3387,6 +3388,7 @@ fun GalaxyMapLayer(
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(end = 12.dp, bottom = 92.dp)
                     .background(VisorColors.BgDeep.copy(alpha = 0.82f), RoundedCornerShape(2.dp))
                     .padding(horizontal = 5.dp, vertical = 2.dp),

@@ -1792,8 +1792,8 @@ fun PlanetBaseSplitPanel(
                                 drawerTune.textScale.coerceIn(0.5f, 2f)),
                         ),
                         color = VisorColors.TextDim,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 2,
+                        overflow = TextOverflow.Clip,
                         modifier = Modifier.weight(1f),
                     )
                     if (damagedCount > 0) {
@@ -1817,15 +1817,15 @@ fun PlanetBaseSplitPanel(
                         (production.metal + production.gas + production.crystals) * Economy.SECONDS_PER_HOUR
                     val storedTotal =
                         planet.resources.metal + planet.resources.gas + planet.resources.crystals
-                    // [V59b] Два утопленных колодца ДОБЫЧА / СКЛАД.
-                    Row(
+                    // [V62d-4] Два колодца ДОБЫЧА / СКЛАД друг под другом:
+                    // на узкой панели БАЗЫ ключевые цифры не обрезаются.
+                    Column(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Row(
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
                                 .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -1836,20 +1836,20 @@ fun PlanetBaseSplitPanel(
                             VisorText(
                                 "ДОБЫЧА: +${formatAmount(productionPerHourTotal)}/ч",
                                 style = VisorType.micro.copy(
-                                    fontSize = if (narrowDrawer) 9.sp else 9.5.sp,
-                                    lineHeight = 11.sp,
+                                    fontSize = if (narrowDrawer) 8.5.sp else 9.sp,
+                                    lineHeight = 10.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     letterSpacing = 0.15.sp,
                                 ),
                                 color = cyanFrame,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 2,
+                                overflow = TextOverflow.Clip,
                                 modifier = Modifier.weight(1f),
                             )
                         }
                         Row(
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .background(Color(0xFF0A1926).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
                                 .border(0.8.dp, Color(0xFF3D5B70).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -1860,14 +1860,14 @@ fun PlanetBaseSplitPanel(
                             VisorText(
                                 "СКЛАД: ${formatAmount(storedTotal)}",
                                 style = VisorType.micro.copy(
-                                    fontSize = if (narrowDrawer) 9.sp else 9.5.sp,
-                                    lineHeight = 11.sp,
+                                    fontSize = if (narrowDrawer) 8.5.sp else 9.sp,
+                                    lineHeight = 10.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     letterSpacing = 0.15.sp,
                                 ),
                                 color = Color(0xFFEAF7FF),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 2,
+                                overflow = TextOverflow.Clip,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -1925,7 +1925,7 @@ fun PlanetBaseSplitPanel(
                                         .fillMaxWidth()
                                         .weight(1f)
                                         .verticalScroll(rememberScrollState())
-                                        .padding(bottom = 4.dp),
+                                        .padding(bottom = 12.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     slotDetailContent(selectedSlot)
@@ -2368,14 +2368,24 @@ private fun BaseSlotRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            // [V60a] Готовая PNG-иконка постройки `ic_bldg_*`.
-            Image(
-                painter = painterResource(hudBuildingIconRes(type)),
-                contentDescription = null,
-                modifier = Modifier.width(18.dp).height(18.dp),
-                contentScale = ContentScale.Fit,
-                alpha = if (needsRepair) 0.75f else 1f,
-            )
+            // [V62d-4] Сканер, Лаборатория и Торговый пост — собственные
+            // векторные иконки; остальные типы остаются на PNG `ic_bldg_*`.
+            val vectorIcon = VisorIcons.buildingVectorIconOrNull(type)
+            if (vectorIcon != null) {
+                VisorIcon(
+                    imageVector = vectorIcon,
+                    tint = if (needsRepair) VisorColors.Warning else cyanBright,
+                    size = 18.dp,
+                )
+            } else {
+                Image(
+                    painter = painterResource(hudBuildingIconRes(type)),
+                    contentDescription = null,
+                    modifier = Modifier.width(18.dp).height(18.dp),
+                    contentScale = ContentScale.Fit,
+                    alpha = if (needsRepair) 0.75f else 1f,
+                )
+            }
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(1.5.dp),
@@ -2429,8 +2439,8 @@ private fun BaseSlotRow(
                             letterSpacing = 0.15.sp,
                         ),
                         color = Color(0xFF8AA8C4),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 2,
+                        overflow = TextOverflow.Clip,
                     )
                 }
             }
@@ -2439,7 +2449,11 @@ private fun BaseSlotRow(
                 // ускорение за VC — янтарный текст без сплошной жёлтой заливки.
                 val isSpeedup = slot.isUpgrading
                 HudPressSurface(
-                    onClick = { if (isSpeedup) onSpeedUp() else onUpgrade() },
+                    // [V62d-4] Без средств на складе не шлём запрос: предупреждение
+                    // уже показано в карточке, тост поверх планеты не нужен.
+                    onClick = {
+                        if (isSpeedup) onSpeedUp() else if (hasUpgradeRes) onUpgrade()
+                    },
                     modifier = Modifier
                         .heightIn(min = 24.dp, max = 27.dp)
                         .clip(buttonShape),

@@ -320,10 +320,8 @@ fun ActiveOperationsHud(
         // 5. Active fleets (transports, scouts, attacks, PvE raids, returning)
         state.fleets.forEach { mission ->
             val originName = state.planet(mission.originPlanetId)?.name?.uppercase(Locale.US) ?: "ПЛАНЕТА"
-            val targetName = mission.targetName?.uppercase(Locale.US)
-                ?: mission.targetPlanetId?.let { state.planet(it)?.name?.uppercase(Locale.US) }
-                ?: mission.targetAnomalyId?.let { state.anomaly(it)?.type?.displayName?.uppercase(Locale.US) ?: "АНОМАЛИЯ" }
-                ?: "ЦЕЛЬ"
+            val targetName = localizedMissionTargetName(state, mission)?.uppercase(Locale.US)
+                ?: mission.missionType.displayName.uppercase(Locale.US)
             val isArrived = mission.status == MissionStatus.ARRIVED
             val orbitRemaining = mission.orbitRemainingSeconds(now) * 1000L
             val isReturning = mission.status == MissionStatus.RETURNING

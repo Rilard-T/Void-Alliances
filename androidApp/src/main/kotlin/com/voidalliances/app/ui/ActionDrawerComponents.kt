@@ -9,6 +9,7 @@ import com.voidalliances.core.fleet.FlagshipVeterancy
 import com.voidalliances.core.fleet.WarpBeaconOps
 import com.voidalliances.core.economy.DropStepper
 import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
@@ -94,6 +95,36 @@ fun PlanetStock(resources: Resources, accent: Color) {
         style = VisorType.micro,
         color = accent,
     )
+}
+
+/**
+ * [V62d-4] Локализованное название цели миссии. Старые сейвы и события могли
+ * сохранить сырой `ASTEROID_CACHE` / `anomaly_cache`, поэтому сначала
+ * сопоставляем тип аномалии, затем имя планеты.
+ */
+fun localizedMissionTargetName(state: GameState?, mission: FleetMission): String? {
+    val anomalyId = mission.targetAnomalyId
+    if (anomalyId != null) {
+        state?.anomaly(anomalyId)?.type?.displayName?.let { return it }
+        val byId = AnomalyType.entries.firstOrNull {
+            anomalyId.contains(it.name, ignoreCase = true)
+        } ?: when {
+            anomalyId.contains("cache", ignoreCase = true) -> AnomalyType.ASTEROID_CACHE
+            anomalyId.contains("derelict", ignoreCase = true) -> AnomalyType.DERELICT_CRUISER
+            anomalyId.contains("ambush", ignoreCase = true) ||
+                anomalyId.contains("pirate", ignoreCase = true) -> AnomalyType.PIRATE_AMBUSH
+            else -> null
+        }
+        if (byId != null) return byId.displayName
+    }
+    val raw = mission.targetName?.takeIf { it.isNotBlank() }
+    if (raw != null) {
+        AnomalyType.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+            ?.let { return it.displayName }
+        if ('_' !in raw) return raw
+    }
+    mission.targetPlanetId?.let { id -> state?.planet(id)?.name?.let { return it } }
+    return null
 }
 
 /** Короткое русское название постройки для чипов и строк списка. */

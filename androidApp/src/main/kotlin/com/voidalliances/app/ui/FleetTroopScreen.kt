@@ -2050,7 +2050,7 @@ private fun takeTransportShips(ships: Map<ShipType, Int>, count: Int): Map<ShipT
 /** Строка рейса в пути: откуда → куда, груз или пустой перегон, таймер. */
 private fun transportRunLine(mission: FleetMission, state: GameState, now: Long): String {
     val origin = state.planet(mission.originPlanetId)?.name ?: mission.originPlanetId
-    val target = mission.targetName
+    val target = localizedMissionTargetName(state, mission)
         ?: mission.targetPlanetId?.let { state.planet(it)?.name ?: it }
         ?: "—"
     val timer = when (mission.status) {
@@ -2074,7 +2074,8 @@ private fun cargoLine(cargo: Resources): String {
 
 /** Позиция флагмана в миссии: тип миссии, цель и таймер. */
 private fun missionLine(mission: FleetMission, now: Long): String {
-    val target = mission.targetName ?: mission.targetPlanetId ?: mission.targetAnomalyId ?: "ЦЕЛЬ"
+    val target = localizedMissionTargetName(null, mission)
+        ?: mission.missionType.displayName
     val timer = when (mission.status) {
         MissionStatus.IN_TRANSIT -> "ПОЛЁТ ${formatDuration(mission.remainingSeconds(now) * 1000L)}"
         MissionStatus.ARRIVED -> "ОРБИТА ${formatDuration(mission.orbitRemainingSeconds(now) * 1000L)}"

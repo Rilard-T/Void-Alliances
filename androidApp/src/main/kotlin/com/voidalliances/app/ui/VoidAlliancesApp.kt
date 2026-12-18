@@ -1149,6 +1149,7 @@ fun VoidAlliancesApp(
                                     now = now,
                                     accent = accent,
                                     projection = baseProjection,
+                                    techTree = state.techTree,
                                     backdrop = false,
                                     // Панель справа не перекрывает сферу: выноски остаются.
                                     // [V25-01] Маркеры проявляются на хвосте baseBlend (0.35 -> 1).
@@ -2859,8 +2860,12 @@ fun VoidAlliancesApp(
             // `visorFrame` в `HudChrome.kt`.
 
             // --- Тосты ошибок: капсула с подложкой вне зоны «ОПЕРАЦИИ» -------
+            // [V62d-4] На БАЗЕ нехватка ресурсов уже показана красным в правой
+            // панели: не дублируем её плашкой поверх 3D-планеты.
+            val hideBaseResourceToast = scale == MapScale.BASE &&
+                error.orEmpty().contains("Не хватает ресурс", ignoreCase = true)
             AnimatedVisibility(
-                visible = error != null,
+                visible = error != null && !hideBaseResourceToast,
                 enter = fadeIn(tween(140)),
                 exit = fadeOut(tween(200)),
                 modifier = Modifier
@@ -2871,7 +2876,7 @@ fun VoidAlliancesApp(
                     // модалку и выглядел как молчаливое нажатие.
                     .zIndex(42f),
             ) {
-                error?.let { message ->
+                error?.takeUnless { hideBaseResourceToast }?.let { message ->
                     VisorToast(message = message, tone = VisorColors.Danger)
                 }
                 notice?.let { message ->
@@ -3002,7 +3007,8 @@ fun VoidAlliancesApp(
                                 selectedCitadel.name.ifBlank { "ПИРАТСКАЯ ЦИТАДЕЛЬ" }
                                     .uppercase(java.util.Locale.US)
                             selectedMission != null ->
-                                (selectedMission.targetName ?: selectedMission.missionType.name)
+                                (localizedMissionTargetName(state, selectedMission)
+                                    ?: selectedMission.missionType.displayName)
                                     .uppercase(java.util.Locale.US)
                             selectedStationedPlanet != null ->
                                 selectedStationedPlanet.name.uppercase(java.util.Locale.US)

@@ -309,8 +309,8 @@ fun SlotActionContent(
             sentenceCase(effect.description),
             style = VisorType.micro,
             color = VisorColors.TextDim,
-            maxLines = 3,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            maxLines = 8,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
         )
         VisorText("Сейчас: ${effect.current}", style = VisorType.micro, color = accent, maxLines = 2)
         if (!blockedByCap) {

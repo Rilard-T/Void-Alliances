@@ -1578,6 +1578,17 @@ object VisorIcons {
         BuildingType.ORBITAL_DEFENSE -> BuildingOrbitalDefense
     }
 
+    /**
+     * [V62d-4] Сканер, Лаборатория и Торговый пост получают собственные
+     * векторные иконки вместо общего PNG `ic_bldg_lab` (колба).
+     */
+    fun buildingVectorIconOrNull(type: BuildingType): ImageVector? = when (type) {
+        BuildingType.SCANNER -> BuildingScanner
+        BuildingType.TECH_LAB -> BuildingTechLab
+        BuildingType.TRADE_HUB -> BuildingTradeHub
+        else -> null
+    }
+
     // --- Навигация по карте галактики ---
 
     /** Дом: возврат к домашней системе и своим колониям. */

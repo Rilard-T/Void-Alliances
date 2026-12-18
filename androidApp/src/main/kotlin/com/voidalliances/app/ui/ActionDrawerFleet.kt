@@ -98,10 +98,8 @@ fun MissionFocusContent(
     onReturnToSystem: () -> Unit,
 ) {
     val originName = state.planet(mission.originPlanetId)?.name?.uppercase(Locale.US) ?: "ПЛАНЕТА"
-    val targetName = mission.targetName?.uppercase(Locale.US)
-        ?: mission.targetPlanetId?.let { state.planet(it)?.name?.uppercase(Locale.US) }
-        ?: mission.targetAnomalyId?.let { state.anomaly(it)?.type?.displayName?.uppercase(Locale.US) }
-        ?: "ЦЕЛЬ"
+    val targetName = localizedMissionTargetName(state, mission)?.uppercase(Locale.US)
+        ?: mission.missionType.displayName.uppercase(Locale.US)
     val isArrived = mission.status == MissionStatus.ARRIVED
     val isReturning = mission.status == MissionStatus.RETURNING
     val statusBadge = when {
@@ -334,12 +332,35 @@ fun StationedFleetFocusContent(
                 height = 3.dp,
             )
         }
-        VisorText(
-            FlagshipVeterancy.bonusLine(veteranXp),
-            style = VisorType.micro,
-            color = VisorColors.TextSecondary,
-            maxLines = 2,
-        )
+        val veteranBonus = FlagshipVeterancy.bonusLine(veteranXp)
+        if (veteranBonus != "БАЗОВЫЕ ПАРАМЕТРЫ") {
+            VisorText(
+                veteranBonus,
+                style = VisorType.micro,
+                color = VisorColors.TextSecondary,
+                maxLines = 2,
+            )
+        } else {
+            // [V62d-4] Под заголовком — реальные ТТХ флагмана из модели,
+            // а не пустая строка перед ценой улучшения.
+            VisorText("БАЗОВЫЕ ПАРАМЕТРЫ", style = VisorType.micro, color = VisorColors.TextSecondary)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorStatReadout(VisorIcons.StatHull, flagship.stats.hp, VisorColors.TextDim)
+                VisorStatReadout(VisorIcons.StatDamage, flagship.stats.damage, VisorColors.TextDim)
+                VisorStatReadout(VisorIcons.StatSpeed, flagship.stats.speed, VisorColors.TextDim)
+            }
+            VisorText(
+                "АНГАР: ${FlagshipHangar.capacitySlots(flagship.tier)} СЛОТОВ · " +
+                    "ДЕСАНТ: ${formatAmount(flagship.stats.troopCapacity)}",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+                maxLines = 2,
+            )
+        }
         // [BTL-03] Повреждённый флагман: ремонт и блокировка боевых вылетов.
         if (flagshipCondition != null && flagshipCondition.damaged) {
             val underRepair = flagshipCondition.isUnderRepair(now)
