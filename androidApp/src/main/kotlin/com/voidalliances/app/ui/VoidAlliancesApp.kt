@@ -652,10 +652,11 @@ fun VoidAlliancesApp(
         selectedSystemId = target.systemId
         clearSelection()
         if (scale == MapScale.BASE) {
-            // [V38-03] Смена колонии на уже открытой БАЗЕ: плавный подход без
-            // мгновенной посадки камеры.
+            // [V63c] Смена колонии на уже открытой БАЗЕ: панель не прячем и
+            // токен подлёта не крутим, чтобы не было мигания панели/кадра.
+            // В одной системе камера плавно летит baseA -> baseB, в другой —
+            // StarSystem3DView мгновенно ставит снап новой планеты.
             baseEntrySnap = false
-            baseApproachToken++
         } else if (scale == MapScale.SYSTEM) {
             baseEntrySnap = false
             approachPlanetId = target.id

@@ -162,7 +162,22 @@ fun StarSystem3DView(
     // [UX-03] Стартовое приближение `× 1.28` уже включено в `OVERVIEW_DISTANCE`,
     // поэтому отдельный `applyZoom` больше не нужен: двойное приближение
     // давало разный масштаб системы до и после выхода с БАЗЫ.
-    LaunchedEffect(activeSystemId) { renderer.resetToOverview(basePlanetId) }
+    // [V63c] Смена колонии < > сразу на БАЗЕ: в одной системе — плавный
+    // перелёт baseA -> baseB без сброса в overview; в другой системе —
+    // мгновенный снап камеры к новой планете, без кадра карты/пустого космоса.
+    var lastBaseSystemId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(activeSystemId) {
+        val previousSystemId = lastBaseSystemId
+        val switchingColonySystem = basePlanetId != null &&
+            previousSystemId != null && previousSystemId != activeSystemId
+        if (switchingColonySystem) {
+            renderer.resetToOverview(null)
+            renderer.snapToBase(basePlanetId)
+        } else {
+            renderer.resetToOverview(basePlanetId)
+        }
+        lastBaseSystemId = activeSystemId
+    }
     // [V25-01] Единый бесшовный зум к своей колонии и плавный возврат.
     // [V26-03] Токен подлёта повторяет запрос даже для той же колонии.
     // [V38-03] Запрос БАЗЫ идёт ДО фокуса камеры: снимок кадра ставит режим

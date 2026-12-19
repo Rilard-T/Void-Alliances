@@ -176,8 +176,11 @@ class StarSystemRenderer(
     @Volatile var baseSnapRequested: Boolean = false
     // [V55] Чистая матрица вертикального спина планеты (`axialTiltDeg = 0`, `roll = 0`).
     private val basePlanetRot = FloatArray(16)
-    // [V57] Матрица орбитальных дуг БАЗЫ: строго `Rx(19°)` без `Ry(yaw)` слева.
-    private val baseOrbitRot = FloatArray(16)
+    // [V63c] Планета, с которой идёт плавный перелёт `baseA -> baseB` в одной
+    // системе: её сфера остаётся видимой до конца перехода, чтобы не было кадра
+    // с пустым космосом.
+    @Volatile private var baseSwitchFromPlanetId: String? = null
+    private var baseSwitchFromYawDeg: Float = 0f
     // [V43] Идёт выход с БАЗЫ: страховка повторного подлёта не срабатывает.
     private var baseExiting: Boolean = false
     // [V27-01] Вход на БАЗУ без подлёта (из ГАЛАКТИКИ/ИМПЕРИИ): камера
@@ -320,12 +323,6 @@ class StarSystemRenderer(
     private val planetPositionsBuf = ArrayList<FloatArray>(8)
     private val missionPosesBuf = ArrayList<ShipPose?>(8)
     private val stationedPosesBuf = ArrayList<ShipPose?>(8)
-    // [V26-09] Декоративные корабли гарнизона (без флагмана): фиксированный
-    // пул поз и кэш id, поэтому в `onDrawFrame` нет аллокаций матриц/буферов.
-    private val escortPoses = Array(ESCORT_DECOR_COUNT) {
-        ShipPose(FloatArray(3), FloatArray(3), Rgba(0.35f, 0.85f, 1f), CombatantType.FIGHTER)
-    }
-    private val escortIdsByPlanet = HashMap<String, Array<String>>()
     private val nozzleWorld = FloatArray(EngineGlowCatalog.MAX_NOZZLES * 3)
     private val beamStart = FloatArray(3)
     private val beamEnd = FloatArray(3)
@@ -429,16 +426,21 @@ class StarSystemRenderer(
         markActive()
         if (planetId != null) {
             if (planetId == basePlanetId &&
-                (cameraController.pose.baseBlend >= 0.999f || cameraController.isTransitioning)
+                (pendingBaseSnap || cameraController.pose.baseBlend >= 0.999f || cameraController.isTransitioning)
             ) return
             if (cameraController.pose.baseBlend <= 0.001f) cameraController.saveZoom()
             // [A1/V48] Угол спина сбрасывается только при реальном входе на
             // планету (другая планета или выход из СИСТЕМЫ). Повторный вызов с
             // той же планетой и рекомпозиции вкладок не откатывают поворот.
+            val previousBasePlanetId = basePlanetId
+            val switchingOnBase = previousBasePlanetId != null && previousBasePlanetId != planetId &&
+                cameraController.pose.baseBlend > 0.5f && !baseExiting
             val enteringBase = basePlanetId != planetId ||
                 cameraController.pose.baseBlend <= 0.001f || baseExiting
+            if (switchingOnBase) baseSwitchFromYawDeg = basePlanetYawDeg
             basePlanetId = planetId
             baseExiting = false
+            baseSwitchFromPlanetId = if (switchingOnBase) previousBasePlanetId else null
             if (enteringBase) {
                 basePlanetYawDeg = 0f
                 spinOwnerPlanetId = planetId
@@ -468,6 +470,7 @@ class StarSystemRenderer(
         basePlanetId = planetId
         pendingBaseSnap = true
         baseExiting = false
+        baseSwitchFromPlanetId = null
         // [A1/V48] Спин начинается с нуля только при новом входе на планету;
         // повторная посадка на ту же открытую планету сохраняет угол.
         if (enteringBase) {
@@ -519,6 +522,7 @@ class StarSystemRenderer(
             cameraController.pose.baseBlend >= 0.5f
         basePlanetId = null
         baseExiting = false
+        baseSwitchFromPlanetId = null
         if (!keepSpin) {
             basePlanetYawDeg = 0f
             spinOwnerPlanetId = null
@@ -551,6 +555,7 @@ class StarSystemRenderer(
         // повторно к планете, а просто уходим в обзор системы.
         if (cameraController.pose.baseBlend > 0.001f || basePlanetId != null) {
             pullBackPlanetId = null
+            baseSwitchFromPlanetId = null
             baseExiting = true
             // [V27-01] Выход с БАЗЫ идёт одним плавным кадром: базовая
             // примесь гасится, звезда проявляется, дистанция растёт до обзора.
@@ -627,6 +632,7 @@ class StarSystemRenderer(
         pullBackPlanetId = null
         basePlanetId = null
         baseExiting = false
+        baseSwitchFromPlanetId = null
         cameraController.forgetSavedZoom()
         cameraController.resetOverview()
     }
@@ -763,7 +769,7 @@ class StarSystemRenderer(
         // Это бывает при входе из ГАЛАКТИКИ/ИМПЕРИИ, когда сброс обзора и
         // запрос зума приходят в одном кадре. Зум взводится заново.
         if (basePlanetId != null && !cameraController.isTransitioning &&
-            cameraController.pose.baseBlend < 0.999f && !baseExiting
+            cameraController.pose.baseBlend < 0.999f && !baseExiting && !pendingBaseSnap
         ) {
             cameraController.zoomTo(baseOrbitDistance())
             startBaseAnim(1f, BASE_APPROACH_MS)
@@ -774,8 +780,9 @@ class StarSystemRenderer(
         if (pendingBaseSnap) {
             pendingBaseSnap = false
             if (baseIdx >= 0) {
+                val panelFraction = (abs(baseShiftNdc()) / 0.9f).coerceIn(0.2f, 0.5f)
                 cameraController.snapTo(
-                    CameraGoal.BasePlanet(basePlanetId ?: "", 0.34f),
+                    CameraGoal.BasePlanet(basePlanetId ?: "", panelFraction),
                 )
                 cameraController.setShiftTarget(baseShiftNdc())
             }
@@ -899,6 +906,10 @@ class StarSystemRenderer(
         if (cameraController.isSettling) markActive()
         val camPose = cameraController.pose
         val baseBlend = camPose.baseBlend
+        // [V63c] Перелёт `baseA -> baseB` завершён: старая сфера больше не нужна.
+        if (baseSwitchFromPlanetId != null && !cameraController.isTransitioning) {
+            baseSwitchFromPlanetId = null
+        }
         // Конец выхода с `БАЗЫ`: режим снимается только когда камера уже
         // отлетела, иначе огромная планета вспыхивает по центру кадра.
         if (baseIdx >= 0 && baseBlend <= 0.001f && basePlanetId != null &&
@@ -1097,9 +1108,15 @@ class StarSystemRenderer(
         GLES30.glFrontFace(GLES30.GL_CCW)
         // Planets: static positions on orbit rings.
         planets.forEachIndexed { index, planet ->
+            // [V63c] При плавном перелёте `baseA -> baseB` в одной системе
+            // старая планета остаётся видимой до конца перехода: иначе первый
+            // кадры показывали пустой космос, пока камера летит к новой колонии.
+            val switchingFrom = index != baseIdx && baseSwitchFromPlanetId != null &&
+                baseSwitchFromPlanetId == planet.id && cameraController.isTransitioning
             // [V25-01] На ближнем зуме остальные планеты уже вне кадра:
             // их не рисуем, чтобы оставить чистый космос.
-            if (index != baseIdx && (baseBlend > 0.7f || overviewReveal < 0.5f)) return@forEachIndexed
+            if (index != baseIdx && !switchingFrom && (baseBlend > 0.7f || overviewReveal < 0.5f)) return@forEachIndexed
+            val baseStyled = index == baseIdx || switchingFrom
             // [V25-01] На БАЗЕ выбранная планета может идти с DEV-косметикой.
             val renderPlanet = if (index == baseIdx && basePlanet != null) basePlanet else planet
             val pos = planetPositions[index]
@@ -1117,18 +1134,19 @@ class StarSystemRenderer(
             val tiltDeg = 15f + ((renderPlanet.id.hashCode() and 0x7fffffff) % 9)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.translateM(modelMatrix, 0, px, py, pz)
-            if (index == baseIdx) {
+            if (baseStyled) {
                 // [V55] Планетарный просмотр (БАЗА и чужие/нейтральные планеты):
                 // строго вертикальная ось (`axialTiltDeg = 0f`, `roll = 0f`),
                 // вращение только вокруг вертикальной оси Y `(0, 1, 0)`.
-                Matrix.rotateM(modelMatrix, 0, basePlanetYawDeg, 0f, 1f, 0f)
+                val baseYaw = if (index == baseIdx) basePlanetYawDeg else baseSwitchFromYawDeg
+                Matrix.rotateM(modelMatrix, 0, baseYaw, 0f, 1f, 0f)
             } else {
                 Matrix.rotateM(modelMatrix, 0, tiltDeg, 1f, 0f, 0f)
                 Matrix.rotateM(modelMatrix, 0, spinDeg, 0f, 1f, 0f)
             }
             // [V44] Крупные планеты: радиус из тюнера. На `БАЗЕ` масштаб
             // плавно возвращается к `1`, пока камера летит к планете.
-            val planetRadius = planetRenderRadius(index == baseIdx, baseBlend)
+            val planetRadius = planetRenderRadius(baseStyled, baseBlend)
             Matrix.scaleM(modelMatrix, 0, planetRadius, planetRadius, planetRadius)
             Matrix.multiplyMM(planetMvp, 0, vpMatrix, 0, modelMatrix, 0)
             planetProgram.use()
@@ -1143,7 +1161,7 @@ class StarSystemRenderer(
             val ln = sqrt(px * px + py * py + pz * pz).coerceAtLeast(1e-3f)
             planetProgram.setVec3("uLightDir", -px / ln, -py / ln, -pz / ln)
             // [V43-final] На БАЗЕ свет плавно уходит в «геройский» по `baseBlend`.
-            val planetBaseBlend = if (index == baseIdx) baseBlend else 0f
+            val planetBaseBlend = if (baseStyled) baseBlend else 0f
             planetProgram.setVec3("uLightDirBase", heroLightDir[0], heroLightDir[1], heroLightDir[2])
             planetProgram.setFloat("uBaseBlend", planetBaseBlend)
             planetProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
@@ -1156,7 +1174,7 @@ class StarSystemRenderer(
             planetProgram.setInt("uHasEmissive", if (emissiveMap != null) 1 else 0)
             planetProgram.setInt("uHasSpecular", if (specularMap != null) 1 else 0)
             // [V25-01] На БАЗЕ уважаем ручной пресет свечения из настроек.
-            val baseEmissive = if (index == baseIdx) PlanetLightSettings.emissive else 1f
+            val baseEmissive = if (baseStyled) PlanetLightSettings.emissive else 1f
             planetProgram.setFloat("uEmissiveStrength", textures.emissiveStrength * baseEmissive)
             // [V44] Ambient из тюнера: `0.14` по умолчанию, теневая треть читается.
             planetProgram.setFloat("uAmbient", tuner.baseAmbient)
@@ -1204,7 +1222,10 @@ class StarSystemRenderer(
         // Ось вращения и атмосфера читают глубину, но не пишут её: сфера планеты
         // честно перекрывает всё, что за ней.
         planets.forEachIndexed { index, planet ->
-            if (index != baseIdx && (baseBlend > 0.7f || overviewReveal < 0.5f)) return@forEachIndexed
+            val switchingFrom = index != baseIdx && baseSwitchFromPlanetId != null &&
+                baseSwitchFromPlanetId == planet.id && cameraController.isTransitioning
+            if (index != baseIdx && !switchingFrom && (baseBlend > 0.7f || overviewReveal < 0.5f)) return@forEachIndexed
+            val baseStyled = index == baseIdx || switchingFrom
             val pos = planetPositions[index]
             val px = pos[0]
             val py = pos[1]
@@ -1213,11 +1234,11 @@ class StarSystemRenderer(
 
             // Visible rotation axis (tilted 15-23 deg) so spin reads separately from orbit.
             // [V25-01] На ближнем зуме ось убирается: остаётся чистая сфера.
-            val axisBlend = if (index == baseIdx) 1f - baseBlend else systemDetail
+            val axisBlend = if (baseStyled) 1f - baseBlend else systemDetail
             val tiltRad = Math.toRadians(tiltDeg.toDouble())
             val axisY = kotlin.math.cos(tiltRad).toFloat()
             val axisZ = kotlin.math.sin(tiltRad).toFloat()
-            val pole = planetRenderRadius(index == baseIdx, baseBlend) * 1.45f
+            val pole = planetRenderRadius(baseStyled, baseBlend) * 1.45f
             val axisStart = floatArrayOf(px, py + axisY * pole, pz + axisZ * pole)
             val axisEnd = floatArrayOf(px, py - axisY * pole, pz - axisZ * pole)
             GLES30.glEnable(GLES30.GL_BLEND)
@@ -1233,13 +1254,13 @@ class StarSystemRenderer(
                 GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
                 Matrix.setIdentityM(planetModel, 0)
                 Matrix.translateM(planetModel, 0, px, py, pz)
-                val haloRadius = planetRenderRadius(index == baseIdx, baseBlend)
+                val haloRadius = planetRenderRadius(baseStyled, baseBlend)
                 Matrix.scaleM(planetModel, 0, haloRadius, haloRadius, haloRadius)
                 System.arraycopy(planetModel, 0, atmosphereModel, 0, 16)
                 Matrix.scaleM(atmosphereModel, 0, 1.08f, 1.08f, 1.08f)
                 Matrix.multiplyMM(atmosphereMvp, 0, vpMatrix, 0, atmosphereModel, 0)
                 val ln = sqrt(px * px + py * py + pz * pz).coerceAtLeast(1e-3f)
-                val atmBlend = if (index == baseIdx) smoothstep01(baseBlend) else 0f
+                val atmBlend = if (baseStyled) smoothstep01(baseBlend) else 0f
                 val atmLx = (-px / ln) + (heroLightDir[0] - (-px / ln)) * atmBlend
                 val atmLy = (-py / ln) + (heroLightDir[1] - (-py / ln)) * atmBlend
                 val atmLz = (-pz / ln) + (heroLightDir[2] - (-pz / ln)) * atmBlend
@@ -1290,81 +1311,11 @@ class StarSystemRenderer(
             }
         }
 
-        // [V57] Орбитальные дуги `БАЗЫ`: 2 тончайшие сплошные гладкие светящиеся
-        // дуги со строго фиксированной матрицей плоскости `Rx(19°)` (БЕЗ `Ry(yaw)`
-        // слева!), поэтому при любом `basePlanetYawDeg` (`0°..360°`) оба эллипса
-        // остаются идеально горизонтальными (`0°` бокового завала по Z).
-        if (baseIdx >= 0 && baseBlend > 0.35f) {
-            val pPos = planetPositions.getOrNull(baseIdx)
-            val patrolPlanet = basePlanet
-            if (pPos != null && patrolPlanet != null) {
-                val appear = ((baseBlend - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                var ids = escortIdsByPlanet[patrolPlanet.id]
-                if (ids == null) {
-                    ids = Array(BASE_ORBIT_ARC_COUNT) { "patrol_${patrolPlanet.id}_$it" }
-                    escortIdsByPlanet[patrolPlanet.id] = ids
-                }
-                // [V57] Строго `Rx(19°)` без умножения на `Ry(yaw)` слева.
-                Matrix.setIdentityM(baseOrbitRot, 0)
-                Matrix.rotateM(baseOrbitRot, 0, BASE_ORBIT_ARC_TILT_X_DEG, 1f, 0f, 0f)
-
-                val planetVisualR = planetRenderRadius(true, baseBlend)
-                val innerArcR = planetVisualR * 1.46f
-                val outerArcR = planetVisualR * 1.78f
-                drawLocalOrbitRing(
-                    center = pPos,
-                    rotation = baseOrbitRot,
-                    radius = innerArcR,
-                    alpha = 0.34f * appear,
-                    dash = 0f,
-                )
-                drawLocalOrbitRing(
-                    center = pPos,
-                    rotation = baseOrbitRot,
-                    radius = outerArcR,
-                    alpha = 0.24f * appear,
-                    dash = 0f,
-                )
-                val patrolSec = simulationSeconds(now)
-                val yawRad = Math.toRadians(basePlanetYawDeg.toDouble())
-                for (i in 0 until BASE_ORBIT_ARC_COUNT) {
-                    val orbitRadius = if (i == 0) innerArcR else outerArcR
-                    val direction = if (i % 2 == 0) 1f else -1f
-                    val speed = 0.16f + 0.045f * i
-                    // [V57] Угол `yaw` + орбитальное движение применяются только
-                    // к патрульным кораблям ВНУТРИ плоскости `Rx(19°) * Ry(shipAngle)`.
-                    val shipAngle = (patrolSec * speed * direction + i * 1.7 - yawRad).toFloat()
-                    val cosA = cos(shipAngle)
-                    val sinA = sin(shipAngle)
-                    val localX = cosA * orbitRadius
-                    val localZ = sinA * orbitRadius
-                    val escort = escortPoses[i]
-                    escort.pos[0] = pPos[0] + baseOrbitRot[0] * localX + baseOrbitRot[8] * localZ
-                    escort.pos[1] = pPos[1] + baseOrbitRot[1] * localX + baseOrbitRot[9] * localZ
-                    escort.pos[2] = pPos[2] + baseOrbitRot[2] * localX + baseOrbitRot[10] * localZ
-                    val fwdX = -sinA * direction
-                    val fwdZ = cosA * direction
-                    escort.fwd[0] = baseOrbitRot[0] * fwdX + baseOrbitRot[8] * fwdZ
-                    escort.fwd[1] = baseOrbitRot[1] * fwdX + baseOrbitRot[9] * fwdZ
-                    escort.fwd[2] = baseOrbitRot[2] * fwdX + baseOrbitRot[10] * fwdZ
-                    escort.color = PATROL_HULL_COLOR
-                    val patrolScale = systemShipScale(CombatantType.FIGHTER) * (0.16f + 0.02f * i)
-                    val drawScale = patrolScale * appear
-                    if (drawScale < 0.001f) continue
-                    drawShipModel(
-                        shipProgram = shipProgram,
-                        pose = escort,
-                        currentAccent = currentAccent,
-                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-                        nowMs = now,
-                        scaleOverride = drawScale,
-                        lightOverride = heroLightDir,
-                        basePatrol = true,
-                        enginesEnabled = false,
-                        matte = true,
-                    )
-                }
-            }
+        // [V63c] Декоративные патрули и орбитальные дуги БАЗЫ убраны полностью:
+        // они засоряли орбиту планеты. Остаются только реальные флоты в полёте
+        // и флагманы на орбитах (выше), а также выноски слотов и сама сфера.
+        if (systemDetail > 0.4f && !hideSystemOverlays) {
+            drawAnomalyOrbitProcedureVfx(missions, missionPoses, anomalies, now, eyeX, eyeY, eyeZ)
         }
 
         // Предпрыжковое окно 5–10 с: подсвечиваем точку выхода в варп на границе
@@ -1636,9 +1587,13 @@ class StarSystemRenderer(
         slots.forEachIndexed { i, slot ->
             val type = slot.type ?: return@forEachIndexed
             if (slot.level <= 0 && !slot.isUpgrading) return@forEachIndexed
+            // [V63c] Орбитальный слот обороны больше не рисуется серым плоским
+            // процедурным мешем `TURRET` на сфере (артефакт «прямоугольник»
+            // рядом с пином `УР. N`). Слот остаётся только как 2D-выноска.
+            if (slot.isOrbitalSlot) return@forEachIndexed
 
-            // [V11-11] ПВО стоит на поверхности: тот же якорь, что у её выноски.
-            val dir = if (slot.isOrbitalSlot) GEOSTATIONARY_LOCAL_DIR else SceneLayout.slotDirection(i)
+            // [V11-11] ПВО/здания стоят на поверхности: тот же якорь, что у выноски.
+            val dir = SceneLayout.slotDirection(i)
             System.arraycopy(planetModel, 0, surfaceModel, 0, 16)
             // Втапливаем основание в единичную сферу, чтобы здания не висли.
             Matrix.translateM(surfaceModel, 0, dir[0] * 0.985f, dir[1] * 0.985f, dir[2] * 0.985f)
@@ -1660,7 +1615,6 @@ class StarSystemRenderer(
             Matrix.multiplyMM(surfaceMvp, 0, vpMatrix, 0, surfaceModel, 0)
 
             val meshKey = when {
-                slot.isOrbitalSlot -> MeshKeys.TURRET
                 type == BuildingType.HQ -> MeshKeys.BUILDING_HQ
                 type == BuildingType.METAL_MINE ||
                     type == BuildingType.GAS_EXTRACTOR ||
@@ -1674,7 +1628,6 @@ class StarSystemRenderer(
             sp.setMat4("uMvp", surfaceMvp)
             sp.setMat4("uModel", surfaceModel)
             when (meshKey) {
-                MeshKeys.TURRET -> sp.setVec3("uColor", 0.66f, 0.74f, 0.86f)
                 MeshKeys.BUILDING_HQ -> sp.setVec3("uColor", 0.62f, 0.72f, 0.85f)
                 MeshKeys.BUILDING_MINE -> sp.setVec3("uColor", 0.74f, 0.58f, 0.40f)
                 MeshKeys.BUILDING_YARD -> sp.setVec3("uColor", 0.56f, 0.66f, 0.76f)
@@ -2662,6 +2615,146 @@ class StarSystemRenderer(
     }
 
     /**
+     * [V63c] Сдержанная 3D-индикация орбитальной процедуры на аномалии.
+     *
+     * Мирная цель: пульсирующее циановое свечение, тонкий вертикальный луч и
+     * расходящееся кольцо сканирования. Боевая цель: короткие периодические
+     * трассеры от прибывшего флота к аномалии и вспышка в точке попадания.
+     * Используются существующие `beam`/`glow`/`ring` без правки шейдеров.
+     */
+    private fun drawAnomalyOrbitProcedureVfx(
+        missions: List<FleetMission>,
+        missionPoses: List<ShipPose?>,
+        anomalies: List<SpaceAnomaly>,
+        nowMs: Long,
+        eyeX: Float,
+        eyeY: Float,
+        eyeZ: Float,
+    ) {
+        var stateReady = false
+        fun beginDraw() {
+            if (stateReady) return
+            stateReady = true
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+            GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+            GLES30.glDepthMask(false)
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            GLES30.glDisable(GLES30.GL_CULL_FACE)
+        }
+        missions.forEachIndexed { index, mission ->
+            if (mission.status != MissionStatus.ARRIVED) return@forEachIndexed
+            val anomalyId = mission.targetAnomalyId ?: return@forEachIndexed
+            val anomalyIndex = anomalies.indexOfFirst { it.id == anomalyId }
+            if (anomalyIndex < 0) return@forEachIndexed
+            val anomaly = anomalies[anomalyIndex]
+            if (!anomaly.isActiveAt(nowMs)) return@forEachIndexed
+            val pose = missionPoses.getOrNull(index) ?: return@forEachIndexed
+            val target = anomalyWorldPos(anomaly, anomalyIndex)
+            if (anomaly.isPeaceful) {
+                beginDraw()
+                val pulse = 0.5f + 0.5f * sin(((nowMs % 1600L) / 1600f) * TWO_PI)
+                val scanColor = PROCEDURE_SCAN_CYAN
+                glowCenter[0] = target[0]
+                glowCenter[1] = target[1]
+                glowCenter[2] = target[2]
+                drawGlowBillboard(
+                    center = glowCenter,
+                    size = 0.46f + 0.14f * pulse,
+                    color = scanColor,
+                    intensity = 0.28f + 0.30f * pulse,
+                    falloff = 2.6f,
+                    viewProj = vpMatrix,
+                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                )
+                beamStart[0] = target[0]
+                beamStart[1] = target[1] - 0.48f
+                beamStart[2] = target[2]
+                beamEnd[0] = target[0]
+                beamEnd[1] = target[1] + 0.64f
+                beamEnd[2] = target[2]
+                drawBeam(beamStart, beamEnd, 0.016f, scanColor, 0.28f + 0.34f * pulse, vpMatrix)
+                val ringPhase = ((nowMs % 1900L) / 1900f)
+                val ringRadius = 0.18f + 0.34f * ringPhase
+                val ringAlpha = (1f - ringPhase) * (0.32f + 0.26f * pulse)
+                drawAnomalyScanRing(target, ringRadius, scanColor, ringAlpha)
+            } else {
+                val seed = mission.missionId.hashCode() and 0x7fffffff
+                val cycleMs = 1500L + (seed % 400).toLong()
+                val burstMs = 240L
+                val phaseMs = (nowMs + seed) % cycleMs
+                if (phaseMs >= burstMs) return@forEachIndexed
+                beginDraw()
+                val k = phaseMs / burstMs.toFloat()
+                val flash = (1f - k) * (1f - k)
+                val fireColor = PROCEDURE_FIRE_WARM
+                val startX = pose.pos[0]
+                val startY = pose.pos[1]
+                val startZ = pose.pos[2]
+                val endX = target[0]
+                val endY = target[1]
+                val endZ = target[2]
+                beamStart[0] = startX
+                beamStart[1] = startY
+                beamStart[2] = startZ
+                beamEnd[0] = endX
+                beamEnd[1] = endY
+                beamEnd[2] = endZ
+                drawBeam(beamStart, beamEnd, 0.012f, fireColor, 0.20f + 0.35f * flash, vpMatrix)
+                val head = k.coerceIn(0.04f, 1f)
+                val tail = (head - 0.16f).coerceAtLeast(0f)
+                beamStart[0] = startX + (endX - startX) * tail
+                beamStart[1] = startY + (endY - startY) * tail
+                beamStart[2] = startZ + (endZ - startZ) * tail
+                beamEnd[0] = startX + (endX - startX) * head
+                beamEnd[1] = startY + (endY - startY) * head
+                beamEnd[2] = startZ + (endZ - startZ) * head
+                drawBeam(beamStart, beamEnd, 0.022f, fireColor, 0.85f * flash, vpMatrix)
+                glowCenter[0] = endX
+                glowCenter[1] = endY
+                glowCenter[2] = endZ
+                drawGlowBillboard(
+                    center = glowCenter,
+                    size = 0.18f + 0.16f * flash,
+                    color = fireColor,
+                    intensity = 0.65f * flash,
+                    falloff = 2.4f,
+                    viewProj = vpMatrix,
+                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                )
+            }
+        }
+        if (stateReady) {
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            GLES30.glDepthMask(true)
+        }
+    }
+
+    /** [V63c] Кольцо сканирования аномалии в плоскости эклиптики. */
+    private fun drawAnomalyScanRing(
+        center: FloatArray,
+        radius: Float,
+        color: Rgba,
+        alpha: Float,
+    ) {
+        if (alpha <= 0.01f) return
+        val ringProgram = programs?.ring ?: return
+        val m = ringModel
+        Matrix.setIdentityM(m, 0)
+        Matrix.translateM(m, 0, center[0], center[1], center[2])
+        Matrix.scaleM(m, 0, radius, 1f, radius)
+        val mvp = ringMvp
+        Matrix.multiplyMM(mvp, 0, vpMatrix, 0, m, 0)
+        ringProgram.use()
+        ringProgram.setMat4("uMvp", mvp)
+        ringProgram.setMat4("uModel", m)
+        ringProgram.setVec3("uColor", color.r, color.g, color.b)
+        ringProgram.setFloat("uAlpha", alpha)
+        ringProgram.setFloat("uDash", 0f)
+        meshCache.get(MeshKeys.RING).draw()
+    }
+
+    /**
      * [V39-02] Иконки событий/аномалий финальным проходом без теста глубины.
      *
      * Маркеры стоят на эклиптике и раньше проваливались под линии орбит и
@@ -2932,6 +3025,10 @@ class StarSystemRenderer(
 
         /** [A3] Корпус патруля БАЗЫ: тёмная сталь с холодным голубым оттенком. */
         val PATROL_HULL_COLOR = Rgba(0.34f, 0.42f, 0.52f)
+
+        /** [V63c] Цвета индикации орбитальной процедуры на аномалиях. */
+        private val PROCEDURE_SCAN_CYAN = Rgba(0.36f, 0.88f, 1f)
+        private val PROCEDURE_FIRE_WARM = Rgba(1f, 0.46f, 0.24f)
 
         /** [V26-09] Масштаб декоративного корабля от масштаба носителя (~0.48×). */
         const val ESCORT_SCALE_FACTOR = 0.48f
