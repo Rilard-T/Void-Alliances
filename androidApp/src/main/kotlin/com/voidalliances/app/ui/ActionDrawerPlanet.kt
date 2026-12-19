@@ -743,12 +743,16 @@ fun RemotePlanetActionContent(
         }
     }
     // Живые счётчики кораблей: орбита планеты + загруженный ангар флагмана.
-    LaunchedEffect(selectedOrigin.id, availableShips, loadedEscorts) {
-        val clampedShips = selectedShips.mapNotNull { (ship, count) ->
-            val max = (availableShips[ship] ?: 0) + (loadedEscorts[ship] ?: 0)
-            val next = count.coerceAtMost(max)
-            if (next > 0) ship to next else null
-        }.toMap()
+    val countersShips = availableShips.toMutableMap().apply {
+        loadedEscorts.forEach { (ship, count) -> put(ship, (get(ship) ?: 0) + count) }
+    }
+    LaunchedEffect(selectedOrigin.id, countersShips, flagship, loadedEscorts) {
+        val clampedShips = FleetLoadout.clampEscortSelection(
+            selected = selectedShips,
+            available = countersShips,
+            flagship = flagship,
+            required = loadedEscorts,
+        )
         if (clampedShips != selectedShips) {
             selectedShips = clampedShips
         }
@@ -1123,11 +1127,16 @@ fun RemotePlanetActionContent(
                     )
                 }
             } else {
-                escortAvailable.forEach { (ship, maxCount) ->
+                escortAvailable.forEach { (ship, _) ->
                     FleetShipSelectorRow(
                         ship = ship,
                         selectedCount = selectedShips[ship] ?: 0,
-                        maxCount = maxCount,
+                        maxCount = FleetLoadout.escortSelectionMax(
+                            ship = ship,
+                            available = escortAvailable,
+                            selected = selectedShips,
+                            flagship = flagship,
+                        ),
                         isFlagship = ship == flagship,
                         accent = accent,
                         stats = emptyList(),
@@ -1354,11 +1363,16 @@ fun RemotePlanetActionContent(
                 )
             }
         } else {
-            escortAvailable.forEach { (ship, maxCount) ->
+            escortAvailable.forEach { (ship, _) ->
                 FleetShipSelectorRow(
                     ship = ship,
                     selectedCount = selectedShips[ship] ?: 0,
-                    maxCount = maxCount,
+                    maxCount = FleetLoadout.escortSelectionMax(
+                        ship = ship,
+                        available = escortAvailable,
+                        selected = selectedShips,
+                        flagship = flagship,
+                    ),
                     isFlagship = false,
                     accent = accent,
                     stats = emptyList(),

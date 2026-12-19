@@ -161,11 +161,15 @@ fun BattleReplayHud(
     modifier: Modifier = Modifier,
     localPlayerId: String = "",
     onSeek: (Long) -> Unit = {},
+    onRecordTabActiveChange: (Boolean) -> Unit = {},
 ) {
     val report = replay.report
     val tabs = ReplayTab.entries
     // Вкладка `ОТЧЁТ` открывается первой: чистая сводка без плеера.
     var selectedTab by remember(report.battleId) { mutableStateOf(ReplayTab.REPORT) }
+    LaunchedEffect(selectedTab) {
+        onRecordTabActiveChange(selectedTab == ReplayTab.RECORD)
+    }
     val tabIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
     val balance = remember(replay, playbackMs / 120L) { forceBalanceAt(report, playbackMs) }
     val outcome = outcomeLabel(report, localPlayerId)
@@ -1626,10 +1630,13 @@ fun BattleReplayScreen(
     var playbackMs by remember(replay) { mutableLongStateOf(0L) }
     var paused by remember(replay) { mutableStateOf(false) }
     var speed by remember(replay) { mutableIntStateOf(1) }
+    // [V62e-6a] Тикер идёт только на вкладке `ЗАПИСЬ`: пока открыт `ОТЧЁТ`,
+    // время стоит на 0:00 и не доигрывает реплей в фоне.
+    var recordTabActive by remember(replay) { mutableStateOf(false) }
     val currentOnExit by rememberUpdatedState(onExit)
 
-    LaunchedEffect(replay, paused, speed) {
-        if (paused) return@LaunchedEffect
+    LaunchedEffect(replay, paused, speed, recordTabActive) {
+        if (!recordTabActive || paused) return@LaunchedEffect
         while (playbackMs < duration) {
             delay(60L)
             playbackMs = (playbackMs + 60L * speed).coerceAtMost(duration)
@@ -1662,6 +1669,7 @@ fun BattleReplayScreen(
                     playbackMs = target.coerceIn(0L, duration)
                     if (playbackMs < duration) paused = false
                 },
+                onRecordTabActiveChange = { active -> recordTabActive = active },
                 modifier = Modifier.fillMaxSize().widthIn(max = 760.dp),
             )
         }

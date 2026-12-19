@@ -196,12 +196,13 @@ fun AnomalyActionContent(
             if (changed) selectedShips = next
         }
     }
-    LaunchedEffect(selectedOrigin.id, countersShips) {
-        val clamped = selectedShips.mapNotNull { (ship, count) ->
-            val max = countersShips[ship] ?: 0
-            val next = count.coerceAtMost(max)
-            if (next > 0) ship to next else null
-        }.toMap()
+    LaunchedEffect(selectedOrigin.id, countersShips, flagship, peacefulWithoutFlagship) {
+        val clamped = FleetLoadout.clampEscortSelection(
+            selected = selectedShips,
+            available = countersShips,
+            flagship = flagship.takeUnless { peacefulWithoutFlagship },
+            required = loadedEscorts,
+        )
         if (clamped != selectedShips) selectedShips = clamped
     }
 
@@ -225,11 +226,82 @@ fun AnomalyActionContent(
         )
     } else Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
 
-    val assignedMission = state.fleets.firstOrNull { it.targetAnomalyId == anomaly.id }
-    val activeMission = assignedMission?.takeIf { it.status == com.voidalliances.core.model.MissionStatus.IN_TRANSIT }
+    val assignedMission = state.fleets.firstOrNull {
+        it.ownerId == state.player.id &&
+            it.targetAnomalyId == anomaly.id &&
+            (it.status == MissionStatus.IN_TRANSIT || it.status == MissionStatus.ARRIVED)
+    }
+    val activeMission = assignedMission?.takeIf { it.status == MissionStatus.IN_TRANSIT }
     val bodyScroll = rememberScrollState()
     val orbitMs = state.balanceConfig.missions.anomalyOrbitMs
     val travelMs = if (selectedFleet.isEmpty()) 0L else Economy.anomalyTravelSeconds(distance, selectedFleet, state.player.faction, state.balanceConfig, state.techTree) * 1000L
+
+    // [V62e-6a] По цели уже летит или дежурит наш флот: вместо формы
+    // повторного вылета показываем карточку статуса текущей операции.
+    if (assignedMission != null) {
+        val missionStatus = when (assignedMission.status) {
+            MissionStatus.IN_TRANSIT -> "В ПУТИ"
+            MissionStatus.ARRIVED -> "НА ОРБИТЕ"
+            else -> "АКТИВНА"
+        }
+        val remainingMs = when (assignedMission.status) {
+            MissionStatus.IN_TRANSIT -> (assignedMission.arrivalTime - now).coerceAtLeast(0L)
+            MissionStatus.ARRIVED -> assignedMission.orbitRemainingSeconds(now).coerceAtLeast(0L) * 1000L
+            else -> 0L
+        }
+        val missionShips = assignedMission.ships.filterValues { it > 0 }
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            VisorText(
+                "ОПЕРАЦИЯ УЖЕ АКТИВНА · $missionStatus",
+                style = VisorType.label,
+                color = VisorColors.VesperaAccent,
+                maxLines = 2,
+            )
+            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+            VisorPanelShell(Modifier.fillMaxWidth()) {
+                VisorText(
+                    "СТАТУС МИССИИ: $missionStatus",
+                    style = VisorType.micro,
+                    color = VisorColors.VesperaAccent,
+                )
+                if (remainingMs > 0L) {
+                    VisorText(
+                        if (assignedMission.status == MissionStatus.IN_TRANSIT) {
+                            "ПРИБЫТИЕ ЧЕРЕЗ ${formatDuration(remainingMs)}"
+                        } else {
+                            "НА ОРБИТЕ: ${formatDuration(remainingMs)} / ${formatDuration(orbitMs)}"
+                        },
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                        maxLines = 2,
+                    )
+                }
+                VisorText(
+                    "СОСТАВ: " + if (missionShips.isEmpty()) "—" else
+                        missionShips.entries.joinToString(" · ") {
+                            "${it.key.hull.displayName} ${it.key.tier.name} ×${it.value}"
+                        },
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 3,
+                )
+                VisorText(
+                    "ПОВТОРНАЯ ОТПРАВКА ВТОРОГО ФЛОТА НА ЭТУ ЦЕЛЬ НЕДОСТУПНА",
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 2,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            VisorSecondaryButton(
+                label = "ЗАКРЫТЬ",
+                accent = accent,
+                onClick = onClose,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
+            )
+        }
+        return
+    }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // Закреплённая строка статуса сигнала (без дубля заголовка ActionDrawer).
@@ -455,11 +527,17 @@ fun AnomalyActionContent(
                         }
                     }
                 }
-                countersShips.filterKeys { it.hull != ShipClass.CARRIER }.forEach { (ship, maxCount) ->
+                countersShips.filterKeys { it.hull != ShipClass.CARRIER }.forEach { (ship, _) ->
+                    val effectiveMax = FleetLoadout.escortSelectionMax(
+                        ship = ship,
+                        available = countersShips,
+                        selected = selectedShips,
+                        flagship = flagship.takeUnless { peacefulWithoutFlagship },
+                    )
                     FleetShipSelectorRow(
                         ship = ship,
                         selectedCount = selectedShips[ship] ?: 0,
-                        maxCount = maxCount,
+                        maxCount = effectiveMax,
                         isFlagship = false,
                         accent = accent,
                         controlsEnabled = escortEnabled,
@@ -609,11 +687,11 @@ fun CitadelActionContent(
         if (flagship != null && (next[flagship] ?: 0) < 1) {
             next = next + (flagship to 1)
         }
-        val clamped = next.mapNotNull { (ship, count) ->
-            val max = displayShips[ship] ?: 0
-            val fit = count.coerceAtMost(max)
-            if (fit > 0) ship to fit else null
-        }.toMap()
+        val clamped = FleetLoadout.clampEscortSelection(
+            selected = next,
+            available = displayShips,
+            flagship = flagship,
+        )
         if (clamped != selectedShips) selectedShips = clamped
     }
 
@@ -771,12 +849,17 @@ fun CitadelActionContent(
                         }
                     }
                 }
-                displayShips.filterKeys { it.hull != ShipClass.CARRIER }.forEach { (ship, maxCount) ->
+                displayShips.filterKeys { it.hull != ShipClass.CARRIER }.forEach { (ship, _) ->
                     item(key = "citadel-ship-${selectedOrigin.id}-${ship.id}") {
                         FleetShipSelectorRow(
                             ship = ship,
                             selectedCount = selectedShips[ship] ?: 0,
-                            maxCount = maxCount,
+                            maxCount = FleetLoadout.escortSelectionMax(
+                                ship = ship,
+                                available = displayShips,
+                                selected = selectedShips,
+                                flagship = flagship,
+                            ),
                             isFlagship = false,
                             accent = accent,
                             controlsEnabled = flagship != null,

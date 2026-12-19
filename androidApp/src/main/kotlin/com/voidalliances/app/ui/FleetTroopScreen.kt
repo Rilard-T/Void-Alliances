@@ -981,6 +981,73 @@ private fun FlagshipEntryCard(
 
         if (!expanded) return@VisorPanelShell
 
+        // [V62e-6a] Переброска закреплена сразу под шапкой: погрузка десанта
+        // добавляет строки ниже и больше не вытесняет кнопку за край карточки.
+        if (!moving) {
+            VisorSecondaryButton(
+                label = when {
+                    flagshipRepairLock -> "НЕДОСТУПНО ВО ВРЕМЯ РЕМОНТА"
+                    targets.isEmpty() -> "ПЕРЕБРОСИТЬ НЕКУДА"
+                    else -> "ПЕРЕБРОСИТЬ НА КОЛОНИЮ"
+                },
+                accent = accent,
+                enabled = targets.isNotEmpty() && !flagshipRepairLock,
+                onClick = { moving = true },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+            )
+        }
+
+        // [FL-04] Переброска на свою планету: выбор цели чипами и одна кнопка.
+        if (moving) {
+            VisorText(
+                "КУДА ПЕРЕБРОСИТЬ · СВОЯ ПЛАНЕТА · ДЕСАНТ И ЭСКОРТ ЛЕТЯТ С НОСИТЕЛЕМ",
+                style = VisorType.micro,
+                color = VisorColors.TextSecondary,
+                maxLines = 2,
+            )
+            if (targets.isEmpty()) {
+                VisorText("НЕТ ДРУГИХ КОЛОНИЙ", style = VisorType.micro, color = VisorColors.TextSecondary)
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    targets.forEach { target ->
+                        VisorChip(
+                            label = shortLabel(target.name.uppercase(Locale.US), 20),
+                            selected = targetId == target.id,
+                            accent = accent,
+                            onClick = { targetId = target.id },
+                        )
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                VisorGlassButton(
+                    label = if (flagshipRepairLock) "РЕМОНТ" else "ПЕРЕБРОСИТЬ НОСИТЕЛЬ",
+                    accent = accent,
+                    enabled = targetId != null && !flagshipRepairLock,
+                    onClick = {
+                        targetId?.let { id ->
+                            onRelocate(id)
+                            moving = false
+                            targetId = null
+                        }
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                )
+                VisorSecondaryButton(
+                    label = "ОТМЕНА",
+                    accent = accent,
+                    onClick = {
+                        moving = false
+                        targetId = null
+                    },
+                    modifier = Modifier.heightIn(min = 26.dp),
+                )
+            }
+        }
+
         // [BTL-03] Состояние повреждённого флагмана: ремонт и блокировка вылетов.
         if (condition.damaged) {
             val underRepair = condition.isUnderRepair(now)
@@ -1159,70 +1226,6 @@ private fun FlagshipEntryCard(
 
         // [QA-01] Переименование вынесено в центрированный модальный диалог
         // (карандаш в шапке); встроенного поля и дубля ОТМЕНА больше нет.
-        if (!moving) {
-            VisorSecondaryButton(
-                label = when {
-                    flagshipRepairLock -> "НЕДОСТУПНО ВО ВРЕМЯ РЕМОНТА"
-                    targets.isEmpty() -> "ПЕРЕБРОСИТЬ НЕКУДА"
-                    else -> "ПЕРЕБРОСИТЬ НА КОЛОНИЮ"
-                },
-                accent = accent,
-                enabled = targets.isNotEmpty() && !flagshipRepairLock,
-                onClick = { moving = true },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
-            )
-        }
-
-        // [FL-04] Переброска на свою планету: выбор цели чипами и одна кнопка.
-        if (moving) {
-            VisorText(
-                "КУДА ПЕРЕБРОСИТЬ · СВОЯ ПЛАНЕТА · ДЕСАНТ И ЭСКОРТ ЛЕТЯТ С НОСИТЕЛЕМ",
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
-                maxLines = 2,
-            )
-            if (targets.isEmpty()) {
-                VisorText("НЕТ ДРУГИХ КОЛОНИЙ", style = VisorType.micro, color = VisorColors.TextSecondary)
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    targets.forEach { target ->
-                        VisorChip(
-                            label = shortLabel(target.name.uppercase(Locale.US), 20),
-                            selected = targetId == target.id,
-                            accent = accent,
-                            onClick = { targetId = target.id },
-                        )
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                VisorGlassButton(
-                    label = if (flagshipRepairLock) "РЕМОНТ" else "ПЕРЕБРОСИТЬ НОСИТЕЛЬ",
-                    accent = accent,
-                    enabled = targetId != null && !flagshipRepairLock,
-                    onClick = {
-                        targetId?.let { id ->
-                            onRelocate(id)
-                            moving = false
-                            targetId = null
-                        }
-                    },
-                    modifier = Modifier.weight(1f).heightIn(min = 26.dp),
-                )
-                VisorSecondaryButton(
-                    label = "ОТМЕНА",
-                    accent = accent,
-                    onClick = {
-                        moving = false
-                        targetId = null
-                    },
-                    modifier = Modifier.heightIn(min = 26.dp),
-                )
-            }
-        }
     }
 }
 
@@ -1429,6 +1432,9 @@ private fun TroopExchangeSection(
             FleetLoadout.LOAD_ORDER.forEach { troop ->
                 val onPlanet = garrison[troop] ?: 0
                 val onboard = plan[troop] ?: 0
+                // [V62e-6a] «НА ПЛАНЕТЕ» — реальный свободный остаток
+                // гарнизона после вычета уже погруженного на борт десанта.
+                val onPlanetFree = (onPlanet - onboard).coerceAtLeast(0)
                 if (onPlanet <= 0 && onboard <= 0) return@forEach
                 val otherWeight = FleetLoadout.loadWeight(plan - troop).toDouble()
                 val max = FleetLoadout.maxTroops(troop, onPlanet, otherWeight, capacity)
@@ -1445,7 +1451,7 @@ private fun TroopExchangeSection(
                             color = VisorColors.TextPrimary,
                         )
                         VisorText(
-                            "НА БОРТУ $onboard · НА ПЛАНЕТЕ $onPlanet",
+                            "НА БОРТУ $onboard · НА ПЛАНЕТЕ $onPlanetFree",
                             style = VisorType.micro,
                             color = VisorColors.TextSecondary,
                         )

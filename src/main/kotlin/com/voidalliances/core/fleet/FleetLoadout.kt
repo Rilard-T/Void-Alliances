@@ -4,6 +4,7 @@ import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.FlagshipConditions
+import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.MissionType
@@ -99,6 +100,86 @@ object FleetLoadout {
             .filter { (ship, count) -> count > 0 && ship.hull == ShipClass.CARRIER }
             .map { it.key }
             .sortedWith(compareByDescending<ShipType> { it.tier.ordinal }.thenBy { it.id })
+
+    /**
+     * Максимум одной строки эскорта с учётом ангара выбранного флагмана:
+     * сумма выбранных малых боевых кораблей не может превысить вместимость
+     * ангара (например, 12 слотов у MK2). `available` уже включает эскорт,
+     * погруженный на борт; `selected` — текущий состав флота.
+     */
+    fun escortSelectionMax(
+        ship: ShipType,
+        available: Map<ShipType, Int>,
+        selected: Map<ShipType, Int>,
+        flagship: ShipType?,
+    ): Int {
+        val baseMax = (available[ship] ?: 0).coerceAtLeast(0)
+        if (flagship == null) return baseMax
+        val slot = FlagshipHangar.slotCost(ship)
+        if (slot <= 0) return baseMax
+        val otherSlots = FlagshipHangar.usedSlots(
+            selected.filterKeys { key ->
+                key != ship && key.hull != ShipClass.CARRIER && key.hull != ShipClass.CARGO
+            },
+        )
+        val capacity = FlagshipHangar.capacitySlots(flagship.tier)
+        val byHangar = ((capacity - otherSlots) / slot).coerceAtLeast(0)
+        return minOf(baseMax, byHangar)
+    }
+
+    /**
+     * Приводит выбранный эскорт к живому составу и вместимости ангара.
+     *
+     * Счётчики не превышают доступные корабли, а сумма слотов малых боевых
+     * кораблей не превышает ангар флагмана. Уже погруженные на борт корабли
+     * ([required]) сохраняются: переполнение выбранного состава не сбрасывает
+     * их, а лишние новые корабли отбрасываются.
+     */
+    fun clampEscortSelection(
+        selected: Map<ShipType, Int>,
+        available: Map<ShipType, Int>,
+        flagship: ShipType?,
+        required: Map<ShipType, Int> = emptyMap(),
+    ): Map<ShipType, Int> {
+        if (flagship == null) {
+            return selected.mapNotNull { (ship, count) ->
+                val max = (available[ship] ?: 0).coerceAtLeast(0)
+                val next = count.coerceAtMost(max)
+                if (next > 0) ship to next else null
+            }.toMap()
+        }
+        val capacity = FlagshipHangar.capacitySlots(flagship.tier)
+        val result = linkedMapOf<ShipType, Int>()
+        selected.forEach { (ship, count) ->
+            if (FlagshipHangar.slotCost(ship) > 0 || count <= 0) return@forEach
+            val max = (available[ship] ?: 0).coerceAtLeast(0)
+            val next = count.coerceAtMost(max)
+            if (next > 0) result[ship] = next
+        }
+        required.forEach { (ship, count) ->
+            val slot = FlagshipHangar.slotCost(ship)
+            if (slot <= 0 || count <= 0) return@forEach
+            val max = (available[ship] ?: 0).coerceAtLeast(0)
+            val keep = count.coerceAtMost(max)
+            if (keep > 0) result[ship] = maxOf(result[ship] ?: 0, keep)
+        }
+        var used = FlagshipHangar.usedSlots(result)
+        selected.forEach { (ship, count) ->
+            val slot = FlagshipHangar.slotCost(ship)
+            if (slot <= 0 || count <= 0) return@forEach
+            val current = result[ship] ?: 0
+            val max = (available[ship] ?: 0).coerceAtLeast(0)
+            val wanted = count.coerceAtMost(max)
+            if (wanted <= current) return@forEach
+            val free = ((capacity - used) / slot).coerceAtLeast(0)
+            val add = (wanted - current).coerceAtMost(free)
+            if (add > 0) {
+                result[ship] = current + add
+                used += slot * add
+            }
+        }
+        return result
+    }
 
     /**
      * Действующий флагман: выбранный, пока он ещё на орбите, иначе старший
@@ -298,11 +379,27 @@ object FleetLoadout {
                     )
             }
         }
-        if (ready.isEmpty()) {
+        // [V62e-6a] Для боевых миссий с флагманом приоритет — у колонии, где
+        // реально стоит боеготовый носитель, даже если на другой колонии есть
+        // свободные малые корабли.
+        val flagshipReady = if (preferTransports) {
+            emptyList()
+        } else {
+            candidates.filter { planet ->
+                flagshipCandidates(planet.stationedFleet).any { ship ->
+                    val count = planet.stationedFleet[ship] ?: 0
+                    (0 until count).any { slot ->
+                        FlagshipConditions.ofSlot(state.player, planet.id, ship, slot).isCombatReady(now)
+                    }
+                }
+            }
+        }
+        val readyWithFlagship = if (flagshipReady.isNotEmpty()) flagshipReady else ready
+        if (readyWithFlagship.isEmpty()) {
             return resolveOrigin(originOptions, fallbackOrigin.id, fallbackOrigin, excludePlanetId)
         }
         val target = targetSystemId?.let { state.system(it) }
-        return ready.minWithOrNull(
+        return readyWithFlagship.minWithOrNull(
             compareBy<Planet>(
                 { planet ->
                     val sys = state.system(planet.systemId)

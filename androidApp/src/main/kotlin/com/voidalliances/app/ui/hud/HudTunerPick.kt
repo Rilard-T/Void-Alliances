@@ -1,6 +1,8 @@
 package com.voidalliances.app.ui.hud
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -19,8 +21,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -467,7 +469,6 @@ fun TunerPickCatcher(picker: TunerPickerState, modifier: Modifier = Modifier) {
     val currentUpdater by rememberUpdatedState(updater)
     val pickMode = picker.pickMode
     val dragMode = picker.dragMode
-    var dragTarget by remember { mutableStateOf<TunerTarget?>(null) }
     var dragDensity by remember { mutableStateOf(1f) }
     // [V61] Копим смещение от конфига на старте драга: несколько pointer-событий
     // в одном кадре не теряют дельту, блок идёт 1-в-1 за пальцем.
@@ -477,62 +478,67 @@ fun TunerPickCatcher(picker: TunerPickerState, modifier: Modifier = Modifier) {
     Box(
         modifier
             .onGloballyPositioned { origin = it.positionInRoot() }
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        event.changes.forEach { it.consume() }
-                    }
-                }
-            }
-            .then(
-                if (pickMode) {
-                    Modifier.pointerInput(picker.pickMode) {
-                        detectTapGestures { offset -> picker.pickAt(origin + offset) }
-                    }
-                } else {
-                    Modifier
-                },
-            )
-            .then(
-                if (dragMode) {
-                    // [V61] Тап в режиме `✋` выбирает блок в инспекторе (без запуска игры).
-                    Modifier
-                        .pointerInput(picker.dragMode) {
-                            detectTapGestures { offset ->
-                                picker.pickForDrag(origin + offset)
+            // [V62e-6a] Один жест-обработчик на оба режима: down сразу
+            // потребляется, поэтому касание не пробивается в док и на карту,
+            // а тап и перетаскивание больше не конкурируют за одно событие.
+            .pointerInput(pickMode, dragMode, picker.snapEnabled) {
+                val touchSlop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    if (pickMode) {
+                        var upPosition: Offset? = null
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { it.consume() }
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                upPosition = change.position
+                                break
                             }
                         }
-                        .pointerInput(picker.dragMode, picker.snapEnabled) {
-                            detectDragGestures(
-                            onDragStart = { offset ->
-                                val hit = picker.pickForDrag(origin + offset)
-                                dragTarget = hit
-                                dragBase = currentTuner
-                                dragTotalX = 0f
-                                dragTotalY = 0f
-                                // [V61] 1-в-1: экранные px делятся на плотность HUD-слоя
-                                // выбранного блока (`px` на 1 config-dp), поэтому блок
-                                // едет точно за пальцем при любом масштабе HUD.
-                                dragDensity = picker.densityFor(hit).takeIf { it > 0f } ?: 1f
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                val hit = dragTarget ?: return@detectDragGestures
-                                val d = dragDensity.coerceAtLeast(0.01f)
-                                dragTotalX += dragAmount.x / d
-                                dragTotalY += dragAmount.y / d
-                                currentUpdater(
-                                    hit.applyTunerDrag(dragBase, dragTotalX, dragTotalY, picker.snapEnabled),
-                                )
-                            },
-                            onDragEnd = { dragTarget = null },
-                            onDragCancel = { dragTarget = null },
-                        )
+                        upPosition?.let { picker.pickAt(origin + it) }
+                    } else if (dragMode) {
+                        try {
+                            val hit = picker.pickForDrag(origin + down.position)
+                            dragBase = currentTuner
+                            dragTotalX = 0f
+                            dragTotalY = 0f
+                            // [V61] 1-в-1: экранные px делятся на плотность HUD-слоя
+                            // выбранного блока (`px` на 1 config-dp), поэтому блок
+                            // едет точно за пальцем при любом масштабе HUD.
+                            dragDensity = picker.densityFor(hit).takeIf { it > 0f } ?: 1f
+                            var dragging = false
+                            var totalPx = Offset.Zero
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                val delta = change.positionChange()
+                                event.changes.forEach { it.consume() }
+                                if (!change.pressed) break
+                                totalPx += delta
+                                if (!dragging && totalPx.getDistance() > touchSlop) {
+                                    dragging = true
+                                }
+                                if (dragging && hit != null) {
+                                    val d = dragDensity.coerceAtLeast(0.01f)
+                                    dragTotalX = totalPx.x / d
+                                    dragTotalY = totalPx.y / d
+                                    currentUpdater(
+                                        hit.applyTunerDrag(dragBase, dragTotalX, dragTotalY, picker.snapEnabled),
+                                    )
+                                }
+                            }
+                        } finally {
+                            // Отмена жеста или перезапуск pointerInput не оставляют
+                            // накопленное смещение от прошлого драга.
+                            dragBase = HudTunerConfig.DEFAULT
+                            dragTotalX = 0f
+                            dragTotalY = 0f
+                            dragDensity = 1f
+                        }
                     }
-                } else {
-                    Modifier
-                },
-            ),
+                }
+            },
     )
 }
