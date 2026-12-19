@@ -281,6 +281,9 @@ fun VoidAlliancesApp(
     // видимость правой панели и токен подлёта для 3D-сферы.
     var approachPlanetId by remember { mutableStateOf<String?>(null) }
     var basePanelVisible by remember { mutableStateOf(false) }
+    // [V62e-6b] Панель БАЗЫ свёрнута в компактный язычок у правого края.
+    // По умолчанию при входе на БАЗУ панель развёрнута.
+    var basePanelCollapsed by remember { mutableStateOf(false) }
     var baseApproachToken by remember { mutableIntStateOf(0) }
     // [V27-01] Вход на БАЗУ из ГАЛАКТИКИ/ИМПЕРИИ: камера ставится сразу, без подлёта.
     var baseEntrySnap by remember { mutableStateOf(false) }
@@ -639,6 +642,7 @@ fun VoidAlliancesApp(
             return
         }
         baseLeaving = false
+        basePanelCollapsed = false
         // [V50] Новый вход отменяет хвост прошлого отлёта и любые токены сброса системы.
         pendingRemoteExitId = null
         remoteExitToken++
@@ -686,6 +690,7 @@ fun VoidAlliancesApp(
         baseLeaving = true
         approachPlanetId = null
         basePanelVisible = false
+        basePanelCollapsed = false
         scope.launch {
             delay(BASE_EXIT_MS)
             if (scale == MapScale.BASE) {
@@ -854,9 +859,12 @@ fun VoidAlliancesApp(
     LaunchedEffect(scale, baseApproachToken) {
         if (scale != MapScale.BASE) {
             basePanelVisible = false
+            basePanelCollapsed = false
             return@LaunchedEffect
         }
         basePanelVisible = false
+        // [V62e-6b] При входе на БАЗУ панель всегда открыта по умолчанию.
+        basePanelCollapsed = false
         // [V27-01] При мгновенной посадке кадра панель выезжает сразу, иначе
         // планета уже сдвинута под панель, а самой панели ещё нет.
         delay(if (baseEntrySnap) 60L else BASE_PANEL_DELAY_MS)
@@ -2914,7 +2922,8 @@ fun VoidAlliancesApp(
                 BoxWithConstraints(
                     Modifier
                         .fillMaxSize()
-                        .zIndex(14f),
+                        // [V62e-6b] Шторки рисуются поверх центрированного дока (10f).
+                        .zIndex(16f),
                 ) {
                     val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
                     val slot = selectedSlotId?.let { ownPlanet.slot(it) }
@@ -3015,8 +3024,9 @@ fun VoidAlliancesApp(
                         } else {
                             spec.drawerMaxWidthFraction
                         },
-                        minWidth = 320.dp,
-                        maxWidth = 380.dp,
+                        // [V62e-6b] Полная высота шторки и ширина 335–365 dp.
+                        minWidth = 335.dp,
+                        maxWidth = 365.dp,
                         // [QA-08] Заголовок слота постройки (или ПВО) закреплён
                         // в шапке дровера вместе с `[ X ]` снаружи прокрутки.
                         headerTitle = when {
@@ -3071,7 +3081,7 @@ fun VoidAlliancesApp(
                                 bottom = if (remotePlanet != null) remoteDrawerBottom else 10.dp,
                                 end = if (remotePlanet != null) remoteDrawerEnd else 6.dp,
                             )
-                            .zIndex(15f),
+                            .zIndex(16f),
                     ) {
                         when {
                             slot != null -> {
@@ -3436,7 +3446,8 @@ fun VoidAlliancesApp(
                 BoxWithConstraints(
                     Modifier
                         .fillMaxSize()
-                        .zIndex(14f),
+                        // [V62e-6b] Панель БАЗЫ рисуется поверх центрированного дока (10f).
+                        .zIndex(16f),
                 ) {
                     HudScaleScope(HudScalePrefs.factor(hudScalePercent)) {
                     val lastBattle = state.battleReports.lastOrNull()
@@ -3460,10 +3471,11 @@ fun VoidAlliancesApp(
                     // (~300–325 dp на смартфоне), полная высота от нижнего края
                     // верхней панели кнопок до 8–10 dp от низа экрана.
                     val basePanelWidthFraction = hudTunerConfig.planetDrawerWidthFraction
-                        .coerceIn(0.37f, 0.40f)
+                        .coerceIn(0.42f, 0.46f)
+                    // [V62e-6b] Ширина панели БАЗЫ по концепту: ~335–365 dp.
                     val basePanelWidth = (maxWidth * basePanelWidthFraction)
-                        .coerceIn(300.dp, 325.dp)
-                        .coerceAtMost(maxWidth * 0.40f)
+                        .coerceIn(335.dp, 365.dp)
+                        .coerceAtMost(maxWidth * 0.46f)
                     val basePanelTop = (safeTopBelowBar + hudTunerConfig.planetDrawerTopOffsetDp.dp * 0.5f) * hudToScreen
                     val basePanelBottomRaw = (
                         hudTunerConfig.planetDrawerBottomOffsetDp.dp * hudToScreen
@@ -3520,6 +3532,11 @@ fun VoidAlliancesApp(
                         } else {
                             null
                         },
+                        // [V62e-6b] Тап по заголовку открывает ИМПЕРИЮ поверх панели;
+                        // кнопка «✕» сворачивает панель в язычок у правого края.
+                        onOpenEmpire = { showEmpireOverview = true },
+                        collapsed = basePanelCollapsed,
+                        onToggleCollapsed = { basePanelCollapsed = !basePanelCollapsed },
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .fillMaxHeight()
@@ -3529,7 +3546,7 @@ fun VoidAlliancesApp(
                                 translationX = basePanelShift * (size.width + basePanelEnd.toPx())
                                 clip = false
                             }
-                            .zIndex(15f),
+                            .zIndex(16f),
                         fleetContent = {
                             StationedFleetFocusContent(
                                 planet = ownPlanet,
@@ -3723,6 +3740,30 @@ fun VoidAlliancesApp(
                             }
                         },
                         infoContent = {
+                            // [V62e-6b] Биом, орбита и бейдж ИНФРА перенесены из шапки
+                            // БАЗЫ во вкладку ИНФО.
+                            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VisorText(
+                                    "${ownPlanet.biome.displayName.uppercase(java.util.Locale.US)} · ОРБИТА ${ownPlanet.orbit}",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                val infoDamaged = ownPlanet.slots.count { CaptureDamage.needsRepair(it) }
+                                if (infoDamaged > 0) {
+                                    VisorBadge(text = "ПОВР. $infoDamaged", color = VisorColors.Warning)
+                                } else {
+                                    VisorBadge(text = "ИНФРА 100%", color = VisorColors.Gas)
+                                }
+                            }
+                            Box(Modifier.fillMaxWidth().weight(1f)) {
                             PlanetActionContent(
                                 planet = ownPlanet,
                                 faction = state.player.faction,
@@ -3760,6 +3801,8 @@ fun VoidAlliancesApp(
                                 },
                                 showSubtitle = false,
                             )
+                            }
+                            }
                         },
                         // [V43] Кнопка `УЛУЧШИТЬ` закреплена внизу панели слота.
                         onStartUpgrade = { slot, type ->

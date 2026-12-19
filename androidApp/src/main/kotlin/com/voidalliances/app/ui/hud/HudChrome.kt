@@ -749,6 +749,37 @@ fun SciFiTopBar(
 
         val buttonsPlaceables = subcompose("buttons") {
             // @LOCKED(id=top-right-buttons)
+            // [V62e-6b] Наклонные параллелограммы по концептам 140462 / 140463:
+            // скос ~17° влево (`\` слева и справа) в угол трапеции ресурсов,
+            // тёмно-синее стекло #142C40 -> #0A1826, рамка #346280, светлые
+            // иконки #DFF2FC и компактный коралловый индикатор #FF4D4F.
+            val tpBtnShape = remember(btnSizeDp) {
+                val slantDp = (btnSizeDp * 0.30f).dp
+                object : Shape {
+                    override fun createOutline(
+                        size: Size,
+                        layoutDirection: LayoutDirection,
+                        density: Density,
+                    ): Outline {
+                        val s = with(density) { slantDp.toPx() }.coerceAtMost(size.width * 0.38f)
+                        val path = Path().apply {
+                            moveTo(0f, 0f)
+                            lineTo(size.width - s, 0f)
+                            lineTo(size.width, size.height)
+                            lineTo(s, size.height)
+                            close()
+                        }
+                        return Outline.Generic(path)
+                    }
+                }
+            }
+            val tpBgA = (0.88f * tbTune.bgAlpha.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+            val tpBorderA = tbTune.borderAlpha.coerceIn(0f, 1f).let { if (it < 0.05f) 0.90f else it }
+            val tpIconTint = Color(0xFFDFF2FC)
+            val tpGlassTop = Color(0xFF142C40)
+            val tpGlassBottom = Color(0xFF0A1826)
+            val tpBorder = Color(0xFF346280)
+            val tpCoral = Color(0xFFFF4D4F)
             Box(
                 Modifier
                     .width(buttonsBlockWidthDp.dp)
@@ -781,41 +812,44 @@ fun SciFiTopBar(
                                     if (action.active) maxOf(tbTune.glowAlpha, 0.35f) else tbTune.glowAlpha,
                                     4f,
                                     6f,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(Modifier.matchParentSize()) {
-                                if (tbTune.useAsset) {
-                                    Image(
-                                        painter = painterResource(HudAssets.ModalCloseBg),
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Fit,
-                                        alpha = tbTune.bgAlpha.coerceIn(0f, 1f),
-                                        modifier = Modifier.matchParentSize().bgScaled(tbTune),
+                                )
+                                .clip(tpBtnShape)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            tpGlassTop.copy(alpha = tpBgA),
+                                            tpGlassBottom.copy(alpha = tpBgA),
+                                        ),
+                                    ),
+                                    tpBtnShape,
+                                )
+                                .border(1.dp, tpBorder.copy(alpha = tpBorderA), tpBtnShape)
+                                .drawBehind {
+                                    // Лёгкий светлый блик по верхней кромке.
+                                    val y = 1.2.dp.toPx()
+                                    drawLine(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                Color.Transparent,
+                                                tpIconTint.copy(alpha = 0.42f),
+                                                Color.Transparent,
+                                            ),
+                                        ),
+                                        Offset(size.width * 0.14f, y),
+                                        Offset(size.width * 0.74f, y),
+                                        strokeWidth = 1.dp.toPx(),
                                     )
-                                } else {
-                                    Box(Modifier.matchParentSize().bgScaled(tbTune)) {
-                                        GlassPanelBg(
-                                            CircleShape,
-                                            tbTune.bgAlpha,
-                                            tbTune.borderAlpha,
-                                            Modifier.matchParentSize(),
+                                    if (action.active) {
+                                        drawLine(
+                                            tpIconTint.copy(alpha = 0.75f),
+                                            Offset(size.width * 0.30f, size.height - 1.5.dp.toPx()),
+                                            Offset(size.width * 0.92f, size.height - 1.5.dp.toPx()),
+                                            strokeWidth = 1.5.dp.toPx(),
                                         )
                                     }
-                                }
-                                if (action.active) {
-                                    Box(
-                                        Modifier
-                                            .matchParentSize()
-                                            .padding(4.dp)
-                                            .border(
-                                                1.dp,
-                                                HudTokens.BorderActive.copy(alpha = 0.72f),
-                                                CutCornerShape(6.dp),
-                                            ),
-                                    )
-                                }
-                            }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Row(
                                 Modifier
                                     .graphicsLayer {
@@ -839,7 +873,7 @@ fun SciFiTopBar(
                                     HudGlyph(
                                         action.icon,
                                         iconSizeDp,
-                                        if (action.active) HudTokens.BorderActive else HudTokens.TextPrimary,
+                                        if (action.active) HudTokens.BorderActive else tpIconTint,
                                         iconModifier,
                                     )
                                 }
@@ -847,7 +881,7 @@ fun SciFiTopBar(
                                     ChromeLabel(
                                         it,
                                         HudType.Tab,
-                                        color = HudTokens.TextPrimary,
+                                        color = tpIconTint,
                                         scale = labelText * tbTune.textScale,
                                         modifier = Modifier.offset(
                                             x = tbTune.textOffsetX.dp,
@@ -856,23 +890,27 @@ fun SciFiTopBar(
                                     )
                                 }
                             }
-                            val counter = action.counter
-                            if (counter != null) {
+                            // Компактный коралловый индикатор с мягким ореолом
+                            // вместо крупного красного кружка с цифрой.
+                            if (action.counter != null || action.alert) {
                                 Box(
-                                    Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp)
-                                        .widthIn(min = 16.dp).height(16.dp)
-                                        .background(HudTokens.BadgeAlert, CircleShape)
-                                        .padding(horizontal = 4.dp),
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 3.dp, end = 7.dp)
+                                        .size(14.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    ChromeLabel(counter, HudType.Micro, color = Color.White, scale = 1.05f)
+                                    Box(
+                                        Modifier
+                                            .size(14.dp)
+                                            .background(tpCoral.copy(alpha = 0.28f), CircleShape),
+                                    )
+                                    Box(
+                                        Modifier
+                                            .size(7.dp)
+                                            .background(tpCoral, CircleShape),
+                                    )
                                 }
-                            } else if (action.alert) {
-                                Box(
-                                    Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp)
-                                        .size(8.dp)
-                                        .background(HudTokens.BadgeAlert, CircleShape),
-                                )
                             }
                         }
                     }
@@ -2198,10 +2236,17 @@ fun VisorEdges(
 
                 if (t > 0f) {
                     val nicheStroke = Stroke(width = t)
-                    val nicheFillColor = VISOR_GLASS_BOTTOM.copy(
-                        alpha = (0.34f * visorAlpha / 0.65f *
-                            (visorTune.bgAlpha / 0.85f).coerceIn(0f, 2f)).coerceIn(0f, 0.75f),
-                    )
+                    // [V62e-6b] Боковые крылья визора по концептам: холодное
+                    // синее стекло #0C1E30 -> #071320 (alpha ~0.86), стальная
+                    // кромка #2F5B78 и тонкая ледяная линия по внутреннему краю.
+                    val nicheGlassTop = Color(0xFF0C1E30)
+                    val nicheGlassBottom = Color(0xFF071320)
+                    val nicheSteel = Color(0xFF2F5B78)
+                    val nicheFillAlpha = (
+                        0.86f * visorAlpha / 0.65f *
+                            (visorTune.bgAlpha / 0.85f).coerceIn(0f, 2f)
+                        ).coerceIn(0f, 0.92f)
+                    val nicheCyan = Color(0xFF56D4EE)
 
                     fun drawSideNiche(isLeft: Boolean) {
                         val edgeX = if (isLeft) e else w - e
@@ -2213,7 +2258,17 @@ fun VisorEdges(
                             lineTo(edgeX, nicheBottom)
                             close()
                         }
-                        drawPath(fillPath, color = nicheFillColor)
+                        drawPath(
+                            fillPath,
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    nicheGlassTop.copy(alpha = nicheFillAlpha),
+                                    nicheGlassBottom.copy(alpha = nicheFillAlpha),
+                                ),
+                                startY = nicheTop,
+                                endY = nicheBottom,
+                            ),
+                        )
 
                         val contourPath = Path().apply {
                             moveTo(edgeX, nicheTop)
@@ -2222,7 +2277,24 @@ fun VisorEdges(
                             lineTo(edgeX, nicheBottom)
                         }
                         drawPath(contourPath, color = glowColor, style = Stroke(width = t * 2.8f))
-                        drawPath(contourPath, color = lineColor, style = nicheStroke)
+                        drawPath(
+                            contourPath,
+                            color = nicheSteel.copy(alpha = (0.95f * visorAlpha / 0.65f).coerceIn(0f, 1f)),
+                            style = Stroke(width = t * 1.15f),
+                        )
+                        // Ледяная линия по внутренней кромке крыла (без обводки краёв экрана).
+                        val innerPath = Path().apply {
+                            moveTo(innerX, nicheTop + nicheChamfer)
+                            lineTo(innerX, nicheBottom - nicheChamfer)
+                        }
+                        drawPath(innerPath, color = nicheCyan.copy(alpha = (0.75f * railAlpha).coerceIn(0f, 1f)), style = Stroke(width = t * 0.8f))
+                        // Мягкий светлый блик по верхнему скосу ниши.
+                        drawLine(
+                            Color(0xFFDFF2FC).copy(alpha = (0.35f * visorAlpha / 0.65f).coerceIn(0f, 1f)),
+                            Offset(edgeX, nicheTop),
+                            Offset(innerX, nicheTop + nicheChamfer),
+                            strokeWidth = t * 0.7f,
+                        )
 
                         // Мягкие затухающие хвосты сверху и снизу ниши (без сплошной проволоки по высоте).
                         drawLine(

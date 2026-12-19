@@ -96,8 +96,8 @@ fun ActionDrawer(
     // [V62e-5a] Временные шторки планет/сигналов: 340–380 dp по ширине
     // и полная высота панели без нижнего зазора под док.
     widthFraction: Float = 0.45f,
-    minWidth: Dp = 320.dp,
-    maxWidth: Dp = 380.dp,
+    minWidth: Dp = 335.dp,
+    maxWidth: Dp = 365.dp,
     headerTitle: String? = null,
     headerBadge: String? = null,
     headerBadgeColor: Color = VisorColors.ProgressAttack,
@@ -117,7 +117,7 @@ fun ActionDrawer(
         VisorPanel(
             accent = accent,
             containerAlpha = 0.92f,
-            chamfer = 10.dp,
+            chamfer = 8.dp,
             consumeClicks = true,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
             fillHeight = true,

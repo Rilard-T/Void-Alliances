@@ -2,6 +2,7 @@ package com.voidalliances.app.ui.hud
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
@@ -51,8 +52,12 @@ object HudTokens {
 object HudType {
     private const val TABULAR = "tnum"
 
+    // [V62e-6b] Чистый SansSerif во всём HUD: без моноширинного «терминала».
+    // Капс-подписи с аккуратной разрядкой 0.4–0.6 sp, цифры с `tnum`.
+
     /** Крупное число ресурса на верхней плашке. */
     val ResourceValue = TextStyle(
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
         letterSpacing = 0.2.sp,
@@ -62,6 +67,7 @@ object HudType {
 
     /** [V41-fix] Компактное число ресурса: четыре слота помещаются в плашку. */
     val ResourceValueCompact = TextStyle(
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         letterSpacing = 0.2.sp,
@@ -71,6 +77,7 @@ object HudType {
 
     /** Число в доке и счётчик операций. */
     val Numeric = TextStyle(
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         letterSpacing = 0.4.sp,
@@ -80,33 +87,38 @@ object HudType {
 
     /** Подпись/иконная надпись кнопки верхнего бара. */
     val Heading = TextStyle(
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
-        letterSpacing = 1.0.sp,
+        letterSpacing = 0.6.sp,
         color = HudTokens.TextPrimary,
     )
 
     /** Вкладка дока (`ГАЛАКТИКА` / `СИСТЕМА` / `БАЗА`). */
     val Tab = TextStyle(
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 11.sp,
-        letterSpacing = 1.2.sp,
+        letterSpacing = 0.6.sp,
         color = HudTokens.TextSecondary,
     )
 
     /** Контекстная подпись под именем командира. */
     val Caption = TextStyle(
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
         fontSize = 10.sp,
-        letterSpacing = 0.8.sp,
+        letterSpacing = 0.4.sp,
         color = HudTokens.TextSecondary,
     )
 
     /** Мелкие метки: сокращения ресурсов, счётчики. */
     val Micro = TextStyle(
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 9.sp,
-        letterSpacing = 0.8.sp,
+        letterSpacing = 0.5.sp,
         color = HudTokens.TextMuted,
+        fontFeatureSettings = TABULAR,
     )
 }
