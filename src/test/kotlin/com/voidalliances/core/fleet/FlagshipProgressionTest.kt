@@ -393,8 +393,8 @@ class FlagshipProgressionTest {
             )
         )
         val mission = launched.fleets.last()
+        // [V62e-7a] Переброска флагмана прибывает сразу, без орбитальной процедуры.
         clockNow = mission.arrivalTime
-        clockNow = game.getPlayerState().mission(mission.missionId)!!.orbitEndsAt
         val after = game.getPlayerState()
         val movedKey = FlagshipConditions.keyFor("pl_near", carrier, 1)
         val moved = after.player.flagshipConditions[movedKey]

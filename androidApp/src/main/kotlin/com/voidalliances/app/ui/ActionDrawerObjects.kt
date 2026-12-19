@@ -103,24 +103,36 @@ fun AnomalyActionContent(
 ) {
     val peaceful = anomaly.isPeaceful
     val peacefulTextColor = Color(0xFFB8D0E4)
+    // [V62e-7a] Источник вылета — только реальные колонии игрока из состояния.
+    // Чужие/служебные записи (включая синтетическую планету аномалии) отсекаются,
+    // а подписи чипов берут каноническое имя планеты.
+    val sourcePlanets = remember(originOptions, state.planets, state.player.id, anomaly.id, originPlanet.id) {
+        val owned = originOptions.mapNotNull { option ->
+            state.planets.firstOrNull { it.id == option.id && it.ownerId == state.player.id }
+        }.distinctBy { it.id }
+        owned.ifEmpty {
+            state.planets.filter { it.ownerId == state.player.id && it.id != anomaly.id }
+                .ifEmpty { listOf(originPlanet) }
+        }
+    }
     // Храним только id планеты-источника, чтобы 500мс-обновление GameState не
     // сбрасывало выбор второй и последующих колоний обратно на стартовую планету.
     // Для мирного сигнала сразу подбираем ближайшую нашу планету (включая другие
     // системы) со свободным разведчиком или транспортом, без требования авианосца.
     var selectedOriginId by remember(anomaly.id, originPlanet.id) {
         val initial = if (peaceful) {
-            FleetLoadout.resolvePeacefulAnomalyOrigin(state, originOptions, originPlanet, anomaly)
+            FleetLoadout.resolvePeacefulAnomalyOrigin(state, sourcePlanets, originPlanet, anomaly)
         } else {
             FleetLoadout.resolveReadyOrigin(
                 state = state,
-                originOptions = originOptions,
+                originOptions = sourcePlanets,
                 fallbackOrigin = originPlanet,
                 targetSystemId = anomaly.systemId,
             )
         }
         mutableStateOf(initial.id)
     }
-    val selectedOrigin = FleetLoadout.resolveOrigin(originOptions, selectedOriginId, originPlanet)
+    val selectedOrigin = FleetLoadout.resolveOrigin(sourcePlanets, selectedOriginId, originPlanet)
     var selectedShips by remember(anomaly.id) { mutableStateOf<Map<ShipType, Int>>(emptyMap()) }
     // Мирный сигнал без носителя — только перехватчики; с носителем игрок
     // может отправить обычный боевой флот, если сам так решит.
@@ -335,7 +347,7 @@ fun AnomalyActionContent(
                 .padding(top = 4.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            if (originOptions.size > 1) {
+            if (sourcePlanets.size > 1) {
                 VisorText("ИСТОЧНИК ВЫЛЕТА", style = VisorType.label, color = accent)
                 // [V40-04] Чипы источников — в компактном горизонтальном скролле
                 // с полными именами планет, без обрезки `VESTA OUTP...`.
@@ -343,7 +355,7 @@ fun AnomalyActionContent(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    originOptions.forEach { origin ->
+                    sourcePlanets.forEach { origin ->
                         val originShipCount = if (peaceful) {
                             origin.stationedFleet.values.sum()
                         } else {

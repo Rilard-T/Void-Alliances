@@ -1114,7 +1114,9 @@ fun VoidAlliancesApp(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer { alpha = mapLabelsAlpha }
-                                        .zIndex(2f),
+                                        // [V62e-7a] Подписи/бейджи карты выше голо-маркеров
+                                        // аномалий: они не перехватывают тапы по флоту.
+                                        .zIndex(2.1f),
                                 )
                             }
                             // [V41-04] Рамки событий живут в отдельном слое и не
@@ -3158,6 +3160,11 @@ fun VoidAlliancesApp(
                                     selectedStationedPlanet.stationedFleet,
                                     flagshipPlans[selectedStationedPlanet.id],
                                 )
+                                val stationedLoad = stationedFlagship?.let { carrier ->
+                                    state.flagshipLoads.firstOrNull {
+                                        it.planetId == selectedStationedPlanet.id && it.flagship.id == carrier.id
+                                    }
+                                }
                                 StationedFleetFocusContent(
                                     planet = selectedStationedPlanet,
                                     systemName = stationedSystemName,
@@ -3222,6 +3229,90 @@ fun VoidAlliancesApp(
                                                 game.speedUpFlagshipRepair(
                                                     selectedStationedPlanet.id,
                                                     stationedFlagship,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    // [V62e-7a] Карточка с карты системы работает с тем же
+                                    // ангаром, что и вкладка `БАЗА → ФЛОТ`: без этих
+                                    // колбэков эскорт выглядел сброшенным.
+                                    flagshipEscort = stationedLoad?.escorts.orEmpty(),
+                                    onTransferEscort = { ship, delta ->
+                                        stationedFlagship?.let { carrier ->
+                                            run {
+                                                game.transferFlagshipEscort(
+                                                    selectedStationedPlanet.id,
+                                                    carrier,
+                                                    ship,
+                                                    delta,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onLoadEscortAuto = {
+                                        stationedFlagship?.let { carrier ->
+                                            val hangar = stationedLoad?.escorts.orEmpty()
+                                            var free = (FlagshipHangar.capacitySlots(carrier.tier) -
+                                                FlagshipHangar.usedSlots(hangar)).coerceAtLeast(0)
+                                            val available = FleetLoadout.combatShips(
+                                                selectedStationedPlanet.stationedFleet
+                                            ).filterKeys {
+                                                it.hull != ShipClass.CARRIER && it.hull != ShipClass.CARGO
+                                            }
+                                            val load = linkedMapOf<ShipType, Int>()
+                                            available.keys
+                                                .sortedWith(compareBy({ it.hull.ordinal }, { it.tier.ordinal }))
+                                                .forEach { ship ->
+                                                    val slot = FlagshipHangar.slotCost(ship).coerceAtLeast(1)
+                                                    val fits = minOf(available[ship] ?: 0, free / slot)
+                                                    if (fits > 0) {
+                                                        load[ship] = fits
+                                                        free -= fits * slot
+                                                    }
+                                                }
+                                            if (load.isNotEmpty()) {
+                                                run {
+                                                    game.loadFlagship(
+                                                        selectedStationedPlanet.id,
+                                                        carrier,
+                                                        load,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onUnloadEscortAll = {
+                                        stationedFlagship?.let { carrier ->
+                                            run {
+                                                game.unloadFlagship(
+                                                    selectedStationedPlanet.id,
+                                                    carrier,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    showRelocateAction = true,
+                                    relocateTargets = state.planets.filter { it.ownerId == state.player.id },
+                                    onRelocateFlagship = { targetId ->
+                                        if (stationedFlagship != null) {
+                                            run(TacticalSound.WARP_ENGAGE) {
+                                                val relocateName = FlagshipNames.nameOf(
+                                                    state.player,
+                                                    selectedStationedPlanet.id,
+                                                    stationedFlagship,
+                                                )
+                                                game.launchFleet(
+                                                    LaunchFleetRequest(
+                                                        originPlanetId = selectedStationedPlanet.id,
+                                                        targetPlanetId = targetId,
+                                                        missionType = com.voidalliances.core.model.MissionType.DEPLOY,
+                                                        ships = mapOf(stationedFlagship to 1),
+                                                        troops = stationedLoad?.troops.orEmpty(),
+                                                    )
+                                                )
+                                                game.renameFlagship(
+                                                    FlagshipNames.key(targetId, stationedFlagship),
+                                                    relocateName,
                                                 )
                                             }
                                         }
@@ -4277,18 +4368,15 @@ fun VoidAlliancesApp(
                                     // успешную переброску, и только после неё переименовываем:
                                     // при отказе launchFleet состояние остаётся прежним.
                                     val relocateName = FlagshipNames.nameOf(state.player, originId, flagship)
-                                    // Ангар физически лежит в flagshipLoads, а launchFleet
-                                    // списывает корабли с орбиты: перед переброской
-                                    // возвращаем эскорт на планету, иначе сервер его не найдёт.
-                                    if (ships.keys.any { it.hull != ShipClass.CARRIER }) {
-                                        game.unloadFlagship(originId, flagship)
-                                    }
+                                    // [V62e-7a] Сервер сам забирает ангар (эскорт и
+                                    // погруженный десант) из FlagshipLoad: выгружать
+                                    // его перед стартом больше не нужно.
                                     game.launchFleet(
                                         LaunchFleetRequest(
                                             originPlanetId = originId,
                                             targetPlanetId = targetId,
                                             missionType = com.voidalliances.core.model.MissionType.DEPLOY,
-                                            ships = ships,
+                                            ships = mapOf(flagship to 1),
                                             troops = troops,
                                         )
                                     )

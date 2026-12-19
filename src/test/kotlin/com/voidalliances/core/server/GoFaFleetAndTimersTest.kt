@@ -99,10 +99,17 @@ class GoFaFleetAndTimersTest {
         )
         val mission = troopRun.fleets.last()
         now = mission.arrivalTime
-        val onOrbit = game.getPlayerState().mission(mission.missionId)!!
-        now = onOrbit.orbitEndsAt
-        val landed = game.getPlayerState().planet("planet_colony")!!
+        val landedState = game.getPlayerState()
+        val landed = landedState.planet("planet_colony")!!
         assertEquals(20, landed.garrison[TroopType.INFANTRY])
+        // [V62e-7a] Переброска прибывает сразу, без орбитальной процедуры;
+        // десант остаётся погруженным в FlagshipLoad целевой колонии.
+        assertTrue(landedState.fleets.isEmpty())
+        assertEquals(
+            20,
+            landedState.flagshipLoads.single { it.planetId == "planet_colony" }
+                .troops[TroopType.INFANTRY]
+        )
     }
 
     @Test

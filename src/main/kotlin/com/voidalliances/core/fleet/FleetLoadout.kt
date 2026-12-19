@@ -809,7 +809,14 @@ object FleetTroopOverview {
         val ownedIds = owned.map { it.id }.toSet()
         val ownMissions = state.fleets.filter { it.ownerId == state.player.id && it.originPlanetId in ownedIds }
         return FleetTroopTotals(
-            ships = mergeShipCounts(owned.map { it.stationedFleet }),
+            // [V62e-7a] Общий счётчик империи включает эскорт в ангарах:
+            // погруженные корабли не исчезают из флота.
+            ships = mergeShipCounts(
+                owned.map { it.stationedFleet } +
+                    state.flagshipLoads
+                        .filter { it.planetId in ownedIds }
+                        .map { it.escorts }
+            ),
             garrison = mergeTroopCounts(owned.map { it.garrison }),
             inTransitShips = mergeShipCounts(ownMissions.map { it.ships }),
             inTransitTroops = mergeTroopCounts(ownMissions.map { it.troops }),

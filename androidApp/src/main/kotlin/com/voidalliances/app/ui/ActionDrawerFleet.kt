@@ -9,6 +9,7 @@ import com.voidalliances.core.fleet.FlagshipVeterancy
 import com.voidalliances.core.fleet.WarpBeaconOps
 import com.voidalliances.core.economy.DropStepper
 import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
@@ -128,6 +129,45 @@ fun MissionFocusContent(
     } else {
         (mission.arrivalTime - now).coerceAtLeast(0L)
     }
+    // [V62e-7a] Возврат с аномалии: награда уже на складе, поэтому показываем
+    // реальные трофеи операции вместо ложного «ТРЮМ ПУСТ».
+    val anomalyReport = if (mission.targetAnomalyId != null) {
+        state.battleReports.lastOrNull { it.planetId == mission.targetAnomalyId }
+    } else {
+        null
+    }
+    val anomalyLoot = anomalyReport?.lootedResources
+    val anomalyVc = anomalyReport?.rewardVoidCores ?: 0L
+    val anomalyHasTrophies = anomalyLoot != null &&
+        (anomalyLoot.totalUnits > Resources.EPSILON || anomalyVc > 0L)
+    val anomalyEvent = if (mission.targetAnomalyId != null) {
+        state.empireEvents.lastOrNull {
+            it.anomalyId == mission.targetAnomalyId && it.kind in setOf(
+                EmpireEventKind.ANOMALY_RAIDED,
+                EmpireEventKind.ANOMALY_SCOUTED,
+                EmpireEventKind.ANOMALY_FAILED,
+            )
+        }
+    } else {
+        null
+    }
+    val cargoSummary = when {
+        mission.cargo.totalUnits > 0.0 ->
+            "ГРУЗ: ${formatAmount(mission.cargo.metal)} MTL · ${formatAmount(mission.cargo.gas)} GAS · " +
+                "${formatAmount(mission.cargo.crystals)} CRY"
+        isReturning && mission.targetAnomalyId != null && anomalyHasTrophies && anomalyLoot != null ->
+            "ТРОФЕИ ЗАЧИСЛЕНЫ: " + buildList {
+                if (anomalyLoot.metal > 0.5) add("+${formatAmount(anomalyLoot.metal)} MTL")
+                if (anomalyLoot.gas > 0.5) add("+${formatAmount(anomalyLoot.gas)} GAS")
+                if (anomalyLoot.crystals > 0.5) add("+${formatAmount(anomalyLoot.crystals)} CRY")
+                if (anomalyVc > 0L) add("+$anomalyVc VC")
+            }.joinToString(" · ")
+        isReturning && mission.targetAnomalyId != null &&
+            (anomalyReport != null || anomalyEvent?.kind == EmpireEventKind.ANOMALY_FAILED) ->
+            "ТРОФЕИ ЗАЧИСЛЕНЫ: НЕТ"
+        isReturning && mission.targetAnomalyId != null -> "ТРОФЕИ ЗАЧИСЛЕНЫ НА СКЛАД"
+        else -> "ГРУЗ: ТРЮМ ПУСТ"
+    }
 
     Row(
         Modifier.fillMaxWidth(),
@@ -158,7 +198,15 @@ fun MissionFocusContent(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         VisorText("СОСТАВ ФЛОТА", style = VisorType.micro, color = accent)
-        mission.ships.entries.filter { it.value > 0 }.forEach { (ship, count) ->
+        // [V62e-7a] Флагман-носитель всегда первой строкой списка.
+        mission.ships.entries
+            .filter { it.value > 0 }
+            .sortedWith(
+                compareByDescending<Map.Entry<ShipType, Int>> { it.key.hull == ShipClass.CARRIER }
+                    .thenBy { it.key.hull.ordinal }
+                    .thenBy { it.key.tier.ordinal }
+            )
+            .forEach { (ship, count) ->
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -189,13 +237,10 @@ fun MissionFocusContent(
             )
         }
         VisorText(
-            if (mission.cargo.totalUnits > 0.0) {
-                "ГРУЗ: ${formatAmount(mission.cargo.metal)} MTL · ${formatAmount(mission.cargo.gas)} GAS · ${formatAmount(mission.cargo.crystals)} CRY"
-            } else {
-                "ГРУЗ: ТРЮМ ПУСТ"
-            },
+            cargoSummary,
             style = VisorType.micro,
-            color = VisorColors.TextDim,
+            color = if (cargoSummary.startsWith("ТРОФЕИ")) VisorColors.Gas else VisorColors.TextDim,
+            maxLines = 2,
         )
     }
 
@@ -280,9 +325,17 @@ fun StationedFleetFocusContent(
     onLoadEscortAuto: () -> Unit = {},
     /** Выгрузить весь ангар обратно на орбиту. */
     onUnloadEscortAll: () -> Unit = {},
+    /** [V62e-7a] Кнопка переброски на свою колонию (только карточка с карты). */
+    showRelocateAction: Boolean = false,
+    /** Другие колонии игрока для переброски флагмана. */
+    relocateTargets: List<Planet> = emptyList(),
+    onRelocateFlagship: (String) -> Unit = {},
 ) {
+    var relocateOpen by remember(planet.id, flagship) { mutableStateOf(false) }
+    var relocateTargetId by remember(planet.id, flagship) { mutableStateOf<String?>(null) }
     val activeShips = FleetLoadout.combatShips(planet.stationedFleet)
-    val totalShips = activeShips.values.sum()
+    val hangarShips = flagshipEscort.values.filter { it > 0 }.sum()
+    val totalShips = activeShips.values.sum() + hangarShips
     val hasCarrier = activeShips.keys.any { it.hull == ShipClass.CARRIER }
     val troopCap = activeShips.entries.sumOf { (ship, count) -> ship.stats.troopCapacity * count }
     val garrisonCount = planet.garrison.values.sum()
@@ -313,7 +366,7 @@ fun StationedFleetFocusContent(
         )
     }
     VisorText(
-        "СИСТЕМА ${systemName.uppercase(Locale.US)} · ОРБИТАЛЬНЫЙ ПАТРУЛЬ · $totalShips КОР.",
+        "СИСТЕМА ${systemName.uppercase(Locale.US)} · ОРБИТА + АНГАР · $totalShips КОР.",
         style = VisorType.micro,
         color = VisorColors.TextDim,
     )
@@ -489,6 +542,82 @@ fun StationedFleetFocusContent(
                     color = VisorColors.VoidCores,
                     modifier = Modifier.weight(1f),
                 )
+            }
+        }
+        // [V62e-7a] Переброска на свою колонию прямо с карты системы.
+        if (showRelocateAction) {
+            val targetChoices = relocateTargets.filter { it.id != planet.id }
+            val selectedTargetId = relocateTargetId
+                ?.takeIf { id -> targetChoices.any { it.id == id } }
+                ?: targetChoices.firstOrNull()?.id
+            val relocateLabel = when {
+                flagshipRepairLock -> "НЕДОСТУПНО ВО ВРЕМЯ РЕМОНТА"
+                targetChoices.isEmpty() -> "ПЕРЕБРОСИТЬ НЕКУДА"
+                else -> "ПЕРЕБРОСИТЬ НА КОЛОНИЮ"
+            }
+            if (!relocateOpen) {
+                VisorSecondaryButton(
+                    label = relocateLabel,
+                    accent = accent,
+                    enabled = targetChoices.isNotEmpty() && !flagshipRepairLock,
+                    onClick = {
+                        relocateTargetId = targetChoices.firstOrNull()?.id
+                        relocateOpen = true
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                )
+            } else {
+                VisorText(
+                    "КУДА ПЕРЕБРОСИТЬ · СВОЯ ПЛАНЕТА · ДЕСАНТ И ЭСКОРТ ЛЕТЯТ С НОСИТЕЛЕМ",
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 2,
+                )
+                if (targetChoices.isEmpty()) {
+                    VisorText(
+                        "НЕТ ДРУГИХ КОЛОНИЙ",
+                        style = VisorType.micro,
+                        color = VisorColors.TextSecondary,
+                    )
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        targetChoices.forEach { target ->
+                            VisorChip(
+                                label = shortLabel(target.name.uppercase(Locale.US), 20),
+                                selected = selectedTargetId == target.id,
+                                accent = accent,
+                                onClick = { relocateTargetId = target.id },
+                            )
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    VisorGlassButton(
+                        label = relocateLabel,
+                        accent = accent,
+                        enabled = selectedTargetId != null && !flagshipRepairLock,
+                        onClick = {
+                            selectedTargetId?.let { id ->
+                                onRelocateFlagship(id)
+                                relocateOpen = false
+                                relocateTargetId = null
+                            }
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                    )
+                    VisorSecondaryButton(
+                        label = "ОТМЕНА",
+                        accent = accent,
+                        onClick = {
+                            relocateOpen = false
+                            relocateTargetId = null
+                        },
+                        modifier = Modifier.heightIn(min = 26.dp),
+                    )
+                }
             }
         }
     }

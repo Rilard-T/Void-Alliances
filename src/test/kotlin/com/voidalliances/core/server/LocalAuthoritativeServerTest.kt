@@ -378,11 +378,15 @@ class LocalAuthoritativeServerTest {
         )
         val mission = launched.fleets.single()
         now = mission.arrivalTime
-        game.getPlayerState()
-        val arrived = game.collectMission(mission.missionId)
-
-        assertEquals(1, arrived.planet("planet_second")!!.stationedFleet[cargoShip])
-        assertEquals(2, arrived.planet("planet_second")!!.garrison[TroopType.INFANTRY])
+        // [V62e-7a] Переброска флагмана прибывает сразу, без орбитальной процедуры.
+        val arrived = game.getPlayerState()
+        val target = arrived.planet("planet_second")!!
+        assertEquals(1, target.stationedFleet[carrier])
+        assertEquals(1, target.stationedFleet[cargoShip])
+        assertEquals(2, target.garrison[TroopType.INFANTRY])
+        assertTrue(arrived.fleets.isEmpty())
+        val load = arrived.flagshipLoads.single { it.planetId == "planet_second" }
+        assertEquals(2, load.troops[TroopType.INFANTRY])
         assertEquals(0, arrived.planet("planet_helios")!!.stationedFleet.getOrDefault(cargoShip, 0))
     }
 
@@ -670,8 +674,6 @@ class LocalAuthoritativeServerTest {
         now = mission.arrivalTime
         val target = LocalAuthoritativeServer(clock = { now }, seed = hijacked)
         advanceTo(target, mission.arrivalTime)
-        val orbitEnds = target.getPlayerState().mission(mission.missionId)!!.orbitEndsAt
-        advanceTo(target, orbitEnds)
 
         val arrived = target.getPlayerState()
         // Корабли и десант не оседают у соперника: флот ушёл в обратный рейс.

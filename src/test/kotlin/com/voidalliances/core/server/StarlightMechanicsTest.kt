@@ -298,7 +298,7 @@ class StarlightMechanicsTest {
     }
 
     @Test
-    fun `flagship relocates through hangar unload and a deploy mission`() = runTest {
+    fun `flagship relocation keeps escorts and troops onboard without orbit procedure`() = runTest {
         val base = seed()
         val home = base.planet("planet_helios")!!
         val second = home.copy(
@@ -318,22 +318,17 @@ class StarlightMechanicsTest {
         val loaded = game.loadFlagship("planet_helios", carrier, mapOf(fighter to 2))
         assertEquals(2, loaded.flagshipLoads.single().escorts.values.sum())
         assertNull(loaded.planet("planet_helios")!!.stationedFleet[fighter])
-
-        // Перед переброской ангар выгружается: launchFleet списывает корабли
-        // только с орбиты и иначе не нашёл бы истребители.
-        val unloaded = game.unloadFlagship("planet_helios", carrier)
-        assertTrue(unloaded.flagshipLoads.isEmpty())
-        val orbit = unloaded.planet("planet_helios")!!
-        assertEquals(2, orbit.stationedFleet[fighter])
+        val orbit = loaded.planet("planet_helios")!!
         val troops = minOf(orbit.garrison[TroopType.INFANTRY] ?: 0, 5)
         assertTrue(troops > 0)
 
+        // Сервер сам забирает ангар в миссию: выгружать его перед стартом не нужно.
         val launched = game.launchFleet(
             LaunchFleetRequest(
                 originPlanetId = "planet_helios",
                 targetPlanetId = "planet_second",
                 missionType = MissionType.DEPLOY,
-                ships = mapOf(carrier to 1, fighter to 2),
+                ships = mapOf(carrier to 1),
                 troops = mapOf(TroopType.INFANTRY to troops)
             )
         )
@@ -344,24 +339,25 @@ class StarlightMechanicsTest {
         assertEquals(2, mission.ships[fighter])
         assertEquals(troops, mission.troops[TroopType.INFANTRY])
 
-        // С орбиты списано ровно переброшенное.
+        // С орбиты и из старого ангара списано ровно переброшенное.
         val originAfter = launched.planet("planet_helios")!!
         assertNull(originAfter.stationedFleet[carrier])
         assertNull(originAfter.stationedFleet[fighter])
+        assertTrue(launched.flagshipLoads.isEmpty())
         assertEquals((orbit.garrison[TroopType.INFANTRY] ?: 0) - troops, originAfter.garrison[TroopType.INFANTRY] ?: 0)
 
-        // По прибытии DEPLOY проходит процедуру на орбите и только потом
-        // флагман с эскортом и десантом остаются на своей планете.
+        // По прибытии — сразу орбита цели, без орбитальной процедуры и выгрузки.
         advanceTo(game, mission.arrivalTime)
-        val orbitEnds = game.getPlayerState().mission(mission.missionId)!!.orbitEndsAt
-        advanceTo(game, orbitEnds)
         val arrived = game.getPlayerState()
         assertTrue(arrived.fleets.isEmpty())
-        assertTrue(arrived.flagshipLoads.isEmpty())
         val target = arrived.planet("planet_second")!!
         assertEquals(1, target.stationedFleet[carrier])
-        assertEquals(2, target.stationedFleet[fighter])
+        assertNull(target.stationedFleet[fighter], "Эскорт остаётся в ангаре, а не на орбите")
         assertEquals(troops, target.garrison[TroopType.INFANTRY] ?: 0)
+        val targetLoad = arrived.flagshipLoads.single()
+        assertEquals("planet_second", targetLoad.planetId)
+        assertEquals(2, targetLoad.escorts[fighter])
+        assertEquals(troops, targetLoad.troops[TroopType.INFANTRY])
     }
 
     // ---------------------------------------------------------------------------------------------

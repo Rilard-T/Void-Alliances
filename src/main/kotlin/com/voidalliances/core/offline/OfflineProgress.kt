@@ -143,10 +143,18 @@ object OfflineProgress {
                 }
             }
         }
+        // [V62e-7a] Считаем только реально завершённые заказы верфи: разница
+        // `stationedFleet` включала возвращающиеся миссии и показывала общий
+        // размер империи вместо числа построенных за офлайн кораблей.
         val ships = planetsBefore.values.sumOf { old ->
             val now = planetsAfter[old.id] ?: return@sumOf 0
-            now.stationedFleet.entries.sumOf { (ship, count) ->
-                (count - old.stationedFleet.getOrDefault(ship, 0)).coerceAtLeast(0)
+            old.shipBuildQueue.sumOf { order ->
+                val stillPending = now.shipBuildQueue.any { it.orderId == order.orderId }
+                if (order.completesAt <= after.serverTimestamp && !stillPending) {
+                    order.remainingCount.coerceAtLeast(0)
+                } else {
+                    0
+                }
             }
         }
         val troops = planetsBefore.values.sumOf { old ->

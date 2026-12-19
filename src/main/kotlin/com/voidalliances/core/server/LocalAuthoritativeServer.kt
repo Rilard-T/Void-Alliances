@@ -227,9 +227,13 @@ class LocalAuthoritativeServer(
                         timestamp = start,
                         kind = EmpireEventKind.OFFLINE_SUMMARY,
                         title = "ОФЛАЙН: ПРОПУЩЕНО ${summary.elapsedMs / 60_000L} МИН",
-                        detail = "ПОСТРОЙКИ ${summary.buildingsCompleted} · КОРАБЛИ ${summary.shipsBuilt} · " +
-                            "ДЕСАНТ ${summary.troopsBuilt} · МИССИИ ${summary.missionsCompleted} · " +
-                            "НАЛЁТЫ ${summary.raids} (ОТБИТО ${summary.raidsRepelled})",
+                        detail = buildList {
+                            if (summary.buildingsCompleted > 0) add("ПОСТРОЙКИ ${summary.buildingsCompleted}")
+                            if (summary.shipsBuilt > 0) add("КОРАБЛИ ${summary.shipsBuilt}")
+                            if (summary.troopsBuilt > 0) add("ДЕСАНТ ${summary.troopsBuilt}")
+                            if (summary.missionsCompleted > 0) add("МИССИИ ${summary.missionsCompleted}")
+                            if (summary.raids > 0) add("НАЛЁТЫ ${summary.raids} (ОТБИТО ${summary.raidsRepelled})")
+                        }.joinToString(" · "),
                     )).takeLast(80)
                 } else {
                     fresh.empireEvents
@@ -1656,6 +1660,7 @@ class LocalAuthoritativeServer(
             planetId = planetId,
             flagship = flagship.blueprint,
             escorts = merged.filterValues { it > 0 },
+            troops = existing?.troops.orEmpty(),
             updatedAt = now
         )
         current.copy(
@@ -1852,6 +1857,8 @@ class LocalAuthoritativeServer(
         overflow.forEach { (ship, count) ->
             fleet[ship] = (fleet[ship] ?: 0) + count
         }
+        // [V62e-7a] При апгрейде десант возвращается на планету (остаётся в
+        // гарнизоне), а в ангаре нового тира остаётся только влезший эскорт.
         val upgradedLoad = load?.let { FlagshipLoad(planetId, newType, kept, now) }
         // Личное имя носителя переезжает на ключ нового тира: MK1 -> MK2 -> MK3
         // не должны терять пользовательское название.
@@ -2427,7 +2434,39 @@ class LocalAuthoritativeServer(
                 )
             }
         }
-        request.troops.forEach { (troop, count) ->
+        // [V62e-7a] Переброска флагмана на свою колонию забирает ангар
+        // (эскорт и погруженный десант) с собой, а не оставляет его на орбите.
+        val relocationCarrier = if (
+            request.missionType == MissionType.DEPLOY &&
+            targetPlanet != null &&
+            targetPlanet.ownerId == current.player.id &&
+            MissionRules.hasFlagship(ships)
+        ) {
+            FlagshipOps.carrierOf(ships)
+        } else {
+            null
+        }
+        val relocationLoad = relocationCarrier?.let { carrier ->
+            current.flagshipLoads.firstOrNull {
+                it.planetId == origin.id && it.flagship.id == carrier.id
+            }
+        }
+        val missionShips = if (relocationLoad != null) mergeShips(ships, relocationLoad.escorts) else ships
+        val missionTroops = if (
+            relocationLoad != null && request.troops.values.none { it > 0 }
+        ) {
+            relocationLoad.troops.filterValues { it > 0 }
+        } else {
+            request.troops
+        }
+        val nextFlagshipLoads = if (relocationLoad != null) {
+            current.flagshipLoads.filterNot {
+                it.planetId == origin.id && it.flagship.id == relocationCarrier?.id
+            }
+        } else {
+            current.flagshipLoads
+        }
+        missionTroops.forEach { (troop, count) ->
             val available = origin.garrison[troop] ?: 0
             if (available < count) {
                 throw GameException(
@@ -2453,13 +2492,13 @@ class LocalAuthoritativeServer(
         // Бой на планете или охраняемой аномалии начинается только с флагманом-авианосцем;
         // мирные/исследовательские сигналы доступны лёгким кораблям (перехватчик/транспорт)
         // без авианосца. Транспорт не входит в боевой штурм.
-        if (isCombatAssault && !MissionRules.hasFlagship(ships)) {
+        if (isCombatAssault && !MissionRules.hasFlagship(missionShips)) {
             throw GameException(
                 GameErrorCode.INVALID_REQUEST,
                 "Для боя нужен флагман: включите в состав авианосец"
             )
         }
-        if (isCombatAssault && ships.any { it.key.hull == ShipClass.CARGO }) {
+        if (isCombatAssault && missionShips.any { it.key.hull == ShipClass.CARGO }) {
             throw GameException(
                 GameErrorCode.INVALID_REQUEST,
                 "Транспорт не участвует в боевом штурме — оставьте его для грузов и снабжения"
@@ -2468,7 +2507,7 @@ class LocalAuthoritativeServer(
         // Повреждённый аварийным варпом флагман не выходит в бой и не
         // перебрасывается на другую колонию, пока идёт ремонт.
         if (isCombatAssault || request.missionType == MissionType.DEPLOY) {
-            val damagedCarrier = FlagshipOps.blockedCombatCarrier(current, origin.id, ships, now)
+            val damagedCarrier = FlagshipOps.blockedCombatCarrier(current, origin.id, missionShips, now)
             if (damagedCarrier != null) {
                 val condition = FlagshipConditions.of(current.player, origin.id, damagedCarrier)
                 throw GameException(
@@ -2480,8 +2519,8 @@ class LocalAuthoritativeServer(
         }
         // Мирный сигнал без флагмана: быстрый отряд — строго перехватчики.
         // С носителем в составе можно лететь любым боевым флотом.
-        if (isPeacefulAnomaly && !MissionRules.hasFlagship(ships)) {
-            val forbidden = ships.keys
+        if (isPeacefulAnomaly && !MissionRules.hasFlagship(missionShips)) {
+            val forbidden = missionShips.keys
                 .filter { !FleetLoadout.isPeacefulSignalHull(it.hull) }
                 .map { it.hull }
                 .distinct()
@@ -2494,13 +2533,13 @@ class LocalAuthoritativeServer(
             }
         }
         if (request.missionType == MissionType.COLONIZE) {
-            if ((isInterSystem || hasTroops) && !MissionRules.hasFlagship(ships)) {
+            if ((isInterSystem || hasTroops) && !MissionRules.hasFlagship(missionShips)) {
                 throw GameException(
                     GameErrorCode.INVALID_REQUEST,
                     "Для межсистемной колонизации и перевозки десанта нужен авианосец"
                 )
             }
-            if (ships.none { it.key.hull == ShipClass.CARRIER || it.key.hull == ShipClass.CARGO }) {
+            if (missionShips.none { it.key.hull == ShipClass.CARRIER || it.key.hull == ShipClass.CARGO }) {
                 throw GameException(
                     GameErrorCode.INVALID_REQUEST,
                     "Для колонизации нужен авианосец или транспортный корабль"
@@ -2508,7 +2547,7 @@ class LocalAuthoritativeServer(
             }
         }
 
-        val cargoCapacity = ships.entries.sumOf { (ship, count) ->
+        val cargoCapacity = missionShips.entries.sumOf { (ship, count) ->
             ship.stats.cargoCapacity * count
         }
         if (cargo.totalUnits > cargoCapacity + Resources.EPSILON) {
@@ -2525,8 +2564,8 @@ class LocalAuthoritativeServer(
                 TroopType.SIEGE_TANK -> 10
             }
         }
-        val requestedTroopLoad = request.troops.entries.sumOf { (troop, count) -> troopWeight(troop) * count }
-        val troopCapacity = ships.entries.sumOf { (ship, count) -> ship.stats.troopCapacity * count }
+        val requestedTroopLoad = missionTroops.entries.sumOf { (troop, count) -> troopWeight(troop) * count }
+        val troopCapacity = missionShips.entries.sumOf { (ship, count) -> ship.stats.troopCapacity * count }
         if (requestedTroopLoad > troopCapacity + 1e-9) {
             throw GameException(
                 GameErrorCode.TROOP_CAPACITY_EXCEEDED,
@@ -2548,15 +2587,15 @@ class LocalAuthoritativeServer(
         } ?: Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
         val baseTravelSeconds = if (targetAnomaly != null || request.missionType == MissionType.SPY) {
             // Разведка и PvE-сигналы используют ускоренный маршрут из BalanceConfig.
-            Economy.anomalyTravelSeconds(dist, ships, current.player.faction, balanceConfig, current.techTree)
+            Economy.anomalyTravelSeconds(dist, missionShips, current.player.faction, balanceConfig, current.techTree)
         } else {
-            Economy.travelSeconds(dist, ships, current.player.faction, balanceConfig, current.techTree)
+            Economy.travelSeconds(dist, missionShips, current.player.faction, balanceConfig, current.techTree)
         }
         // Ветеранский ранг флагмана ускоряет перелёт (только прикладной бонус).
         val veteranSeconds = FlagshipVeterancy.travelSecondsFor(
             state = current,
             originPlanetId = origin.id,
-            ships = ships,
+            ships = missionShips,
             baseSeconds = baseTravelSeconds,
             rules = balanceConfig.flagshipVeteran
         )
@@ -2579,7 +2618,7 @@ class LocalAuthoritativeServer(
         val remainingFleet = availableShips.mapValues { (ship, total) -> total - (ships[ship] ?: 0) }
             .filterValues { it > 0 }
         val remainingGarrison = origin.garrison.mapValues { (troop, total) ->
-            total - (request.troops[troop] ?: 0)
+            total - (missionTroops[troop] ?: 0)
         }.filterValues { it > 0 }
 
         val targetDisplayName = targetAnomaly?.type?.displayName ?: targetPlanet?.name
@@ -2589,8 +2628,8 @@ class LocalAuthoritativeServer(
             originPlanetId = origin.id,
             targetPlanetId = targetPlanet?.id,
             missionType = request.missionType,
-            ships = ships,
-            troops = request.troops,
+            ships = missionShips,
+            troops = missionTroops,
             cargo = cargo,
             departureTime = now,
             arrivalTime = arrivalTime,
@@ -2610,6 +2649,7 @@ class LocalAuthoritativeServer(
             )
             .copy(
                 fleets = current.fleets + mission,
+                flagshipLoads = nextFlagshipLoads,
                 // Отметка для пролога: шаг «разведка» не откатывается после возврата.
                 player = current.player.copy(hasDispatchedFleet = true),
                 empireEvents = (current.empireEvents + EmpireEvent(
@@ -2617,7 +2657,7 @@ class LocalAuthoritativeServer(
                     timestamp = now,
                     kind = EmpireEventKind.FLEET_LAUNCHED,
                     title = "${request.missionType.displayName.uppercase()}: ${targetDisplayName ?: targetSystemId}",
-                    detail = "ИЗ ${origin.name.uppercase()} · ${ships.values.sum()} КОР. · ${travelSeconds}С",
+                    detail = "ИЗ ${origin.name.uppercase()} · ${missionShips.values.sum()} КОР. · ${travelSeconds}С",
                     planetId = origin.id,
                     anomalyId = targetAnomaly?.id
                 )).takeLast(80)
@@ -2690,6 +2730,7 @@ class LocalAuthoritativeServer(
         }
         val ownedCosmetics = state.ownedCosmetics.toMutableSet()
         val resolvedFleets = mutableListOf<FleetMission>()
+        val flagshipLoads = state.flagshipLoads.toMutableList()
         // Отчёты разведки, собранные на орбите в этом тике.
         val spyReportsToAdd = mutableMapOf<String, SpyReport>()
         // Новые записи журнала событий империи за этот тик.
@@ -2800,24 +2841,37 @@ class LocalAuthoritativeServer(
                 continue
             }
 
+            // [V62e-7a] Переброска флагмана на свою колонию — чистый перелёт:
+            // по прибытии сразу встаём на орбиту цели без «орбитальной процедуры»,
+            // а эскорт и десант остаются на борту (см. ветку DEPLOY ниже).
+            val isFlagshipRelocation = mission.missionType == MissionType.DEPLOY &&
+                MissionRules.hasFlagship(mission.ships)
             // --- Прибытие: флот выходит на орбиту цели и отрабатывает процедуру ---
             if (mission.status == MissionStatus.IN_TRANSIT) {
-                resolvedFleets += mission.copy(
-                    status = MissionStatus.ARRIVED,
-                    orbitStartedAt = mission.arrivalTime,
-                    orbitEndsAt = mission.arrivalTime + MissionRules.orbitProcedureMs(mission, balanceConfig)
-                )
-                continue
+                if (!isFlagshipRelocation) {
+                    resolvedFleets += mission.copy(
+                        status = MissionStatus.ARRIVED,
+                        orbitStartedAt = mission.arrivalTime,
+                        orbitEndsAt = mission.arrivalTime + MissionRules.orbitProcedureMs(mission, balanceConfig)
+                    )
+                    continue
+                }
             }
             val orbitStartedAt = if (mission.orbitStartedAt > 0L) mission.orbitStartedAt else mission.arrivalTime
-            val orbitEndsAt = if (mission.orbitEndsAt > orbitStartedAt) {
+            val orbitEndsAt = if (isFlagshipRelocation) {
+                mission.arrivalTime
+            } else if (mission.orbitEndsAt > orbitStartedAt) {
                 mission.orbitEndsAt
             } else {
                 mission.arrivalTime + MissionRules.orbitProcedureMs(mission, balanceConfig)
             }
-            val orbitMission = mission.copy(orbitStartedAt = orbitStartedAt, orbitEndsAt = orbitEndsAt)
+            val orbitMission = mission.copy(
+                status = if (isFlagshipRelocation) MissionStatus.ARRIVED else mission.status,
+                orbitStartedAt = orbitStartedAt,
+                orbitEndsAt = orbitEndsAt
+            )
             // Процедура ещё идёт: флот висит на орбите, ничего не «схлопывается».
-            if (now < orbitEndsAt) {
+            if (!isFlagshipRelocation && now < orbitEndsAt) {
                 resolvedFleets += orbitMission
                 continue
             }
@@ -3119,8 +3173,49 @@ class LocalAuthoritativeServer(
                 // --- Переброска: флот остаётся на своей планете, возврата нет ---
                 orbitMission.missionType == MissionType.DEPLOY -> {
                     if (targetPlanet.ownerId == state.player.id) {
+                        val relocatedCarrier = FlagshipOps.carrierOf(orbitMission.ships)
+                        // Эскорт и десант флагмана остаются на борту: эскорт
+                        // уезжает в ангар цели, десант — в гарнизон и в резерв
+                        // FlagshipLoad.troops (модель хранит его в гарнизоне).
+                        val hangarEscorts = if (relocatedCarrier != null) {
+                            orbitMission.ships.filter { (ship, count) ->
+                                count > 0 && ship.hull != ShipClass.CARRIER &&
+                                    FlagshipHangar.isHangarCapable(ship)
+                            }
+                        } else {
+                            emptyMap()
+                        }
+                        val orbitalShips = if (relocatedCarrier != null) {
+                            orbitMission.ships.filter { (ship, count) ->
+                                count > 0 && !(
+                                    ship.hull != ShipClass.CARRIER &&
+                                        FlagshipHangar.isHangarCapable(ship)
+                                    )
+                            }
+                        } else {
+                            orbitMission.ships
+                        }
+                        if (relocatedCarrier != null) {
+                            val existingLoad = flagshipLoads.firstOrNull {
+                                it.planetId == targetPlanet.id && it.flagship.id == relocatedCarrier.id
+                            }
+                            val mergedEscorts = mergeShips(existingLoad?.escorts.orEmpty(), hangarEscorts)
+                            val mergedLoadTroops = mergeTroops(existingLoad?.troops.orEmpty(), orbitMission.troops)
+                            flagshipLoads.removeAll {
+                                it.planetId == targetPlanet.id && it.flagship.id == relocatedCarrier.id
+                            }
+                            if (mergedEscorts.isNotEmpty() || mergedLoadTroops.isNotEmpty()) {
+                                flagshipLoads += FlagshipLoad(
+                                    planetId = targetPlanet.id,
+                                    flagship = relocatedCarrier.blueprint,
+                                    escorts = mergedEscorts,
+                                    troops = mergedLoadTroops,
+                                    updatedAt = now
+                                )
+                            }
+                        }
                         planets[targetPlanet.id] = targetPlanet.copy(
-                            stationedFleet = mergeShips(targetPlanet.stationedFleet, orbitMission.ships),
+                            stationedFleet = mergeShips(targetPlanet.stationedFleet, orbitalShips),
                             garrison = mergeTroops(targetPlanet.garrison, orbitMission.troops),
                             resources = targetPlanet.resources + orbitMission.cargo
                         )
@@ -3136,7 +3231,6 @@ class LocalAuthoritativeServer(
                         // планеты, а старый ключ удаляется: новый носитель,
                         // построенный на прежней планете, не должен унаследовать
                         // чужое имя и чужой ремонт.
-                        val relocatedCarrier = FlagshipOps.carrierOf(orbitMission.ships)
                         if (relocatedCarrier != null) {
                             val fromKey = FlagshipNames.key(orbitMission.originPlanetId, relocatedCarrier)
                             // Свободный слот на планете-цели: второй носитель того же
@@ -3569,6 +3663,7 @@ class LocalAuthoritativeServer(
         val advanced = state.copy(
             player = player,
             planets = planets.values.toList(),
+            flagshipLoads = flagshipLoads.toList(),
             fleets = resolvedFleets,
             anomalies = anomalies.values.toList(),
             ownedCosmetics = ownedCosmetics,

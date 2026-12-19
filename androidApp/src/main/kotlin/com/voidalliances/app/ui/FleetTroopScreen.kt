@@ -181,14 +181,16 @@ fun FleetTroopScreen(
     val flagshipEntries = remember(fleetKey, plans) {
         summaries.flatMap { summary ->
             val garrison = summary.garrison
-            val rawPlan = plans[summary.planetId].orEmpty()
+            val savedPlan = plans[summary.planetId]
             FleetLoadout.flagshipCandidates(summary.ships).map { ship ->
                 val count = summary.ships[ship] ?: 0
                 val ships = mapOf(ship to count)
-                val escort = state.flagshipLoads
+                val load = state.flagshipLoads
                     .firstOrNull { it.planetId == summary.planetId && it.flagship.id == ship.id }
-                    ?.escorts
-                    .orEmpty()
+                val escort = load?.escorts.orEmpty()
+                // [V62e-7a] Погруженный десант хранится в FlagshipLoad.troops:
+                // без локального черновика показываем именно его, а не 0.
+                val rawPlan = savedPlan ?: load?.troops.orEmpty()
                 FlagshipEntry(
                     planetId = summary.planetId,
                     planetName = summary.planetName,
@@ -968,7 +970,7 @@ private fun FlagshipEntryCard(
         }
         if (targets.isNotEmpty() && !condition.damaged && !expanded) {
             VisorSecondaryButton(
-                label = "ПЕРЕБРОСИТЬ",
+                label = "ПЕРЕБРОСИТЬ НА КОЛОНИЮ",
                 accent = VisorColors.AccentPrimary,
                 onClick = {
                     onToggleExpanded()
@@ -1024,7 +1026,7 @@ private fun FlagshipEntryCard(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 VisorGlassButton(
-                    label = if (flagshipRepairLock) "РЕМОНТ" else "ПЕРЕБРОСИТЬ НОСИТЕЛЬ",
+                    label = "ПЕРЕБРОСИТЬ НА КОЛОНИЮ",
                     accent = accent,
                     enabled = targetId != null && !flagshipRepairLock,
                     onClick = {

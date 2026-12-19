@@ -408,14 +408,16 @@ private fun ReportTab(
                 )
                 val captured = report.isPlanetCaptured
                 val raidWon = report.winnerId == report.attackerPlayerId
+                val spaceAnomaly = report.isSpaceAnomalyBattle()
                 VisorText(
                     when {
                         captured -> "ПЛАНЕТА ЗАХВАЧЕНА"
                         report.isCitadelRaid() -> if (raidWon) "ЗАСАДА УНИЧТОЖЕНА" else "РЕЙД ОТБИТ"
+                        spaceAnomaly -> if (raidWon) "КОСМИЧЕСКАЯ ЦЕЛЬ ЗАЧИЩЕНА" else "ОТСТУПЛЕНИЕ"
                         else -> "ПЛАНЕТА НЕ ЗАХВАЧЕНА"
                     },
                     style = VisorType.micro,
-                    color = if (captured || (report.isCitadelRaid() && raidWon)) VisorColors.Gas else VisorColors.Warning,
+                    color = if (captured || ((report.isCitadelRaid() || spaceAnomaly) && raidWon)) VisorColors.Gas else VisorColors.Warning,
                 )
             }
             if (report.flagshipFate.isNotBlank()) {
@@ -1662,7 +1664,15 @@ fun BattleReplayScreen(
                 speed = speed,
                 paused = paused,
                 onSpeedChange = { speed = it },
-                onPauseToggle = { paused = !paused },
+                onPauseToggle = {
+                    // [V62e-7a] Доигранный реплей Play запускает с начала.
+                    if (playbackMs >= duration) {
+                        playbackMs = 0L
+                        paused = false
+                    } else {
+                        paused = !paused
+                    }
+                },
                 onSkip = currentOnExit,
                 localPlayerId = localPlayerId,
                 onSeek = { target ->
@@ -1682,6 +1692,10 @@ private fun BattleReport.isCitadelRaid(): Boolean =
 /** Наземная фаза была: у пиратского рейда в космосе планетных секторов нет. */
 private fun BattleReport.hasPlanetGroundPhase(): Boolean =
     !isCitadelRaid() && (groundRounds > 0 || isPlanetCaptured)
+
+/** [V62e-7a] Чисто космическая аномалия: наземной фазы у неё нет. */
+private fun BattleReport.isSpaceAnomalyBattle(): Boolean =
+    operationKind == BattleOperationKind.ANOMALY_BATTLE && !hasPlanetGroundPhase()
 
 fun BattleReport.isBloodlessCapture(): Boolean =
     spaceRounds == 0 &&
@@ -1704,11 +1718,13 @@ fun BattleSummaryDialog(
     val playerId = localPlayerId.ifBlank { report.attackerPlayerId }
     val isCitadelRaid = report.isCitadelRaid()
     val showGround = report.hasPlanetGroundPhase()
+    val spaceAnomaly = report.isSpaceAnomalyBattle()
     val noLandingTroops = report.survivingAttackerTroops.isEmpty() && report.attackerLosses.troops.isEmpty()
     val loot = report.lootedResources
     val hasLoot = loot.metal > 0.5 || loot.gas > 0.5 || loot.crystals > 0.5 || report.rewardVoidCores > 0L
     val colonyStatus = when {
         isCitadelRaid -> if (report.winnerId == playerId) "ЗАСАДА УНИЧТОЖЕНА · ТРОФЕИ ЗАХВАЧЕНЫ" else "РЕЙД ОТБИТ · ФЛОТ ОТСТУПИЛ"
+        spaceAnomaly -> if (report.winnerId == playerId) "ПОБЕДА В КОСМОСЕ" else "ПОРАЖЕНИЕ"
         report.isPlanetCaptured -> "КОЛОНИЯ ЗАХВАЧЕНА"
         report.homeSystemProtected -> "РОДНАЯ СИСТЕМА ЗАЩИЩЕНА"
         noLandingTroops -> "ДЕСАНТ НЕ ВЫСАЖЕН"

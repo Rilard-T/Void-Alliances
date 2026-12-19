@@ -1154,9 +1154,14 @@ fun SystemMapLayer(
                 if (!hasProjection || frame[projIdx * 3 + 2] <= 0.5f) return@forEachIndexed
                 val posX = with(density) { frame[projIdx * 3].toDp() }
                 val posY = with(density) { frame[projIdx * 3 + 1].toDp() }
+                // [V62e-7a] В счётчик у планеты входят и корабли в ангаре
+                // флагмана: погрузка эскорта не уменьшает общий флот.
+                val hangarEscorts = state.flagshipLoads
+                    .filter { it.planetId == planet.id }
+                    .sumOf { load -> load.escorts.values.sum() }
                 val shipCount = planet.stationedFleet.entries
                     .filter { it.key.hull != ShipClass.CARGO && it.value > 0 }
-                    .sumOf { it.value }
+                    .sumOf { it.value } + hangarEscorts
                 val hasCarrier = planet.stationedFleet.any { it.key.hull == ShipClass.CARRIER && it.value > 0 } ||
                     state.flagshipLoads.any { it.planetId == planet.id && it.flagship.hull == ShipClass.CARRIER }
                 val fleetColor = if (hasCarrier) VisorColors.AccentPrimary else accent
@@ -1195,11 +1200,13 @@ fun SystemMapLayer(
                     width = 64.dp,
                     height = 36.dp,
                 ) + 18.dp
+                // [V62e-7a] Увеличенная зона тапа 80×48 dp: визуальная плашка
+                // остаётся 64×36 dp, но тап срабатывает стабильно с первого раза.
                 Box(
                     Modifier
-                        .offset(x = fleetMarkerX - 32.dp, y = fleetMarkerY - 18.dp)
-                        .width(64.dp)
-                        .height(36.dp)
+                        .offset(x = fleetMarkerX - 40.dp, y = fleetMarkerY - 24.dp)
+                        .width(80.dp)
+                        .height(48.dp)
                         .pointerInput(planet.id) {
                             detectTapGestures { currentOnStationed(currentPlanet) }
                         },
