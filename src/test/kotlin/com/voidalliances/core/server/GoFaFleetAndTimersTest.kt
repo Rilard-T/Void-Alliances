@@ -104,7 +104,7 @@ class GoFaFleetAndTimersTest {
         assertEquals(20, landed.garrison[TroopType.INFANTRY])
         // [V62e-7a] Переброска прибывает сразу, без орбитальной процедуры;
         // десант остаётся погруженным в FlagshipLoad целевой колонии.
-        assertTrue(landedState.fleets.isEmpty())
+        assertTrue(landedState.mission(mission.missionId) == null)
         assertEquals(
             20,
             landedState.flagshipLoads.single { it.planetId == "planet_colony" }
