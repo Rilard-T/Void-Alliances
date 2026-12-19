@@ -2358,13 +2358,13 @@ private fun BaseSlotRow(
     val upgradePriceEntries: List<Triple<ImageVector, String, Color>> = if (canUpgrade && upgradeCost != null) {
         buildList {
             if (upgradeCost.metal > 0.0) {
-                add(Triple(HudIcons.Metal, formatCompactAmount(upgradeCost.metal), VisorColors.Metal))
+                add(Triple(VisorIcons.ResourceMetal, formatCompactAmount(upgradeCost.metal), VisorColors.Metal))
             }
             if (upgradeCost.gas > 0.0) {
-                add(Triple(HudIcons.Fuel, formatCompactAmount(upgradeCost.gas), VisorColors.Gas))
+                add(Triple(VisorIcons.ResourceGas, formatCompactAmount(upgradeCost.gas), VisorColors.Gas))
             }
             if (upgradeCost.crystals > 0.0) {
-                add(Triple(HudIcons.Crystal, formatCompactAmount(upgradeCost.crystals), VisorColors.Crystals))
+                add(Triple(VisorIcons.ResourceCrystal, formatCompactAmount(upgradeCost.crystals), VisorColors.Crystals))
             }
         }
     } else {
