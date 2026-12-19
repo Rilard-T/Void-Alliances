@@ -539,6 +539,22 @@ fun AnomalyActionContent(
                         }
                     }
                 }
+                // [V62e-7b] «АВТОПОДБОР» вверху секции состава, до списка кораблей.
+                VisorButton(
+                    label = "АВТОПОДБОР",
+                    accent = accent,
+                    enabled = displayShips.isNotEmpty(),
+                    onClick = {
+                        val first = if (peaceful) {
+                            FleetLoadout.preferredPeacefulAnomalyShip(availableShips, anomaly.requiredShipClasses)
+                                ?: displayShips.keys.first()
+                        } else {
+                            flagship ?: displayShips.keys.first()
+                        }
+                        selectedShips = mapOf(first to 1)
+                    },
+                    modifier = Modifier.fillMaxWidth().height(22.dp),
+                )
                 countersShips.filterKeys { it.hull != ShipClass.CARRIER }.forEach { (ship, _) ->
                     val effectiveMax = FleetLoadout.escortSelectionMax(
                         ship = ship,
@@ -559,21 +575,6 @@ fun AnomalyActionContent(
                         },
                     )
                 }
-                VisorButton(
-                    label = "АВТОПОДБОР",
-                    accent = accent,
-                    enabled = displayShips.isNotEmpty(),
-                    onClick = {
-                        val first = if (peaceful) {
-                            FleetLoadout.preferredPeacefulAnomalyShip(availableShips, anomaly.requiredShipClasses)
-                                ?: displayShips.keys.first()
-                        } else {
-                            flagship ?: displayShips.keys.first()
-                        }
-                        selectedShips = mapOf(first to 1)
-                    },
-                    modifier = Modifier.fillMaxWidth().height(22.dp),
-                )
             } else {
                 VisorText("НЕТ СВОБОДНОГО ФЛОТА НА ${selectedOrigin.name.uppercase(Locale.US)}", style = VisorType.micro, color = VisorColors.ProgressAttack)
             }

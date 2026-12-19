@@ -100,6 +100,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
@@ -785,8 +786,12 @@ fun SystemMapLayer(
     // [V44] Размер подписей планет и флотов карты системы из `HUD & 3D TUNER`.
     val mapLabelScale = com.voidalliances.app.ui.hud.LocalHudTuner.current
         .mapLabelTextScale.coerceIn(0.5f, 2.5f)
+    // [V62e-7b] Подписи карты: SansSerif, ровный трекинг и табличные цифры.
     val mapLabelStyle = VisorType.micro.copy(
         fontSize = VisorType.micro.fontSize * mapLabelScale,
+        fontFamily = FontFamily.SansSerif,
+        letterSpacing = 0.4.sp,
+        fontFeatureSettings = "tnum",
     )
 
     val density = LocalDensity.current
@@ -2967,7 +2972,12 @@ fun GalaxyMapLayer(
                         text = if (isArrived) "$tag · ОРБИТА" else tag,
                         centerX = px,
                         topY = py - 22.dp.toPx(),
-                        style = VisorType.micro.copy(fontSize = 7.5.sp),
+                        style = VisorType.micro.copy(
+                            fontSize = 7.5.sp,
+                            fontFamily = FontFamily.SansSerif,
+                            letterSpacing = 0.3.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
                         color = color,
                         attempts = 2,
                     )
@@ -3080,15 +3090,51 @@ fun GalaxyMapLayer(
 
             // --- 11. Подписи систем: LOD по масштабу, только видимые ---
             if (showLabels) {
+                // [V62e-7b] Подписи систем ГАЛАКТИКИ: SansSerif + табличные цифры.
                 val nameStyle = when (lod) {
-                    GalaxyLod.FAR -> VisorType.micro.copy(fontSize = 8.sp, letterSpacing = 0.6.sp)
-                    GalaxyLod.MID -> VisorType.label.copy(fontSize = 9.sp, lineHeight = 11.sp, letterSpacing = 0.4.sp)
-                    GalaxyLod.NEAR -> VisorType.label.copy(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp)
+                    GalaxyLod.FAR -> VisorType.micro.copy(
+                        fontSize = 8.sp,
+                        fontFamily = FontFamily.SansSerif,
+                        letterSpacing = 0.45.sp,
+                        fontFeatureSettings = "tnum",
+                    )
+                    GalaxyLod.MID -> VisorType.label.copy(
+                        fontSize = 9.sp,
+                        lineHeight = 11.sp,
+                        fontFamily = FontFamily.SansSerif,
+                        letterSpacing = 0.4.sp,
+                        fontFeatureSettings = "tnum",
+                    )
+                    GalaxyLod.NEAR -> VisorType.label.copy(
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.SansSerif,
+                        letterSpacing = 0.4.sp,
+                        fontFeatureSettings = "tnum",
+                    )
                 }
                 val subStyle = when (lod) {
-                    GalaxyLod.FAR -> VisorType.micro.copy(fontSize = 7.sp)
-                    GalaxyLod.MID -> VisorType.micro.copy(fontSize = 7.sp, lineHeight = 9.sp)
-                    GalaxyLod.NEAR -> VisorType.micro.copy(fontSize = 8.5.sp, lineHeight = 11.sp)
+                    GalaxyLod.FAR -> VisorType.micro.copy(
+                        fontSize = 7.sp,
+                        fontFamily = FontFamily.SansSerif,
+                        letterSpacing = 0.35.sp,
+                        fontFeatureSettings = "tnum",
+                    )
+                    GalaxyLod.MID -> VisorType.micro.copy(
+                        fontSize = 7.sp,
+                        lineHeight = 9.sp,
+                        fontFamily = FontFamily.SansSerif,
+                        letterSpacing = 0.35.sp,
+                        fontFeatureSettings = "tnum",
+                    )
+                    GalaxyLod.NEAR -> VisorType.micro.copy(
+                        fontSize = 8.5.sp,
+                        lineHeight = 11.sp,
+                        fontFamily = FontFamily.SansSerif,
+                        letterSpacing = 0.35.sp,
+                        fontFeatureSettings = "tnum",
+                    )
                 }
                 // [V26-02] Бюджеты подписей: дальний и средний зум не дают
                 // стены текста даже на 300 системах.

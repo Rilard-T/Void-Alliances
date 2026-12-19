@@ -281,9 +281,6 @@ fun VoidAlliancesApp(
     // видимость правой панели и токен подлёта для 3D-сферы.
     var approachPlanetId by remember { mutableStateOf<String?>(null) }
     var basePanelVisible by remember { mutableStateOf(false) }
-    // [V62e-6b] Панель БАЗЫ свёрнута в компактный язычок у правого края.
-    // По умолчанию при входе на БАЗУ панель развёрнута.
-    var basePanelCollapsed by remember { mutableStateOf(false) }
     var baseApproachToken by remember { mutableIntStateOf(0) }
     // [V27-01] Вход на БАЗУ из ГАЛАКТИКИ/ИМПЕРИИ: камера ставится сразу, без подлёта.
     var baseEntrySnap by remember { mutableStateOf(false) }
@@ -642,7 +639,6 @@ fun VoidAlliancesApp(
             return
         }
         baseLeaving = false
-        basePanelCollapsed = false
         // [V50] Новый вход отменяет хвост прошлого отлёта и любые токены сброса системы.
         pendingRemoteExitId = null
         remoteExitToken++
@@ -690,7 +686,6 @@ fun VoidAlliancesApp(
         baseLeaving = true
         approachPlanetId = null
         basePanelVisible = false
-        basePanelCollapsed = false
         scope.launch {
             delay(BASE_EXIT_MS)
             if (scale == MapScale.BASE) {
@@ -859,12 +854,9 @@ fun VoidAlliancesApp(
     LaunchedEffect(scale, baseApproachToken) {
         if (scale != MapScale.BASE) {
             basePanelVisible = false
-            basePanelCollapsed = false
             return@LaunchedEffect
         }
         basePanelVisible = false
-        // [V62e-6b] При входе на БАЗУ панель всегда открыта по умолчанию.
-        basePanelCollapsed = false
         // [V27-01] При мгновенной посадке кадра панель выезжает сразу, иначе
         // планета уже сдвинута под панель, а самой панели ещё нет.
         delay(if (baseEntrySnap) 60L else BASE_PANEL_DELAY_MS)
@@ -1665,6 +1657,8 @@ fun VoidAlliancesApp(
                                 },
                                 empireAlertLevel = empireAlertLevel,
                                 hideFleetCard = drawerOpen,
+                                // [V62e-7b] Правое крыло дока не просвечивает под шторкой/панелью.
+                                hideRightWing = drawerOpen || (scale == MapScale.BASE && basePanelVisible),
                                 modifier = Modifier.padding(horizontal = 4.dp),
                             )
                         },
@@ -1793,23 +1787,29 @@ fun VoidAlliancesApp(
                                 battleBannerReport?.let { latestReport ->
                                     if (battleSummaryReport == null) {
                                         val won = latestReport.winnerId == state.player.id
-                                        val bannerAccent = if (won) accent else VisorColors.ProgressAttack
+                                        // [V62e-7b] Заметная плашка: чёткая янтарная/красная рамка
+                                        // и нормальный размер вместо мелкой полоски.
+                                        val bannerAccent = if (won) VisorColors.AccentHighlight else VisorColors.ProgressAttack
                                         Row(
                                             Modifier
-                                                .widthIn(max = 256.dp)
-                                                .background(VisorColors.Panel.copy(alpha = 0.94f), RoundedCornerShape(2.dp))
-                                                .border(1.dp, bannerAccent.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
-                                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                .widthIn(max = 320.dp)
+                                                .background(VisorColors.Panel.copy(alpha = 0.97f), RoundedCornerShape(4.dp))
+                                                .border(1.6.dp, bannerAccent.copy(alpha = 0.95f), RoundedCornerShape(4.dp))
+                                                .padding(horizontal = 11.dp, vertical = 7.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             VisorText(
                                                 when {
                                                     latestReport.isBloodlessCapture() -> "СЕКТОР ЗАНЯТ БЕЗ БОЯ"
-                                                    won -> "БОЙ ЗАВЕРШЁН · НАГРАДА НА СЧЕТУ"
-                                                    else -> "БОЙ ЗАВЕРШЁН"
+                                                    won -> "БОЙ ЗАВЕРШЁН · НАГРАДА НА СЧЕТУ · ОТЧЁТ"
+                                                    else -> "БОЙ ЗАВЕРШЁН · ОТЧЁТ"
                                                 },
-                                                style = VisorType.micro,
+                                                style = VisorType.label.copy(
+                                                    fontSize = 11.sp,
+                                                    lineHeight = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                ),
                                                 color = bannerAccent,
                                                 maxLines = 2,
                                                 modifier = Modifier.weight(1f),
@@ -1821,7 +1821,7 @@ fun VoidAlliancesApp(
                                                     pendingBattleSummary = null
                                                     battleSummaryReport = latestReport
                                                 },
-                                                modifier = Modifier.width(56.dp).height(20.dp),
+                                                modifier = Modifier.width(76.dp).heightIn(min = 28.dp),
                                             )
                                             VisorButton(
                                                 label = "×",
@@ -1830,7 +1830,7 @@ fun VoidAlliancesApp(
                                                     battleBannerReport = null
                                                     pendingBattleSummary = null
                                                 },
-                                                modifier = Modifier.width(22.dp).height(20.dp),
+                                                modifier = Modifier.width(28.dp).heightIn(min = 28.dp),
                                             )
                                         }
                                     }
@@ -2186,6 +2186,7 @@ fun VoidAlliancesApp(
                                 },
                                 empireAlertLevel = empireAlertLevel,
                                 hideFleetCard = true,
+                                hideRightWing = drawerOpen || basePanelVisible,
                                 modifier = Modifier.padding(horizontal = 4.dp),
                             )
                         },
@@ -2598,6 +2599,7 @@ fun VoidAlliancesApp(
                                 },
                                 empireAlertLevel = empireAlertLevel,
                                 hideFleetCard = drawerOpen,
+                                hideRightWing = drawerOpen || (scale == MapScale.BASE && basePanelVisible),
                             )
                         },
                     )
@@ -3019,16 +3021,18 @@ fun VoidAlliancesApp(
                                 if (scale == MapScale.SYSTEM) systemResetToken++
                             }
                         },
-                        scrollable = drawerOpen && !planetPanelOwnsScroll && remotePlanet == null && selectedAnomaly == null && selectedCitadel == null,
+                        scrollable = drawerOpen && !planetPanelOwnsScroll && remotePlanet == null && selectedAnomaly == null && selectedCitadel == null && selectedMission == null,
+                        // [V62e-7b] Шторка полёта/орбиты — по высоте контента, без пустого провала.
+                        wrapHeight = selectedMission != null,
                         // [V44] Ширина дровера — из `HUD & 3D TUNER` (`МЕНЮ`).
                         widthFraction = if (isCompactSystemFocusDrawer) {
                             hudTunerConfig.planetDrawerWidthFraction
                         } else {
                             spec.drawerMaxWidthFraction
                         },
-                        // [V62e-6b] Полная высота шторки и ширина 335–365 dp.
+                        // [V62e-7b] Полная высота шторки и ширина 335–380 dp.
                         minWidth = 335.dp,
-                        maxWidth = 365.dp,
+                        maxWidth = 380.dp,
                         // [QA-08] Заголовок слота постройки (или ПВО) закреплён
                         // в шапке дровера вместе с `[ X ]` снаружи прокрутки.
                         headerTitle = when {
@@ -3563,10 +3567,11 @@ fun VoidAlliancesApp(
                     // верхней панели кнопок до 8–10 dp от низа экрана.
                     val basePanelWidthFraction = hudTunerConfig.planetDrawerWidthFraction
                         .coerceIn(0.42f, 0.46f)
-                    // [V62e-6b] Ширина панели БАЗЫ по концепту: ~335–365 dp.
-                    val basePanelWidth = (maxWidth * basePanelWidthFraction)
-                        .coerceIn(335.dp, 365.dp)
-                        .coerceAtMost(maxWidth * 0.46f)
+                    // [V62e-7b] Ширина панели БАЗЫ 380 dp с адаптивным пределом
+                    // для узких экранов: 3D-планета слева остаётся видна.
+                    val basePanelWidth = (maxWidth * 0.47f)
+                        .coerceAtMost(380.dp)
+                        .coerceAtLeast(260.dp)
                     val basePanelTop = (safeTopBelowBar + hudTunerConfig.planetDrawerTopOffsetDp.dp * 0.5f) * hudToScreen
                     val basePanelBottomRaw = (
                         hudTunerConfig.planetDrawerBottomOffsetDp.dp * hudToScreen
@@ -3623,11 +3628,13 @@ fun VoidAlliancesApp(
                         } else {
                             null
                         },
-                        // [V62e-6b] Тап по заголовку открывает ИМПЕРИЮ поверх панели;
-                        // кнопка «✕» сворачивает панель в язычок у правого края.
+                        // [V62e-7b] Тап по заголовку открывает ИМПЕРИЮ поверх панели;
+                        // кнопка «✕» сразу закрывает планету и возвращает на СИСТЕМУ.
                         onOpenEmpire = { showEmpireOverview = true },
-                        collapsed = basePanelCollapsed,
-                        onToggleCollapsed = { basePanelCollapsed = !basePanelCollapsed },
+                        onClosePanel = {
+                            clearSelection()
+                            leaveBaseForSystem()
+                        },
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .fillMaxHeight()

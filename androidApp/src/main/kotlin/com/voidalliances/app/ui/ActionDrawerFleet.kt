@@ -271,11 +271,11 @@ fun MissionFocusContent(
                 modifier = Modifier.weight(1f).heightIn(min = 26.dp),
             )
         } else if (!isReturning) {
-            VisorButton(
+            // [V62e-7b] Единый стиль опасной кнопки: красная стеклянная VisorDangerButton.
+            VisorDangerButton(
                 label = "ВЕРНУТЬ",
-                accent = VisorColors.ProgressAttack,
                 onClick = onRecall,
-                modifier = Modifier.weight(1f).height(26.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 26.dp),
             )
         }
         VisorButton(

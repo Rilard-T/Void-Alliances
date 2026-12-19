@@ -141,12 +141,14 @@ fun HudTunerOverlay(
             .onGloballyPositioned { originInRoot = it.positionInRoot() },
     ) {
         if (minimized) {
-            // Одна маленькая плавающая кнопка: 100% чистый экран.
+            // [V62e-7b] Компактный чип в безопасной зоне сверху слева под профилем:
+            // никогда не перекрывает ФЛОТ, ОПЕРАЦИИ, док и панель БАЗЫ.
             TunerButton(
                 text = "TUNER",
                 modifier = Modifier
-                    .align(if (onRight) Alignment.BottomEnd else Alignment.BottomStart)
-                    .padding(10.dp),
+                    .align(Alignment.TopStart)
+                    // [V62e-7b] Ниже вкладок ГАЛАКТИКИ «КОСМОС | АЛЬЯНСЫ | АКТИВНОСТЬ».
+                    .padding(start = 12.dp, top = 108.dp),
             ) { minimized = false }
             return@BoxWithConstraints
         }
@@ -398,7 +400,8 @@ fun HudTunerOverlay(
                                 }
                             } else {
                                 val value = tune.get(param)
-                                val range = param.range
+                                // [V62e-7b] Безопасные пределы ширины/высоты для кнопок верха.
+                                val range = param.rangeFor(block)
                                 val currentTune by rememberUpdatedState(tune)
                                 TunerValueRow(
                                     label = param.label,
@@ -706,8 +709,40 @@ private fun signedInt(value: Float): String {
 private val DOCK_CHIP_BLOCKS = listOf(HudBlock.DOCK_LEFT_WING, HudBlock.DOCK_RIGHT_WING, HudBlock.DOCK_ORB)
 
 /** Параметры, которые реально работают в выбранном блоке. */
+private fun HudParamId.rangeFor(block: HudBlock): HudParamRange {
+    // [V62e-7b] Одна ячейка верхних кнопок: 32..56 dp вместо 0..600 dp.
+    if (block == HudBlock.TOP_RIGHT_BUTTONS && (this == HudParamId.WIDTH || this == HudParamId.HEIGHT)) {
+        return HudParamRange(32f, 56f, 1f, 1f)
+    }
+    // Отступ боковых крыльев визора от края экрана: только внутрь 0..48 dp.
+    if (block == HudBlock.VISOR_FRAME && this == HudParamId.PADDING_H) {
+        return HudParamRange(0f, 48f, 1f, 1f)
+    }
+    return range
+}
+
 private fun visibleParams(block: HudBlock): Set<HudParamId> {
     val hidden = when (block) {
+        // [V62e-7b] У верхних кнопок нет PNG-подложки/масштаба подложки.
+        HudBlock.TOP_RIGHT_BUTTONS -> setOf(
+            HudParamId.USE_ASSET,
+            HudParamId.BG_SCALE_X,
+            HudParamId.BG_SCALE_Y,
+        )
+        // [V62e-7b] Боковые крылья визора: высота, отступ от края, свечение.
+        HudBlock.VISOR_FRAME -> setOf(
+            HudParamId.WIDTH,
+            HudParamId.PADDING_V,
+            HudParamId.GAP,
+            HudParamId.TEXT_SCALE,
+            HudParamId.ICON_SCALE,
+            HudParamId.ICON_OFFSET_X,
+            HudParamId.ICON_OFFSET_Y,
+            HudParamId.TEXT_OFFSET_X,
+            HudParamId.TEXT_OFFSET_Y,
+            HudParamId.CONTENT_OFFSET_X,
+            HudParamId.CONTENT_OFFSET_Y,
+        )
         // [V62e-4a] У крыльев дока убраны мёртвые «Подложка X/Y», «Обводка»,
         // «Свечение» и неиспользуемая высота; у круга — неиспользуемые поля.
         HudBlock.DOCK_LEFT_WING, HudBlock.DOCK_RIGHT_WING -> setOf(

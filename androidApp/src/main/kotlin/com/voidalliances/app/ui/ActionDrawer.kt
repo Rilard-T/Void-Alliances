@@ -102,6 +102,8 @@ fun ActionDrawer(
     headerBadge: String? = null,
     headerBadgeColor: Color = VisorColors.ProgressAttack,
     headerIcon: ImageVector? = null,
+    /** [V62e-7b] Панель по высоте контента (без пустого провала внизу шторки). */
+    wrapHeight: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     AnimatedVisibility(
@@ -116,21 +118,21 @@ fun ActionDrawer(
         val tuner = LocalHudTuner.current
         VisorPanel(
             accent = accent,
-            containerAlpha = 0.92f,
+            containerAlpha = 0.94f,
             chamfer = 8.dp,
             consumeClicks = true,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-            fillHeight = true,
+            fillHeight = !wrapHeight,
             modifier = Modifier
                 .fillMaxWidth(widthFraction)
                 .widthIn(min = minWidth, max = maxWidth)
-                .fillMaxHeight(),
+                .then(if (wrapHeight) Modifier else Modifier.fillMaxHeight()),
         ) {
             CompositionLocalProvider(
                 LocalVisorModalBodyScale provides tuner.panelBodyTextScale.coerceIn(0.4f, 2.5f),
             ) {
                 Column(
-                    Modifier.fillMaxSize(),
+                    if (wrapHeight) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     VisorModalHeader(
@@ -157,7 +159,11 @@ fun ActionDrawer(
                         },
                     )
                     // Bounded region: a scrollable body, or content that pins its own action bar.
-                    val contentModifier = Modifier.fillMaxWidth().weight(1f)
+                    val contentModifier = if (wrapHeight) {
+                        Modifier.fillMaxWidth()
+                    } else {
+                        Modifier.fillMaxWidth().weight(1f)
+                    }
                     if (scrollable) {
                         // [V33-13] Нижний отступ внутри прокрутки: последняя строка
                         // (`Стоимость: ... MTL · ... GAS · ... CRY` у `ГЛУБОКОГО

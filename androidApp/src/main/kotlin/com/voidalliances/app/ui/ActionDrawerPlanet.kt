@@ -1590,10 +1590,8 @@ fun PlanetBaseSplitPanel(
     onNextColony: (() -> Unit)? = null,
     /** [V62e-6b] Тап по заголовку колонии сразу открывает окно ИМПЕРИИ поверх панели. */
     onOpenEmpire: (() -> Unit)? = null,
-    /** [V62e-6b] Панель свёрнута в компактный стеклянный язычок у правого края. */
-    collapsed: Boolean = false,
-    /** [V62e-6b] Свернуть / развернуть панель БАЗЫ (`✕` в шапке и язычок). */
-    onToggleCollapsed: (() -> Unit)? = null,
+    /** [V62e-7b] Кнопка «✕» в шапке сразу закрывает планету и возвращает в СИСТЕМУ. */
+    onClosePanel: (() -> Unit)? = null,
 ) {
     val selectedSlot = selectedSlotId?.let { planet.slot(it) }
     val v41 = LocalHudChromeV41.current
@@ -1609,54 +1607,6 @@ fun PlanetBaseSplitPanel(
         modifier = modifier,
         contentAlignment = Alignment.CenterEnd,
     ) {
-        // [V62e-6b] Свёрнутая панель: компактный стеклянный язычок у правого края
-        // с эмблемой и стрелкой разворота в один тап.
-        if (collapsed && onToggleCollapsed != null) {
-            val tongueShape = remember {
-                CutCornerShape(topStart = 8.dp, topEnd = 2.dp, bottomEnd = 2.dp, bottomStart = 8.dp)
-            }
-            Box(
-                Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 6.dp)
-                    .width(36.dp)
-                    .height(116.dp)
-                    .clip(tongueShape)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                VisorColors.PanelGlassTop.copy(alpha = 0.94f),
-                                VisorColors.PanelGlassBottom.copy(alpha = 0.94f),
-                            ),
-                        ),
-                        tongueShape,
-                    )
-                    .border(1.dp, VisorColors.PanelBorder.copy(alpha = 0.95f), tongueShape)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onToggleCollapsed,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    VisorIcon(
-                        imageVector = VisorIcons.factionEmblem(faction),
-                        tint = VisorColors.TabActiveBorder,
-                        size = 16.dp,
-                    )
-                    VisorText(
-                        "‹",
-                        style = VisorType.title.copy(fontSize = 16.sp, lineHeight = 16.sp, letterSpacing = 0.sp),
-                        color = Color(0xFFEAF4FB),
-                    )
-                }
-            }
-            return@BoxWithConstraints
-        }
         val safeEnd = 6.dp
         val safeTop = 3.dp
         val safeBottom = 3.dp
@@ -1680,8 +1630,9 @@ fun PlanetBaseSplitPanel(
         val panelShape = remember {
             CutCornerShape(topStart = panelChamfer, topEnd = 3.dp, bottomEnd = 6.dp, bottomStart = 3.dp)
         }
-        val glassTop = VisorColors.PanelGlassTop.copy(alpha = (0.86f * drawerTune.bgAlpha.coerceIn(0f, 1f)).coerceIn(0f, 1f))
-        val glassBottom = VisorColors.PanelGlassBottom.copy(alpha = (0.86f * drawerTune.bgAlpha.coerceIn(0f, 1f)).coerceIn(0f, 1f))
+        // [V62e-7b] Плотное стекло ~0.94: нижний док не просвечивает сквозь панель БАЗЫ.
+        val glassTop = VisorColors.PanelGlassTop.copy(alpha = (0.94f * drawerTune.bgAlpha.coerceIn(0f, 1f)).coerceIn(0f, 1f))
+        val glassBottom = VisorColors.PanelGlassBottom.copy(alpha = (0.94f * drawerTune.bgAlpha.coerceIn(0f, 1f)).coerceIn(0f, 1f))
         val cyanFrame = VisorColors.TabActiveBorder
         val steelEdge = VisorColors.PanelBorder
 
@@ -1788,7 +1739,8 @@ fun PlanetBaseSplitPanel(
                 ),
             ) {
                 Row(
-                    Modifier.fillMaxWidth(),
+                    // [V62e-7b] Внутренний отступ слева: `<` не торчит за скос рамки.
+                    Modifier.fillMaxWidth().padding(start = 6.dp, end = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(
                         (4f + drawerTune.gap * 0.4f).coerceAtLeast(0f).dp,
                     ),
@@ -1854,8 +1806,8 @@ fun PlanetBaseSplitPanel(
                         VisorText(
                             "${planet.name.uppercase(Locale.US)} · ШТАБ УР. ${planet.hqLevel}",
                             style = VisorType.label.copy(
-                                fontSize = 11.5.sp * headerTitleScale,
-                                lineHeight = 13.5.sp * headerTitleScale,
+                                fontSize = 12.5.sp * headerTitleScale,
+                                lineHeight = 14.sp * headerTitleScale,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.4.sp,
                             ),
@@ -1894,11 +1846,10 @@ fun PlanetBaseSplitPanel(
                             }
                         }
                     }
-                    if (onToggleCollapsed != null) {
-                        // [V62e-6b] Заметная кнопка сворачивания «✕»: 32 dp, скошенный
-                        // стеклянный квадрат со светлым ✕ и чёткой рамкой.
+                    if (onClosePanel != null) {
+                        // [V62e-7b] «✕» сразу закрывает БАЗУ и возвращает на СИСТЕМУ.
                         VisorPressableBox(
-                            onClick = onToggleCollapsed,
+                            onClick = onClosePanel,
                             accent = cyanFrame,
                             shape = CutCornerShape(5.dp),
                             fill = VisorColors.ActionFillTop.copy(alpha = 0.92f),
@@ -2047,7 +1998,8 @@ fun PlanetBaseSplitPanel(
                                         .fillMaxWidth()
                                         .weight(1f)
                                         .verticalScroll(rememberScrollState())
-                                        .padding(bottom = 12.dp),
+                                        // [V62e-7b] Запас над закреплённой кнопкой: строка «Снос:» не режется.
+                                        .padding(bottom = 24.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     slotDetailContent(selectedSlot)
@@ -2402,15 +2354,21 @@ private fun BaseSlotRow(
     } else {
         0L
     }
-    val upgradePriceLabel = if (canUpgrade && upgradeCost != null) {
-        when {
-            upgradeCost.metal > 0.0 -> formatCompactAmount(upgradeCost.metal)
-            upgradeCost.gas > 0.0 -> formatCompactAmount(upgradeCost.gas)
-            upgradeCost.crystals > 0.0 -> formatCompactAmount(upgradeCost.crystals)
-            else -> null
+    // [V62e-7b] Полная цена апгрейда: все ненулевые ресурсы с микро-иконками.
+    val upgradePriceEntries: List<Triple<ImageVector, String, Color>> = if (canUpgrade && upgradeCost != null) {
+        buildList {
+            if (upgradeCost.metal > 0.0) {
+                add(Triple(HudIcons.Metal, formatCompactAmount(upgradeCost.metal), VisorColors.Metal))
+            }
+            if (upgradeCost.gas > 0.0) {
+                add(Triple(HudIcons.Fuel, formatCompactAmount(upgradeCost.gas), VisorColors.Gas))
+            }
+            if (upgradeCost.crystals > 0.0) {
+                add(Triple(HudIcons.Crystal, formatCompactAmount(upgradeCost.crystals), VisorColors.Crystals))
+            }
         }
     } else {
-        null
+        emptyList()
     }
     val actionLabel = when {
         slot.isUpgrading -> if (speedupCost > 0L) {
@@ -2418,7 +2376,7 @@ private fun BaseSlotRow(
         } else {
             "УСКОРИТЬ"
         }
-        canUpgrade -> listOfNotNull("УЛУЧШИТЬ", upgradePriceLabel).joinToString(" · ")
+        canUpgrade -> "УЛУЧШИТЬ"
         else -> null
     }
     val hqStatusLabel = if (type == BuildingType.HQ && actionLabel == null) {
@@ -2564,6 +2522,7 @@ private fun BaseSlotRow(
                 // [V62b] Кнопка действия на `hud_btn_action_glow/normal`:
                 // ускорение за VC — янтарный текст без сплошной жёлтой заливки.
                 val isSpeedup = slot.isUpgrading
+                val showPriceRow = !isSpeedup && canUpgrade && upgradePriceEntries.isNotEmpty()
                 HudPressSurface(
                     // [V62d-4] Без средств на складе не шлём запрос: предупреждение
                     // уже показано в карточке, тост поверх планеты не нужен.
@@ -2571,7 +2530,7 @@ private fun BaseSlotRow(
                         if (isSpeedup) onSpeedUp() else if (hasUpgradeRes) onUpgrade()
                     },
                     modifier = Modifier
-                        .heightIn(min = 26.dp, max = 28.dp)
+                        .heightIn(min = if (showPriceRow) 30.dp else 26.dp, max = if (showPriceRow) 34.dp else 28.dp)
                         .clip(buttonShape),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2592,22 +2551,69 @@ private fun BaseSlotRow(
                                 buttonShape,
                             ),
                     )
-                    VisorText(
-                        actionLabel,
-                        style = VisorType.micro.copy(
-                            fontSize = if (narrowDrawer) 8.5.sp else 9.5.sp,
-                            lineHeight = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.2.sp,
-                        ),
-                        color = if (isSpeedup && actionLabel.contains("VC")) {
-                            Color(0xFFF5C451)
-                        } else {
-                            VisorColors.ActionText
-                        },
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = if (narrowDrawer) 6.dp else 8.dp, vertical = 4.dp),
-                    )
+                    if (showPriceRow) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = if (narrowDrawer) 5.dp else 7.dp, vertical = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                        ) {
+                            VisorText(
+                                actionLabel,
+                                style = VisorType.micro.copy(
+                                    fontSize = if (narrowDrawer) 8.sp else 8.5.sp,
+                                    lineHeight = 9.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.2.sp,
+                                ),
+                                color = VisorColors.ActionText,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                upgradePriceEntries.forEach { (icon, amount, color) ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(1.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        HudGlyph(icon, 8.dp, color)
+                                        VisorText(
+                                            amount,
+                                            style = VisorType.micro.copy(
+                                                fontSize = if (narrowDrawer) 7.5.sp else 8.sp,
+                                                lineHeight = 9.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                letterSpacing = 0.sp,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = color,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        VisorText(
+                            actionLabel,
+                            style = VisorType.micro.copy(
+                                fontSize = if (narrowDrawer) 8.5.sp else 9.5.sp,
+                                lineHeight = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.2.sp,
+                            ),
+                            color = if (isSpeedup && actionLabel.contains("VC")) {
+                                Color(0xFFF5C451)
+                            } else {
+                                VisorColors.ActionText
+                            },
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = if (narrowDrawer) 6.dp else 8.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             } else if (trailingGain != null) {
                 VisorText(

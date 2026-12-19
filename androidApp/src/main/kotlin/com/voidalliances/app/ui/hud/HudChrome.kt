@@ -604,15 +604,16 @@ fun SciFiTopBar(
         val shown = actions.take(maxActions)
         val count = shown.size.coerceAtLeast(1)
         val tbGap = maxOf(4f, tuner.topButtonsGapDp + tbTune.gap).coerceAtMost(12f)
-        val maxButtonsW = (maxWDp * 0.44f).coerceAtLeast(140f)
+        // [V62e-7b] Компактнее по концептам: 6 кнопок ГАЛАКТИКИ не упираются в трапецию.
+        val maxButtonsW = (maxWDp * 0.38f).coerceAtLeast(140f)
         val desiredBtnSize = if (tbTune.width > 0f) {
-            tbTune.width
+            tbTune.width.coerceIn(32f, 56f)
         } else if (tbTune.height > 0f) {
-            tbTune.height
+            tbTune.height.coerceIn(32f, 56f)
         } else {
-            tuner.topButtonsSizeDp * tabsScale
-        }
-        val maxSlotBtnSize = ((maxButtonsW - tbGap * (count - 1)) / count).coerceAtLeast(26f)
+            minOf(tuner.topButtonsSizeDp, 52f) * tabsScale
+        }.coerceIn(32f, 56f)
+        val maxSlotBtnSize = ((maxButtonsW - tbGap * (count - 1)) / count).coerceIn(26f, 52f)
         val btnSizeDp = minOf(desiredBtnSize, maxSlotBtnSize)
         val buttonsBlockWidthDp = btnSizeDp * count + tbGap * (count - 1)
 
@@ -1166,7 +1167,8 @@ fun BottomDockOrb(
 ) {
     val orbTune = LocalHudTuner.current.dockOrb
     val glowFactor = if (active) (orbTune.glowAlpha / 0.5f).coerceIn(0f, 2f) else 0f
-    val orbAlpha = (orbTune.bgAlpha * 2f).coerceIn(0f, 1f) * (if (active) 1f else 0.78f)
+    // [V62e-7b] Неактивный орб (ГАЛАКТИКА) ярче: не выглядит «выключенным».
+    val orbAlpha = (orbTune.bgAlpha * 2f).coerceIn(0f, 1f) * (if (active) 1f else 0.96f)
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
@@ -1232,7 +1234,7 @@ fun BottomDockOrb(
         HudAssetIcon(
             icon,
             (size * 0.34f).coerceAtLeast(24.dp) * orbTune.iconScale,
-            alpha = if (active) 1f else 0.78f,
+            alpha = 1f,
             modifier = Modifier.offset(
                 x = (orbTune.contentOffsetX + orbTune.iconOffsetX).dp,
                 y = (orbTune.contentOffsetY + orbTune.iconOffsetY - 8f).dp,
@@ -1241,7 +1243,7 @@ fun BottomDockOrb(
         ChromeLabel(
             text = label,
             style = HudType.Tab,
-            color = if (active) HudTokens.BorderActive else HudTokens.TextSecondary,
+            color = if (active) HudTokens.BorderActive else Color(0xFFB9CFDF),
             scale = labelScale * orbTune.textScale,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -1277,6 +1279,8 @@ fun SciFiBottomDock(
     onEmpireClick: (() -> Unit)? = null,
     empireAlertLevel: EmpireAlertLevel = EmpireAlertLevel.NONE,
     hideFleetCard: Boolean = false,
+    /** [V62e-7b] Приглушить/скрыть правое крыло «ИМПЕРИЯ» под правой панелью. */
+    hideRightWing: Boolean = false,
     /** Сохранено для совместимости: высота дока считается из геометрии. */
     height: Dp = 64.dp,
 ) {
@@ -1295,6 +1299,7 @@ fun SciFiBottomDock(
         onEmpireClick = onEmpireClick,
         empireAlertLevel = empireAlertLevel,
         hideFleetCard = hideFleetCard,
+        dimRightWing = hideRightWing,
     )
 }
 
@@ -1436,6 +1441,8 @@ fun UnifiedBottomDock(
     onEmpireClick: (() -> Unit)? = null,
     empireAlertLevel: EmpireAlertLevel = EmpireAlertLevel.NONE,
     hideFleetCard: Boolean = false,
+    /** [V62e-7b] Скрыть правое крыло, когда его закрывает панель БАЗЫ / шторка. */
+    dimRightWing: Boolean = false,
 ) {
     val tuner = LocalHudTuner.current
     val orbTune = tuner.dockOrb
@@ -1638,7 +1645,7 @@ fun UnifiedBottomDock(
                     image = rightWingImage,
                     srcOffset = IntOffset(623 - 221, 0),
                     srcSize = IntSize(221, 203),
-                    partAlpha = rightWingTune.alpha,
+                    partAlpha = if (dimRightWing) 0f else rightWingTune.alpha,
                     bgAlpha = rightWingTune.bgAlpha,
                     modifier = Modifier
                         .offset(
@@ -2097,7 +2104,13 @@ fun VisorEdges(
         val visorFrameH = maxHeight.value
         if (visorTune.useAsset) {
             Box(Modifier.matchParentSize()) {
-                VisorAssetFrame(visorTune, wDp = visorFrameW, hDp = visorFrameH)
+                // [V62e-7b] Правое крыло скрывается на БАЗЕ и при открытой правой шторке.
+                VisorAssetFrame(
+                    tune = visorTune,
+                    wDp = visorFrameW,
+                    hDp = visorFrameH,
+                    hideRight = hideBottomRight,
+                )
             }
         } else {
         Box(
@@ -2320,7 +2333,7 @@ fun VisorEdges(
                     }
 
                     drawSideNiche(isLeft = true)
-                    drawSideNiche(isLeft = false)
+                    if (!hideBottomRight) drawSideNiche(isLeft = false)
                 }
 
                 if (railAlpha > 0.01f) {
@@ -2394,7 +2407,7 @@ fun VisorEdges(
                     }
 
                     drawLightBar(isLeft = true)
-                    drawLightBar(isLeft = false)
+                    if (!hideBottomRight) drawLightBar(isLeft = false)
                 }
             },
         )
@@ -2416,35 +2429,44 @@ private fun BoxScope.VisorAssetFrame(
     tune: HudElementTune,
     wDp: Float,
     hDp: Float,
+    /** [V62e-7b] Скрыть правое крыло (БАЗА / правая шторка). */
+    hideRight: Boolean = false,
 ) {
     val baseAlpha = tune.bgAlpha.coerceIn(0f, 1f)
     if (baseAlpha <= 0.001f) return
     val glowA = tune.glowAlpha.coerceIn(0f, 1f)
-    val alpha = (baseAlpha + glowA * 0.08f).coerceIn(0f, 1f)
+    val alpha = (baseAlpha + glowA * 0.22f).coerceIn(0f, 1f)
     val bgScaleX = tune.bgScaleX.coerceIn(0.50f, 2.00f)
     val bgScaleY = tune.bgScaleY.coerceIn(0.50f, 2.00f)
-    val railH = (hDp * 0.55f).coerceAtLeast(60f)
+    // [V62e-7b] Боковые крылья выше и чище по умолчанию (TUNER: height).
+    val railH = (if (tune.height > 0f) tune.height else hDp * 0.78f).coerceAtLeast(80f)
     val railW = railH * (108f / 711f)
+    // Отступ от края экрана (TUNER: paddingH).
+    val railInset = tune.paddingH.coerceIn(0f, 48f)
     Image(
         painter = painterResource(HudAssets.VisorRailLeft),
         contentDescription = null,
         modifier = Modifier
             .align(Alignment.CenterStart)
+            .offset(x = railInset.dp)
             .size(width = railW.dp, height = railH.dp)
             .graphicsLayer { scaleX = bgScaleX; scaleY = bgScaleY },
         contentScale = ContentScale.Fit,
         alpha = alpha,
     )
-    Image(
-        painter = painterResource(HudAssets.VisorRailRight),
-        contentDescription = null,
-        modifier = Modifier
-            .align(Alignment.CenterEnd)
-            .size(width = railW.dp, height = railH.dp)
-            .graphicsLayer { scaleX = bgScaleX; scaleY = bgScaleY },
-        contentScale = ContentScale.Fit,
-        alpha = alpha,
-    )
+    if (!hideRight) {
+        Image(
+            painter = painterResource(HudAssets.VisorRailRight),
+            contentDescription = null,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .offset(x = (-railInset).dp)
+                .size(width = railW.dp, height = railH.dp)
+                .graphicsLayer { scaleX = bgScaleX; scaleY = bgScaleY },
+            contentScale = ContentScale.Fit,
+            alpha = alpha,
+        )
+    }
     val connW = (wDp * 0.55f).coerceAtLeast(120f)
     val connH = connW * (49f / 1016f)
     Image(
@@ -2491,16 +2513,18 @@ private fun BoxScope.VisorAssetFrame(
         contentScale = ContentScale.FillBounds,
         alpha = alpha,
     )
-    Image(
-        painter = painterResource(HudAssets.VisorEdgeBottomRight),
-        contentDescription = null,
-        modifier = Modifier
-            .align(Alignment.BottomEnd)
-            .size(width = bottomW.dp, height = bottomH.dp)
-            .graphicsLayer { scaleX = bgScaleX; scaleY = bgScaleY },
-        contentScale = ContentScale.FillBounds,
-        alpha = alpha,
-    )
+    if (!hideRight) {
+        Image(
+            painter = painterResource(HudAssets.VisorEdgeBottomRight),
+            contentDescription = null,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .size(width = bottomW.dp, height = bottomH.dp)
+                .graphicsLayer { scaleX = bgScaleX; scaleY = bgScaleY },
+            contentScale = ContentScale.FillBounds,
+            alpha = alpha,
+        )
+    }
 }
 
 // ---------- Вкладки и кнопки действий панели БАЗА ----------

@@ -958,11 +958,12 @@ private fun OperationHudRow(op: ActiveOperationEntry) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (recall != null) {
-                    HudOperationButton(
+                    // [V62e-7b] Единый стиль опасных кнопок: VisorDangerButton, как «ВЕРНУТЬ».
+                    VisorDangerButton(
                         label = recall,
-                        enabled = true,
-                        showVc = false,
                         onClick = op.onRecall,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.heightIn(min = 34.dp).widthIn(min = 102.dp),
                     )
                 }
                 if (action != null) {
