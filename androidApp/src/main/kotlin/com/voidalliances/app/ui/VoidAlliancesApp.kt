@@ -68,6 +68,7 @@ import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.FlagshipNames
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
+import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
@@ -199,14 +200,14 @@ private const val BASE_SPLIT_3D_FRACTION = 0.62f
  */
 private const val BASE_SCREEN_SHIFT_NDC = 0.36f * (1f - BASE_SPLIT_3D_FRACTION) / 0.40f
 
-/** [V20-07] Подлёт камеры системы к планете перед открытием Split-экрана, мс. */
-private const val BASE_FLY_IN_MS = 620L
+/** [V20-07/V63d] Подлёт камеры системы к планете перед открытием Split-экрана, мс. */
+private const val BASE_FLY_IN_MS = 450L
 
 /** [V25-01] Единый 3D-зум к своей колонии: длительность подлёта, мс. */
 private const val BASE_APPROACH_MS = 500L
 
-/** [V20-07] Задержка выезда правой панели — хвост подлёта камеры, мс. */
-private const val BASE_PANEL_DELAY_MS = 300L
+/** [V20-07/V63d] Задержка выезда правой панели — хвост подлёта камеры, мс. */
+private const val BASE_PANEL_DELAY_MS = 80L
 
 /** [V20-07] Уезд панели и гашение маркеров при возврате в систему, мс. */
 private const val BASE_EXIT_MS = 240L
@@ -394,6 +395,22 @@ fun VoidAlliancesApp(
         while (true) {
             runCatching { game.getPlayerState() }
             delay(500)
+        }
+    }
+    // [V63d] Точечная синхронизация на границе прибытия / конца орбитальной
+    // процедуры флота: смена `IN_TRANSIT -> ARRIVED` проходит без 500-мс задержки.
+    LaunchedEffect(state.fleets, state.serverTimestamp, state.timeScale) {
+        val scaleSpeed = state.timeScale.coerceAtLeast(0.1)
+        val nextBoundarySimMs = state.fleets.mapNotNull { mission ->
+            when (mission.status) {
+                MissionStatus.IN_TRANSIT, MissionStatus.RETURNING -> mission.arrivalTime
+                MissionStatus.ARRIVED -> mission.orbitEndsAt.takeIf { it > 0L }
+            }
+        }.filter { it > state.serverTimestamp }.minOrNull() ?: return@LaunchedEffect
+        val deltaRealMs = ((nextBoundarySimMs - state.serverTimestamp) / scaleSpeed).toLong()
+        if (deltaRealMs in 1L..700L) {
+            delay(deltaRealMs + 16L)
+            runCatching { game.getPlayerState() }
         }
     }
     LaunchedEffect(state.battleReports) {
@@ -669,8 +686,9 @@ fun VoidAlliancesApp(
                 scale = MapScale.BASE
             }
         } else {
-            // [V63c] Вход из ГАЛАКТИКИ / ИМПЕРИИ: плавный подлёт и приближение к планете.
-            baseEntrySnap = false
+            // [V63d] Вход из ГАЛАКТИКИ / ИМПЕРИИ: мгновенный чистый кадр целевой
+            // планеты без провала в пустой космос и обзор системы.
+            baseEntrySnap = true
             baseApproachToken++
             scale = MapScale.BASE
         }
@@ -935,256 +953,189 @@ fun VoidAlliancesApp(
         // Слой объявлен первым по порядку отрисовки (zIndex 90f), но его
         // `BackHandler` регистрируется в конце файла — см. вызов ниже. ---
         // --- 1. Слой OpenGL-сцены и карты (zIndex 0f..2f) ---
-            when (scale) {
-                MapScale.GALAXY -> {
-                    // [QA-07] Непрозрачная подложка кадра: 3D-сфера системы не
-                    // успевает исчезнуть и на кадр просвечивала серым при
-                    // переходе СИСТЕМА → ГАЛАКТИКА.
-                    Box(Modifier.fillMaxSize().background(VisorColors.Void).zIndex(1.5f))
-                    // [V27-01] Пока карта галактики готовит первый кадр, вместо
-                    // пустого цвета показываем звёздное поле: без «провала».
-                    StarfieldBackdrop(Modifier.fillMaxSize().zIndex(1.6f))
-                    // [V24-20] Демо-галактика на 300 систем собирается в
-                    // памяти и не перезаписывает сейв игрока.
-                    val demoState = if (galaxyDemoEnabled) {
-                        remember { demoGalaxyGameState(GALAXY_DEMO_SYSTEM_COUNT) }
-                    } else {
-                        null
-                    }
-                    GalaxyMapLayer(
-                        state = demoState ?: uiState,
-                        accent = accent,
-                        selectedSystemId = activeSystemId,
-                        demoMode = demoState != null,
-                        demoTotal = GALAXY_DEMO_SYSTEM_COUNT,
-                        // [HUD v2.1] Чипы слоёв и кнопки карты теперь в `HudOverlay`.
-                        showCosmos = galaxyShowCosmos,
-                        showAlliances = galaxyShowAlliances,
-                        showActivity = galaxyShowActivity,
-                        actions = galaxyMapActions,
-                        hudScale = HudScalePrefs.factor(hudScalePercent),
-                        gesturesEnabled = !modalOpen,
-                        onSystem = { system ->
-                            if (demoState != null) {
-                                notice = "Демо-режим: вход в систему отключён"
-                            } else {
-                                selectedSystemId = system.id
-                                clearSelection()
-                                scale = MapScale.SYSTEM
-                            }
-                        },
-                        onCitadel = { citadel ->
-                            // Тап по маркеру открывает карточку цитадели
-                            // с кнопкой отправки флота на штурм.
+            // [V63d] Держим 3D-сцену системы и её буферы проекций живыми постоянно
+            // (на ГАЛАКТИКЕ рендер ставится на паузу `0 FPS`, но EGL-контекст,
+            // шейдеры и текстуры остаются тёплыми): переходы ГАЛАКТИКА -> СИСТЕМА,
+            // смена системы и СИСТЕМА -> БАЗА идут без 0.3–0.5 с пустого космоса.
+            val projection = remember { ScreenProjection(96) }
+            val labelProjection = remember { ScreenProjection(96) }
+            val baseProjection = remember { ScreenProjection(32) }
+            val density = LocalDensity.current.density
+            Box(Modifier.fillMaxSize()) {
+                StarfieldBackdrop(Modifier.fillMaxSize().zIndex(-1f))
+                StarSystem3DView(
+                    state = uiState,
+                    accent = accent,
+                    projection = projection,
+                    systemId = activeSystemId,
+                    cameraFocus = if (focusedPlanetId != null) null else systemCameraFocus,
+                    now = now,
+                    onBackgroundTap = {
+                        if (focusedPlanetId == null && pendingRemoteExitId == null) {
+                            approachPlanetId = null
                             clearSelection()
-                            selectedCitadelId = citadel.id
-                        },
-                        // [V41-04] При открытом окне аномалии 2D-рамки событий
-                        // остаются на карте: иначе от события оставался голый
-                        // жёлтый ромб без рамки и подписи.
-                        showLabels = visorVisible && (!overlayOpen || selectedAnomalyId != null),
-                        now = now,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .zIndex(2f),
-                    )
-                }
-                MapScale.SYSTEM, MapScale.BASE -> {
-                    // Fixed capacity prevents recreating ScreenProjection mid-flight when fleets launch/arrive.
-                    val projection = remember(activeSystemId) {
-                        ScreenProjection(96)
-                    }
-                    // [V48] Отдельный буфер подписей: сдвиг подписи от диска
-                    // Солнца не двигает 3D-сферу и её боевые маркеры.
-                    val labelProjection = remember(activeSystemId) {
-                        ScreenProjection(96)
-                    }
-                    // [V25-01] Один буфер выносок слотов на оба режима экрана.
-                    val baseProjection = remember { ScreenProjection(32) }
-                    val density = LocalDensity.current.density
-                    Box(Modifier.fillMaxSize()) {
-                        // [V20-11] Звёздная подложка под GL-поверхностью: первый
-                        // кадр после смены панели не даёт пустого фона.
-                        StarfieldBackdrop(Modifier.fillMaxSize().zIndex(-1f))
-                        // [V24-01] Одна живая 3D-сцена системы на оба экрана: на
-                        // БАЗЕ она остаётся под сферой планеты, поэтому переход
-                        // СИСТЕМА ↔ БАЗА не даёт пустого кадра, а возврат в
-                        // систему не пересоздаёт GL-контекст и текстуры.
-                        StarSystem3DView(
-                            state = uiState,
-                            accent = accent,
-                            projection = projection,
-                            systemId = activeSystemId,
-                            // [V48] Любая выбранная планета (своя/чужая/нейтральная)
-                            // идёт через единый режим планетарного кадра.
-                            cameraFocus = if (focusedPlanetId != null) null else systemCameraFocus,
-                            now = now,
-                            onBackgroundTap = {
-                                // [V50] В планетарном зуме тап по космосу не
-                                // закрывает шторку и не сбрасывает фокус.
-                                if (focusedPlanetId == null && pendingRemoteExitId == null) {
-                                    approachPlanetId = null
-                                    clearSelection()
-                                }
-                            },
-                            // [V24-07] Тап по диску планеты (с запасом) выбирает её.
-                            // [V50] Тап по той же открытой планете — не сброс фокуса.
-                            onPlanetTap = { planet ->
-                                if (focusedPlanetId == null || planet.id != focusedPlanetId) {
-                                    onPlanetFromMap(planet)
-                                }
-                            },
-                            // [V50] В планетарном зуме одиночный тап/свайп не
-                            // закрывает шторку: выход только кнопкой/Back/доком.
-                            suppressBackgroundTap = focusedPlanetId != null || pendingRemoteExitId != null,
-                            // [T1] Модалка поверх сцены — полная пауза 3D-отрисовки.
-                            renderPaused = modalOpen,
-                            // [V20-07] Возврат с планеты в обзор системы.
-                            pullBackToken = if (scale == MapScale.BASE || focusedPlanetId != null) 0 else systemPullBackToken,
-                            systemResetToken = if (scale == MapScale.BASE || focusedPlanetId != null) 0 else systemResetToken,
-                            pullBackPlanetId = focusedPlanetId ?: ownPlanet?.id,
-                            // [V48] Единый режим планетарного зума: и своя колония,
-                            // и чужая/нейтральная планета получают тот же кадр.
-                            basePlanetId = focusedPlanetId,
-                            basePlanetOverride = if (scale == MapScale.BASE && focusedPlanetOwned &&
-                                debugViewPlanet != null && debugViewPlanet.id == ownPlanet?.id) debugViewPlanet else null,
-                            baseProjection = baseProjection,
-                            // [V48] Пины построек: только своя планета на БАЗЕ и
-                            // без мгновенного ухода в СИСТЕМУ.
-                            basePinsVisible = basePinsVisible,
-                            labelProjection = labelProjection,
-                            labelDensity = density,
-                            // [V26-03] Вход на БАЗУ из ИМПЕРИИ/ГАЛАКТИКИ подтверждает зум.
-                            baseApproachToken = baseApproachToken,
-                            baseSnap = baseEntrySnap,
-                            // [V39-04] Сдвиг под панель считается из её ширины.
-                            baseScreenShiftNdc = BASE_SCREEN_SHIFT_NDC,
-                            // [V40-01] На БАЗЕ автоповорот стоит, пока выбран
-                            // слот/здание: пины построек не уходят за горизонт.
-                            // [V41a] На БАЗЕ автоповорот выключен сразу при
-                            // открытии экрана, а не только после выбора слота.
-                            autoRotate = scale != MapScale.BASE,
-                            // [V44] Живые параметры 3D из `HUD & 3D TUNER`.
-                            tuner = hudTunerConfig,
-                            modifier = Modifier.fillMaxSize().zIndex(0f),
-                        )
-                        if (scale == MapScale.SYSTEM) {
-                            // [V36-02] Подписи планет и метки объектов больше не
-                            // исчезают одним кадром при выборе: слой остаётся в
-                            // композиции, пока альфа плавно уходит (180 мс), и так же
-                            // проявляется, когда карточка/дровер закрыты.
-                            // Альфа рисуется в `graphicsLayer` поверх готовой
-                            // геометрии подписей, поэтому вёрстка при `800x360` и
-                            // `fontScale = 1.0f / 1.3f` не пересчитывается.
-                            val showMapLabels = visorVisible && !overlayOpen &&
-                                focusedPlanetId == null && pendingRemoteExitId == null &&
-                                !planetDepartureActive && systemCameraFocus == null &&
-                                selectedSlotId == null && selectedAnomalyId == null
-                            val mapLabelsAlpha by animateFloatAsState(
-                                targetValue = if (showMapLabels) 1f else 0f,
-                                animationSpec = tween(durationMillis = if (showMapLabels) 140 else 180),
-                                label = "systemMapLabelsAlpha",
-                            )
-                            if (mapLabelsAlpha > 0.01f) {
-                                SystemMapLayer(
-                                    state = uiState,
-                                    accent = accent,
-                                    systemId = activeSystemId,
-                                    onPlanet = { planet -> onPlanetFromMap(planet) },
-                                    onAnomaly = { anomaly ->
-                                        clearSelection()
-                                        selectedAnomalyId = anomaly.id
-                                    },
-                                    onMission = { mission ->
-                                        clearSelection()
-                                        selectedMissionId = mission.missionId
-                                    },
-                                    onStationedFleet = { planet ->
-                                        clearSelection()
-                                        selectedStationedFleetPlanetId = planet.id
-                                    },
-                                    projection = labelProjection,
-                                    backdrop = false,
-                                    selectedAnomalyId = selectedAnomalyId,
-                                    selectedMissionId = selectedMissionId,
-                                    selectedStationedFleetPlanetId = selectedStationedFleetPlanetId,
-                                    showLabels = true,
-                                    labelInsets = safeInsets,
-                                    now = now,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer { alpha = mapLabelsAlpha }
-                                        // [V62e-7a] Подписи/бейджи карты выше голо-маркеров
-                                        // аномалий: они не перехватывают тапы по флоту.
-                                        .zIndex(2.1f),
-                                )
-                            }
-                            // [V41-04] Рамки событий живут в отдельном слое и не
-                            // гаснут вместе с подписями: при движении камеры,
-                            // выбранном слоте и открытой карточке события рамка
-                            // остаётся на карте и не оставляет голый 3D-ромб.
-                            // [V50] При старте входа на БАЗУ и отлёте ромбы гаснут сразу.
-                            if (visorVisible && approachPlanetId == null && !planetDepartureActive &&
-                                pendingRemoteExitId == null && (!overlayOpen || selectedAnomalyId != null)
-                            ) {
-                                // [V48] Тактические голографические маркеры и широкая
-                                // пилюля подписи (без обрезки длинных названий).
-                                SystemAnomalyHoloLayer(
-                                    state = uiState,
-                                    systemId = activeSystemId,
-                                    projection = projection,
-                                    selectedAnomalyId = selectedAnomalyId,
-                                    onAnomaly = { anomaly ->
-                                        clearSelection()
-                                        selectedAnomalyId = anomaly.id
-                                    },
-                                    now = now,
-                                    modifier = Modifier.fillMaxSize().zIndex(2f),
-                                )
-                            }
+                        }
+                    },
+                    onPlanetTap = { planet ->
+                        if (focusedPlanetId == null || planet.id != focusedPlanetId) {
+                            onPlanetFromMap(planet)
+                        }
+                    },
+                    suppressBackgroundTap = focusedPlanetId != null || pendingRemoteExitId != null,
+                    renderPaused = modalOpen || scale == MapScale.GALAXY,
+                    pullBackToken = if (scale == MapScale.BASE || focusedPlanetId != null) 0 else systemPullBackToken,
+                    systemResetToken = if (scale == MapScale.BASE || focusedPlanetId != null) 0 else systemResetToken,
+                    pullBackPlanetId = focusedPlanetId ?: ownPlanet?.id,
+                    basePlanetId = focusedPlanetId,
+                    basePlanetOverride = if (scale == MapScale.BASE && focusedPlanetOwned &&
+                        debugViewPlanet != null && debugViewPlanet.id == ownPlanet?.id) debugViewPlanet else null,
+                    baseProjection = baseProjection,
+                    basePinsVisible = basePinsVisible,
+                    labelProjection = labelProjection,
+                    labelDensity = density,
+                    baseApproachToken = baseApproachToken,
+                    baseSnap = baseEntrySnap,
+                    baseScreenShiftNdc = BASE_SCREEN_SHIFT_NDC,
+                    autoRotate = scale != MapScale.BASE,
+                    tuner = hudTunerConfig,
+                    modifier = Modifier.fillMaxSize().zIndex(0f),
+                )
+                when (scale) {
+                    MapScale.GALAXY -> {
+                        // [QA-07] Непрозрачная подложка кадра перекрывает паузированную
+                        // 3D-сцену системы без пересоздания GL-поверхности.
+                        Box(Modifier.fillMaxSize().background(VisorColors.Void).zIndex(1.5f))
+                        StarfieldBackdrop(Modifier.fillMaxSize().zIndex(1.6f))
+                        val demoState = if (galaxyDemoEnabled) {
+                            remember { demoGalaxyGameState(GALAXY_DEMO_SYSTEM_COUNT) }
                         } else {
-                            val planet = ownPlanet
-                            if (planet != null && !baseLeaving) {
-                                // [V25-01] Второй GLSurfaceView больше не кладётся сверху:
-                                // ту же сферу рисует StarSystem3DView в режиме PLANET_BASE.
-                                // Здесь остаётся только 2D-слой выносок слотов.
-                                // [V48] При уходе в СИСТЕМУ слой снимается сразу, без
-                                // анимации-призрака над уезжающей планетой.
-                                PlanetBaseMedallionOverlay(
-                                    planet = planet,
-                                    selectedSlotId = selectedSlotId,
-                                    onSlotSelected = { slotId ->
-                                        // Выноска на сфере открывает слот в правой панели.
-                                        baseTab = BasePlanetTab.BUILDINGS
-                                        selectedSlotId = slotId
-                                        planetPanelOpen = false
-                                        selectedRemotePlanetId = null
-                                        selectedAnomalyId = null
-                                    },
-                                    onPlanetSelected = {
-                                        selectedSlotId = null
-                                        selectedRemotePlanetId = null
-                                        selectedAnomalyId = null
-                                        planetPanelOpen = true
-                                        // Тап по самой сфере — экономика колонии.
-                                        baseTab = BasePlanetTab.INFO
-                                    },
-                                    now = now,
-                                    accent = accent,
-                                    projection = baseProjection,
-                                    techTree = state.techTree,
-                                    backdrop = false,
-                                    // Панель справа не перекрывает сферу: выноски остаются.
-                                    // [V25-01] Маркеры проявляются на хвосте baseBlend (0.35 -> 1).
-                                    showCallouts = visorVisible && !modalOpen && basePanelVisible,
-                                    showInfoButton = false,
-                                    drawerOpen = drawerOpen,
-                                    labelInsets = safeInsets,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .zIndex(2f),
-                                )
-                            }
+                            null
+                        }
+                        GalaxyMapLayer(
+                            state = demoState ?: uiState,
+                            accent = accent,
+                            selectedSystemId = activeSystemId,
+                            demoMode = demoState != null,
+                            demoTotal = GALAXY_DEMO_SYSTEM_COUNT,
+                            showCosmos = galaxyShowCosmos,
+                            showAlliances = galaxyShowAlliances,
+                            showActivity = galaxyShowActivity,
+                            actions = galaxyMapActions,
+                            hudScale = HudScalePrefs.factor(hudScalePercent),
+                            gesturesEnabled = !modalOpen,
+                            onSystem = { system ->
+                                if (demoState != null) {
+                                    notice = "Демо-режим: вход в систему отключён"
+                                } else {
+                                    selectedSystemId = system.id
+                                    clearSelection()
+                                    scale = MapScale.SYSTEM
+                                }
+                            },
+                            onCitadel = { citadel ->
+                                clearSelection()
+                                selectedCitadelId = citadel.id
+                            },
+                            showLabels = visorVisible && (!overlayOpen || selectedAnomalyId != null),
+                            now = now,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .zIndex(2f),
+                        )
+                    }
+                    MapScale.SYSTEM -> {
+                        val showMapLabels = visorVisible && !overlayOpen &&
+                            focusedPlanetId == null && pendingRemoteExitId == null &&
+                            !planetDepartureActive && systemCameraFocus == null &&
+                            selectedSlotId == null && selectedAnomalyId == null
+                        val mapLabelsAlpha by animateFloatAsState(
+                            targetValue = if (showMapLabels) 1f else 0f,
+                            animationSpec = tween(durationMillis = if (showMapLabels) 140 else 180),
+                            label = "systemMapLabelsAlpha",
+                        )
+                        if (mapLabelsAlpha > 0.01f) {
+                            SystemMapLayer(
+                                state = uiState,
+                                accent = accent,
+                                systemId = activeSystemId,
+                                onPlanet = { planet -> onPlanetFromMap(planet) },
+                                onAnomaly = { anomaly ->
+                                    clearSelection()
+                                    selectedAnomalyId = anomaly.id
+                                },
+                                onMission = { mission ->
+                                    clearSelection()
+                                    selectedMissionId = mission.missionId
+                                },
+                                onStationedFleet = { planet ->
+                                    clearSelection()
+                                    selectedStationedFleetPlanetId = planet.id
+                                },
+                                projection = labelProjection,
+                                backdrop = false,
+                                selectedAnomalyId = selectedAnomalyId,
+                                selectedMissionId = selectedMissionId,
+                                selectedStationedFleetPlanetId = selectedStationedFleetPlanetId,
+                                showLabels = true,
+                                labelInsets = safeInsets,
+                                now = now,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { alpha = mapLabelsAlpha }
+                                    .zIndex(2.1f),
+                            )
+                        }
+                        if (visorVisible && approachPlanetId == null && !planetDepartureActive &&
+                            pendingRemoteExitId == null && (!overlayOpen || selectedAnomalyId != null)
+                        ) {
+                            SystemAnomalyHoloLayer(
+                                state = uiState,
+                                systemId = activeSystemId,
+                                projection = projection,
+                                selectedAnomalyId = selectedAnomalyId,
+                                onAnomaly = { anomaly ->
+                                    clearSelection()
+                                    selectedAnomalyId = anomaly.id
+                                },
+                                now = now,
+                                modifier = Modifier.fillMaxSize().zIndex(2f),
+                            )
+                        }
+                    }
+                    MapScale.BASE -> {
+                        val planet = ownPlanet
+                        if (planet != null && !baseLeaving) {
+                            PlanetBaseMedallionOverlay(
+                                planet = planet,
+                                selectedSlotId = selectedSlotId,
+                                onSlotSelected = { slotId ->
+                                    baseTab = BasePlanetTab.BUILDINGS
+                                    selectedSlotId = slotId
+                                    planetPanelOpen = false
+                                    selectedRemotePlanetId = null
+                                    selectedAnomalyId = null
+                                },
+                                onPlanetSelected = {
+                                    selectedSlotId = null
+                                    selectedRemotePlanetId = null
+                                    selectedAnomalyId = null
+                                    planetPanelOpen = true
+                                    baseTab = BasePlanetTab.INFO
+                                },
+                                now = now,
+                                accent = accent,
+                                projection = baseProjection,
+                                techTree = state.techTree,
+                                backdrop = false,
+                                // [V63d] 2D-пины готовы сразу на первом кадре БАЗЫ без ожидания панели.
+                                showCallouts = visorVisible && !modalOpen && !baseLeaving,
+                                showInfoButton = false,
+                                drawerOpen = drawerOpen,
+                                labelInsets = safeInsets,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .zIndex(2f),
+                            )
                         }
                     }
                 }
@@ -1585,49 +1536,48 @@ fun VoidAlliancesApp(
                             ) {
                                 if (!overlayOpen) {
                                     val systemBeacon = state.warpBeacons[activeSystemId]
-                                    // [V62a] `ВАРП-МАЯК` всегда на `СИСТЕМЕ`: и когда не
-                                    // построен (можно открыть и построить), и когда построен.
+                                    // [V63d] Скрываем плашку ВАРП-МАЯК, пока не достигнут
+                                    // требуемый уровень ШТАБа; при доступности/наличии маяка
+                                    // плашка аккуратно кликабельна и открывает инфо-экран маяка.
                                     if (focusedPlanetId == null &&
                                         pendingRemoteExitId == null && !planetDepartureActive
                                     ) {
                                         val isOp = systemBeacon?.isOperational(
                                             state.balanceConfig.warpBeacons.operationalIntegrityFloor,
                                         ) == true
-                                        val beaconPlanet = state.planets.firstOrNull {
-                                            it.ownerId == state.player.id && it.systemId == activeSystemId
-                                        }
-                                        val reqHq = state.balanceConfig.warpBeacons.requiredHqLevel
-                                        val maxHqInSystem = state.planets
+                                        val beaconPlanet = state.planets
                                             .filter { it.ownerId == state.player.id && it.systemId == activeSystemId }
-                                            .maxOfOrNull { it.hqLevel } ?: 0
+                                            .maxByOrNull { it.hqLevel }
+                                        val reqHq = state.balanceConfig.warpBeacons.requiredHqLevel
+                                        val maxHqInSystem = beaconPlanet?.hqLevel ?: 0
                                         val beaconAvailable = beaconPlanet != null && maxHqInSystem >= reqHq
-                                        val beaconAccent = when {
-                                            systemBeacon == null && !beaconAvailable -> HudTokens.TextMuted
-                                            systemBeacon == null -> HudTokens.TextSecondary
-                                            isOp -> HudTokens.BorderActive
-                                            else -> HudTokens.BadgeAmber
+                                        if (systemBeacon != null || beaconAvailable) {
+                                            val beaconAccent = when {
+                                                systemBeacon == null -> HudTokens.BorderActive
+                                                isOp -> HudTokens.BorderActive
+                                                else -> HudTokens.BadgeAmber
+                                            }
+                                            val beaconLabel = when {
+                                                systemBeacon == null -> "ВАРП-МАЯК · ПОСТРОИТЬ"
+                                                isOp -> "ВАРП-МАЯК · АКТИВЕН"
+                                                else -> "ВАРП-МАЯК · ПОВРЕЖДЁН ${systemBeacon.integrity}%"
+                                            }
+                                            HudCalmChip(
+                                                text = beaconLabel,
+                                                tune = hudTunerConfig.warpBeaconChip,
+                                                indicatorColor = beaconAccent,
+                                                enabled = beaconPlanet != null,
+                                                onClick = beaconPlanet?.let { planet ->
+                                                    {
+                                                        clearSelection()
+                                                        selectedPlanetId = planet.id
+                                                        selectedSystemId = planet.systemId
+                                                        planetPanelOpen = true
+                                                    }
+                                                },
+                                                target = TunerTarget.WARP_BEACON_CHIP,
+                                            )
                                         }
-                                        val beaconLabel = when {
-                                            systemBeacon == null && !beaconAvailable -> "ВАРП-МАЯК · ШТАБ $reqHq"
-                                            systemBeacon == null -> "ВАРП-МАЯК · НЕ ПОСТРОЕН"
-                                            isOp -> "ВАРП-МАЯК · АКТИВЕН"
-                                            else -> "ВАРП-МАЯК · ПОВРЕЖДЁН ${systemBeacon.integrity}%"
-                                        }
-                                        HudCalmChip(
-                                            text = beaconLabel,
-                                            tune = hudTunerConfig.warpBeaconChip,
-                                            indicatorColor = beaconAccent,
-                                            enabled = systemBeacon != null || beaconAvailable,
-                                            onClick = beaconPlanet?.takeIf { systemBeacon != null || beaconAvailable }?.let { planet ->
-                                                {
-                                                    clearSelection()
-                                                    selectedPlanetId = planet.id
-                                                    selectedSystemId = planet.systemId
-                                                    planetPanelOpen = true
-                                                }
-                                            },
-                                            target = TunerTarget.WARP_BEACON_CHIP,
-                                        )
                                     }
                                 }
                                 ActiveOperationsHud(
@@ -1964,48 +1914,43 @@ fun VoidAlliancesApp(
                                 // старый дублирующий чип варп-маяка в MapLayers удалён, а тап по полосе
                                 // открывает карточку своей колонии системы.
                                 val systemBeacon = state.warpBeacons[activeSystemId]
-                                // [V62a] `ВАРП-МАЯК` всегда на `СИСТЕМЕ`: и когда не построен,
-                                // и когда построен.
                                 if (focusedPlanetId == null &&
                                     pendingRemoteExitId == null && !planetDepartureActive
                                 ) {
                                     val isOp = systemBeacon?.isOperational(
                                         state.balanceConfig.warpBeacons.operationalIntegrityFloor,
                                     ) == true
-                                    val beaconPlanet = state.planets.firstOrNull {
-                                        it.ownerId == state.player.id && it.systemId == activeSystemId
-                                    }
-                                    val reqHq = state.balanceConfig.warpBeacons.requiredHqLevel
-                                    val maxHqInSystem = state.planets
+                                    val beaconPlanet = state.planets
                                         .filter { it.ownerId == state.player.id && it.systemId == activeSystemId }
-                                        .maxOfOrNull { it.hqLevel } ?: 0
+                                        .maxByOrNull { it.hqLevel }
+                                    val reqHq = state.balanceConfig.warpBeacons.requiredHqLevel
+                                    val maxHqInSystem = beaconPlanet?.hqLevel ?: 0
                                     val beaconAvailable = beaconPlanet != null && maxHqInSystem >= reqHq
-                                    val beaconAccent = when {
-                                        systemBeacon == null && !beaconAvailable -> HudColors.TextSecondary.copy(alpha = 0.6f)
-                                        systemBeacon == null -> HudColors.TextSecondary
-                                        isOp -> HudColors.Accent
-                                        else -> HudColors.Warning
+                                    if (systemBeacon != null || beaconAvailable) {
+                                        val beaconAccent = when {
+                                            systemBeacon == null -> HudColors.Accent
+                                            isOp -> HudColors.Accent
+                                            else -> HudColors.Warning
+                                        }
+                                        val beaconLabel = when {
+                                            systemBeacon == null -> "Варп-маяк · Построить"
+                                            isOp -> "Варп-маяк · Активен"
+                                            else -> "Варп-маяк · Повреждён ${systemBeacon.integrity}%"
+                                        }
+                                        HudStatusStrip(
+                                            text = beaconLabel,
+                                            color = beaconAccent,
+                                            onClick = beaconPlanet?.let { planet ->
+                                                {
+                                                    clearSelection()
+                                                    selectedPlanetId = planet.id
+                                                    selectedSystemId = planet.systemId
+                                                    planetPanelOpen = true
+                                                }
+                                            },
+                                            modifier = Modifier.widthIn(max = 236.dp),
+                                        )
                                     }
-                                    val beaconLabel = when {
-                                        systemBeacon == null && !beaconAvailable -> "Варп-маяк · Штаб $reqHq"
-                                        systemBeacon == null -> "Варп-маяк · Не построен"
-                                        isOp -> "Варп-маяк · Активен"
-                                        else -> "Варп-маяк · Повреждён ${systemBeacon.integrity}%"
-                                    }
-                                    HudStatusStrip(
-                                        text = beaconLabel,
-                                        color = beaconAccent,
-                                        onClick = beaconPlanet?.takeIf { systemBeacon != null || beaconAvailable }?.let { planet ->
-                                            {
-                                                clearSelection()
-                                                selectedPlanetId = planet.id
-                                                selectedSystemId = planet.systemId
-                                                planetPanelOpen = true
-                                            }
-                                        },
-                                        // [V27-02] Не заезжаем под центр дока на узком экране.
-                                        modifier = Modifier.widthIn(max = 236.dp),
-                                    )
                                 }
                             }
                         },

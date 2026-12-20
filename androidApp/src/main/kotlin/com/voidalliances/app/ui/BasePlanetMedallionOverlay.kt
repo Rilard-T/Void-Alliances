@@ -53,8 +53,9 @@ import com.voidalliances.app.ui.hud.LocalHudTuner
 import com.voidalliances.app.ui.hud.TunerTarget
 import com.voidalliances.app.ui.hud.hudBuildingIconRes
 import com.voidalliances.app.ui.hud.tunerTarget
+import com.voidalliances.app.render.ProjectionSnapshot
 import com.voidalliances.app.render.ScreenProjection
-import com.voidalliances.app.render.rememberProjectionFrame
+import com.voidalliances.app.render.rememberProjectionSnapshotState
 import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.BuildingType
@@ -99,11 +100,11 @@ fun PlanetBaseMedallionOverlay(
     val medContentYPx = with(density) { medTune.contentOffsetY.dp.toPx() }
     val occupiedSizeDp = ((if (medTune.width > 0f) medTune.width else 39f) * medScale).coerceAtLeast(12f)
     val emptySizeDp = ((if (medTune.height > 0f) medTune.height else 33f) * medScale).coerceAtLeast(10f)
-    val frame = rememberProjectionFrame(projection)
+    val snapshotState = rememberProjectionSnapshotState(projection)
     val currentOnSlotSelected by rememberUpdatedState(onSlotSelected)
     val calloutAlpha by animateFloatAsState(
         targetValue = if (showCallouts) 1f else 0f,
-        animationSpec = tween(durationMillis = if (showCallouts) 280 else 160),
+        animationSpec = tween(durationMillis = if (showCallouts) 160 else 140),
         label = "baseSlotMarkerAlpha",
     )
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -140,28 +141,26 @@ fun PlanetBaseMedallionOverlay(
             }
         }
 
-        fun fallback(index: Int): Pair<androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp> {
+        fun fallbackPx(index: Int): Pair<Float, Float> {
             val (fx, fy) = SceneLayout.slotFractions.getOrElse(index) { 0.5f to 0.5f }
-            return (maxW * fx) to (maxH * fy)
+            return with(density) { (maxW * fx).toPx() to (maxH * fy).toPx() }
         }
 
-        fun positionPx(index: Int): Pair<Float, Float> {
-            if (projection != null && frame.size >= index * 3 + 3) {
-                return frame[index * 3] to frame[index * 3 + 1]
+        fun positionPx(snap: ProjectionSnapshot, index: Int): Pair<Float, Float> {
+            if (projection != null && snap.hasIndex(index)) {
+                return snap.x(index) to snap.y(index)
             }
-            val (dx, dy) = fallback(index)
-            return with(density) { dx.toPx() to dy.toPx() }
+            return fallbackPx(index)
         }
 
-        fun position(index: Int): Pair<androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp> {
-            val (px, py) = positionPx(index)
+        fun position(snap: ProjectionSnapshot, index: Int): Pair<androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp> {
+            val (px, py) = positionPx(snap, index)
             return with(density) { px.toDp() } to with(density) { py.toDp() }
         }
 
-        fun isVisible(index: Int): Boolean {
+        fun isVisible(snap: ProjectionSnapshot, index: Int): Boolean {
             if (projection == null) return true
-            if (frame.size < index * 3 + 3) return false
-            return frame[index * 3 + 2] > 0.5f
+            return snap.isVisible(index)
         }
 
         // [V62b] Безопасный горизонтальный кламп: при открытой правой шторке
@@ -191,9 +190,7 @@ fun PlanetBaseMedallionOverlay(
                 .filter { it.type == BuildingType.TECH_LAB }
                 .maxOfOrNull { it.effectiveLevel } ?: 0
             planet.slots.forEachIndexed { index, slot ->
-                if (!isVisible(index)) return@forEachIndexed
                 key(planet.id, slot.slotId) {
-                    val (posXPx, posYPx) = positionPx(index)
                     val slotType = slot.type
                     val occupied = slotType != null
                     val completesAt = slot.upgradeCompletesAt
@@ -218,18 +215,34 @@ fun PlanetBaseMedallionOverlay(
                         else -> holoCyan
                     }
                     val selected = selectedSlotId == slot.slotId
+                    val yCenterOffsetPx = if (occupied) medallionCenterPx else emptyCenterPx
                     Column(
                         Modifier
+                            // [V63d] Читаем атомарный снапшот проекции строго внутри
+                            // `graphicsLayer`: при вращении сферы 2D-пины двигаются
+                            // на каждом кадре без единой рекомпозиции Compose.
                             .graphicsLayer {
-                                alpha = calloutAlpha * medTune.alpha
-                                translationX = (posXPx - halfSlotBoxPx + medOffsetXPx + medContentXPx)
-                                    .coerceIn(markerMinLeftPx, markerMaxLeftPx)
-                                translationY = posYPx - (if (occupied) medallionCenterPx else emptyCenterPx) + medOffsetYPx + medContentYPx
+                                val snap = snapshotState.value
+                                if (!isVisible(snap, index)) {
+                                    alpha = 0f
+                                    translationX = -10_000f
+                                    translationY = -10_000f
+                                } else {
+                                    val (posXPx, posYPx) = positionPx(snap, index)
+                                    alpha = calloutAlpha * medTune.alpha
+                                    translationX = (posXPx - halfSlotBoxPx + medOffsetXPx + medContentXPx)
+                                        .coerceIn(markerMinLeftPx, markerMaxLeftPx)
+                                    translationY = posYPx - yCenterOffsetPx + medOffsetYPx + medContentYPx
+                                }
                             }
                             .width(72.dp)
                             .tunerTarget(TunerTarget.MEDALLIONS)
-                            .pointerInput(planet.id, slot.slotId) {
-                                detectTapGestures { currentOnSlotSelected(slot.slotId) }
+                            .pointerInput(planet.id, slot.slotId, index) {
+                                detectTapGestures {
+                                    if (isVisible(snapshotState.value, index)) {
+                                        currentOnSlotSelected(slot.slotId)
+                                    }
+                                }
                             },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -565,8 +578,9 @@ fun PlanetBaseMedallionOverlay(
             val index = planet.slots.indexOfFirst { it.slotId == sid }
             if (index in planet.slots.indices) {
                 val slot = planet.slots[index]
-                if (!isVisible(index)) return@let
-                val (posX, posY) = position(index)
+                val snap = snapshotState.value
+                if (!isVisible(snap, index)) return@let
+                val (posX, posY) = position(snap, index)
                 val calloutWidth = 168.dp
                 // [V62b] Подпись правых слотов (2 часа и правее) уходит ВЛЕВО от
                 // иконки и никогда не заходит под шторку `БАЗЫ`.

@@ -151,6 +151,10 @@ class SystemCameraController(
     val isTransitioning: Boolean
         get() = durationMs > 0L && elapsedMs < durationMs
 
+    /** [V63d] Прогресс текущего перехода `0f..1f` (`1f`, когда перехода нет). */
+    val transitionProgress: Float
+        get() = if (durationMs > 0L) (elapsedMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 1f
+
     /** Текущая дистанция: нужна UI и тестам. */
     val currentDistance: Float
         get() = pose.distance

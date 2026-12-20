@@ -4,9 +4,14 @@
 Лимит файла `<= 75` строк контролируется `scripts/check_locks.py`: при добавлении нового прохода переносить старые записи в `CHANGELOG.md`.
 
 ## Текущее состояние (`main`)
-- **Последний проход:** `[V62e-8]` (`gradle test --offline OK` — 414 tests, `compileDebugKotlin --offline OK`, `check_locks.py OK`, `git diff --check OK`).
+- **Последний проход:** `[V63d]` (`gradle test --offline OK` — 414 tests, `compileDebugKotlin --offline OK`, `check_locks.py OK`, `git diff --check OK`).
 - **Активный HUD:** чистый стеклянный пак V63 (`NineSliceImage`, инсеты в `androidApp/NINE_SLICE_INSETS.txt`), полноэкранные меню (`0.96f × 0.94f`), `HudTunerConfig DEFAULTS_VERSION = 13` (калибровка дока под Galaxy S23), постоянный док `ГАЛАКТИКА | СИСТЕМА | ИМПЕРИЯ`.
 - **Замки регрессий:** `.agents/locked_files.txt` (`StarSystemRenderer.kt`, `SystemCameraController.kt`, `Shaders.kt`) и `// @LOCKED` в `HudChrome.kt` (`bottom-dock-orb`, `top-right-buttons`).
+
+## `[V63d]` — 3D- и картографические фиксы по живой приёмке Galaxy S23
+- **БАЗА (артефакты и синхронизация пинов):** убраны голые процедурные 3D-кубы слотов (`drawFocusedPlanetSurface`), дававшие силуэт на 10 ч, квадратную рамку на 3 ч и вспышку при открытии; 3D-флагман рисуется строго по `ShipClass.CARRIER` в `stationedFleet`; добавлен атомарный `ProjectionSnapshot` + zero-recomposition `graphicsLayer` в `BasePlanetMedallionOverlay`/`PlanetBaseScreen` и синхронная перепроекция при свайпе + нативный vsync на 120 Гц.
+- **Переходы и `< >` на БАЗЕ:** `StarSystem3DView` остаётся тёплым под `GALAXY` (`renderPaused`), `planetCenter` считается детерминированно от актуальных планет системы, синхронная обработка смены системы в `SideEffect` и атомарный `switchSystemToBase`; внутри одной системы добавлен плавный дуговой пролёт `baseA -> baseB` (`480 мс`) без пустых кадров (все 13 тестов `SystemCameraControllerTest` зелёные).
+- **Орбитальная процедура и карта СИСТЕМЫ:** объёмный 3D-VFX аномалий (конус + 3 наклонные волны сканирования на мирных; двусторонние лазерные трассеры + вспышки щита/попаданий на боевых), убрано залипание `ВАРП · 00:00` (округление `ceil` + мгновенный переход в `ОРБ` + точечный опрос границы); разведены орбиты `VESTA OUTPOST` / `UMBRA REACH` на 180° с единым периодом, подписи штаба переведены на иконку HQ + цифру и щит протектората, `ВАРП-МАЯК` скрывается до нужного уровня ШТАБа и кликабельно открывает инфо-экран маяка.
 
 ## `[V62e-8]` — P0/P1/P2 фиксы по живой приёмке Galaxy S23
 - **P0:** возврат эскорта и десанта флагмана в `FlagshipLoad` при посадке `RETURNING` (остаток на орбиту) + unit-тест; в шторке боевой аномалии автоподтяжка `FlagshipLoad`, 1-строчная сводка состава и предупреждение «Флагман без эскорта»; маячок `ИМПЕРИИ` перенесён внутрь иконки правого крыла и скрывается при `hideRightWing`; реальный счётчик на кнопке `ФЛОТ` (скрыт при `0`).

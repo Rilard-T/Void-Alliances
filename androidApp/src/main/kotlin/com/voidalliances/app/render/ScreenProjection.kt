@@ -1,79 +1,168 @@
 package com.voidalliances.app.render
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 
 /**
- * Thread-safe hand-off from the GL thread to Compose.
+ * [V63d] Единый атомарный снапшот экранных проекций на один кадр.
+ *
+ * Читается напрямую внутри `graphicsLayer {}` / `Canvas {}`, поэтому движение
+ * камеры или вращение планеты на `БАЗЕ` не вызывает рекомпозиции дерева Compose.
+ */
+class ProjectionSnapshot(
+    val coords: FloatArray,
+    val radii: FloatArray,
+    val revision: Long,
+) {
+    fun hasIndex(index: Int): Boolean = index >= 0 && index * 3 + 2 < coords.size
+
+    fun x(index: Int): Float = if (hasIndex(index)) coords[index * 3] else 0f
+
+    fun y(index: Int): Float = if (hasIndex(index)) coords[index * 3 + 1] else 0f
+
+    fun isVisible(index: Int): Boolean = hasIndex(index) && coords[index * 3 + 2] > 0.5f
+
+    fun radiusPx(index: Int): Float = radii.getOrElse(index) { 0f }
+
+    companion object {
+        val EMPTY = ProjectionSnapshot(FloatArray(0), FloatArray(0), 0L)
+    }
+}
+
+/**
+ * Thread-safe hand-off from the GL thread (or synchronous UI drag projection) to Compose.
  *
  * The renderer writes one triple per point (x px, y px, visible 0/1) and calls
- * [commit] at the end of the frame. Compose polls [snapshot] via
- * [rememberProjectionFrame], so the overlay always lags the 3D frame by at most
- * one frame instead of reading half-written data.
+ * [commit] at the end of the frame. All writes are guarded so GL rendering and
+ * synchronous UI drag reprojection never tear coordinates.
  */
 class ScreenProjection(val count: Int) {
 
+    private val lock = Any()
     private val working = FloatArray(count * 3)
-    @Volatile
-    private var published = FloatArray(count * 3)
-
-    // Экранный радиус диска (px) для планет: по нему Compose ставит маркеры и
-    // подписи за пределами сферы, а не поверх неё.
     private val workingRadii = FloatArray(count)
-    @Volatile
-    private var publishedRadii = FloatArray(count)
 
-    /**
-     * [V24-02] Номер опубликованного кадра. Compose перерисовывает HUD только
-     * когда он изменился, а не на каждый display-frame: сцена в спокойном
-     * режиме идёт на 30 FPS, и повторный `setState` с тем же массивом был
-     * лишней работой всего дерева карты системы.
-     */
     @Volatile
-    var revision: Long = 0L
-        private set
+    private var snapshotState: ProjectionSnapshot = ProjectionSnapshot(
+        coords = FloatArray(count * 3),
+        radii = FloatArray(count),
+        revision = 0L,
+    )
+
+    /** Номер последнего опубликованного кадра. */
+    val revision: Long
+        get() = snapshotState.revision
+
+    /** Текущий атомарный снапшот кадра. */
+    val currentSnapshot: ProjectionSnapshot
+        get() = snapshotState
 
     fun begin() {
-        for (i in 0 until count) {
-            working[i * 3 + 2] = 0f
-            workingRadii[i] = 0f
+        synchronized(lock) {
+            for (i in 0 until count) {
+                working[i * 3 + 2] = 0f
+                workingRadii[i] = 0f
+            }
         }
     }
 
     fun publishRadius(index: Int, radiusPx: Float) {
         if (index !in 0 until count) return
-        workingRadii[index] = radiusPx
+        synchronized(lock) {
+            workingRadii[index] = radiusPx
+        }
     }
 
-    fun radiusPx(index: Int): Float = publishedRadii.getOrElse(index) { 0f }
+    fun radiusPx(index: Int): Float = snapshotState.radiusPx(index)
 
     fun publish(index: Int, x: Float, y: Float, visible: Boolean) {
         if (index !in 0 until count) return
         val base = index * 3
-        working[base] = x
-        working[base + 1] = y
-        working[base + 2] = if (visible) 1f else 0f
+        synchronized(lock) {
+            working[base] = x
+            working[base + 1] = y
+            working[base + 2] = if (visible) 1f else 0f
+        }
     }
 
     fun commit() {
-        published = working.copyOf()
-        publishedRadii = workingRadii.copyOf()
-        revision++
+        synchronized(lock) {
+            val nextRev = snapshotState.revision + 1L
+            snapshotState = ProjectionSnapshot(
+                coords = working.copyOf(),
+                radii = workingRadii.copyOf(),
+                revision = nextRev,
+            )
+        }
+    }
+
+    /**
+     * [V63d] Атомарная публикация готового кадра координат за одну блокировку
+     * (используется для синхронной перепроекции пинов БАЗЫ на UI-потоке во время
+     * свайпа, чтобы исключить 1–2 кадра отставания между GL и Compose).
+     */
+    fun commitCoordsAtomic(coords: FloatArray) {
+        val size = count * 3
+        val copy = FloatArray(size)
+        val n = minOf(size, coords.size)
+        System.arraycopy(coords, 0, copy, 0, n)
+        synchronized(lock) {
+            val nextRev = snapshotState.revision + 1L
+            snapshotState = ProjectionSnapshot(
+                coords = copy,
+                radii = snapshotState.radii,
+                revision = nextRev,
+            )
+        }
     }
 
     fun reset() {
-        for (i in working.indices) {
-            working[i] = 0f
+        synchronized(lock) {
+            working.fill(0f)
+            workingRadii.fill(0f)
+            val nextRev = snapshotState.revision + 1L
+            snapshotState = ProjectionSnapshot(
+                coords = FloatArray(count * 3),
+                radii = FloatArray(count),
+                revision = nextRev,
+            )
         }
-        published = FloatArray(count * 3)
-        workingRadii.fill(0f)
-        publishedRadii = FloatArray(count)
-        revision++
     }
 
-    fun snapshot(): FloatArray = published
+    fun snapshot(): FloatArray = snapshotState.coords
+}
+
+/**
+ * [V63d] Возвращает [State] с последним атомарным снапшотом проекции.
+ *
+ * Если читать `state.value` строго внутри `Modifier.graphicsLayer {}` или `Canvas {}`,
+ * Compose обновляет экранные позиции пинов напрямую в фазе отрисовки без
+ * рекомпозиции и layout-прохода.
+ */
+@Composable
+fun rememberProjectionSnapshotState(projection: ScreenProjection?): State<ProjectionSnapshot> {
+    val state = remember(projection) {
+        mutableStateOf(projection?.currentSnapshot ?: ProjectionSnapshot.EMPTY)
+    }
+    LaunchedEffect(projection) {
+        val active = projection ?: return@LaunchedEffect
+        var seenRevision = state.value.revision
+        while (true) {
+            val snap = active.currentSnapshot
+            if (snap.revision != seenRevision) {
+                seenRevision = snap.revision
+                state.value = snap
+            }
+            withFrameNanos { }
+        }
+    }
+    return state
 }
 
 /**
@@ -90,10 +179,10 @@ fun rememberProjectionFrame(projection: ScreenProjection?): FloatArray {
         val active = projection ?: return@produceState
         var seenRevision = -1L
         while (true) {
-            val revision = active.revision
-            if (revision != seenRevision) {
-                seenRevision = revision
-                value = active.snapshot()
+            val snap = active.currentSnapshot
+            if (snap.revision != seenRevision) {
+                seenRevision = snap.revision
+                value = snap.coords
             }
             withFrameNanos { }
         }

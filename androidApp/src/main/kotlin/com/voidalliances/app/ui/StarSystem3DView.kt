@@ -127,10 +127,13 @@ fun StarSystem3DView(
             .filter { state.isHostileOwner(it.ownerId) }
             .map { it.missionId }
             .toSet()
-        // [V24-16] Флагман-носитель в гарнизоне планеты: приоритет модели Носителя.
-        scene.flagshipPlanetIds = state.flagshipLoads
-            .filter { it.flagship.hull == ShipClass.CARRIER }
-            .map { it.planetId }
+        // [V63d] Флагман-носитель определяется СТРОГО по реальному `ShipClass.CARRIER`
+        // в `stationedFleet` этой планеты (без фантомного кэша из `flagshipLoads`).
+        scene.flagshipPlanetIds = sysPlanets
+            .filter { planet ->
+                planet.stationedFleet.any { (ship, count) -> count > 0 && ship.hull == ShipClass.CARRIER }
+            }
+            .map { it.id }
             .toSet()
         scene.simTimeMs = state.serverTimestamp
         scene.timeScale = state.timeScale
@@ -156,34 +159,30 @@ fun StarSystem3DView(
         if (baseScreenShiftNdc != null) renderer.baseScreenShiftNdc = baseScreenShiftNdc
         scene.basePlanetOverride = basePlanetOverride
     }
-    // [V24-01] Смена системы: камера возвращается в обзор, GL-контекст остаётся.
-    // [V26-03] Вход на БАЗУ из ГАЛАКТИКИ/ИМПЕРИИ меняет систему и режим в одном
-    // кадре: сброс обзора сразу восстанавливает запрошенный зум к колонии.
-    // [UX-03] Стартовое приближение `× 1.28` уже включено в `OVERVIEW_DISTANCE`,
-    // поэтому отдельный `applyZoom` больше не нужен: двойное приближение
-    // давало разный масштаб системы до и после выхода с БАЗЫ.
-    // [V63c] Смена колонии < > сразу на БАЗЕ: в одной системе — плавный
-    // перелёт baseA -> baseB без сброса в overview; в другой системе —
-    // мгновенный снап камеры к новой планете, без кадра карты/пустого космоса.
-    var lastBaseSystemId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(activeSystemId) {
-        val previousSystemId = lastBaseSystemId
-        val switchingColonySystem = basePlanetId != null &&
-            previousSystemId != null && previousSystemId != activeSystemId
-        if (switchingColonySystem) {
-            renderer.resetToOverview(null)
-            renderer.snapToBase(basePlanetId)
-        } else {
-            renderer.resetToOverview(basePlanetId)
+    // [V63d] Синхронная обработка смены системы прямо в SideEffect: до первого
+    // GL-кадра новой системы `renderer` уже знает целевую планету/обзор и не
+    // рисует пустой космос из-за рассинхрона `scene.planets` и `basePlanetId`.
+    val lastSyncedSystemId = remember { arrayOf<String?>(null) }
+    var glView by remember { mutableStateOf<StarSystemGlSurfaceView?>(null) }
+    SideEffect {
+        val previousSystemId = lastSyncedSystemId[0]
+        if (previousSystemId != activeSystemId) {
+            lastSyncedSystemId[0] = activeSystemId
+            val switchingColonySystem = basePlanetId != null &&
+                previousSystemId != null && previousSystemId != activeSystemId
+            if (switchingColonySystem || (baseSnap && basePlanetId != null)) {
+                renderer.switchSystemToBase(basePlanetId!!)
+            } else {
+                renderer.resetToOverview(basePlanetId)
+            }
+            glView?.wakeRender()
         }
-        lastBaseSystemId = activeSystemId
     }
     // [V25-01] Единый бесшовный зум к своей колонии и плавный возврат.
     // [V26-03] Токен подлёта повторяет запрос даже для той же колонии.
     // [V38-03] Запрос БАЗЫ идёт ДО фокуса камеры: снимок кадра ставит режим
     // колонии раньше, чем снятие фокуса вернёт обзорную дистанцию, поэтому
     // при подходе к планете нет рывка «ближе-дальше-ближе».
-    var glView by remember { mutableStateOf<StarSystemGlSurfaceView?>(null) }
     LaunchedEffect(basePlanetId, baseApproachToken, baseSnap) {
         if (baseSnap && basePlanetId != null) {
             renderer.snapToBase(basePlanetId)
@@ -361,6 +360,7 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (renderPaused) return false
         renderer.markActive()
         // [V40-01] Палец на сфере останавливает автоповорот планет, чтобы пины
         // построек не уезжали за горизонт во время жеста.
@@ -453,6 +453,9 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
                 val dy = if (renderer.isPlanetaryMode()) 0f else curY - lastY
                 if (dx != 0f || dy != 0f) {
                     renderer.applyDrag(dx, dy)
+                    // [V63d] Запрашиваем GL-кадр немедленно на том же vsync, что и
+                    // синхронная перепроекция 2D-пинов — без отставания при свайпе.
+                    if (!renderPaused) requestRender()
                 }
                 lastX = curX
                 lastY = curY
@@ -526,12 +529,22 @@ internal class AdaptiveRenderLoop(
         if (!scheduled) return
         val nowMs = frameTimeNanos / 1_000_000L
         val active = isActive()
-        val targetFps = when (PlanetLightSettings.renderProfile) {
-            PlanetLightSettings.RENDER_PROFILE_ECONOMY -> if (active) 30 else 20
-            else -> if (active) 60 else 30
+        val economy = PlanetLightSettings.renderProfile == PlanetLightSettings.RENDER_PROFILE_ECONOMY
+        // [V63d] При активном вращении/переходе на 120 Гц (Galaxy S23) рисуем на
+        // каждом vsync в такт Compose, чтобы 2D-пины не отставали от 3D-сферы.
+        val shouldRender = when {
+            lastRenderMs == 0L -> true
+            active && !economy -> true
+            else -> {
+                val targetFps = if (economy) {
+                    if (active) 30 else 20
+                } else {
+                    30
+                }
+                nowMs - lastRenderMs >= 1000L / targetFps - 4L
+            }
         }
-        // Допуск на джиттер vsync: 60 FPS — каждый кадр, 30 — каждый второй.
-        if (lastRenderMs == 0L || nowMs - lastRenderMs >= 1000L / targetFps - 4L) {
+        if (shouldRender) {
             lastRenderMs = nowMs
             view.requestRender()
         }

@@ -2,9 +2,11 @@ package com.voidalliances.app.ui
 
 import com.voidalliances.app.R
 import com.voidalliances.app.render.CrossSystemLeg
+import com.voidalliances.app.render.ProjectionSnapshot
 import com.voidalliances.app.render.SceneLayout
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.rememberProjectionFrame
+import com.voidalliances.app.render.rememberProjectionSnapshotState
 import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.Biome
@@ -13,6 +15,7 @@ import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.OrbitalMotion
@@ -124,19 +127,12 @@ import kotlin.math.sin
 
 fun GameState.stationedFleetPlanetsInSystem(systemId: String?): List<Planet> {
     if (systemId == null) return emptyList()
-    // [V24-16] Флагман-носитель живёт в `flagshipLoads`, а не в `stationedFleet`:
-    // планета с одним флагманом тоже должна показывать 3D-модель Носителя.
-    val flagshipPlanetIds = flagshipLoads
-        .filter { it.flagship.hull == ShipClass.CARRIER }
-        .map { it.planetId }
-        .toSet()
+    // [V63d] Флот/флагман на орбите определяется строго по реальному `stationedFleet`
+    // планеты (носитель всегда присутствует в `stationedFleet`, пока он на орбите).
     return planets.filter {
         it.systemId == systemId &&
             it.ownerId == player.id &&
-            (
-                it.stationedFleet.any { (ship, count) -> count > 0 && ship.hull != ShipClass.CARGO } ||
-                    it.id in flagshipPlanetIds
-                )
+            it.stationedFleet.any { (ship, count) -> count > 0 && ship.hull != ShipClass.CARGO }
     }
 }
 
@@ -190,7 +186,7 @@ fun PlanetBaseScreen(
     labelInsets: WindowInsets = WindowInsets(0),
 ) {
     val density = LocalDensity.current
-    val frame = rememberProjectionFrame(projection)
+    val snapshotState = rememberProjectionSnapshotState(projection)
     // [V41] Пины построек на ассетах `hud_orbital_pin_*`; LEGACY не меняется.
     val v41 = LocalHudChromeV41.current
     val currentOnSlotSelected by rememberUpdatedState(onSlotSelected)
@@ -198,7 +194,7 @@ fun PlanetBaseScreen(
     // камеры и гаснут при возврате в систему, а не появляются рывком.
     val calloutAlpha by animateFloatAsState(
         targetValue = if (showCallouts) 1f else 0f,
-        animationSpec = tween(durationMillis = if (showCallouts) 280 else 160),
+        animationSpec = tween(durationMillis = if (showCallouts) 160 else 140),
         label = "baseSlotMarkerAlpha",
     )
 
@@ -238,29 +234,26 @@ fun PlanetBaseScreen(
             }
         }
 
-        /** Static fallback position if the GL projection is unavailable. */
-        fun fallback(index: Int): Pair<Dp, Dp> {
+        fun fallbackPx(index: Int): Pair<Float, Float> {
             val (fx, fy) = SceneLayout.slotFractions.getOrElse(index) { 0.5f to 0.5f }
-            return (maxW * fx) to (maxH * fy)
+            return with(density) { (maxW * fx).toPx() to (maxH * fy).toPx() }
         }
 
-        fun positionPx(index: Int): Pair<Float, Float> {
-            if (projection != null && frame.size >= index * 3 + 3) {
-                return frame[index * 3] to frame[index * 3 + 1]
+        fun positionPx(snap: ProjectionSnapshot, index: Int): Pair<Float, Float> {
+            if (projection != null && snap.hasIndex(index)) {
+                return snap.x(index) to snap.y(index)
             }
-            val (dx, dy) = fallback(index)
-            return with(density) { dx.toPx() to dy.toPx() }
+            return fallbackPx(index)
         }
 
-        fun position(index: Int): Pair<Dp, Dp> {
-            val (px, py) = positionPx(index)
+        fun position(snap: ProjectionSnapshot, index: Int): Pair<Dp, Dp> {
+            val (px, py) = positionPx(snap, index)
             return with(density) { px.toDp() } to with(density) { py.toDp() }
         }
 
-        fun isVisible(index: Int): Boolean {
+        fun isVisible(snap: ProjectionSnapshot, index: Int): Boolean {
             if (projection == null) return true
-            if (frame.size < index * 3 + 3) return false
-            return frame[index * 3 + 2] > 0.5f
+            return snap.isVisible(index)
         }
 
         if (calloutAlpha > 0.01f) {
@@ -268,25 +261,33 @@ fun PlanetBaseScreen(
             val reticleCenterYPx = remember(density) { with(density) { 16.dp.roundToPx() } }
             // slot nodes
             planet.slots.forEachIndexed { index, slot ->
-                if (!isVisible(index)) return@forEachIndexed
                 key(planet.id, slot.slotId) {
-                    val (posXPx, posYPx) = positionPx(index)
                     val isBuilt = slot.type != null && (slot.level >= 1 || slot.isUpgrading)
                     val markerColor = slotCategoryColor(slot, accent)
                     Column(
                         Modifier
-                            // [V20-08] Субпиксельное позиционирование: `graphicsLayer`
-                            // вместо целочисленного `IntOffset`. Округление до целых
-                            // пикселей на каждом кадре давало микрорывок маркеров
-                            // при вращении сферы.
+                            // [V63d] Субпиксельное позиционирование без рекомпозиций:
+                            // снапшот читается строго внутри `graphicsLayer`.
                             .graphicsLayer {
-                                alpha = calloutAlpha
-                                translationX = posXPx - halfSlotBoxPx
-                                translationY = posYPx - reticleCenterYPx
+                                val snap = snapshotState.value
+                                if (!isVisible(snap, index)) {
+                                    alpha = 0f
+                                    translationX = -10_000f
+                                    translationY = -10_000f
+                                } else {
+                                    val (posXPx, posYPx) = positionPx(snap, index)
+                                    alpha = calloutAlpha
+                                    translationX = posXPx - halfSlotBoxPx
+                                    translationY = posYPx - reticleCenterYPx
+                                }
                             }
                             .width(96.dp)
-                            .pointerInput(planet.id, slot.slotId) {
-                                detectTapGestures { currentOnSlotSelected(slot.slotId) }
+                            .pointerInput(planet.id, slot.slotId, index) {
+                                detectTapGestures {
+                                    if (isVisible(snapshotState.value, index)) {
+                                        currentOnSlotSelected(slot.slotId)
+                                    }
+                                }
                             },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -520,8 +521,9 @@ fun PlanetBaseScreen(
             val index = planet.slots.indexOfFirst { it.slotId == sid }
             if (index in planet.slots.indices) {
                 val slot = planet.slots[index]
-                if (!isVisible(index)) return@let
-                val (posX, posY) = position(index)
+                val snap = snapshotState.value
+                if (!isVisible(snap, index)) return@let
+                val (posX, posY) = position(snap, index)
                 val calloutWidth = 168.dp
                 val placeLeft = drawerOpen || posX > maxW * 0.48f
                 val rawAnchorX = if (placeLeft) posX - 38.dp - calloutWidth else posX + 38.dp
@@ -851,6 +853,10 @@ fun SystemMapLayer(
                 }
                 return top
             }
+            val minCaptureHq = state.balanceConfig.capture.minimumHqLevel
+            val ownMaxHq = state.planets
+                .filter { it.ownerId == state.player.id }
+                .maxOfOrNull { it.hqLevel } ?: 0
             planets.forEachIndexed { index, p ->
                 val hasProjection = projection != null && frame.size >= index * 3 + 3
                 if (hasProjection && frame[index * 3 + 2] <= 0.5f) return@forEachIndexed
@@ -923,6 +929,17 @@ fun SystemMapLayer(
                     rightStartX
                 }
                 planetLabelRects += markerRect(clampedTop, occupiedLeft, 110.dp, 24.dp)
+                // [V63d] Резервируем экранный диск самой планеты, чтобы бейдж
+                // чужого или своего флота никогда не ложился поверх соседней сферы.
+                val discPad = planetRadiusDp + 4.dp
+                planetLabelRects += markerRect(
+                    top = posY - discPad,
+                    left = posX - discPad,
+                    width = discPad * 2f,
+                    height = discPad * 2f,
+                )
+                val isRivalPlayerPlanet = p.ownerId != null && !isOwn && state.playerById(p.ownerId) != null
+                val isUnderProtectorate = isRivalPlayerPlanet && (ownMaxHq < minCaptureHq || p.hqLevel < minCaptureHq)
                 val labelShadowStyle = mapLabelStyle.copy(
                     shadow = Shadow(
                         color = Color(0xEB020610),
@@ -981,13 +998,33 @@ fun SystemMapLayer(
                             },
                             maxLines = 1,
                         )
-                        if (isOwn) {
-                            VisorText(
-                                "Ш${p.hqLevel}",
-                                style = labelShadowStyle,
-                                color = accent,
-                                maxLines = 1,
-                            )
+                        // [V63d] Компактная мини-иконка штаба + цифра уровня вместо `Ш4 / Ш1 / Ш0`;
+                        // у вражеской планеты под протекторатом — уровень штаба и щит протектората.
+                        if (isOwn || isUnderProtectorate) {
+                            val hqTint = if (isOwn) accent else ringColor
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VisorIcon(
+                                    imageVector = VisorIcons.BuildingHq,
+                                    tint = hqTint,
+                                    size = 10.dp,
+                                )
+                                VisorText(
+                                    "${p.hqLevel}",
+                                    style = labelShadowStyle,
+                                    color = hqTint,
+                                    maxLines = 1,
+                                )
+                                if (isUnderProtectorate) {
+                                    VisorIcon(
+                                        imageVector = VisorIcons.ShieldDefense,
+                                        tint = VisorColors.AccentHighlight,
+                                        size = 10.dp,
+                                    )
+                                }
+                            }
                         }
                         if (hasDamaged) {
                             VisorText(
@@ -1018,8 +1055,20 @@ fun SystemMapLayer(
                 val posY = with(density) { frame[projIdx * 3 + 1].toDp() }
                 val isArrived = mission.status == MissionStatus.ARRIVED
                 val isReturning = mission.status == MissionStatus.RETURNING
+                // [V63d] На границе `arrivalTime` не залипаем в `ВАРП · 00:00`:
+                // если миссия входит в орбитальную процедуру, сразу показываем `ОРБ · 00:10`,
+                // а секунды обратного отсчёта округляем вверх (`ceil`), как в `WarpJumpWindow`.
+                val isFlagshipRelocation = mission.missionType == MissionType.DEPLOY &&
+                    MissionRules.hasFlagship(mission.ships)
+                val orbitProcedureMs = MissionRules.orbitProcedureMs(mission, state.balanceConfig)
+                val visualArrived = isArrived || (
+                    mission.status == MissionStatus.IN_TRANSIT &&
+                        now >= mission.arrivalTime &&
+                        !isFlagshipRelocation &&
+                        orbitProcedureMs > 0L
+                    )
                 val isCross = state.isCrossSystem(mission)
-                val warpIndication = if (isCross) {
+                val warpIndication = if (isCross && !visualArrived) {
                     state.crossSystemLegs(activeSystemId)[mission.missionId]?.let { leg ->
                         WarpJumpWindow.indication(
                             mission = mission,
@@ -1054,7 +1103,7 @@ fun SystemMapLayer(
                 val badgeColor = when {
                     warpColor != null -> warpColor
                     hostile -> VisorColors.ProgressAttack
-                    isArrived -> VisorColors.AegisAccent
+                    visualArrived -> VisorColors.AegisAccent
                     isReturning -> accent
                     mission.targetAnomalyId != null -> VisorColors.VesperaAccent
                     else -> friendlyColor
@@ -1064,17 +1113,24 @@ fun SystemMapLayer(
                         warpIndication.remainingMs,
                         warpIndication.entering,
                     )
-                    isArrived -> "ОРБ"
+                    visualArrived -> "ОРБ"
                     isCross && isReturning -> "ВАРП ВХ"
                     isCross -> "ВАРП"
                     isReturning -> "ДОМ"
                     mission.targetAnomalyId != null -> "РЕЙД"
                     else -> missionTag(mission.missionType)
                 }
-                val remaining = if (isArrived) {
-                    formatDuration(mission.orbitRemainingSeconds(now) * 1000L)
+                val remaining = if (visualArrived) {
+                    val orbitEnds = if (isArrived && mission.orbitEndsAt > 0L) {
+                        mission.orbitEndsAt
+                    } else {
+                        mission.arrivalTime + orbitProcedureMs
+                    }
+                    val remMs = (orbitEnds - now).coerceAtLeast(1L)
+                    formatDuration(((remMs + 999L) / 1000L) * 1000L)
                 } else {
-                    formatDuration((mission.arrivalTime - now).coerceAtLeast(0L))
+                    val remMs = (mission.arrivalTime - now).coerceAtLeast(0L)
+                    if (remMs > 0L) formatDuration(((remMs + 999L) / 1000L) * 1000L) else "00:01"
                 }
                 val isSelected = selectedMissionId == mission.missionId
                 val currentMission by rememberUpdatedState(mission)
@@ -1167,8 +1223,7 @@ fun SystemMapLayer(
                 val shipCount = planet.stationedFleet.entries
                     .filter { it.key.hull != ShipClass.CARGO && it.value > 0 }
                     .sumOf { it.value } + hangarEscorts
-                val hasCarrier = planet.stationedFleet.any { it.key.hull == ShipClass.CARRIER && it.value > 0 } ||
-                    state.flagshipLoads.any { it.planetId == planet.id && it.flagship.hull == ShipClass.CARRIER }
+                val hasCarrier = planet.stationedFleet.any { it.key.hull == ShipClass.CARRIER && it.value > 0 }
                 val fleetColor = if (hasCarrier) VisorColors.AccentPrimary else accent
                 val isSelected = selectedStationedFleetPlanetId == planet.id
                 val currentPlanet by rememberUpdatedState(planet)
