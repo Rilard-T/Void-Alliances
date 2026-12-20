@@ -2817,20 +2817,97 @@ class LocalAuthoritativeServer(
                 }
                 val landing = if (homeIsOurs) home else berth
                 if (landing != null) {
+                    val returningCarrier = FlagshipOps.carrierOf(mission.ships)
+                    val orbitalShips: Map<ShipType, Int>
+                    if (returningCarrier != null) {
+                        val existingLoad = flagshipLoads.firstOrNull {
+                            it.planetId == landing.id && it.flagship.id == returningCarrier.id
+                        }
+                        val hangarMap = existingLoad?.escorts.orEmpty().toMutableMap()
+                        val orbitalMap = mutableMapOf<ShipType, Int>()
+                        val capacity = FlagshipHangar.capacitySlots(returningCarrier.tier)
+                        var used = FlagshipHangar.usedSlots(hangarMap)
+                        // Детерминированный порядок заполнения ангара при возврате:
+                        // пригодный эскорт возвращается в ангар флагмана в пределах capacitySlots,
+                        // а переполнение и носитель/транспорт — в stationedFleet на орбиту.
+                        val sortedEntries = mission.ships.entries
+                            .filter { it.value > 0 }
+                            .sortedWith(
+                                compareByDescending<Map.Entry<ShipType, Int>> { FlagshipHangar.slotCost(it.key) }
+                                    .thenBy { it.key.id }
+                            )
+                        for ((ship, count) in sortedEntries) {
+                            if (ship.hull == ShipClass.CARRIER || !FlagshipHangar.isHangarCapable(ship)) {
+                                orbitalMap[ship] = (orbitalMap[ship] ?: 0) + count
+                                continue
+                            }
+                            val slotCost = FlagshipHangar.slotCost(ship).coerceAtLeast(1)
+                            val fitCount = ((capacity - used).coerceAtLeast(0) / slotCost).coerceAtMost(count)
+                            if (fitCount > 0) {
+                                hangarMap[ship] = (hangarMap[ship] ?: 0) + fitCount
+                                used += fitCount * slotCost
+                            }
+                            val overflow = count - fitCount
+                            if (overflow > 0) {
+                                orbitalMap[ship] = (orbitalMap[ship] ?: 0) + overflow
+                            }
+                        }
+                        val mergedLoadTroops = mergeTroops(existingLoad?.troops.orEmpty(), mission.troops)
+                        flagshipLoads.removeAll {
+                            it.planetId == landing.id && it.flagship.id == returningCarrier.id
+                        }
+                        val cleanEscorts = hangarMap.filterValues { it > 0 }
+                        if (cleanEscorts.isNotEmpty() || mergedLoadTroops.isNotEmpty()) {
+                            flagshipLoads += FlagshipLoad(
+                                planetId = landing.id,
+                                flagship = returningCarrier.blueprint,
+                                escorts = cleanEscorts,
+                                troops = mergedLoadTroops,
+                                updatedAt = now
+                            )
+                        }
+                        orbitalShips = orbitalMap
+                    } else {
+                        orbitalShips = mission.ships
+                    }
                     planets[landing.id] = landing.copy(
-                        stationedFleet = mergeShips(landing.stationedFleet, mission.ships),
+                        stationedFleet = mergeShips(landing.stationedFleet, orbitalShips),
                         garrison = mergeTroops(landing.garrison, mission.troops),
                         // Груз, взятый в рейд, возвращается домой.
                         resources = landing.resources + mission.cargo
                     )
                 }
                 // Долетевшая обратная миссия выполнена и удаляется из списка.
+                val sortedReturning = mission.ships.entries
+                    .filter { it.value > 0 }
+                    .sortedWith(
+                        compareByDescending<Map.Entry<ShipType, Int>> { it.key.hull == ShipClass.CARRIER }
+                            .thenBy { it.key.hull.ordinal }
+                            .thenBy { it.key.tier.ordinal }
+                    )
+                val leadShip = sortedReturning.firstOrNull()
+                val returnTitle = if (leadShip != null) {
+                    "ФЛОТ ВЕРНУЛСЯ · ${leadShip.key.hull.displayName} ${leadShip.value}"
+                } else {
+                    "ФЛОТ ВЕРНУЛСЯ"
+                }
+                val shipsSummary = sortedReturning.joinToString(" · ") { "${it.key.hull.displayName} ${it.value}" }
+                val cargoParts = buildList {
+                    if (mission.cargo.metal > 0.5) add("+${mission.cargo.metal.toLong()} MTL")
+                    if (mission.cargo.gas > 0.5) add("+${mission.cargo.gas.toLong()} GAS")
+                    if (mission.cargo.crystals > 0.5) add("+${mission.cargo.crystals.toLong()} CRY")
+                }
+                val returnDetail = buildList {
+                    landing?.name?.takeIf { it.isNotBlank() }?.let { add(it.uppercase()) }
+                    if (shipsSummary.isNotBlank()) add(shipsSummary)
+                    if (cargoParts.isNotEmpty()) add("ГРУЗ: ${cargoParts.joinToString(" ")}")
+                }.joinToString(" · ")
                 empireEventsToAdd += EmpireEvent(
                     id = "evt_${UUID.randomUUID()}",
                     timestamp = now,
                     kind = EmpireEventKind.FLEET_RETURNED,
-                    title = "ФЛОТ ВЕРНУЛСЯ НА БАЗУ",
-                    detail = mission.ships.entries.joinToString(" · ") { "${it.key.hull.displayName} ${it.value}" },
+                    title = returnTitle,
+                    detail = returnDetail,
                     planetId = landing?.id ?: mission.originPlanetId
                 )
                 continue

@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
@@ -484,12 +485,15 @@ fun TunerPickCatcher(picker: TunerPickerState, modifier: Modifier = Modifier) {
             .pointerInput(pickMode, dragMode, picker.snapEnabled) {
                 val touchSlop = viewConfiguration.touchSlop
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Initial,
+                    )
                     down.consume()
                     if (pickMode) {
                         var upPosition: Offset? = null
                         while (true) {
-                            val event = awaitPointerEvent()
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
                             event.changes.forEach { it.consume() }
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) {
@@ -511,7 +515,7 @@ fun TunerPickCatcher(picker: TunerPickerState, modifier: Modifier = Modifier) {
                             var dragging = false
                             var totalPx = Offset.Zero
                             while (true) {
-                                val event = awaitPointerEvent()
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 val delta = change.positionChange()
                                 event.changes.forEach { it.consume() }

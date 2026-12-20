@@ -424,9 +424,8 @@ fun VoidAlliancesApp(
                     scale = MapScale.BASE
                 }
             }
-            if (activeReplay == null) {
-                pendingBattleSummary = newest
-            }
+            // [V62e-8] Без промежуточного авто-попапа: кликабельная плашка
+            // «БОЙ ЗАВЕРШЁН · ОТЧЁТ» ведёт сразу в единый экран «ОТЧЁТ | ЗАПИСЬ».
         }
     }
     LaunchedEffect(error) {
@@ -744,8 +743,16 @@ fun VoidAlliancesApp(
         }
         if (activeReplay != null) {
             val replay = activeReplay
+            if (replay != null) {
+                seenReportIds += replay.report.battleId
+                if (replay.report.battleId !in dismissedReportIds) {
+                    dismissedReportIds = dismissedReportIds + replay.report.battleId
+                }
+                if (battleBannerReport?.battleId == replay.report.battleId) battleBannerReport = null
+            }
             activeReplay = null
-            battleSummaryReport = replay?.report
+            battleSummaryReport = null
+            pendingBattleSummary = null
             return true
         }
         if (battleSummaryReport != null) {
@@ -1294,7 +1301,15 @@ fun VoidAlliancesApp(
             }
             val speedLabel = SimulationSpeed.labelFor(state.timeScale)
             // [V41] Живой счётчик карточки `ФЛОТ` в нижнем доке.
-            val hudFleetCount = state.fleets.count { it.ownerId == state.player.id }.toString()
+            val hudFleetCount = remember(state.fleets, ownedPlanets, state.player.id) {
+        val activeMissions = state.fleets.count { it.ownerId == state.player.id }
+        val readyFlagships = ownedPlanets.sumOf { planet ->
+            planet.stationedFleet.entries
+                .filter { it.key.hull == ShipClass.CARRIER && it.value > 0 }
+                .sumOf { it.value }
+        }
+        (activeMissions + readyFlagships).takeIf { it > 0 }?.toString()
+    }
             // [V46] Единый верхний/нижний запас от верхнего бара и блока `ОПЕРАЦИИ`:
             // HudOverlay уже добавляет `24 dp` по периметру для угловых слотов.
             val safeTopBelowBar = (hudTunerConfig.topMarginDp +
@@ -1445,13 +1460,19 @@ fun VoidAlliancesApp(
                                     )
                                 }
                                 battleBannerReport?.let { latestReport ->
-                                    if (battleSummaryReport == null) {
+                                    if (battleSummaryReport == null && activeReplay == null) {
                                         HudChip(
                                             text = if (latestReport.winnerId == state.player.id) "Бой завершён · отчёт" else "Бой завершён",
                                             compact = true,
                                             onClick = {
+                                                seenReportIds += latestReport.battleId
+                                                if (latestReport.battleId !in dismissedReportIds) {
+                                                    dismissedReportIds = dismissedReportIds + latestReport.battleId
+                                                }
+                                                battleBannerReport = null
                                                 pendingBattleSummary = null
-                                                battleSummaryReport = latestReport
+                                                battleSummaryReport = null
+                                                activeReplay = latestReport.toReplay()
                                             },
                                         )
                                     }
@@ -1786,7 +1807,7 @@ fun VoidAlliancesApp(
                                     )
                                 }
                                 battleBannerReport?.let { latestReport ->
-                                    if (battleSummaryReport == null) {
+                                    if (battleSummaryReport == null && activeReplay == null) {
                                         val won = latestReport.winnerId == state.player.id
                                         // [V62e-7b] Заметная плашка: чёткая янтарная/красная рамка
                                         // и нормальный размер вместо мелкой полоски.
@@ -1819,8 +1840,14 @@ fun VoidAlliancesApp(
                                                 label = "ОТЧЁТ",
                                                 accent = bannerAccent,
                                                 onClick = {
+                                                    seenReportIds += latestReport.battleId
+                                                    if (latestReport.battleId !in dismissedReportIds) {
+                                                        dismissedReportIds = dismissedReportIds + latestReport.battleId
+                                                    }
+                                                    battleBannerReport = null
                                                     pendingBattleSummary = null
-                                                    battleSummaryReport = latestReport
+                                                    battleSummaryReport = null
+                                                    activeReplay = latestReport.toReplay()
                                                 },
                                                 modifier = Modifier.width(76.dp).heightIn(min = 28.dp),
                                             )
@@ -1828,6 +1855,10 @@ fun VoidAlliancesApp(
                                                 label = "×",
                                                 accent = VisorColors.TextDim,
                                                 onClick = {
+                                                    seenReportIds += latestReport.battleId
+                                                    if (latestReport.battleId !in dismissedReportIds) {
+                                                        dismissedReportIds = dismissedReportIds + latestReport.battleId
+                                                    }
                                                     battleBannerReport = null
                                                     pendingBattleSummary = null
                                                 },
@@ -2164,6 +2195,7 @@ fun VoidAlliancesApp(
                             }
                         },
                         bottomCenter = {
+                            val baseDamagedCount = ownPlanet?.slots?.count { CaptureDamage.needsRepair(it) } ?: 0
                             SciFiBottomDock(
                                 selected = HudTab.BASE,
                                 onSelect = { tab ->
@@ -2179,8 +2211,13 @@ fun VoidAlliancesApp(
                                 opsCount = hudOpsCount,
                                 opsExpanded = hudOpsExpanded,
                                 onOpsClick = { hudOpsExpanded = !hudOpsExpanded },
-                                baseActionLabel = "СЛОТЫ",
-                                onBaseActionClick = { showBaseSlots = true },
+                                // [V62e-8] Кнопка массового ремонта на БАЗЕ видна только при наличии повреждений.
+                                baseActionLabel = baseDamagedCount.takeIf { it > 0 }?.toString(),
+                                onBaseActionClick = if (baseDamagedCount > 0 && ownPlanet != null) {
+                                    { run { game.repairAllBuildings(ownPlanet.id) } }
+                                } else {
+                                    null
+                                },
                                 onEmpireClick = {
                                     showEmpireOverview = true
                                     hudOpsExpanded = false
@@ -2468,13 +2505,19 @@ fun VoidAlliancesApp(
                                     )
                                 }
                                 battleBannerReport?.let { latestReport ->
-                                    if (battleSummaryReport == null) {
+                                    if (battleSummaryReport == null && activeReplay == null) {
                                         HudChip(
                                             text = if (latestReport.winnerId == state.player.id) "Бой завершён · отчёт" else "Бой завершён",
                                             compact = true,
                                             onClick = {
+                                                seenReportIds += latestReport.battleId
+                                                if (latestReport.battleId !in dismissedReportIds) {
+                                                    dismissedReportIds = dismissedReportIds + latestReport.battleId
+                                                }
+                                                battleBannerReport = null
                                                 pendingBattleSummary = null
-                                                battleSummaryReport = latestReport
+                                                battleSummaryReport = null
+                                                activeReplay = latestReport.toReplay()
                                             },
                                         )
                                     }
@@ -2711,7 +2754,7 @@ fun VoidAlliancesApp(
                                     )
                                 }
                                 battleBannerReport?.let { latestReport ->
-                                    if (battleSummaryReport == null) {
+                                    if (battleSummaryReport == null && activeReplay == null) {
                                         val won = latestReport.winnerId == state.player.id
                                         HudChip(
                                             text = when {
@@ -2722,8 +2765,14 @@ fun VoidAlliancesApp(
                                             accent = "Отчёт",
                                             compact = true,
                                             onClick = {
+                                                seenReportIds += latestReport.battleId
+                                                if (latestReport.battleId !in dismissedReportIds) {
+                                                    dismissedReportIds = dismissedReportIds + latestReport.battleId
+                                                }
+                                                battleBannerReport = null
                                                 pendingBattleSummary = null
-                                                battleSummaryReport = latestReport
+                                                battleSummaryReport = null
+                                                activeReplay = latestReport.toReplay()
                                             },
                                         )
                                     }
@@ -4164,8 +4213,16 @@ fun VoidAlliancesApp(
                             attackerFaction = state.player.faction,
                             localPlayerId = state.player.id,
                             onExit = {
+                                seenReportIds += replay.report.battleId
+                                if (replay.report.battleId !in dismissedReportIds) {
+                                    dismissedReportIds = dismissedReportIds + replay.report.battleId
+                                }
+                                if (battleBannerReport?.battleId == replay.report.battleId) {
+                                    battleBannerReport = null
+                                }
                                 activeReplay = null
-                                battleSummaryReport = replay.report
+                                battleSummaryReport = null
+                                pendingBattleSummary = null
                             },
                             modifier = Modifier
                                 .fillMaxSize()
@@ -4425,7 +4482,10 @@ fun VoidAlliancesApp(
                             now = now,
                             onOpenBattleReport = { battleId ->
                                 val rep = state.battleReports.firstOrNull { it.battleId == battleId }
-                                if (rep != null) battleSummaryReport = rep
+                                if (rep != null) {
+                                    showEmpireLog = false
+                                    activeReplay = rep.toReplay()
+                                }
                             },
                             onClose = { showEmpireLog = false },
                         )
@@ -4441,16 +4501,31 @@ fun VoidAlliancesApp(
                             val elapsed = game.offlineElapsedMs
                             val panelMaxHeight = (maxHeight * 0.82f).coerceAtLeast(200.dp)
                             val closeShape = remember { TacticalChamferShape(4.dp) }
+                            val hasExtraOfflineSections = summary != null && (
+                                summary.buildingsCompleted > 0 || summary.shipsBuilt > 0 ||
+                                    summary.troopsBuilt > 0 || summary.buildingHighlights.isNotEmpty() ||
+                                    summary.raids > 0 || summary.missionsCompleted > 0 ||
+                                    summary.metalLost > 0.0 || summary.gasLost > 0.0 || summary.crystalsLost > 0.0
+                                )
+                            val offlinePanelModifier = if (hasExtraOfflineSections) {
+                                Modifier
+                                    .fillMaxWidth(visorCompactModalWidthFraction())
+                                    .wrapContentHeight()
+                                    .heightIn(max = panelMaxHeight)
+                            } else {
+                                // [V62e-8] Если показана только «ДОБЫЧА», делаем диалог компактным по ширине.
+                                Modifier
+                                    .widthIn(min = 240.dp, max = 300.dp)
+                                    .wrapContentHeight()
+                                    .heightIn(max = panelMaxHeight)
+                            }
                             VisorPanel(
                                 accent = accent,
                                 containerAlpha = 0.98f,
                                 consumeClicks = true,
                                 contentPadding = PaddingValues(12.dp),
                                 frameRes = R.drawable.hud_modal_frame_compact,
-                                modifier = Modifier
-                                    .fillMaxWidth(visorCompactModalWidthFraction())
-                                    .wrapContentHeight()
-                                    .heightIn(max = panelMaxHeight),
+                                modifier = offlinePanelModifier,
                             ) {
                                 Column(
                                     Modifier.fillMaxWidth(),
@@ -4542,7 +4617,7 @@ fun VoidAlliancesApp(
                                                                     verticalAlignment = Alignment.CenterVertically,
                                                                 ) {
                                                                     HudGlyph(HudIcons.Metal, 12.dp, VisorColors.Metal)
-                                                                    VisorText("+${formatAmount(summary.metalGained)}", style = VisorType.micro, color = VisorColors.TextPrimary)
+                                                                    VisorText("+${formatOfflineGain(summary.metalGained)}", style = VisorType.micro, color = VisorColors.TextPrimary)
                                                                 }
                                                             }
                                                             if (summary.gasGained > 0.0) {
@@ -4551,7 +4626,7 @@ fun VoidAlliancesApp(
                                                                     verticalAlignment = Alignment.CenterVertically,
                                                                 ) {
                                                                     HudGlyph(HudIcons.Fuel, 12.dp, VisorColors.Gas)
-                                                                    VisorText("+${formatAmount(summary.gasGained)}", style = VisorType.micro, color = VisorColors.TextPrimary)
+                                                                    VisorText("+${formatOfflineGain(summary.gasGained)}", style = VisorType.micro, color = VisorColors.TextPrimary)
                                                                 }
                                                             }
                                                             if (summary.crystalsGained > 0.0) {
@@ -4560,7 +4635,7 @@ fun VoidAlliancesApp(
                                                                     verticalAlignment = Alignment.CenterVertically,
                                                                 ) {
                                                                     HudGlyph(HudIcons.Crystal, 12.dp, VisorColors.Crystals)
-                                                                    VisorText("+${formatAmount(summary.crystalsGained)}", style = VisorType.micro, color = VisorColors.TextPrimary)
+                                                                    VisorText("+${formatOfflineGain(summary.crystalsGained)}", style = VisorType.micro, color = VisorColors.TextPrimary)
                                                                 }
                                                             }
                                                             if (summary.voidCoresGained > 0L) {
@@ -5118,18 +5193,25 @@ private fun matchesLogFilter(kind: EmpireEventKind, filter: EmpireLogFilter): Bo
     )
 }
 
+/** [V62e-8] Единый компактный формат цифр добычи в окне «ПОКА ВАС НЕ БЫЛО» (`+12.2K`, `+7.7K`). */
+private fun formatOfflineGain(amount: Double): String = when {
+    amount >= 1_000_000.0 -> String.format(Locale.US, "%.1fM", amount / 1_000_000.0)
+    amount >= 1_000.0 -> String.format(Locale.US, "%.1fK", amount / 1_000.0)
+    else -> amount.toLong().toString()
+}
+
 private fun empireEventIcon(kind: EmpireEventKind): Int = when (kind) {
     EmpireEventKind.BUILDING_COMPLETED,
     EmpireEventKind.COLONY_REPAIRED,
     EmpireEventKind.ORBITAL_DEFENSE_BUILT,
-    -> HudIcons.Wrench
     EmpireEventKind.SHIP_BUILT,
+    EmpireEventKind.TROOP_BUILT,
+    -> HudIcons.Wrench
     EmpireEventKind.FLEET_RETURNED,
     EmpireEventKind.FLEET_LAUNCHED,
     EmpireEventKind.DEPLOY_COMPLETED,
     EmpireEventKind.MISSION_CANCELLED,
     -> HudIcons.Fleet
-    EmpireEventKind.TROOP_BUILT,
     EmpireEventKind.BATTLE_WON,
     EmpireEventKind.BATTLE_LOST,
     EmpireEventKind.PLANET_CAPTURED,
@@ -5153,6 +5235,58 @@ private fun empireEventIcon(kind: EmpireEventKind): Int = when (kind) {
     EmpireEventKind.OFFLINE_SUMMARY -> HudIcons.Codex
 }
 
+/** [V62e-8] Акцентный цвет левой полоски журнала по категории: Стройка/Верфь, Флот, Бой. */
+private fun empireEventAccent(kind: EmpireEventKind): Color = when (kind) {
+    EmpireEventKind.PIRATE_RAID,
+    EmpireEventKind.PIRATE_RAID_WARNING,
+    EmpireEventKind.BATTLE_LOST,
+    EmpireEventKind.ANOMALY_FAILED,
+    -> VisorColors.Danger
+    EmpireEventKind.BATTLE_WON,
+    EmpireEventKind.PLANET_CAPTURED,
+    EmpireEventKind.ANOMALY_RAIDED,
+    -> VisorColors.Warning
+    EmpireEventKind.BUILDING_COMPLETED,
+    EmpireEventKind.SHIP_BUILT,
+    EmpireEventKind.TROOP_BUILT,
+    EmpireEventKind.ORBITAL_DEFENSE_BUILT,
+    EmpireEventKind.COLONY_REPAIRED,
+    -> VisorColors.Gas
+    else -> VisorColors.AccentPrimary
+}
+
+private data class GroupedEmpireEvent(
+    val event: EmpireEvent,
+    val count: Int = 1,
+)
+
+/** [V62e-8] Схлопываем подряд идущие одинаковые записи постройки/ускорения кораблей и юнитов (`×N`). */
+private fun groupConsecutiveLogEvents(events: List<EmpireEvent>): List<GroupedEmpireEvent> {
+    if (events.isEmpty()) return emptyList()
+    val groupableKinds = setOf(
+        EmpireEventKind.SHIP_BUILT,
+        EmpireEventKind.TROOP_BUILT,
+        EmpireEventKind.ORBITAL_DEFENSE_BUILT,
+    )
+    val result = mutableListOf<GroupedEmpireEvent>()
+    for (evt in events) {
+        val last = result.lastOrNull()
+        val canMerge = last != null &&
+            evt.kind in groupableKinds &&
+            last.event.kind == evt.kind &&
+            last.event.title == evt.title &&
+            last.event.detail == evt.detail &&
+            last.event.planetId == evt.planetId &&
+            last.event.battleId == null && evt.battleId == null
+        if (canMerge && last != null) {
+            result[result.lastIndex] = last.copy(count = last.count + 1)
+        } else {
+            result += GroupedEmpireEvent(evt, 1)
+        }
+    }
+    return result
+}
+
 /**
  * [V27-07] Модальное окно «ЖУРНАЛ СОБЫТИЙ» в едином тёмном скошенном стиле HUD v2.1.
  */
@@ -5169,7 +5303,8 @@ private fun EmpireLogDialog(
         events.filterNot(::isEmptyOfflineSummaryEvent)
     }
     val visibleEvents = remember(nonEmptyEvents, filter) {
-        nonEmptyEvents.filter { matchesLogFilter(it.kind, filter) }.takeLast(24).reversed()
+        val filtered = nonEmptyEvents.filter { matchesLogFilter(it.kind, filter) }.reversed()
+        groupConsecutiveLogEvents(filtered).take(24)
     }
     VisorModalBackdrop(onDismiss = onClose) {
         VisorPanel(
@@ -5228,16 +5363,16 @@ private fun EmpireLogDialog(
                             }
                         }
                     } else {
-                        items(visibleEvents, key = { it.id }) { event ->
+                        items(visibleEvents, key = { it.event.id }) { grouped ->
+                            val event = grouped.event
                             val isDanger = event.kind == EmpireEventKind.PIRATE_RAID ||
                                 event.kind == EmpireEventKind.PIRATE_RAID_WARNING ||
                                 event.kind == EmpireEventKind.BATTLE_LOST ||
                                 event.kind == EmpireEventKind.ANOMALY_FAILED
-                            val eventColor = if (isDanger) VisorColors.Danger else VisorColors.AccentPrimary
-                            // [V62e-5a] Компактная тактическая строка журнала: слева
-                            // метка и таймстамп, в центре 2 строки текста, справа
-                            // компактная кнопка отчёта. Отступы 6 dp по вертикали.
+                            val eventColor = empireEventAccent(event.kind)
                             val rowShape = CutCornerShape(4.dp)
+                            val baseTitle = localizeEmpireEventText(event.title)
+                            val displayTitle = if (grouped.count > 1) "$baseTitle ×${grouped.count}" else baseTitle
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -5261,7 +5396,7 @@ private fun EmpireLogDialog(
                                     HudGlyph(
                                         icon = empireEventIcon(event.kind),
                                         size = 13.dp,
-                                        tint = if (isDanger) HudColors.Alert else HudColors.Accent,
+                                        tint = eventColor,
                                     )
                                     VisorText(
                                         formatEventTime(event.timestamp, now),
@@ -5275,7 +5410,7 @@ private fun EmpireLogDialog(
                                     verticalArrangement = Arrangement.spacedBy(1.dp),
                                 ) {
                                     VisorText(
-                                        localizeEmpireEventText(event.title),
+                                        displayTitle,
                                         style = VisorType.label.copy(
                                             fontSize = 9.5.sp,
                                             lineHeight = 11.sp,

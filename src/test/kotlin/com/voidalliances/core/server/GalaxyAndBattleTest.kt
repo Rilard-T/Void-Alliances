@@ -147,11 +147,16 @@ class GalaxyAndBattleTest {
         assertTrue(returning.arrivalTime > mission.arrivalTime)
         assertEquals(report.survivingAttackerShips, returning.ships)
 
-        // Дома выжившие снова на орбите.
+        // Дома выжившие снова на базе (эскорт вернулся в ангар флагмана).
         now = returning.arrivalTime
         val home = game.getPlayerState()
         assertTrue(home.fleets.none { it.missionId == mission.missionId })
-        assertEquals(2, home.planet("planet_helios")!!.stationedFleet[fighter])
+        val homeFightersOnOrbit = home.planet("planet_helios")!!.stationedFleet[fighter] ?: 0
+        val homeFightersInHangar = home.flagshipLoads
+            .filter { it.planetId == "planet_helios" }
+            .sumOf { it.escorts[fighter] ?: 0 }
+        assertEquals(2, homeFightersOnOrbit + homeFightersInHangar)
+        assertEquals(2, homeFightersInHangar)
     }
 
     // ---------------------------------------------------------------------------------------------

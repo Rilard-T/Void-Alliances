@@ -296,20 +296,20 @@ data class HudTunerConfig(
         iconScale = 1f, textScale = 1f, useAsset = true,
     ),
     val dockOrb: HudElementTune = HudElementTune(
-        offsetX = 0f, offsetY = 34f, width = 0f, height = 0f, scale = 1f,
+        offsetX = 0f, offsetY = 45f, width = 0f, height = 0f, scale = 1f,
         alpha = 1f, bgAlpha = 0.50f, borderAlpha = 1f, glowAlpha = 0.12f,
         iconScale = 1.30f, textScale = 0.90f,
         iconOffsetY = -3f, textOffsetY = 8f,
         bgScaleX = 0.98f, bgScaleY = 0.96f, useAsset = true,
     ),
     val dockLeftWing: HudElementTune = HudElementTune(
-        offsetX = 0f, offsetY = 15f, width = 0f, height = 87f, scale = 1f,
+        offsetX = 22f, offsetY = 15f, width = 0f, height = 87f, scale = 1f,
         alpha = 1f, bgAlpha = 1f, borderAlpha = 0f, glowAlpha = 0f,
         iconScale = 1.60f, textScale = 1f,
         iconOffsetY = 7f, textOffsetY = 16f, useAsset = true,
     ),
     val dockRightWing: HudElementTune = HudElementTune(
-        offsetX = 0f, offsetY = 15f, width = 0f, height = 87f, scale = 1f,
+        offsetX = -22f, offsetY = 15f, width = 0f, height = 87f, scale = 1f,
         alpha = 1f, bgAlpha = 1f, borderAlpha = 0f, glowAlpha = 0f,
         iconScale = 1.60f, textScale = 1f,
         iconOffsetY = 7f, textOffsetY = 16f, useAsset = true,
@@ -810,7 +810,7 @@ object HudTunerPrefs {
      * чтобы реальные пропорции Planet Base в сетке `referenceHeight = 640f`
      * применились без ручной чистки настроек.
      */
-    const val DEFAULTS_VERSION = 12
+    const val DEFAULTS_VERSION = 13
 
     fun load(context: Context): HudTunerConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

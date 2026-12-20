@@ -106,6 +106,9 @@ private const val IMPACT_TRAIL_MS = 900L
 /** Окно затухания уничтоженной единицы, мс. */
 private const val DESTROY_TRAIL_MS = 700L
 
+/** [V62e-8] Минимальная живая длительность 2D-реплея на скорости 1x (~4.8 сек). */
+private const val MIN_VISUAL_REPLAY_MS = 4_800L
+
 /** Глубокий тёмно-синий тактический фон голограммы. */
 private val HoloBgTop = Color(0xFF082036)
 private val HoloBgMid = Color(0xFF051524)
@@ -171,10 +174,16 @@ fun BattleReplayHud(
         onRecordTabActiveChange(selectedTab == ReplayTab.RECORD)
     }
     val tabIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
-    val balance = remember(replay, playbackMs / 120L) { forceBalanceAt(report, playbackMs) }
+    val rawDuration = replay.durationMs.coerceAtLeast(1L)
+    val duration = maxOf(rawDuration, MIN_VISUAL_REPLAY_MS)
+    val effectivePlaybackMs = if (duration > rawDuration) {
+        ((playbackMs.toDouble() / duration.toDouble()) * rawDuration.toDouble()).toLong().coerceIn(0L, rawDuration)
+    } else {
+        playbackMs
+    }
+    val balance = remember(replay, effectivePlaybackMs / 120L) { forceBalanceAt(report, effectivePlaybackMs) }
     val outcome = outcomeLabel(report, localPlayerId)
     val headlineColor = if (outcome == "ПОРАЖЕНИЕ") VisorColors.Danger else accent
-    val duration = replay.durationMs.coerceAtLeast(1L)
     val progress = (playbackMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
     val groundStartMs = remember(report) { groundAssaultStartMs(report) }
     val units = remember(report, groundStartMs) { buildHoloUnits(report, groundStartMs) }
@@ -213,7 +222,7 @@ fun BattleReplayHud(
                 )
                 ReplayTab.RECORD -> RecordTab(
                     report = report,
-                    playbackMs = playbackMs,
+                    playbackMs = effectivePlaybackMs,
                     accent = accent,
                     attackerFaction = attackerFaction,
                     balance = balance,
@@ -275,8 +284,13 @@ private fun ReplayTransport(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val isSpaceAnomaly = report.isSpaceAnomalyBattle() || report.isCitadelRaid()
             VisorText(
-                "КОСМ. ${report.spaceRounds} Р. · НАЗЕМ. ${report.groundRounds} Р.",
+                if (isSpaceAnomaly && report.groundRounds == 0) {
+                    "КОСМ. ${report.spaceRounds} Р."
+                } else {
+                    "КОСМ. ${report.spaceRounds} Р. · НАЗЕМ. ${report.groundRounds} Р."
+                },
                 style = VisorType.micro,
                 color = VisorColors.TextSecondary,
             )
@@ -401,14 +415,19 @@ private fun ReportTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                VisorText(
-                    "ФАЗЫ: КОСМ. ${report.spaceRounds} Р. · НАЗЕМ. ${report.groundRounds} Р.",
-                    style = VisorType.micro,
-                    color = VisorColors.TextSecondary,
-                )
                 val captured = report.isPlanetCaptured
                 val raidWon = report.winnerId == report.attackerPlayerId
                 val spaceAnomaly = report.isSpaceAnomalyBattle()
+                val isSpaceOnly = (spaceAnomaly || report.isCitadelRaid()) && report.groundRounds == 0
+                VisorText(
+                    if (isSpaceOnly) {
+                        "ФАЗЫ: КОСМ. ${report.spaceRounds} Р."
+                    } else {
+                        "ФАЗЫ: КОСМ. ${report.spaceRounds} Р. · НАЗЕМ. ${report.groundRounds} Р."
+                    },
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                )
                 VisorText(
                     when {
                         captured -> "ПЛАНЕТА ЗАХВАЧЕНА"
@@ -647,6 +666,7 @@ private fun RecordTab(
             destroyedAt = destroyedAt,
             modifier = Modifier.fillMaxSize(),
         )
+        val isSpaceAnomaly = report.isSpaceAnomalyBattle() || report.isCitadelRaid()
         // Верхняя строка: стороны боя и текущая фаза.
         Row(
             Modifier
@@ -665,12 +685,13 @@ private fun RecordTab(
                 text = when {
                     transitionFlash -> "ПЕРЕХОД К НАЗЕМНОМУ ШТУРМУ"
                     inGround -> "ФАЗА 2 · НАЗЕМНЫЙ ШТУРМ"
+                    isSpaceAnomaly -> "КОСМИЧЕСКИЙ БОЙ"
                     else -> "ФАЗА 1 · ОРБИТА"
                 },
                 color = if (inGround) HoloDefender else accent,
             )
             VisorText(
-                "ОБОРОНА",
+                if (isSpaceAnomaly) "ПРОТИВНИК" else "ОБОРОНА",
                 style = VisorType.micro,
                 color = HoloDefender,
             )
@@ -689,8 +710,13 @@ private fun RecordTab(
                 style = VisorType.micro,
                 color = VisorColors.TextSecondary,
             )
+            val defenderSummary = when {
+                isSpaceAnomaly && balance.defenderLeft <= 0 -> "ПОТЕРИ ${balance.defenderLost}"
+                isSpaceAnomaly -> "ПОТЕРИ ${balance.defenderLost} · ЦЕЛИ ${balance.defenderLeft} ЕД."
+                else -> "ПОТЕРИ ${balance.defenderLost} · ОБОРОНА ${balance.defenderLeft} ЕД."
+            }
             VisorText(
-                "ПОТЕРИ ${balance.defenderLost} · ОБОРОНА ${balance.defenderLeft} ЕД.",
+                defenderSummary,
                 style = VisorType.micro,
                 color = VisorColors.TextSecondary,
             )
@@ -825,37 +851,56 @@ private fun DrawScope.drawOrbitalHolo(
     val fieldH = fieldBottom - fieldTop
     val cy = fieldTop + fieldH * 0.5f
 
-    // Планета обороны справа и её орбитальные кольца.
-    val planetX = fieldLeft + fieldW * 0.82f
-    val planetR = (fieldH * 0.15f).coerceAtLeast(10.dp.toPx())
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(Color(0xFF12395A), Color(0xFF071A2B)),
-            center = Offset(planetX - planetR * 0.25f, cy - planetR * 0.25f),
-            radius = planetR * 1.6f,
-        ),
-        radius = planetR,
-        center = Offset(planetX, cy),
-    )
-    drawCircle(HoloDefender.copy(alpha = 0.55f), planetR, Offset(planetX, cy), style = Stroke(1.2.dp.toPx()))
-    for (ring in 1..3) {
-        val rr = planetR * (1.45f + ring * 0.48f)
+    val isSpaceAnomaly = report.isSpaceAnomalyBattle() || report.isCitadelRaid()
+    val attackerAxis = fieldLeft + fieldW * 0.06f
+    val defenderAxis: Float
+    if (isSpaceAnomaly) {
+        // [V62e-8] Для космических аномалий без штурма планеты не рисуем 2D-планету
+        // справа — показываем чистый глубокий космос с тактической сеткой столкновения.
+        val cx = fieldLeft + fieldW * 0.5f
+        val sectorR = (fieldH * 0.24f).coerceAtLeast(18.dp.toPx())
         drawCircle(
-            color = if (ring == 2) HoloDefenderAlert.copy(alpha = 0.24f) else VisorColors.BorderSubtle.copy(alpha = 0.42f),
-            radius = rr,
-            center = Offset(planetX, cy),
+            color = VisorColors.BorderSubtle.copy(alpha = 0.28f),
+            radius = sectorR,
+            center = Offset(cx, cy),
             style = Stroke(
-                width = if (ring == 2) 1.1.dp.toPx() else 0.7.dp.toPx(),
-                pathEffect = if (ring != 2) {
-                    PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx()))
-                } else null,
+                width = 0.8.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 6.dp.toPx())),
             ),
         )
+        defenderAxis = fieldRight - fieldW * 0.06f
+    } else {
+        // Планета обороны справа и её орбитальные кольца.
+        val planetX = fieldLeft + fieldW * 0.82f
+        val planetR = (fieldH * 0.15f).coerceAtLeast(10.dp.toPx())
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFF12395A), Color(0xFF071A2B)),
+                center = Offset(planetX - planetR * 0.25f, cy - planetR * 0.25f),
+                radius = planetR * 1.6f,
+            ),
+            radius = planetR,
+            center = Offset(planetX, cy),
+        )
+        drawCircle(HoloDefender.copy(alpha = 0.55f), planetR, Offset(planetX, cy), style = Stroke(1.2.dp.toPx()))
+        for (ring in 1..3) {
+            val rr = planetR * (1.45f + ring * 0.48f)
+            drawCircle(
+                color = if (ring == 2) HoloDefenderAlert.copy(alpha = 0.24f) else VisorColors.BorderSubtle.copy(alpha = 0.42f),
+                radius = rr,
+                center = Offset(planetX, cy),
+                style = Stroke(
+                    width = if (ring == 2) 1.1.dp.toPx() else 0.7.dp.toPx(),
+                    pathEffect = if (ring != 2) {
+                        PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx()))
+                    } else null,
+                ),
+            )
+        }
+        defenderAxis = planetX + planetR * 1.25f
     }
 
-    // Базовые оси сторон: слева атака (циан), справа оборона (янтарь).
-    val attackerAxis = fieldLeft + fieldW * 0.06f
-    val defenderAxis = planetX + planetR * 1.25f
+    // Базовые оси сторон: слева атака (циан), справа противник/оборона (янтарь).
     drawLine(
         VisorColors.AccentHighlight.copy(alpha = 0.40f),
         Offset(attackerAxis, fieldTop + 2.dp.toPx()),
@@ -955,8 +1000,26 @@ private fun DrawScope.drawOrbitalHolo(
                     drawCircle(Color.White.copy(alpha = 0.75f * strength), 1.1.dp.toPx(), head)
                 }
                 else -> {
-                    drawLine(tracer.copy(alpha = 0.20f * strength), start, end, 2.8.dp.toPx())
-                    drawLine(tracer.copy(alpha = 0.95f * strength), start, end, 1.1.dp.toPx())
+                    drawLine(tracer.copy(alpha = 0.28f * strength), start, end, 3.6.dp.toPx())
+                    drawLine(tracer.copy(alpha = 0.96f * strength), start, end, 1.5.dp.toPx())
+                    val travel = (age * 1.35f).coerceIn(0f, 1f)
+                    val bolt = Offset(
+                        start.x + (end.x - start.x) * travel,
+                        start.y + (end.y - start.y) * travel,
+                    )
+                    drawCircle(tracer.copy(alpha = strength), 2.2.dp.toPx(), bolt)
+                    drawCircle(Color.White.copy(alpha = 0.85f * strength), 1.0.dp.toPx(), bolt)
+                    // Короткая вспышка щита при достижении цели трассером.
+                    if (travel > 0.80f) {
+                        val flashFade = ((1f - travel) / 0.20f).coerceIn(0.15f, 1f) * strength
+                        val targetColor = if (fromAttacker) HoloDefender else VisorColors.AccentHighlight
+                        drawCircle(
+                            color = targetColor.copy(alpha = 0.65f * flashFade),
+                            radius = 5.dp.toPx() + 6.dp.toPx() * (1f - flashFade),
+                            center = end,
+                            style = Stroke(1.4.dp.toPx()),
+                        )
+                    }
                 }
             }
         }
@@ -1628,7 +1691,7 @@ fun BattleReplayScreen(
     modifier: Modifier = Modifier,
     localPlayerId: String = "",
 ) {
-    val duration = remember(replay) { replay.durationMs.coerceAtLeast(1L) }
+    val duration = remember(replay) { maxOf(replay.durationMs, MIN_VISUAL_REPLAY_MS) }
     var playbackMs by remember(replay) { mutableLongStateOf(0L) }
     var paused by remember(replay) { mutableStateOf(false) }
     var speed by remember(replay) { mutableIntStateOf(1) }

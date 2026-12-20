@@ -5,8 +5,10 @@ import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,6 +86,9 @@ fun HudTunerOverlay(
 ) {
     var expanded by remember { mutableStateOf(initiallyExpanded) }
     var minimized by remember { mutableStateOf(false) }
+    var onRight by remember { mutableStateOf(true) }
+    var selectedBlock by remember { mutableStateOf<HudBlock?>(null) }
+    var showGrid by remember { mutableStateOf(false) }
     LaunchedEffect(expandSignal) {
         if (expandSignal > 0) {
             expanded = true
@@ -103,11 +108,8 @@ fun HudTunerOverlay(
     }
     if (!expanded || suppressed) return
 
-    var onRight by remember { mutableStateOf(true) }
-    var selectedBlock by remember { mutableStateOf<HudBlock?>(null) }
     var resetAllArmed by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
-    var showGrid by remember { mutableStateOf(false) }
     var originInRoot by remember { mutableStateOf(Offset.Zero) }
     val clipboard = LocalClipboardManager.current
     val density = LocalDensity.current
@@ -147,8 +149,8 @@ fun HudTunerOverlay(
                 text = "TUNER",
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    // [V62e-7b] Ниже вкладок ГАЛАКТИКИ «КОСМОС | АЛЬЯНСЫ | АКТИВНОСТЬ».
-                    .padding(start = 12.dp, top = 108.dp),
+                    // [V62e-8] Сдвинут до 22.dp, чтобы на БАЗЕ не касаться вертикальной кромки визора.
+                    .padding(start = 22.dp, top = 108.dp),
             ) { minimized = false }
             return@BoxWithConstraints
         }
@@ -210,6 +212,11 @@ fun HudTunerOverlay(
                 .clip(shape)
                 .background(Color(0xFF06101B).copy(alpha = 0.95f), shape)
                 .border(1.dp, HudTokens.BorderDefault.copy(alpha = 0.65f), shape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
                 .padding(PaddingValues(horizontal = 7.dp, vertical = 5.dp)),
         ) {
             // ---------- Шапка: ⇄ / 🎯 / ✋ / # / 👁 / ✕ ----------
@@ -714,6 +721,10 @@ private fun HudParamId.rangeFor(block: HudBlock): HudParamRange {
     if (block == HudBlock.TOP_RIGHT_BUTTONS && (this == HudParamId.WIDTH || this == HudParamId.HEIGHT)) {
         return HudParamRange(32f, 56f, 1f, 1f)
     }
+    // [V62e-8] Безопасный зазор верхних кнопок: без наезда и выезда за край экрана.
+    if (block == HudBlock.TOP_RIGHT_BUTTONS && this == HudParamId.GAP) {
+        return HudParamRange(2f, 12f, 1f, 1f)
+    }
     // Отступ боковых крыльев визора от края экрана: только внутрь 0..48 dp.
     if (block == HudBlock.VISOR_FRAME && this == HudParamId.PADDING_H) {
         return HudParamRange(0f, 48f, 1f, 1f)
@@ -723,11 +734,16 @@ private fun HudParamId.rangeFor(block: HudBlock): HudParamRange {
 
 private fun visibleParams(block: HudBlock): Set<HudParamId> {
     val hidden = when (block) {
-        // [V62e-7b] У верхних кнопок нет PNG-подложки/масштаба подложки.
+        // [V62e-8] У верхних кнопок нет PNG-подложки и неработающих текстовых/контентных сдвигов.
         HudBlock.TOP_RIGHT_BUTTONS -> setOf(
             HudParamId.USE_ASSET,
             HudParamId.BG_SCALE_X,
             HudParamId.BG_SCALE_Y,
+            HudParamId.TEXT_OFFSET_X,
+            HudParamId.TEXT_OFFSET_Y,
+            HudParamId.TEXT_SCALE,
+            HudParamId.CONTENT_OFFSET_X,
+            HudParamId.CONTENT_OFFSET_Y,
         )
         // [V62e-7b] Боковые крылья визора: высота, отступ от края, свечение.
         HudBlock.VISOR_FRAME -> setOf(

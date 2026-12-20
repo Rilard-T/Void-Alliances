@@ -1183,9 +1183,33 @@ private fun FlagshipEntryCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HudStatTag(HudIcons.Metal, "MTL ${formatAmount(upgradeCost.metal)}", textColor = HudColors.TextPrimary)
-                    HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(upgradeCost.gas)}", textColor = HudColors.TextPrimary)
-                    HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(upgradeCost.crystals)}", textColor = HudColors.TextPrimary)
+                    if (upgradeCost.metal > 0.0) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorIcon(VisorIcons.ResourceMetal, VisorColors.Metal, size = 12.dp)
+                            VisorText(formatAmount(upgradeCost.metal), style = VisorType.micro, color = VisorColors.TextPrimary)
+                        }
+                    }
+                    if (upgradeCost.gas > 0.0) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorIcon(VisorIcons.ResourceGas, VisorColors.Gas, size = 12.dp)
+                            VisorText(formatAmount(upgradeCost.gas), style = VisorType.micro, color = VisorColors.TextPrimary)
+                        }
+                    }
+                    if (upgradeCost.crystals > 0.0) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorIcon(VisorIcons.ResourceCrystal, VisorColors.Crystals, size = 12.dp)
+                            VisorText(formatAmount(upgradeCost.crystals), style = VisorType.micro, color = VisorColors.TextPrimary)
+                        }
+                    }
                 }
             }
             VisorSecondaryButton(
@@ -1350,17 +1374,25 @@ private fun EscortHangarSection(
         } else {
             " (ЕСТЬ НА " + otherColonyEscorts.joinToString(", ") { "${it.first}: ${it.second}" } + ")"
         }
+    val hangarFull = entry.escortFree == 0 && entry.escortCapacity > 0
     val reason = when {
-        entry.escortFree == 0 -> "АНГАР ПОЛОН: ЗАНЯТЫ ВСЕ ${entry.escortCapacity} СЛОТОВ"
+        hangarFull -> null
         available.isEmpty() && onboard.isEmpty() -> noneHere
         available.isEmpty() -> "ВСЕ БОЕВЫЕ КОРАБЛИ УЖЕ В АНГАРЕ"
         else -> null
     }
     VisorText(
-        reason?.let { "ЗАГРУЗКА НЕДОСТУПНА: $it" }
-            ?: "В АНГАР ИДУТ ПЕРЕХВАТЧИКИ, ИСТРЕБИТЕЛИ И БОМБАРДИРОВЩИКИ",
+        when {
+            hangarFull -> "АНГАР УКОМПЛЕКТОВАН · ${entry.escortSlots}/${entry.escortCapacity}"
+            reason != null -> "ЗАГРУЗКА НЕДОСТУПНА: $reason"
+            else -> "В АНГАР ИДУТ ПЕРЕХВАТЧИКИ, ИСТРЕБИТЕЛИ И БОМБАРДИРОВЩИКИ"
+        },
         style = VisorType.micro,
-        color = if (reason != null) VisorColors.Warning else VisorColors.TextSecondary,
+        color = when {
+            hangarFull -> VisorColors.AccentHighlight
+            reason != null -> VisorColors.Warning
+            else -> VisorColors.TextSecondary
+        },
         maxLines = 3,
     )
 }

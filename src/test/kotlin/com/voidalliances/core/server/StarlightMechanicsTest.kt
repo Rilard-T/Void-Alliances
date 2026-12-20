@@ -940,6 +940,57 @@ class StarlightMechanicsTest {
         assertEquals(GameErrorCode.MAX_LEVEL_REACHED, overflow.code)
     }
 
+    @Test
+    fun `returning combat flagship restores surviving escorts and troops into FlagshipLoad with overflow to orbit`() = runTest {
+        val base = seed()
+        val home = base.planet("planet_helios")!!
+        // MK1 carrier has 8 hangar slots; bomber = 3 slots, fighter = 2 slots, interceptor = 1 slot.
+        // Returning with 2 bombers (6 slots) + 2 fighters (4 slots) -> 2 bombers + 1 fighter fit (8 slots),
+        // and 1 overflow fighter goes to stationedFleet on orbit.
+        val bomber = ShipType(ShipClass.BOMBER, ShipTier.MK1)
+        val returningMission = FleetMission(
+            missionId = "m_return_hangar",
+            ownerId = base.player.id,
+            originPlanetId = home.id,
+            targetPlanetId = null,
+            missionType = MissionType.ATTACK,
+            ships = mapOf(carrier to 1, bomber to 2, fighter to 2),
+            troops = mapOf(TroopType.INFANTRY to 3),
+            departureTime = base.serverTimestamp,
+            arrivalTime = base.serverTimestamp + 10_000L,
+            status = MissionStatus.RETURNING,
+            targetAnomalyId = "anom_test",
+            targetName = "Пиратская засада",
+            targetSystemId = home.systemId,
+        )
+        val returningState = base.copy(
+            planets = base.planets.map {
+                if (it.id == home.id) it.copy(stationedFleet = emptyMap(), garrison = emptyMap()) else it
+            },
+            fleets = listOf(returningMission),
+            flagshipLoads = emptyList(),
+        )
+        var testNow = base.serverTimestamp
+        val game = LocalAuthoritativeServer(seed = returningState, clock = { testNow })
+
+        testNow = base.serverTimestamp + 15_000L
+        val landed = game.getPlayerState()
+        assertTrue(landed.fleets.isEmpty(), "Возвращающаяся миссия должна завершиться")
+
+        val load = landed.flagshipLoads.singleOrNull { it.planetId == home.id && it.flagship.id == carrier.id }
+        assertNotNull(load, "Ангар флагмана должен восстановиться в FlagshipLoad после возврата")
+        assertEquals(2, load.escorts[bomber], "2 бомбардировщика (6 слотов) возвращаются в ангар")
+        assertEquals(1, load.escorts[fighter], "1 истребитель (2 слота) добирает ангар до 8/8")
+        assertEquals(FlagshipHangar.capacitySlots(carrier.tier), FlagshipHangar.usedSlots(load.escorts))
+        assertEquals(3, load.troops[TroopType.INFANTRY], "Выживший десант сохраняется в FlagshipLoad.troops")
+
+        val homeAfter = landed.planet(home.id)!!
+        assertEquals(1, homeAfter.stationedFleet[carrier], "Сам носитель встаёт на орбиту планеты")
+        assertEquals(1, homeAfter.stationedFleet[fighter], "Не влезший в ангар 1 истребитель остаётся на орбите")
+        assertNull(homeAfter.stationedFleet[bomber], "Погруженные в ангар бомбардировщики не дублируются на орбите")
+        assertEquals(3, homeAfter.garrison[TroopType.INFANTRY], "Десант учитывается в гарнизоне планеты")
+    }
+
     private suspend fun assertFailsWithGameException(block: suspend () -> Unit): GameException {
         try {
             block()

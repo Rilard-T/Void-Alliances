@@ -1739,8 +1739,8 @@ fun PlanetBaseSplitPanel(
                 ),
             ) {
                 Row(
-                    // [V62e-7b] Внутренний отступ слева: `<` не торчит за скос рамки.
-                    Modifier.fillMaxWidth().padding(start = 6.dp, end = 2.dp),
+                    // [V62e-8] Достаточные боковые отступы: `<` не выходит за скос, `>` и `✕` в едином ряду.
+                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(
                         (4f + drawerTune.gap * 0.4f).coerceAtLeast(0f).dp,
                     ),
@@ -1752,7 +1752,7 @@ fun PlanetBaseSplitPanel(
                             accent = VisorColors.ActionBorder,
                             shape = CutCornerShape(4.dp),
                             contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier.width(20.dp).height(24.dp),
+                            modifier = Modifier.width(24.dp).height(26.dp),
                         ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 VisorText(
@@ -1835,7 +1835,7 @@ fun PlanetBaseSplitPanel(
                             accent = VisorColors.ActionBorder,
                             shape = CutCornerShape(4.dp),
                             contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier.width(20.dp).height(24.dp),
+                            modifier = Modifier.width(24.dp).height(26.dp),
                         ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 VisorText(
@@ -1856,7 +1856,7 @@ fun PlanetBaseSplitPanel(
                             border = VisorColors.ActionBorder.copy(alpha = 0.90f),
                             contentPadding = PaddingValues(0.dp),
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.width(30.dp).height(30.dp),
+                            modifier = Modifier.width(26.dp).height(26.dp),
                         ) {
                             VisorText(
                                 "✕",

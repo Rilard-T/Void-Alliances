@@ -147,9 +147,23 @@ fun AnomalyActionContent(
                 savedFlagship = flagships[origin.id],
                 includeFlagship = true,
             )
-            selectedShips = FleetLoadout.combatShips(draft.selectedShips)
-            if (draft.flagship != null && draft.flagship != flagships[origin.id]) {
-                onFlagshipChange(origin.id, draft.flagship)
+            val draftFlagship = draft.flagship
+            val hangarEscorts = if (draftFlagship != null) {
+                state.flagshipLoads
+                    .firstOrNull { it.planetId == origin.id && it.flagship.id == draftFlagship.id }
+                    ?.escorts.orEmpty()
+                    .filterKeys { FlagshipHangar.isHangarCapable(it) }
+                    .filterValues { it > 0 }
+            } else {
+                emptyMap()
+            }
+            val mergedDraft = FleetLoadout.combatShips(draft.selectedShips).toMutableMap()
+            hangarEscorts.forEach { (ship, count) ->
+                mergedDraft[ship] = maxOf(mergedDraft[ship] ?: 0, count)
+            }
+            selectedShips = mergedDraft
+            if (draftFlagship != null && draftFlagship != flagships[origin.id]) {
+                onFlagshipChange(origin.id, draftFlagship)
             }
         }
     }
@@ -185,13 +199,19 @@ fun AnomalyActionContent(
             selectedShips = selectedShips + (flagship to 1)
         }
     }
-    // [V40-03] Эскорт из загруженного ангара флагмана летит вместе с носителем:
-    // подставляем его в счётчики сигнала вместо сброса в 0.
-    val loadedEscorts = if (peacefulWithoutFlagship) emptyMap() else state.flagshipLoads
-        .firstOrNull { it.planetId == selectedOrigin.id && it.flagship == flagship }
-        ?.escorts.orEmpty()
+    // [V40-03] Эскорт и десант из загруженного ангара флагмана летят вместе с носителем:
+    // подставляем их в счётчики сигнала вместо сброса в 0.
+    val flagshipLoad = if (peacefulWithoutFlagship || flagship == null) {
+        null
+    } else {
+        state.flagshipLoads.firstOrNull {
+            it.planetId == selectedOrigin.id && it.flagship.id == flagship.id
+        }
+    }
+    val loadedEscorts = flagshipLoad?.escorts.orEmpty()
         .filterKeys { FlagshipHangar.isHangarCapable(it) }
         .filterValues { it > 0 }
+    val loadedTroopsCount = flagshipLoad?.troops.orEmpty().values.sum().coerceAtLeast(0)
     val countersShips = displayShips.toMutableMap().apply {
         loadedEscorts.forEach { (ship, count) -> put(ship, (get(ship) ?: 0) + count) }
     }
@@ -602,7 +622,7 @@ fun AnomalyActionContent(
             }
         }
 
-        // Закреплённый низ: причина блокировки и кнопка запуска вылета.
+        // Закреплённый низ: состав вылета, предупреждение и кнопка запуска.
         Column(
             Modifier
                 .fillMaxWidth()
@@ -610,6 +630,61 @@ fun AnomalyActionContent(
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+            val escortCountSelected = selectedFleet.entries
+                .filter { it.key.hull != ShipClass.CARRIER && it.key.hull != ShipClass.CARGO }
+                .sumOf { it.value }
+            val freeCombatShipsAvailable = countersShips.entries
+                .filter { it.key.hull != ShipClass.CARRIER && it.key.hull != ShipClass.CARGO }
+                .sumOf { it.value }
+            val loneCarrierWarning = !peacefulWithoutFlagship && hasFlagship &&
+                escortCountSelected == 0 && freeCombatShipsAvailable > 0
+            if (loneCarrierWarning) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(VisorColors.Warning.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                        .border(0.8.dp, VisorColors.Warning.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    VisorIcon(VisorIcons.AlertDamage, VisorColors.Warning, size = 12.dp)
+                    VisorText(
+                        "Флагман без эскорта",
+                        style = VisorType.micro,
+                        color = VisorColors.Warning,
+                        maxLines = 1,
+                    )
+                }
+            }
+            if (selectedFleet.isNotEmpty()) {
+                val fleetOrder = listOf(
+                    ShipClass.CARRIER to "Носитель",
+                    ShipClass.INTERCEPTOR to "Перехв.",
+                    ShipClass.FIGHTER to "Истр.",
+                    ShipClass.BOMBER to "Бомб.",
+                    ShipClass.CARGO to "Трансп.",
+                )
+                val summaryParts = buildList {
+                    fleetOrder.forEach { (hull, shortName) ->
+                        val count = selectedFleet.entries
+                            .filter { it.key.hull == hull }
+                            .sumOf { it.value }
+                        if (count > 0) add("$shortName ×$count")
+                    }
+                    if (!peacefulWithoutFlagship && hasFlagship && loadedTroopsCount > 0) {
+                        add("Десант ×$loadedTroopsCount")
+                    }
+                }
+                if (summaryParts.isNotEmpty()) {
+                    VisorText(
+                        summaryParts.joinToString(" · "),
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary.copy(alpha = 0.90f),
+                        maxLines = 1,
+                    )
+                }
+            }
             val anomalyHint = when {
                 displayShips.isEmpty() -> "ЗАБЛОКИРОВАНО: НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}"
                 !canLaunch -> "ЗАБЛОКИРОВАНО: ВЫБЕРИТЕ ХОТЯ БЫ ОДИН КОРАБЛЬ"

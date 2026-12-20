@@ -1154,7 +1154,7 @@ fun SettingsDialog(
                         }
                     }
                 }
-
+                Spacer(Modifier.height(28.dp))
             }
             Column(
                 Modifier

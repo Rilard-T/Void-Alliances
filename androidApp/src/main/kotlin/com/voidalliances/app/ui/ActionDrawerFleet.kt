@@ -151,7 +151,8 @@ fun MissionFocusContent(
     } else {
         null
     }
-    val cargoSummary = when {
+    val cargoCapacity = FleetLoadout.cargoCapacity(mission.ships)
+    val cargoSummary: String? = when {
         mission.cargo.totalUnits > 0.0 ->
             "ГРУЗ: ${formatAmount(mission.cargo.metal)} MTL · ${formatAmount(mission.cargo.gas)} GAS · " +
                 "${formatAmount(mission.cargo.crystals)} CRY"
@@ -166,7 +167,8 @@ fun MissionFocusContent(
             (anomalyReport != null || anomalyEvent?.kind == EmpireEventKind.ANOMALY_FAILED) ->
             "ТРОФЕИ ЗАЧИСЛЕНЫ: НЕТ"
         isReturning && mission.targetAnomalyId != null -> "ТРОФЕИ ЗАЧИСЛЕНЫ НА СКЛАД"
-        else -> "ГРУЗ: ТРЮМ ПУСТ"
+        cargoCapacity > 0.0 -> "ГРУЗ: ТРЮМ ПУСТ"
+        else -> null
     }
 
     Row(
@@ -236,12 +238,14 @@ fun MissionFocusContent(
                 maxLines = 2,
             )
         }
-        VisorText(
-            cargoSummary,
-            style = VisorType.micro,
-            color = if (cargoSummary.startsWith("ТРОФЕИ")) VisorColors.Gas else VisorColors.TextDim,
-            maxLines = 2,
-        )
+        if (cargoSummary != null) {
+            VisorText(
+                cargoSummary,
+                style = VisorType.micro,
+                color = if (cargoSummary.startsWith("ТРОФЕИ")) VisorColors.Gas else VisorColors.TextDim,
+                maxLines = 2,
+            )
+        }
     }
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -344,82 +348,57 @@ fun StationedFleetFocusContent(
         flagshipCondition.damaged &&
         !flagshipCondition.isCombatReady(now)
 
+    val customFlagshipName = flagshipName.trim()
+        .takeIf { it.isNotBlank() && !it.equals(FlagshipNames.DEFAULT, ignoreCase = true) }
+    val escortUsed = flagship?.let { FlagshipHangar.usedSlots(flagshipEscort) } ?: 0
+    val escortCapacity = flagship?.let { FlagshipHangar.capacitySlots(it.tier) } ?: 0
+    val escortFree = (escortCapacity - escortUsed).coerceAtLeast(0)
+    // [V62e-8] Компактная 2-строчная шапка, чтобы секция «ЭСКОРТ / АНГАР» была видна сразу без скролла.
     Row(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         VisorIcon(
             imageVector = if (hasCarrier) VisorIcons.ShipCarrier else VisorIcons.ShipFighter,
             tint = if (hasCarrier) VisorColors.VoidCores else accent,
-            size = 14.dp,
+            size = 13.dp,
         )
         VisorText(
-            planet.name.uppercase(Locale.US),
+            buildString {
+                append(planet.name.uppercase(Locale.US))
+                if (flagship != null) {
+                    append(" · ${flagship.hull.displayName.uppercase(Locale.US)} ${flagship.tier.name}")
+                    if (customFlagshipName != null) {
+                        append(" «${customFlagshipName.uppercase(Locale.US)}»")
+                    }
+                }
+            },
             style = VisorType.label,
             color = VisorColors.TextPrimary,
+            maxLines = 1,
             modifier = Modifier.weight(1f),
         )
-        VisorBadge(
-            text = if (hasCarrier) "★ НОСИТЕЛЬ" else "ПАТРУЛЬ",
-            color = if (hasCarrier) VisorColors.VoidCores else accent,
-        )
+        if (flagship != null) {
+            val veteranXp = flagshipCondition?.veteranXp ?: 0
+            VisorBadge(
+                text = FlagshipVeterancy.badgeText(veteranXp),
+                color = VisorColors.VoidCores,
+            )
+        }
     }
     VisorText(
-        "СИСТЕМА ${systemName.uppercase(Locale.US)} · ОРБИТА + АНГАР · $totalShips КОР.",
+        buildString {
+            append("${systemName.uppercase(Locale.US)} · $totalShips КОР.")
+            if (flagship != null) {
+                append(" · АНГАР $escortUsed/$escortCapacity · ДЕСАНТ ${formatAmount(flagship.stats.troopCapacity)}")
+            }
+        },
         style = VisorType.micro,
         color = VisorColors.TextDim,
+        maxLines = 1,
     )
     if (flagship != null) {
-        VisorText(
-            "ФЛАГМАН: ${flagship.hull.displayName.uppercase(Locale.US)} ${flagship.tier.name} · " +
-                "ИМЯ: ${flagshipName.ifBlank { FlagshipNames.DEFAULT }.uppercase(Locale.US)}",
-            style = VisorType.micro,
-            color = VisorColors.VoidCores,
-            maxLines = 2,
-        )
-        // Ветеранский ранг: бейдж, прогресс до следующего ранга и бонусы.
-        val veteranXp = flagshipCondition?.veteranXp ?: 0
-        VisorBadge(
-            text = FlagshipVeterancy.badgeText(veteranXp),
-            color = VisorColors.VoidCores,
-        )
-        if (FlagshipVeterancy.nextRankXp(veteranXp) != null) {
-            VisorProgressBar(
-                fraction = FlagshipVeterancy.progress(veteranXp),
-                fillColor = VisorColors.VoidCores,
-                height = 3.dp,
-            )
-        }
-        val veteranBonus = FlagshipVeterancy.bonusLine(veteranXp)
-        if (veteranBonus != "БАЗОВЫЕ ПАРАМЕТРЫ") {
-            VisorText(
-                veteranBonus,
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
-                maxLines = 2,
-            )
-        } else {
-            // [V62d-4] Под заголовком — реальные ТТХ флагмана из модели,
-            // а не пустая строка перед ценой улучшения.
-            VisorText("БАЗОВЫЕ ПАРАМЕТРЫ", style = VisorType.micro, color = VisorColors.TextSecondary)
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                VisorStatReadout(VisorIcons.StatHull, flagship.stats.hp, VisorColors.TextDim)
-                VisorStatReadout(VisorIcons.StatDamage, flagship.stats.damage, VisorColors.TextDim)
-                VisorStatReadout(VisorIcons.StatSpeed, flagship.stats.speed, VisorColors.TextDim)
-            }
-            VisorText(
-                "АНГАР: ${FlagshipHangar.capacitySlots(flagship.tier)} СЛОТОВ · " +
-                    "ДЕСАНТ: ${formatAmount(flagship.stats.troopCapacity)}",
-                style = VisorType.micro,
-                color = VisorColors.TextDim,
-                maxLines = 2,
-            )
-        }
         // [BTL-03] Повреждённый флагман: ремонт и блокировка боевых вылетов.
         if (flagshipCondition != null && flagshipCondition.damaged) {
             val underRepair = flagshipCondition.isUnderRepair(now)
@@ -480,19 +459,164 @@ fun StationedFleetFocusContent(
                 )
             }
         }
+        // [V62e-8] Секция «ЭСКОРТ / АНГАР» сразу под компактной шапкой — видна без скролла.
+        val escortAvailable = FleetLoadout.combatShips(planet.stationedFleet)
+            .filterKeys { it.hull != ShipClass.CARRIER && it.hull != ShipClass.CARGO }
+        val escortOnboard = flagshipEscort
+            .filterKeys { FlagshipHangar.isHangarCapable(it) }
+            .filterValues { it > 0 }
+        val escortRows = (escortAvailable.keys + escortOnboard.keys).distinct()
+            .sortedWith(compareBy({ it.hull.ordinal }, { it.tier.ordinal }))
+        val hangarFull = escortFree == 0 && escortCapacity > 0
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorText("ЭСКОРТ / АНГАР", style = VisorType.label, color = VisorColors.AccentHighlight)
+            VisorText(
+                if (hangarFull) "УКОМПЛЕКТОВАН · $escortUsed/$escortCapacity"
+                else "СЛОТЫ $escortUsed/$escortCapacity · СВОБ. $escortFree",
+                style = VisorType.micro,
+                color = if (hangarFull) VisorColors.AccentHighlight else VisorColors.TextPrimary,
+            )
+        }
+        VisorProgressBar(
+            fraction = if (escortCapacity > 0) {
+                escortUsed.toFloat() / escortCapacity.toFloat()
+            } else {
+                0f
+            },
+            fillColor = VisorColors.AccentHighlight,
+        )
+        escortRows.forEach { ship ->
+            val onBoard = escortOnboard[ship] ?: 0
+            val onPlanet = escortAvailable[ship] ?: 0
+            val slot = FlagshipHangar.slotCost(ship).coerceAtLeast(1)
+            val canLoadMore = onPlanet > 0 && escortFree >= slot
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorText(
+                    "${ship.hull.displayName.uppercase(Locale.US)} ${ship.tier.name}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                VisorText(
+                    "$onBoard / +$onPlanet",
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    VisorSecondaryButton(
+                        label = "−",
+                        accent = accent,
+                        enabled = onBoard > 0,
+                        onClick = { onTransferEscort(ship, -1) },
+                        modifier = Modifier.width(28.dp).heightIn(min = 24.dp),
+                    )
+                    VisorSecondaryButton(
+                        label = "+",
+                        accent = accent,
+                        enabled = canLoadMore,
+                        onClick = { onTransferEscort(ship, 1) },
+                        modifier = Modifier.width(28.dp).heightIn(min = 24.dp),
+                    )
+                    VisorSecondaryButton(
+                        label = "МАКС",
+                        accent = accent,
+                        enabled = canLoadMore,
+                        onClick = { onTransferEscort(ship, onPlanet) },
+                        modifier = Modifier.width(50.dp).heightIn(min = 24.dp),
+                    )
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            VisorSecondaryButton(
+                label = "ПОГРУЗИТЬ АВТО",
+                accent = accent,
+                enabled = escortAvailable.isNotEmpty() && escortFree > 0,
+                onClick = onLoadEscortAuto,
+                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+            )
+            VisorSecondaryButton(
+                label = "ВЫГРУЗИТЬ ВСЁ",
+                accent = accent,
+                enabled = escortOnboard.isNotEmpty(),
+                onClick = onUnloadEscortAll,
+                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+            )
+        }
+        val escortReason = when {
+            hangarFull -> null
+            escortAvailable.isEmpty() && escortOnboard.isEmpty() ->
+                "НА ${planet.name.uppercase(Locale.US)} НЕТ СВОБОДНЫХ КОРАБЛЕЙ В ГАРНИЗОНЕ"
+            escortAvailable.isEmpty() -> "ВСЕ БОЕВЫЕ КОРАБЛИ УЖЕ В АНГАРЕ"
+            else -> null
+        }
+        if (hangarFull) {
+            VisorText(
+                "АНГАР УКОМПЛЕКТОВАН · $escortUsed/$escortCapacity",
+                style = VisorType.micro,
+                color = VisorColors.AccentHighlight,
+                maxLines = 1,
+            )
+        } else if (escortReason != null) {
+            VisorText(
+                "ЗАГРУЗКА НЕДОСТУПНА: $escortReason",
+                style = VisorType.micro,
+                color = VisorColors.Warning,
+                maxLines = 2,
+            )
+        }
         // Апгрейд тира прямо с орбитальной карточки: цена — разница тиров и
         // списание со склада этой же планеты остановки.
         val nextTier = FlagshipUpgrade.nextTier(flagship.tier)
         val upgradeCost = nextTier?.let { FlagshipUpgrade.cost(flagship, it) }
         if (nextTier != null && upgradeCost != null) {
             val affordable = planet.resources.covers(upgradeCost)
-            VisorText(
-                "УЛУЧШЕНИЕ ДО ${nextTier.name}: MTL ${upgradeCost.metal.toLong()} · " +
-                    "GAS ${upgradeCost.gas.toLong()} · CRY ${upgradeCost.crystals.toLong()}",
-                style = VisorType.micro,
-                color = if (affordable) VisorColors.TextSecondary else VisorColors.Warning,
-                maxLines = 2,
-            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorText(
+                    "ДО ${nextTier.name}:",
+                    style = VisorType.micro,
+                    color = if (affordable) VisorColors.TextSecondary else VisorColors.Warning,
+                )
+                if (upgradeCost.metal > 0.0) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(VisorIcons.ResourceMetal, VisorColors.Metal, size = 11.dp)
+                        VisorText(formatAmount(upgradeCost.metal), style = VisorType.micro, color = VisorColors.TextPrimary)
+                    }
+                }
+                if (upgradeCost.gas > 0.0) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(VisorIcons.ResourceGas, VisorColors.Gas, size = 11.dp)
+                        VisorText(formatAmount(upgradeCost.gas), style = VisorType.micro, color = VisorColors.TextPrimary)
+                    }
+                }
+                if (upgradeCost.crystals > 0.0) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(VisorIcons.ResourceCrystal, VisorColors.Crystals, size = 11.dp)
+                        VisorText(formatAmount(upgradeCost.crystals), style = VisorType.micro, color = VisorColors.TextPrimary)
+                    }
+                }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 VisorSecondaryButton(
                     label = "НАЗВАТЬ",
@@ -660,112 +784,7 @@ fun StationedFleetFocusContent(
         )
     }
 
-    // [V33-04] Погрузка эскорта прямо на вкладке `БАЗА → ФЛОТ`: те же шаги
-    // `− / + / МАКС`, что и в окне ФЛОТ, только компактнее. В ангар идут
-    // только перехватчики, истребители и бомбардировщики.
-    if (flagship != null) {
-        val escortUsed = FlagshipHangar.usedSlots(flagshipEscort)
-        val escortCapacity = FlagshipHangar.capacitySlots(flagship.tier)
-        val escortFree = (escortCapacity - escortUsed).coerceAtLeast(0)
-        val escortAvailable = FleetLoadout.combatShips(planet.stationedFleet)
-            .filterKeys { it.hull != ShipClass.CARRIER && it.hull != ShipClass.CARGO }
-        val escortOnboard = flagshipEscort
-            .filterKeys { FlagshipHangar.isHangarCapable(it) }
-            .filterValues { it > 0 }
-        val escortRows = (escortAvailable.keys + escortOnboard.keys).distinct()
-            .sortedWith(compareBy({ it.hull.ordinal }, { it.tier.ordinal }))
-        VisorText("ЭСКОРТ / АНГАР", style = VisorType.label, color = VisorColors.AccentHighlight)
-        VisorText(
-            "СЛОТЫ $escortUsed / $escortCapacity · СВОБОДНО $escortFree",
-            style = VisorType.micro,
-            color = if (escortFree == 0) VisorColors.Warning else VisorColors.TextPrimary,
-        )
-        VisorProgressBar(
-            fraction = if (escortCapacity > 0) {
-                escortUsed.toFloat() / escortCapacity.toFloat()
-            } else {
-                0f
-            },
-            fillColor = if (escortFree == 0) VisorColors.Warning else VisorColors.AccentHighlight,
-        )
-        escortRows.forEach { ship ->
-            val onBoard = escortOnboard[ship] ?: 0
-            val onPlanet = escortAvailable[ship] ?: 0
-            val slot = FlagshipHangar.slotCost(ship).coerceAtLeast(1)
-            val canLoadMore = onPlanet > 0 && escortFree >= slot
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                VisorText(
-                    "${ship.hull.displayName.uppercase(Locale.US)} ${ship.tier.name}",
-                    style = VisorType.micro,
-                    color = VisorColors.TextPrimary,
-                    modifier = Modifier.weight(1f),
-                )
-                VisorText(
-                    "$onBoard / +$onPlanet",
-                    style = VisorType.micro,
-                    color = VisorColors.TextSecondary,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    VisorSecondaryButton(
-                        label = "−",
-                        accent = accent,
-                        enabled = onBoard > 0,
-                        onClick = { onTransferEscort(ship, -1) },
-                        modifier = Modifier.width(28.dp).heightIn(min = 24.dp),
-                    )
-                    VisorSecondaryButton(
-                        label = "+",
-                        accent = accent,
-                        enabled = canLoadMore,
-                        onClick = { onTransferEscort(ship, 1) },
-                        modifier = Modifier.width(28.dp).heightIn(min = 24.dp),
-                    )
-                    VisorSecondaryButton(
-                        label = "МАКС",
-                        accent = accent,
-                        enabled = canLoadMore,
-                        onClick = { onTransferEscort(ship, onPlanet) },
-                        modifier = Modifier.width(50.dp).heightIn(min = 24.dp),
-                    )
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            VisorSecondaryButton(
-                label = "ПОГРУЗИТЬ АВТО",
-                accent = accent,
-                enabled = escortAvailable.isNotEmpty() && escortFree > 0,
-                onClick = onLoadEscortAuto,
-                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
-            )
-            VisorSecondaryButton(
-                label = "ВЫГРУЗИТЬ ВСЁ",
-                accent = accent,
-                enabled = escortOnboard.isNotEmpty(),
-                onClick = onUnloadEscortAll,
-                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
-            )
-        }
-        val escortReason = when {
-            escortFree == 0 -> "АНГАР ПОЛОН: ЗАНЯТЫ ВСЕ $escortCapacity СЛОТОВ"
-            escortAvailable.isEmpty() && escortOnboard.isEmpty() ->
-                "НА ${planet.name.uppercase(Locale.US)} НЕТ СВОБОДНЫХ КОРАБЛЕЙ В ГАРНИЗОНЕ"
-            escortAvailable.isEmpty() -> "ВСЕ БОЕВЫЕ КОРАБЛИ УЖЕ В АНГАРЕ"
-            else -> null
-        }
-        if (escortReason != null) {
-            VisorText(
-                "ЗАГРУЗКА НЕДОСТУПНА: $escortReason",
-                style = VisorType.micro,
-                color = VisorColors.Warning,
-                maxLines = 2,
-            )
-        }
-    }
+    // [V62e-8] Секция «ЭСКОРТ / АНГАР» перенесена сразу под шапку флагмана выше.
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         VisorButton(

@@ -729,11 +729,15 @@ class LocalAuthoritativeServerTest {
         assertEquals(1, returning.ships.getOrDefault(interceptor, 0))
 
         advanceTo(game, returning.arrivalTime)
-        val home = game.getPlayerState().planet("planet_helios")!!
-        // Корабли не пропали: транспорт и перехватчик вернулись на базу.
+        val homeState = game.getPlayerState()
+        val home = homeState.planet("planet_helios")!!
+        val hangarInterceptors = homeState.flagshipLoads
+            .filter { it.planetId == "planet_helios" }
+            .sumOf { it.escorts.getOrDefault(interceptor, 0) }
+        // Корабли не пропали: транспорт на орбите, перехватчик вернулся на базу (в ангар флагмана или на орбиту).
         assertEquals(homeCargo, home.stationedFleet.getOrDefault(cargoShip, 0))
-        assertEquals(homeInterceptor, home.stationedFleet.getOrDefault(interceptor, 0))
-        assertTrue(game.getPlayerState().fleets.isEmpty())
+        assertEquals(homeInterceptor, home.stationedFleet.getOrDefault(interceptor, 0) + hangarInterceptors)
+        assertTrue(homeState.fleets.isEmpty())
     }
 
     /**
@@ -888,8 +892,11 @@ class LocalAuthoritativeServerTest {
         val finalState = game.getPlayerState()
         assertTrue(finalState.fleets.isEmpty())
         val homeAfter = finalState.planet(home.id)!!.stationedFleet
-        // На базе ровно вернувшиеся боевые корабли: истребители и авианосец не пропали.
-        assertEquals(returning.ships.getOrDefault(fighter, 0), homeAfter.getOrDefault(fighter, 0))
+        val hangarFighters = finalState.flagshipLoads
+            .filter { it.planetId == home.id }
+            .sumOf { it.escorts.getOrDefault(fighter, 0) }
+        // На базе ровно вернувшиеся боевые корабли: истребители (в ангаре/на орбите) и авианосец не пропали.
+        assertEquals(returning.ships.getOrDefault(fighter, 0), homeAfter.getOrDefault(fighter, 0) + hangarFighters)
         assertEquals(returning.ships.getOrDefault(carrier, 0), homeAfter.getOrDefault(carrier, 0))
     }
 
