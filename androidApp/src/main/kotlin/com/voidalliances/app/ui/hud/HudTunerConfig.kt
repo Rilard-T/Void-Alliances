@@ -118,7 +118,13 @@ object HudElementSpec {
             glowAlpha = v("glowAlpha", base.glowAlpha).coerceIn(0f, 1f),
             iconScale = v("iconScale", base.iconScale).coerceIn(0.50f, 2.00f),
             textScale = v("textScale", base.textScale).coerceIn(0.50f, 2.00f),
-            gap = v("gap", base.gap).coerceIn(-10f, 40f),
+            gap = v("gap", base.gap).let { rawGap ->
+                if (block == HudBlock.TOP_RIGHT_BUTTONS) {
+                    (if (rawGap < 2f) base.gap else rawGap).coerceIn(2f, 12f)
+                } else {
+                    rawGap.coerceIn(-10f, 40f)
+                }
+            },
             useAsset = v("useAsset", if (base.useAsset) 1f else 0f) >= 0.5f,
             contentOffsetX = v("contentOffsetX", base.contentOffsetX).coerceIn(-80f, 80f),
             contentOffsetY = v("contentOffsetY", base.contentOffsetY).coerceIn(-80f, 80f),
@@ -293,7 +299,7 @@ data class HudTunerConfig(
     val topRightButtons: HudElementTune = HudElementTune(
         offsetX = 33f, offsetY = 5f, scale = 0.86f, alpha = 1f,
         bgAlpha = 1f, borderAlpha = 0f, glowAlpha = 0f,
-        iconScale = 1f, textScale = 1f, useAsset = true,
+        iconScale = 1f, textScale = 1f, gap = 5f, useAsset = true,
     ),
     val dockOrb: HudElementTune = HudElementTune(
         offsetX = 0f, offsetY = 45f, width = 0f, height = 0f, scale = 1f,
@@ -583,7 +589,7 @@ object HudTunerSpec {
             { it.resSigmaSizeDp }, { c, v -> c.copy(resSigmaSizeDp = v) }),
         p("topButtonsSizeDp", "Размер правых кнопок", HudTunerTab.TOP, 12f, 120f, 1f,
             { it.topButtonsSizeDp }, { c, v -> c.copy(topButtonsSizeDp = v) }),
-        p("topButtonsGapDp", "Зазор правых кнопок", HudTunerTab.TOP, 0f, 60f, 1f,
+        p("topButtonsGapDp", "Зазор правых кнопок", HudTunerTab.TOP, 2f, 12f, 1f,
             { it.topButtonsGapDp }, { c, v -> c.copy(topButtonsGapDp = v) }),
         p("profileOffsetX", "Сдвиг X профиля", HudTunerTab.TOP, -250f, 250f, 1f,
             { it.profileOffsetX }, { c, v -> c.copy(profileOffsetX = v) }),

@@ -1192,5 +1192,102 @@ class LocalAuthoritativeServerTest {
         )
         assertTrue(transported.fleets.any { it.missionType == MissionType.TRANSPORT && it.targetPlanetId == secondColony.id })
     }
+
+    @Test
+    fun `anomaly raid loot matches across storage report and log and fleet return has no duplicate prefix`() = runTest {
+        val interceptor = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
+        val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
+        val base = server().getPlayerState()
+        val home = base.planet("planet_helios")!!
+        val anomaly = SpaceAnomaly(
+            id = "anom_v63e_loot",
+            systemId = home.systemId,
+            type = AnomalyType.PIRATE_AMBUSH,
+            expiresAt = now + 60 * 60_000L,
+            riskLevel = 1,
+            stages = 1,
+            guardFleet = mapOf(interceptor to 1),
+            rewardResources = Resources(metal = 1800.0, gas = 800.0, crystals = 180.0),
+            guaranteedVoidCores = 15L,
+            guardFaction = Faction.PIRATES
+        )
+        val veteranBase = com.voidalliances.core.fleet.FlagshipVeterancy.award(
+            state = base.copy(
+                anomalies = listOf(anomaly),
+                planets = base.planets.map { planet ->
+                    if (planet.id == home.id) {
+                        planet.copy(
+                            stationedFleet = mapOf(
+                                carrier to 1,
+                                interceptor to 6,
+                                fighter to 4
+                            )
+                        )
+                    } else {
+                        planet
+                    }
+                }
+            ),
+            planetId = home.id,
+            ships = mapOf(carrier to 1),
+            xp = base.balanceConfig.flagshipVeteran.rank2Xp,
+            rules = base.balanceConfig.flagshipVeteran
+        )
+        val game = LocalAuthoritativeServer(clock = { now }, seed = veteranBase)
+        val beforeHome = game.getPlayerState().planet(home.id)!!
+        val beforeVc = game.getPlayerState().player.voidCores
+
+        val launched = game.raidAnomaly(
+            com.voidalliances.core.net.RaidAnomalyRequest(
+                originPlanetId = home.id,
+                anomalyId = anomaly.id,
+                ships = mapOf(carrier to 1, interceptor to 6, fighter to 4)
+            )
+        )
+        val mission = launched.fleets.single()
+        advanceTo(game, mission.arrivalTime)
+        val orbitEnds = game.getPlayerState().mission(mission.missionId)!!.orbitEndsAt
+        advanceTo(game, orbitEnds)
+
+        val afterBattle = game.getPlayerState()
+        val report = afterBattle.battleReports.last { it.planetId == anomaly.id }
+        assertEquals(afterBattle.player.id, report.winnerId)
+        val expectedLoot = com.voidalliances.core.fleet.FlagshipVeterancy.lootResources(
+            anomaly.rewardResources,
+            com.voidalliances.core.fleet.FlagshipVeterancy.lootMultiplier(
+                veteranBase,
+                home.id,
+                mapOf(carrier to 1),
+                veteranBase.balanceConfig.flagshipVeteran
+            )
+        )
+        assertTrue(expectedLoot.metal > anomaly.rewardResources.metal, "Veteran rank should boost loot")
+        assertEquals(expectedLoot.metal, report.lootedResources.metal, 1e-3)
+        assertEquals(expectedLoot.gas, report.lootedResources.gas, 1e-3)
+        assertEquals(expectedLoot.crystals, report.lootedResources.crystals, 1e-3)
+        assertEquals(15L, report.rewardVoidCores)
+
+        val afterHome = afterBattle.planet(home.id)!!
+        val elapsedSec = ((afterHome.resources.serverTimestamp - beforeHome.resources.serverTimestamp) / 1000.0).coerceAtLeast(0.0)
+        val prodPerSec = Economy.productionPerSecond(beforeHome, afterBattle.player.faction, afterBattle.balanceConfig, afterBattle.techTree)
+        assertEquals(expectedLoot.metal, (afterHome.resources.metal - beforeHome.resources.metal) - prodPerSec.metal * elapsedSec, 1.0)
+        assertEquals(expectedLoot.gas, (afterHome.resources.gas - beforeHome.resources.gas) - prodPerSec.gas * elapsedSec, 1.0)
+        assertEquals(expectedLoot.crystals, (afterHome.resources.crystals - beforeHome.resources.crystals) - prodPerSec.crystals * elapsedSec, 1.0)
+        assertEquals(15L, afterBattle.player.voidCores - beforeVc)
+
+        val raidEvent = afterBattle.empireEvents.last { it.kind == EmpireEventKind.ANOMALY_RAIDED }
+        assertTrue(raidEvent.detail.contains("+${expectedLoot.metal.toLong()} MTL"), raidEvent.detail)
+        assertTrue(raidEvent.detail.contains("+${expectedLoot.gas.toLong()} GAS"), raidEvent.detail)
+        assertTrue(raidEvent.detail.contains("+${expectedLoot.crystals.toLong()} CRY"), raidEvent.detail)
+        assertTrue(raidEvent.detail.contains("+15 VC"), raidEvent.detail)
+
+        val returning = afterBattle.fleets.single()
+        advanceTo(game, returning.arrivalTime)
+        val afterReturn = game.getPlayerState()
+        val returnEvent = afterReturn.empireEvents.last { it.kind == EmpireEventKind.FLEET_RETURNED }
+        assertEquals("ФЛОТ ВЕРНУЛСЯ · HELIOS PRIME", returnEvent.title)
+        assertFalse(returnEvent.detail.contains("HELIOS PRIME", ignoreCase = true), returnEvent.detail)
+        assertTrue(returnEvent.detail.contains("×"), returnEvent.detail)
+    }
 }
 

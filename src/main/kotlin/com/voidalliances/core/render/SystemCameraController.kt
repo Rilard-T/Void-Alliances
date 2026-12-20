@@ -233,6 +233,8 @@ class SystemCameraController(
     /** Мгновенная постановка цели: вход на `БАЗУ` из другого режима без подлёта. */
     fun snapTo(next: CameraGoal) {
         goal = next
+        followTarget = null
+        followDelta = 0f
         val nextPose = goalPose(next, pose)
         pose = nextPose
         adopt(nextPose)

@@ -1100,11 +1100,15 @@ fun SystemMapLayer(
                     isReturning -> accent
                     else -> VisorColors.TextPrimary
                 }
+                val targetAnomaly = mission.targetAnomalyId?.let { state.anomaly(it) }
+                val isPeacefulAnomaly = targetAnomaly?.isPeaceful == true ||
+                    (mission.targetAnomalyId != null && mission.missionType == MissionType.SPY)
                 val badgeColor = when {
                     warpColor != null -> warpColor
                     hostile -> VisorColors.ProgressAttack
                     visualArrived -> VisorColors.AegisAccent
                     isReturning -> accent
+                    mission.targetAnomalyId != null && isPeacefulAnomaly -> VisorColors.XylarAccent
                     mission.targetAnomalyId != null -> VisorColors.VesperaAccent
                     else -> friendlyColor
                 }
@@ -1117,6 +1121,7 @@ fun SystemMapLayer(
                     isCross && isReturning -> "ВАРП ВХ"
                     isCross -> "ВАРП"
                     isReturning -> "ДОМ"
+                    mission.targetAnomalyId != null && isPeacefulAnomaly -> "РАЗВЕДКА"
                     mission.targetAnomalyId != null -> "РЕЙД"
                     else -> missionTag(mission.missionType)
                 }
@@ -2930,7 +2935,9 @@ fun GalaxyMapLayer(
                 val b = projectPoint(route.endGx, route.endGy, w, h, zoom, pan)
                 if (!a.isOnScreen(w, h, margin) && !b.isOnScreen(w, h, margin)) return@forEach
                 val isArrived = mission.status == MissionStatus.ARRIVED
-                val isCombat = mission.missionType == MissionType.ATTACK
+                val isPeacefulRoute = mission.targetAnomalyId?.let { state.anomaly(it)?.isPeaceful == true } == true ||
+                    (mission.targetAnomalyId != null && mission.missionType == MissionType.SPY)
+                val isCombat = mission.missionType == MissionType.ATTACK && !isPeacefulRoute
                 // Циан — транспорт/разведка/переброска; янтарь — рейд; красный — штурм цитадели.
                 val color = when {
                     route.citadelTarget -> VisorColors.PirateRaid
@@ -3017,6 +3024,7 @@ fun GalaxyMapLayer(
                 if (lod != GalaxyLod.FAR) {
                     val tag = when {
                         route.citadelTarget -> "ШТУРМ"
+                        isPeacefulRoute -> "РАЗВЕДКА"
                         mission.missionType == MissionType.ATTACK -> "РЕЙД"
                         mission.missionType == MissionType.TRANSPORT -> "ГРУЗ"
                         mission.missionType == MissionType.DEPLOY -> "ПЕРЕБРОС"

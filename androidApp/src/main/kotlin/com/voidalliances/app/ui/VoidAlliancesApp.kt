@@ -406,9 +406,11 @@ fun VoidAlliancesApp(
                 MissionStatus.IN_TRANSIT, MissionStatus.RETURNING -> mission.arrivalTime
                 MissionStatus.ARRIVED -> mission.orbitEndsAt.takeIf { it > 0L }
             }
-        }.filter { it > state.serverTimestamp }.minOrNull() ?: return@LaunchedEffect
+        }.minOrNull() ?: return@LaunchedEffect
         val deltaRealMs = ((nextBoundarySimMs - state.serverTimestamp) / scaleSpeed).toLong()
-        if (deltaRealMs in 1L..700L) {
+        if (deltaRealMs <= 0L) {
+            runCatching { game.getPlayerState() }
+        } else if (deltaRealMs in 1L..800L) {
             delay(deltaRealMs + 16L)
             runCatching { game.getPlayerState() }
         }
@@ -443,6 +445,14 @@ fun VoidAlliancesApp(
             }
             // [V62e-8] Без промежуточного авто-попапа: кликабельная плашка
             // «БОЙ ЗАВЕРШЁН · ОТЧЁТ» ведёт сразу в единый экран «ОТЧЁТ | ЗАПИСЬ».
+        }
+    }
+    // [V63e] Автоскрытие центральной плашки боя через ~9.5 сек.
+    LaunchedEffect(battleBannerReport?.battleId) {
+        val reportId = battleBannerReport?.battleId ?: return@LaunchedEffect
+        delay(9_500L)
+        if (battleBannerReport?.battleId == reportId) {
+            battleBannerReport = null
         }
     }
     LaunchedEffect(error) {
@@ -643,7 +653,7 @@ fun VoidAlliancesApp(
      * только на хвосте подлёта открывается база, где сфера продолжает
      * приближение, а маркеры и правая панель выезжают внахлёст.
      */
-    fun openBaseFor(planetId: String) {
+    fun openBaseFor(planetId: String, instant: Boolean = false) {
         val target = state.planet(planetId) ?: return
         // [V38-03] БАЗА уже открыта на этой колонии: повторный тап по сфере или
         // вход из списка не трогает камеру. Раньше `snapToBase` ставил кадр
@@ -654,6 +664,7 @@ fun VoidAlliancesApp(
         ) {
             return
         }
+        val crossingSystem = selectedSystemId != target.systemId
         baseLeaving = false
         // [V50] Новый вход отменяет хвост прошлого отлёта и любые токены сброса системы.
         pendingRemoteExitId = null
@@ -662,18 +673,19 @@ fun VoidAlliancesApp(
         planetDepartureToken++
         systemPullBackToken = 0
         systemResetToken = 0
+        approachPlanetId = null
         // [V26-03] Целевая колония и её система фиксируются до смены режима:
         // вход из ИМПЕРИИ/ГАЛАКТИКИ всегда открывает систему этой колонии.
         selectedPlanetId = target.id
         selectedSystemId = target.systemId
         clearSelection()
         if (scale == MapScale.BASE) {
-            // [V63c] Смена колонии на уже открытой БАЗЕ: панель не прячем и
-            // токен подлёта не крутим, чтобы не было мигания панели/кадра.
-            // В одной системе камера плавно летит baseA -> baseB, в другой —
-            // StarSystem3DView мгновенно ставит снап новой планеты.
-            baseEntrySnap = false
-        } else if (scale == MapScale.SYSTEM) {
+            // [V63e] Смена колонии на уже открытой БАЗЕ: в одной системе —
+            // плавный дуговой перелёт, между системами — мгновенный снап с
+            // синхронным списком планет и перепроекцией пинов.
+            baseEntrySnap = crossingSystem
+            basePanelVisible = true
+        } else if (!instant && scale == MapScale.SYSTEM) {
             baseEntrySnap = false
             approachPlanetId = target.id
             scope.launch {
@@ -686,9 +698,11 @@ fun VoidAlliancesApp(
                 scale = MapScale.BASE
             }
         } else {
-            // [V63d] Вход из ГАЛАКТИКИ / ИМПЕРИИ: мгновенный чистый кадр целевой
-            // планеты без провала в пустой космос и обзор системы.
+            // [V63e] Мгновенный атомарный вход (ИМПЕРИЯ/ГАЛАКТИКА/ТЕХНОЛОГИИ → БАЗА):
+            // камера, `MapScale.BASE`, `selectedPlanetId`, панель БАЗЫ и пины
+            // переключаются в одном состоянии без 0.5-с рассинхрона со старым HUD.
             baseEntrySnap = true
+            basePanelVisible = true
             baseApproachToken++
             scale = MapScale.BASE
         }
@@ -882,13 +896,18 @@ fun VoidAlliancesApp(
             basePanelVisible = false
             return@LaunchedEffect
         }
-        basePanelVisible = false
-        // [V27-01] При мгновенной посадке кадра панель выезжает сразу, иначе
-        // планета уже сдвинута под панель, а самой панели ещё нет.
-        delay(if (baseEntrySnap) 60L else BASE_PANEL_DELAY_MS)
-        // [V23-01] Игрок мог вернуться в систему раньше: панель не должна
-        // выехать на кадр при уже начавшемся отлёте.
-        if (scale == MapScale.BASE) basePanelVisible = true
+        // [V63e] При мгновенном входе (ИМПЕРИЯ/ГАЛАКТИКА/межсистемное `< >`)
+        // панель БАЗЫ уже видна в том же кадре — без мигания и 60-мс задержки.
+        if (baseEntrySnap) {
+            basePanelVisible = true
+            return@LaunchedEffect
+        }
+        if (!basePanelVisible) {
+            delay(BASE_PANEL_DELAY_MS)
+            // [V23-01] Игрок мог вернуться в систему раньше: панель не должна
+            // выехать на кадр при уже начавшемся отлёте.
+            if (scale == MapScale.BASE) basePanelVisible = true
+        }
     }
 
     // [V48] Единый планетарный 3D-зум для ЛЮБОЙ выбранной планеты: своя
@@ -1410,24 +1429,6 @@ fun VoidAlliancesApp(
                                         target = TunerTarget.PROLOGUE_CHIP,
                                     )
                                 }
-                                battleBannerReport?.let { latestReport ->
-                                    if (battleSummaryReport == null && activeReplay == null) {
-                                        HudChip(
-                                            text = if (latestReport.winnerId == state.player.id) "Бой завершён · отчёт" else "Бой завершён",
-                                            compact = true,
-                                            onClick = {
-                                                seenReportIds += latestReport.battleId
-                                                if (latestReport.battleId !in dismissedReportIds) {
-                                                    dismissedReportIds = dismissedReportIds + latestReport.battleId
-                                                }
-                                                battleBannerReport = null
-                                                pendingBattleSummary = null
-                                                battleSummaryReport = null
-                                                activeReplay = latestReport.toReplay()
-                                            },
-                                        )
-                                    }
-                                }
                             }
                         },
                         topCenter = {
@@ -1566,6 +1567,8 @@ fun VoidAlliancesApp(
                                                 text = beaconLabel,
                                                 tune = hudTunerConfig.warpBeaconChip,
                                                 indicatorColor = beaconAccent,
+                                                leadingVector = VisorIcons.WarpGate,
+                                                forceBorderColor = beaconAccent,
                                                 enabled = beaconPlanet != null,
                                                 onClick = beaconPlanet?.let { planet ->
                                                     {
@@ -1755,67 +1758,6 @@ fun VoidAlliancesApp(
                                             null
                                         },
                                     )
-                                }
-                                battleBannerReport?.let { latestReport ->
-                                    if (battleSummaryReport == null && activeReplay == null) {
-                                        val won = latestReport.winnerId == state.player.id
-                                        // [V62e-7b] Заметная плашка: чёткая янтарная/красная рамка
-                                        // и нормальный размер вместо мелкой полоски.
-                                        val bannerAccent = if (won) VisorColors.AccentHighlight else VisorColors.ProgressAttack
-                                        Row(
-                                            Modifier
-                                                .widthIn(max = 320.dp)
-                                                .background(VisorColors.Panel.copy(alpha = 0.97f), RoundedCornerShape(4.dp))
-                                                .border(1.6.dp, bannerAccent.copy(alpha = 0.95f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 11.dp, vertical = 7.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            VisorText(
-                                                when {
-                                                    latestReport.isBloodlessCapture() -> "СЕКТОР ЗАНЯТ БЕЗ БОЯ"
-                                                    won -> "БОЙ ЗАВЕРШЁН · НАГРАДА НА СЧЕТУ · ОТЧЁТ"
-                                                    else -> "БОЙ ЗАВЕРШЁН · ОТЧЁТ"
-                                                },
-                                                style = VisorType.label.copy(
-                                                    fontSize = 11.sp,
-                                                    lineHeight = 13.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                ),
-                                                color = bannerAccent,
-                                                maxLines = 2,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            VisorButton(
-                                                label = "ОТЧЁТ",
-                                                accent = bannerAccent,
-                                                onClick = {
-                                                    seenReportIds += latestReport.battleId
-                                                    if (latestReport.battleId !in dismissedReportIds) {
-                                                        dismissedReportIds = dismissedReportIds + latestReport.battleId
-                                                    }
-                                                    battleBannerReport = null
-                                                    pendingBattleSummary = null
-                                                    battleSummaryReport = null
-                                                    activeReplay = latestReport.toReplay()
-                                                },
-                                                modifier = Modifier.width(76.dp).heightIn(min = 28.dp),
-                                            )
-                                            VisorButton(
-                                                label = "×",
-                                                accent = VisorColors.TextDim,
-                                                onClick = {
-                                                    seenReportIds += latestReport.battleId
-                                                    if (latestReport.battleId !in dismissedReportIds) {
-                                                        dismissedReportIds = dismissedReportIds + latestReport.battleId
-                                                    }
-                                                    battleBannerReport = null
-                                                    pendingBattleSummary = null
-                                                },
-                                                modifier = Modifier.width(28.dp).heightIn(min = 28.dp),
-                                            )
-                                        }
-                                    }
                                 }
                             }
                         },
@@ -2449,24 +2391,6 @@ fun VoidAlliancesApp(
                                         target = TunerTarget.PROLOGUE_CHIP,
                                     )
                                 }
-                                battleBannerReport?.let { latestReport ->
-                                    if (battleSummaryReport == null && activeReplay == null) {
-                                        HudChip(
-                                            text = if (latestReport.winnerId == state.player.id) "Бой завершён · отчёт" else "Бой завершён",
-                                            compact = true,
-                                            onClick = {
-                                                seenReportIds += latestReport.battleId
-                                                if (latestReport.battleId !in dismissedReportIds) {
-                                                    dismissedReportIds = dismissedReportIds + latestReport.battleId
-                                                }
-                                                battleBannerReport = null
-                                                pendingBattleSummary = null
-                                                battleSummaryReport = null
-                                                activeReplay = latestReport.toReplay()
-                                            },
-                                        )
-                                    }
-                                }
                             }
                         },
                         topCenter = {
@@ -2697,30 +2621,6 @@ fun VoidAlliancesApp(
                                         onClick = { showPrologue = true },
                                         target = TunerTarget.PROLOGUE_CHIP,
                                     )
-                                }
-                                battleBannerReport?.let { latestReport ->
-                                    if (battleSummaryReport == null && activeReplay == null) {
-                                        val won = latestReport.winnerId == state.player.id
-                                        HudChip(
-                                            text = when {
-                                                latestReport.isBloodlessCapture() -> "Сектор занят без боя"
-                                                won -> "Бой завершён · награда на счету"
-                                                else -> "Бой завершён"
-                                            },
-                                            accent = "Отчёт",
-                                            compact = true,
-                                            onClick = {
-                                                seenReportIds += latestReport.battleId
-                                                if (latestReport.battleId !in dismissedReportIds) {
-                                                    dismissedReportIds = dismissedReportIds + latestReport.battleId
-                                                }
-                                                battleBannerReport = null
-                                                pendingBattleSummary = null
-                                                battleSummaryReport = null
-                                                activeReplay = latestReport.toReplay()
-                                            },
-                                        )
-                                    }
                                 }
                             }
                         },
@@ -3454,6 +3354,31 @@ fun VoidAlliancesApp(
                                         clearSelection()
                                         showFleetTroops = true
                                     },
+                                    onAutoLoadFlagshipEscort = { originId, carrier ->
+                                        val origin = state.planet(originId) ?: return@AnomalyActionContent
+                                        val load = state.flagshipLoads.firstOrNull {
+                                            it.planetId == originId && it.flagship.id == carrier.id
+                                        }
+                                        val hangar = load?.escorts.orEmpty()
+                                        var free = (FlagshipHangar.capacitySlots(carrier.tier) -
+                                            FlagshipHangar.usedSlots(hangar)).coerceAtLeast(0)
+                                        val available = FleetLoadout.combatShips(origin.stationedFleet)
+                                            .filterKeys { it.hull != ShipClass.CARRIER && it.hull != ShipClass.CARGO }
+                                        val toLoad = linkedMapOf<ShipType, Int>()
+                                        available.keys
+                                            .sortedWith(compareBy({ it.hull.ordinal }, { it.tier.ordinal }))
+                                            .forEach { ship ->
+                                                val slot = FlagshipHangar.slotCost(ship).coerceAtLeast(1)
+                                                val fits = minOf(available[ship] ?: 0, free / slot)
+                                                if (fits > 0) {
+                                                    toLoad[ship] = fits
+                                                    free -= fits * slot
+                                                }
+                                            }
+                                        if (toLoad.isNotEmpty()) {
+                                            run { game.loadFlagship(originId, carrier, toLoad) }
+                                        }
+                                    },
                                 )
                             }
                             selectedCitadel != null -> {
@@ -3522,6 +3447,95 @@ fun VoidAlliancesApp(
                                     onRepairWarpBeacon = {
                                         run(TacticalSound.BUILD_START) { game.repairWarpBeacon(ownPlanet.id) }
                                     },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // [V63e] Единая заметная стеклянная плашка «БОЙ ЗАВЕРШЁН · ОТКРЫТЬ ОТЧЁТ →»
+            // по центру сверху (под полосой ресурсов) на ~9.5 сек.
+            battleBannerReport?.let { latestReport ->
+                if (visorVisible && battleSummaryReport == null && activeReplay == null && !modalOpen) {
+                    val won = latestReport.winnerId == state.player.id
+                    val bannerAccent = if (won) VisorColors.AccentHighlight else VisorColors.Danger
+                    val bannerShape = RoundedCornerShape(10.dp)
+                    Box(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = safeTopBelowBar + 6.dp)
+                            .zIndex(22f),
+                    ) {
+                        Row(
+                            Modifier
+                                .clip(bannerShape)
+                                .background(Color(0xFF091829).copy(alpha = 0.94f), bannerShape)
+                                .border(1.4.dp, bannerAccent.copy(alpha = 0.92f), bannerShape)
+                                .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            HudPressSurface(
+                                onClick = {
+                                    seenReportIds += latestReport.battleId
+                                    if (latestReport.battleId !in dismissedReportIds) {
+                                        dismissedReportIds = dismissedReportIds + latestReport.battleId
+                                    }
+                                    battleBannerReport = null
+                                    pendingBattleSummary = null
+                                    battleSummaryReport = null
+                                    activeReplay = latestReport.toReplay()
+                                },
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .padding(vertical = 2.dp, horizontal = 2.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                ) {
+                                    VisorIcon(
+                                        imageVector = VisorIcons.Crosshair,
+                                        tint = bannerAccent,
+                                        size = 15.dp,
+                                    )
+                                    VisorText(
+                                        text = when {
+                                            latestReport.isBloodlessCapture() -> "СЕКТОР ЗАНЯТ · ОТКРЫТЬ ОТЧЁТ →"
+                                            else -> "БОЙ ЗАВЕРШЁН · ОТКРЫТЬ ОТЧЁТ →"
+                                        },
+                                        style = VisorType.label.copy(
+                                            fontSize = 11.sp,
+                                            lineHeight = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = VisorColors.TextPrimary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            HudPressSurface(
+                                onClick = {
+                                    seenReportIds += latestReport.battleId
+                                    if (latestReport.battleId !in dismissedReportIds) {
+                                        dismissedReportIds = dismissedReportIds + latestReport.battleId
+                                    }
+                                    battleBannerReport = null
+                                    pendingBattleSummary = null
+                                },
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(VisorColors.Void.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                                    .border(0.8.dp, VisorColors.BorderSubtle, RoundedCornerShape(6.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                VisorText(
+                                    "×",
+                                    style = VisorType.label.copy(fontSize = 12.sp, lineHeight = 12.sp),
+                                    color = VisorColors.TextSecondary,
+                                    maxLines = 1,
                                 )
                             }
                         }
@@ -4265,8 +4279,7 @@ fun VoidAlliancesApp(
                             now = now,
                             onSelectColony = { colony ->
                                 showEmpireOverview = false
-                                selectedSystemId = colony.systemId
-                                openBaseFor(colony.id)
+                                openBaseFor(colony.id, instant = true)
                             },
                             onSelectSystem = { sys ->
                                 showEmpireOverview = false
@@ -4307,7 +4320,7 @@ fun VoidAlliancesApp(
                             onSpeedUpResearch = { run { game.speedUpResearch() } },
                             onOpenBaseForLab = { targetPlanetId ->
                                 showTech = false
-                                openBaseFor(targetPlanetId)
+                                openBaseFor(targetPlanetId, instant = true)
                                 baseTab = BasePlanetTab.BUILDINGS
                             },
                             onClose = { showTech = false },
@@ -5200,12 +5213,15 @@ private fun empireEventAccent(kind: EmpireEventKind): Color = when (kind) {
     else -> VisorColors.AccentPrimary
 }
 
+private val LOG_UNITS_REGEX = Regex("""(\d+)\s*ШТ\.""", RegexOption.IGNORE_CASE)
+
 private data class GroupedEmpireEvent(
     val event: EmpireEvent,
     val count: Int = 1,
+    val totalUnits: Int? = null,
 )
 
-/** [V62e-8] Схлопываем подряд идущие одинаковые записи постройки/ускорения кораблей и юнитов (`×N`). */
+/** [V63e] Схлопываем подряд идущие одинаковые записи постройки/ускорения кораблей и юнитов (`×N`) с реальной суммой `ШТ.`. */
 private fun groupConsecutiveLogEvents(events: List<EmpireEvent>): List<GroupedEmpireEvent> {
     if (events.isEmpty()) return emptyList()
     val groupableKinds = setOf(
@@ -5216,17 +5232,28 @@ private fun groupConsecutiveLogEvents(events: List<EmpireEvent>): List<GroupedEm
     val result = mutableListOf<GroupedEmpireEvent>()
     for (evt in events) {
         val last = result.lastOrNull()
+        val evtUnits = LOG_UNITS_REGEX.find(evt.detail)?.groupValues?.get(1)?.toIntOrNull()
+        val lastUnits = last?.event?.let { LOG_UNITS_REGEX.find(it.detail)?.groupValues?.get(1)?.toIntOrNull() }
+        val sameDetailOrUnits = last != null && (
+            (evtUnits != null && lastUnits != null) ||
+                last.event.detail == evt.detail
+            )
         val canMerge = last != null &&
             evt.kind in groupableKinds &&
             last.event.kind == evt.kind &&
             last.event.title == evt.title &&
-            last.event.detail == evt.detail &&
             last.event.planetId == evt.planetId &&
-            last.event.battleId == null && evt.battleId == null
+            last.event.battleId == null && evt.battleId == null &&
+            sameDetailOrUnits
         if (canMerge && last != null) {
-            result[result.lastIndex] = last.copy(count = last.count + 1)
+            val mergedUnits = if (evtUnits != null && (last.totalUnits != null || lastUnits != null)) {
+                (last.totalUnits ?: lastUnits ?: 0) + evtUnits
+            } else {
+                last.totalUnits
+            }
+            result[result.lastIndex] = last.copy(count = last.count + 1, totalUnits = mergedUnits)
         } else {
-            result += GroupedEmpireEvent(evt, 1)
+            result += GroupedEmpireEvent(evt, 1, evtUnits)
         }
     }
     return result
@@ -5317,7 +5344,8 @@ private fun EmpireLogDialog(
                             val eventColor = empireEventAccent(event.kind)
                             val rowShape = CutCornerShape(4.dp)
                             val baseTitle = localizeEmpireEventText(event.title)
-                            val displayTitle = if (grouped.count > 1) "$baseTitle ×${grouped.count}" else baseTitle
+                            val displayMultiplier = if (grouped.count > 1) (grouped.totalUnits ?: grouped.count) else 1
+                            val displayTitle = if (grouped.count > 1) "$baseTitle ×$displayMultiplier" else baseTitle
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -5364,9 +5392,19 @@ private fun EmpireLogDialog(
                                         color = if (isDanger) Color(0xFFFFC2C2) else VisorColors.TextPrimary,
                                         maxLines = 1,
                                     )
-                                    val detail = localizeEmpireEventText(event.detail)
+                                    val rawDetail = localizeEmpireEventText(event.detail)
+                                    val detail = if (grouped.count > 1 && grouped.totalUnits != null) {
+                                        LOG_UNITS_REGEX.replace(rawDetail) { "${grouped.totalUnits} ШТ." }
+                                    } else {
+                                        rawDetail
+                                    }
+                                    val subtitle = when {
+                                        detail.isNotBlank() && baseTitle.startsWith(event.kind.displayName, ignoreCase = true) -> detail
+                                        detail.isNotBlank() -> "${event.kind.displayName} · $detail"
+                                        else -> event.kind.displayName
+                                    }
                                     VisorText(
-                                        if (detail.isNotBlank()) "${event.kind.displayName} · $detail" else event.kind.displayName,
+                                        subtitle,
                                         style = VisorType.micro.copy(fontSize = 8.sp, lineHeight = 9.5.sp),
                                         color = VisorColors.TextSecondary,
                                         maxLines = 1,

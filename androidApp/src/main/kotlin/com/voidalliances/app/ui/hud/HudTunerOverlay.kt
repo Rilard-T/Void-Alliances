@@ -406,30 +406,30 @@ fun HudTunerOverlay(
                                     }
                                 }
                             } else {
-                                val value = tune.get(param)
-                                // [V62e-7b] Безопасные пределы ширины/высоты для кнопок верха.
+                                // [V62e-7b/V63e] Безопасные пределы ширины/высоты/зазора для кнопок верха.
                                 val range = param.rangeFor(block)
+                                val value = tune.get(param).coerceIn(range.min, range.max)
                                 val currentTune by rememberUpdatedState(tune)
                                 TunerValueRow(
                                     label = param.label,
                                     value = param.format(value),
                                     onReset = {
-                                        update(currentTune.set(param, defaults.get(param)))
+                                        update(currentTune.set(param, defaults.get(param).coerceIn(range.min, range.max)))
                                     },
                                     onMinus = {
-                                        applyScalar(currentTune.get(param) - range.stepButton, range.min, range.max, range.step) { v ->
-                                            update(currentTune.set(param, v))
+                                        applyScalar(currentTune.get(param).coerceIn(range.min, range.max) - range.stepButton, range.min, range.max, range.step) { v ->
+                                            update(currentTune.set(param, v.coerceIn(range.min, range.max)))
                                         }
                                     },
                                     onPlus = {
-                                        applyScalar(currentTune.get(param) + range.stepButton, range.min, range.max, range.step) { v ->
-                                            update(currentTune.set(param, v))
+                                        applyScalar(currentTune.get(param).coerceIn(range.min, range.max) + range.stepButton, range.min, range.max, range.step) { v ->
+                                            update(currentTune.set(param, v.coerceIn(range.min, range.max)))
                                         }
                                     },
                                     fraction = ((value - range.min) / (range.max - range.min)).coerceIn(0f, 1f),
                                     onFraction = { f ->
                                         applyScalar(range.min + (range.max - range.min) * f, range.min, range.max, range.step) { v ->
-                                            update(currentTune.set(param, v))
+                                            update(currentTune.set(param, v.coerceIn(range.min, range.max)))
                                         }
                                     },
                                 )

@@ -268,7 +268,7 @@ class StarSystemRenderer(
                 // `scene.planets` и `continuousNow()`: даже до первого кадра новой
                 // системы камера летит/снапается ровно в планету, а не в `(0,0,0)`.
                 val out = FloatArray(3)
-                planetWorldPosInto(planets[idx], idx, scene.continuousNow(), out)
+                planetWorldPosInto(planets, planets[idx], idx, scene.continuousNow(), out)
                 return CameraVec(out[0], out[1], out[2])
             }
 
@@ -546,6 +546,11 @@ class StarSystemRenderer(
                 if (enteringBase) {
                     basePlanetYawDeg = 0f
                     spinOwnerPlanetId = planetId
+                    synchronized(baseSyncLock) {
+                        syncBaseReady = false
+                        syncBasePlanet = null
+                    }
+                    baseProjection?.let { it.begin(); it.commit() }
                 }
                 // [V43] Наклон сразу в коридор ±22°, дистанция — в кадр колонии.
                 syncControllerBaseDistanceFactor()
@@ -582,6 +587,11 @@ class StarSystemRenderer(
             if (enteringBase) {
                 basePlanetYawDeg = 0f
                 spinOwnerPlanetId = planetId
+                synchronized(baseSyncLock) {
+                    syncBaseReady = false
+                    syncBasePlanet = null
+                }
+                baseProjection?.let { it.begin(); it.commit() }
             }
             // [V43] Мгновенная посадка тоже входит в коридор ±22°.
             syncControllerBaseDistanceFactor()
@@ -596,13 +606,18 @@ class StarSystemRenderer(
     }
 
     /**
-     * [V63d] Атомарная смена системы в режиме БАЗЫ (стрелки `< >` между системами
-     * или вход на колонию другой системы): без промежуточного `resetToOverview`
-     * и без провала в пустой космос или обзор системы.
+     * [V63e] Атомарная смена системы в режиме БАЗЫ (стрелки `< >` между системами
+     * или вход на колонию другой системы): синхронно обновляет `scene.planets`
+     * ДО вычисления `planetCenter` и `snapTo(BasePlanet(target))`, сбрасывает
+     * устаревшие переходы и пины, и оставляет `pendingBaseSnap = true`, чтобы
+     * первый GL-кадр новой системы точно посадил камеру и перепроецировал 2D-пины.
      */
-    fun switchSystemToBase(planetId: String) {
+    fun switchSystemToBase(planetId: String, planetsSnapshot: List<Planet>? = null) {
         markActive()
         synchronized(cameraLock) {
+            if (planetsSnapshot != null) {
+                scene.planets = planetsSnapshot
+            }
             cameraFocus = null
             focusPlanetId = null
             pullBackPlanetId = null
@@ -612,12 +627,17 @@ class StarSystemRenderer(
             basePlanetYawDeg = 0f
             spinOwnerPlanetId = planetId
             pendingBaseSnap = true
+            synchronized(baseSyncLock) {
+                syncBaseReady = false
+                syncBasePlanet = null
+            }
+            baseProjection?.let { it.begin(); it.commit() }
             syncControllerBaseDistanceFactor()
+            cameraController.setFollowTarget(null)
             val panelFraction = (abs(baseShiftNdc()) / 0.9f).coerceIn(0.2f, 0.5f)
             if (scene.planets.any { it.id == planetId }) {
                 cameraController.snapTo(CameraGoal.BasePlanet(planetId, panelFraction))
                 cameraController.setShiftTarget(baseShiftNdc())
-                pendingBaseSnap = false
             }
         }
     }
@@ -670,6 +690,11 @@ class StarSystemRenderer(
             if (!keepSpin) {
                 basePlanetYawDeg = 0f
                 spinOwnerPlanetId = null
+                synchronized(baseSyncLock) {
+                    syncBaseReady = false
+                    syncBasePlanet = null
+                }
+                baseProjection?.let { it.begin(); it.commit() }
             }
             // [V43] Новая система начинается с чистого обзора контроллера:
             // без остатков `yaw`, `pitch`, дистанции и точки взгляда.
@@ -871,7 +896,7 @@ class StarSystemRenderer(
         // [V44] Тюнер пишется в камеру каждый кадр: ползунок меняет наклон
         // обзора, дистанцию и масштаб орбит мгновенно.
         frameNowMs = now
-        val planets = scene.planets
+        var planets = synchronized(cameraLock) { scene.planets }
         // [V24-15] Индексы проекции обязаны совпадать с индексами Compose-слоя:
         // список аномалий уже отфильтрован по активному времени в `StarSystem3DView`,
         // второй фильтр здесь сдвигал индексы и рассинхронивал 2D-метки с 3D.
@@ -881,11 +906,14 @@ class StarSystemRenderer(
         val currentAccent = accent
 
         val planetPositions = planetPositionsBuf
-        planetPositions.clear()
-        planets.forEachIndexed { index, planet ->
-            while (planetPositions.size <= index) planetPositions.add(FloatArray(3))
-            planetWorldPosInto(planet, index, now, planetPositions[index])
+        fun rebuildPlanetPositions(list: List<Planet>) {
+            planetPositions.clear()
+            list.forEachIndexed { index, planet ->
+                while (planetPositions.size <= index) planetPositions.add(FloatArray(3))
+                planetWorldPosInto(list, planet, index, now, planetPositions[index])
+            }
         }
+        rebuildPlanetPositions(planets)
 
         // [V39-01] Точку старта возврата фиксируем ДО расчёта поз: иначе
         // первый кадр `RETURNING` считался от центра планеты, и флот прыгал.
@@ -918,6 +946,10 @@ class StarSystemRenderer(
         var camTransitionProgress: Float
         var activeSwitchFromId: String?
         synchronized(cameraLock) {
+            if (scene.planets !== planets) {
+                planets = scene.planets
+                rebuildPlanetPositions(planets)
+            }
             syncControllerBaseDistanceFactor()
             cameraController.overviewPitchDeg = tuner.systemCameraPitchDeg
             cameraController.overviewDistanceOverride =
@@ -945,17 +977,27 @@ class StarSystemRenderer(
                 cameraController.zoomTo(baseOrbitDistance())
                 startBaseAnim(1f, BASE_APPROACH_MS)
             }
-            // [V27-01] Мгновенная посадка на колонию: все параметры кадра ставятся
-            // до расчёта матриц, поэтому первый же нарисованный кадр совпадает с
-            // целевым (нет мелкой/смещённой планеты и пустого кадра).
+            // [V27-01/V63e] Мгновенная посадка на колонию: снимаем pendingBaseSnap
+            // ТОЛЬКО когда целевая планета уже присутствует в актуальном списке
+            // `planets` этой системы, чтобы не снапнуться к чужой системе или (0,0,0).
             if (pendingBaseSnap) {
-                pendingBaseSnap = false
                 if (baseIdx >= 0) {
+                    pendingBaseSnap = false
+                    baseSwitchFromPlanetId = null
                     val panelFraction = (abs(baseShiftNdc()) / 0.9f).coerceIn(0.2f, 0.5f)
                     cameraController.snapTo(
                         CameraGoal.BasePlanet(basePlanetId ?: "", panelFraction),
                     )
                     cameraController.setShiftTarget(baseShiftNdc())
+                    cameraController.setFollowTarget(
+                        CameraVec(
+                            planetPositions[baseIdx][0],
+                            planetPositions[baseIdx][1],
+                            planetPositions[baseIdx][2],
+                        ),
+                        16f,
+                        snap = true,
+                    )
                 }
             }
 
@@ -1085,7 +1127,8 @@ class StarSystemRenderer(
         // на середине полёта камера мягко приподнимается/отходит назад, чтобы
         // старая и новая планеты + орбиты плавно скользили в кадре без пустого космоса.
         val baseSwitchArc = if (activeSwitchFromId != null && camTransitioning) {
-            sin(camTransitionProgress * Math.PI).toFloat().coerceIn(0f, 1f)
+            val s = sin(camTransitionProgress * Math.PI).toFloat().coerceIn(0f, 1f)
+            s * s
         } else {
             0f
         }
@@ -1463,6 +1506,30 @@ class StarSystemRenderer(
                     drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ, now)
                 }
             }
+            // [V63e] На охраняемых аномалиях в фазе стычки рисуем 3 контрастных
+            // силуэта пиратских кораблей, кружащих вокруг центра аномалии.
+            missions.forEachIndexed { mIdx, mission ->
+                val inOrbitProcedure = mission.status == MissionStatus.ARRIVED ||
+                    (mission.status == MissionStatus.IN_TRANSIT && now >= mission.arrivalTime)
+                if (!inOrbitProcedure) return@forEachIndexed
+                val anomalyId = mission.targetAnomalyId ?: return@forEachIndexed
+                val anomalyIndex = anomalies.indexOfFirst { it.id == anomalyId }
+                if (anomalyIndex < 0) return@forEachIndexed
+                val anomaly = anomalies[anomalyIndex]
+                if (anomaly.isPeaceful || !anomaly.isActiveAt(now)) return@forEachIndexed
+                val target = anomalyWorldPos(anomaly, anomalyIndex)
+                val pirates = computeAnomalyPiratePoses(mission.missionId, anomaly.id, target, now)
+                pirates.forEach { piratePose ->
+                    drawShipModel(
+                        shipProgram = shipProgram,
+                        pose = piratePose,
+                        currentAccent = PROCEDURE_PIRATE_MARKER,
+                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                        nowMs = now,
+                        scaleOverride = systemShipScale(CombatantType.FIGHTER) * 0.85f,
+                    )
+                }
+            }
             stationedPlanets.forEachIndexed { sIdx, planet ->
                 val pose = stationedPoses.getOrNull(sIdx) ?: return@forEachIndexed
                 // [V63d] 3D-флагман рисуется строго при реальном `ShipClass.CARRIER`
@@ -1476,7 +1543,7 @@ class StarSystemRenderer(
         // они засоряли орбиту планеты. Остаются только реальные флоты в полёте
         // и флагманы на орбитах (выше), а также выноски слотов и сама сфера.
         if (systemDetail > 0.4f && !hideSystemOverlays) {
-            drawAnomalyOrbitProcedureVfx(missions, missionPoses, anomalies, now, eyeX, eyeY, eyeZ)
+            drawAnomalyOrbitProcedureVfx(missions, missionPoses, anomalies, now, eyeX, eyeY, eyeZ, camPose.distance)
         }
 
         // Предпрыжковое окно 5–10 с: подсвечиваем точку выхода в варп на границе
@@ -1533,7 +1600,7 @@ class StarSystemRenderer(
         // публикуются уже на первом кадре БАЗЫ в едином атомарном снапшоте.
         val baseSlotsReady = baseIdx >= 0 && basePlanet != null && basePinsVisible &&
             baseBlend > 0.05f &&
-            (activeSwitchFromId == null || !camTransitioning || camTransitionProgress > 0.65f)
+            (activeSwitchFromId == null || !camTransitioning || camTransitionProgress > 0.92f)
         synchronized(baseSyncLock) {
             if (baseSlotsReady && baseBlend >= 0.99f && !camTransitioning) {
                 val p = planetPositions[baseIdx]
@@ -2635,8 +2702,8 @@ class StarSystemRenderer(
      * соседние орбиты гарантированно разнесены минимум на `75–90°`, поэтому
      * планеты никогда не слипаются вертикальной стопкой над Солнцем.
      */
-    private fun orbitAngle(planet: Planet, index: Int, nowMs: Long): Double {
-        val sorted = scene.planets.sortedWith(compareBy<Planet> { it.orbit }.thenBy { it.id })
+    private fun orbitAngle(planet: Planet, index: Int, nowMs: Long, planets: List<Planet> = scene.planets): Double {
+        val sorted = planets.sortedWith(compareBy<Planet> { it.orbit }.thenBy { it.id })
         val count = sorted.size.coerceAtLeast(1)
         val rank = sorted.indexOfFirst { it.id == planet.id }.takeIf { it >= 0 } ?: index
         // Базовый сдвиг системы (0.32..0.72 рад), чтобы планеты не вставали строго на 12/6 часов.
@@ -2696,8 +2763,8 @@ class StarSystemRenderer(
      * плотный внешний, поэтому вся система вписывается в безопасный овал
      * между верхним баром и нижним доком.
      */
-    private fun orbitRadiusFor(orbit: Int): Float {
-        val orbits = scene.planets.map { it.orbit }.distinct().sorted()
+    private fun orbitRadiusFor(orbit: Int, planets: List<Planet> = scene.planets): Float {
+        val orbits = planets.map { it.orbit }.distinct().sorted()
         val scale = tuner.systemOrbitScale.coerceIn(0.3f, 3f)
         if (orbits.size <= 1) return ORBIT_INNER_RADIUS * scale
         val idx = orbits.indexOf(orbit).coerceAtLeast(0).toFloat()
@@ -2709,21 +2776,67 @@ class StarSystemRenderer(
     }
 
     /** Позиция планеты в 3D-пространстве системы (живой орбитальный угол). */
-    private fun planetWorldPosInto(planet: Planet, index: Int, nowMs: Long, out: FloatArray) {
-        val radius = orbitRadiusFor(planet.orbit)
-        val angle = orbitAngle(planet, index, nowMs)
+    private fun planetWorldPosInto(
+        planets: List<Planet>,
+        planet: Planet,
+        index: Int,
+        nowMs: Long,
+        out: FloatArray,
+    ) {
+        val radius = orbitRadiusFor(planet.orbit, planets)
+        val angle = orbitAngle(planet, index, nowMs, planets)
         out[0] = (cos(angle) * radius).toFloat()
         out[1] = (0.15 * sin(angle * 0.7 + index)).toFloat()
         out[2] = (sin(angle) * radius).toFloat()
     }
 
+    private fun planetWorldPosInto(planet: Planet, index: Int, nowMs: Long, out: FloatArray) =
+        planetWorldPosInto(scene.planets, planet, index, nowMs, out)
+
     /**
-     * [V63d] Объёмная и читаемая 3D-индикация орбитальной процедуры на аномалии
+     * [V63e] Детерминированные 3 пиратских силуэта, кружащих вокруг центра
+     * охраняемой аномалии во время орбитальной стычки.
+     */
+    private fun computeAnomalyPiratePoses(
+        missionId: String,
+        anomalyId: String,
+        target: FloatArray,
+        nowMs: Long,
+    ): List<ShipPose> {
+        val seed = (missionId.hashCode() xor (anomalyId.hashCode() * 31)) and 0x7fffffff
+        val tSec = (nowMs % 3_600_000L) / 1000.0
+        val radii = floatArrayOf(0.34f, 0.42f, 0.50f)
+        val speeds = doubleArrayOf(1.55, -1.85, 1.30)
+        val yAmps = floatArrayOf(0.055f, 0.045f, 0.050f)
+        return List(3) { i ->
+            val phase0 = ((seed + i * 137) % 628) / 100.0
+            val angle = phase0 + tSec * speeds[i]
+            val dir = if (speeds[i] >= 0.0) 1.0 else -1.0
+            val r = radii[i]
+            val px = target[0] + (cos(angle) * r).toFloat()
+            val py = target[1] + (sin(angle * 1.7 + i * 2.1) * yAmps[i]).toFloat()
+            val pz = target[2] + (sin(angle) * r).toFloat()
+            val fx = (-sin(angle) * dir).toFloat()
+            val fy = 0f
+            val fz = (cos(angle) * dir).toFloat()
+            ShipPose(
+                pos = floatArrayOf(px, py, pz),
+                fwd = floatArrayOf(fx, fy, fz),
+                color = PROCEDURE_PIRATE_HULL,
+                combatant = CombatantType.FIGHTER,
+                flying = true,
+            )
+        }
+    }
+
+    /**
+     * [V63e] Объёмная и читаемая 3D-индикация орбитальной процедуры на аномалии
      * в масштабе карты СИСТЕМЫ (используются `beam`/`glow`/`ring` без правки шейдеров):
      * - Мирные аномалии: полупрозрачный объёмный конус/луч сканирования от корабля
      *   к аномалии + 3 расходящихся наклонных 3D-кольца/волны (ледяной циан).
-     * - Боевые аномалии: живые двусторонние лазерные/плазменные трассеры между
-     *   кораблём и аномалией + контрастные вспышки щита (циан) и попаданий (янтарь-оранж).
+     * - Боевые аномалии: 3 кружащих пиратских маркера с янтарно-красными дюзами,
+     *   быстрые короткие импульсные трассеры огня в обе стороны и крупные
+     *   пульсирующие вспышки щитов (циан) и попаданий (оранжево-красный).
      */
     private fun drawAnomalyOrbitProcedureVfx(
         missions: List<FleetMission>,
@@ -2733,6 +2846,7 @@ class StarSystemRenderer(
         eyeX: Float,
         eyeY: Float,
         eyeZ: Float,
+        camDistance: Float,
     ) {
         var stateReady = false
         fun beginDraw() {
@@ -2851,62 +2965,78 @@ class StarSystemRenderer(
             } else {
                 beginDraw()
                 val seed = mission.missionId.hashCode() and 0x7fffffff
-                val dx = tx - sx
-                val dy = ty - sy
-                val dz = tz - sz
-                val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-3f)
-                // Перпендикулярный сдвиг для нескольких «стволов» и разлёта трассеров.
-                var px = -dz / dist; var pz = dx / dist
-                val pLen = sqrt(px * px + pz * pz).coerceAtLeast(1e-3f)
-                px /= pLen; pz /= pLen
+                val camScale = (camDistance / 5.5f).coerceIn(0.80f, 1.55f)
+                val timeSec = (nowMs % 60_000L) / 1000f
+                val pulse = 0.5f + 0.5f * sin(timeSec * 6.5f)
+                val pirates = computeAnomalyPiratePoses(mission.missionId, anomaly.id, target, nowMs)
 
-                val cycleMs = 960L + (seed % 220).toLong()
+                // Тактическое кольцо зоны стычки вокруг центра аномалии — хорошо читается
+                // даже на обзорном зуме СИСТЕМЫ.
+                drawAnomalyScanRing(
+                    center = target,
+                    radius = (0.46f + 0.06f * pulse),
+                    color = PROCEDURE_PIRATE_MARKER,
+                    alpha = 0.36f + 0.14f * pulse,
+                    tiltXDeg = 10f,
+                    tiltZDeg = -6f,
+                )
+
+                // Янтарно-красные маркеры и короткие форсажные шлейфы 3 пиратских кораблей.
+                pirates.forEach { pirate ->
+                    glowCenter[0] = pirate.pos[0]
+                    glowCenter[1] = pirate.pos[1]
+                    glowCenter[2] = pirate.pos[2]
+                    drawGlowBillboard(
+                        center = glowCenter,
+                        size = 0.24f * camScale,
+                        color = PROCEDURE_PIRATE_MARKER,
+                        intensity = 0.95f,
+                        falloff = 1.9f,
+                        viewProj = vpMatrix,
+                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                    )
+                    beamStart[0] = pirate.pos[0] - pirate.fwd[0] * 0.22f
+                    beamStart[1] = pirate.pos[1] - pirate.fwd[1] * 0.22f
+                    beamStart[2] = pirate.pos[2] - pirate.fwd[2] * 0.22f
+                    beamEnd[0] = pirate.pos[0]
+                    beamEnd[1] = pirate.pos[1]
+                    beamEnd[2] = pirate.pos[2]
+                    drawBeam(beamStart, beamEnd, 0.045f * camScale, PROCEDURE_FIRE_WARM, 0.78f, vpMatrix)
+                }
+
+                // Быстрый боевой ритм: 6 коротких ярких импульсных трассеров
+                // (3 от игрока к пиратам[0..2] + 3 ответных от пиратов[0..2] к игроку).
+                val cycleMs = 620L
                 val basePhase = (nowMs + seed) % cycleMs
-
-                // 3 залпа от корабля к аномалии + 2 ответных от охраны аномалии.
-                var impactHeat = 0f
+                val boltOffsets = longArrayOf(0L, 190L, 380L, 100L, 290L, 480L)
                 var shieldHeat = 0f
                 var muzzleHeat = 0f
-                for (shot in 0 until 5) {
+                var coreImpactHeat = 0f
+                var hitPiratePos: FloatArray? = null
+                var hitPirateHeat = 0f
+
+                for (shot in 0 until 6) {
                     val isReturnFire = shot >= 3
-                    val offsetMs = when (shot) {
-                        0 -> 0L
-                        1 -> 180L
-                        2 -> 470L
-                        3 -> 280L
-                        else -> 670L
-                    }
-                    val boltDurationMs = if (isReturnFire) 290L else 260L
-                    val localMs = (basePhase - offsetMs + cycleMs) % cycleMs
+                    val pirateIdx = shot % 3
+                    val pirate = pirates[pirateIdx]
+                    val boltDurationMs = if (isReturnFire) 230L else 210L
+                    val localMs = (basePhase - boltOffsets[shot] + cycleMs) % cycleMs
                     if (localMs >= boltDurationMs) continue
 
                     val k = localMs / boltDurationMs.toFloat()
-                    val lateral = when (shot) {
-                        0 -> -0.07f
-                        1 -> 0.07f
-                        2 -> 0.0f
-                        3 -> -0.05f
-                        else -> 0.06f
-                    }
-                    val yOff = if (isReturnFire) 0.04f else -0.02f
-                    val aX = if (isReturnFire) tx + px * lateral else sx + px * lateral
-                    val aY = (if (isReturnFire) ty else sy) + yOff
-                    val aZ = if (isReturnFire) tz + pz * lateral else sz + pz * lateral
-                    val bX = if (isReturnFire) sx - px * lateral * 0.6f else tx - px * lateral * 0.5f
-                    val bY = if (isReturnFire) sy else ty
-                    val bZ = if (isReturnFire) sz - pz * lateral * 0.6f else tz - pz * lateral * 0.5f
+                    val aX = if (isReturnFire) pirate.pos[0] else sx
+                    val aY = if (isReturnFire) pirate.pos[1] else sy
+                    val aZ = if (isReturnFire) pirate.pos[2] else sz
+                    val bX = if (isReturnFire) sx else pirate.pos[0]
+                    val bY = if (isReturnFire) sy else pirate.pos[1]
+                    val bZ = if (isReturnFire) sz else pirate.pos[2]
 
                     val outerColor = if (isReturnFire) PROCEDURE_FIRE_WARM else PROCEDURE_LASER_CYAN
                     val coreColor = if (isReturnFire) PROCEDURE_FIRE_CORE else PROCEDURE_SCAN_CORE
 
-                    // Короткий яркий трассер + тонкий след лазера.
-                    val head = (k * 1.18f).coerceIn(0.06f, 1f)
-                    val tail = (head - 0.34f).coerceAtLeast(0f)
-                    val env = if (k < 0.15f) k / 0.15f else (1f - (k - 0.15f) / 0.85f).coerceIn(0.15f, 1f)
-
-                    beamStart[0] = aX; beamStart[1] = aY; beamStart[2] = aZ
-                    beamEnd[0] = bX; beamEnd[1] = bY; beamEnd[2] = bZ
-                    drawBeam(beamStart, beamEnd, 0.018f, outerColor, 0.22f * env, vpMatrix)
+                    val head = (k * 1.12f).coerceIn(0.08f, 1f)
+                    val tail = (head - 0.38f).coerceAtLeast(0f)
+                    val env = if (k < 0.14f) k / 0.14f else (1f - (k - 0.14f) / 0.86f).coerceIn(0.28f, 1f)
 
                     beamStart[0] = aX + (bX - aX) * tail
                     beamStart[1] = aY + (bY - aY) * tail
@@ -2914,85 +3044,104 @@ class StarSystemRenderer(
                     beamEnd[0] = aX + (bX - aX) * head
                     beamEnd[1] = aY + (bY - aY) * head
                     beamEnd[2] = aZ + (bZ - aZ) * head
-                    drawBeam(beamStart, beamEnd, 0.056f, outerColor, 0.82f * env, vpMatrix)
-                    drawBeam(beamStart, beamEnd, 0.024f, coreColor, 1.0f * env, vpMatrix)
+                    drawBeam(beamStart, beamEnd, 0.092f * camScale, outerColor, 0.95f * env, vpMatrix)
+                    drawBeam(beamStart, beamEnd, 0.040f * camScale, coreColor, 1.0f * env, vpMatrix)
 
-                    if (!isReturnFire && k < 0.28f) {
-                        muzzleHeat = maxOf(muzzleHeat, 1f - k / 0.28f)
+                    if (!isReturnFire && k < 0.32f) {
+                        muzzleHeat = maxOf(muzzleHeat, 1f - k / 0.32f)
                     }
-                    if (head >= 0.68f) {
-                        val hitK = ((head - 0.68f) / 0.32f).coerceIn(0f, 1f)
+                    if (head >= 0.66f) {
+                        val hitK = ((head - 0.66f) / 0.34f).coerceIn(0f, 1f)
                         val hitFlash = sin(hitK * Math.PI).toFloat()
                         if (isReturnFire) {
                             shieldHeat = maxOf(shieldHeat, hitFlash)
                         } else {
-                            impactHeat = maxOf(impactHeat, hitFlash)
+                            coreImpactHeat = maxOf(coreImpactHeat, hitFlash * 0.72f)
+                            if (hitFlash >= hitPirateHeat) {
+                                hitPirateHeat = hitFlash
+                                hitPiratePos = pirate.pos
+                            }
                         }
                     }
                 }
 
-                // Вспышка выстрела у носа корабля.
+                // Вспышка выстрела у корабля игрока.
                 if (muzzleHeat > 0.05f) {
                     glowCenter[0] = sx; glowCenter[1] = sy; glowCenter[2] = sz
                     drawGlowBillboard(
                         center = glowCenter,
-                        size = 0.24f + 0.12f * muzzleHeat,
+                        size = (0.28f + 0.14f * muzzleHeat) * camScale,
                         color = PROCEDURE_SCAN_CORE,
-                        intensity = 0.85f * muzzleHeat,
-                        falloff = 2.0f,
+                        intensity = 0.90f * muzzleHeat,
+                        falloff = 1.9f,
                         viewProj = vpMatrix,
                         eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
                     )
                 }
 
-                // Попадание по цели: янтарно-оранжевая вспышка + циановая вспышка щита и 3D-кольцо.
-                if (impactHeat > 0.04f) {
-                    glowCenter[0] = tx; glowCenter[1] = ty; glowCenter[2] = tz
+                // Крупная оранжево-красная вспышка попадания по пирату + расширяющееся кольцо.
+                if (hitPirateHeat > 0.04f && hitPiratePos != null) {
+                    glowCenter[0] = hitPiratePos[0]
+                    glowCenter[1] = hitPiratePos[1]
+                    glowCenter[2] = hitPiratePos[2]
                     drawGlowBillboard(
                         center = glowCenter,
-                        size = 0.38f + 0.24f * impactHeat,
+                        size = (0.48f + 0.30f * hitPirateHeat) * camScale,
                         color = PROCEDURE_FIRE_WARM,
-                        intensity = 0.95f * impactHeat,
+                        intensity = 1.0f * hitPirateHeat,
+                        falloff = 1.8f,
+                        viewProj = vpMatrix,
+                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                    )
+                    drawGlowBillboard(
+                        center = glowCenter,
+                        size = (0.26f + 0.18f * hitPirateHeat) * camScale,
+                        color = PROCEDURE_FIRE_CORE,
+                        intensity = 1.0f * hitPirateHeat,
                         falloff = 2.0f,
                         viewProj = vpMatrix,
                         eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
                     )
-                    drawGlowBillboard(
-                        center = glowCenter,
-                        size = 0.54f + 0.20f * impactHeat,
-                        color = PROCEDURE_LASER_CYAN,
-                        intensity = 0.52f * impactHeat,
-                        falloff = 2.5f,
-                        viewProj = vpMatrix,
-                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-                    )
                     drawAnomalyScanRing(
-                        center = target,
-                        radius = 0.20f + 0.34f * (1f - impactHeat * 0.5f),
-                        color = PROCEDURE_FIRE_WARM,
-                        alpha = 0.72f * impactHeat,
+                        center = hitPiratePos,
+                        radius = (0.24f + 0.36f * (1f - hitPirateHeat * 0.45f)) * camScale,
+                        color = PROCEDURE_PIRATE_MARKER,
+                        alpha = 0.85f * hitPirateHeat,
                         tiltXDeg = 22f,
                         tiltZDeg = -18f,
                     )
                 }
 
-                // Вспышка щита корабля при ответном попадании.
+                // Фоновая боевая вспышка в центре аномалии для читаемости на общем зуме.
+                val centerHeat = maxOf(coreImpactHeat, 0.25f * pulse)
+                glowCenter[0] = tx; glowCenter[1] = ty; glowCenter[2] = tz
+                drawGlowBillboard(
+                    center = glowCenter,
+                    size = (0.44f + 0.26f * centerHeat) * camScale,
+                    color = PROCEDURE_PIRATE_MARKER,
+                    intensity = (0.45f + 0.50f * centerHeat),
+                    falloff = 2.0f,
+                    viewProj = vpMatrix,
+                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                )
+
+                // Яркая циановая вспышка щита корабля игрока при ответном попадании.
                 if (shieldHeat > 0.04f) {
                     glowCenter[0] = sx; glowCenter[1] = sy; glowCenter[2] = sz
                     drawGlowBillboard(
                         center = glowCenter,
-                        size = 0.34f + 0.18f * shieldHeat,
+                        size = (0.42f + 0.26f * shieldHeat) * camScale,
                         color = PROCEDURE_LASER_CYAN,
-                        intensity = 0.85f * shieldHeat,
-                        falloff = 2.1f,
+                        intensity = 0.95f * shieldHeat,
+                        falloff = 1.9f,
                         viewProj = vpMatrix,
                         eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
                     )
                     drawAnomalyScanRing(
                         center = pose.pos,
-                        radius = 0.16f + 0.22f * shieldHeat,
+                        radius = (0.22f + 0.24f * shieldHeat) * camScale,
                         color = PROCEDURE_LASER_CYAN,
-                        alpha = 0.68f * shieldHeat,
+                        alpha = 0.85f * shieldHeat,
                         tiltXDeg = -20f,
                         tiltZDeg = 16f,
                     )
@@ -3328,12 +3477,14 @@ class StarSystemRenderer(
         const val BASE_SWITCH_ARC_PULLBACK = 2.2f
         const val BASE_SWITCH_ARC_PITCH_DEG = 15f
 
-        /** [V63d] Палитра объёмного VFX орбитальной процедуры на аномалиях. */
+        /** [V63e] Палитра объёмного VFX орбитальной процедуры на аномалиях. */
         private val PROCEDURE_SCAN_CYAN = Rgba(0.32f, 0.90f, 1.0f)
         private val PROCEDURE_SCAN_CORE = Rgba(0.84f, 0.98f, 1.0f)
         private val PROCEDURE_LASER_CYAN = Rgba(0.36f, 0.92f, 1.0f)
-        private val PROCEDURE_FIRE_WARM = Rgba(1.0f, 0.48f, 0.16f)
-        private val PROCEDURE_FIRE_CORE = Rgba(1.0f, 0.84f, 0.44f)
+        private val PROCEDURE_FIRE_WARM = Rgba(1.0f, 0.42f, 0.12f)
+        private val PROCEDURE_FIRE_CORE = Rgba(1.0f, 0.88f, 0.48f)
+        private val PROCEDURE_PIRATE_HULL = Rgba(0.96f, 0.30f, 0.16f)
+        private val PROCEDURE_PIRATE_MARKER = Rgba(1.0f, 0.36f, 0.14f)
 
         /** [V26-09] Масштаб декоративного корабля от масштаба носителя (~0.48×). */
         const val ESCORT_SCALE_FACTOR = 0.48f

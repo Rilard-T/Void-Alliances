@@ -103,9 +103,31 @@ fun MissionFocusContent(
         ?: mission.missionType.displayName.uppercase(Locale.US)
     val isArrived = mission.status == MissionStatus.ARRIVED
     val isReturning = mission.status == MissionStatus.RETURNING
+    val targetAnomaly = mission.targetAnomalyId?.let { state.anomaly(it) }
+    val isPeacefulAnomaly = targetAnomaly?.isPeaceful == true ||
+        (mission.targetAnomalyId != null && mission.missionType == MissionType.SPY)
+    val isFlagshipRelocation = mission.missionType == MissionType.DEPLOY &&
+        MissionRules.hasFlagship(mission.ships)
+    val orbitProcedureMs = MissionRules.orbitProcedureMs(mission, state.balanceConfig)
+    // [V63e] На границе `arrivalTime` / `orbitEndsAt` сразу переходим в следующую
+    // фазу без залипания на `00:00` или `ГОТОВО`.
+    val effectiveArrived = isArrived || (
+        mission.status == MissionStatus.IN_TRANSIT &&
+            now >= mission.arrivalTime &&
+            !isFlagshipRelocation &&
+            orbitProcedureMs > 0L
+        )
+    val orbitEndsAt = if (isArrived && mission.orbitEndsAt > 0L) {
+        mission.orbitEndsAt
+    } else {
+        mission.arrivalTime + orbitProcedureMs
+    }
+    val effectiveReturning = isReturning || (effectiveArrived && orbitEndsAt > 0L && now >= orbitEndsAt)
+    val showArrived = effectiveArrived && !effectiveReturning
     val statusBadge = when {
-        isArrived -> "НА ОРБИТЕ"
-        isReturning -> "ВОЗВРАТ"
+        showArrived -> "НА ОРБИТЕ"
+        effectiveReturning -> "ВОЗВРАТ"
+        mission.targetAnomalyId != null && isPeacefulAnomaly -> "РАЗВЕДКА"
         mission.targetAnomalyId != null -> "РЕЙД"
         else -> mission.missionType.displayName.uppercase(Locale.US)
     }
@@ -119,15 +141,17 @@ fun MissionFocusContent(
     }
     val statusColor = when {
         hostileMission -> VisorColors.ProgressAttack
-        isArrived -> VisorColors.AegisAccent
-        isReturning -> accent
+        showArrived -> VisorColors.AegisAccent
+        effectiveReturning -> accent
+        mission.targetAnomalyId != null && isPeacefulAnomaly -> VisorColors.XylarAccent
         mission.targetAnomalyId != null -> VisorColors.VesperaAccent
         else -> friendlyMissionColor
     }
-    val remainingMs = if (isArrived) {
-        mission.orbitRemainingSeconds(now) * 1000L
-    } else {
-        (mission.arrivalTime - now).coerceAtLeast(0L)
+    fun ceilDurationMs(rawMs: Long): Long = ((rawMs.coerceAtLeast(1L) + 999L) / 1000L) * 1000L
+    val remainingMs = when {
+        showArrived -> ceilDurationMs(orbitEndsAt - now)
+        effectiveReturning && !isReturning -> ceilDurationMs((mission.arrivalTime - mission.departureTime).coerceAtLeast(1_000L))
+        else -> ceilDurationMs(mission.arrivalTime - now)
     }
     // [V62e-7a] Возврат с аномалии: награда уже на складе, поэтому показываем
     // реальные трофеи операции вместо ложного «ТРЮМ ПУСТ».
@@ -151,23 +175,23 @@ fun MissionFocusContent(
     } else {
         null
     }
-    val cargoCapacity = FleetLoadout.cargoCapacity(mission.ships)
+    val hasCargoShips = mission.ships.any { (ship, count) -> count > 0 && ship.hull == ShipClass.CARGO }
     val cargoSummary: String? = when {
         mission.cargo.totalUnits > 0.0 ->
             "ГРУЗ: ${formatAmount(mission.cargo.metal)} MTL · ${formatAmount(mission.cargo.gas)} GAS · " +
                 "${formatAmount(mission.cargo.crystals)} CRY"
-        isReturning && mission.targetAnomalyId != null && anomalyHasTrophies && anomalyLoot != null ->
+        effectiveReturning && mission.targetAnomalyId != null && anomalyHasTrophies && anomalyLoot != null ->
             "ТРОФЕИ ЗАЧИСЛЕНЫ: " + buildList {
                 if (anomalyLoot.metal > 0.5) add("+${formatAmount(anomalyLoot.metal)} MTL")
                 if (anomalyLoot.gas > 0.5) add("+${formatAmount(anomalyLoot.gas)} GAS")
                 if (anomalyLoot.crystals > 0.5) add("+${formatAmount(anomalyLoot.crystals)} CRY")
                 if (anomalyVc > 0L) add("+$anomalyVc VC")
             }.joinToString(" · ")
-        isReturning && mission.targetAnomalyId != null &&
+        effectiveReturning && mission.targetAnomalyId != null &&
             (anomalyReport != null || anomalyEvent?.kind == EmpireEventKind.ANOMALY_FAILED) ->
             "ТРОФЕИ ЗАЧИСЛЕНЫ: НЕТ"
-        isReturning && mission.targetAnomalyId != null -> "ТРОФЕИ ЗАЧИСЛЕНЫ НА СКЛАД"
-        cargoCapacity > 0.0 -> "ГРУЗ: ТРЮМ ПУСТ"
+        effectiveReturning && mission.targetAnomalyId != null -> "ТРОФЕИ ЗАЧИСЛЕНЫ НА СКЛАД"
+        hasCargoShips -> "ГРУЗ: ТРЮМ ПУСТ"
         else -> null
     }
 
@@ -178,14 +202,14 @@ fun MissionFocusContent(
     ) {
         VisorBadge(text = statusBadge, color = statusColor)
         VisorText(
-            if (isReturning) "$targetName → $originName" else "$originName → $targetName",
+            if (effectiveReturning) "$targetName → $originName" else "$originName → $targetName",
             style = VisorType.label,
             color = VisorColors.TextPrimary,
             modifier = Modifier.weight(1f),
         )
     }
     VisorText(
-        if (isArrived) "Орбитальная процедура: ${formatDuration(remainingMs)}"
+        if (showArrived) "Орбитальная процедура: ${formatDuration(remainingMs)}"
         else "Время в пути: ${formatDuration(remainingMs)}",
         style = VisorType.micro,
         color = statusColor,
@@ -249,8 +273,8 @@ fun MissionFocusContent(
     }
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (isArrived) {
-            val orbitRemainingMs = (mission.orbitEndsAt - now).coerceAtLeast(0L)
+        if (showArrived) {
+            val orbitRemainingMs = (orbitEndsAt - now).coerceAtLeast(0L)
             val boostCost = state.balanceConfig.speedup.costForMs(orbitRemainingMs, SpeedupKind.MISSION)
             VisorPrimaryButton(
                 label = formatMissionCompleteLabel(
@@ -274,7 +298,7 @@ fun MissionFocusContent(
                 onClick = onBoost,
                 modifier = Modifier.weight(1f).heightIn(min = 26.dp),
             )
-        } else if (!isReturning) {
+        } else if (!effectiveReturning) {
             // [V62e-7b] Единый стиль опасной кнопки: красная стеклянная VisorDangerButton.
             VisorDangerButton(
                 label = "ВЕРНУТЬ",
@@ -470,15 +494,37 @@ fun StationedFleetFocusContent(
         val hangarFull = escortFree == 0 && escortCapacity > 0
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            VisorText("ЭСКОРТ / АНГАР", style = VisorType.label, color = VisorColors.AccentHighlight)
-            VisorText(
-                if (hangarFull) "УКОМПЛЕКТОВАН · $escortUsed/$escortCapacity"
-                else "СЛОТЫ $escortUsed/$escortCapacity · СВОБ. $escortFree",
-                style = VisorType.micro,
-                color = if (hangarFull) VisorColors.AccentHighlight else VisorColors.TextPrimary,
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                VisorText("ЭСКОРТ / АНГАР", style = VisorType.label, color = VisorColors.AccentHighlight)
+                VisorText(
+                    if (hangarFull) "УКОМПЛЕКТОВАН · $escortUsed/$escortCapacity"
+                    else "СЛОТЫ $escortUsed/$escortCapacity · СВОБ. $escortFree",
+                    style = VisorType.micro,
+                    color = if (hangarFull) VisorColors.AccentHighlight else VisorColors.TextPrimary,
+                    maxLines = 1,
+                )
+            }
+            // [V63e] Быстрые чипы АВТО и ВЫГРУЗИТЬ прямо в заголовке без скролла ниже 5 классов.
+            VisorChip(
+                label = "АВТО",
+                selected = false,
+                accent = accent,
+                enabled = escortAvailable.isNotEmpty() && escortFree > 0,
+                onClick = onLoadEscortAuto,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.heightIn(min = 22.dp),
+            )
+            VisorChip(
+                label = "ВЫГРУЗИТЬ",
+                selected = false,
+                accent = VisorColors.TextSecondary,
+                enabled = escortOnboard.isNotEmpty(),
+                onClick = onUnloadEscortAll,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.heightIn(min = 22.dp),
             )
         }
         VisorProgressBar(

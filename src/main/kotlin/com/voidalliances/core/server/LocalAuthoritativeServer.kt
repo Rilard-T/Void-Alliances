@@ -2885,20 +2885,19 @@ class LocalAuthoritativeServer(
                             .thenBy { it.key.hull.ordinal }
                             .thenBy { it.key.tier.ordinal }
                     )
-                val leadShip = sortedReturning.firstOrNull()
-                val returnTitle = if (leadShip != null) {
-                    "ФЛОТ ВЕРНУЛСЯ · ${leadShip.key.hull.displayName} ${leadShip.value}"
+                val landingName = landing?.name?.takeIf { it.isNotBlank() }?.uppercase()
+                val returnTitle = if (landingName != null) {
+                    "ФЛОТ ВЕРНУЛСЯ · $landingName"
                 } else {
                     "ФЛОТ ВЕРНУЛСЯ"
                 }
-                val shipsSummary = sortedReturning.joinToString(" · ") { "${it.key.hull.displayName} ${it.value}" }
+                val shipsSummary = sortedReturning.joinToString(" · ") { "${it.key.hull.displayName} ×${it.value}" }
                 val cargoParts = buildList {
                     if (mission.cargo.metal > 0.5) add("+${mission.cargo.metal.toLong()} MTL")
                     if (mission.cargo.gas > 0.5) add("+${mission.cargo.gas.toLong()} GAS")
                     if (mission.cargo.crystals > 0.5) add("+${mission.cargo.crystals.toLong()} CRY")
                 }
                 val returnDetail = buildList {
-                    landing?.name?.takeIf { it.isNotBlank() }?.let { add(it.uppercase()) }
                     if (shipsSummary.isNotBlank()) add(shipsSummary)
                     if (cargoParts.isNotEmpty()) add("ГРУЗ: ${cargoParts.joinToString(" ")}")
                 }.joinToString(" · ")
@@ -3139,9 +3138,25 @@ class LocalAuthoritativeServer(
                     )
                     val rawReport = resolution.report
                     val wonAnomaly = rawReport.winnerId == state.player.id
+                    // [V63e] Единый расчёт реально начисленных трофеев (с ветеранским
+                    // модификатором флагмана) используется в BattleReport, начислении
+                    // на склад и в записи ЖУРНАЛА СОБЫТИЙ — цифры строго совпадают.
+                    val combatLoot = if (wonAnomaly) {
+                        FlagshipVeterancy.lootResources(
+                            targetAnomaly.rewardResources,
+                            FlagshipVeterancy.lootMultiplier(
+                                state,
+                                orbitMission.originPlanetId,
+                                orbitMission.ships,
+                                balanceConfig.flagshipVeteran
+                            )
+                        )
+                    } else {
+                        Resources()
+                    }
                     var report = if (wonAnomaly) {
                         rawReport.copy(
-                            lootedResources = targetAnomaly.rewardResources,
+                            lootedResources = combatLoot,
                             rewardVoidCores = targetAnomaly.guaranteedVoidCores
                         )
                     } else {
@@ -3183,16 +3198,7 @@ class LocalAuthoritativeServer(
                     if (wonAnomaly) {
                         // Награда начисляется сразу на планету-источник, чтобы её
                         // нельзя было потерять вместе с флотом на обратном пути.
-                        // Ветеранский ранг флагмана повышает лут с аномалии.
-                        val combatLoot = FlagshipVeterancy.lootResources(
-                            targetAnomaly.rewardResources,
-                            FlagshipVeterancy.lootMultiplier(
-                                state,
-                                orbitMission.originPlanetId,
-                                orbitMission.ships,
-                                balanceConfig.flagshipVeteran
-                            )
-                        )
+                        // Ветеранский ранг флагмана уже применён к `combatLoot`.
                         planets[orbitMission.originPlanetId]?.let { origin ->
                             planets[origin.id] = origin.copy(
                                 resources = origin.resources + combatLoot
@@ -3210,12 +3216,19 @@ class LocalAuthoritativeServer(
                         // Успешный рейд «закрывает» точку: она одноразовая.
                         anomalies.remove(targetAnomaly.id)
                         rollCosmeticDrop(targetAnomaly, seed)?.let { ownedCosmetics += it }
+                        val lootDetailParts = buildList {
+                            add("ПОБЕДА")
+                            if (combatLoot.metal > 0.5) add("+${combatLoot.metal.toLong()} MTL")
+                            if (combatLoot.gas > 0.5) add("+${combatLoot.gas.toLong()} GAS")
+                            if (combatLoot.crystals > 0.5) add("+${combatLoot.crystals.toLong()} CRY")
+                            if (targetAnomaly.guaranteedVoidCores > 0L) add("+${targetAnomaly.guaranteedVoidCores} VC")
+                        }
                         empireEventsToAdd += EmpireEvent(
                             id = "evt_${UUID.randomUUID()}",
                             timestamp = now,
                             kind = EmpireEventKind.ANOMALY_RAIDED,
                             title = "РЕЙД: ${targetAnomaly.type.displayName.uppercase()}",
-                            detail = "ПОБЕДА · +${combatLoot.metal.toInt()} MTL · +${targetAnomaly.guaranteedVoidCores} VC",
+                            detail = lootDetailParts.joinToString(" · "),
                             planetId = orbitMission.originPlanetId,
                             battleId = report.battleId,
                             anomalyId = targetAnomaly.id

@@ -100,6 +100,7 @@ fun AnomalyActionContent(
     onClose: () -> Unit,
     onOpenShipyard: ((planetId: String) -> Unit)? = null,
     onOpenFleet: (() -> Unit)? = null,
+    onAutoLoadFlagshipEscort: ((planetId: String, flagship: ShipType) -> Unit)? = null,
 ) {
     val peaceful = anomaly.isPeaceful
     val peacefulTextColor = Color(0xFFB8D0E4)
@@ -271,14 +272,26 @@ fun AnomalyActionContent(
     // [V62e-6a] По цели уже летит или дежурит наш флот: вместо формы
     // повторного вылета показываем карточку статуса текущей операции.
     if (assignedMission != null) {
-        val missionStatus = when (assignedMission.status) {
-            MissionStatus.IN_TRANSIT -> "В ПУТИ"
-            MissionStatus.ARRIVED -> "НА ОРБИТЕ"
+        val orbitProcMs = MissionRules.orbitProcedureMs(assignedMission, state.balanceConfig)
+        val rawOrbitEnds = if (assignedMission.status == MissionStatus.ARRIVED && assignedMission.orbitEndsAt > 0L) {
+            assignedMission.orbitEndsAt
+        } else {
+            assignedMission.arrivalTime + orbitProcMs
+        }
+        val showOrbit = assignedMission.status == MissionStatus.ARRIVED ||
+            (assignedMission.status == MissionStatus.IN_TRANSIT && now >= assignedMission.arrivalTime && orbitProcMs > 0L)
+        val showReturning = showOrbit && rawOrbitEnds > 0L && now >= rawOrbitEnds
+        val missionStatus = when {
+            showReturning -> "ВОЗВРАТ"
+            showOrbit -> "НА ОРБИТЕ"
+            assignedMission.status == MissionStatus.IN_TRANSIT -> "В ПУТИ"
             else -> "АКТИВНА"
         }
-        val remainingMs = when (assignedMission.status) {
-            MissionStatus.IN_TRANSIT -> (assignedMission.arrivalTime - now).coerceAtLeast(0L)
-            MissionStatus.ARRIVED -> assignedMission.orbitRemainingSeconds(now).coerceAtLeast(0L) * 1000L
+        val ceilMs: (Long) -> Long = { raw -> ((raw.coerceAtLeast(1L) + 999L) / 1000L) * 1000L }
+        val remainingMs = when {
+            showReturning -> ceilMs((assignedMission.arrivalTime - assignedMission.departureTime).coerceAtLeast(1_000L))
+            showOrbit -> ceilMs(rawOrbitEnds - now)
+            assignedMission.status == MissionStatus.IN_TRANSIT -> ceilMs(assignedMission.arrivalTime - now)
             else -> 0L
         }
         val missionShips = assignedMission.ships.filterValues { it > 0 }
@@ -298,10 +311,10 @@ fun AnomalyActionContent(
                 )
                 if (remainingMs > 0L) {
                     VisorText(
-                        if (assignedMission.status == MissionStatus.IN_TRANSIT) {
-                            "ПРИБЫТИЕ ЧЕРЕЗ ${formatDuration(remainingMs)}"
-                        } else {
-                            "НА ОРБИТЕ: ${formatDuration(remainingMs)} / ${formatDuration(orbitMs)}"
+                        when {
+                            showReturning -> "ВОЗВРАТ: ${formatDuration(remainingMs)}"
+                            showOrbit -> "НА ОРБИТЕ: ${formatDuration(remainingMs)} / ${formatDuration(orbitMs)}"
+                            else -> "ПРИБЫТИЕ ЧЕРЕЗ ${formatDuration(remainingMs)}"
                         },
                         style = VisorType.micro,
                         color = VisorColors.TextPrimary,
@@ -620,6 +633,9 @@ fun AnomalyActionContent(
                     }
                 }
             }
+            // [V63e] Запас снизу скролла, чтобы подсказка мирной аномалии
+            // не срезалась закреплённым футером с кнопкой запуска.
+            Spacer(Modifier.height(48.dp))
         }
 
         // Закреплённый низ: состав вылета, предупреждение и кнопка запуска.
@@ -654,7 +670,40 @@ fun AnomalyActionContent(
                         style = VisorType.micro,
                         color = VisorColors.Warning,
                         maxLines = 1,
+                        modifier = Modifier.weight(1f),
                     )
+                    // [V63e] В 1 тап загружает доступный эскорт колонии в ангар флагмана
+                    // и сразу обновляет состав и сводку вылета.
+                    if (flagship != null) {
+                        VisorChip(
+                            label = "АВТО",
+                            selected = false,
+                            accent = VisorColors.Warning,
+                            onClick = {
+                                val hangar = flagshipLoad?.escorts.orEmpty()
+                                var free = (FlagshipHangar.capacitySlots(flagship.tier) -
+                                    FlagshipHangar.usedSlots(hangar)).coerceAtLeast(0)
+                                val availableEscort = FleetLoadout.combatShips(selectedOrigin.stationedFleet)
+                                    .filterKeys { it.hull != ShipClass.CARRIER && it.hull != ShipClass.CARGO }
+                                val nextSelected = selectedShips.toMutableMap()
+                                nextSelected[flagship] = maxOf(nextSelected[flagship] ?: 0, 1)
+                                availableEscort.keys
+                                    .sortedWith(compareBy({ it.hull.ordinal }, { it.tier.ordinal }))
+                                    .forEach { ship ->
+                                        val slot = FlagshipHangar.slotCost(ship).coerceAtLeast(1)
+                                        val fits = minOf(availableEscort[ship] ?: 0, free / slot)
+                                        if (fits > 0) {
+                                            nextSelected[ship] = (nextSelected[ship] ?: 0) + fits
+                                            free -= fits * slot
+                                        }
+                                    }
+                                selectedShips = nextSelected
+                                onAutoLoadFlagshipEscort?.invoke(selectedOrigin.id, flagship)
+                            },
+                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                            modifier = Modifier.heightIn(min = 22.dp),
+                        )
+                    }
                 }
             }
             if (selectedFleet.isNotEmpty()) {

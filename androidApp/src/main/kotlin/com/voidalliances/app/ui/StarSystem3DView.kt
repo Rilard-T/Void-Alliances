@@ -113,8 +113,14 @@ fun StarSystem3DView(
             playerFaction = state.player.faction,
         )
     }
+    // [V63e] Единый SideEffect: список планет новой системы и switchSystemToBase
+    // обновляются атомарно до первого GL-кадра, без подмены планеты и сжатых пинов.
+    val lastSyncedSystemId = remember { arrayOf<String?>(null) }
+    var glView by remember { mutableStateOf<StarSystemGlSurfaceView?>(null) }
     SideEffect {
         val sysPlanets = state.planets.filter { it.systemId == activeSystemId }
+        val previousSystemId = lastSyncedSystemId[0]
+        val systemChanged = previousSystemId != activeSystemId
         scene.planets = sysPlanets
         // Фильтруем аномалии по тому же игровому времени `now`, что и SystemMapLayer,
         // чтобы индексы проекции и хит-тест совпадали 1-в-1.
@@ -158,20 +164,12 @@ fun StarSystem3DView(
         renderer.baseSnapRequested = baseSnap && basePlanetId != null
         if (baseScreenShiftNdc != null) renderer.baseScreenShiftNdc = baseScreenShiftNdc
         scene.basePlanetOverride = basePlanetOverride
-    }
-    // [V63d] Синхронная обработка смены системы прямо в SideEffect: до первого
-    // GL-кадра новой системы `renderer` уже знает целевую планету/обзор и не
-    // рисует пустой космос из-за рассинхрона `scene.planets` и `basePlanetId`.
-    val lastSyncedSystemId = remember { arrayOf<String?>(null) }
-    var glView by remember { mutableStateOf<StarSystemGlSurfaceView?>(null) }
-    SideEffect {
-        val previousSystemId = lastSyncedSystemId[0]
-        if (previousSystemId != activeSystemId) {
+        if (systemChanged) {
             lastSyncedSystemId[0] = activeSystemId
             val switchingColonySystem = basePlanetId != null &&
                 previousSystemId != null && previousSystemId != activeSystemId
             if (switchingColonySystem || (baseSnap && basePlanetId != null)) {
-                renderer.switchSystemToBase(basePlanetId!!)
+                renderer.switchSystemToBase(basePlanetId!!, sysPlanets)
             } else {
                 renderer.resetToOverview(basePlanetId)
             }

@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -603,7 +605,7 @@ fun SciFiTopBar(
 
         val shown = actions.take(maxActions)
         val count = shown.size.coerceAtLeast(1)
-        val tbGap = maxOf(4f, tuner.topButtonsGapDp + tbTune.gap).coerceAtMost(12f)
+        val tbGap = (if (tbTune.gap >= 2f) tbTune.gap else tuner.topButtonsGapDp).coerceIn(2f, 12f)
         // [V62e-7b] Компактнее по концептам: 6 кнопок ГАЛАКТИКИ не упираются в трапецию.
         val maxButtonsW = (maxWDp * 0.38f).coerceAtLeast(140f)
         val desiredBtnSize = if (tbTune.width > 0f) {
@@ -2052,17 +2054,18 @@ fun UnifiedBottomDock(
                         Box(
                             Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(top = 3.dp, end = 3.dp)
-                                .widthIn(min = 15.dp)
-                                .height(14.dp)
-                                .background(HudTokens.SlotBg, CircleShape)
-                                .padding(horizontal = 4.dp),
+                                .padding(top = 4.dp, end = 5.dp)
+                                .widthIn(min = 19.dp)
+                                .height(17.dp)
+                                .background(Color(0xFF061322).copy(alpha = 0.94f), RoundedCornerShape(999.dp))
+                                .border(1.dp, HudTokens.BorderActive, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 5.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             ChromeLabel(
                                 count,
                                 HudType.Micro,
-                                color = HudTokens.TextPrimary,
+                                color = Color(0xFFEAF7FF),
                                 scale = labelScale * fleetTune.textScale,
                             )
                         }
@@ -2741,6 +2744,8 @@ fun HudCalmChip(
     modifier: Modifier = Modifier,
     badge: Color? = null,
     indicatorColor: Color? = null,
+    leadingVector: ImageVector? = null,
+    forceBorderColor: Color? = null,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     target: TunerTarget? = null,
@@ -2787,10 +2792,10 @@ fun HudCalmChip(
                     ),
                 )
                 .then(
-                    if (border > 0.001f) {
-                        Modifier.border(1.dp, VISOR_STEEL_EDGE.copy(alpha = border), shape)
-                    } else {
-                        Modifier
+                    when {
+                        forceBorderColor != null -> Modifier.border(1.dp, forceBorderColor.copy(alpha = 0.65f), shape)
+                        border > 0.001f -> Modifier.border(1.dp, VISOR_STEEL_EDGE.copy(alpha = border), shape)
+                        else -> Modifier
                     },
                 ),
         )
@@ -2807,7 +2812,13 @@ fun HudCalmChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            if (indicatorColor != null) {
+            if (leadingVector != null) {
+                HudGlyph(
+                    imageVector = leadingVector,
+                    size = (12f * tune.iconScale.coerceIn(0.50f, 2.00f)).dp,
+                    tint = indicatorColor ?: HudTokens.BorderActive,
+                )
+            } else if (indicatorColor != null) {
                 Box(
                     Modifier
                         .size((8f * tune.iconScale.coerceIn(0.50f, 2.00f)).dp)

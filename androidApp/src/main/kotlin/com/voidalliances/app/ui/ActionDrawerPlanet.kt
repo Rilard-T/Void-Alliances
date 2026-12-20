@@ -2003,6 +2003,9 @@ fun PlanetBaseSplitPanel(
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     slotDetailContent(selectedSlot)
+                                    // [V63e] Запас в прокрутке, чтобы красная кнопка
+                                    // `СНЕСТИ ЗДАНИЕ` полностью уходила выше закреплённой кнопки апгрейда.
+                                    Spacer(Modifier.height(64.dp))
                                 }
                             }
                             if (onStartUpgrade != null) {

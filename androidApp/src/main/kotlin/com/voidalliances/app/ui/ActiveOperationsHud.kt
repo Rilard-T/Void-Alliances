@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import com.voidalliances.app.ui.hud.LocalHudTuner
+import com.voidalliances.core.model.MissionRules
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -324,9 +325,29 @@ fun ActiveOperationsHud(
             val targetName = localizedMissionTargetName(state, mission)?.uppercase(Locale.US)
                 ?: mission.missionType.displayName.uppercase(Locale.US)
             val isArrived = mission.status == MissionStatus.ARRIVED
-            val orbitRemaining = mission.orbitRemainingSeconds(now) * 1000L
             val isReturning = mission.status == MissionStatus.RETURNING
-            val route = if (isReturning) "$targetName → $originName" else "$originName → $targetName"
+            val targetAnomaly = mission.targetAnomalyId?.let { state.anomaly(it) }
+            val isPeacefulAnomaly = targetAnomaly?.isPeaceful == true ||
+                (mission.targetAnomalyId != null && mission.missionType == MissionType.SPY)
+            val isFlagshipRelocation = mission.missionType == MissionType.DEPLOY &&
+                MissionRules.hasFlagship(mission.ships)
+            val orbitProcedureMs = MissionRules.orbitProcedureMs(mission, state.balanceConfig)
+            val effectiveArrived = isArrived || (
+                mission.status == MissionStatus.IN_TRANSIT &&
+                    now >= mission.arrivalTime &&
+                    !isFlagshipRelocation &&
+                    orbitProcedureMs > 0L
+                )
+            val orbitEndsAt = if (isArrived && mission.orbitEndsAt > 0L) {
+                mission.orbitEndsAt
+            } else {
+                mission.arrivalTime + orbitProcedureMs
+            }
+            val effectiveReturning = isReturning || (effectiveArrived && orbitEndsAt > 0L && now >= orbitEndsAt)
+            val showArrived = effectiveArrived && !effectiveReturning
+            val ceilMs: (Long) -> Long = { raw -> ((raw.coerceAtLeast(1L) + 999L) / 1000L) * 1000L }
+            val orbitRemaining = ceilMs(orbitEndsAt - now)
+            val route = if (effectiveReturning) "$targetName → $originName" else "$originName → $targetName"
             // [V62e-4c] Приписка «(БЕЗ ДЕСАНТА)» нужна только наземному штурму
             // планеты без войск. Чисто космические миссии и цитадели её не получают.
             val spaceOnlyMission = mission.targetCitadelId != null || mission.targetAnomalyId != null
@@ -334,8 +355,9 @@ fun ActiveOperationsHud(
                 !spaceOnlyMission &&
                 !mission.hasGroundAssaultForce
             val tag = when {
-                isArrived -> "ОРБИТА"
-                isReturning -> "ВОЗВР"
+                showArrived -> "ОРБИТА"
+                effectiveReturning -> "ВОЗВР"
+                mission.targetAnomalyId != null && isPeacefulAnomaly -> "РАЗВЕДКА"
                 mission.targetAnomalyId != null -> "РЕЙД"
                 else -> when (mission.missionType) {
                     MissionType.ATTACK -> "АТАКА"
@@ -345,18 +367,19 @@ fun ActiveOperationsHud(
                     MissionType.SPY -> "РАЗВЕДКА"
                 }
             }
-            val peacefulMission = when (mission.missionType) {
+            val peacefulMission = isPeacefulAnomaly || when (mission.missionType) {
                 MissionType.TRANSPORT, MissionType.SPY,
                 MissionType.DEPLOY, MissionType.COLONIZE -> true
                 MissionType.ATTACK -> false
             }
             val tagColor = when {
-                isArrived -> VisorColors.AegisAccent
-                isReturning -> accent
+                showArrived -> VisorColors.AegisAccent
+                effectiveReturning -> accent
                 peacefulMission -> accent
                 else -> VisorColors.Warning
             }
             val missionIcon = when {
+                mission.targetAnomalyId != null && isPeacefulAnomaly -> VisorIcons.Radar
                 mission.targetAnomalyId != null -> VisorIcons.Crosshair
                 mission.missionType == MissionType.TRANSPORT -> VisorIcons.CargoContainer
                 mission.missionType == MissionType.SPY -> VisorIcons.Radar
@@ -391,16 +414,18 @@ fun ActiveOperationsHud(
                     tagColor = tagColor,
                     icon = missionIcon,
                     title = if (noGroundForce) "$route (БЕЗ ДЕСАНТА)" else route,
-                    status = if (isArrived) {
+                    status = if (showArrived) {
                         // [V62e-4c] Понятная фаза ожидания на орбите.
-                        val phase = if (mission.missionType == MissionType.ATTACK) {
+                        val phase = if (mission.missionType == MissionType.ATTACK && !isPeacefulAnomaly) {
                             "ПОДГОТОВКА К БОЮ"
                         } else {
                             "ОРБИТАЛЬНАЯ ПРОЦЕДУРА"
                         }
                         "$phase · ${formatDuration(orbitRemaining)}"
+                    } else if (effectiveReturning && !isReturning) {
+                        formatDuration(ceilMs((mission.arrivalTime - mission.departureTime).coerceAtLeast(1_000L)))
                     } else {
-                        formatDuration(mission.arrivalTime - now)
+                        formatDuration(ceilMs(mission.arrivalTime - now))
                     },
                     detail = composition.ifEmpty { null },
                     progress = flightProgress,

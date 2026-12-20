@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -186,7 +187,19 @@ fun BattleReplayHud(
     val headlineColor = if (outcome == "ПОРАЖЕНИЕ") VisorColors.Danger else accent
     val progress = (playbackMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
     val groundStartMs = remember(report) { groundAssaultStartMs(report) }
+    val visualGroundStartMs = remember(groundStartMs, rawDuration, duration) {
+        groundStartMs?.let {
+            ((it.toDouble() / rawDuration.toDouble()) * duration.toDouble()).toLong().coerceIn(0L, duration)
+        }
+    }
+    val visualOrbitalDurationMs = (visualGroundStartMs ?: duration).coerceAtLeast(MIN_VISUAL_REPLAY_MS)
     val units = remember(report, groundStartMs) { buildHoloUnits(report, groundStartMs) }
+    val formation = remember(report, visualOrbitalDurationMs) {
+        buildHoloFormation(report, visualOrbitalDurationMs)
+    }
+    val volleys = remember(report, formation, visualOrbitalDurationMs) {
+        buildHoloVolleys(report, formation, visualOrbitalDurationMs)
+    }
     val destroyedAt = remember(report) {
         report.events.filterIsInstance<UnitDestroyed>()
             .groupBy { it.squadId }
@@ -223,11 +236,15 @@ fun BattleReplayHud(
                 ReplayTab.RECORD -> RecordTab(
                     report = report,
                     playbackMs = effectivePlaybackMs,
+                    visualPlaybackMs = playbackMs,
+                    visualOrbitalDurationMs = visualOrbitalDurationMs,
                     accent = accent,
                     attackerFaction = attackerFaction,
                     balance = balance,
                     groundStartMs = groundStartMs,
                     units = units,
+                    formation = formation,
+                    volleys = volleys,
                     destroyedAt = destroyedAt,
                 )
             }
@@ -636,15 +653,61 @@ private data class HoloUnit(
     val fallback: Offset,
 )
 
+/** [V63e] Одна группа кораблей/турелей с реальным количеством и шкалой HP. */
+private data class HoloFormationGroup(
+    val id: String,
+    val side: BattleSide,
+    val hull: ShipClass?,
+    val flagship: Boolean,
+    val initialCount: Int,
+    val survivingCount: Int,
+    val visibleCount: Int,
+    val baseFracX: Float,
+    val baseFracY: Float,
+    val weaponStyle: WeaponStyle,
+    val instances: List<HoloShipInstance>,
+)
+
+/** [V63e] Отдельный силуэт корабля в строю с фазой манёвра и временем уничтожения. */
+private data class HoloShipInstance(
+    val id: String,
+    val groupId: String,
+    val side: BattleSide,
+    val hull: ShipClass?,
+    val flagship: Boolean,
+    val baseFracX: Float,
+    val baseFracY: Float,
+    val maneuverAmpX: Float,
+    val maneuverAmpY: Float,
+    val maneuverPhase: Float,
+    val maneuverFreq: Float,
+    /** Время уничтожения в визуальном таймлайне (мс), `null` — дожил до конца боя. */
+    val destroyAtVisualMs: Long?,
+)
+
+/** [V63e] Детерминированный импульсный залп между двумя живыми кораблями. */
+private data class HoloVolley(
+    val shooterId: String,
+    val targetId: String,
+    val fromSide: BattleSide,
+    val style: WeaponStyle,
+    val fireMs: Long,
+    val flightMs: Long,
+)
+
 @Composable
 private fun RecordTab(
     report: BattleReport,
     playbackMs: Long,
+    visualPlaybackMs: Long,
+    visualOrbitalDurationMs: Long,
     accent: Color,
     attackerFaction: Faction,
     balance: ForceBalance,
     groundStartMs: Long?,
     units: List<HoloUnit>,
+    formation: List<HoloFormationGroup>,
+    volleys: List<HoloVolley>,
     destroyedAt: Map<String, Long>,
 ) {
     val inGround = groundStartMs != null && playbackMs >= groundStartMs
@@ -658,11 +721,15 @@ private fun RecordTab(
         HoloReplayCanvas(
             report = report,
             playbackMs = playbackMs,
+            visualPlaybackMs = visualPlaybackMs,
+            visualOrbitalDurationMs = visualOrbitalDurationMs,
             accent = accent,
             attackerFaction = attackerFaction,
             balance = balance,
             groundStartMs = groundStartMs,
             units = units,
+            formation = formation,
+            volleys = volleys,
             destroyedAt = destroyedAt,
             modifier = Modifier.fillMaxSize(),
         )
@@ -737,15 +804,25 @@ private fun RecordTab(
 private fun HoloReplayCanvas(
     report: BattleReport,
     playbackMs: Long,
+    visualPlaybackMs: Long,
+    visualOrbitalDurationMs: Long,
     accent: Color,
     attackerFaction: Faction,
     balance: ForceBalance,
     groundStartMs: Long?,
     units: List<HoloUnit>,
+    formation: List<HoloFormationGroup>,
+    volleys: List<HoloVolley>,
     destroyedAt: Map<String, Long>,
     modifier: Modifier = Modifier,
 ) {
     val inGround = groundStartMs != null && playbackMs >= groundStartMs
+    val countPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.BOLD)
+        }
+    }
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -821,11 +898,11 @@ private fun HoloReplayCanvas(
         } else {
             drawOrbitalHolo(
                 report = report,
-                playbackMs = playbackMs,
-                accent = accent,
-                attackerFaction = attackerFaction,
-                units = units,
-                destroyedAt = destroyedAt,
+                visualPlaybackMs = visualPlaybackMs,
+                visualOrbitalDurationMs = visualOrbitalDurationMs,
+                formation = formation,
+                volleys = volleys,
+                countPaint = countPaint,
                 fieldLeft = fieldLeft,
                 fieldRight = fieldRight,
                 fieldTop = fieldTop,
@@ -837,11 +914,11 @@ private fun HoloReplayCanvas(
 
 private fun DrawScope.drawOrbitalHolo(
     report: BattleReport,
-    playbackMs: Long,
-    accent: Color,
-    attackerFaction: Faction,
-    units: List<HoloUnit>,
-    destroyedAt: Map<String, Long>,
+    visualPlaybackMs: Long,
+    visualOrbitalDurationMs: Long,
+    formation: List<HoloFormationGroup>,
+    volleys: List<HoloVolley>,
+    countPaint: android.graphics.Paint,
     fieldLeft: Float,
     fieldRight: Float,
     fieldTop: Float,
@@ -850,6 +927,8 @@ private fun DrawScope.drawOrbitalHolo(
     val fieldW = fieldRight - fieldLeft
     val fieldH = fieldBottom - fieldTop
     val cy = fieldTop + fieldH * 0.5f
+    val orbitalProgress = (visualPlaybackMs.toFloat() / visualOrbitalDurationMs.toFloat().coerceAtLeast(1f))
+        .coerceIn(0f, 1f)
 
     val isSpaceAnomaly = report.isSpaceAnomalyBattle() || report.isCitadelRaid()
     val attackerAxis = fieldLeft + fieldW * 0.06f
@@ -902,169 +981,417 @@ private fun DrawScope.drawOrbitalHolo(
 
     // Базовые оси сторон: слева атака (циан), справа противник/оборона (янтарь).
     drawLine(
-        VisorColors.AccentHighlight.copy(alpha = 0.40f),
+        VisorColors.AccentHighlight.copy(alpha = 0.36f),
         Offset(attackerAxis, fieldTop + 2.dp.toPx()),
         Offset(attackerAxis, fieldBottom - 2.dp.toPx()),
         1.dp.toPx(),
     )
     drawLine(
-        HoloDefender.copy(alpha = 0.45f),
+        HoloDefender.copy(alpha = 0.40f),
         Offset((fieldRight - fieldW * 0.04f).coerceAtMost(defenderAxis), fieldTop + 2.dp.toPx()),
         Offset((fieldRight - fieldW * 0.04f).coerceAtMost(defenderAxis), fieldBottom - 2.dp.toPx()),
         1.dp.toPx(),
     )
     drawLine(
-        VisorColors.BorderSubtle.copy(alpha = 0.30f),
+        VisorColors.BorderSubtle.copy(alpha = 0.26f),
         Offset(attackerAxis, cy),
         Offset(fieldRight - fieldW * 0.04f, cy),
         0.8.dp.toPx(),
         pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 7.dp.toPx())),
     )
 
-    // Позиции отрядов на текущем кадре.
-    val positions = units.associate { unit ->
-        unit.id to holoUnitPosition(unit, playbackMs, fieldLeft, fieldRight, fieldTop, fieldBottom)
+    // [V63e] Плавное боевое маневрирование каждого корабля в эшелоне:
+    // сближение (0..0.18), дуги облёта / перестроение по Y и X (0.18..0.90), удержание (0.90..1.0).
+    val approachK = (orbitalProgress / 0.18f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+    val maneuverEnv = when {
+        orbitalProgress < 0.18f -> approachK * 0.35f
+        orbitalProgress < 0.90f -> 1f
+        else -> (1f - (orbitalProgress - 0.90f) / 0.10f).coerceIn(0.25f, 1f)
+    }
+    val timeSec = visualPlaybackMs / 1000f
+    val shipPositions = HashMap<String, Offset>(formation.sumOf { it.instances.size })
+    val allInstances = formation.flatMap { it.instances }
+    allInstances.forEach { inst ->
+        val dir = if (inst.side == BattleSide.ATTACKER) 1f else -1f
+        val startBack = if (inst.flagship) 0.03f else 0.08f
+        val approachOffset = (1f - approachK) * -startBack * dir
+        val weaveX = sin(timeSec * inst.maneuverFreq + inst.maneuverPhase) * inst.maneuverAmpX * maneuverEnv
+        val weaveY = cos(timeSec * inst.maneuverFreq * 0.85f + inst.maneuverPhase * 1.3f) * inst.maneuverAmpY * maneuverEnv
+        val px = (fieldLeft + fieldW * (inst.baseFracX + approachOffset) + weaveX.dp.toPx())
+            .coerceIn(fieldLeft + 14.dp.toPx(), fieldRight - 14.dp.toPx())
+        val py = (fieldTop + fieldH * inst.baseFracY + weaveY.dp.toPx())
+            .coerceIn(fieldTop + 14.dp.toPx(), fieldBottom - 18.dp.toPx())
+        shipPositions[inst.id] = Offset(px, py)
     }
 
-    // Флагманы рисуются первыми и позади линии строя, эскорт — поверх.
-    val ordered = units.filter { it.flagship } + units.filterNot { it.flagship }
-    ordered.forEach { unit ->
-        val center = positions[unit.id] ?: return@forEach
-        val deadAt = destroyedAt[unit.id]
-        val dead = deadAt != null && deadAt <= playbackMs
-        val alpha = if (dead) 0.22f else 1f
-        val baseColor = if (unit.side == BattleSide.ATTACKER) VisorColors.AccentPrimary else HoloDefender
-        val facing = if (unit.side == BattleSide.ATTACKER) 1f else -1f
+    // Флагманы рисуются первыми в тылу, эскорт — поверх.
+    val orderedInstances = allInstances.filter { it.flagship } + allInstances.filterNot { it.flagship }
+    orderedInstances.forEach { inst ->
+        val center = shipPositions[inst.id] ?: return@forEach
+        val destroyAt = inst.destroyAtVisualMs
+        val baseColor = if (inst.side == BattleSide.ATTACKER) VisorColors.AccentPrimary else HoloDefender
+        val facing = if (inst.side == BattleSide.ATTACKER) 1f else -1f
+        if (destroyAt != null && visualPlaybackMs >= destroyAt) {
+            // [V63e] Вспышка и распад при уничтожении, после чего корабль ПОЛНОСТЬЮ исчезает.
+            val ageMs = visualPlaybackMs - destroyAt
+            if (ageMs in 0L..DESTROY_TRAIL_MS) {
+                drawDestroyFlare(center, ageMs, baseColor)
+            }
+            return@forEach
+        }
         drawHoloShipGlyph(
-            hull = unit.hull,
+            hull = inst.hull,
             center = center,
             facing = facing,
             color = baseColor,
-            alpha = alpha,
-            flagship = unit.flagship,
+            alpha = 1f,
+            flagship = inst.flagship,
         )
-        // Вспышка гибели и волна кольца в момент уничтожения.
-        if (deadAt != null && playbackMs - deadAt in 0..DESTROY_TRAIL_MS) {
-            drawDestroyFlare(center, playbackMs - deadAt, baseColor)
+    }
+
+    // [V63e] Компактные полоски прочности (HP) и живые счётчики `×N` у групп.
+    countPaint.textSize = 8.2.dp.toPx()
+    formation.forEach { group ->
+        val aliveInstances = group.instances.filter { inst ->
+            val d = inst.destroyAtVisualMs
+            d == null || visualPlaybackMs < d
+        }
+        if (aliveInstances.isEmpty()) return@forEach
+        val aliveRatio = aliveInstances.size.toFloat() / group.instances.size.toFloat().coerceAtLeast(1f)
+        val hpFraction = if (group.survivingCount == 0 && orbitalProgress >= 0.90f) {
+            0f
+        } else {
+            val targetFinal = group.survivingCount.toFloat() / group.initialCount.toFloat().coerceAtLeast(1f)
+            (aliveRatio * (1f - orbitalProgress * 0.15f) + targetFinal * (orbitalProgress * 0.15f))
+                .coerceIn(0f, 1f)
+        }
+        if (hpFraction <= 0.01f) return@forEach
+        var sumX = 0f
+        var maxY = 0f
+        aliveInstances.forEach { inst ->
+            val p = shipPositions[inst.id] ?: return@forEach
+            sumX += p.x
+            if (p.y > maxY) maxY = p.y
+        }
+        val cx = sumX / aliveInstances.size
+        val barW = (if (group.flagship) 30.dp else 24.dp).toPx()
+        val barH = 3.dp.toPx()
+        val barLeft = cx - barW / 2f
+        val barTop = (maxY + (if (group.flagship) 13.dp else 9.dp).toPx()).coerceAtMost(fieldBottom - 10.dp.toPx())
+        val sideColor = if (group.side == BattleSide.ATTACKER) VisorColors.AccentHighlight else HoloDefender
+        drawRect(
+            color = Color(0xFF030B14).copy(alpha = 0.88f),
+            topLeft = Offset(barLeft, barTop),
+            size = Size(barW, barH),
+        )
+        drawRect(
+            color = sideColor.copy(alpha = 0.92f),
+            topLeft = Offset(barLeft, barTop),
+            size = Size(barW * hpFraction, barH),
+        )
+        drawRect(
+            color = VisorColors.BorderSubtle.copy(alpha = 0.70f),
+            topLeft = Offset(barLeft, barTop),
+            size = Size(barW, barH),
+            style = Stroke(0.6.dp.toPx()),
+        )
+        if (group.initialCount > 1) {
+            val liveCount = kotlin.math.ceil(group.initialCount * hpFraction.toDouble()).toInt()
+                .coerceIn(if (group.survivingCount > 0) group.survivingCount else 1, group.initialCount)
+            countPaint.color = android.graphics.Color.argb(
+                235,
+                (sideColor.red * 255).toInt(),
+                (sideColor.green * 255).toInt(),
+                (sideColor.blue * 255).toInt(),
+            )
+            drawContext.canvas.nativeCanvas.drawText(
+                "×$liveCount",
+                cx,
+                barTop + barH + 8.dp.toPx(),
+                countPaint,
+            )
         }
     }
 
-    // Трассеры/ракеты в окне таймлайна.
-    val shots = report.events.filterIsInstance<WeaponFire>()
-    val impacts = report.events.filterIsInstance<ShieldImpact>()
-    val lastEventMs = report.events.maxOfOrNull { it.timestampMs } ?: 0L
-    val trailAnchor = if (lastEventMs > 0L && playbackMs > lastEventMs + RADAR_TRAIL_MS) {
-        lastEventMs
-    } else {
-        playbackMs
-    }
-    shots.filter { it.timestampMs <= trailAnchor && it.timestampMs >= trailAnchor - RADAR_TRAIL_MS }
-        .forEach { shot ->
-            val fromAttacker = isAttackerSquad(shot.attackerSquadId)
-            val start = positions[shot.attackerSquadId] ?: defaultLinePoint(fromAttacker, shot.attackerSquadId, fieldLeft, fieldRight, fieldTop, fieldH)
-            val end = positions[shot.targetSquadId] ?: defaultLinePoint(!fromAttacker, shot.targetSquadId, fieldLeft, fieldRight, fieldTop, fieldH)
-            val age = ((trailAnchor - shot.timestampMs).toFloat() / RADAR_TRAIL_MS).coerceIn(0f, 1f)
-            val strength = (1f - age) * 0.85f + 0.15f
-            val tracer = if (fromAttacker) VisorColors.AccentHighlight else HoloDefender
-            when (shot.weaponStyle) {
+    // [V63e] Летящие короткие импульсы/трассеры и вспышки попаданий/щита (никаких сплошных линий!).
+    val impactGlowMs = 240L
+    volleys.forEach { volley ->
+        val dt = visualPlaybackMs - volley.fireMs
+        if (dt < 0L || dt > volley.flightMs + impactGlowMs) return@forEach
+        val start = shipPositions[volley.shooterId] ?: return@forEach
+        val end = shipPositions[volley.targetId] ?: return@forEach
+        val fromAttacker = volley.fromSide == BattleSide.ATTACKER
+        val tracer = if (fromAttacker) VisorColors.AccentHighlight else HoloDefender
+        val hitColor = if (fromAttacker) HoloDefender else VisorColors.AccentHighlight
+        val segX = end.x - start.x
+        val segY = end.y - start.y
+
+        if (dt <= volley.flightMs) {
+            val t = (dt.toFloat() / volley.flightMs.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+            val tailT = (t - 0.16f).coerceAtLeast(0f)
+            val headPt = Offset(start.x + segX * t, start.y + segY * t)
+            val tailPt = Offset(start.x + segX * tailT, start.y + segY * tailT)
+            when (volley.style) {
                 WeaponStyle.MISSILE -> {
                     drawLine(
-                        tracer.copy(alpha = 0.34f * strength),
-                        start,
-                        end,
-                        1.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx())),
-                    )
-                    val travel = age.coerceIn(0f, 1f)
-                    val missile = Offset(
-                        start.x + (end.x - start.x) * travel,
-                        start.y + (end.y - start.y) * travel,
-                    )
-                    drawCircle(HoloDefenderAlert.copy(alpha = strength), 2.4.dp.toPx(), missile)
-                    drawLine(
-                        HoloDefenderAlert.copy(alpha = 0.55f * strength),
-                        Offset(missile.x - (end.x - start.x) * 0.05f, missile.y - (end.y - start.y) * 0.05f),
-                        missile,
+                        HoloDefenderAlert.copy(alpha = 0.65f),
+                        tailPt,
+                        headPt,
                         1.4.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.5.dp.toPx())),
                     )
+                    drawCircle(HoloDefenderAlert.copy(alpha = 0.95f), 2.5.dp.toPx(), headPt)
+                    drawCircle(Color.White.copy(alpha = 0.90f), 1.0.dp.toPx(), headPt)
                 }
                 WeaponStyle.PLASMA -> {
-                    drawLine(tracer.copy(alpha = 0.22f * strength), start, end, 4.2.dp.toPx())
-                    drawLine(tracer.copy(alpha = 0.92f * strength), start, end, 1.6.dp.toPx())
-                    val travel = age.coerceIn(0f, 1f)
-                    val head = Offset(
-                        start.x + (end.x - start.x) * travel,
-                        start.y + (end.y - start.y) * travel,
-                    )
-                    drawCircle(tracer.copy(alpha = strength), 2.6.dp.toPx(), head)
-                    drawCircle(Color.White.copy(alpha = 0.75f * strength), 1.1.dp.toPx(), head)
+                    drawLine(tracer.copy(alpha = 0.35f), tailPt, headPt, 4.6.dp.toPx())
+                    drawLine(tracer.copy(alpha = 0.95f), tailPt, headPt, 1.9.dp.toPx())
+                    drawCircle(tracer, 2.8.dp.toPx(), headPt)
+                    drawCircle(Color.White.copy(alpha = 0.92f), 1.2.dp.toPx(), headPt)
                 }
                 else -> {
-                    drawLine(tracer.copy(alpha = 0.28f * strength), start, end, 3.6.dp.toPx())
-                    drawLine(tracer.copy(alpha = 0.96f * strength), start, end, 1.5.dp.toPx())
-                    val travel = (age * 1.35f).coerceIn(0f, 1f)
-                    val bolt = Offset(
-                        start.x + (end.x - start.x) * travel,
-                        start.y + (end.y - start.y) * travel,
-                    )
-                    drawCircle(tracer.copy(alpha = strength), 2.2.dp.toPx(), bolt)
-                    drawCircle(Color.White.copy(alpha = 0.85f * strength), 1.0.dp.toPx(), bolt)
-                    // Короткая вспышка щита при достижении цели трассером.
-                    if (travel > 0.80f) {
-                        val flashFade = ((1f - travel) / 0.20f).coerceIn(0.15f, 1f) * strength
-                        val targetColor = if (fromAttacker) HoloDefender else VisorColors.AccentHighlight
-                        drawCircle(
-                            color = targetColor.copy(alpha = 0.65f * flashFade),
-                            radius = 5.dp.toPx() + 6.dp.toPx() * (1f - flashFade),
-                            center = end,
-                            style = Stroke(1.4.dp.toPx()),
-                        )
-                    }
+                    drawLine(tracer.copy(alpha = 0.38f), tailPt, headPt, 3.6.dp.toPx())
+                    drawLine(tracer.copy(alpha = 0.98f), tailPt, headPt, 1.5.dp.toPx())
+                    drawCircle(Color.White.copy(alpha = 0.92f), 1.1.dp.toPx(), headPt)
                 }
             }
         }
-
-    // Вспышки попаданий и щитовые гексагоны.
-    impacts.filter { it.timestampMs <= trailAnchor && it.timestampMs >= trailAnchor - IMPACT_TRAIL_MS }
-        .forEach { impact ->
-            val targetIsDefender = !isAttackerSquad(impact.targetSquadId)
-            val hit = positions[impact.targetSquadId]
-                ?: defaultLinePoint(targetIsDefender, impact.targetSquadId, fieldLeft, fieldRight, fieldTop, fieldH)
-            val age = ((trailAnchor - impact.timestampMs).toFloat() / IMPACT_TRAIL_MS).coerceIn(0f, 1f)
-            val fade = 1f - age
-            val intensity = impact.hitIntensity.toFloat().coerceIn(0.2f, 1f)
-            val impactColor = if (targetIsDefender) HoloDefender else VisorColors.AccentHighlight
-            // Кольцо щита.
+        // Вспышка попадания и щитовое кольцо на цели.
+        if (dt >= (volley.flightMs * 0.84f).toLong()) {
+            val hitAge = ((dt - (volley.flightMs * 0.84f).toLong()).toFloat() /
+                (volley.flightMs * 0.16f + impactGlowMs).coerceAtLeast(1f)).coerceIn(0f, 1f)
+            val fade = 1f - hitAge
             drawCircle(
-                color = impactColor.copy(alpha = 0.72f * fade),
-                radius = 6.dp.toPx() + 13.dp.toPx() * age,
-                center = hit,
-                style = Stroke(1.6.dp.toPx()),
+                color = hitColor.copy(alpha = 0.78f * fade),
+                radius = 4.5.dp.toPx() + 9.5.dp.toPx() * hitAge,
+                center = end,
+                style = Stroke(1.4.dp.toPx()),
             )
-            // Гексагональная вспышка.
-            val hexRadius = 5.dp.toPx() * (0.7f + 0.6f * intensity)
+            val hexR = 4.5.dp.toPx() * (0.75f + 0.55f * fade)
             val hex = Path()
             for (corner in 0 until 6) {
                 val angle = (Math.PI / 3.0 * corner - Math.PI / 6.0).toFloat()
-                val px = hit.x + cos(angle) * hexRadius
-                val py = hit.y + sin(angle) * hexRadius
-                if (corner == 0) hex.moveTo(px, py) else hex.lineTo(px, py)
+                val hx = end.x + cos(angle) * hexR
+                val hy = end.y + sin(angle) * hexR
+                if (corner == 0) hex.moveTo(hx, hy) else hex.lineTo(hx, hy)
             }
             hex.close()
             drawPath(
                 hex,
-                HoloDefenderAlert.copy(alpha = 0.78f * fade),
-                style = Stroke(1.dp.toPx()),
+                HoloDefenderAlert.copy(alpha = 0.72f * fade),
+                style = Stroke(0.9.dp.toPx()),
             )
         }
+    }
+}
 
-    // Подпись стороны у левой оси.
-    drawLine(
-        VisorColors.AccentHighlight.copy(alpha = 0.25f),
-        Offset(attackerAxis, cy - 6.dp.toPx()),
-        Offset(attackerAxis + 10.dp.toPx(), cy),
-        1.dp.toPx(),
+/**
+ * [V63e] Строит эшелоны обоих флотов с реальным отображением числа единиц:
+ * до 5 отдельных силуэтов на класс (3 вражеских истребителя = 3 отдельных истребителя!).
+ * Потери распределяются детерминированно по орбитальной фазе.
+ */
+private fun buildHoloFormation(
+    report: BattleReport,
+    visualOrbitalDurationMs: Long,
+): List<HoloFormationGroup> {
+    val result = mutableListOf<HoloFormationGroup>()
+    val baseSeed = report.battleId.hashCode() and 0x7fffffff
+
+    fun addSide(
+        side: BattleSide,
+        surviving: Map<ShipType, Int>,
+        lost: Map<ShipType, Int>,
+        extraTurretsTotal: Int,
+        extraTurretsSurviving: Int,
+    ) {
+        val merged = mergedShips(surviving, lost)
+        val entries = merged.entries.sortedWith(
+            compareByDescending<Map.Entry<ShipType, Int>> { it.key.hull == ShipClass.CARRIER }
+                .thenBy { it.key.hull.ordinal }
+                .thenBy { it.key.tier.ordinal },
+        )
+        val hasCarrier = entries.any { it.key.hull == ShipClass.CARRIER }
+        val escorts = entries.filterNot { it.key.hull == ShipClass.CARRIER }
+        val escortCount = escorts.size + if (extraTurretsTotal > 0) 1 else 0
+
+        entries.forEachIndexed { entryIdx, (ship, initial) ->
+            val isFlagship = ship.hull == ShipClass.CARRIER
+            val surv = surviving[ship] ?: 0
+            val visible = initial.coerceIn(1, 5)
+            val lostVisible = (visible - if (surv == 0) 0 else kotlin.math.ceil(surv.toDouble() * visible / initial.toDouble()).toInt())
+                .coerceIn(0, visible)
+            val escortIdx = if (isFlagship) 0 else entryIdx - (if (hasCarrier) 1 else 0)
+            val groupCenterY = if (isFlagship) {
+                0.50f
+            } else {
+                val span = 0.56f
+                val step = if (escortCount <= 1) 0f else span / (escortCount - 1)
+                if (escortCount <= 1) 0.50f else (0.22f + escortIdx * step)
+            }
+            val groupCenterX = when {
+                side == BattleSide.ATTACKER && isFlagship -> 0.14f
+                side == BattleSide.ATTACKER -> 0.30f + (escortIdx % 2) * 0.06f
+                isFlagship -> 0.86f
+                else -> 0.70f - (escortIdx % 2) * 0.06f
+            }
+            val weaponStyle = when (ship.hull) {
+                ShipClass.CARRIER -> WeaponStyle.PLASMA
+                ShipClass.BOMBER -> WeaponStyle.MISSILE
+                else -> WeaponStyle.LASER
+            }
+            val groupId = "${side.name}_${ship.id}"
+            val instances = List(visible) { i ->
+                val instSeed = (baseSeed + groupId.hashCode() * 17 + i * 53) and 0x7fffffff
+                val wedgeOffset = if (visible <= 1) 0f else (i - (visible - 1) * 0.5f)
+                val ySpacing = if (visible <= 1) 0f else (0.14f / (visible - 1).coerceAtLeast(1)).coerceAtLeast(0.065f)
+                val xStagger = if (isFlagship) 0f else kotlin.math.abs(wedgeOffset) * 0.032f * (if (side == BattleSide.ATTACKER) -1f else 1f)
+                val destroyAt = if (i < lostVisible) {
+                    val slot = (i + 1).toFloat() / (lostVisible + 1).toFloat()
+                    val u = (0.24f + slot * 0.62f + ((instSeed % 11) - 5) * 0.012f).coerceIn(0.22f, 0.88f)
+                    (visualOrbitalDurationMs * u).toLong()
+                } else {
+                    null
+                }
+                HoloShipInstance(
+                    id = "${groupId}_$i",
+                    groupId = groupId,
+                    side = side,
+                    hull = ship.hull,
+                    flagship = isFlagship,
+                    baseFracX = (groupCenterX + xStagger).coerceIn(0.10f, 0.90f),
+                    baseFracY = (groupCenterY + wedgeOffset * ySpacing).coerceIn(0.16f, 0.84f),
+                    maneuverAmpX = if (isFlagship) 6f else 12f + (instSeed % 9),
+                    maneuverAmpY = if (isFlagship) 7f else 10f + (instSeed % 8),
+                    maneuverPhase = (instSeed % 628) / 100f,
+                    maneuverFreq = if (isFlagship) 0.9f else 1.55f + ((instSeed % 9) * 0.12f),
+                    destroyAtVisualMs = destroyAt,
+                )
+            }
+            result += HoloFormationGroup(
+                id = groupId,
+                side = side,
+                hull = ship.hull,
+                flagship = isFlagship,
+                initialCount = initial,
+                survivingCount = surv,
+                visibleCount = visible,
+                baseFracX = groupCenterX,
+                baseFracY = groupCenterY,
+                weaponStyle = weaponStyle,
+                instances = instances,
+            )
+        }
+        if (extraTurretsTotal > 0) {
+            val visible = extraTurretsTotal.coerceIn(1, 4)
+            val lostVisible = (visible - if (extraTurretsSurviving == 0) 0 else kotlin.math.ceil(extraTurretsSurviving.toDouble() * visible / extraTurretsTotal.toDouble()).toInt())
+                .coerceIn(0, visible)
+            val groupId = "${side.name}_turrets"
+            val instances = List(visible) { i ->
+                val destroyAt = if (i < lostVisible) {
+                    val u = (0.30f + (i + 1).toFloat() / (lostVisible + 1) * 0.56f).coerceIn(0.26f, 0.88f)
+                    (visualOrbitalDurationMs * u).toLong()
+                } else {
+                    null
+                }
+                HoloShipInstance(
+                    id = "${groupId}_$i",
+                    groupId = groupId,
+                    side = side,
+                    hull = null,
+                    flagship = false,
+                    baseFracX = 0.78f,
+                    baseFracY = (0.28f + i * 0.14f).coerceIn(0.18f, 0.82f),
+                    maneuverAmpX = 0f,
+                    maneuverAmpY = 0f,
+                    maneuverPhase = 0f,
+                    maneuverFreq = 0f,
+                    destroyAtVisualMs = destroyAt,
+                )
+            }
+            result += HoloFormationGroup(
+                id = groupId,
+                side = side,
+                hull = null,
+                flagship = false,
+                initialCount = extraTurretsTotal,
+                survivingCount = extraTurretsSurviving,
+                visibleCount = visible,
+                baseFracX = 0.78f,
+                baseFracY = 0.50f,
+                weaponStyle = WeaponStyle.LASER,
+                instances = instances,
+            )
+        }
+    }
+
+    addSide(
+        side = BattleSide.ATTACKER,
+        surviving = report.survivingAttackerShips,
+        lost = report.attackerLosses.ships,
+        extraTurretsTotal = 0,
+        extraTurretsSurviving = 0,
     )
+    addSide(
+        side = BattleSide.DEFENDER,
+        surviving = report.survivingDefenderShips,
+        lost = report.defenderLosses.ships,
+        extraTurretsTotal = report.survivingDefenderTurrets + report.defenderLosses.orbitalDefenseUnits,
+        extraTurretsSurviving = report.survivingDefenderTurrets,
+    )
+    return result
+}
+
+/** [V63e] Генерирует детерминированный поток летящих трассеров строго между живыми кораблями. */
+private fun buildHoloVolleys(
+    report: BattleReport,
+    formation: List<HoloFormationGroup>,
+    visualOrbitalDurationMs: Long,
+): List<HoloVolley> {
+    val attackers = formation.filter { it.side == BattleSide.ATTACKER }.flatMap { group ->
+        group.instances.map { it to group.weaponStyle }
+    }
+    val defenders = formation.filter { it.side == BattleSide.DEFENDER }.flatMap { group ->
+        group.instances.map { it to group.weaponStyle }
+    }
+    if (attackers.isEmpty() || defenders.isEmpty()) return emptyList()
+    val seed = report.battleId.hashCode() and 0x7fffffff
+    val volleys = mutableListOf<HoloVolley>()
+    val startMs = (visualOrbitalDurationMs * 0.12f).toLong()
+    val endMs = (visualOrbitalDurationMs * 0.88f).toLong()
+    val stepMs = 175L
+    var tick = 0
+    var fireMs = startMs
+    while (fireMs <= endMs) {
+        val fromAttacker = tick % 2 == 0
+        val shooters = (if (fromAttacker) attackers else defenders).filter { (inst, _) ->
+            inst.destroyAtVisualMs == null || fireMs < inst.destroyAtVisualMs
+        }
+        val targets = (if (fromAttacker) defenders else attackers).filter { (inst, _) ->
+            inst.destroyAtVisualMs == null || fireMs < inst.destroyAtVisualMs
+        }
+        if (shooters.isNotEmpty() && targets.isNotEmpty()) {
+            val sIdx = (seed + tick * 7) % shooters.size
+            val tIdx = (seed + tick * 13 + 3) % targets.size
+            val (shooter, style) = shooters[sIdx]
+            val (target, _) = targets[tIdx]
+            val flightMs = when (style) {
+                WeaponStyle.MISSILE -> 430L
+                WeaponStyle.PLASMA -> 370L
+                else -> 320L
+            }
+            volleys += HoloVolley(
+                shooterId = shooter.id,
+                targetId = target.id,
+                fromSide = if (fromAttacker) BattleSide.ATTACKER else BattleSide.DEFENDER,
+                style = style,
+                fireMs = fireMs,
+                flightMs = flightMs,
+            )
+        }
+        tick++
+        fireMs += stepMs + ((seed + tick * 29) % 70).toLong()
+    }
+    return volleys
 }
 
 /** Нормированная позиция для старого реплея без манёвров. */
@@ -1213,20 +1540,37 @@ private fun buildHoloUnits(report: BattleReport, groundStartMs: Long?): List<Hol
     return result
 }
 
-/** Расширяющееся кольцо затухания уничтоженной единицы. */
+/** Расширяющееся кольцо затухания уничтоженной единицы с искрами. */
 private fun DrawScope.drawDestroyFlare(center: Offset, ageMillis: Long, tint: Color) {
     val age = (ageMillis.toFloat() / DESTROY_TRAIL_MS.toFloat()).coerceIn(0f, 1f)
+    val fade = 1f - age
     drawCircle(
-        color = VisorColors.Danger.copy(alpha = 0.85f * (1f - age)),
-        radius = 5.dp.toPx() + 13.dp.toPx() * age,
+        color = VisorColors.Danger.copy(alpha = 0.90f * fade),
+        radius = 5.dp.toPx() + 15.dp.toPx() * age,
         center = center,
         style = Stroke(1.8.dp.toPx()),
     )
     drawCircle(
-        color = tint.copy(alpha = 0.55f * (1f - age)),
-        radius = 2.5.dp.toPx() + 5.dp.toPx() * age,
+        color = HoloDefender.copy(alpha = 0.80f * fade),
+        radius = 2.dp.toPx() + 7.dp.toPx() * age,
         center = center,
     )
+    drawCircle(
+        color = Color.White.copy(alpha = 0.85f * fade * fade),
+        radius = 3.dp.toPx() * (1f - age * 0.5f),
+        center = center,
+    )
+    val sparkInner = 4.dp.toPx() + 6.dp.toPx() * age
+    val sparkOuter = 8.dp.toPx() + 13.dp.toPx() * age
+    for (s in 0 until 6) {
+        val ang = (Math.PI / 3.0 * s + 0.35).toFloat()
+        drawLine(
+            color = tint.copy(alpha = 0.75f * fade),
+            start = Offset(center.x + cos(ang) * sparkInner, center.y + sin(ang) * sparkInner),
+            end = Offset(center.x + cos(ang) * sparkOuter, center.y + sin(ang) * sparkOuter),
+            strokeWidth = 1.1.dp.toPx(),
+        )
+    }
 }
 
 /** Векторные силуэты классов на голограмме: носитель-флагман, эскорт, ПВО. */
@@ -1703,8 +2047,8 @@ fun BattleReplayScreen(
     LaunchedEffect(replay, paused, speed, recordTabActive) {
         if (!recordTabActive || paused) return@LaunchedEffect
         while (playbackMs < duration) {
-            delay(60L)
-            playbackMs = (playbackMs + 60L * speed).coerceAtMost(duration)
+            delay(33L)
+            playbackMs = (playbackMs + 33L * speed).coerceAtMost(duration)
         }
         paused = true
     }
