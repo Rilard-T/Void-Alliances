@@ -1991,21 +1991,57 @@ fun PlanetBaseSplitPanel(
                                         )
                                     }
                                 }
-                                // [V60a] Информационная часть карточки прокручивается
-                                // отдельно от закреплённой снизу кнопки `УЛУЧШИТЬ`.
-                                Column(
+                                // [V60a/V63g] Информационная часть карточки прокручивается
+                                // отдельно от закреплённой снизу кнопки `УЛУЧШИТЬ`, с
+                                // мягким нижним fade-градиентом и подсказкой, пока есть прокрутка.
+                                val slotDetailScroll = rememberScrollState()
+                                LaunchedEffect(selectedSlot.slotId) {
+                                    slotDetailScroll.scrollTo(0)
+                                }
+                                Box(
                                     Modifier
                                         .fillMaxWidth()
-                                        .weight(1f)
-                                        .verticalScroll(rememberScrollState())
-                                        // [V62e-7b] Запас над закреплённой кнопкой: строка «Снос:» не режется.
-                                        .padding(bottom = 24.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        .weight(1f),
                                 ) {
-                                    slotDetailContent(selectedSlot)
-                                    // [V63e] Запас в прокрутке, чтобы красная кнопка
-                                    // `СНЕСТИ ЗДАНИЕ` полностью уходила выше закреплённой кнопки апгрейда.
-                                    Spacer(Modifier.height(64.dp))
+                                    Column(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(slotDetailScroll)
+                                            // [V62e-7b] Запас над закреплённой кнопкой: строка «Снос:» не режется.
+                                            .padding(bottom = 24.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        slotDetailContent(selectedSlot)
+                                        // [V63e] Запас в прокрутке, чтобы красная кнопка
+                                        // `СНЕСТИ ЗДАНИЕ` полностью уходила выше закреплённой кнопки апгрейда.
+                                        Spacer(Modifier.height(64.dp))
+                                    }
+                                    if (slotDetailScroll.canScrollForward) {
+                                        Box(
+                                            Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .fillMaxWidth()
+                                                .height(28.dp)
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        colors = listOf(
+                                                            Color.Transparent,
+                                                            Color(0xFF0B1825).copy(alpha = 0.86f),
+                                                            Color(0xFF0A1622).copy(alpha = 0.96f),
+                                                        ),
+                                                    ),
+                                                ),
+                                            contentAlignment = Alignment.BottomCenter,
+                                        ) {
+                                            VisorText(
+                                                "▾ ПРОКРУТКА",
+                                                style = VisorType.micro.copy(fontSize = 8.5.sp, lineHeight = 10.sp),
+                                                color = VisorColors.AccentPrimary.copy(alpha = 0.86f),
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(bottom = 3.dp),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             if (onStartUpgrade != null) {

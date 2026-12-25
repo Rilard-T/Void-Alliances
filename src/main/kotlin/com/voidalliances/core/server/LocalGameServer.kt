@@ -178,6 +178,11 @@ class LocalGameServer(
                         ?: throw GameException(com.voidalliances.core.model.GameErrorCode.INVALID_REQUEST, "Админ-команды доступны только локальному серверу")
                     server.adminTriggerRaid(command.planetId, command.arrivalDelayMs)
                 }
+                is com.voidalliances.core.protocol.AdminApplyQaMidgamePresetCommand -> {
+                    val server = underlying as? LocalAuthoritativeServer
+                        ?: throw GameException(com.voidalliances.core.model.GameErrorCode.INVALID_REQUEST, "Админ-команды доступны только локальному серверу")
+                    server.adminApplyQaMidgamePreset(command.planetId)
+                }
                 is com.voidalliances.core.protocol.CreateAllianceCommand ->
                     underlying.createAlliance(command.name, command.tag)
                 is com.voidalliances.core.protocol.JoinAllianceCommand ->

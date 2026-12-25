@@ -326,6 +326,17 @@ data class AdminTriggerRaidCommand(
     val arrivalDelayMs: Long = 30_000L
 ) : PlayerCommand, AdminMarked
 
+/**
+ * [V63g] QA-пресет «Мидгейм» (только DEV MENU): ШТАБ домашней планеты ур. 4
+ * + 3 подряд завершённых записи постройки кораблей в журнал.
+ */
+@Serializable
+data class AdminApplyQaMidgamePresetCommand(
+    override val requestId: String = newRequestId(),
+    override val playerId: String? = null,
+    val planetId: String? = null
+) : PlayerCommand, AdminMarked
+
 /** Создать альянс. Имя и тег проверяются сервером. */
 @Serializable
 data class CreateAllianceCommand(

@@ -42,6 +42,7 @@ import com.voidalliances.core.net.GameApiService
 import com.voidalliances.core.protocol.AdminAddRareCurrencyCommand
 import com.voidalliances.core.protocol.AdminAddResourcesCommand
 import com.voidalliances.core.protocol.AdminAdjustTimersCommand
+import com.voidalliances.core.protocol.AdminApplyQaMidgamePresetCommand
 import com.voidalliances.core.protocol.AdminSpawnAnomalyCommand
 import com.voidalliances.core.protocol.AdminTriggerRaidCommand
 import com.voidalliances.core.protocol.CommandResult
@@ -287,6 +288,18 @@ fun DevMenuDialog(
                                 ),
                             )
                         },
+                        onApplyQaMidgame = {
+                            val homePlanet = state.planets.firstOrNull {
+                                it.ownerId == state.player.id &&
+                                    it.systemId == state.homeSystemIdOf(state.player.id)
+                            } ?: targetPlanet
+                            submitAdmin(
+                                "QA Мидгейм: ШТАБ 4 + 3 записи верфи (${homePlanet?.name ?: "дом"})",
+                                AdminApplyQaMidgamePresetCommand(
+                                    planetId = homePlanet?.id,
+                                ),
+                            )
+                        },
                     )
                     1 -> DevFactionTab(
                         state = state,
@@ -351,6 +364,7 @@ private fun DevResourcesTab(
     onAddCurrency: () -> Unit,
     onFastForward: () -> Unit,
     onResetTimers: () -> Unit,
+    onApplyQaMidgame: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         VisorText("РЕСУРСЫ И ВРЕМЯ", style = VisorType.micro, color = VisorColors.TextDim)
@@ -398,6 +412,14 @@ private fun DevResourcesTab(
                 modifier = Modifier.weight(1f).height(30.dp),
             )
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+        VisorText("QA-ПРЕСЕТЫ (ТОЛЬКО ТЕСТОВЫЙ СЕЙВ)", style = VisorType.micro, color = VisorColors.TextDim)
+        VisorButton(
+            label = "QA: МИДГЕЙМ (ШТАБ 4 + ВЕРФЬ)",
+            accent = VisorColors.AccentHighlight,
+            onClick = onApplyQaMidgame,
+            modifier = Modifier.fillMaxWidth().height(30.dp),
+        )
     }
 }
 

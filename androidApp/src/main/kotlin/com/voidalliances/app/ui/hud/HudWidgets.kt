@@ -182,8 +182,14 @@ object HudIcons {
 
 /** Иконка с заданным цветом. */
 @Composable
-fun HudGlyph(@DrawableRes icon: Int, size: Dp = 24.dp, tint: Color = HudColors.Accent, modifier: Modifier = Modifier) {
-    Image(painterResource(icon), null, modifier.size(size), colorFilter = ColorFilter.tint(tint))
+fun HudGlyph(
+    @DrawableRes icon: Int,
+    size: Dp = 24.dp,
+    tint: Color = HudColors.Accent,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = defaultHudAssetContentDescription(icon),
+) {
+    Image(painterResource(icon), contentDescription, modifier.size(size), colorFilter = ColorFilter.tint(tint))
 }
 
 /** Та же иконка, но из библиотеки `ImageVector` (`VisorIcons`). */

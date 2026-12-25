@@ -1289,5 +1289,77 @@ class LocalAuthoritativeServerTest {
         assertFalse(returnEvent.detail.contains("HELIOS PRIME", ignoreCase = true), returnEvent.detail)
         assertTrue(returnEvent.detail.contains("×"), returnEvent.detail)
     }
+
+    @Test
+    fun `peaceful anomaly launch logs RAZVEDKA instead of ATAKA and matches completion entry`() = runTest {
+        val base = server().getPlayerState()
+        val home = base.planet("planet_helios")!!
+        val interceptor = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
+        val peacefulAnomaly = SpaceAnomaly(
+            id = "anom_peaceful_log_v63g",
+            systemId = home.systemId,
+            type = AnomalyType.ASTEROID_CACHE,
+            expiresAt = now + 60 * 60_000L,
+            riskLevel = 1,
+            stages = 1,
+            guardFleet = emptyMap(),
+            rewardResources = Resources(metal = 600.0, gas = 300.0, crystals = 90.0),
+            guaranteedVoidCores = 5L,
+            guardFaction = Faction.PIRATES
+        )
+        assertTrue(peacefulAnomaly.isPeaceful)
+        val seeded = base.copy(
+            anomalies = listOf(peacefulAnomaly),
+            planets = base.planets.map { planet ->
+                if (planet.id == home.id) {
+                    planet.copy(stationedFleet = mapOf(interceptor to 2))
+                } else {
+                    planet
+                }
+            }
+        )
+        val game = LocalAuthoritativeServer(clock = { now }, seed = seeded)
+
+        val launched = game.raidAnomaly(
+            com.voidalliances.core.net.RaidAnomalyRequest(
+                originPlanetId = home.id,
+                anomalyId = peacefulAnomaly.id,
+                ships = mapOf(interceptor to 2)
+            )
+        )
+        val expectedTitle = "РАЗВЕДКА: ${peacefulAnomaly.type.displayName.uppercase()}"
+        val launchEvent = launched.empireEvents.last { it.kind == EmpireEventKind.FLEET_LAUNCHED }
+        assertEquals(expectedTitle, launchEvent.title)
+        assertFalse(launchEvent.title.startsWith("АТАКА"), launchEvent.title)
+
+        val mission = launched.fleets.single()
+        advanceTo(game, mission.arrivalTime)
+        val orbitEnds = game.getPlayerState().mission(mission.missionId)!!.orbitEndsAt
+        advanceTo(game, orbitEnds)
+
+        val completed = game.getPlayerState()
+        val scoutEvent = completed.empireEvents.last { it.kind == EmpireEventKind.ANOMALY_SCOUTED }
+        assertEquals(expectedTitle, scoutEvent.title)
+    }
+
+    @Test
+    fun `qa midgame preset sets home HQ to level 4 and adds 3 consecutive ship built records`() = runTest {
+        val base = server().getPlayerState()
+        val home = base.planet("planet_helios")!!
+        val game = LocalAuthoritativeServer(clock = { now }, seed = base)
+
+        val updated = game.adminApplyQaMidgamePreset(home.id)
+        val updatedHome = updated.planet(home.id)!!
+        assertTrue(updatedHome.hqLevel >= 4, "Home HQ should be >= 4, got ${updatedHome.hqLevel}")
+
+        val shipBuiltIndices = updated.empireEvents.mapIndexedNotNull { idx, evt ->
+            if (evt.kind == EmpireEventKind.SHIP_BUILT && evt.planetId == updatedHome.id) idx else null
+        }.takeLast(3)
+        assertEquals(3, shipBuiltIndices.size)
+        assertEquals(listOf(shipBuiltIndices[0], shipBuiltIndices[0] + 1, shipBuiltIndices[0] + 2), shipBuiltIndices)
+        val tail = shipBuiltIndices.map { updated.empireEvents[it] }
+        assertTrue(tail.all { it.title == tail.first().title })
+        assertTrue(tail.all { it.detail.endsWith("ШТ.") })
+    }
 }
 

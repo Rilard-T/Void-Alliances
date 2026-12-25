@@ -2297,6 +2297,68 @@ class LocalAuthoritativeServer(
     }
 
     /**
+     * [V63g] QA-пресет «Мидгейм» (только DEV MENU): выставляет ШТАБ домашней планеты
+     * не ниже ур. 4 (открывает чип `ВАРП-МАЯК · ПОСТРОИТЬ`) и добавляет 3 подряд
+     * завершённых записи верфи `SHIP_BUILT` в журнал для проверки группировки `N ШТ.`.
+     */
+    suspend fun adminApplyQaMidgamePreset(
+        planetId: String? = null
+    ): GameState = mutate { current, now ->
+        val homeSystemId = current.homeSystemIdOf(current.player.id)
+        val homePlanet = planetId?.let { id ->
+            current.planet(id)?.takeIf { it.ownerId == current.player.id }
+        } ?: current.planets.firstOrNull {
+            it.ownerId == current.player.id && (homeSystemId == null || it.systemId == homeSystemId)
+        } ?: current.planets.firstOrNull { it.ownerId == current.player.id }
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Домашняя планета игрока не найдена")
+
+        val hqSlotIdx = homePlanet.slots.indexOfFirst { it.type == BuildingType.HQ }
+        val updatedSlots = if (hqSlotIdx >= 0) {
+            homePlanet.slots.mapIndexed { idx, slot ->
+                if (idx == hqSlotIdx) {
+                    slot.copy(
+                        level = maxOf(slot.level, 4),
+                        upgradeCompletesAt = null,
+                        integrity = 100
+                    )
+                } else {
+                    slot
+                }
+            }
+        } else {
+            homePlanet.slots.mapIndexed { idx, slot ->
+                if (idx == 0) {
+                    slot.copy(
+                        type = BuildingType.HQ,
+                        level = 4,
+                        upgradeCompletesAt = null,
+                        integrity = 100
+                    )
+                } else {
+                    slot
+                }
+            }
+        }
+        val updatedHome = homePlanet.copy(slots = updatedSlots)
+        val qaShipTitle = "ВЕРФЬ: ${ShipClass.INTERCEPTOR.displayName}"
+        val qaShipEvents = listOf(2, 3, 1).mapIndexed { index, qty ->
+            EmpireEvent(
+                id = "evt_${UUID.randomUUID()}",
+                timestamp = now - (2 - index) * 1_000L,
+                kind = EmpireEventKind.SHIP_BUILT,
+                title = qaShipTitle,
+                detail = "$qty ШТ.",
+                planetId = updatedHome.id
+            )
+        }
+        current
+            .replacePlanet(updatedHome)
+            .copy(
+                empireEvents = (current.empireEvents + qaShipEvents).takeLast(80)
+            )
+    }
+
+    /**
      * Запланировать пиратский налёт на выбранную планету (только dev/admin).
      * При [arrivalDelayMs] > 0 создаёт видимый [ActiveRaid] с предупреждением и обратным
      * отсчётом до прибытия; при `0` рассчитывает прибытие мгновенно.
@@ -2639,6 +2701,13 @@ class LocalAuthoritativeServer(
             targetSystemId = targetSystemId
         )
 
+        // [V63g] Мирные аномалии пишутся в стартовый журнал как `РАЗВЕДКА: <название>`,
+        // совпадая с бейджем полёта и итоговой записью `ANOMALY_SCOUTED`.
+        val launchTitle = if (isPeacefulAnomaly) {
+            "РАЗВЕДКА: ${(targetDisplayName ?: targetSystemId).uppercase()}"
+        } else {
+            "${request.missionType.displayName.uppercase()}: ${targetDisplayName ?: targetSystemId}"
+        }
         return current
             .replacePlanet(
                 origin.copy(
@@ -2656,7 +2725,7 @@ class LocalAuthoritativeServer(
                     id = "evt_${UUID.randomUUID()}",
                     timestamp = now,
                     kind = EmpireEventKind.FLEET_LAUNCHED,
-                    title = "${request.missionType.displayName.uppercase()}: ${targetDisplayName ?: targetSystemId}",
+                    title = launchTitle,
                     detail = "ИЗ ${origin.name.uppercase()} · ${missionShips.values.sum()} КОР. · ${travelSeconds}С",
                     planetId = origin.id,
                     anomalyId = targetAnomaly?.id

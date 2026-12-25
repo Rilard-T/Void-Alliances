@@ -83,6 +83,7 @@ import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.net.RaidAnomalyRequest
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RookieShield
+import com.voidalliances.core.render.SystemTapResolver
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.RepeatMode
@@ -144,6 +145,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -217,6 +219,9 @@ private const val REMOTE_DRAWER_EXIT_MS = 200L
 
 /** [V55] Хвост отлёта камеры с планеты (совпадает с `BASE_EXIT_MS`): скрывает ПРОЛОГ/ромбы на время отлёта. */
 private const val PLANET_DEPARTURE_MS = 420L
+
+/** [V63g] Гарантированное видимое время показа плашки «БОЙ ЗАВЕРШЁН · ОТКРЫТЬ ОТЧЁТ →», мс. */
+private const val BATTLE_BANNER_DURATION_MS = 10_000L
 
 /**
  * Корневой экран Void Alliances.
@@ -361,6 +366,8 @@ fun VoidAlliancesApp(
     // Отчёт ждёт закрытия активной модалки/шторки, не всплывая поверх действия игрока.
     var pendingBattleSummary by remember { mutableStateOf<BattleReport?>(null) }
     var battleBannerReport by remember { mutableStateOf<BattleReport?>(null) }
+    // [V63g] Оставшееся видимое время жизни плашки боя (мс): не сгорает, пока открыта модалка.
+    var battleBannerRemainingMs by remember { mutableLongStateOf(0L) }
     var dismissedMissionIds by remember { mutableStateOf(emptySet<String>()) }
     var dismissedReportIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val seenReportIds = remember {
@@ -424,6 +431,7 @@ fun VoidAlliancesApp(
             DevLog.info("Battle", "Report ${newest.battleId}: winner=${newest.winnerId ?: "none"}, captured=${newest.isPlanetCaptured}")
             TacticalAudioEngine.play(TacticalSound.ALERT_PING)
             battleBannerReport = newest
+            battleBannerRemainingMs = BATTLE_BANNER_DURATION_MS
             if (newest.isPlanetCaptured) {
                 val capturedPlanet = state.planet(newest.planetId)
                 if (capturedPlanet != null) {
@@ -445,14 +453,6 @@ fun VoidAlliancesApp(
             }
             // [V62e-8] Без промежуточного авто-попапа: кликабельная плашка
             // «БОЙ ЗАВЕРШЁН · ОТЧЁТ» ведёт сразу в единый экран «ОТЧЁТ | ЗАПИСЬ».
-        }
-    }
-    // [V63e] Автоскрытие центральной плашки боя через ~9.5 сек.
-    LaunchedEffect(battleBannerReport?.battleId) {
-        val reportId = battleBannerReport?.battleId ?: return@LaunchedEffect
-        delay(9_500L)
-        if (battleBannerReport?.battleId == reportId) {
-            battleBannerReport = null
         }
     }
     LaunchedEffect(error) {
@@ -501,6 +501,34 @@ fun VoidAlliancesApp(
         showPrologue || showBaseSlots || showEmpireOverview || orbitFlagshipRenameTarget != null ||
         showExitConfirm || !state.profileInitialized
     val overlayOpen = modalOpen || drawerOpen
+    // [V63g] Центральная плашка боя держится гарантированные 10 с реального ВИДИМОГО показа:
+    // таймер не сгорает, пока плашка скрыта за модалкой/DEV MENU, и не сбрасывается на смене фаз флота.
+    val battleBannerVisible = battleBannerReport != null &&
+        visorVisible && battleSummaryReport == null && activeReplay == null && !modalOpen
+    LaunchedEffect(battleBannerReport?.battleId, battleBannerVisible) {
+        val reportId = battleBannerReport?.battleId ?: return@LaunchedEffect
+        if (!battleBannerVisible) return@LaunchedEffect
+        val waitMs = battleBannerRemainingMs.coerceAtLeast(0L)
+        if (waitMs <= 0L) {
+            if (battleBannerReport?.battleId == reportId) {
+                battleBannerReport = null
+            }
+            return@LaunchedEffect
+        }
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        try {
+            delay(waitMs)
+            if (battleBannerReport?.battleId == reportId) {
+                battleBannerRemainingMs = 0L
+                battleBannerReport = null
+            }
+        } finally {
+            if (battleBannerReport?.battleId == reportId) {
+                val elapsed = (android.os.SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+                battleBannerRemainingMs = (waitMs - elapsed).coerceAtLeast(0L)
+            }
+        }
+    }
     // Отложенный отчёт боя открывается сам только после закрытия чужих модалок/шторки.
     LaunchedEffect(pendingBattleSummary, overlayOpen, activeReplay) {
         val pending = pendingBattleSummary
@@ -780,7 +808,10 @@ fun VoidAlliancesApp(
                 if (replay.report.battleId !in dismissedReportIds) {
                     dismissedReportIds = dismissedReportIds + replay.report.battleId
                 }
-                if (battleBannerReport?.battleId == replay.report.battleId) battleBannerReport = null
+                if (battleBannerReport?.battleId == replay.report.battleId) {
+                    battleBannerReport = null
+                    battleBannerRemainingMs = 0L
+                }
             }
             activeReplay = null
             battleSummaryReport = null
@@ -794,7 +825,10 @@ fun VoidAlliancesApp(
                 if (report.battleId !in dismissedReportIds) {
                     dismissedReportIds = dismissedReportIds + report.battleId
                 }
-                if (battleBannerReport?.battleId == report.battleId) battleBannerReport = null
+                if (battleBannerReport?.battleId == report.battleId) {
+                    battleBannerReport = null
+                    battleBannerRemainingMs = 0L
+                }
             }
             battleSummaryReport = null
             return true
@@ -1000,6 +1034,12 @@ fun VoidAlliancesApp(
                             onPlanetFromMap(planet)
                         }
                     },
+                    onAnomalyTap = { anomaly ->
+                        if (focusedPlanetId == null && pendingRemoteExitId == null) {
+                            clearSelection()
+                            selectedAnomalyId = anomaly.id
+                        }
+                    },
                     suppressBackgroundTap = focusedPlanetId != null || pendingRemoteExitId != null,
                     renderPaused = modalOpen || scale == MapScale.GALAXY,
                     pullBackToken = if (scale == MapScale.BASE || focusedPlanetId != null) 0 else systemPullBackToken,
@@ -1117,7 +1157,7 @@ fun VoidAlliancesApp(
                                     selectedAnomalyId = anomaly.id
                                 },
                                 now = now,
-                                modifier = Modifier.fillMaxSize().zIndex(2f),
+                                modifier = Modifier.fillMaxSize().zIndex(2.2f),
                             )
                         }
                     }
@@ -3454,10 +3494,10 @@ fun VoidAlliancesApp(
                 }
             }
 
-            // [V63e] Единая заметная стеклянная плашка «БОЙ ЗАВЕРШЁН · ОТКРЫТЬ ОТЧЁТ →»
-            // по центру сверху (под полосой ресурсов) на ~9.5 сек.
+            // [V63e/V63g] Единая заметная стеклянная плашка «БОЙ ЗАВЕРШЁН · ОТКРЫТЬ ОТЧЁТ →»
+            // по центру сверху (под полосой ресурсов) на гарантированные 10 сек видимого показа.
             battleBannerReport?.let { latestReport ->
-                if (visorVisible && battleSummaryReport == null && activeReplay == null && !modalOpen) {
+                if (battleBannerVisible) {
                     val won = latestReport.winnerId == state.player.id
                     val bannerAccent = if (won) VisorColors.AccentHighlight else VisorColors.Danger
                     val bannerShape = RoundedCornerShape(10.dp)
@@ -3483,6 +3523,7 @@ fun VoidAlliancesApp(
                                         dismissedReportIds = dismissedReportIds + latestReport.battleId
                                     }
                                     battleBannerReport = null
+                                    battleBannerRemainingMs = 0L
                                     pendingBattleSummary = null
                                     battleSummaryReport = null
                                     activeReplay = latestReport.toReplay()
@@ -3522,6 +3563,7 @@ fun VoidAlliancesApp(
                                         dismissedReportIds = dismissedReportIds + latestReport.battleId
                                     }
                                     battleBannerReport = null
+                                    battleBannerRemainingMs = 0L
                                     pendingBattleSummary = null
                                 },
                                 modifier = Modifier
@@ -4152,6 +4194,7 @@ fun VoidAlliancesApp(
                                 }
                                 if (battleBannerReport?.battleId == report.battleId) {
                                     battleBannerReport = null
+                                    battleBannerRemainingMs = 0L
                                 }
                                 battleSummaryReport = null
                             },
@@ -4178,6 +4221,7 @@ fun VoidAlliancesApp(
                                 }
                                 if (battleBannerReport?.battleId == replay.report.battleId) {
                                     battleBannerReport = null
+                                    battleBannerRemainingMs = 0L
                                 }
                                 activeReplay = null
                                 battleSummaryReport = null
@@ -5874,9 +5918,10 @@ private fun SystemAnomalyHoloLayer(
             val alertColor = if (anomaly.isPeaceful) VisorColors.XylarAccent else VisorColors.ProgressAttack
             val currentAnomaly by rememberUpdatedState(anomaly)
             val currentOnAnomaly by rememberUpdatedState(onAnomaly)
+            val coreTapDp = SystemTapResolver.ANOMALY_HOLO_CORE_TAP_DP.dp
             Box(
                 modifier = Modifier
-                    .offset(x = posX - 110.dp, y = posY - 8.dp)
+                    .offset(x = posX - 110.dp, y = posY - coreTapDp / 2)
                     .width(220.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
@@ -5888,35 +5933,43 @@ private fun SystemAnomalyHoloLayer(
                             detectTapGestures { currentOnAnomaly(currentAnomaly) }
                         },
                 ) {
-                    // [V50] Двойные ромбы аномалий уменьшены на ~33%.
-                    Canvas(Modifier.size(16.dp)) {
-                        val c = Offset(size.width / 2f, size.height / 2f)
-                        val half = size.width / 2f
-                        val diamond = Path().apply {
-                            moveTo(c.x, 0f)
-                            lineTo(size.width, c.y)
-                            lineTo(c.x, size.height)
-                            lineTo(0f, c.y)
-                            close()
-                        }
-                        drawPath(diamond, color = anomalyColor.copy(alpha = 0.14f))
-                        drawPath(diamond, color = anomalyColor, style = Stroke(1.4.dp.toPx()))
-                        val inner = half * 0.46f
-                        drawLine(anomalyColor.copy(alpha = 0.55f), Offset(c.x - inner, c.y), Offset(c.x + inner, c.y), 1.dp.toPx())
-                        drawLine(anomalyColor.copy(alpha = 0.55f), Offset(c.x, c.y - inner), Offset(c.x, c.y + inner), 1.dp.toPx())
-                        drawCircle(alertColor, radius = 2.4.dp.toPx(), center = c)
-                        if (!anomaly.isPeaceful) {
-                            drawCircle(
-                                color = alertColor,
-                                radius = 1.8.dp.toPx(),
-                                center = Offset(size.width * 0.76f, size.height * 0.24f),
-                            )
+                    // [V50/V63g] Визуальный ромб остаётся компактным (16 dp),
+                    // но центрирован в комфортном мобильном тач-хитбоксе 36×36 dp
+                    // поверх слоя бейджей (`zIndex 2.2f`); внешний радиус 34 dp
+                    // добирается умным 3D-хит-тестом `StarSystemRenderer.findTapTarget`.
+                    Box(
+                        modifier = Modifier.size(coreTapDp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(Modifier.size(16.dp)) {
+                            val c = Offset(size.width / 2f, size.height / 2f)
+                            val half = size.width / 2f
+                            val diamond = Path().apply {
+                                moveTo(c.x, 0f)
+                                lineTo(size.width, c.y)
+                                lineTo(c.x, size.height)
+                                lineTo(0f, c.y)
+                                close()
+                            }
+                            drawPath(diamond, color = anomalyColor.copy(alpha = 0.14f))
+                            drawPath(diamond, color = anomalyColor, style = Stroke(1.4.dp.toPx()))
+                            val inner = half * 0.46f
+                            drawLine(anomalyColor.copy(alpha = 0.55f), Offset(c.x - inner, c.y), Offset(c.x + inner, c.y), 1.dp.toPx())
+                            drawLine(anomalyColor.copy(alpha = 0.55f), Offset(c.x, c.y - inner), Offset(c.x, c.y + inner), 1.dp.toPx())
+                            drawCircle(alertColor, radius = 2.4.dp.toPx(), center = c)
+                            if (!anomaly.isPeaceful) {
+                                drawCircle(
+                                    color = alertColor,
+                                    radius = 1.8.dp.toPx(),
+                                    center = Offset(size.width * 0.76f, size.height * 0.24f),
+                                )
+                            }
                         }
                     }
                     if (selected) {
                         Box(
                             Modifier
-                                .padding(top = 4.dp)
+                                .padding(top = 0.dp)
                                 .widthIn(max = 220.dp)
                                 .background(VisorColors.Panel.copy(alpha = 0.90f), RoundedCornerShape(2.dp))
                                 .border(1.dp, anomalyColor.copy(alpha = 0.70f), RoundedCornerShape(2.dp))

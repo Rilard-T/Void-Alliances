@@ -9,10 +9,13 @@ import com.voidalliances.app.render.CrossSystemLeg
 import com.voidalliances.app.render.StarSystemRenderer
 import com.voidalliances.app.render.StarSystemScene
 import com.voidalliances.app.render.SystemCameraFocus
+import com.voidalliances.app.render.SystemTapTarget
 import com.voidalliances.app.ui.hud.HudTunerConfig
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.SpaceAnomaly
+import com.voidalliances.core.render.SystemTapResolver
 import android.content.Context
 import android.graphics.PixelFormat
 import android.opengl.GLSurfaceView
@@ -55,6 +58,8 @@ fun StarSystem3DView(
     suppressBackgroundTap: Boolean = false,
     // [V24-07] Тап по диску планеты (с запасом по экранному радиусу) выбирает её.
     onPlanetTap: (Planet) -> Unit = {},
+    // [V63g] Тап по маркеру/ромбу аномалии (с увеличенным комфортным хитбоксом и приоритетом).
+    onAnomalyTap: (SpaceAnomaly) -> Unit = {},
     // [T1] Полная пауза отрисовки: открыта полноэкранная модалка поверх сцены.
     renderPaused: Boolean = false,
     // [V20-07] Ненулевое значение запускает плавный отлёт камеры в обзор
@@ -211,6 +216,7 @@ fun StarSystem3DView(
     LaunchedEffect(tuner, glView) { glView?.applyTuner(tuner) }
     val currentOnBackgroundTap by rememberUpdatedState(onBackgroundTap)
     val currentOnPlanetTap by rememberUpdatedState(onPlanetTap)
+    val currentOnAnomalyTap by rememberUpdatedState(onAnomalyTap)
     val currentSuppressBackgroundTap by rememberUpdatedState(suppressBackgroundTap)
     // [V24-01] Освобождаем ровно тот рендерер, который принадлежит этому view.
     // Раньше эффект перезапускался на смене `glView` и мог освободить уже новый
@@ -246,12 +252,14 @@ fun StarSystem3DView(
                     glView = it
                     it.onBackgroundTap = { if (!currentSuppressBackgroundTap) currentOnBackgroundTap() }
                     it.onPlanetTap = { planet -> currentOnPlanetTap(planet) }
+                    it.onAnomalyTap = { anomaly -> currentOnAnomalyTap(anomaly) }
                     it.renderPaused = renderPaused
                 }
             },
             update = {
                 it.onBackgroundTap = { if (!currentSuppressBackgroundTap) currentOnBackgroundTap() }
                 it.onPlanetTap = { planet -> currentOnPlanetTap(planet) }
+                it.onAnomalyTap = { anomaly -> currentOnAnomalyTap(anomaly) }
                 it.renderPaused = renderPaused
             },
             modifier = modifier,
@@ -267,9 +275,13 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
 
     var onBackgroundTap: () -> Unit = {}
     var onPlanetTap: (Planet) -> Unit = {}
+    var onAnomalyTap: (SpaceAnomaly) -> Unit = {}
 
     /** [V24-07] Комфортный запас тапа вокруг диска планеты, px. */
     private val comfortTapPx = 14f * resources.displayMetrics.density
+
+    /** [V63g] Комфортный радиус тапа по компактной аномалии под палец, px. */
+    private val anomalyComfortTapPx = SystemTapResolver.ANOMALY_TAP_COMFORT_DP * resources.displayMetrics.density
 
     // Пиковый жест (pinch) не должен превращаться во флинг камеры: иначе после
     // отпускания пальцев система «прокручивается» и планеты уезжают с экрана.
@@ -474,11 +486,15 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
                     val vx = velocityTracker?.xVelocity ?: 0f
                     val vy = velocityTracker?.yVelocity ?: 0f
                     if (event.actionMasked == MotionEvent.ACTION_UP && !moved) {
-                        // [V24-07] Сначала диск планеты (с запасом), затем космос.
+                        // [V63g] Единый умный хит-тест: аномалия (с увеличенным радиусом и
+                        // приоритетом в пересечении) vs планета, затем фон космоса.
                         // [V50] В планетарном зуме тап по космосу игнорируется:
                         // функцию отлёта выполняет только HUD-кнопка/Back/док.
-                        val planet = renderer.findPlanetAtTap(tapX, tapY, comfortTapPx)
-                        if (planet != null) onPlanetTap(planet) else onBackgroundTap()
+                        when (val target = renderer.findTapTarget(tapX, tapY, comfortTapPx, anomalyComfortTapPx)) {
+                            is SystemTapTarget.AnomalyTarget -> onAnomalyTap(target.anomaly)
+                            is SystemTapTarget.PlanetTarget -> onPlanetTap(target.planet)
+                            null -> onBackgroundTap()
+                        }
                     } else {
                         renderer.fling(vx, vy)
                     }

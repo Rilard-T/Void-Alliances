@@ -28,7 +28,9 @@ import com.voidalliances.core.model.StarSystem
 import com.voidalliances.core.model.WarpBeaconState
 import com.voidalliances.core.model.WarpJumpWindow
 import com.voidalliances.core.raid.RaidIntel
+import com.voidalliances.core.render.SystemTapResolver
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -76,6 +78,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -100,7 +103,11 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
@@ -820,6 +827,22 @@ fun SystemMapLayer(
         val anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
         val missions = state.missionsInSystem(activeSystemId)
         val stationedFleetPlanets = state.stationedFleetPlanetsInSystem(activeSystemId)
+        val anomalyComfortPx = with(density) { SystemTapResolver.ANOMALY_TAP_COMFORT_DP.dp.toPx() }
+        val anomalyCandidates = anomalies.mapIndexedNotNull { aIdx, _ ->
+            val aProjIdx = planets.size + aIdx
+            if (projection != null && frame.size >= aProjIdx * 3 + 3 && frame[aProjIdx * 3 + 2] > 0.5f) {
+                SystemTapResolver.AnomalyCandidate(
+                    index = aIdx,
+                    x = frame[aProjIdx * 3],
+                    y = frame[aProjIdx * 3 + 1],
+                )
+            } else {
+                null
+            }
+        }
+        val latestAnomalies by rememberUpdatedState(anomalies)
+        val latestAnomalyCandidates by rememberUpdatedState(anomalyCandidates)
+        val latestOnAnomaly by rememberUpdatedState(onAnomaly)
 
         if (showLabels) {
             // [MAP-03] Подписи планет в плотных системах не должны наезжать друг
@@ -947,6 +970,11 @@ fun SystemMapLayer(
                         blurRadius = 5f,
                     ),
                 )
+                var labelRowOffset by remember(p.id) { mutableStateOf(Offset.Zero) }
+                val latestLabelBoxLeftPx by rememberUpdatedState(with(density) { boxLeftX.toPx() })
+                val latestLabelBoxTopPx by rememberUpdatedState(with(density) { clampedTop.toPx() })
+                val latestPlanetCenterX by rememberUpdatedState(with(density) { posX.toPx() })
+                val latestPlanetCenterY by rememberUpdatedState(with(density) { posY.toPx() })
                 Box(
                     Modifier
                         .offset(x = boxLeftX, y = clampedTop)
@@ -958,7 +986,27 @@ fun SystemMapLayer(
                         Modifier
                             .wrapContentWidth()
                             .heightIn(min = 22.dp)
-                            .pointerInput(p.id) { detectTapGestures { currentOnPlanet(currentPlanet) } }
+                            .onGloballyPositioned { labelRowOffset = it.positionInParent() }
+                            .pointerInput(p.id) {
+                                detectTapGestures { tapOffset ->
+                                    val tapX = latestLabelBoxLeftPx + labelRowOffset.x + tapOffset.x
+                                    val tapY = latestLabelBoxTopPx + labelRowOffset.y + tapOffset.y
+                                    val anomalyIdx = SystemTapResolver.pickAnomalyOverBadge(
+                                        tapX = tapX,
+                                        tapY = tapY,
+                                        badgeCenterX = latestPlanetCenterX,
+                                        badgeCenterY = latestPlanetCenterY,
+                                        anomalies = latestAnomalyCandidates,
+                                        anomalyComfortPx = anomalyComfortPx,
+                                    )
+                                    val hitAnomaly = latestAnomalies.getOrNull(anomalyIdx)
+                                    if (hitAnomaly != null) {
+                                        latestOnAnomaly(hitAnomaly)
+                                    } else {
+                                        currentOnPlanet(currentPlanet)
+                                    }
+                                }
+                            }
                             .padding(horizontal = 2.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1267,13 +1315,36 @@ fun SystemMapLayer(
                 ) + 18.dp
                 // [V62e-7a] Увеличенная зона тапа 80×48 dp: визуальная плашка
                 // остаётся 64×36 dp, но тап срабатывает стабильно с первого раза.
+                // [V63g] При пересечении с компактной аномалией тап ближе к ней
+                // отдаётся аномалии, не ломая обычный тап по флагману.
+                val latestFleetBoxLeftPx by rememberUpdatedState(with(density) { (fleetMarkerX - 40.dp).toPx() })
+                val latestFleetBoxTopPx by rememberUpdatedState(with(density) { (fleetMarkerY - 24.dp).toPx() })
+                val latestFleetCenterPxX by rememberUpdatedState(with(density) { fleetMarkerX.toPx() })
+                val latestFleetCenterPxY by rememberUpdatedState(with(density) { fleetMarkerY.toPx() })
                 Box(
                     Modifier
                         .offset(x = fleetMarkerX - 40.dp, y = fleetMarkerY - 24.dp)
                         .width(80.dp)
                         .height(48.dp)
                         .pointerInput(planet.id) {
-                            detectTapGestures { currentOnStationed(currentPlanet) }
+                            detectTapGestures { tapOffset ->
+                                val tapX = latestFleetBoxLeftPx + tapOffset.x
+                                val tapY = latestFleetBoxTopPx + tapOffset.y
+                                val anomalyIdx = SystemTapResolver.pickAnomalyOverBadge(
+                                    tapX = tapX,
+                                    tapY = tapY,
+                                    badgeCenterX = latestFleetCenterPxX,
+                                    badgeCenterY = latestFleetCenterPxY,
+                                    anomalies = latestAnomalyCandidates,
+                                    anomalyComfortPx = anomalyComfortPx,
+                                )
+                                val hitAnomaly = latestAnomalies.getOrNull(anomalyIdx)
+                                if (hitAnomaly != null) {
+                                    latestOnAnomaly(hitAnomaly)
+                                } else {
+                                    currentOnStationed(currentPlanet)
+                                }
+                            }
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1406,13 +1477,14 @@ fun SystemAnomalyLayer(
             val currentAnomaly by rememberUpdatedState(a)
             val currentOnAnomaly by rememberUpdatedState(onAnomaly)
             Box(
-                // [V62e-4c] Экранный биллборд: фиксированный размер в dp, без
-                // перспективного сплющивания. Центр значка совпадает с точкой проекции.
+                // [V62e-4c/V63g] Экранный биллборд: фиксированный размер в dp с
+                // комфортным мобильным хитбоксом (не менее 56 dp по вертикали).
                 Modifier
-                    .offset(x = cx - 58.dp, y = cy - 16.dp)
+                    .offset(x = cx - 58.dp, y = cy - 24.dp)
                     .width(116.dp)
+                    .heightIn(min = 56.dp)
                     .pointerInput(a.id) { detectTapGestures { currentOnAnomaly(currentAnomaly) } },
-                contentAlignment = Alignment.TopCenter,
+                contentAlignment = Alignment.Center,
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1914,6 +1986,8 @@ fun GalaxyMapLayer(
     // Камера: панорамирование и зум по всей рабочей области экрана.
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var zoomScale by remember { mutableStateOf(1f) }
+    val galaxyScope = rememberCoroutineScope()
+    var cameraAnimJob by remember { mutableStateOf<Job?>(null) }
     // Навигация: поиск, закладки, перебор домашней системы и колоний.
     var navTab by remember { mutableStateOf(GalaxyNavTab.SEARCH) }
     var navOpen by remember { mutableStateOf(false) }
@@ -2347,11 +2421,8 @@ fun GalaxyMapLayer(
             return Offset(view.left + view.width * 0.5f, view.top + view.height * 0.5f)
         }
 
-        /** Центрирование камеры на системе (повторное нажатие ДОМ ведёт к следующей колонии). */
-        fun centerOnSystem(system: StarSystem, targetZoom: Float) {
-            if (maxWPx <= 1f || maxHPx <= 1f) return
-            val w = maxWPx
-            val h = maxHPx
+        /** Целевой clamped `panOffset` для центрирования камеры на системе [system]. */
+        fun targetPanForSystem(system: StarSystem, w: Float, h: Float, targetZoom: Float): Offset {
             val nx = ((system.x - bounds[0]) / (bounds[1] - bounds[0]).coerceAtLeast(1e-3)).coerceIn(0.0, 1.0)
             val ny = ((system.y - bounds[2]) / (bounds[3] - bounds[2]).coerceAtLeast(1e-3)).coerceIn(0.0, 1.0)
             val view = galaxySafeRect(w, h)
@@ -2363,17 +2434,52 @@ fun GalaxyMapLayer(
             val cy = view.top + view.height * 0.5f
             // [V55] Точная формула центрирования: `cx + (baseX - cx) * z + pan.x == cx`
             // => `pan.x = -(baseX - cx) * z`, затем кламп в допустимых границах.
-            val safeTargetZoom = targetZoom.coerceIn(GALAXY_MIN_SCALE, maxGalaxyScale)
-            zoomScale = safeTargetZoom
-            panOffset = clampGalaxyPan(
+            return clampGalaxyPan(
                 Offset(
-                    x = -(baseX - cx) * safeTargetZoom,
-                    y = -(baseY - cy) * safeTargetZoom,
+                    x = -(baseX - cx) * targetZoom,
+                    y = -(baseY - cy) * targetZoom,
                 ),
                 w,
                 h,
-                safeTargetZoom,
+                targetZoom,
             )
+        }
+
+        /** Плавное центрирование камеры на системе (при повторном нажатии ДОМ на SOL открывается система). */
+        fun centerOnSystem(system: StarSystem, targetZoom: Float, smooth: Boolean = true) {
+            if (maxWPx <= 1f || maxHPx <= 1f) return
+            val w = maxWPx
+            val h = maxHPx
+            val safeTargetZoom = targetZoom.coerceIn(GALAXY_MIN_SCALE, maxGalaxyScale)
+            val targetPan = targetPanForSystem(system, w, h, safeTargetZoom)
+            cameraAnimJob?.cancel()
+            if (!smooth) {
+                zoomScale = safeTargetZoom
+                panOffset = targetPan
+                return
+            }
+            val startZoom = zoomScale.takeIf { it.isFinite() }
+                ?.coerceIn(GALAXY_MIN_SCALE, maxGalaxyScale) ?: 1f
+            val startPan = clampGalaxyPan(panOffset, w, h, startZoom)
+            cameraAnimJob = galaxyScope.launch {
+                animate(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 260),
+                ) { t, _ ->
+                    val z = startZoom + (safeTargetZoom - startZoom) * t
+                    zoomScale = z
+                    panOffset = clampGalaxyPan(
+                        Offset(
+                            x = startPan.x + (targetPan.x - startPan.x) * t,
+                            y = startPan.y + (targetPan.y - startPan.y) * t,
+                        ),
+                        w,
+                        h,
+                        z,
+                    )
+                }
+            }
         }
 
         LaunchedEffect(panOffset, zoomScale, bounds, maxWPx, maxHPx, cameraReady, safeHudScale, maxGalaxyScale) {
@@ -2408,6 +2514,7 @@ fun GalaxyMapLayer(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (!currentGesturesEnabled) return@awaitEachGesture
+                        cameraAnimJob?.cancel()
                         val viewW = size.width.toFloat()
                         val viewH = size.height.toFloat()
                         val gestureView = galaxySafeRect(viewW, viewH)
@@ -3300,11 +3407,37 @@ fun GalaxyMapLayer(
         SideEffect {
             if (actions != null) {
                 actions.cycleHomeAction = {
-                    val targets = homeTargets
-                    if (targets.isNotEmpty()) {
-                        val index = homeCycle % targets.size
-                        targets.getOrNull(index)?.let { systemsById[it] }?.let { centerOnSystem(it, 1.35f) }
-                        homeCycle = (index + 1) % targets.size
+                    // [V63g] Кнопка `ДОМ`: если SOL смещена от центра — плавно
+                    // центрируем карту на SOL; если SOL уже в центре (в допуске) —
+                    // повторное нажатие открывает домашнюю систему SOL.
+                    val targetHome = homeSystemId?.let { systemsById[it] }
+                        ?: homeTargets.firstOrNull()?.let { systemsById[it] }
+                    if (targetHome != null && maxWPx > 1f && maxHPx > 1f) {
+                        val safeZoom = zoomScale.takeIf { it.isFinite() }
+                            ?.coerceIn(GALAXY_MIN_SCALE, maxGalaxyScale) ?: 1f
+                        val safePan = clampGalaxyPan(panOffset, maxWPx, maxHPx, safeZoom)
+                        val homeScreen = projectSystem(targetHome, maxWPx, maxHPx, safeZoom, safePan)
+                        val viewCenter = safeCenter(maxWPx, maxHPx)
+                        val centerTolerancePx = with(density) { 28.dp.toPx() }
+                        val clampedPanTolerancePx = with(density) { 14.dp.toPx() }
+                        val homeTargetZoom = 1.35f.coerceIn(GALAXY_MIN_SCALE, maxGalaxyScale)
+                        val homeTargetPan = targetPanForSystem(targetHome, maxWPx, maxHPx, homeTargetZoom)
+                        val centeredOnScreen = hypot(
+                            homeScreen.x - viewCenter.x,
+                            homeScreen.y - viewCenter.y,
+                        ) <= centerTolerancePx
+                        val atClampedHomeTarget = hypot(
+                            safePan.x - homeTargetPan.x,
+                            safePan.y - homeTargetPan.y,
+                        ) <= clampedPanTolerancePx &&
+                            kotlin.math.abs(safeZoom - homeTargetZoom) <= 0.08f
+                        if (centeredOnScreen || atClampedHomeTarget) {
+                            cameraAnimJob?.cancel()
+                            navOpen = false
+                            currentOnSystem(targetHome)
+                        } else {
+                            centerOnSystem(targetHome, homeTargetZoom, smooth = true)
+                        }
                     }
                 }
                 actions.openSearchAction = {

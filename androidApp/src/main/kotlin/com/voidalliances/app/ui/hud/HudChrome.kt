@@ -343,6 +343,17 @@ fun hudBuildingIconRes(type: BuildingType): Int = when (type) {
     BuildingType.ORBITAL_DEFENSE -> HudAssets.BldgDefense
 }
 
+/** [V63g] Осмысленные accessibility-описания верхних правых кнопок HUD (вне `@LOCKED`). */
+internal fun defaultHudAssetContentDescription(@DrawableRes icon: Int): String? = when (icon) {
+    HudAssets.TopQuest -> "Контракты"
+    HudAssets.TopAtom -> "Технологии"
+    HudAssets.TopLog -> "Журнал"
+    HudAssets.TopSettings -> "Настройки"
+    HudAssets.TopSearch -> "Поиск"
+    HudAssets.TopBookmark -> "Закладки"
+    else -> null
+}
+
 /** Иконка-ассет без подкраски: цвета берутся из PNG. */
 @Composable
 fun HudAssetIcon(
@@ -350,10 +361,11 @@ fun HudAssetIcon(
     size: Dp,
     modifier: Modifier = Modifier,
     alpha: Float = 1f,
+    contentDescription: String? = defaultHudAssetContentDescription(icon),
 ) {
     Image(
         painter = painterResource(icon),
-        contentDescription = null,
+        contentDescription = contentDescription,
         modifier = modifier.size(size),
         contentScale = ContentScale.Fit,
         alpha = alpha,

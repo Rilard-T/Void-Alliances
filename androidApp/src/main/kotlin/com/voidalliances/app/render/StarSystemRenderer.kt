@@ -22,6 +22,7 @@ import com.voidalliances.core.render.CameraVec
 import com.voidalliances.core.render.FleetFocusPhase
 import com.voidalliances.core.render.FleetTrajectory
 import com.voidalliances.core.render.SystemCameraController
+import com.voidalliances.core.render.SystemTapResolver
 import com.voidalliances.app.debug.DevLog
 import com.voidalliances.app.ui.hud.HudTunerConfig
 import kotlin.math.abs
@@ -49,6 +50,14 @@ sealed class SystemCameraFocus {
     data class PlanetFocus(val planetId: String) : SystemCameraFocus()
     data class MissionFocus(val missionId: String) : SystemCameraFocus()
     data class StationedFleetFocus(val planetId: String) : SystemCameraFocus()
+}
+
+/**
+ * [V63g] Результат хит-теста тапа в 3D-сцене звёздной системы.
+ */
+sealed interface SystemTapTarget {
+    data class PlanetTarget(val planet: Planet) : SystemTapTarget
+    data class AnomalyTarget(val anomaly: SpaceAnomaly) : SystemTapTarget
 }
 
 /**
@@ -360,6 +369,61 @@ class StarSystemRenderer(
     private val planetTexturesById = HashMap<String, Pair<Long, PlanetTextures>>()
     @Volatile var renderedFrames: Long = 0L
         private set
+
+    /**
+     * [V63g] Умный хит-тест тапа (px) среди планет и активных аномалий:
+     * увеличенный комфортный радиус для аномалий и приоритетный бонус при
+     * пересечении зон без поломки прямого тапа по центру планеты.
+     */
+    fun findTapTarget(
+        x: Float,
+        y: Float,
+        planetComfortPx: Float,
+        anomalyComfortPx: Float,
+    ): SystemTapTarget? {
+        val proj = projection ?: return null
+        val snap = proj.snapshot()
+        val planets = scene.planets
+        val planetCandidates = ArrayList<SystemTapResolver.PlanetCandidate>(planets.size)
+        planets.forEachIndexed { index, _ ->
+            val base = index * 3
+            if (base + 2 >= snap.size || snap[base + 2] <= 0.5f) return@forEachIndexed
+            planetCandidates += SystemTapResolver.PlanetCandidate(
+                index = index,
+                x = snap[base],
+                y = snap[base + 1],
+                visualRadiusPx = proj.radiusPx(index),
+            )
+        }
+        val anomalies = if (isPlanetaryMode()) emptyList() else scene.anomalies
+        val anomalyCandidates = ArrayList<SystemTapResolver.AnomalyCandidate>(anomalies.size)
+        anomalies.forEachIndexed { index, _ ->
+            val projIdx = planets.size + index
+            val base = projIdx * 3
+            if (base + 2 >= snap.size || snap[base + 2] <= 0.5f) return@forEachIndexed
+            anomalyCandidates += SystemTapResolver.AnomalyCandidate(
+                index = index,
+                x = snap[base],
+                y = snap[base + 1],
+            )
+        }
+        return when (
+            val hit = SystemTapResolver.resolveSystemTap(
+                tapX = x,
+                tapY = y,
+                planets = planetCandidates,
+                anomalies = anomalyCandidates,
+                planetComfortPx = planetComfortPx,
+                anomalyComfortPx = anomalyComfortPx,
+            )
+        ) {
+            is SystemTapResolver.Resolution.AnomalyHit ->
+                anomalies.getOrNull(hit.index)?.let(SystemTapTarget::AnomalyTarget)
+            is SystemTapResolver.Resolution.PlanetHit ->
+                planets.getOrNull(hit.index)?.let(SystemTapTarget::PlanetTarget)
+            SystemTapResolver.Resolution.None -> null
+        }
+    }
 
     /**
      * [V24-07] Планета под точкой тапа (px) с комфортным запасом по экранному
