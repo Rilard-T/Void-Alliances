@@ -19,6 +19,8 @@ import com.voidalliances.core.model.WarpJumpWindow
 import com.voidalliances.core.render.CameraGoal
 import com.voidalliances.core.render.CameraScene
 import com.voidalliances.core.render.CameraVec
+import com.voidalliances.core.render.FleetFocusPhase
+import com.voidalliances.core.render.FleetTrajectory
 import com.voidalliances.core.render.SystemCameraController
 import com.voidalliances.app.debug.DevLog
 import com.voidalliances.app.ui.hud.HudTunerConfig
@@ -137,6 +139,11 @@ class StarSystemRenderer(
     // только выбор объекта, период кадра и режим `БАЗЫ`.
     @Volatile var focusPlanetId: String? = null
     @Volatile private var cameraFocus: SystemCameraFocus? = null
+    // [V63f] Отслеживание фазы фокусировки на миссии и ручного зума игрока.
+    private var missionFocusManualZoom: Boolean = false
+    private var lastFocusedMissionId: String? = null
+    private var lastFocusedMissionPhase: FleetFocusPhase? = null
+    private val missionFocusTargetBuf = FloatArray(3)
     /** [V23-01] Планета, у которой начинается отлёт в обзор системы (один кадр). */
     @Volatile private var pullBackPlanetId: String? = null
     private var lastFrameNanos: Long = 0L
@@ -511,7 +518,12 @@ class StarSystemRenderer(
         markActive()
         synchronized(cameraLock) {
             val onBase = cameraController.pose.baseBlend > 0.001f || basePlanetId != null
-            if (!onBase) cameraController.forgetSavedZoom()
+            if (!onBase) {
+                cameraController.forgetSavedZoom()
+                if (cameraFocus is SystemCameraFocus.MissionFocus) {
+                    missionFocusManualZoom = true
+                }
+            }
             // Масштаб меняет только желаемую дистанцию; фактическая дистанция
             // догоняет её плавно в кадре, поэтому камера не «откатывается».
             cameraController.onZoom(scaleFactor, onBase = onBase)
@@ -602,6 +614,7 @@ class StarSystemRenderer(
             cameraFocus = null
             focusPlanetId = null
             pullBackPlanetId = null
+            clearMissionFocusState()
         }
     }
 
@@ -621,6 +634,7 @@ class StarSystemRenderer(
             cameraFocus = null
             focusPlanetId = null
             pullBackPlanetId = null
+            clearMissionFocusState()
             basePlanetId = planetId
             baseExiting = false
             baseSwitchFromPlanetId = null
@@ -680,6 +694,7 @@ class StarSystemRenderer(
             cameraFocus = null
             focusPlanetId = null
             pullBackPlanetId = null
+            clearMissionFocusState()
             val keepSpin = pendingBasePlanetId != null &&
                 pendingBasePlanetId == spinOwnerPlanetId &&
                 cameraController.pose.baseBlend >= 0.5f
@@ -723,6 +738,7 @@ class StarSystemRenderer(
         synchronized(cameraLock) {
             cameraFocus = null
             focusPlanetId = null
+            clearMissionFocusState()
             // [V25-01] Возврат с БАЗЫ уже начат режимом PLANET_BASE: не прыгаем
             // повторно к планете, а просто уходим в обзор системы.
             if (cameraController.pose.baseBlend > 0.001f || basePlanetId != null) {
@@ -745,17 +761,62 @@ class StarSystemRenderer(
         }
     }
 
-    /** Дистанция камеры для каждого вида фокуса. */
-    private fun focusZoomDistance(focus: SystemCameraFocus): Float {
-        val base = when (focus) {
-            is SystemCameraFocus.PlanetFocus -> FOCUS_ZOOM_DISTANCE
-            is SystemCameraFocus.MissionFocus,
-            is SystemCameraFocus.StationedFleetFocus -> SHIP_FOCUS_ZOOM_DISTANCE
+    private fun clearMissionFocusState() {
+        missionFocusManualZoom = false
+        lastFocusedMissionId = null
+        lastFocusedMissionPhase = null
+    }
+
+    /** [V63f] Считаем миссию в орбитальной фазе (`ARRIVED` или граница `arrivalTime` на аномалии). */
+    private fun isMissionInOrbitPhase(
+        mission: FleetMission,
+        anomalies: List<SpaceAnomaly>,
+        now: Long,
+    ): Boolean {
+        if (mission.status == MissionStatus.ARRIVED) return true
+        if (mission.status == MissionStatus.IN_TRANSIT && now >= mission.arrivalTime) {
+            val anomalyId = mission.targetAnomalyId ?: return false
+            return anomalies.any { it.id == anomalyId }
         }
-        // [A4] Предел зума при клике на объект: Солнце не срезается верхним
-        // баром, а соседние планеты не врезаются в нижний док.
-        val floor = cameraController.overviewDistanceValue() * FOCUS_ZOOM_FLOOR_FACTOR
-        return maxOf(base, floor)
+        return false
+    }
+
+    /** [V63f] Мировой центр цели миссии (аномалия или планета) для балансировки фокуса на орбите. */
+    private fun missionObjectiveCenter(
+        mission: FleetMission,
+        planets: List<Planet>,
+        planetPositions: List<FloatArray>,
+        anomalies: List<SpaceAnomaly>,
+    ): FloatArray? {
+        val targetAnomalyId = mission.targetAnomalyId
+        if (targetAnomalyId != null) {
+            val aIdx = anomalies.indexOfFirst { it.id == targetAnomalyId }
+            if (aIdx >= 0) return anomalyWorldPos(anomalies[aIdx], aIdx)
+            val (cx, cy, cz) = OrbitalMotion.staticClearedAnomalyPosition(targetAnomalyId)
+            return floatArrayOf(cx, cy, cz)
+        }
+        val targetPlanetId = mission.targetPlanetId ?: return null
+        val pIdx = planets.indexOfFirst { it.id == targetPlanetId }
+        return planetPositions.getOrNull(pIdx)
+    }
+
+    /** [V63f] Эффективный радиус центральной звезды для расчёта безопасной дуги облёта. */
+    private fun effectiveStarAvoidanceRadius(): Float =
+        maxOf(STAR_RENDER_RADIUS, STAR_RENDER_RADIUS * tuner.systemStarScale.coerceIn(0.4f, 2.5f))
+
+    /** [V63f] Дистанция камеры для каждого вида фокуса и фазы миссии. */
+    private fun focusZoomDistance(
+        focus: SystemCameraFocus,
+        missionPhase: FleetFocusPhase = FleetFocusPhase.IN_FLIGHT,
+    ): Float = when (focus) {
+        is SystemCameraFocus.PlanetFocus -> {
+            // [A4] Предел зума при клике на планету: Солнце не срезается верхним
+            // баром, а соседние планеты не врезаются в нижний док.
+            val floor = cameraController.overviewDistanceValue() * FOCUS_ZOOM_FLOOR_FACTOR
+            maxOf(FOCUS_ZOOM_DISTANCE, floor)
+        }
+        is SystemCameraFocus.MissionFocus -> cameraController.fleetFocusDistance(missionPhase)
+        is SystemCameraFocus.StationedFleetFocus -> cameraController.fleetFocusDistance(FleetFocusPhase.IN_FLIGHT)
     }
 
     /**
@@ -777,6 +838,9 @@ class StarSystemRenderer(
             val previous = cameraFocus
             cameraFocus = focus
             focusPlanetId = (focus as? SystemCameraFocus.PlanetFocus)?.planetId
+            if (previous != focus) {
+                clearMissionFocusState()
+            }
             // [V25-01] На БАЗЕ дистанцией управляет режим PLANET_BASE: смена
             // системного фокуса не должна откатывать камеру в обзор.
             // [V38-03] Та же защёлка работает для запрошенной мгновенной посадки:
@@ -784,7 +848,24 @@ class StarSystemRenderer(
             if (cameraController.pose.baseBlend > 0.001f || basePlanetId != null || pendingBaseSnap) return
             if (focus != null) {
                 if (previous == null) cameraController.saveZoom()
-                cameraController.zoomTo(minOf(cameraController.desiredDistance, focusZoomDistance(focus)))
+                val phase = if (focus is SystemCameraFocus.MissionFocus) {
+                    val mission = scene.missions.firstOrNull { it.missionId == focus.missionId }
+                    if (mission != null && isMissionInOrbitPhase(mission, scene.anomalies, scene.continuousNow())) {
+                        FleetFocusPhase.ORBIT
+                    } else {
+                        FleetFocusPhase.IN_FLIGHT
+                    }
+                } else {
+                    FleetFocusPhase.IN_FLIGHT
+                }
+                if (focus is SystemCameraFocus.MissionFocus) {
+                    lastFocusedMissionId = focus.missionId
+                    lastFocusedMissionPhase = phase
+                }
+                val desired = focusZoomDistance(focus, phase)
+                cameraController.zoomTo(
+                    if (previous == null) minOf(cameraController.desiredDistance, desired) else desired,
+                )
                 // [V43] Автодоворот камеры по `yaw` убран: в СИСТЕМЕ yaw заморожен.
             } else if (previous != null) {
                 // [A4] Закрытие панели: цель строго в центр звезды `(0, 0, 0)` и
@@ -806,6 +887,7 @@ class StarSystemRenderer(
             cameraFocus = null
             focusPlanetId = null
             pullBackPlanetId = null
+            clearMissionFocusState()
             basePlanetId = null
             baseExiting = false
             baseSwitchFromPlanetId = null
@@ -1030,8 +1112,39 @@ class StarSystemRenderer(
                 }
                 is SystemCameraFocus.MissionFocus -> {
                     val idx = missions.indexOfFirst { it.missionId == activeFocus.missionId }
+                    val mission = missions.getOrNull(idx)
                     val pose = missionPoses.getOrNull(idx)
-                    if (pose != null) Triple(pose.pos, SHIP_FOCUS_SCREEN_SHIFT_NDC, 11f) else null
+                    if (mission != null && pose != null) {
+                        val phase = if (isMissionInOrbitPhase(mission, anomalies, now)) {
+                            FleetFocusPhase.ORBIT
+                        } else {
+                            FleetFocusPhase.IN_FLIGHT
+                        }
+                        if (lastFocusedMissionId != mission.missionId || lastFocusedMissionPhase != phase) {
+                            lastFocusedMissionId = mission.missionId
+                            lastFocusedMissionPhase = phase
+                            if (!missionFocusManualZoom) {
+                                cameraController.zoomTo(cameraController.fleetFocusDistance(phase))
+                            }
+                        }
+                        val objPos = if (phase == FleetFocusPhase.ORBIT) {
+                            missionObjectiveCenter(mission, planets, planetPositions, anomalies)
+                        } else {
+                            null
+                        }
+                        val blended = SystemCameraController.fleetFocusTarget(
+                            fleetPosition = CameraVec(pose.pos[0], pose.pos[1], pose.pos[2]),
+                            phase = phase,
+                            objectiveCenter = objPos?.let { CameraVec(it[0], it[1], it[2]) },
+                        )
+                        missionFocusTargetBuf[0] = blended.x
+                        missionFocusTargetBuf[1] = blended.y
+                        missionFocusTargetBuf[2] = blended.z
+                        val followRate = if (phase == FleetFocusPhase.ORBIT) 8.5f else 11f
+                        Triple(missionFocusTargetBuf, SHIP_FOCUS_SCREEN_SHIFT_NDC, followRate)
+                    } else {
+                        null
+                    }
                 }
                 is SystemCameraFocus.StationedFleetFocus -> {
                     val idx = stationedPlanets.indexOfFirst { it.id == activeFocus.planetId }
@@ -1083,8 +1196,18 @@ class StarSystemRenderer(
             ) {
                 val pendingFocus = cameraFocus
                 if (pendingFocus != null) {
+                    val pendingPhase = if (pendingFocus is SystemCameraFocus.MissionFocus) {
+                        val m = missions.firstOrNull { it.missionId == pendingFocus.missionId }
+                        if (m != null && isMissionInOrbitPhase(m, anomalies, now)) {
+                            FleetFocusPhase.ORBIT
+                        } else {
+                            FleetFocusPhase.IN_FLIGHT
+                        }
+                    } else {
+                        FleetFocusPhase.IN_FLIGHT
+                    }
                     cameraController.zoomTo(
-                        minOf(cameraController.desiredDistance, focusZoomDistance(pendingFocus)),
+                        minOf(cameraController.desiredDistance, focusZoomDistance(pendingFocus, pendingPhase)),
                     )
                 }
                 basePlanetId = null
@@ -1501,6 +1624,7 @@ class StarSystemRenderer(
         // Стационарный гарнизонный патруль без флагмана скрыт: он виден только
         // на БАЗЕ (ниже), в мелком масштабе на наклонных орбитах.
         if (systemDetail > 0.4f && !hideSystemOverlays) {
+            drawMissionRoutes(missions, missionPoses, systemDetail)
             missionPoses.forEach { pose ->
                 if (pose != null) {
                     drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ, now)
@@ -1857,6 +1981,12 @@ class StarSystemRenderer(
         val combatant: CombatantType,
         /** Полёт (TRANSIT / RETURNING): яркий факел и шлейф; иначе тление дюз. */
         val flying: Boolean = false,
+        /** [V63f] Единая кривая маршрута (квадратичная Безье с облётом звезды). */
+        val trajectory: FleetTrajectory? = null,
+        /** [V63f] Сглаженный прогресс вдоль [trajectory] для синхронного пунктира. */
+        val progress: Float = 0f,
+        /** [V63f] Цвет пунктирной дуги маршрута. */
+        val routeColor: Rgba = color,
     )
 
     private fun computeMissionPose(
@@ -2006,39 +2136,92 @@ class StarSystemRenderer(
             routeEnd = rawEnd
         }
 
-        val mid = floatArrayOf(
-            (routeStart[0] + routeEnd[0]) * 0.5f,
-            (routeStart[1] + routeEnd[1]) * 0.5f + 0.04f,
-            (routeStart[2] + routeEnd[2]) * 0.5f,
+        // [V63f] Единая детерминированная траектория с плавным облётом звезды по
+        // квадратичной кривой Безье: позиция, касательная и 3D-пунктир синхронны.
+        val trajectory = FleetTrajectory.build(
+            start = CameraVec(routeStart[0], routeStart[1], routeStart[2]),
+            end = CameraVec(routeEnd[0], routeEnd[1], routeEnd[2]),
+            starRadius = effectiveStarAvoidanceRadius(),
         )
         // Плавный разгон и плавное торможение на подходе к безопасной орбите.
         val eased = localProgress * localProgress * (3f - 2f * localProgress)
-        // Считаем касательную по сглаженной точке (или по конечной хорде на краях),
-        // чтобы при RETURNING корабль гарантированно шёл носом строго по курсу вперёд.
-        val tangent = bezierTangent(routeStart, mid, routeEnd, eased)
-        val tanLen = sqrt(tangent[0] * tangent[0] + tangent[1] * tangent[1] + tangent[2] * tangent[2])
-        val chordX = routeEnd[0] - routeStart[0]
-        val chordY = routeEnd[1] - routeStart[1]
-        val chordZ = routeEnd[2] - routeStart[2]
-        val dir = if (tanLen > 1e-4f) {
-            val dot = tangent[0] * chordX + tangent[1] * chordY + tangent[2] * chordZ
-            if (dot >= 0f) tangent else floatArrayOf(-tangent[0], -tangent[1], -tangent[2])
-        } else {
-            floatArrayOf(chordX, chordY, chordZ)
-        }
-        val dirLen = sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2])
-        val fwd = if (dirLen > 1e-4f) {
-            floatArrayOf(dir[0] / dirLen, dir[1] / dirLen, dir[2] / dirLen)
-        } else {
-            floatArrayOf(1f, 0f, 0f)
+        val shipPos = trajectory.position(eased)
+        val shipFwd = trajectory.tangent(eased)
+        val hostileMission = scene.hostileMissionIds.contains(mission.missionId)
+        val routeColor = when {
+            hostileMission -> Rgba(1f, 0.38f, 0.26f)
+            isReturning -> Rgba(0.32f, 0.88f, 1.0f)
+            targetAnomaly != null && !targetAnomaly.isPeaceful -> Rgba(1f, 0.68f, 0.26f)
+            else -> Rgba(0.35f, 0.86f, 1.0f)
         }
         return ShipPose(
-            pos = bezier(routeStart, mid, routeEnd, eased),
-            fwd = fwd,
+            pos = floatArrayOf(shipPos.x, shipPos.y, shipPos.z),
+            fwd = floatArrayOf(shipFwd.x, shipFwd.y, shipFwd.z),
             color = arcColor,
             combatant = combatant,
             flying = true,
+            trajectory = trajectory,
+            progress = eased,
+            routeColor = routeColor,
         )
+    }
+
+    /**
+     * [V63f] Пунктирная дуга маршрута активных летящих флотов в 3D-сцене:
+     * все сегменты вычисляются через тот же `FleetTrajectory`, что и позиция
+     * корабля, поэтому флот движется строго по нарисованной дуге.
+     */
+    private fun drawMissionRoutes(
+        missions: List<FleetMission>,
+        missionPoses: List<ShipPose?>,
+        systemDetail: Float,
+    ) {
+        val fade = ((systemDetail - 0.4f) / 0.6f).coerceIn(0f, 1f)
+        if (fade <= 0.01f) return
+        val focusedMissionId = (cameraFocus as? SystemCameraFocus.MissionFocus)?.missionId
+        var stateReady = false
+        missions.forEachIndexed { index, mission ->
+            val pose = missionPoses.getOrNull(index) ?: return@forEachIndexed
+            if (!pose.flying) return@forEachIndexed
+            val trajectory = pose.trajectory ?: return@forEachIndexed
+            val chord = trajectory.chordLength()
+            if (chord <= 0.08f) return@forEachIndexed
+            if (!stateReady) {
+                stateReady = true
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+                GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+                GLES30.glDepthMask(false)
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+                GLES30.glDisable(GLES30.GL_CULL_FACE)
+            }
+            val selected = mission.missionId == focusedMissionId
+            val dashCount = (chord / ROUTE_DASH_WORLD_STEP).toInt()
+                .coerceIn(ROUTE_MIN_DASHES, ROUTE_MAX_DASHES)
+            val aheadWidth = if (selected) 0.022f else 0.016f
+            val behindWidth = if (selected) 0.015f else 0.011f
+            val aheadIntensity = (if (selected) 0.62f else 0.42f) * fade
+            val behindIntensity = (if (selected) 0.24f else 0.16f) * fade
+            for (d in 0 until dashCount) {
+                val t0 = (d + 0.10f) / dashCount.toFloat()
+                val t1 = (d + 0.64f) / dashCount.toFloat()
+                trajectory.positionInto(t0, beamStart)
+                trajectory.positionInto(t1, beamEnd)
+                val ahead = (t0 + t1) * 0.5f >= pose.progress
+                drawBeam(
+                    start = beamStart,
+                    end = beamEnd,
+                    width = if (ahead) aheadWidth else behindWidth,
+                    color = pose.routeColor,
+                    intensity = if (ahead) aheadIntensity else behindIntensity,
+                    viewProj = vpMatrix,
+                )
+            }
+        }
+        if (stateReady) {
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            GLES30.glDepthMask(true)
+        }
     }
 
     private fun Planet.hasStationedCarrier(): Boolean =
@@ -2323,15 +2506,6 @@ class StarSystemRenderer(
         CombatantType.INFANTRY, CombatantType.MECH, CombatantType.SIEGE_TANK -> 0.15f
     }
 
-    private fun bezierTangent(a: FloatArray, b: FloatArray, c: FloatArray, t: Float): FloatArray {
-        val s = 1f - t
-        return floatArrayOf(
-            2f * s * (b[0] - a[0]) + 2f * t * (c[0] - b[0]),
-            2f * s * (b[1] - a[1]) + 2f * t * (c[1] - b[1]),
-            2f * s * (b[2] - a[2]) + 2f * t * (c[2] - b[2]),
-        )
-    }
-
     /** Прогресс миссии [0..1] по её собственным времени отправки и прибытия. */
     private fun relativeProgress(mission: FleetMission, now: Long): Float =
         if (mission.arrivalTime > mission.departureTime) {
@@ -2340,15 +2514,6 @@ class StarSystemRenderer(
         } else {
             1f
         }
-
-    private fun bezier(a: FloatArray, b: FloatArray, c: FloatArray, t: Float): FloatArray {
-        val s = 1f - t
-        return floatArrayOf(
-            s * s * a[0] + 2 * s * t * b[0] + t * t * c[0],
-            s * s * a[1] + 2 * s * t * b[1] + t * t * c[1],
-            s * s * a[2] + 2 * s * t * b[2] + t * t * c[2],
-        )
-    }
 
     private fun projectPoint(
         x: Float,
@@ -3445,6 +3610,11 @@ class StarSystemRenderer(
 
         /** [V40-01] Минимальная дистанция камеры до центра звезды (без пролёта сквозь солнце). */
         const val STAR_SAFE_CAMERA_RADIUS = STAR_RENDER_RADIUS * 2.6f
+
+        /** [V63f] Шаг и пределы числа штрихов 3D-пунктира маршрута флота. */
+        const val ROUTE_DASH_WORLD_STEP = 0.28f
+        const val ROUTE_MIN_DASHES = 8
+        const val ROUTE_MAX_DASHES = 24
 
         /** [V42] Предел панорамирования тактического обзора по плоскости орбит. */
         const val MAX_PAN_RADIUS = 6.0f

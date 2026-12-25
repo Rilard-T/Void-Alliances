@@ -354,6 +354,119 @@ class SystemCameraControllerTest {
         }
     }
 
+    /**
+     * [V63f] Фокус на флоте приближает камеру в полёте (`0.75×` от прежней
+     * дистанции `0.45×` обзора) и ещё плотнее на орбите цели (`0.60×`).
+     */
+    @Test
+    fun focusFleetZoomsCloserInFlightAndEvenCloserOnOrbit() {
+        val controller = SystemCameraController(scene)
+        val legacyDistance = scene.overviewDistance() * SystemCameraController.FLEET_FOCUS_BASE_FACTOR
+
+        controller.snapTo(CameraGoal.FocusFleet("fleet-1", phase = FleetFocusPhase.IN_FLIGHT))
+        val inFlightDist = controller.pose.distance
+        val inFlightRatio = inFlightDist / legacyDistance
+        assertTrue(
+            inFlightRatio in 0.72f..0.78f,
+            "IN_FLIGHT дистанция должна быть 0.72..0.78 от прежней, фактически $inFlightRatio ($inFlightDist)",
+        )
+
+        controller.snapTo(CameraGoal.FocusFleet("fleet-1", phase = FleetFocusPhase.ORBIT))
+        val orbitDist = controller.pose.distance
+        val orbitRatio = orbitDist / legacyDistance
+        assertTrue(
+            orbitRatio in 0.55f..0.65f,
+            "ORBIT дистанция должна быть 0.55..0.65 от прежней, фактически $orbitRatio ($orbitDist)",
+        )
+        assertTrue(orbitDist < inFlightDist, "ORBIT обязан быть ближе IN_FLIGHT")
+        assertTrue(orbitDist >= controller.minDistance, "ORBIT не может пробивать minDistance")
+    }
+
+    /**
+     * [V63f] В фазе `ORBIT` точка фокуса смещается между флагманом и центром
+     * аномалии/цели (`0.50`), а в полёте (`IN_FLIGHT`) остаётся строго на флагмане.
+     */
+    @Test
+    fun focusFleetOrbitBlendsTargetTowardAnomalyCenter() {
+        val flagship = scene.fleetPosition("fleet-1")
+        val anomalyCenter = CameraVec(6.44f, 0f, -1.56f)
+
+        val inFlightTarget = SystemCameraController.fleetFocusTarget(
+            fleetPosition = flagship,
+            phase = FleetFocusPhase.IN_FLIGHT,
+            objectiveCenter = anomalyCenter,
+        )
+        assertEquals(flagship.x, inFlightTarget.x, 0.0001f)
+        assertEquals(flagship.z, inFlightTarget.z, 0.0001f)
+
+        val orbitTarget = SystemCameraController.fleetFocusTarget(
+            fleetPosition = flagship,
+            phase = FleetFocusPhase.ORBIT,
+            objectiveCenter = anomalyCenter,
+        )
+        val expectedX = flagship.x + (anomalyCenter.x - flagship.x) * SystemCameraController.FLEET_ORBIT_TARGET_BLEND
+        val expectedZ = flagship.z + (anomalyCenter.z - flagship.z) * SystemCameraController.FLEET_ORBIT_TARGET_BLEND
+        assertEquals(expectedX, orbitTarget.x, 0.0001f)
+        assertEquals(expectedZ, orbitTarget.z, 0.0001f)
+
+        // В CameraGoal.FocusFleet поза на орбите сдвинута к центру аномалии относительно позы без цели.
+        val cFlagshipOnly = SystemCameraController(scene)
+        cFlagshipOnly.snapTo(CameraGoal.FocusFleet("fleet-1", phase = FleetFocusPhase.ORBIT, targetCenter = null))
+        val cBlended = SystemCameraController(scene)
+        cBlended.snapTo(CameraGoal.FocusFleet("fleet-1", phase = FleetFocusPhase.ORBIT, targetCenter = anomalyCenter))
+        assertEquals(
+            (anomalyCenter.x - flagship.x) * SystemCameraController.FLEET_ORBIT_TARGET_BLEND,
+            cBlended.pose.target.x - cFlagshipOnly.pose.target.x,
+            0.001f,
+        )
+        assertEquals(
+            (anomalyCenter.z - flagship.z) * SystemCameraController.FLEET_ORBIT_TARGET_BLEND,
+            cBlended.pose.target.z - cFlagshipOnly.pose.target.z,
+            0.001f,
+        )
+    }
+
+    /**
+     * [V63f] Переходы `IN_FLIGHT -> ORBIT -> IN_FLIGHT` плавные без рывков,
+     * а ручной зум игрока (`onZoom`) не откатывается контроллером.
+     */
+    @Test
+    fun focusFleetPhaseTransitionsAreSmoothAndRespectManualZoom() {
+        val controller = SystemCameraController(scene)
+        val anomalyCenter = CameraVec(6.4f, 0f, -1.6f)
+        controller.snapTo(CameraGoal.FocusFleet("fleet-1", phase = FleetFocusPhase.IN_FLIGHT))
+        runTransition(
+            "FocusFleet IN_FLIGHT -> ORBIT",
+            controller,
+            CameraGoal.FocusFleet("fleet-1", phase = FleetFocusPhase.ORBIT, targetCenter = anomalyCenter),
+        )
+        assertEquals(
+            controller.fleetFocusDistance(FleetFocusPhase.ORBIT),
+            controller.pose.distance,
+            0.001f,
+        )
+
+        // Ручной pinch-зум игрока применяется плавно и удерживается без отката.
+        val beforeManual = controller.desiredDistance
+        controller.onZoom(1.25f)
+        assertTrue(controller.desiredDistance < beforeManual, "ручной зум должен приблизить дистанцию")
+        val manualTarget = controller.desiredDistance
+        repeat(60) { controller.step(16L) }
+        assertEquals(manualTarget, controller.pose.distance, 0.01f)
+
+        // Плавный переход обратно в полёт (`RETURNING`).
+        runTransition(
+            "FocusFleet ORBIT -> IN_FLIGHT",
+            controller,
+            CameraGoal.FocusFleet("fleet-1", phase = FleetFocusPhase.IN_FLIGHT),
+        )
+        assertEquals(
+            controller.fleetFocusDistance(FleetFocusPhase.IN_FLIGHT),
+            controller.pose.distance,
+            0.001f,
+        )
+    }
+
     private fun assertSamePose(name: String, a: CameraPose, b: CameraPose) {
         assertEquals(a.distance, b.distance, 0.0005f, "$name: дистанция")
         assertEquals(a.target.x, b.target.x, 0.0005f, "$name: target.x")

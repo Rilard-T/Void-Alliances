@@ -32,6 +32,15 @@ data class CameraVec(val x: Float, val y: Float, val z: Float) {
     }
 }
 
+/** [V63f] Фаза фокусировки камеры на флоте/миссии. */
+enum class FleetFocusPhase {
+    /** Полёт к цели или возврат (`IN_TRANSIT` / `RETURNING`). */
+    IN_FLIGHT,
+
+    /** Орбитальная процедура / стычка у цели (`ARRIVED` / `ОРБ`). */
+    ORBIT,
+}
+
 /**
  * Атомарный вход камеры. Ровно одна цель в любой момент времени:
  * никаких одновременных `snapToBase` + `clearFocus` + `panelShift`.
@@ -40,8 +49,17 @@ sealed class CameraGoal {
     /** Тактический обзор системы (`СИСТЕМА`). */
     data object Overview : CameraGoal()
 
-    /** Приближение к летящему флоту или патрульному флагману. */
-    data class FocusFleet(val fleetId: String) : CameraGoal()
+    /**
+     * Приближение к летящему флоту или патрульному флагману.
+     *
+     * @param phase фаза миссии: полёт (`IN_FLIGHT`) или орбитальная работа/бой (`ORBIT`).
+     * @param targetCenter мировой центр аномалии/цели для сбалансированного кадрирования на орбите.
+     */
+    data class FocusFleet(
+        val fleetId: String,
+        val phase: FleetFocusPhase = FleetFocusPhase.IN_FLIGHT,
+        val targetCenter: CameraVec? = null,
+    ) : CameraGoal()
 
     /**
      * Планета игрока (`БАЗА`).
@@ -96,6 +114,20 @@ class SystemCameraController(
 
     /** Текущая обзорная дистанция с учётом тюнера. */
     fun overviewDistanceValue(): Float = overviewDistanceOverride ?: scene.overviewDistance()
+
+    /**
+     * [V63f] Целевая дистанция камеры при фокусе на флоте с учётом фазы миссии:
+     * - `IN_FLIGHT` / `RETURNING`: на 25% ближе прежнего `0.45×` обзора (`0.3375×`);
+     * - `ORBIT` (`ARRIVED` / `ОРБ`): на 40% ближе прежнего (`0.27×`), чтобы 3D-VFX
+     *   стычки и сканера читались крупно на экране телефона.
+     */
+    fun fleetFocusDistance(phase: FleetFocusPhase = FleetFocusPhase.IN_FLIGHT): Float {
+        val factor = when (phase) {
+            FleetFocusPhase.IN_FLIGHT -> FLEET_IN_FLIGHT_ZOOM_FACTOR
+            FleetFocusPhase.ORBIT -> FLEET_ORBIT_ZOOM_FACTOR
+        }
+        return (overviewDistanceValue() * factor).coerceIn(minDistance, maxDistance)
+    }
 
     var goal: CameraGoal = CameraGoal.Overview
         private set
@@ -463,10 +495,14 @@ class SystemCameraController(
             baseBlend = 0f,
         )
         is CameraGoal.FocusFleet -> orbitPose(
-            target = scene.fleetPosition(next.fleetId) ?: CameraVec.ZERO,
+            target = fleetFocusTarget(
+                fleetPosition = scene.fleetPosition(next.fleetId) ?: CameraVec.ZERO,
+                phase = next.phase,
+                objectiveCenter = next.targetCenter,
+            ),
             yawDeg = current.yawDeg,
             pitchDeg = clampOverviewPitch(current.pitchDeg),
-            distance = overviewDistanceValue() * 0.45f,
+            distance = fleetFocusDistance(next.phase),
             shiftNdc = FOCUS_SHIFT_NDC,
             baseBlend = 0f,
         )
@@ -590,6 +626,37 @@ class SystemCameraController(
         private const val PANEL_SHIFT_BASE = 0.36f
         private const val PANEL_SHIFT_DIVISOR = 0.40f
         private const val DEFAULT_PLANET_RADIUS = 0.34f
+
+        /** [V63f] Базовый коэффициент фокуса на флоте до приближения (`45%` обзора). */
+        const val FLEET_FOCUS_BASE_FACTOR = 0.45f
+
+        /** [V63f] Приближение камеры к флоту в полёте (`IN_FLIGHT` / `RETURNING`): `0.75×` от прежней дистанции (+25% ближе). */
+        const val FLEET_IN_FLIGHT_DISTANCE_SCALE = 0.75f
+
+        /** [V63f] Приближение камеры к флоту на орбите цели (`ARRIVED` / `ОРБ`): `0.60×` от прежней дистанции (+40% ближе). */
+        const val FLEET_ORBIT_DISTANCE_SCALE = 0.60f
+
+        /** [V63f] Итоговые доли обзорной дистанции для фокуса на флоте. */
+        const val FLEET_IN_FLIGHT_ZOOM_FACTOR = FLEET_FOCUS_BASE_FACTOR * FLEET_IN_FLIGHT_DISTANCE_SCALE
+        const val FLEET_ORBIT_ZOOM_FACTOR = FLEET_FOCUS_BASE_FACTOR * FLEET_ORBIT_DISTANCE_SCALE
+
+        /** [V63f] Вес смещения точки фокуса к центру аномалии/цели в фазе `ARRIVED` (середина между флагманом и целью). */
+        const val FLEET_ORBIT_TARGET_BLEND = 0.50f
+
+        /**
+         * [V63f] Точка прицеливания камеры при фокусе на флоте:
+         * в полёте следит за флагманом, на орбите цели (`ORBIT`) смещается в
+         * взвешенную точку между флагманом и центром аномалии/цели (`0.50`), чтобы
+         * оба объекта и зона стычки гармонично попадали в центр кадра.
+         */
+        fun fleetFocusTarget(
+            fleetPosition: CameraVec,
+            phase: FleetFocusPhase,
+            objectiveCenter: CameraVec?,
+        ): CameraVec {
+            if (phase != FleetFocusPhase.ORBIT || objectiveCenter == null) return fleetPosition
+            return fleetPosition + (objectiveCenter - fleetPosition) * FLEET_ORBIT_TARGET_BLEND
+        }
 
         private val PLACEHOLDER_POSE = CameraPose(
             position = CameraVec(0f, 5f, 10f),
