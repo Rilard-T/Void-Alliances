@@ -906,6 +906,27 @@ fun VoidAlliancesApp(
         }
     }
 
+    fun focusMissionFromOps(missionId: String) {
+        val mission = state.fleets.firstOrNull { it.missionId == missionId } ?: return
+        val missionSystemId = when {
+            mission.targetAnomalyId != null -> state.anomaly(mission.targetAnomalyId)?.systemId
+            mission.status == MissionStatus.RETURNING -> state.planet(mission.originPlanetId)?.systemId
+            else -> mission.targetPlanetId?.let { state.planet(it)?.systemId }
+                ?: state.planet(mission.originPlanetId)?.systemId
+        }
+        hudOpsExpanded = false
+        clearSelection()
+        approachPlanetId = null
+        baseLeaving = false
+        if (missionSystemId != null) {
+            selectedSystemId = missionSystemId
+        }
+        if (scale != MapScale.SYSTEM) {
+            scale = MapScale.SYSTEM
+        }
+        selectedMissionId = missionId
+    }
+
     fun collectMissionSafely(missionId: String) {
         scope.launch {
             runCatching { game.collectMission(missionId) }
@@ -1152,6 +1173,7 @@ fun VoidAlliancesApp(
                                 systemId = activeSystemId,
                                 projection = projection,
                                 selectedAnomalyId = selectedAnomalyId,
+                                hideSelectedLabel = drawerOpen,
                                 onAnomaly = { anomaly ->
                                     clearSelection()
                                     selectedAnomalyId = anomaly.id
@@ -1635,6 +1657,7 @@ fun VoidAlliancesApp(
                                     },
                                     onCollectMission = { mid -> collectMissionSafely(mid) },
                                     onCancelMission = { mid -> run { game.cancelMission(mid) } },
+                                    onFocusMission = { mid -> focusMissionFromOps(mid) },
                                     contentMaxHeight = 180.dp,
                                     forceCollapse = modalOpen || overlayOpen,
                                     hudStyle = true,
@@ -1705,6 +1728,7 @@ fun VoidAlliancesApp(
                                     },
                                     onCollectMission = { mid -> collectMissionSafely(mid) },
                                     onCancelMission = { mid -> run { game.cancelMission(mid) } },
+                                    onFocusMission = { mid -> focusMissionFromOps(mid) },
                                     contentMaxHeight = 236.dp,
                                     forceCollapse = modalOpen || overlayOpen,
                                     hudStyle = true,
@@ -2105,6 +2129,7 @@ fun VoidAlliancesApp(
                                     },
                                     onCollectMission = { mid -> collectMissionSafely(mid) },
                                     onCancelMission = { mid -> run { game.cancelMission(mid) } },
+                                    onFocusMission = { mid -> focusMissionFromOps(mid) },
                                     contentMaxHeight = 180.dp,
                                     forceCollapse = modalOpen || overlayOpen,
                                     hudStyle = true,
@@ -2183,6 +2208,7 @@ fun VoidAlliancesApp(
                                     },
                                     onCollectMission = { mid -> collectMissionSafely(mid) },
                                     onCancelMission = { mid -> run { game.cancelMission(mid) } },
+                                    onFocusMission = { mid -> focusMissionFromOps(mid) },
                                     contentMaxHeight = 236.dp,
                                     forceCollapse = modalOpen || overlayOpen,
                                     hudStyle = true,
@@ -2512,6 +2538,7 @@ fun VoidAlliancesApp(
                                         },
                                         onCollectMission = { mid -> collectMissionSafely(mid) },
                                         onCancelMission = { mid -> run { game.cancelMission(mid) } },
+                                        onFocusMission = { mid -> focusMissionFromOps(mid) },
                                         contentMaxHeight = 180.dp,
                                         forceCollapse = modalOpen || overlayOpen,
                                         hudStyle = true,
@@ -2582,6 +2609,7 @@ fun VoidAlliancesApp(
                                     },
                                     onCollectMission = { mid -> collectMissionSafely(mid) },
                                     onCancelMission = { mid -> run { game.cancelMission(mid) } },
+                                    onFocusMission = { mid -> focusMissionFromOps(mid) },
                                     contentMaxHeight = 236.dp,
                                     forceCollapse = modalOpen || overlayOpen,
                                     hudStyle = true,
@@ -4493,258 +4521,12 @@ fun VoidAlliancesApp(
                         )
                     }
                     if (showOfflineSummary) {
-                        BackHandler(onBack = { showOfflineSummary = false })
-                        VisorModalBackdrop(
+                        OfflineSummaryDialog(
+                            summary = state.lastOfflineSummary,
+                            elapsedMs = game.offlineElapsedMs,
+                            accent = accent,
                             onDismiss = { showOfflineSummary = false },
-                            compact = true,
-                            backdropAlpha = 0.45f,
-                        ) {
-                            val summary = state.lastOfflineSummary
-                            val elapsed = game.offlineElapsedMs
-                            val panelMaxHeight = (maxHeight * 0.82f).coerceAtLeast(200.dp)
-                            val closeShape = remember { TacticalChamferShape(4.dp) }
-                            val hasExtraOfflineSections = summary != null && (
-                                summary.buildingsCompleted > 0 || summary.shipsBuilt > 0 ||
-                                    summary.troopsBuilt > 0 || summary.buildingHighlights.isNotEmpty() ||
-                                    summary.raids > 0 || summary.missionsCompleted > 0 ||
-                                    summary.metalLost > 0.0 || summary.gasLost > 0.0 || summary.crystalsLost > 0.0
-                                )
-                            val offlinePanelModifier = if (hasExtraOfflineSections) {
-                                Modifier
-                                    .fillMaxWidth(visorCompactModalWidthFraction())
-                                    .wrapContentHeight()
-                                    .heightIn(max = panelMaxHeight)
-                            } else {
-                                // [V62e-8] Если показана только «ДОБЫЧА», делаем диалог компактным по ширине.
-                                Modifier
-                                    .widthIn(min = 240.dp, max = 300.dp)
-                                    .wrapContentHeight()
-                                    .heightIn(max = panelMaxHeight)
-                            }
-                            VisorPanel(
-                                accent = accent,
-                                containerAlpha = 0.98f,
-                                consumeClicks = true,
-                                contentPadding = PaddingValues(12.dp),
-                                frameRes = R.drawable.hud_modal_frame_compact,
-                                modifier = offlinePanelModifier,
-                            ) {
-                                Column(
-                                    Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                                ) {
-                                    // Единая шапка визора без вложенной рамки и круглой кнопки.
-                                    Row(
-                                        Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    ) {
-                                        HudGlyph(HudIcons.Codex, 15.dp, accent)
-                                        Column(
-                                            Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(1.dp),
-                                        ) {
-                                            VisorText(
-                                                "ПОКА ВАС НЕ БЫЛО",
-                                                style = VisorType.label,
-                                                color = VisorColors.TextPrimary,
-                                                maxLines = 1,
-                                            )
-                                            VisorText(
-                                                "ПРОШЛО: ${formatDuration(elapsed)}",
-                                                style = VisorType.micro,
-                                                color = VisorColors.TextSecondary,
-                                                maxLines = 1,
-                                            )
-                                        }
-                                        HudPressSurface(
-                                            onClick = { showOfflineSummary = false },
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(closeShape)
-                                                .background(VisorColors.HudGlass.copy(alpha = 0.85f), closeShape)
-                                                .border(1.dp, VisorColors.HudSteel.copy(alpha = 0.40f), closeShape),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            VisorText("✕", style = VisorType.label, color = VisorColors.TextPrimary)
-                                        }
-                                    }
-                                    Column(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .weight(1f, fill = false)
-                                            .verticalScroll(rememberScrollState())
-                                            .padding(bottom = 6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                                    ) {
-                                        if (summary != null && summary.caughtUpMs in 1L until elapsed) {
-                                            VisorText(
-                                                "Догнано: ${formatDuration(summary.caughtUpMs)} из ${formatDuration(elapsed)}",
-                                                style = VisorType.micro,
-                                                color = VisorColors.Warning,
-                                                maxLines = 2,
-                                            )
-                                        }
-                                        if (summary == null || !summary.hasChanges) {
-                                            VisorText(
-                                                "Крупных событий не произошло",
-                                                style = VisorType.micro,
-                                                color = VisorColors.TextDim,
-                                                maxLines = 2,
-                                            )
-                                        } else {
-                                            val hasGains = summary.metalGained > 0.0 ||
-                                                summary.gasGained > 0.0 || summary.crystalsGained > 0.0
-                                            val hasLosses = summary.metalLost > 0.0 ||
-                                                summary.gasLost > 0.0 || summary.crystalsLost > 0.0
-                                            val hasSummary = hasGains || summary.voidCoresGained > 0L ||
-                                                summary.buildingsCompleted > 0 || summary.shipsBuilt > 0 ||
-                                                summary.troopsBuilt > 0 || summary.buildingHighlights.isNotEmpty() ||
-                                                summary.raids > 0 || hasLosses
-                                            val hasMissions = summary.missionsCompleted > 0
-                                            Row(
-                                                Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            ) {
-                                                if (hasSummary) {
-                                                    Column(
-                                                        Modifier.weight(1f),
-                                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                                    ) {
-                                                        if (hasGains || summary.voidCoresGained > 0L) {
-                                                            VisorText("ДОБЫЧА", style = VisorType.label, color = accent)
-                                                            if (summary.metalGained > 0.0) {
-                                                                Row(
-                                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                                    verticalAlignment = Alignment.CenterVertically,
-                                                                ) {
-                                                                    HudGlyph(HudIcons.Metal, 12.dp, VisorColors.Metal)
-                                                                    VisorText("+${formatOfflineGain(summary.metalGained)}", style = VisorType.micro, color = VisorColors.TextPrimary)
-                                                                }
-                                                            }
-                                                            if (summary.gasGained > 0.0) {
-                                                                Row(
-                                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                                    verticalAlignment = Alignment.CenterVertically,
-                                                                ) {
-                                                                    HudGlyph(HudIcons.Fuel, 12.dp, VisorColors.Gas)
-                                                                    VisorText("+${formatOfflineGain(summary.gasGained)}", style = VisorType.micro, color = VisorColors.TextPrimary)
-                                                                }
-                                                            }
-                                                            if (summary.crystalsGained > 0.0) {
-                                                                Row(
-                                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                                    verticalAlignment = Alignment.CenterVertically,
-                                                                ) {
-                                                                    HudGlyph(HudIcons.Crystal, 12.dp, VisorColors.Crystals)
-                                                                    VisorText("+${formatOfflineGain(summary.crystalsGained)}", style = VisorType.micro, color = VisorColors.TextPrimary)
-                                                                }
-                                                            }
-                                                            if (summary.voidCoresGained > 0L) {
-                                                                Row(
-                                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                                    verticalAlignment = Alignment.CenterVertically,
-                                                                ) {
-                                                                    HudGlyph(HudIcons.Core, 12.dp, VisorColors.VoidCores)
-                                                                    VisorText("+${summary.voidCoresGained}", style = VisorType.micro, color = VisorColors.VoidCores)
-                                                                }
-                                                            }
-                                                        }
-                                                        if (summary.buildingsCompleted > 0) {
-                                                            VisorText("СТРОЙКИ: ${summary.buildingsCompleted}", style = VisorType.micro, color = VisorColors.TextPrimary)
-                                                        }
-                                                        if (summary.shipsBuilt > 0) {
-                                                            VisorText("КОРАБЛИ: ${summary.shipsBuilt}", style = VisorType.micro, color = VisorColors.TextPrimary)
-                                                        }
-                                                        if (summary.troopsBuilt > 0) {
-                                                            VisorText("ДЕСАНТ: ${summary.troopsBuilt}", style = VisorType.micro, color = VisorColors.TextPrimary)
-                                                        }
-                                                        summary.buildingHighlights.forEach { line ->
-                                                            VisorText(
-                                                                "· $line",
-                                                                style = VisorType.micro,
-                                                                color = VisorColors.TextDim,
-                                                                maxLines = 3,
-                                                            )
-                                                        }
-                                                        if (summary.raids > 0) {
-                                                            VisorText(
-                                                                "НАЛЁТЫ: ${summary.raids} · ОТБИТО ${summary.raidsRepelled} · " +
-                                                                    "ПРОРВАНО ${summary.raidsBreached}",
-                                                                style = VisorType.micro,
-                                                                color = VisorColors.TextPrimary,
-                                                                maxLines = 2,
-                                                            )
-                                                        }
-                                                        if (hasLosses) {
-                                                            VisorText("ПОТЕРИ СКЛАДА", style = VisorType.label, color = VisorColors.Danger)
-                                                            if (summary.metalLost > 0.0) {
-                                                                Row(
-                                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                                    verticalAlignment = Alignment.CenterVertically,
-                                                                ) {
-                                                                    HudGlyph(HudIcons.Metal, 12.dp, VisorColors.Metal)
-                                                                    VisorText("−${formatAmount(summary.metalLost)}", style = VisorType.micro, color = VisorColors.Danger)
-                                                                }
-                                                            }
-                                                            if (summary.gasLost > 0.0) {
-                                                                Row(
-                                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                                    verticalAlignment = Alignment.CenterVertically,
-                                                                ) {
-                                                                    HudGlyph(HudIcons.Fuel, 12.dp, VisorColors.Gas)
-                                                                    VisorText("−${formatAmount(summary.gasLost)}", style = VisorType.micro, color = VisorColors.Danger)
-                                                                }
-                                                            }
-                                                            if (summary.crystalsLost > 0.0) {
-                                                                Row(
-                                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                                    verticalAlignment = Alignment.CenterVertically,
-                                                                ) {
-                                                                    HudGlyph(HudIcons.Crystal, 12.dp, VisorColors.Crystals)
-                                                                    VisorText("−${formatAmount(summary.crystalsLost)}", style = VisorType.micro, color = VisorColors.Danger)
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                if (hasMissions) {
-                                                    Column(
-                                                        Modifier.weight(1f),
-                                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                                    ) {
-                                                        VisorText(
-                                                            "МИССИИ ФЛОТА: ${summary.missionsCompleted}",
-                                                            style = VisorType.label,
-                                                            color = accent,
-                                                        )
-                                                        summary.missionHighlights.forEach { line ->
-                                                            VisorText(
-                                                                "· $line",
-                                                                style = VisorType.micro,
-                                                                color = VisorColors.TextDim,
-                                                                maxLines = 4,
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    // Закреплённая кнопка `OK` всегда видна внизу окна.
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                                        VisorPrimaryButton(
-                                            label = "OK",
-                                            accent = VisorColors.AccentPrimary,
-                                            onClick = { showOfflineSummary = false },
-                                            modifier = Modifier
-                                                .widthIn(min = 120.dp)
-                                                .heightIn(min = 36.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        )
                     }
                 }
                 }
@@ -5193,13 +4975,6 @@ private fun matchesLogFilter(kind: EmpireEventKind, filter: EmpireLogFilter): Bo
         EmpireEventKind.ANOMALY_SCOUTED,
         EmpireEventKind.MISSION_CANCELLED,
     )
-}
-
-/** [V62e-8] Единый компактный формат цифр добычи в окне «ПОКА ВАС НЕ БЫЛО» (`+12.2K`, `+7.7K`). */
-private fun formatOfflineGain(amount: Double): String = when {
-    amount >= 1_000_000.0 -> String.format(Locale.US, "%.1fM", amount / 1_000_000.0)
-    amount >= 1_000.0 -> String.format(Locale.US, "%.1fK", amount / 1_000.0)
-    else -> amount.toLong().toString()
 }
 
 private fun empireEventIcon(kind: EmpireEventKind): Int = when (kind) {
@@ -5889,6 +5664,7 @@ private fun SystemAnomalyHoloLayer(
     projection: ScreenProjection?,
     now: Long = System.currentTimeMillis(),
     selectedAnomalyId: String? = null,
+    hideSelectedLabel: Boolean = false,
     onAnomaly: (SpaceAnomaly) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -5966,7 +5742,7 @@ private fun SystemAnomalyHoloLayer(
                             }
                         }
                     }
-                    if (selected) {
+                    if (selected && !hideSelectedLabel) {
                         Box(
                             Modifier
                                 .padding(top = 0.dp)

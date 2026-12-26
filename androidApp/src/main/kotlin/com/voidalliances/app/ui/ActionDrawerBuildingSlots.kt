@@ -156,12 +156,14 @@ fun SlotActionContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Реальная шкала хода стройки вместо пустой широкой рамки.
-                VisorProgressBar(
-                    fraction = progress,
-                    modifier = Modifier.weight(1f),
-                    fillColor = VisorColors.AccentHighlight,
-                    height = 7.dp,
-                )
+                androidx.compose.runtime.key(planet.id, slot.slotId, slot.level, complete) {
+                    VisorProgressBar(
+                        fraction = progress,
+                        modifier = Modifier.weight(1f),
+                        fillColor = VisorColors.AccentHighlight,
+                        height = 7.dp,
+                    )
+                }
                 VisorText(
                     "${(progress * 100).toInt()}%",
                     style = VisorType.micro,

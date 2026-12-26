@@ -1262,12 +1262,19 @@ fun SystemMapLayer(
                 }
             }
 
-            stationedFleetPlanets.forEachIndexed { sIdx, planet ->
-                val projIdx = planets.size + anomalies.size + missions.size + sIdx
-                val hasProjection = projection != null && frame.size >= projIdx * 3 + 3
-                if (!hasProjection || frame[projIdx * 3 + 2] <= 0.5f) return@forEachIndexed
-                val posX = with(density) { frame[projIdx * 3].toDp() }
-                val posY = with(density) { frame[projIdx * 3 + 1].toDp() }
+            stationedFleetPlanets.forEachIndexed { _, planet ->
+                val pIdx = planets.indexOfFirst { it.id == planet.id }
+                if (pIdx < 0) return@forEachIndexed
+                val hasPlanetProj = projection != null && frame.size >= pIdx * 3 + 3
+                if (!hasPlanetProj || frame[pIdx * 3 + 2] <= 0.5f) return@forEachIndexed
+                val planetX = with(density) { frame[pIdx * 3].toDp() }
+                val planetY = with(density) { frame[pIdx * 3 + 1].toDp() }
+                val planetRadiusPx = projection?.radiusPx(pIdx) ?: 0f
+                val planetRadiusDp = with(density) { planetRadiusPx.toDp() }.coerceAtLeast(10.dp)
+                // [V63h] Скрываем бейдж, если планета ушла за видимые границы экрана.
+                if (planetX < -planetRadiusDp || planetX > maxW + planetRadiusDp ||
+                    planetY < -planetRadiusDp || planetY > maxH + planetRadiusDp
+                ) return@forEachIndexed
                 // [V62e-7a] В счётчик у планеты входят и корабли в ангаре
                 // флагмана: погрузка эскорта не уменьшает общий флот.
                 val hangarEscorts = state.flagshipLoads
@@ -1281,34 +1288,26 @@ fun SystemMapLayer(
                 val isSelected = selectedStationedFleetPlanetId == planet.id
                 val currentPlanet by rememberUpdatedState(planet)
                 val currentOnStationed by rememberUpdatedState(onStationedFleet)
-                // [V11-13] Метка и зона тапа привязаны к проекции самого
-                // 3D-корабля на орбите (индекс stationed-поз в кадре), а не к
-                // диску планеты с фиксированным смещением.
-                // [V26-10] Иконка гарнизона центрируется на проекции 3D-модели:
-                // фиксированный бокс 64×36 с центровкой контента.
-                // [V57] Уводим бейдж гарнизона (например, `7`) в сторону от центрального
-                // диска Солнца, чтобы он не перекрывал звезду и подпись внутренней планеты.
-                val sunDx = (posX - sunCenterX).value
-                val sunDy = (posY - sunCenterY).value
-                val sunDist = hypot(sunDx, sunDy)
-                val sunClearanceDp = 64f
-                val adjustedX: Dp
-                val adjustedY: Dp
-                if (sunDist < sunClearanceDp) {
-                    val dirX = if (sunDist > 1f) sunDx / sunDist else 0.85f
-                    val dirY = if (sunDist > 1f) sunDy / sunDist else 0.52f
-                    adjustedX = (sunCenterX.value + dirX * sunClearanceDp).dp
-                        .coerceIn(36.dp, (maxW - 36.dp).coerceAtLeast(36.dp))
-                    adjustedY = (sunCenterY.value + dirY * sunClearanceDp).dp
-                        .coerceIn(48.dp, (maxH - 64.dp).coerceAtLeast(48.dp))
+                // [V63h] Фиксированная привязка 2D-бейджа стоящего флота к стабильной
+                // проекции диска планеты (`planetProj` по `pIdx`), а не к орбитальной
+                // точке `stationedPoses[sIdx]`: бейдж стоит сверху-слева (или сверху-справа,
+                // если подпись планеты выведена слева) на дистанции `planetRadiusDp + отступ`,
+                // не дёргается при патруле 3D-корабля, не уезжает поверх диска при зуме
+                // и не пересекается с подписью планеты.
+                val labelOnLeft = (planetX + planetRadiusDp + 8.dp + 128.dp) > maxW - 14.dp
+                val sideSign = if (labelOnLeft) 1f else -1f
+                val horizOffset = planetRadiusDp + 22.dp
+                val vertOffset = planetRadiusDp + 16.dp
+                val fleetMarkerX = (planetX + horizOffset * sideSign)
+                    .coerceIn(36.dp, (maxW - 36.dp).coerceAtLeast(36.dp))
+                val desiredCenterY = if (planetY - vertOffset >= 52.dp) {
+                    planetY - vertOffset
                 } else {
-                    adjustedX = posX.coerceIn(36.dp, (maxW - 36.dp).coerceAtLeast(36.dp))
-                    adjustedY = posY
+                    planetY + vertOffset
                 }
-                val fleetMarkerX = adjustedX
-                // [V29-03] Метка гарнизона уходит от подписи планеты и диска Солнца.
                 val fleetMarkerY = freeMarkerTop(
-                    desiredTop = adjustedY - 18.dp,
+                    desiredTop = (desiredCenterY - 18.dp)
+                        .coerceIn(48.dp, (maxH - 82.dp).coerceAtLeast(48.dp)),
                     left = fleetMarkerX - 32.dp,
                     width = 64.dp,
                     height = 36.dp,
@@ -1407,6 +1406,7 @@ fun SystemAnomalyLayer(
     projection: ScreenProjection?,
     now: Long = System.currentTimeMillis(),
     selectedAnomalyId: String? = null,
+    hideSelectedLabel: Boolean = false,
     onAnomaly: (SpaceAnomaly) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -1516,20 +1516,22 @@ fun SystemAnomalyLayer(
                             )
                         }
                     }
-                    Row(
-                        Modifier
-                            .background(VisorColors.Panel.copy(alpha = 0.88f), RoundedCornerShape(3.dp))
-                            .border(1.dp, anomalyColor.copy(alpha = 0.60f), RoundedCornerShape(3.dp))
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        VisorText(
-                            shortLabel(a.type.displayName.uppercase(Locale.US), 16),
-                            style = VisorType.micro,
-                            color = anomalyColor,
-                            maxLines = 1,
-                        )
+                    if (!selected || !hideSelectedLabel) {
+                        Row(
+                            Modifier
+                                .background(VisorColors.Panel.copy(alpha = 0.88f), RoundedCornerShape(3.dp))
+                                .border(1.dp, anomalyColor.copy(alpha = 0.60f), RoundedCornerShape(3.dp))
+                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorText(
+                                shortLabel(a.type.displayName.uppercase(Locale.US), 16),
+                                style = VisorType.micro,
+                                color = anomalyColor,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }

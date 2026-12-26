@@ -2,9 +2,12 @@ package com.voidalliances.app.ui
 
 import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
@@ -77,6 +80,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -2580,7 +2584,14 @@ fun VisorStatWell(
     }
 }
 
-/** Видимая шкала прогресса: тёмная дорожка с рамкой и циановая заливка. */
+/**
+ * [V63h] Видимая шкала прогресса без перерасчёта layout на каждом тике:
+ * - заливка рисуется напрямую в `drawBehind` поверх дорожки;
+ * - рост (`target >= current`) плавно доезжает через `Animatable` (`220 мс`, `LinearEasing`);
+ * - резкий сброс назад (`target < current - 0.05f`, смена фазы или переиспользование слота)
+ *   выполняет мгновенный `snapTo(target)`, чтобы полоса никогда не «отматывалась» назад;
+ * - субпроцентный джиттер снапшота (`< 0.01f` назад) поглощается без дёрганья.
+ */
 @Composable
 fun VisorProgressBar(
     fraction: Float,
@@ -2588,25 +2599,55 @@ fun VisorProgressBar(
     fillColor: Color = VisorColors.IceCyan,
     height: Dp = 5.dp,
 ) {
-    val clamped = fraction.coerceIn(0f, 1f)
+    val target = fraction.coerceIn(0f, 1f)
+    val animatedFraction = remember { Animatable(target) }
+    LaunchedEffect(target) {
+        val current = animatedFraction.value
+        when {
+            target < current - 0.05f -> animatedFraction.snapTo(target)
+            target > current -> animatedFraction.animateTo(
+                targetValue = target,
+                animationSpec = tween(durationMillis = 220, easing = LinearEasing),
+            )
+            current - target >= 0.01f -> animatedFraction.snapTo(target)
+        }
+    }
     val shape = remember { RoundedCornerShape(1.dp) }
+    val trackColor = VisorColors.ProgressTrack
+    val borderColor = VisorColors.PanelBorder.copy(alpha = 0.85f)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
             .clip(shape)
-            .background(VisorColors.ProgressTrack, shape)
-            .border(0.8.dp, VisorColors.PanelBorder.copy(alpha = 0.85f), shape),
-    ) {
-        if (clamped > 0.001f) {
-            Box(
-                Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(clamped)
-                    .background(fillColor, shape),
-            )
-        }
-    }
+            .drawBehind {
+                val radiusPx = 1.dp.toPx()
+                val corner = CornerRadius(radiusPx, radiusPx)
+                drawRoundRect(
+                    color = trackColor,
+                    cornerRadius = corner,
+                )
+                val fillW = size.width * animatedFraction.value.coerceIn(0f, 1f)
+                if (fillW > 0.5f) {
+                    drawRoundRect(
+                        color = fillColor,
+                        size = Size(width = fillW, height = size.height),
+                        cornerRadius = corner,
+                    )
+                }
+                val strokePx = 0.8.dp.toPx()
+                drawRoundRect(
+                    color = borderColor,
+                    topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
+                    size = Size(
+                        width = (size.width - strokePx).coerceAtLeast(0f),
+                        height = (size.height - strokePx).coerceAtLeast(0f),
+                    ),
+                    cornerRadius = corner,
+                    style = Stroke(width = strokePx),
+                )
+            },
+    )
 }
 
 /**

@@ -31,6 +31,7 @@ import com.voidalliances.core.model.MissionRules
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -41,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +68,8 @@ import java.util.Locale
 
 private data class ActiveOperationEntry(
     val key: String,
+    /** [V63h] Ключ текущей фазы/цикла операции для чистого сброса `VisorProgressBar` при переходе фаз. */
+    val phaseKey: String = "",
     val tag: String,
     val tagColor: Color,
     val icon: ImageVector?,
@@ -81,6 +85,8 @@ private data class ActiveOperationEntry(
     val onAction: () -> Unit = {},
     val recallLabel: String? = null,
     val onRecall: () -> Unit = {},
+    /** [V63h] Переход и фокус камеры на активную миссию флота с закрытием попапа операций. */
+    val onFocus: (() -> Unit)? = null,
 )
 
 /**
@@ -102,6 +108,8 @@ fun ActiveOperationsHud(
      * Сервер снимает миссию и возвращает корабли/десант/груз на базу.
      */
     onCancelMission: (missionId: String) -> Unit = {},
+    /** [V63h] Фокус камеры на активной миссии флота из панели `ОПЕРАЦИИ`. */
+    onFocusMission: ((missionId: String) -> Unit)? = null,
     modifier: Modifier = Modifier,
     /**
      * Необязательный потолок высоты; при `Dp.Unspecified` высоту регулирует
@@ -201,6 +209,7 @@ fun ActiveOperationsHud(
                 add(
                     ActiveOperationEntry(
                         key = "upg_${planet.id}_${slot.slotId}",
+                        phaseKey = "${slot.level}_$complete",
                         tag = "СТРОЙ",
                         tagColor = VisorColors.VesperaAccent,
                         icon = slot.type?.let { VisorIcons.buildingIcon(it) },
@@ -234,6 +243,7 @@ fun ActiveOperationsHud(
                 add(
                     ActiveOperationEntry(
                         key = "ship_${planet.id}_${order.orderId}",
+                        phaseKey = "${order.remainingCount}_${order.completesAt}",
                         tag = "ВЕРФЬ",
                         tagColor = accent,
                         icon = VisorIcons.shipSilhouette(order.shipType.hull),
@@ -267,6 +277,7 @@ fun ActiveOperationsHud(
                 add(
                     ActiveOperationEntry(
                         key = "troop_${planet.id}_${order.orderId}",
+                        phaseKey = "${order.remainingCount}_${order.completesAt}",
                         tag = "КАЗАРМЫ",
                         tagColor = accent,
                         icon = VisorIcons.troopIcon(order.troopType),
@@ -303,6 +314,7 @@ fun ActiveOperationsHud(
                 add(
                     ActiveOperationEntry(
                         key = "aa_${planet.id}_${order.orderId}",
+                        phaseKey = "${order.remainingCount}_${order.completesAt}",
                         tag = "ПВО",
                         tagColor = accent,
                         icon = VisorIcons.buildingIcon(BuildingType.ORBITAL_DEFENSE),
@@ -388,11 +400,22 @@ fun ActiveOperationsHud(
                 mission.missionType == MissionType.ATTACK -> VisorIcons.Crosshair
                 else -> mission.ships.keys.firstOrNull()?.hull?.let { VisorIcons.shipSilhouette(it) }
             }
-            val flightProgress = if (isArrived) {
-                mission.orbitProgress(now).toFloat().coerceIn(0f, 1f)
-            } else {
-                val totalFlightMs = (mission.arrivalTime - mission.departureTime).coerceAtLeast(1L)
-                ((now - mission.departureTime).toFloat() / totalFlightMs.toFloat()).coerceIn(0f, 1f)
+            val missionPhaseKey = when {
+                showArrived -> "ARRIVED_$orbitEndsAt"
+                effectiveReturning -> "RETURNING_${mission.arrivalTime}"
+                else -> "${mission.status.name}_${mission.departureTime}_${mission.arrivalTime}"
+            }
+            val flightProgress = when {
+                showArrived -> {
+                    val orbitStart = mission.arrivalTime
+                    val orbitTotalMs = (orbitEndsAt - orbitStart).coerceAtLeast(1L)
+                    ((now - orbitStart).toFloat() / orbitTotalMs.toFloat()).coerceIn(0f, 1f)
+                }
+                effectiveReturning && !isReturning -> 0f
+                else -> {
+                    val totalFlightMs = (mission.arrivalTime - mission.departureTime).coerceAtLeast(1L)
+                    ((now - mission.departureTime).toFloat() / totalFlightMs.toFloat()).coerceIn(0f, 1f)
+                }
             }
             val boostRemainingMs = if (isArrived) (mission.orbitEndsAt - now).coerceAtLeast(0L) else 0L
             val boostCost = if (isArrived) speedupRules.costForMs(boostRemainingMs, SpeedupKind.MISSION) else 0L
@@ -410,6 +433,7 @@ fun ActiveOperationsHud(
             add(
                 ActiveOperationEntry(
                     key = "fleet_${mission.missionId}",
+                    phaseKey = missionPhaseKey,
                     tag = tag,
                     tagColor = tagColor,
                     icon = missionIcon,
@@ -448,6 +472,14 @@ fun ActiveOperationsHud(
                     onRecall = { onCancelMission(mission.missionId) },
                     accent = if (boostCost > 0L) VisorColors.VoidCores else VisorColors.AegisAccent,
                     onAction = { onCollectMission(mission.missionId) },
+                    onFocus = if (onFocusMission != null) {
+                        {
+                            setExpanded(false)
+                            onFocusMission(mission.missionId)
+                        }
+                    } else {
+                        null
+                    },
                 ),
             )
         }
@@ -600,22 +632,25 @@ fun ActiveOperationsHud(
                             )
                         } else {
                             operations.forEach { op ->
-                                OperationRow(
-                                    tag = op.tag,
-                                    tagColor = op.tagColor,
-                                    icon = op.icon,
-                                    title = op.title,
-                                    status = op.status,
-                                    detail = op.detail,
-                                    progress = op.progress,
-                                    actionLabel = op.actionLabel,
-                                    actionShowVcIcon = op.actionShowVcIcon,
-                                    actionEnabled = op.actionEnabled,
-                                    recallLabel = op.recallLabel,
-                                    onRecall = op.onRecall,
-                                    accent = op.accent,
-                                    onAction = op.onAction,
-                                )
+                                key(op.key, op.phaseKey) {
+                                    OperationRow(
+                                        tag = op.tag,
+                                        tagColor = op.tagColor,
+                                        icon = op.icon,
+                                        title = op.title,
+                                        status = op.status,
+                                        detail = op.detail,
+                                        progress = op.progress,
+                                        actionLabel = op.actionLabel,
+                                        actionShowVcIcon = op.actionShowVcIcon,
+                                        actionEnabled = op.actionEnabled,
+                                        recallLabel = op.recallLabel,
+                                        onRecall = op.onRecall,
+                                        accent = op.accent,
+                                        onAction = op.onAction,
+                                        onFocus = op.onFocus,
+                                    )
+                                }
                             }
                         }
                     }
@@ -655,6 +690,8 @@ private fun OperationRow(
     /** Вторая кнопка (ручной отзыв флота); null — не показывать. */
     recallLabel: String? = null,
     onRecall: () -> Unit = {},
+    /** [V63h] Фокус камеры на флоте по клику на строку или иконку прицела. */
+    onFocus: (() -> Unit)? = null,
 ) {
     VisorPanelShell(
         accent = tagColor,
@@ -662,7 +699,15 @@ private fun OperationRow(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .then(
+                    if (onFocus != null) {
+                        Modifier.pointerInput(title, status) { detectTapGestures { onFocus() } }
+                    } else {
+                        Modifier
+                    },
+                ),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -679,6 +724,24 @@ private fun OperationRow(
                 maxLines = 2,
                 modifier = Modifier.weight(1f),
             )
+            if (onFocus != null) {
+                val focusShape = remember { RoundedCornerShape(4.dp) }
+                HudPressSurface(
+                    onClick = onFocus,
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(focusShape)
+                        .background(VisorColors.BgDeep.copy(alpha = 0.72f), focusShape)
+                        .border(0.9.dp, VisorColors.AccentPrimary.copy(alpha = 0.55f), focusShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    VisorIcon(
+                        imageVector = VisorIcons.Crosshair,
+                        tint = VisorColors.AccentPrimary,
+                        size = 13.dp,
+                    )
+                }
+            }
         }
         if (detail != null) {
             // Состав операции: флагман/корабли/груз или оценка угрозы рейда.
@@ -864,7 +927,9 @@ private fun OperationsHudWindow(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     operations.forEach { op ->
-                        OperationHudRow(op = op)
+                        key(op.key, op.phaseKey) {
+                            OperationHudRow(op = op)
+                        }
                     }
                 }
             }
@@ -887,12 +952,20 @@ private fun OperationHudRow(op: ActiveOperationEntry) {
         bottomRight = 8.dp,
         bottomLeft = 2.dp,
     )
+    val focusAction = op.onFocus
     Column(
         Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(OPS_ROW_BG.copy(alpha = 0.78f), shape)
             .border(1.dp, OPS_STEEL_EDGE.copy(alpha = 0.28f), shape)
+            .then(
+                if (focusAction != null) {
+                    Modifier.pointerInput(op.key) { detectTapGestures { focusAction() } }
+                } else {
+                    Modifier
+                },
+            )
             .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
@@ -948,6 +1021,24 @@ private fun OperationHudRow(op: ActiveOperationEntry) {
                 maxLines = 1,
                 softWrap = false,
             )
+            if (focusAction != null) {
+                val targetShape = remember { RoundedCornerShape(4.dp) }
+                HudPressSurface(
+                    onClick = focusAction,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(targetShape)
+                        .background(VisorColors.BgDeep.copy(alpha = 0.72f), targetShape)
+                        .border(0.9.dp, VisorColors.AccentPrimary.copy(alpha = 0.55f), targetShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    VisorIcon(
+                        imageVector = VisorIcons.Crosshair,
+                        tint = VisorColors.AccentPrimary,
+                        size = 14.dp,
+                    )
+                }
+            }
         }
         if (op.detail != null) {
             BasicText(
@@ -958,21 +1049,12 @@ private fun OperationHudRow(op: ActiveOperationEntry) {
             )
         }
         if (op.progress != null) {
-            val barShape = RoundedCornerShape(2.dp)
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(barShape)
-                    .background(HudTokens.SlotBg),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(op.progress.coerceIn(0f, 1f))
-                        .height(4.dp)
-                        .background(op.tagColor, barShape),
-                )
-            }
+            VisorProgressBar(
+                fraction = op.progress,
+                fillColor = op.tagColor,
+                height = 4.dp,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         val recall = op.recallLabel?.replace("ВЕРНУТЬ", "ОТМЕНА")
         val action = op.actionLabel?.replace("УСКОР.", "УСКОРИТЬ")?.replace("ФОРСАЖ", "УСКОРИТЬ")

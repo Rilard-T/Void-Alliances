@@ -430,11 +430,13 @@ fun StationedFleetFocusContent(
                 text = if (underRepair) "РЕМОНТ В ПРОЦЕССЕ" else "ТРЕБУЕТСЯ РЕМОНТ",
                 color = VisorColors.Warning,
             )
-            VisorProgressBar(
-                fraction = flagshipCondition.repairProgress(now),
-                fillColor = VisorColors.Warning,
-                height = 4.dp,
-            )
+            androidx.compose.runtime.key(planet.id, flagshipCondition.repairCompletesAt) {
+                VisorProgressBar(
+                    fraction = flagshipCondition.repairProgress(now),
+                    fillColor = VisorColors.Warning,
+                    height = 4.dp,
+                )
+            }
             if (underRepair) {
                 val repairRemainingMs = (flagshipCondition.repairCompletesAt - now).coerceAtLeast(0L)
                 val speedupCost = speedupRules.costForMs(repairRemainingMs, SpeedupKind.FLAGSHIP_REPAIR)
