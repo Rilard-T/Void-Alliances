@@ -126,7 +126,7 @@ import kotlin.random.Random
 class LocalAuthoritativeServer(
     private val storageFile: File? = null,
     private val clock: () -> Long = { System.currentTimeMillis() },
-    private val json: Json = DEFAULT_JSON,
+    private val json: Json = LocalAuthoritativeServer.DEFAULT_JSON,
     seed: GameState = GameStateSeed.newGame(clock()),
     private val missionIdFactory: () -> String = { "mission_${UUID.randomUUID()}" },
     private val orderIdFactory: () -> String = { "order_${UUID.randomUUID()}" },
@@ -180,7 +180,7 @@ class LocalAuthoritativeServer(
     override lateinit var state: StateFlow<GameState>
 
     init {
-        val initial = loadOrSeed(seed)
+        val initial = loadOrSeed(storageFile, json, seed, balanceConfig)
         val start = clock()
         val offlineElapsed = (start - initial.serverTimestamp).coerceAtLeast(0L)
         // Сразу догоняем время: игрок мог отсутствовать, пока сервер не работал.
@@ -243,9 +243,9 @@ class LocalAuthoritativeServer(
             fresh.copy(lastOfflineSummary = null)
         }
         _authoritativeState = MutableStateFlow(fresh)
-        _state = MutableStateFlow(clientState(fresh))
+        _state = MutableStateFlow(clientState(fresh, balanceConfig, timeScale))
         state = _state.asStateFlow()
-        persist(fresh)
+        persist(storageFile, json, fresh)
     }
 
     // Опрос состояния не считается действием игрока: счётчик налётов продолжает
@@ -456,7 +456,7 @@ class LocalAuthoritativeServer(
         val completesAt = slot.upgradeCompletesAt
             ?: throw GameException(GameErrorCode.NO_BUILD_IN_PROGRESS, "В слоте $slotId нет стройки")
 
-        val coreCost = current.chargeCores(completesAt, now)
+        val coreCost = current.chargeCores(completesAt = completesAt, now = now, balanceConfig = balanceConfig)
         val updatedPlanet = planet.copy(
             slots = planet.slots.map { existing ->
                 if (existing.slotId == slotId) {
@@ -641,7 +641,7 @@ class LocalAuthoritativeServer(
             val order = planet.orbitalDefenseBuildQueue.firstOrNull { it.orderId == orderId }
                 ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ $orderId не найден в очереди орбитальной обороны")
 
-            val coreCost = current.chargeCores(order.completesAt, now)
+            val coreCost = current.chargeCores(completesAt = order.completesAt, now = now, balanceConfig = balanceConfig)
 
             val updatedPlanet = planet.copy(
                 orbitalDefenseBuildQueue = planet.orbitalDefenseBuildQueue - order
@@ -663,7 +663,7 @@ class LocalAuthoritativeServer(
             val order = planet.shipBuildQueue.firstOrNull { it.orderId == orderId }
                 ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ $orderId не найден в очереди верфи")
 
-            val coreCost = current.chargeCores(order.completesAt, now)
+            val coreCost = current.chargeCores(completesAt = order.completesAt, now = now, balanceConfig = balanceConfig)
             current
                 .replacePlanet(
                     planet.copy(
@@ -691,7 +691,7 @@ class LocalAuthoritativeServer(
             val order = planet.troopBuildQueue.firstOrNull { it.orderId == orderId }
                 ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ $orderId не найден в очереди казармы")
 
-            val coreCost = current.chargeCores(order.completesAt, now)
+            val coreCost = current.chargeCores(completesAt = order.completesAt, now = now, balanceConfig = balanceConfig)
             current
                 .replacePlanet(
                     planet.copy(
@@ -756,7 +756,7 @@ class LocalAuthoritativeServer(
             }
             val remainingMs = (phaseEndsAt - now).coerceAtLeast(0L)
             val coreCost = if (remainingMs > 0L) {
-                current.chargeCores(phaseEndsAt, now, SpeedupKind.MISSION)
+                current.chargeCores(completesAt = phaseEndsAt, now = now, kind = SpeedupKind.MISSION, balanceConfig = balanceConfig)
             } else {
                 0L
             }
@@ -957,7 +957,7 @@ class LocalAuthoritativeServer(
      */
     override suspend fun pirateRaid(planetId: String?): GameState = mutate { current, now ->
         val rules = RaidResolver.Rules.from(balanceConfig)
-        if (rookieShieldActive(current, now)) {
+        if (rookieShieldActive(current, now, balanceConfig)) {
             throw GameException(
                 GameErrorCode.ROOKIE_SHIELD_ACTIVE,
                 "Щит новичка активен: налёты недоступны (снимите щит в профиле)"
@@ -1020,18 +1020,6 @@ class LocalAuthoritativeServer(
     }
 
     /** Активен ли щит новичка «Б + В» для текущего игрока. */
-    private fun rookieShieldActive(state: GameState, now: Long): Boolean {
-        val maxHq = state.planets
-            .filter { it.ownerId == state.player.id }
-            .maxOfOrNull { it.hqLevel } ?: 0
-        return RookieShield.isActive(
-            playerCreatedAt = state.player.createdAt,
-            now = now,
-            hqLevel = maxHq,
-            disabledManually = state.player.rookieShieldDisabledManually,
-            rules = balanceConfig.rookie
-        )
-    }
 
     /**
      * Полный сброс тестовой сессии к чистому старту (без перезапуска приложения).
@@ -1044,9 +1032,9 @@ class LocalAuthoritativeServer(
         offlineElapsedMs = 0L
         timeScale = 1.0
         _authoritativeState.value = fresh
-        _state.value = clientState(fresh)
-        withContext(Dispatchers.IO) { persist(fresh) }
-        clientState(fresh)
+        _state.value = clientState(fresh, balanceConfig, timeScale)
+        withContext(Dispatchers.IO) { persist(storageFile, json, fresh) }
+        clientState(fresh, balanceConfig, timeScale)
     }
 
     override suspend fun createAlliance(name: String, tag: String): GameState = mutate { current, now ->
@@ -1388,6 +1376,7 @@ class LocalAuthoritativeServer(
             systemId = targetSystemId,
             now = now,
             spot = spot,
+            balanceConfig = balanceConfig,
             idPrefix = "anomaly_dev"
         )
         current.copy(anomalies = current.anomalies + anomaly)
@@ -1431,7 +1420,7 @@ class LocalAuthoritativeServer(
             minDistance = balanceConfig.events.minDistance
         ) ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Свободных точек в системе нет")
         val type = AnomalyType.entries[Random(seed).nextInt(AnomalyType.entries.size)]
-        val anomaly = buildAnomaly(type, systemId, now, spot, idPrefix = "anomaly_scan")
+        val anomaly = buildAnomaly(type, systemId, now, spot, balanceConfig = balanceConfig, idPrefix = "anomaly_scan")
         current.copy(
             anomalies = current.anomalies + anomaly,
             eventScanCooldowns = current.eventScanCooldowns + (systemId to now + balanceConfig.events.scannerCooldownMs)
@@ -1927,7 +1916,7 @@ class LocalAuthoritativeServer(
         if (!condition.isUnderRepair(now)) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Ремонт флагмана на планете ${planet.name} не запущен")
         }
-        val coreCost = current.chargeCores(condition.repairCompletesAt, now, SpeedupKind.FLAGSHIP_REPAIR)
+        val coreCost = current.chargeCores(completesAt = condition.repairCompletesAt, now = now, kind = SpeedupKind.FLAGSHIP_REPAIR, balanceConfig = balanceConfig)
         val repairedPlayer = FlagshipConditions.with(current.player, condition.repairedCopy(now))
         current.copy(player = repairedPlayer.copy(voidCores = repairedPlayer.voidCores - coreCost))
     }
@@ -2096,7 +2085,7 @@ class LocalAuthoritativeServer(
     override suspend fun speedUpResearch(): GameState = mutate { current, now ->
         val research = current.techTree.research
             ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Нет активного исследования")
-        val coreCost = current.chargeCores(research.completesAt, now, SpeedupKind.STANDARD)
+        val coreCost = current.chargeCores(completesAt = research.completesAt, now = now, kind = SpeedupKind.STANDARD, balanceConfig = balanceConfig)
         current.copy(
             player = current.player.copy(voidCores = current.player.voidCores - coreCost),
             techTree = current.techTree.copy(
@@ -2105,38 +2094,6 @@ class LocalAuthoritativeServer(
             )
         )
     }
-
-    /** Сколько единиц указанного ресурса лежит на складе. */
-    private fun Resources.amountOf(resource: ContractResource): Double = when (resource) {
-        ContractResource.METAL -> metal
-        ContractResource.GAS -> gas
-        ContractResource.CRYSTALS -> crystals
-    }
-
-    /** Версия [Resources] с заменённым объёмом одного ресурса. */
-    private fun Resources.withAmountOf(resource: ContractResource, value: Double): Resources = when (resource) {
-        ContractResource.METAL -> copy(metal = value)
-        ContractResource.GAS -> copy(gas = value)
-        ContractResource.CRYSTALS -> copy(crystals = value)
-    }
-
-    /** Компактная запись в журнал империи о событии контракта. */
-    private fun GameState.withContractEvent(
-        kind: EmpireEventKind,
-        now: Long,
-        title: String,
-        detail: String,
-        planetId: String?,
-    ): GameState = copy(
-        empireEvents = (empireEvents + EmpireEvent(
-            id = "evt_${UUID.randomUUID()}",
-            timestamp = now,
-            kind = kind,
-            title = title,
-            detail = detail,
-            planetId = planetId,
-        )).takeLast(80)
-    )
 
     /** Сохранить/обновить готовый флот (флагман + ангар). */
     override suspend fun saveFleetPreset(preset: FleetPreset): GameState = mutate { current, now ->
@@ -2200,52 +2157,6 @@ class LocalAuthoritativeServer(
             )
         }
         state
-    }
-
-    /** Фабрика события: охрана/награда/косметика по типу, место — из [spot]. */
-    private fun buildAnomaly(
-        type: AnomalyType,
-        systemId: String,
-        now: Long,
-        spot: com.voidalliances.core.economy.EventSpot,
-        idPrefix: String
-    ): SpaceAnomaly {
-        val (guard, reward, cores) = when (type) {
-            AnomalyType.PIRATE_AMBUSH -> Triple(
-                mapOf(ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 3),
-                Resources(metal = 1_800.0, gas = 800.0, crystals = 180.0),
-                15L
-            )
-            AnomalyType.DERELICT_CRUISER -> Triple(
-                mapOf(ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 1),
-                Resources(metal = 900.0, gas = 450.0, crystals = 120.0),
-                10L
-            )
-            AnomalyType.ASTEROID_CACHE -> Triple(
-                emptyMap(),
-                Resources(metal = 2_500.0, gas = 1_200.0, crystals = 400.0),
-                8L
-            )
-        }
-        return SpaceAnomaly(
-            id = idPrefix + "_" + UUID.randomUUID().toString(),
-            systemId = systemId,
-            type = type,
-            expiresAt = now + balanceConfig.events.ttlMs,
-            guardFleet = guard,
-            guardFaction = Faction.XYLAR,
-            rewardResources = reward,
-            guaranteedVoidCores = cores,
-            cosmeticDropChance = if (type == AnomalyType.DERELICT_CRUISER) 0.35 else 0.0,
-            cosmeticDropPool = if (type == AnomalyType.DERELICT_CRUISER) {
-                listOf("skin_concordat_pearl", "trail_void_ribbon")
-            } else {
-                emptyList()
-            },
-            riskLevel = if (type == AnomalyType.PIRATE_AMBUSH) 3 else 1,
-            orbit = spot.orbit,
-            angleRad = spot.angleRad
-        )
     }
 
     /**
@@ -2437,7 +2348,7 @@ class LocalAuthoritativeServer(
                         if (targetPlanet.ownerId == current.player.id) {
                             throw GameException(GameErrorCode.INVALID_REQUEST, "Нельзя атаковать собственную колонию")
                         }
-                        current.ensureAttackAllowed(targetPlanet)
+                        current.ensureAttackAllowed(targetPlanet, balanceConfig)
                     }
                     MissionType.SPY -> {
                         if (targetPlanet.ownerId == current.player.id) {
@@ -2870,6 +2781,7 @@ class LocalAuthoritativeServer(
                     // не отдаются врагу и не телепортируются — флот идёт на
                     // ближайшую свою планету своим обычным ходом.
                     val seconds = state.travelSecondsBetween(
+                        balanceConfig = balanceConfig,
                         originPlanetId = berth.id,
                         targetSystemId = home.systemId,
                         targetOrbit = home.orbit,
@@ -3901,7 +3813,7 @@ class LocalAuthoritativeServer(
             minDistance = rules.minDistance
         ) ?: return now
         val type = AnomalyType.entries[rng.nextInt(AnomalyType.entries.size)]
-        val anomaly = buildAnomaly(type, systemId, now, spot, idPrefix = "anomaly_passive")
+        val anomaly = buildAnomaly(type, systemId, now, spot, balanceConfig = balanceConfig, idPrefix = "anomaly_passive")
         anomalies[anomaly.id] = anomaly
         return now
     }
@@ -3936,7 +3848,7 @@ class LocalAuthoritativeServer(
         // ни пачки налётов задним числом за время защиты.
         val scannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id)
         val allyBonus = rules.allyBonusPerMember * state.allyCount()
-        if (rookieShieldActive(state, now)) {
+        if (rookieShieldActive(state, now, balanceConfig)) {
             // Обнаруженные налёты щит снимает, новые не планируются. Исключение —
             // налёт из DEV-меню ([ActiveRaid.shieldBypass]): отладочный вызов
             // должен доходить до прибытия даже на защищённом новом мире.
@@ -4040,55 +3952,6 @@ class LocalAuthoritativeServer(
         // расписание налётов «залипало» навсегда.
         return Triple(last, raids, pending)
     }
-
-    /**
-     * Предупреждение о видимом налёте: окно на реакцию игрока.
-     *
-     * Детализация записи в журнале ступенчатая и идёт из [RaidIntel]: на низком
-     * сканере фиксируется только факт угрозы, со среднего добавляется таймер,
-     * с высокого — сила и состав эскадры.
-     */
-    private fun warningEvent(
-        now: Long,
-        raid: ActiveRaid,
-        planetName: String? = null,
-        scannerLevel: Int = 0
-    ): EmpireEvent {
-        val displayName = (planetName ?: raid.targetPlanetId).uppercase()
-        val intel = RaidIntel.report(raid, scannerLevel, now, planetName)
-        return EmpireEvent(
-            id = "evt_${UUID.randomUUID()}",
-            timestamp = now,
-            kind = EmpireEventKind.PIRATE_RAID_WARNING,
-            title = "НАЛЁТ: $displayName",
-            detail = intel.warnDetail(),
-            planetId = raid.targetPlanetId
-        )
-    }
-
-    /** Событие журнала для налёта (ручного и автоматического). */
-    private fun raidEvent(timestamp: Long, outcome: RaidResolver.Outcome): EmpireEvent {
-        val name = outcome.colony.name.uppercase()
-        val detail = if (outcome.repelled) {
-            "ЗАЩИТА ${outcome.defense.total} · ПИРАТЫ ${outcome.raidPower} · ПОБЕДА"
-        } else {
-            "ЗАЩИТА ${outcome.defense.total} · ПИРАТЫ ${outcome.raidPower} · " +
-                "−${outcome.looted.metal.toInt()} MTL · −${outcome.looted.gas.toInt()} GAS · " +
-                "−${outcome.looted.crystals.toInt()} CRY"
-        }
-        return EmpireEvent(
-            id = "evt_${UUID.randomUUID()}",
-            timestamp = timestamp,
-            kind = EmpireEventKind.PIRATE_RAID,
-            title = if (outcome.repelled) "НАЛЁТ ОТРАЖЁН: $name" else "НАЛЁТ ПИРАТОВ: $name",
-            detail = detail,
-            planetId = outcome.planetId
-        )
-    }
-
-    /** Число союзников (без самого игрока) для союзного бонуса обороны. */
-    private fun GameState.allyCount(): Int =
-        ((playerAlliance()?.members?.size ?: 1) - 1).coerceAtLeast(0)
 
     private fun advancePlanet(
         planet: Planet,
@@ -4235,139 +4098,8 @@ class LocalAuthoritativeServer(
     }
 
     // ---------------------------------------------------------------------------------------------
-    // Сохранение
-    // ---------------------------------------------------------------------------------------------
-
-    private fun loadOrSeed(seed: GameState): GameState {
-        val file = storageFile
-        var loadedFromDisk = false
-        val loaded = if (file != null && file.exists()) {
-            runCatching {
-                json.decodeFromString<GameState>(file.readText()).also { loadedFromDisk = true }
-            }.getOrElse { seed } // повреждённый сейв не должен блокировать запуск локальной песочницы
-        } else {
-            seed
-        }
-        // [V51] Чистим старые нулевые офлайн-записи «ПРОПУЩЕНО 0 МИН» из ленты
-        // журнала, чтобы они не оставались в сохранениях после обновления.
-        val cleanedEvents = if (loadedFromDisk) {
-            loaded.empireEvents.filterNot { event ->
-                event.kind == EmpireEventKind.OFFLINE_SUMMARY &&
-                    event.title.contains("ПРОПУЩЕНО 0 МИН")
-            }
-        } else {
-            loaded.empireEvents
-        }
-        var migratedAlliances = loaded.alliances
-        if (loadedFromDisk) {
-            migratedAlliances = migratedAlliances.map { alliance ->
-                if (alliance.leaderId == loaded.player.id &&
-                    alliance.members.size == 1 &&
-                    alliance.aiMembers.isEmpty() &&
-                    alliance.pendingApplications.isEmpty() &&
-                    alliance.messages.isEmpty()
-                ) {
-                    AllianceAi.bootstrapPlayerAlliance(
-                        alliance = alliance,
-                        playerFaction = loaded.player.faction,
-                        seed = loaded.worldSeed,
-                        now = loaded.serverTimestamp
-                    )
-                } else {
-                    alliance
-                }
-            }
-            if (migratedAlliances.none { it.aiMembers.isNotEmpty() }) {
-                val existingIds = migratedAlliances.map { it.id }.toSet()
-                val missingAiAlliances = seed.alliances.filter { it.id !in existingIds }
-                if (missingAiAlliances.isNotEmpty()) {
-                    migratedAlliances = migratedAlliances + missingAiAlliances
-                }
-            }
-        }
-        // Гарантируем наличие выделенного орбитального слота обороны на базах игрока даже в старых сейвах.
-        val updatedPlanets = loaded.planets.map { planet ->
-            if (planet.ownerId == loaded.player.id) {
-                // Собственные планеты всегда должны иметь полную сетку застройки:
-                // без этого на захваченной или старой колонии нельзя ничего построить.
-                planet.ensureBuildingSlots()
-            } else {
-                planet
-            }
-        }
-        // Миграция старых сейвов: раньше разведка летала обычным маршрутом
-        // (часы), поэтому после обновления в полёте оставались миссии на 2+ часа.
-        // Сжимаем такие миссии до ускоренного маршрута разведки.
-        val updatedFleets = loaded.fleets.map { mission ->
-            val longSpy = mission.missionType == MissionType.SPY &&
-                mission.status == MissionStatus.IN_TRANSIT &&
-                mission.arrivalTime - mission.departureTime > balanceConfig.missions.spyMaxTravelMs
-            if (longSpy) {
-                mission.copy(arrivalTime = mission.departureTime + balanceConfig.missions.spyMaxTravelMs)
-            } else {
-                mission
-            }
-        }
-        return loaded.copy(
-            planets = updatedPlanets,
-            fleets = updatedFleets,
-            alliances = migratedAlliances,
-            empireEvents = cleanedEvents,
-        )
-    }
-
-    /**
-     * Атомарная запись: сначала во временный файл, потом rename.
-     * Иначе при падении процесса можно получить обрезанный JSON.
-     */
-    private fun persist(state: GameState) {
-        val file = storageFile ?: return
-        val parent = file.absoluteFile.parentFile
-        parent?.mkdirs()
-        val tmp = File(parent, file.name + ".tmp")
-        val payload = json.encodeToString(state)
-        tmp.writeText(payload)
-        if (!tmp.renameTo(file)) {
-            file.writeText(payload)
-            tmp.delete()
-        }
-    }
-
-    // ---------------------------------------------------------------------------------------------
     // Вспомогательные функции
     // ---------------------------------------------------------------------------------------------
-
-    /**
-     * Клиентский вид состояния: сервер не отдаёт аномалии, которые не обнаружены
-     * ни одним собственным планетным сканером (радиус = Economy.scanRadiusUnits).
-     * Авторитарное состояние остаётся полным, чтобы скрытые цели могли появиться
-     * после улучшения сканера.
-     */
-    private fun clientState(state: GameState): GameState {
-        val ownedPlanets = state.planets.filter { it.ownerId == state.player.id }
-        val ownedSystems = ownedPlanets.map { it.systemId }.toSet()
-        val detectableIds = state.anomalies.mapNotNull { anomaly ->
-            // Своя система видна целиком (радиус сканера — для чужих систем),
-            // иначе только что заспавненное событие за пределами 5 ед. пропадало
-            // с карты и выглядело как «событие не создалось».
-            if (anomaly.systemId in ownedSystems || ownedPlanets.any { planet ->
-                    val from = state.system(planet.systemId)
-                    val to = state.system(anomaly.systemId)
-                    if (from == null || to == null) return@any false
-                    val distance = Economy.distanceUnits(from, planet.orbit, to, 0)
-                    distance <= Economy.scanRadiusUnits(planet.scannerLevel, balanceConfig, state.techTree)
-                }) {
-                anomaly.id
-            } else {
-                null
-            }
-        }.toSet()
-        return state.copy(
-            anomalies = state.anomalies.filter { it.id in detectableIds },
-            timeScale = timeScale,
-            balanceConfig = balanceConfig
-        )
-    }
 
     /**
      * Выполняет команду под Mutex, предварительно догоняя время.
@@ -4400,9 +4132,9 @@ class LocalAuthoritativeServer(
             withTutorial
         }
         _authoritativeState.value = next
-        _state.value = clientState(next)
-        withContext(Dispatchers.IO) { persist(next) }
-        clientState(next)
+        _state.value = clientState(next, balanceConfig, timeScale)
+        withContext(Dispatchers.IO) { persist(storageFile, json, next) }
+        clientState(next, balanceConfig, timeScale)
     }
 
     /**
@@ -4433,225 +4165,6 @@ class LocalAuthoritativeServer(
             prologue = progress,
             empireEvents = (state.empireEvents + events).takeLast(80)
         )
-    }
-
-    private fun GameState.requireOwnedPlanet(planetId: String): Planet {
-        val planet = planet(planetId)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Планета $planetId не найдена")
-        if (planet.ownerId != player.id) {
-            throw GameException(GameErrorCode.NOT_OWNER, "Планета $planetId принадлежит другому игроку")
-        }
-        return planet
-    }
-
-    /**
-     * Гарантирует HQ 1 уровня на планете, перешедшей игроку.
-     *
-     * Нельзя жёстко брать slotId = 0: у нейтральных/NPC-планет этот слот может быть
-     * занят шахтой или другим зданием. Дубликат slotId ломает выбор слота и экран зданий.
-     */
-    private fun Planet.withPlayerHq(): Planet {
-        // Сначала доводим сетку слотов до стандартной: у нейтральных и NPC-планет
-        // её может не быть вовсе, и после захвата строить было негде.
-        val base = ensureBuildingSlots()
-        if (base.slots.any { it.type == BuildingType.HQ }) return base
-        // Сначала занимаем уже существующий пустой слот (id не дублируются),
-        // и только если сетка полностью занята — добавляем новый.
-        val empty = base.slots.firstOrNull { it.type == null && !it.isOrbitalSlot }
-        if (empty != null) {
-            return base.copy(
-                slots = base.slots.map {
-                    if (it.slotId == empty.slotId) it.copy(type = BuildingType.HQ, level = 1) else it
-                }
-            )
-        }
-        var slotId = 0
-        while (base.slots.any { it.slotId == slotId } || slotId == BuildingSlot.ORBITAL_SLOT_ID) slotId++
-        return base.copy(slots = base.slots + BuildingSlot(slotId = slotId, type = BuildingType.HQ, level = 1))
-    }
-
-    /**
-     * Передаёт планету новому владельцу: HQ и постройки сохраняются, но
-     * не-штабные здания переходят в повреждённое состояние.
-     *
-     * Бесплатного HQ нет: если у планеты почему-то нет штаба, он создаётся
-     * как при захвате (старая совместимость сейвов).
-     */
-    private fun Planet.withNewOwner(): Planet {
-        val base = CaptureDamage.markDamaged(this)
-        return if (base.hqLevel > 0) base else base.withPlayerHq()
-    }
-
-    /**
-     * Протекторат новичков: пока штаб игрока ниже [balanceConfig.capture.minimumHqLevel],
-     * PvP-атаки недоступны (сам игрок тоже под защитой). Как только главный штаб
-     * дорастает до порога, захват чужих планет открывается — именно этого ждёт
-     * игрок, поднявший HQ. PvE (NPC и аномалии) под правило не попадает, иначе
-     * новичок не смог бы фармить аномалии.
-     */
-    private fun GameState.ensureAttackAllowed(target: Planet) {
-        val ownerId = target.ownerId ?: return
-        if (ownerId == player.id) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Нельзя атаковать собственную колонию")
-        }
-        // Если владельца нет среди известных игроков, это NPC — протекторат не действует.
-        playerById(ownerId) ?: return
-        val ownHq = planets.filter { it.ownerId == player.id }.maxOfOrNull { it.hqLevel } ?: 0
-        if (ownHq >= balanceConfig.capture.minimumHqLevel) return
-        throw GameException(
-            GameErrorCode.PROTECTORATE_ACTIVE,
-            "Захват чужих планет открывается с HQ ${balanceConfig.capture.minimumHqLevel}: ваш HQ $ownHq"
-        )
-    }
-
-    /** Фракция владельца для боевых бонусов защитника; NPC считаются AEGIS. */
-    private fun GameState.factionOf(ownerId: String?): Faction =
-        playerById(ownerId)?.faction ?: Faction.AEGIS
-
-    /**
-     * Дистанция и время полёта между планетой-источником и точкой назначения.
-     * Если системы нет в сейве (старое сохранение), используется заглушка.
-     */
-    private fun GameState.travelSecondsBetween(
-        originPlanetId: String,
-        targetSystemId: String?,
-        targetOrbit: Int,
-        ships: Map<ShipType, Int>,
-        accelerated: Boolean = false
-    ): Long {
-        val origin = planet(originPlanetId) ?: return 0L
-        val fromSystem: StarSystem? = system(origin.systemId)
-        val toSystem: StarSystem? = targetSystemId?.let { system(it) }
-        val distance = if (fromSystem != null && toSystem != null) {
-            val originCoords = planetLocalCoords(origin)
-            val targetCoords = OrbitalMotion.radius(targetOrbit).toDouble() to 0.0
-            Economy.distanceUnits(fromSystem, originCoords, toSystem, targetCoords)
-        } else {
-            Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
-        }
-        val seconds = if (accelerated) {
-            Economy.anomalyTravelSeconds(distance, ships, player.faction, balanceConfig, techTree)
-        } else {
-            Economy.travelSeconds(distance, ships, player.faction, balanceConfig, techTree)
-        }
-        // Возврат тоже идёт коротким коридором, если маяки есть в обеих системах.
-        val factor = WarpBeaconOps.travelTimeFactor(
-            state = this,
-            fromSystemId = fromSystem?.id,
-            toSystemId = toSystem?.id,
-            rules = balanceConfig.warpBeacons
-        )
-        return if (factor < 1.0) {
-            (seconds * factor).toLong().coerceAtLeast(balanceConfig.missions.minTravelSeconds.coerceAtLeast(1L))
-        } else {
-            seconds
-        }
-    }
-
-    /**
-     * Детерминированный seed боя: одинаковые миссия и время прибытия дают
-     * одинаковый реплей, поэтому клиент может воспроизвести бой локально.
-     */
-    private fun battleSeed(mission: FleetMission): Long =
-        mission.arrivalTime xor (mission.missionId.hashCode().toLong() * 0x9E3779B9L)
-
-    /**
-     * Бросок на косметику. Использует отдельный Random, чтобы не сдвигать
-     * последовательность боевого движка: реплей боя должен совпадать.
-     */
-    private fun rollCosmeticDrop(anomaly: SpaceAnomaly, seed: Long): String? {
-        if (anomaly.cosmeticDropChance <= 0.0 || anomaly.cosmeticDropPool.isEmpty()) return null
-        val rng = Random(seed xor anomaly.id.hashCode().toLong())
-        if (rng.nextDouble() >= anomaly.cosmeticDropChance) return null
-        val itemId = anomaly.cosmeticDropPool[rng.nextInt(anomaly.cosmeticDropPool.size)]
-        // Защита от опечатки в сиде: неизвестный id не должен ломать инвентарь.
-        return CosmeticCatalog.find(itemId)?.id
-    }
-
-    /**
-     * Списывает voidCores за мгновенное завершение таймера, возвращая цену.
-     * Единая точка, чтобы все ускорения стоили одинаково и не уходили в минус.
-     */
-    private fun GameState.chargeCores(
-        completesAt: Long,
-        now: Long,
-        kind: SpeedupKind = SpeedupKind.STANDARD,
-    ): Long {
-        val remainingMs = (completesAt - now).coerceAtLeast(0L)
-        val coreCost = balanceConfig.speedup.costForMs(remainingMs, kind)
-        if (coreCost > 0L && player.voidCores < coreCost) {
-            throw GameException(
-                GameErrorCode.INSUFFICIENT_CORES,
-                "Недостаточно VC: требуется $coreCost"
-            )
-        }
-        return coreCost
-    }
-
-    /** Старт нового заказа: сейчас или сразу после последнего в очереди. */
-    private fun queueStart(now: Long, completesAtValues: List<Long>): Long =
-        maxOf(now, completesAtValues.maxOrNull() ?: now)
-
-    /**
-     * Списывает стоимость со склада самой планеты.
-     *
-     * Общего котла нет: каждая колония живёт на своём складе, поэтому стройка,
-     * верфь, казарма и оборона оплачиваются только тем, что уже лежит на этой
-     * планете. Перевозка ресурсов на другую колонию — отдельная логистика:
-     * миссия TRANSPORT/DEPLOY с грузом и проверкой трюма кораблей
-     * (см. `launchFleet`), плюс админ-начисление в DEV-меню.
-     */
-    private fun GameState.payPlanetCost(planetId: String, cost: Resources): GameState {
-        if (cost.totalUnits <= Resources.EPSILON) return this
-        val planet = planet(planetId)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Планета $planetId не найдена")
-        if (!planet.resources.covers(cost)) {
-            throw GameException(
-                GameErrorCode.INSUFFICIENT_RESOURCES,
-                "Нужно $cost, на планете ${planet.name} ${planet.resources}"
-            )
-        }
-        return replacePlanet(planet.copy(resources = planet.resources - cost))
-    }
-
-    /**
-     * Планета, куда реально может сесть флот игрока.
-     *
-     * Приоритет: планета-источник (если она всё ещё своя), затем своя планета в
-     * той же системе (по орбите), затем любая своя планета (по id). Выбор
-     * детерминированный, чтобы один и тот же сейв давал одинаковый исход.
-     */
-    private fun GameState.ownedBerth(originPlanetId: String): Planet? {
-        val origin = planet(originPlanetId)
-        if (origin != null && origin.ownerId == player.id) return origin
-        val sameSystem = planets
-            .filter { it.ownerId == player.id && origin != null && it.systemId == origin.systemId }
-            .sortedWith(compareBy({ it.orbit }, { it.id }))
-        return sameSystem.firstOrNull()
-            ?: planets.filter { it.ownerId == player.id }.minByOrNull { it.id }
-    }
-
-    private fun GameState.replacePlanet(planet: Planet): GameState =
-        copy(planets = planets.map { if (it.id == planet.id) planet else it })
-
-    /** Схлопывает стопки одинаковых кораблей, игнорируя косметический скин. */
-    private fun normalizeFleet(fleet: Map<ShipType, Int>): Map<ShipType, Int> =
-        mergeShips(emptyMap(), fleet)
-
-    private fun mergeShips(base: Map<ShipType, Int>, extra: Map<ShipType, Int>): Map<ShipType, Int> {
-        val result = base.toMutableMap()
-        extra.forEach { (ship, count) ->
-            if (count > 0) result.merge(ship.blueprint, count, Int::plus)
-        }
-        return result
-    }
-
-    private fun mergeTroops(base: Map<TroopType, Int>, extra: Map<TroopType, Int>): Map<TroopType, Int> {
-        val result = base.toMutableMap()
-        extra.forEach { (troop, count) ->
-            if (count > 0) result.merge(troop, count, Int::plus)
-        }
-        return result
     }
 
     companion object {
