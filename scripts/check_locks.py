@@ -204,6 +204,32 @@ def check_project_status_limits() -> list[str]:
     return violations
 
 
+TEXT_CHECK_EXTENSIONS = {".kt", ".kts", ".py", ".md", ".yml", ".yaml", ".json", ".txt", ".xml"}
+
+
+def check_text_encodings(changed_files: list[str]) -> list[str]:
+    """Fail on UTF-8 BOM, invalid UTF-8, or replacement chars in changed text files."""
+    violations: list[str] = []
+    for changed in changed_files:
+        if Path(changed).suffix.lower() not in TEXT_CHECK_EXTENSIONS:
+            continue
+        path = Path(changed)
+        if not path.is_file():
+            continue  # deleted file
+        raw_bytes = path.read_bytes()
+        if raw_bytes.startswith(b"\xef\xbb\xbf"):
+            violations.append(f"ENCODING VIOLATION: {changed} starts with a UTF-8 BOM.")
+            continue
+        try:
+            text = raw_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            violations.append(f"ENCODING VIOLATION: {changed} is not valid UTF-8.")
+            continue
+        if "\ufffd" in text:
+            violations.append(f"ENCODING VIOLATION: {changed} contains replacement characters (U+FFFD).")
+    return violations
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify Void Alliances regression locks.")
     parser.add_argument("--base", help="Base git ref to diff against (e.g. origin/main).")
@@ -230,6 +256,13 @@ def main() -> int:
     unlocks = collect_unlocks(against_working_tree)
     locked_files = load_locked_files()
     changed_files, hunks_by_file, added_lines_by_file = parse_diff(diff_args)
+
+    enc_violations = check_text_encodings(changed_files)
+    if enc_violations:
+        print("ENCODING CHECK FAILED:", file=sys.stderr)
+        for v in enc_violations:
+            print(f"  - {v}", file=sys.stderr)
+        return 1
 
     violations: list[str] = []
 
