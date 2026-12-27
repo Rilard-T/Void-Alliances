@@ -149,11 +149,16 @@ class LocalAuthoritativeServer(
         seed = seed,
         balance = { this.balanceConfig },
         updateBalance = ::setLiveBalanceConfig,
+        orderId = orderIdFactory,
     ) { resetRaidSession, onPreAdvance, block ->
         mutate(resetRaidSession = resetRaidSession, onPreAdvance = onPreAdvance, block = block)
     }
     private val adminQaHandler = AdminQaHandler(serverContext)
     private val profileAndAllianceHandler = ProfileAndAllianceHandler(serverContext)
+
+    // Доменные обработчики Шага 3: постройки/очереди и экономика/логистика.
+    private val buildingAndQueueHandler = BuildingAndQueueHandler(serverContext)
+    private val economyAndLogisticsHandler = EconomyAndLogisticsHandler(serverContext)
 
     /** Точка записи живого конфига баланса (вызывается из [AdminQaHandler]). */
     private fun setLiveBalanceConfig(value: BalanceConfig) {
@@ -274,114 +279,10 @@ class LocalAuthoritativeServer(
         planetId: String,
         slotId: Int,
         buildingType: BuildingType
-    ): GameState = mutate { current, now ->
-        val planet = current.requireOwnedPlanet(planetId)
-        val slot = planet.slot(slotId)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует на планете $planetId")
+    ): GameState = buildingAndQueueHandler.startUpgrade(planetId, slotId, buildingType)
 
-        if (slot.damaged) {
-            throw GameException(
-                GameErrorCode.BUILDING_DAMAGED,
-                "Здание в слоте $slotId повреждено: сначала ремонт за склад планеты"
-            )
-        }
-        if (slot.isUpgrading) {
-            throw GameException(
-                GameErrorCode.BUILD_IN_PROGRESS,
-                "В слоте $slotId уже идёт стройка до ${slot.upgradeCompletesAt}"
-            )
-        }
-        if (slot.type != null && slot.type != buildingType) {
-            throw GameException(
-                GameErrorCode.INVALID_REQUEST,
-                "Слот $slotId занят зданием ${slot.type}; снести здание нельзя"
-            )
-        }
-        // Потолок уровней настраивается в балансе: штаб и обычные здания
-        // растут раздельно. Уже более высокий уровень из старого сейва не
-        // понижается — блокируется только следующая прокачка.
-        val levelCap = balanceConfig.levels.maxLevelFor(buildingType)
-        if (slot.level >= levelCap) {
-            throw GameException(
-                GameErrorCode.MAX_LEVEL_REACHED,
-                "Достигнут максимальный уровень здания: $levelCap"
-            )
-        }
-        // На планете может быть только один HQ: запрещаем постройку второго HQ в пустом слоте,
-        // но разрешаем улучшение уже существующего штаба выше 2-го уровня.
-        if (buildingType == BuildingType.HQ && slot.type == null && planet.hqLevel > 0) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "На планете уже есть штаб")
-        }
-        if (buildingType == BuildingType.ORBITAL_DEFENSE && slot.type == null &&
-            planet.slots.any { it.type == BuildingType.ORBITAL_DEFENSE }
-        ) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "На планете уже есть орбитальная оборона")
-        }
-
-        val targetLevel = slot.level + 1
-        // Правило: уровень любого здания не может превышать уровень HQ на этой планете.
-        // Для самого HQ правило не применяется — он и есть точка отсчёта.
-        if (buildingType != BuildingType.HQ && targetLevel > planet.hqLevel) {
-            throw GameException(
-                GameErrorCode.HQ_LEVEL_TOO_LOW,
-                "Уровень $targetLevel превышает уровень штаба ${planet.hqLevel}"
-            )
-        }
-
-        val cost = Economy.upgradeCost(buildingType, slot.level)
-        // Стоимость проверяется и списывается по казне всей империи, а не по
-        // этой планете: склад колонии локальный, общий котёл империи больше не
-        // оплачивает стройку — ресурсы нужно завезти на планету заранее.
-        val techLabLevel = planet.slots.filter { it.type == BuildingType.TECH_LAB }.maxOfOrNull { it.level } ?: 0
-        val durationSeconds = Economy.upgradeDurationSeconds(
-            buildingType,
-            slot.level,
-            planet.hqLevel,
-            techLabLevel,
-            current.techTree
-        )
-        // Ресурсы списываются сразу при старте стройки — так же ведёт себя настоящий сервер.
-        val updated = planet.copy(
-            slots = planet.slots.map { existing ->
-                if (existing.slotId == slotId) {
-                    existing.copy(
-                        type = buildingType,
-                        upgradeCompletesAt = now + durationSeconds * 1000L
-                    )
-                } else {
-                    existing
-                }
-            }
-        )
-        current.replacePlanet(updated).payPlanetCost(planet.id, cost)
-    }
-
-    override suspend fun demolishBuilding(planetId: String, slotId: Int): GameState = mutate { current, _ ->
-        val planet = current.requireOwnedPlanet(planetId)
-        val slot = planet.slot(slotId)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует на планете $planetId")
-        val type = slot.type
-            ?: throw GameException(GameErrorCode.INVALID_REQUEST, "В слоте $slotId нет здания")
-        if (type == BuildingType.HQ) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Штаб нельзя снести")
-        }
-        if (slot.isUpgrading) {
-            throw GameException(GameErrorCode.BUILD_IN_PROGRESS, "Нельзя снести здание во время стройки")
-        }
-        val refundCost = Economy.upgradeCost(type, (slot.level - 1).coerceAtLeast(0))
-        val refund = refundCost * 0.5
-        val updated = planet.copy(
-            resources = planet.resources + refund,
-            slots = planet.slots.map { existing ->
-                if (existing.slotId == slotId) {
-                    existing.copy(type = null, level = 0, upgradeCompletesAt = null)
-                } else {
-                    existing
-                }
-            }
-        )
-        current.replacePlanet(updated)
-    }
+    override suspend fun demolishBuilding(planetId: String, slotId: Int): GameState =
+        buildingAndQueueHandler.demolishBuilding(planetId, slotId)
 
     /**
      * Ремонт повреждённого здания при захвате планеты.
@@ -389,37 +290,8 @@ class LocalAuthoritativeServer(
      * Стоимость — половина стоимости текущего уровня здания со склада
      * планеты; после ремонта здание снова работает в полную силу и апгрейдится.
      */
-    override suspend fun repairBuilding(planetId: String, slotId: Int): GameState = mutate { current, _ ->
-        val planet = current.requireOwnedPlanet(planetId)
-        val slot = planet.slot(slotId)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует на планете $planetId")
-        val type = slot.type
-            ?: throw GameException(GameErrorCode.INVALID_REQUEST, "В слоте $slotId нет здания")
-        if (!slot.damaged && slot.integrity >= 100) {
-            throw GameException(GameErrorCode.BUILDING_NOT_DAMAGED, "Здание в слоте $slotId не повреждено")
-        }
-        if (slot.isUpgrading) {
-            throw GameException(GameErrorCode.BUILD_IN_PROGRESS, "Нельзя чинить здание во время стройки")
-        }
-        val cost = CaptureDamage.repairCost(type, slot.level)
-        if (!planet.resources.covers(cost)) {
-            throw GameException(
-                GameErrorCode.INSUFFICIENT_RESOURCES,
-                "Не хватает ресурсов на ремонт на складе планеты ${planet.name}: нужно $cost, есть ${planet.resources}"
-            )
-        }
-        val updated = planet.copy(
-            resources = planet.resources - cost,
-            slots = planet.slots.map { existing ->
-                if (existing.slotId == slotId) {
-                    existing.copy(damaged = false, integrity = 100)
-                } else {
-                    existing
-                }
-            }
-        )
-        current.replacePlanet(updated)
-    }
+    override suspend fun repairBuilding(planetId: String, slotId: Int): GameState =
+        buildingAndQueueHandler.repairBuilding(planetId, slotId)
 
     /**
      * Массовый ремонт колонии: чинит все повреждённые захватом здания одним
@@ -429,307 +301,37 @@ class LocalAuthoritativeServer(
      * ресурсов, сервер отказывает и называет планету и её остаток; если чинить
      * нечего — [GameErrorCode.BUILDING_NOT_DAMAGED]. Уровни и HQ сохраняются.
      */
-    override suspend fun repairAllBuildings(planetId: String): GameState = mutate { current, now ->
-        val planet = current.requireOwnedPlanet(planetId)
-        val cost = CaptureDamage.repairAllCost(planet)
-        if (cost.totalUnits <= Resources.EPSILON) {
-            throw GameException(
-                GameErrorCode.BUILDING_NOT_DAMAGED,
-                "На планете ${planet.name} нет повреждённых зданий"
-            )
-        }
-        if (!planet.resources.covers(cost)) {
-            throw GameException(
-                GameErrorCode.INSUFFICIENT_RESOURCES,
-                "Не хватает ресурсов на ремонт всех зданий на складе планеты ${planet.name}: нужно $cost, есть ${planet.resources}"
-            )
-        }
-        val damagedCount = planet.slots.count { CaptureDamage.needsRepair(it) }
-        val updated = planet.copy(
-            resources = planet.resources - cost,
-            slots = planet.slots.map { existing ->
-                if (existing.damaged || existing.integrity < 100) {
-                    existing.copy(damaged = false, integrity = 100)
-                } else {
-                    existing
-                }
-            }
-        )
-        current.replacePlanet(updated).copy(
-            empireEvents = current.empireEvents + EmpireEvent(
-                id = "evt_${UUID.randomUUID()}",
-                timestamp = now,
-                kind = EmpireEventKind.COLONY_REPAIRED,
-                title = "РЕМОНТ КОЛОНИИ: ${planet.name.uppercase()}",
-                detail = "ЗДАНИЙ ВОССТАНОВЛЕНО: $damagedCount",
-                planetId = planet.id
-            )
-        )
-    }
+    override suspend fun repairAllBuildings(planetId: String): GameState =
+        buildingAndQueueHandler.repairAllBuildings(planetId)
 
-    override suspend fun speedUpWithCores(planetId: String, slotId: Int): GameState = mutate { current, now ->
-        val planet = current.requireOwnedPlanet(planetId)
-        val slot = planet.slot(slotId)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует")
-        val completesAt = slot.upgradeCompletesAt
-            ?: throw GameException(GameErrorCode.NO_BUILD_IN_PROGRESS, "В слоте $slotId нет стройки")
-
-        val coreCost = current.chargeCores(completesAt = completesAt, now = now, balanceConfig = balanceConfig)
-        val updatedPlanet = planet.copy(
-            slots = planet.slots.map { existing ->
-                if (existing.slotId == slotId) {
-                    existing.copy(level = existing.level + 1, upgradeCompletesAt = null)
-                } else {
-                    existing
-                }
-            }
-        )
-        val slotType = planet.slot(slotId)?.type
-        current
-            .replacePlanet(updatedPlanet)
-            .copy(player = current.player.copy(voidCores = current.player.voidCores - coreCost))
-            .copy(empireEvents = current.empireEvents + EmpireEvent(
-                id = "evt_${UUID.randomUUID()}",
-                timestamp = now,
-                kind = EmpireEventKind.BUILDING_COMPLETED,
-                title = "СТРОЙКА (УСКОРЕНИЕ): ${slotType}",
-                detail = "УР.${(planet.slot(slotId)?.level ?: 0) + 1}",
-                planetId = planetId
-            ))
-    }
+    override suspend fun speedUpWithCores(planetId: String, slotId: Int): GameState =
+        buildingAndQueueHandler.speedUpWithCores(planetId, slotId)
 
     override suspend fun buildShips(
         planetId: String,
         shipType: ShipType,
         count: Int
-    ): GameState = mutate { current, now ->
-        if (count <= 0) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Количество кораблей должно быть положительным")
-        }
-        val planet = current.requireOwnedPlanet(planetId)
-
-        // Верфь должна соответствовать тиру: MK1 — уровень 1, MK2 — 2, MK3 — 3.
-        val shipyardLevel = planet.slots
-            .filter { it.type == BuildingType.SHIPYARD }
-            .maxOfOrNull { it.level } ?: 0
-        val requiredShipyardLevel = ShipyardRules.shipyardLevelRequired(shipType.tier)
-        if (shipyardLevel < requiredShipyardLevel) {
-            throw GameException(
-                GameErrorCode.SHIPYARD_LEVEL_TOO_LOW,
-                "Для ${shipType.tier} нужна верфь уровня $requiredShipyardLevel (есть $shipyardLevel)"
-            )
-        }
-
-        // Технологическая лаборатория открывает MK2/MK3: MK2 — с лаборатории 1,
-        // MK3 — только с лаборатории 3 (та же таблица, что видит игрок в верфи).
-        val techLabLevel = planet.slots
-            .filter { it.type == BuildingType.TECH_LAB }
-            .maxOfOrNull { it.level } ?: 0
-        val requiredTechLabLevel = ShipyardRules.techLabLevelRequired(shipType.tier)
-        if (techLabLevel < requiredTechLabLevel) {
-            throw GameException(
-                GameErrorCode.SHIPYARD_LEVEL_TOO_LOW,
-                "Для ${shipType.tier} нужна лаборатория уровня $requiredTechLabLevel (есть $techLabLevel)"
-            )
-        }
-
-        // Косметика не должна дробить склад на разные стопки одинаковых кораблей.
-        val blueprint = shipType.blueprint
-        if (blueprint.hull == ShipClass.CARRIER) {
-            // Глобальный лимит на профиль: орбиты + миссии + очереди верфей.
-            val currentFlagships = FleetLoadout.empireFlagshipCount(current)
-            val flagshipLimit = FleetLoadout.empireFlagshipLimit(current, balanceConfig.flagshipLimit)
-            if (currentFlagships + count > flagshipLimit) {
-                throw GameException(
-                    GameErrorCode.INVALID_REQUEST,
-                    "Достигнут лимит флагманов империи ($currentFlagships/$flagshipLimit): " +
-                        "поднимите ШТАБ колонии или исследуйте технологию флота"
-                )
-            }
-        }
-        val cost = Economy.shipCost(blueprint, count)
-
-        // Очередь последовательная: новый заказ стартует после последнего в очереди,
-        // иначе два заказа строились бы параллельно на одной верфи.
-        val startAt = queueStart(now, planet.shipBuildQueue.map { it.completesAt })
-        val order = ShipBuildOrder(
-            orderId = orderIdFactory(),
-            shipType = blueprint,
-            remainingCount = count,
-            completesAt = startAt + Economy.shipBuildSeconds(blueprint, techLabLevel) * count.toLong() * 1000L
-        )
-        current.replacePlanet(
-            planet.copy(
-                shipBuildQueue = planet.shipBuildQueue + order
-            )
-        ).payPlanetCost(planet.id, cost)
-    }
+    ): GameState = buildingAndQueueHandler.buildShips(planetId, shipType, count)
 
     override suspend fun buildTroops(
         planetId: String,
         troopType: TroopType,
         count: Int
-    ): GameState = mutate { current, now ->
-        if (count <= 0) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Количество десанта должно быть положительным")
-        }
-        val planet = current.requireOwnedPlanet(planetId)
-
-        val barracksLevel = planet.slots
-            .filter { it.type == BuildingType.BARRACKS }
-            .maxOfOrNull { it.level } ?: 0
-        val requiredBarracksLevel = TroopCatalog.barracksLevelRequired(troopType)
-        if (barracksLevel < requiredBarracksLevel) {
-            throw GameException(
-                GameErrorCode.BARRACKS_LEVEL_TOO_LOW,
-                "Для ${troopType.displayName} нужна казарма уровня $requiredBarracksLevel (есть $barracksLevel)"
-            )
-        }
-
-        val techLabLevel = planet.slots
-            .filter { it.type == BuildingType.TECH_LAB }
-            .maxOfOrNull { it.level } ?: 0
-        val requiredTechLabLevel = when (troopType) {
-            TroopType.INFANTRY -> 0
-            TroopType.MECH -> 1
-            TroopType.SIEGE_TANK -> 2
-        }
-        if (techLabLevel < requiredTechLabLevel) {
-            throw GameException(
-                GameErrorCode.BARRACKS_LEVEL_TOO_LOW,
-                "Для ${troopType.displayName} нужна лаборатория уровня $requiredTechLabLevel (есть $techLabLevel)"
-            )
-        }
-
-        val cost = TroopCatalog.cost(troopType, count)
-
-        val startAt = queueStart(now, planet.troopBuildQueue.map { it.completesAt })
-        val order = TroopBuildOrder(
-            orderId = orderIdFactory(),
-            troopType = troopType,
-            remainingCount = count,
-            completesAt = startAt + (TroopCatalog.buildSeconds(troopType).toDouble() / (1.0 + 0.1 * techLabLevel)).toLong().coerceAtLeast(1L) * count.toLong() * 1000L
-        )
-        current.replacePlanet(
-            planet.copy(
-                troopBuildQueue = planet.troopBuildQueue + order
-            )
-        ).payPlanetCost(planet.id, cost)
-    }
+    ): GameState = buildingAndQueueHandler.buildTroops(planetId, troopType, count)
 
     override suspend fun buildOrbitalDefense(
         planetId: String,
         count: Int
-    ): GameState = mutate { current, now ->
-        if (count <= 0) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Количество турелей должно быть положительным")
-        }
-        val planet = current.requireOwnedPlanet(planetId)
-
-        val orbitalSlot = planet.slots.firstOrNull { it.type == BuildingType.ORBITAL_DEFENSE }
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Орбитальный слот не найден")
-        val levelCap = balanceConfig.levels.maxLevelFor(BuildingType.ORBITAL_DEFENSE)
-        val queued = planet.orbitalDefenseBuildQueue.sumOf { it.remainingCount }
-        if (orbitalSlot.level + queued + count > levelCap) {
-            throw GameException(
-                GameErrorCode.MAX_LEVEL_REACHED,
-                "Достигнут максимальный уровень здания: $levelCap"
-            )
-        }
-        val level = orbitalSlot.level.coerceAtLeast(1)
-
-        val cost = Economy.orbitalDefenseCost(level, count)
-
-        val startAt = queueStart(now, planet.orbitalDefenseBuildQueue.map { it.completesAt })
-        val order = OrbitalDefenseBuildOrder(
-            orderId = orderIdFactory(),
-            remainingCount = count,
-            completesAt = startAt + Economy.orbitalDefenseBuildSeconds(level, count, current.techTree) * 1000L
-        )
-        current.replacePlanet(
-            planet.copy(
-                orbitalDefenseBuildQueue = planet.orbitalDefenseBuildQueue + order
-            )
-        ).payPlanetCost(planet.id, cost)
-    }
+    ): GameState = buildingAndQueueHandler.buildOrbitalDefense(planetId, count)
 
     override suspend fun speedUpOrbitalDefenseBuild(planetId: String, orderId: String): GameState =
-        mutate { current, now ->
-            val planet = current.requireOwnedPlanet(planetId)
-            val order = planet.orbitalDefenseBuildQueue.firstOrNull { it.orderId == orderId }
-                ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ $orderId не найден в очереди орбитальной обороны")
-
-            val coreCost = current.chargeCores(completesAt = order.completesAt, now = now, balanceConfig = balanceConfig)
-
-            val updatedPlanet = planet.copy(
-                orbitalDefenseBuildQueue = planet.orbitalDefenseBuildQueue - order
-            )
-            // Увеличиваем уровень ORBITAL_DEFENSE на количество турелей.
-            val upgradedSlots = updatedPlanet.slots.map { slot ->
-                if (slot.type == BuildingType.ORBITAL_DEFENSE) {
-                    slot.copy(level = slot.level + order.remainingCount)
-                } else slot
-            }
-            current
-                .replacePlanet(updatedPlanet.copy(slots = upgradedSlots))
-                .copy(player = current.player.copy(voidCores = current.player.voidCores - coreCost))
-        }
+        buildingAndQueueHandler.speedUpOrbitalDefenseBuild(planetId, orderId)
 
     override suspend fun speedUpShipBuild(planetId: String, orderId: String): GameState =
-        mutate { current, now ->
-            val planet = current.requireOwnedPlanet(planetId)
-            val order = planet.shipBuildQueue.firstOrNull { it.orderId == orderId }
-                ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ $orderId не найден в очереди верфи")
-
-            val coreCost = current.chargeCores(completesAt = order.completesAt, now = now, balanceConfig = balanceConfig)
-            current
-                .replacePlanet(
-                    planet.copy(
-                        stationedFleet = mergeShips(
-                            planet.stationedFleet,
-                            mapOf(order.shipType to order.remainingCount)
-                        ),
-                        shipBuildQueue = planet.shipBuildQueue - order
-                    )
-                )
-                .copy(player = current.player.copy(voidCores = current.player.voidCores - coreCost))
-                .copy(empireEvents = current.empireEvents + EmpireEvent(
-                    id = "evt_${UUID.randomUUID()}",
-                    timestamp = now,
-                    kind = EmpireEventKind.SHIP_BUILT,
-                    title = "ВЕРФЬ (УСКОРЕНИЕ): ${order.shipType.hull.displayName}",
-                    detail = "${order.remainingCount} ШТ.",
-                    planetId = planetId
-                ))
-        }
+        buildingAndQueueHandler.speedUpShipBuild(planetId, orderId)
 
     override suspend fun speedUpTroopBuild(planetId: String, orderId: String): GameState =
-        mutate { current, now ->
-            val planet = current.requireOwnedPlanet(planetId)
-            val order = planet.troopBuildQueue.firstOrNull { it.orderId == orderId }
-                ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ $orderId не найден в очереди казармы")
-
-            val coreCost = current.chargeCores(completesAt = order.completesAt, now = now, balanceConfig = balanceConfig)
-            current
-                .replacePlanet(
-                    planet.copy(
-                        garrison = mergeTroops(
-                            planet.garrison,
-                            mapOf(order.troopType to order.remainingCount)
-                        ),
-                        troopBuildQueue = planet.troopBuildQueue - order
-                    )
-                )
-                .copy(player = current.player.copy(voidCores = current.player.voidCores - coreCost))
-                .copy(empireEvents = current.empireEvents + EmpireEvent(
-                    id = "evt_${UUID.randomUUID()}",
-                    timestamp = now,
-                    kind = EmpireEventKind.TROOP_BUILT,
-                    title = "КАЗАРМА (УСКОРЕНИЕ): ${order.troopType.displayName}",
-                    detail = "${order.remainingCount} ШТ.",
-                    planetId = planetId
-                ))
-        }
+        buildingAndQueueHandler.speedUpTroopBuild(planetId, orderId)
 
     override suspend fun launchFleet(request: LaunchFleetRequest): GameState =
         mutate { current, now -> launchFleetLocked(current, now, request) }
@@ -910,28 +512,24 @@ class LocalAuthoritativeServer(
         keepReserveMetal: Double,
         keepReserveGas: Double,
         keepReserveCrystals: Double,
-    ): GameState = mutate { current, now ->
-        CargoRouteOps.create(
-            state = current,
-            fromPlanetId = fromPlanetId,
-            toPlanetId = toPlanetId,
-            metalAmount = metalAmount,
-            gasAmount = gasAmount,
-            crystalsAmount = crystalsAmount,
-            keepReserveMetal = keepReserveMetal,
-            keepReserveGas = keepReserveGas,
-            keepReserveCrystals = keepReserveCrystals,
-            now = now
-        )
-    }
+    ): GameState = economyAndLogisticsHandler.createCargoAutoRoute(
+        fromPlanetId,
+        toPlanetId,
+        metalAmount,
+        gasAmount,
+        crystalsAmount,
+        keepReserveMetal,
+        keepReserveGas,
+        keepReserveCrystals
+    )
 
     /** Включить или приостановить авто-маршрут. */
     override suspend fun toggleCargoAutoRoute(routeId: String, enabled: Boolean): GameState =
-        mutate { current, _ -> CargoRouteOps.toggle(current, routeId, enabled) }
+        economyAndLogisticsHandler.toggleCargoAutoRoute(routeId, enabled)
 
     /** Удалить авто-маршрут. */
     override suspend fun deleteCargoAutoRoute(routeId: String): GameState =
-        mutate { current, _ -> CargoRouteOps.delete(current, routeId) }
+        economyAndLogisticsHandler.deleteCargoAutoRoute(routeId)
 
     /** Применить шаблон к флагману на орбите колонии за один тап. */
     override suspend fun applyFlagshipTemplate(
@@ -1089,28 +687,8 @@ class LocalAuthoritativeServer(
             )
         }
 
-    override suspend fun equipCosmetic(itemId: String): GameState = mutate { current, _ ->
-        val item = CosmeticCatalog.find(itemId)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Косметика $itemId не найдена")
-
-        var player = current.player
-        var owned = current.ownedCosmetics
-
-        if (itemId !in owned) {
-            // Только stellarCredits. voidCores здесь принципиально не принимаются.
-            if (player.stellarCredits < item.priceStellarCredits) {
-                throw GameException(
-                    GameErrorCode.INSUFFICIENT_CREDITS,
-                    "Нужно ${item.priceStellarCredits} SC, доступно ${player.stellarCredits}"
-                )
-            }
-            player = player.copy(stellarCredits = player.stellarCredits - item.priceStellarCredits)
-            owned = owned + itemId
-        }
-
-        player = player.copy(cosmetics = player.cosmetics.equippedWith(item))
-        current.copy(player = player, ownedCosmetics = owned)
-    }
+    override suspend fun equipCosmetic(itemId: String): GameState =
+        economyAndLogisticsHandler.equipCosmetic(itemId)
 
     /**
      * Запускает фоновый тик (в Android — из ViewModel scope).
@@ -1165,53 +743,16 @@ class LocalAuthoritativeServer(
      * (`scannerLevel > 0`), уважает кулдаун и лимит активных событий, а место
      * события выбирается с разбросом по системе.
      */
-    override suspend fun scanForEvent(systemId: String): GameState = mutate { current, now ->
-        val scanner = current.planets
-            .filter { it.ownerId == current.player.id && it.systemId == systemId }
-            .maxByOrNull { it.scannerLevel }
-        if (scanner == null) {
-            throw GameException(GameErrorCode.NOT_FOUND, "В этой системе нет вашей планеты со сканером")
-        }
-        if (scanner.scannerLevel <= 0) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Сканер не построен: нужен уровень 1+")
-        }
-        val readyAt = current.eventScanCooldowns[systemId] ?: 0L
-        if (now < readyAt) {
-            val seconds = ((readyAt - now) / 1000L).coerceAtLeast(1L)
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Сканер перезаряжается: $seconds с")
-        }
-        if (!EventSpawnRules.canSpawn(systemId, current.anomalies, now, balanceConfig.events.maxActivePerSystem)) {
-            throw GameException(
-                GameErrorCode.INVALID_REQUEST,
-                "В системе уже ${balanceConfig.events.maxActivePerSystem} активных событий"
-            )
-        }
-        val seed = (now / 1000L) * 31 + systemId.hashCode()
-        val spot = EventSpawnRules.pickSpot(
-            systemId = systemId,
-            planets = current.planets,
-            anomalies = current.anomalies,
-            now = now,
-            seed = seed,
-            minDistance = balanceConfig.events.minDistance
-        ) ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Свободных точек в системе нет")
-        val type = AnomalyType.entries[Random(seed).nextInt(AnomalyType.entries.size)]
-        val anomaly = buildAnomaly(type, systemId, now, spot, balanceConfig = balanceConfig, idPrefix = "anomaly_scan")
-        current.copy(
-            anomalies = current.anomalies + anomaly,
-            eventScanCooldowns = current.eventScanCooldowns + (systemId to now + balanceConfig.events.scannerCooldownMs)
-        )
-    }
+    override suspend fun scanForEvent(systemId: String): GameState =
+        economyAndLogisticsHandler.scanForEvent(systemId)
 
     /** Построить варп-маяк в системе колонии со склада этой колонии. */
-    override suspend fun buildWarpBeacon(planetId: String): GameState = mutate { current, now ->
-        WarpBeaconOps.build(current, planetId, now, balanceConfig.warpBeacons)
-    }
+    override suspend fun buildWarpBeacon(planetId: String): GameState =
+        economyAndLogisticsHandler.buildWarpBeacon(planetId)
 
     /** Отремонтировать повреждённый варп-маяк системы со склада колонии. */
-    override suspend fun repairWarpBeacon(planetId: String): GameState = mutate { current, _ ->
-        WarpBeaconOps.repair(current, planetId, balanceConfig.warpBeacons)
-    }
+    override suspend fun repairWarpBeacon(planetId: String): GameState =
+        economyAndLogisticsHandler.repairWarpBeacon(planetId)
 
     /**
      * Глубокое сканирование межзвёздья Сканером колонии.
@@ -1694,175 +1235,29 @@ class LocalAuthoritativeServer(
     // Контракты NPC-связных (Aegis Union, Vespera Pact, Xylar Hive)
     // ---------------------------------------------------------------------
 
-    override suspend fun acceptContract(contractId: String, planetId: String): GameState = mutate { current, now ->
-        current.requireOwnedPlanet(planetId)
-        val board = Contracts.normalize(current.contracts, current.worldSeed, now)
-        val offer = board.offer(contractId)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
-        if (offer.status != com.voidalliances.core.contracts.ContractStatus.OFFERED) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Контракт уже принят")
-        }
-        if (offer.expiresAt in 1..now) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Срок контракта истёк")
-        }
-        val standing = board.standingFor(offer.broker)
-        if (standing.cooldownUntil > now) {
-            throw GameException(
-                GameErrorCode.INVALID_REQUEST,
-                "Связной ${offer.broker.displayName} на кулдауне: новые контракты после ${
-                    standing.cooldownUntil
-                }"
-            )
-        }
-        current.copy(contracts = Contracts.accept(board, contractId, now))
-    }
+    override suspend fun acceptContract(contractId: String, planetId: String): GameState =
+        economyAndLogisticsHandler.acceptContract(contractId, planetId)
 
-    override suspend fun deliverContract(contractId: String, planetId: String): GameState = mutate { current, now ->
-        val planet = current.requireOwnedPlanet(planetId)
-        val board = Contracts.advance(current.contracts, now, current.worldSeed)
-        val contract = board.offer(contractId)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
-        if (contract.status != com.voidalliances.core.contracts.ContractStatus.ACTIVE) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Сначала примите контракт")
-        }
-        val available = planet.resources.amountOf(contract.resource)
-        val delivery = Contracts.deliver(board, contractId, available, now)
-            ?: throw GameException(
-                GameErrorCode.INSUFFICIENT_RESOURCES,
-                "На складе ${planet.name} нет ${contract.resource.shortLabel} для поставки"
-            )
-        val spent = Resources.ZERO.withAmountOf(contract.resource, delivery.spent)
-        val updatedPlanet = planet.copy(resources = planet.resources - spent + delivery.reward)
-        var next = current.replacePlanet(updatedPlanet).copy(contracts = delivery.board)
-        if (delivery.completed) {
-            next = next.copy(player = next.player.copy(voidCores = next.player.voidCores + delivery.rewardVoidCores))
-            next = next.withContractEvent(
-                kind = EmpireEventKind.CONTRACT_COMPLETED,
-                now = now,
-                title = "КОНТРАКТ: ${delivery.contract.title}",
-                detail = "${delivery.contract.broker.displayName} · +${delivery.reputationGain} РЕПУТАЦИИ · " +
-                    "+${delivery.rewardVoidCores} VC",
-                planetId = planet.id,
-            )
-        }
-        next
-    }
+    override suspend fun deliverContract(contractId: String, planetId: String): GameState =
+        economyAndLogisticsHandler.deliverContract(contractId, planetId)
 
-    override suspend fun declineContract(contractId: String): GameState = mutate { current, now ->
-        val board = Contracts.normalize(current.contracts, current.worldSeed, now)
-        val offer = board.offer(contractId)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
-        val updated = Contracts.decline(board, contractId, now)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
-        current.copy(contracts = updated).withContractEvent(
-            kind = EmpireEventKind.CONTRACT_DECLINED,
-            now = now,
-            title = "ОТКАЗ: ${offer.broker.displayName}",
-            detail = "СЛОТ СВОБОДЕН · КУЛДАУН ${
-                (Contracts.declineCooldownMs(board.standingFor(offer.broker).reputation) / 60_000L)
-            } МИН · ДОСТАВЛЕННОЕ НЕ ВОЗВРАЩАЕТСЯ",
-            planetId = null,
-        )
-    }
+    override suspend fun declineContract(contractId: String): GameState =
+        economyAndLogisticsHandler.declineContract(contractId)
 
-    override suspend fun replaceContract(contractId: String): GameState = mutate { current, now ->
-        val board = Contracts.normalize(current.contracts, current.worldSeed, now)
-        val offer = board.offer(contractId)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
-        if (offer.status != com.voidalliances.core.contracts.ContractStatus.OFFERED) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Заменить можно только предложенный контракт")
-        }
-        val updated = Contracts.replace(board, contractId, now)
-            ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Замена недоступна")
-        current.copy(contracts = updated)
-    }
+    override suspend fun replaceContract(contractId: String): GameState =
+        economyAndLogisticsHandler.replaceContract(contractId)
 
-    override suspend fun speedUpContractRefresh(): GameState = mutate { current, now ->
-        val board = Contracts.advance(current.contracts, now, current.worldSeed)
-        // Если окно уже наступило, обновление бесплатное: не берём VC зря.
-        if (Contracts.refreshRemainingMs(board, now) <= 0L) {
-            return@mutate current.copy(contracts = board)
-        }
-        if (!Contracts.canSpeedUp(board, now)) {
-            throw GameException(
-                GameErrorCode.INVALID_REQUEST,
-                "Все связные на кулдауне: ускорять обновление некому"
-            )
-        }
-        val cost = Contracts.refreshCost(board)
-        if (current.player.voidCores < cost) {
-            throw GameException(
-                GameErrorCode.INSUFFICIENT_CORES,
-                "Нужно $cost VC, доступно ${current.player.voidCores}"
-            )
-        }
-        current.copy(
-            player = current.player.copy(voidCores = current.player.voidCores - cost),
-            contracts = Contracts.speedUp(board, now),
-        )
-    }
+    override suspend fun speedUpContractRefresh(): GameState =
+        economyAndLogisticsHandler.speedUpContractRefresh()
 
-    override suspend fun startResearch(techId: String, planetId: String?): GameState = mutate { current, now ->
-        val tech = TechTree.byId(techId)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Технология $techId не найдена")
-        val target = if (planetId != null) {
-            current.requireOwnedPlanet(planetId)
-        } else {
-            current.ownedPlanets().firstOrNull()
-                ?: throw GameException(GameErrorCode.NOT_FOUND, "Нет подконтрольной планеты для оплаты исследования")
-        }
-        val techLabLevel = TechTree.empireTechLabLevel(current.planets, current.player.id)
-        TechTree.researchBlockReason(current.techTree, techId, techLabLevel, current.player.faction)?.let { reason ->
-            throw GameException(GameErrorCode.INVALID_REQUEST, reason)
-        }
-        val missing = TechTree.missingResourcesLabel(tech.cost, target.resources)
-        if (missing != null) {
-            throw GameException(
-                GameErrorCode.INSUFFICIENT_RESOURCES,
-                "Недостаточно ресурсов на складе ${target.name}: не хватает $missing"
-            )
-        }
-        if (tech.vcCost > 0L && current.player.voidCores < tech.vcCost) {
-            throw GameException(
-                GameErrorCode.INSUFFICIENT_CORES,
-                "Нужно ${tech.vcCost} VC, доступно ${current.player.voidCores}"
-            )
-        }
-        val updatedPlanet = target.copy(resources = (target.resources - tech.cost).nonNegative())
-        val updatedPlayer = if (tech.vcCost > 0L) {
-            current.player.copy(voidCores = current.player.voidCores - tech.vcCost)
-        } else {
-            current.player
-        }
-        current.replacePlanet(updatedPlanet).copy(
-            player = updatedPlayer,
-            techTree = TechTree.start(
-                current.techTree,
-                techId,
-                now,
-                techLabLevel,
-                current.player.faction,
-                sourcePlanetId = target.id
-            )
-        )
-    }
+    override suspend fun startResearch(techId: String, planetId: String?): GameState =
+        economyAndLogisticsHandler.startResearch(techId, planetId)
 
-    override suspend fun cancelResearch(): GameState = mutate { current, now ->
-        current.copy(techTree = TechTree.cancelResearch(current.techTree))
-    }
+    override suspend fun cancelResearch(): GameState =
+        economyAndLogisticsHandler.cancelResearch()
 
-    override suspend fun speedUpResearch(): GameState = mutate { current, now ->
-        val research = current.techTree.research
-            ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Нет активного исследования")
-        val coreCost = current.chargeCores(completesAt = research.completesAt, now = now, kind = SpeedupKind.STANDARD, balanceConfig = balanceConfig)
-        current.copy(
-            player = current.player.copy(voidCores = current.player.voidCores - coreCost),
-            techTree = current.techTree.copy(
-                completed = current.techTree.completed + research.techId,
-                research = null
-            )
-        )
-    }
+    override suspend fun speedUpResearch(): GameState =
+        economyAndLogisticsHandler.speedUpResearch()
 
     /** Сохранить/обновить готовый флот (флагман + ангар). */
     override suspend fun saveFleetPreset(preset: FleetPreset): GameState = mutate { current, now ->

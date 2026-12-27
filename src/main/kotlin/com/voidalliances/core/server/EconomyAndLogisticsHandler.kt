@@ -1,0 +1,312 @@
+package com.voidalliances.core.server
+
+import com.voidalliances.core.balance.SpeedupKind
+import com.voidalliances.core.contracts.Contracts
+import com.voidalliances.core.economy.EventSpawnRules
+import com.voidalliances.core.fleet.CargoRouteOps
+import com.voidalliances.core.fleet.WarpBeaconOps
+import com.voidalliances.core.model.AnomalyType
+import com.voidalliances.core.model.CosmeticCatalog
+import com.voidalliances.core.model.EmpireEventKind
+import com.voidalliances.core.model.GameErrorCode
+import com.voidalliances.core.model.GameException
+import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.equippedWith
+import com.voidalliances.core.tech.TechTree
+import kotlin.random.Random
+
+/**
+ * Экономика, контракты, косметика, варп-маяки и авто-маршруты грузов (Шаг 3
+ * рефакторинга: 1-в-1 перенос из [LocalAuthoritativeServer], логика, строки и
+ * порядок мутаций не менялись).
+ *
+ * Мосты наружу — только через [ServerContext]: `mutate` (догон времени + publish
+ * + persist) и чтение `balance`.
+ */
+internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
+
+    /** Создать авто-маршрут грузового транспорта между своими колониями. */
+    suspend fun createCargoAutoRoute(
+        fromPlanetId: String,
+        toPlanetId: String,
+        metalAmount: Double,
+        gasAmount: Double,
+        crystalsAmount: Double,
+        keepReserveMetal: Double,
+        keepReserveGas: Double,
+        keepReserveCrystals: Double,
+    ): GameState = ctx.mutate { current, now ->
+        CargoRouteOps.create(
+            state = current,
+            fromPlanetId = fromPlanetId,
+            toPlanetId = toPlanetId,
+            metalAmount = metalAmount,
+            gasAmount = gasAmount,
+            crystalsAmount = crystalsAmount,
+            keepReserveMetal = keepReserveMetal,
+            keepReserveGas = keepReserveGas,
+            keepReserveCrystals = keepReserveCrystals,
+            now = now
+        )
+    }
+
+    /** Включить или приостановить авто-маршрут. */
+    suspend fun toggleCargoAutoRoute(routeId: String, enabled: Boolean): GameState =
+        ctx.mutate { current, _ -> CargoRouteOps.toggle(current, routeId, enabled) }
+
+    /** Удалить авто-маршрут. */
+    suspend fun deleteCargoAutoRoute(routeId: String): GameState =
+        ctx.mutate { current, _ -> CargoRouteOps.delete(current, routeId) }
+
+    suspend fun equipCosmetic(itemId: String): GameState = ctx.mutate { current, _ ->
+        val item = CosmeticCatalog.find(itemId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Косметика $itemId не найдена")
+
+        var player = current.player
+        var owned = current.ownedCosmetics
+
+        if (itemId !in owned) {
+            // Только stellarCredits. voidCores здесь принципиально не принимаются.
+            if (player.stellarCredits < item.priceStellarCredits) {
+                throw GameException(
+                    GameErrorCode.INSUFFICIENT_CREDITS,
+                    "Нужно ${item.priceStellarCredits} SC, доступно ${player.stellarCredits}"
+                )
+            }
+            player = player.copy(stellarCredits = player.stellarCredits - item.priceStellarCredits)
+            owned = owned + itemId
+        }
+
+        player = player.copy(cosmetics = player.cosmetics.equippedWith(item))
+        current.copy(player = player, ownedCosmetics = owned)
+    }
+
+    /**
+     * Активный поиск событий сканером.
+     *
+     * Доступен только в системе, где у игрока есть планета со сканером
+     * (`scannerLevel > 0`), уважает кулдаун и лимит активных событий, а место
+     * события выбирается с разбросом по системе.
+     */
+    suspend fun scanForEvent(systemId: String): GameState = ctx.mutate { current, now ->
+        val scanner = current.planets
+            .filter { it.ownerId == current.player.id && it.systemId == systemId }
+            .maxByOrNull { it.scannerLevel }
+        if (scanner == null) {
+            throw GameException(GameErrorCode.NOT_FOUND, "В этой системе нет вашей планеты со сканером")
+        }
+        if (scanner.scannerLevel <= 0) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Сканер не построен: нужен уровень 1+")
+        }
+        val readyAt = current.eventScanCooldowns[systemId] ?: 0L
+        if (now < readyAt) {
+            val seconds = ((readyAt - now) / 1000L).coerceAtLeast(1L)
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Сканер перезаряжается: $seconds с")
+        }
+        if (!EventSpawnRules.canSpawn(systemId, current.anomalies, now, ctx.balance().events.maxActivePerSystem)) {
+            throw GameException(
+                GameErrorCode.INVALID_REQUEST,
+                "В системе уже ${ctx.balance().events.maxActivePerSystem} активных событий"
+            )
+        }
+        val seed = (now / 1000L) * 31 + systemId.hashCode()
+        val spot = EventSpawnRules.pickSpot(
+            systemId = systemId,
+            planets = current.planets,
+            anomalies = current.anomalies,
+            now = now,
+            seed = seed,
+            minDistance = ctx.balance().events.minDistance
+        ) ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Свободных точек в системе нет")
+        val type = AnomalyType.entries[Random(seed).nextInt(AnomalyType.entries.size)]
+        val anomaly = buildAnomaly(type, systemId, now, spot, balanceConfig = ctx.balance(), idPrefix = "anomaly_scan")
+        current.copy(
+            anomalies = current.anomalies + anomaly,
+            eventScanCooldowns = current.eventScanCooldowns + (systemId to now + ctx.balance().events.scannerCooldownMs)
+        )
+    }
+
+    /** Построить варп-маяк в системе колонии со склада этой колонии. */
+    suspend fun buildWarpBeacon(planetId: String): GameState = ctx.mutate { current, now ->
+        WarpBeaconOps.build(current, planetId, now, ctx.balance().warpBeacons)
+    }
+
+    /** Отремонтировать повреждённый варп-маяк системы со склада колонии. */
+    suspend fun repairWarpBeacon(planetId: String): GameState = ctx.mutate { current, _ ->
+        WarpBeaconOps.repair(current, planetId, ctx.balance().warpBeacons)
+    }
+
+    // ---------------------------------------------------------------------
+    // Контракты NPC-связных (Aegis Union, Vespera Pact, Xylar Hive)
+    // ---------------------------------------------------------------------
+
+    suspend fun acceptContract(contractId: String, planetId: String): GameState = ctx.mutate { current, now ->
+        current.requireOwnedPlanet(planetId)
+        val board = Contracts.normalize(current.contracts, current.worldSeed, now)
+        val offer = board.offer(contractId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
+        if (offer.status != com.voidalliances.core.contracts.ContractStatus.OFFERED) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Контракт уже принят")
+        }
+        if (offer.expiresAt in 1..now) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Срок контракта истёк")
+        }
+        val standing = board.standingFor(offer.broker)
+        if (standing.cooldownUntil > now) {
+            throw GameException(
+                GameErrorCode.INVALID_REQUEST,
+                "Связной ${offer.broker.displayName} на кулдауне: новые контракты после ${
+                    standing.cooldownUntil
+                }"
+            )
+        }
+        current.copy(contracts = Contracts.accept(board, contractId, now))
+    }
+
+    suspend fun deliverContract(contractId: String, planetId: String): GameState = ctx.mutate { current, now ->
+        val planet = current.requireOwnedPlanet(planetId)
+        val board = Contracts.advance(current.contracts, now, current.worldSeed)
+        val contract = board.offer(contractId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
+        if (contract.status != com.voidalliances.core.contracts.ContractStatus.ACTIVE) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Сначала примите контракт")
+        }
+        val available = planet.resources.amountOf(contract.resource)
+        val delivery = Contracts.deliver(board, contractId, available, now)
+            ?: throw GameException(
+                GameErrorCode.INSUFFICIENT_RESOURCES,
+                "На складе ${planet.name} нет ${contract.resource.shortLabel} для поставки"
+            )
+        val spent = com.voidalliances.core.model.Resources.ZERO.withAmountOf(contract.resource, delivery.spent)
+        val updatedPlanet = planet.copy(resources = planet.resources - spent + delivery.reward)
+        var next = current.replacePlanet(updatedPlanet).copy(contracts = delivery.board)
+        if (delivery.completed) {
+            next = next.copy(player = next.player.copy(voidCores = next.player.voidCores + delivery.rewardVoidCores))
+            next = next.withContractEvent(
+                kind = EmpireEventKind.CONTRACT_COMPLETED,
+                now = now,
+                title = "КОНТРАКТ: ${delivery.contract.title}",
+                detail = "${delivery.contract.broker.displayName} · +${delivery.reputationGain} РЕПУТАЦИИ · " +
+                    "+${delivery.rewardVoidCores} VC",
+                planetId = planet.id,
+            )
+        }
+        next
+    }
+
+    suspend fun declineContract(contractId: String): GameState = ctx.mutate { current, now ->
+        val board = Contracts.normalize(current.contracts, current.worldSeed, now)
+        val offer = board.offer(contractId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
+        val updated = Contracts.decline(board, contractId, now)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
+        current.copy(contracts = updated).withContractEvent(
+            kind = EmpireEventKind.CONTRACT_DECLINED,
+            now = now,
+            title = "ОТКАЗ: ${offer.broker.displayName}",
+            detail = "СЛОТ СВОБОДЕН · КУЛДАУН ${
+                (Contracts.declineCooldownMs(board.standingFor(offer.broker).reputation) / 60_000L)
+            } МИН · ДОСТАВЛЕННОЕ НЕ ВОЗВРАЩАЕТСЯ",
+            planetId = null,
+        )
+    }
+
+    suspend fun replaceContract(contractId: String): GameState = ctx.mutate { current, now ->
+        val board = Contracts.normalize(current.contracts, current.worldSeed, now)
+        val offer = board.offer(contractId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
+        if (offer.status != com.voidalliances.core.contracts.ContractStatus.OFFERED) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Заменить можно только предложенный контракт")
+        }
+        val updated = Contracts.replace(board, contractId, now)
+            ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Замена недоступна")
+        current.copy(contracts = updated)
+    }
+
+    suspend fun speedUpContractRefresh(): GameState = ctx.mutate { current, now ->
+        val board = Contracts.advance(current.contracts, now, current.worldSeed)
+        // Если окно уже наступило, обновление бесплатное: не берём VC зря.
+        if (Contracts.refreshRemainingMs(board, now) <= 0L) {
+            return@mutate current.copy(contracts = board)
+        }
+        if (!Contracts.canSpeedUp(board, now)) {
+            throw GameException(
+                GameErrorCode.INVALID_REQUEST,
+                "Все связные на кулдауне: ускорять обновление некому"
+            )
+        }
+        val cost = Contracts.refreshCost(board)
+        if (current.player.voidCores < cost) {
+            throw GameException(
+                GameErrorCode.INSUFFICIENT_CORES,
+                "Нужно $cost VC, доступно ${current.player.voidCores}"
+            )
+        }
+        current.copy(
+            player = current.player.copy(voidCores = current.player.voidCores - cost),
+            contracts = Contracts.speedUp(board, now),
+        )
+    }
+
+    suspend fun startResearch(techId: String, planetId: String?): GameState = ctx.mutate { current, now ->
+        val tech = TechTree.byId(techId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Технология $techId не найдена")
+        val target = if (planetId != null) {
+            current.requireOwnedPlanet(planetId)
+        } else {
+            current.ownedPlanets().firstOrNull()
+                ?: throw GameException(GameErrorCode.NOT_FOUND, "Нет подконтрольной планеты для оплаты исследования")
+        }
+        val techLabLevel = TechTree.empireTechLabLevel(current.planets, current.player.id)
+        TechTree.researchBlockReason(current.techTree, techId, techLabLevel, current.player.faction)?.let { reason ->
+            throw GameException(GameErrorCode.INVALID_REQUEST, reason)
+        }
+        val missing = TechTree.missingResourcesLabel(tech.cost, target.resources)
+        if (missing != null) {
+            throw GameException(
+                GameErrorCode.INSUFFICIENT_RESOURCES,
+                "Недостаточно ресурсов на складе ${target.name}: не хватает $missing"
+            )
+        }
+        if (tech.vcCost > 0L && current.player.voidCores < tech.vcCost) {
+            throw GameException(
+                GameErrorCode.INSUFFICIENT_CORES,
+                "Нужно ${tech.vcCost} VC, доступно ${current.player.voidCores}"
+            )
+        }
+        val updatedPlanet = target.copy(resources = (target.resources - tech.cost).nonNegative())
+        val updatedPlayer = if (tech.vcCost > 0L) {
+            current.player.copy(voidCores = current.player.voidCores - tech.vcCost)
+        } else {
+            current.player
+        }
+        current.replacePlanet(updatedPlanet).copy(
+            player = updatedPlayer,
+            techTree = TechTree.start(
+                current.techTree,
+                techId,
+                now,
+                techLabLevel,
+                current.player.faction,
+                sourcePlanetId = target.id
+            )
+        )
+    }
+
+    suspend fun cancelResearch(): GameState = ctx.mutate { current, now ->
+        current.copy(techTree = TechTree.cancelResearch(current.techTree))
+    }
+
+    suspend fun speedUpResearch(): GameState = ctx.mutate { current, now ->
+        val research = current.techTree.research
+            ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Нет активного исследования")
+        val coreCost = current.chargeCores(completesAt = research.completesAt, now = now, kind = SpeedupKind.STANDARD, balanceConfig = ctx.balance())
+        current.copy(
+            player = current.player.copy(voidCores = current.player.voidCores - coreCost),
+            techTree = current.techTree.copy(
+                completed = current.techTree.completed + research.techId,
+                research = null
+            )
+        )
+    }
+}

@@ -13,6 +13,8 @@ import com.voidalliances.core.model.GameState
  * @param balance текущий живой конфиг баланса (только чтение).
  * @param updateBalance замена живого конфига ([applyBalance] / [resetBalance]);
  *   `@Volatile balanceConfig` по-прежнему принадлежит `LocalAuthoritativeServer`.
+ * @param orderId генератор id заказов производства (тот же, что у фасада);
+ *   `orderIdFactory` по-прежнему является приватным параметром фасада.
  * @param bridge мост на приватный `LocalAuthoritativeServer.mutate(...)`: те же
  *   параметры (`resetRaidSession`, `onPreAdvance`) и тот же `block`.
  */
@@ -21,6 +23,7 @@ internal class ServerContext(
     val seed: GameState,
     val balance: () -> BalanceConfig,
     val updateBalance: (BalanceConfig) -> Unit,
+    val orderId: () -> String,
     /**
      * Мост к приватному `LocalAuthoritativeServer.mutate(...)`: та же сигнатура
      * (suspend, дефолты `resetRaidSession`/`onPreAdvance`) и порядок аргументов.
