@@ -4,7 +4,7 @@ import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.model.GameState
 
 /**
- * Минимальный мост [LocalAuthoritativeServer] → доменные обработчики (Шаг 2
+ * Минимальный мост [LocalAuthoritativeServer] → доменные обработчики (Шаги 2–4
  * рефакторинга). Контекст отдаёт обработчикам ровно то, что им нужно, и ничего:
  * приватные `StateFlow`, `mutex` и `lastRealNow` остаются собственностью фасада.
  *
@@ -15,6 +15,11 @@ import com.voidalliances.core.model.GameState
  *   `@Volatile balanceConfig` по-прежнему принадлежит `LocalAuthoritativeServer`.
  * @param orderId генератор id заказов производства (тот же, что у фасада);
  *   `orderIdFactory` по-прежнему является приватным параметром фасада.
+ * @param missionId генератор id миссий (тот же, что у фасада);
+ *   `missionIdFactory` по-прежнему является приватным параметром фасада.
+ * @param advance мост к `LocalAuthoritativeServer.advance(...)` для досрочного
+ *   завершения фаз миссии (`collectMission`); `lastRealNow` и `timeScale`
+ *   остаются приватными полями фасада.
  * @param bridge мост на приватный `LocalAuthoritativeServer.mutate(...)`: те же
  *   параметры (`resetRaidSession`, `onPreAdvance`) и тот же `block`.
  */
@@ -24,6 +29,8 @@ internal class ServerContext(
     val balance: () -> BalanceConfig,
     val updateBalance: (BalanceConfig) -> Unit,
     val orderId: () -> String,
+    val missionId: () -> String,
+    val advance: (state: GameState, realNow: Long, extraElapsedMs: Long) -> GameState,
     /**
      * Мост к приватному `LocalAuthoritativeServer.mutate(...)`: та же сигнатура
      * (suspend, дефолты `resetRaidSession`/`onPreAdvance`) и порядок аргументов.

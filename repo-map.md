@@ -32,9 +32,12 @@
 - `com.voidalliances.core.contracts` (`src/main/kotlin/com/voidalliances/core/contracts/Contracts.kt`) — детерминированные от `seed` NPC-контракты: генерация/обновление доски, принятие, прогресс, завершение и награды (`MTL`, `GAS`, `CRY`, `VC`), без условий победы, с безопасными `@Serializable`-дефолтами.
 
 ## core — сервер (server)
-- `GameServer.kt` — контракт сервера.
-- `LocalGameServer.kt`, `LocalAuthoritativeServer.kt` — локальный авторитативный сервер, immutable-мутации через `mutate`.
-- `GameProtocol.kt` — команды и протокол (запуск/возврат флотов, постройки, найм, разведка, захват, отмена миссий, смена скинов планет/звёзд, `pirateRaid` и алиасы, `maybePirateRaid` в `advance`).
+- `GameServer.kt` — контракт сервера; `GameStateSeed.kt`, `ServerRuntimeConfig.kt` — стартовый сид и конфиг рантайма.
+- `LocalGameServer.kt` — протокольная обёртка (`GameProtocol.kt`: команды запуска/возврата флотов, постройки, найм, разведка, захват, отмена миссий, скины планет/звёзд, `pirateRaid`).
+- `LocalAuthoritativeServer.kt` — тонкий фасад `GameApiService` (~600 строк): владеет `Mutex`, `StateFlow`, `lastRealNow`, `timeScale`, `mutate(...)` и делегирует команды доменным обработчикам.
+- `ServerContext.kt`, `ServerStateHelpers.kt`, `ServerPersistence.kt` — тонкий мост в доменные обработчики, чистые state-хелперы (`chargeCores`, `payPlanetCost`, `ownedBerth`, `battleSeed`, `rookieShieldActive`, `buildAnomaly`) и JSON-персистентность/миграции (`loadOrSeed`, `persist`, `clientState`).
+- Доменные обработчики (`core/server/`): `AdminQaHandler.kt`, `ProfileAndAllianceHandler.kt`, `BuildingAndQueueHandler.kt`, `EconomyAndLogisticsHandler.kt`, `FleetAndMissionHandler.kt`, `CombatAndRaidHandler.kt`.
+- Детерминированный движок тика (`core/server/`): `ServerTickResolver.kt` (`advance`, `advancePlanet`, `completeProduction`, пассивные события, `applyOfflineSummary`) и `MissionResolutionResolver.kt` (фазы `IN_TRANSIT`/`ARRIVED`/`RETURNING`, `DEPLOY`, `COLONIZE`, `SPY`, `TRANSPORT`, аномалии, цитадели и PvP-штурм).
 
 ## core — транспорт и сеть (transport, net)
 - `ServerTransport.kt`, `LocalServerTransport.kt`, `RemoteServerTransport.kt` — транспортный слой (`initializeProfile`, `resetSession` с сохранением `seed`, `pirateRaid` и др.).

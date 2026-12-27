@@ -1,0 +1,1126 @@
+package com.voidalliances.core.server
+
+import com.voidalliances.core.balance.BalanceConfig
+import com.voidalliances.core.combat.BattleForce
+import com.voidalliances.core.combat.BattleOperationKind
+import com.voidalliances.core.combat.BattleReport
+import com.voidalliances.core.combat.BattleSetup
+import com.voidalliances.core.combat.CombatEngine
+import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.fleet.FlagshipOps
+import com.voidalliances.core.fleet.FlagshipVeterancy
+import com.voidalliances.core.model.AnomalyType
+import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.CosmeticLoadout
+import com.voidalliances.core.model.EmpireEvent
+import com.voidalliances.core.model.EmpireEventKind
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FlagshipConditions
+import com.voidalliances.core.model.FlagshipHangar
+import com.voidalliances.core.model.FlagshipLoad
+import com.voidalliances.core.model.FlagshipNames
+import com.voidalliances.core.model.FleetMission
+import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.MissionRules
+import com.voidalliances.core.model.MissionStatus
+import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.OrbitalMotion
+import com.voidalliances.core.model.PirateCitadel
+import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.PlayerProfile
+import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.SpaceAnomaly
+import com.voidalliances.core.model.SpyReport
+import com.voidalliances.core.model.TroopType
+import com.voidalliances.core.raid.PirateCitadelOps
+import com.voidalliances.core.tech.TechTree
+import java.util.UUID
+
+/**
+ * Общее изменяемое состояние одного тика разрешения миссий.
+ *
+ * Все коллекции мутируются ровно в том же порядке, что и в прежнем монолите
+ * `LocalAuthoritativeServer.advance`, сохраняя детерминизм от `seed`.
+ */
+internal class MissionTickScratch(
+    val state: GameState,
+    val now: Long,
+    val balanceConfig: BalanceConfig,
+    val planets: MutableMap<String, Planet>,
+    val anomalies: MutableMap<String, SpaceAnomaly>,
+    var player: PlayerProfile,
+    val reports: MutableList<BattleReport>,
+    val ownedCosmetics: MutableSet<String>,
+    val resolvedFleets: MutableList<FleetMission>,
+    val flagshipLoads: MutableList<FlagshipLoad>,
+    val spyReportsToAdd: MutableMap<String, SpyReport>,
+    val empireEventsToAdd: MutableList<EmpireEvent>,
+    val clearedCitadels: MutableSet<String>,
+)
+
+/**
+ * Детерминированный резолвер фаз миссий (`IN_TRANSIT`, `ARRIVED`, `RETURNING`),
+ * перебросок, колонизации, разведки, транспорта и боевых столкновений (цитадели,
+ * аномалии, PvP-штурм планет).
+ *
+ * Шаг 4 рефакторинга: 1-в-1 перенос цикла миссий из `LocalAuthoritativeServer.advance`.
+ */
+internal class MissionResolutionResolver(
+    private val combatEngine: CombatEngine,
+) {
+
+    fun resolveMissions(scratch: MissionTickScratch) {
+        val state = scratch.state
+        val now = scratch.now
+        val balanceConfig = scratch.balanceConfig
+
+        for (mission in state.fleets) {
+            // --- Обратный рейс: выжившие возвращаются на планету-источник ---
+            if (mission.status == MissionStatus.RETURNING) {
+                resolveReturningMission(scratch, mission)
+                continue
+            }
+
+            if (now < mission.arrivalTime) {
+                scratch.resolvedFleets += mission
+                continue
+            }
+
+            // [V62e-7a] Переброска флагмана на свою колонию — чистый перелёт:
+            // по прибытии сразу встаём на орбиту цели без «орбитальной процедуры»,
+            // а эскорт и десант остаются на борту (см. ветку DEPLOY ниже).
+            val isFlagshipRelocation = mission.missionType == MissionType.DEPLOY &&
+                MissionRules.hasFlagship(mission.ships)
+            // --- Прибытие: флот выходит на орбиту цели и отрабатывает процедуру ---
+            if (mission.status == MissionStatus.IN_TRANSIT) {
+                if (!isFlagshipRelocation) {
+                    scratch.resolvedFleets += mission.copy(
+                        status = MissionStatus.ARRIVED,
+                        orbitStartedAt = mission.arrivalTime,
+                        orbitEndsAt = mission.arrivalTime + MissionRules.orbitProcedureMs(mission, balanceConfig)
+                    )
+                    continue
+                }
+            }
+            val orbitStartedAt = if (mission.orbitStartedAt > 0L) mission.orbitStartedAt else mission.arrivalTime
+            val orbitEndsAt = if (isFlagshipRelocation) {
+                mission.arrivalTime
+            } else if (mission.orbitEndsAt > orbitStartedAt) {
+                mission.orbitEndsAt
+            } else {
+                mission.arrivalTime + MissionRules.orbitProcedureMs(mission, balanceConfig)
+            }
+            val orbitMission = mission.copy(
+                status = if (isFlagshipRelocation) MissionStatus.ARRIVED else mission.status,
+                orbitStartedAt = orbitStartedAt,
+                orbitEndsAt = orbitEndsAt
+            )
+            // Процедура ещё идёт: флот висит на орбите, ничего не «схлопывается».
+            if (!isFlagshipRelocation && now < orbitEndsAt) {
+                scratch.resolvedFleets += orbitMission
+                continue
+            }
+
+            val targetAnomaly = orbitMission.targetAnomalyId?.let { scratch.anomalies[it] }
+            val targetPlanet = orbitMission.targetPlanetId?.let { scratch.planets[it] }
+
+            when {
+                // --- Штурм пиратской цитадели в межзвёздном пространстве ---
+                orbitMission.targetCitadelId != null ->
+                    resolveCitadelAssault(scratch, orbitMission)
+
+                // --- PvE: рейд на аномалию ---
+                orbitMission.targetAnomalyId != null ->
+                    resolveAnomalyMission(scratch, orbitMission, orbitMission.targetAnomalyId, targetAnomaly)
+
+                // Цели больше нет: флот возвращается домой по таймеру.
+                targetPlanet == null ->
+                    scheduleReturn(scratch, orbitMission, orbitMission.ships, orbitMission.troops, null, targetOrbit = 0)
+
+                // --- Переброска: флот остаётся на своей планете, возврата нет ---
+                orbitMission.missionType == MissionType.DEPLOY ->
+                    resolveDeployMission(scratch, orbitMission, targetPlanet)
+
+                // --- Колонизация: на планете остаётся десант, флот летит домой ---
+                orbitMission.missionType == MissionType.COLONIZE ->
+                    resolveColonizeMission(scratch, orbitMission, targetPlanet)
+
+                // --- Разведка: отчёт по завершении процедуры + автовозврат ---
+                orbitMission.missionType == MissionType.SPY ->
+                    resolveSpyMission(scratch, orbitMission, targetPlanet)
+
+                // --- Транспорт: на своей колонии выгружается и остаётся на орбите назначения ---
+                orbitMission.missionType == MissionType.TRANSPORT ->
+                    resolveTransportMission(scratch, orbitMission, targetPlanet)
+
+                // --- PvP: штурм планеты ---
+                else ->
+                    resolvePlanetAssault(scratch, orbitMission, targetPlanet)
+            }
+        }
+    }
+
+    /** Отправляет выживших обратно на планету-источник (или закрывает миссию). */
+    private fun scheduleReturn(
+        scratch: MissionTickScratch,
+        mission: FleetMission,
+        ships: Map<ShipType, Int>,
+        troops: Map<TroopType, Int>,
+        targetSystemId: String?,
+        targetOrbit: Int,
+        cargoReturn: Resources? = null
+    ) {
+        val state = scratch.state
+        val now = scratch.now
+        val balanceConfig = scratch.balanceConfig
+        // Кораблей не осталось — лететь некому, миссия закрывается.
+        // Из боя сюда не попадают: победить на орбите без живых кораблей
+        // нельзя, поэтому десант не высаживается, а выживших кораблей нет.
+        if (ships.isEmpty()) return
+        val seconds = run {
+            val origin = state.planet(mission.originPlanetId)
+            val destSystemId = targetSystemId ?: mission.targetSystemId
+            val from = origin?.let { state.system(it.systemId) }
+            val to = destSystemId?.let { state.system(it) }
+            val dist = if (origin != null && from != null && to != null) {
+                val originCoords = state.planetLocalCoords(origin)
+                val targetCoords = mission.targetPlanetId?.let { state.planet(it)?.let { p -> state.planetLocalCoords(p) } }
+                    ?: mission.targetAnomalyId?.let { state.anomaly(it)?.let { a -> state.anomalyLocalCoords(a) } }
+                    ?: (OrbitalMotion.radius(targetOrbit).toDouble() to 0.0)
+                Economy.distanceUnits(from, originCoords, to, targetCoords)
+            } else {
+                Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
+            }
+            if (mission.targetAnomalyId != null || mission.missionType == MissionType.SPY) {
+                Economy.anomalyTravelSeconds(dist, ships, state.player.faction, balanceConfig, state.techTree)
+            } else {
+                Economy.travelSeconds(dist, ships, state.player.faction, balanceConfig, state.techTree)
+            }
+        }
+        scratch.resolvedFleets += mission.copy(
+            ships = ships,
+            troops = troops,
+            cargo = cargoReturn ?: mission.cargo,
+            status = MissionStatus.RETURNING,
+            // Обратный рейс идёт по тому же маршруту и тоже с анимацией на карте.
+            // [V24-19] Минимум 1 с: возврат всегда виден как перелёт, а не телепорт.
+            orbitStartedAt = 0L,
+            orbitEndsAt = 0L,
+            departureTime = now,
+            arrivalTime = now + seconds.coerceAtLeast(1L) * 1000L
+        )
+    }
+
+    private fun resolveReturningMission(scratch: MissionTickScratch, mission: FleetMission) {
+        val state = scratch.state
+        val now = scratch.now
+        val balanceConfig = scratch.balanceConfig
+        val planets = scratch.planets
+        val flagshipLoads = scratch.flagshipLoads
+
+        if (now < mission.arrivalTime) {
+            scratch.resolvedFleets += mission
+            return
+        }
+        val home = planets[mission.originPlanetId]
+        val homeIsOurs = home != null && home.ownerId == state.player.id
+        val berth = if (homeIsOurs) home else state.ownedBerth(mission.originPlanetId)
+        if (home != null && !homeIsOurs && berth != null) {
+            // База потеряна, пока флот был в рейде: корабли, десант и груз
+            // не отдаются врагу и не телепортируются — флот идёт на
+            // ближайшую свою планету своим обычным ходом.
+            val seconds = state.travelSecondsBetween(
+                balanceConfig = balanceConfig,
+                originPlanetId = berth.id,
+                targetSystemId = home.systemId,
+                targetOrbit = home.orbit,
+                ships = mission.ships,
+                accelerated = mission.targetAnomalyId != null || mission.missionType == MissionType.SPY
+            )
+            scratch.resolvedFleets += mission.copy(
+                originPlanetId = berth.id,
+                status = MissionStatus.RETURNING,
+                departureTime = now,
+                arrivalTime = now + seconds * 1000L
+            )
+            return
+        }
+        val landing = if (homeIsOurs) home else berth
+        if (landing != null) {
+            val returningCarrier = FlagshipOps.carrierOf(mission.ships)
+            val orbitalShips: Map<ShipType, Int>
+            if (returningCarrier != null) {
+                val existingLoad = flagshipLoads.firstOrNull {
+                    it.planetId == landing.id && it.flagship.id == returningCarrier.id
+                }
+                val hangarMap = existingLoad?.escorts.orEmpty().toMutableMap()
+                val orbitalMap = mutableMapOf<ShipType, Int>()
+                val capacity = FlagshipHangar.capacitySlots(returningCarrier.tier)
+                var used = FlagshipHangar.usedSlots(hangarMap)
+                // Детерминированный порядок заполнения ангара при возврате:
+                // пригодный эскорт возвращается в ангар флагмана в пределах capacitySlots,
+                // а переполнение и носитель/транспорт — в stationedFleet на орбиту.
+                val sortedEntries = mission.ships.entries
+                    .filter { it.value > 0 }
+                    .sortedWith(
+                        compareByDescending<Map.Entry<ShipType, Int>> { FlagshipHangar.slotCost(it.key) }
+                            .thenBy { it.key.id }
+                    )
+                for ((ship, count) in sortedEntries) {
+                    if (ship.hull == ShipClass.CARRIER || !FlagshipHangar.isHangarCapable(ship)) {
+                        orbitalMap[ship] = (orbitalMap[ship] ?: 0) + count
+                        continue
+                    }
+                    val slotCost = FlagshipHangar.slotCost(ship).coerceAtLeast(1)
+                    val fitCount = ((capacity - used).coerceAtLeast(0) / slotCost).coerceAtMost(count)
+                    if (fitCount > 0) {
+                        hangarMap[ship] = (hangarMap[ship] ?: 0) + fitCount
+                        used += fitCount * slotCost
+                    }
+                    val overflow = count - fitCount
+                    if (overflow > 0) {
+                        orbitalMap[ship] = (orbitalMap[ship] ?: 0) + overflow
+                    }
+                }
+                val mergedLoadTroops = mergeTroops(existingLoad?.troops.orEmpty(), mission.troops)
+                flagshipLoads.removeAll {
+                    it.planetId == landing.id && it.flagship.id == returningCarrier.id
+                }
+                val cleanEscorts = hangarMap.filterValues { it > 0 }
+                if (cleanEscorts.isNotEmpty() || mergedLoadTroops.isNotEmpty()) {
+                    flagshipLoads += FlagshipLoad(
+                        planetId = landing.id,
+                        flagship = returningCarrier.blueprint,
+                        escorts = cleanEscorts,
+                        troops = mergedLoadTroops,
+                        updatedAt = now
+                    )
+                }
+                orbitalShips = orbitalMap
+            } else {
+                orbitalShips = mission.ships
+            }
+            planets[landing.id] = landing.copy(
+                stationedFleet = mergeShips(landing.stationedFleet, orbitalShips),
+                garrison = mergeTroops(landing.garrison, mission.troops),
+                // Груз, взятый в рейд, возвращается домой.
+                resources = landing.resources + mission.cargo
+            )
+        }
+        // Долетевшая обратная миссия выполнена и удаляется из списка.
+        val sortedReturning = mission.ships.entries
+            .filter { it.value > 0 }
+            .sortedWith(
+                compareByDescending<Map.Entry<ShipType, Int>> { it.key.hull == ShipClass.CARRIER }
+                    .thenBy { it.key.hull.ordinal }
+                    .thenBy { it.key.tier.ordinal }
+            )
+        val landingName = landing?.name?.takeIf { it.isNotBlank() }?.uppercase()
+        val returnTitle = if (landingName != null) {
+            "ФЛОТ ВЕРНУЛСЯ · $landingName"
+        } else {
+            "ФЛОТ ВЕРНУЛСЯ"
+        }
+        val shipsSummary = sortedReturning.joinToString(" · ") { "${it.key.hull.displayName} ×${it.value}" }
+        val cargoParts = buildList {
+            if (mission.cargo.metal > 0.5) add("+${mission.cargo.metal.toLong()} MTL")
+            if (mission.cargo.gas > 0.5) add("+${mission.cargo.gas.toLong()} GAS")
+            if (mission.cargo.crystals > 0.5) add("+${mission.cargo.crystals.toLong()} CRY")
+        }
+        val returnDetail = buildList {
+            if (shipsSummary.isNotBlank()) add(shipsSummary)
+            if (cargoParts.isNotEmpty()) add("ГРУЗ: ${cargoParts.joinToString(" ")}")
+        }.joinToString(" · ")
+        scratch.empireEventsToAdd += EmpireEvent(
+            id = "evt_${UUID.randomUUID()}",
+            timestamp = now,
+            kind = EmpireEventKind.FLEET_RETURNED,
+            title = returnTitle,
+            detail = returnDetail,
+            planetId = landing?.id ?: mission.originPlanetId
+        )
+    }
+
+    private fun resolveCitadelAssault(scratch: MissionTickScratch, orbitMission: FleetMission) {
+        val state = scratch.state
+        val now = scratch.now
+        val balanceConfig = scratch.balanceConfig
+        val planets = scratch.planets
+
+        val citadel = state.pirateCitadels
+            .firstOrNull { it.id == orbitMission.targetCitadelId }
+        if (citadel == null || !citadel.isActiveAt(now)) {
+            // Цитадель исчезла, пока флот летел: возвращаемся без награды.
+            scheduleReturn(scratch, orbitMission, orbitMission.ships, orbitMission.troops, null, targetOrbit = 0)
+            return
+        }
+        val guard = PirateCitadelOps.guardFleet(citadel)
+        val seed = battleSeed(orbitMission)
+        val resolution = combatEngine.resolve(
+            BattleSetup(
+                planet = citadel.asBattlePlanet(guard),
+                attacker = BattleForce(
+                    playerId = state.player.id,
+                    faction = state.player.faction,
+                    ships = orbitMission.ships,
+                    troops = orbitMission.troops,
+                    cosmetics = state.player.cosmetics,
+                    defenseMultiplier = TechTree.defenseMultiplier(state.techTree)
+                ),
+                defenderPlayerId = SpaceAnomaly.PIRATE_OWNER_ID,
+                defenderFaction = Faction.PIRATES,
+                seed = seed,
+                damageRules = balanceConfig.battleDamage,
+                operationKind = BattleOperationKind.PIRATE_RAID
+            )
+        )
+        var report = resolution.report
+        val wonCitadel = report.winnerId == state.player.id
+        if (wonCitadel) {
+            val rawLoot = citadel.rewardResources
+            report = report.copy(
+                lootedResources = rawLoot,
+                rewardVoidCores = citadel.rewardVc.coerceAtLeast(0L)
+            )
+            // Трофеи идут на планету-источник сразу: их нельзя
+            // потерять на обратном пути.
+            planets[orbitMission.originPlanetId]?.let { origin ->
+                planets[origin.id] = origin.copy(resources = origin.resources + rawLoot)
+            }
+            scratch.player = scratch.player.copy(
+                voidCores = scratch.player.voidCores + citadel.rewardVc.coerceAtLeast(0L)
+            )
+            scratch.player = FlagshipVeterancy.award(
+                state = state.copy(player = scratch.player),
+                planetId = orbitMission.originPlanetId,
+                ships = orbitMission.ships,
+                xp = citadel.bonusFlagshipXp.coerceAtLeast(0),
+                rules = balanceConfig.flagshipVeteran
+            ).player
+            scratch.clearedCitadels += citadel.id
+            scratch.empireEventsToAdd += EmpireEvent(
+                id = "evt_${UUID.randomUUID()}",
+                timestamp = now,
+                kind = EmpireEventKind.ANOMALY_RAIDED,
+                title = "ЦИТАДЕЛЬ ВЗЯТА: ${citadel.name.uppercase()}",
+                detail = "ПОБЕДА · +${rawLoot.metal.toInt()} MTL · +${rawLoot.crystals.toInt()} CRY · +${citadel.rewardVc} VC · +${citadel.bonusFlagshipXp} XP",
+                planetId = orbitMission.originPlanetId,
+                battleId = report.battleId
+            )
+        } else {
+            // Поражение: флагман уходит аварийным варпом, цитадель остаётся.
+            val battleSnapshot = state.copy(planets = planets.values.toList(), player = scratch.player)
+            val warp = FlagshipOps.applyEmergencyWarp(
+                state = battleSnapshot,
+                report = report,
+                originPlanetId = orbitMission.originPlanetId,
+                battleSystemId = PirateCitadel.DEEP_SPACE_SYSTEM_ID,
+                committedShips = orbitMission.ships,
+                rules = balanceConfig.flagshipRepair,
+                veteran = balanceConfig.flagshipVeteran
+            )
+            warp.destination?.let { refuge ->
+                report = warp.report
+                scratch.player = warp.state.player
+                warp.state.planets.firstOrNull { it.id == refuge.id }?.let { planets[refuge.id] = it }
+                scratch.empireEventsToAdd += EmpireEvent(
+                    id = "evt_${UUID.randomUUID()}",
+                    timestamp = now,
+                    kind = EmpireEventKind.BATTLE_LOST,
+                    title = "АВАРИЙНЫЙ ВАРП: ${refuge.name.uppercase()}",
+                    detail = warp.message.uppercase(),
+                    planetId = refuge.id,
+                    battleId = report.battleId
+                )
+            }
+            scratch.empireEventsToAdd += EmpireEvent(
+                id = "evt_${UUID.randomUUID()}",
+                timestamp = now,
+                kind = EmpireEventKind.ANOMALY_FAILED,
+                title = "ШТУРМ ПРОВАЛЕН: ${citadel.name.uppercase()}",
+                detail = "ОТСТУПЛЕНИЕ",
+                planetId = orbitMission.originPlanetId,
+                battleId = report.battleId
+            )
+        }
+        scratch.reports += report
+        scheduleReturn(
+            scratch,
+            orbitMission,
+            report.survivingAttackerShips,
+            report.survivingAttackerTroops,
+            null,
+            targetOrbit = 0
+        )
+    }
+
+    private fun resolveAnomalyMission(
+        scratch: MissionTickScratch,
+        orbitMission: FleetMission,
+        targetAnomalyId: String,
+        targetAnomaly: SpaceAnomaly?,
+    ) {
+        val state = scratch.state
+        val now = scratch.now
+        val balanceConfig = scratch.balanceConfig
+        val planets = scratch.planets
+        val anomalies = scratch.anomalies
+
+        if (targetAnomaly == null) {
+            // Аномалия истекла, пока флот летел: возвращаемся без награды.
+            scheduleReturn(
+                scratch,
+                orbitMission,
+                orbitMission.ships,
+                orbitMission.troops,
+                state.systemIdOf(targetAnomalyId),
+                targetOrbit = 0
+            )
+            return
+        }
+
+        // Мирный сигнал (без охраны): без боя, сразу награда/сбор.
+        if (targetAnomaly.isPeaceful) {
+            val peacefulLoot = FlagshipVeterancy.lootResources(
+                targetAnomaly.rewardResources,
+                FlagshipVeterancy.lootMultiplier(
+                    state,
+                    orbitMission.originPlanetId,
+                    orbitMission.ships,
+                    balanceConfig.flagshipVeteran
+                )
+            )
+            planets[orbitMission.originPlanetId]?.let { origin ->
+                planets[origin.id] = origin.copy(
+                    resources = origin.resources + peacefulLoot
+                )
+            }
+            scratch.player = scratch.player.copy(
+                voidCores = scratch.player.voidCores + targetAnomaly.guaranteedVoidCores
+            )
+            anomalies.remove(targetAnomaly.id)
+            scratch.empireEventsToAdd += EmpireEvent(
+                id = "evt_${UUID.randomUUID()}",
+                timestamp = now,
+                kind = EmpireEventKind.ANOMALY_SCOUTED,
+                title = "РАЗВЕДКА: ${targetAnomaly.type.displayName.uppercase()}",
+                detail = "+${peacefulLoot.metal.toInt()} MTL · +${peacefulLoot.gas.toInt()} GAS · +${peacefulLoot.crystals.toInt()} CRY · +${targetAnomaly.guaranteedVoidCores} VC",
+                planetId = orbitMission.originPlanetId,
+                anomalyId = targetAnomaly.id
+            )
+            scheduleReturn(
+                scratch,
+                orbitMission,
+                orbitMission.ships,
+                orbitMission.troops,
+                targetAnomaly.systemId,
+                targetOrbit = 0
+            )
+            return
+        }
+
+        val seed = battleSeed(orbitMission)
+        val resolution = combatEngine.resolve(
+            BattleSetup(
+                planet = targetAnomaly.asBattlePlanet(),
+                attacker = BattleForce(
+                    playerId = state.player.id,
+                    faction = state.player.faction,
+                    ships = orbitMission.ships,
+                    troops = orbitMission.troops,
+                    cosmetics = state.player.cosmetics,
+                    defenseMultiplier = TechTree.defenseMultiplier(state.techTree)
+                ),
+                defenderPlayerId = SpaceAnomaly.PIRATE_OWNER_ID,
+                defenderFaction = targetAnomaly.guardFaction,
+                seed = seed,
+                damageRules = balanceConfig.battleDamage,
+                operationKind = if (targetAnomaly.type == AnomalyType.PIRATE_AMBUSH) {
+                    BattleOperationKind.PIRATE_RAID
+                } else {
+                    BattleOperationKind.ANOMALY_BATTLE
+                }
+            )
+        )
+        val rawReport = resolution.report
+        val wonAnomaly = rawReport.winnerId == state.player.id
+        // [V63e] Единый расчёт реально начисленных трофеев (с ветеранским
+        // модификатором флагмана) используется в BattleReport, начислении
+        // на склад и в записи ЖУРНАЛА СОБЫТИЙ — цифры строго совпадают.
+        val combatLoot = if (wonAnomaly) {
+            FlagshipVeterancy.lootResources(
+                targetAnomaly.rewardResources,
+                FlagshipVeterancy.lootMultiplier(
+                    state,
+                    orbitMission.originPlanetId,
+                    orbitMission.ships,
+                    balanceConfig.flagshipVeteran
+                )
+            )
+        } else {
+            Resources()
+        }
+        var report = if (wonAnomaly) {
+            rawReport.copy(
+                lootedResources = combatLoot,
+                rewardVoidCores = targetAnomaly.guaranteedVoidCores
+            )
+        } else {
+            rawReport
+        }
+        // Провал рейда: флагман уходит аварийным варпом на ближайшую
+        // свою колонию, а не пропадает навсегда.
+        if (!wonAnomaly) {
+            val battleSnapshot = state.copy(
+                planets = planets.values.toList(),
+                player = scratch.player
+            )
+            val warp = FlagshipOps.applyEmergencyWarp(
+                state = battleSnapshot,
+                report = report,
+                originPlanetId = orbitMission.originPlanetId,
+                battleSystemId = targetAnomaly.systemId,
+                committedShips = orbitMission.ships,
+                rules = balanceConfig.flagshipRepair,
+                veteran = balanceConfig.flagshipVeteran
+            )
+            warp.destination?.let { refuge ->
+                report = warp.report
+                scratch.player = warp.state.player
+                warp.state.planets.firstOrNull { it.id == refuge.id }?.let { planets[refuge.id] = it }
+                scratch.empireEventsToAdd += EmpireEvent(
+                    id = "evt_${UUID.randomUUID()}",
+                    timestamp = now,
+                    kind = EmpireEventKind.BATTLE_LOST,
+                    title = "АВАРИЙНЫЙ ВАРП: ${refuge.name.uppercase()}",
+                    detail = warp.message.uppercase(),
+                    planetId = refuge.id,
+                    battleId = report.battleId
+                )
+            }
+        }
+        scratch.reports += report
+
+        if (wonAnomaly) {
+            // Награда начисляется сразу на планету-источник, чтобы её
+            // нельзя было потерять вместе с флотом на обратном пути.
+            // Ветеранский ранг флагмана уже применён к `combatLoot`.
+            planets[orbitMission.originPlanetId]?.let { origin ->
+                planets[origin.id] = origin.copy(
+                    resources = origin.resources + combatLoot
+                )
+            }
+            scratch.player = scratch.player.copy(
+                voidCores = scratch.player.voidCores + targetAnomaly.guaranteedVoidCores
+            )
+            // Опыт за победу над боевой аномалией.
+            scratch.player = FlagshipVeterancy.award(
+                state = state.copy(player = scratch.player),
+                planetId = orbitMission.originPlanetId,
+                ships = orbitMission.ships,
+                xp = balanceConfig.flagshipVeteran.xpBattleWin,
+                rules = balanceConfig.flagshipVeteran
+            ).player
+            // Успешный рейд «закрывает» точку: она одноразовая.
+            anomalies.remove(targetAnomaly.id)
+            rollCosmeticDrop(targetAnomaly, seed)?.let { scratch.ownedCosmetics += it }
+            val lootDetailParts = buildList {
+                add("ПОБЕДА")
+                if (combatLoot.metal > 0.5) add("+${combatLoot.metal.toLong()} MTL")
+                if (combatLoot.gas > 0.5) add("+${combatLoot.gas.toLong()} GAS")
+                if (combatLoot.crystals > 0.5) add("+${combatLoot.crystals.toLong()} CRY")
+                if (targetAnomaly.guaranteedVoidCores > 0L) add("+${targetAnomaly.guaranteedVoidCores} VC")
+            }
+            scratch.empireEventsToAdd += EmpireEvent(
+                id = "evt_${UUID.randomUUID()}",
+                timestamp = now,
+                kind = EmpireEventKind.ANOMALY_RAIDED,
+                title = "РЕЙД: ${targetAnomaly.type.displayName.uppercase()}",
+                detail = lootDetailParts.joinToString(" · "),
+                planetId = orbitMission.originPlanetId,
+                battleId = report.battleId,
+                anomalyId = targetAnomaly.id
+            )
+        } else {
+            scratch.empireEventsToAdd += EmpireEvent(
+                id = "evt_${UUID.randomUUID()}",
+                timestamp = now,
+                kind = EmpireEventKind.ANOMALY_FAILED,
+                title = "РЕЙД ПРОВАЛЕН: ${targetAnomaly.type.displayName.uppercase()}",
+                detail = "ОТСТУПЛЕНИЕ",
+                planetId = orbitMission.originPlanetId,
+                battleId = report.battleId,
+                anomalyId = targetAnomaly.id
+            )
+        }
+
+        scheduleReturn(
+            scratch,
+            orbitMission,
+            report.survivingAttackerShips,
+            report.survivingAttackerTroops,
+            targetAnomaly.systemId,
+            targetOrbit = 0
+        )
+    }
+
+    private fun resolveDeployMission(
+        scratch: MissionTickScratch,
+        orbitMission: FleetMission,
+        targetPlanet: Planet,
+    ) {
+        val state = scratch.state
+        val now = scratch.now
+        val planets = scratch.planets
+        val flagshipLoads = scratch.flagshipLoads
+
+        if (targetPlanet.ownerId == state.player.id) {
+            val relocatedCarrier = FlagshipOps.carrierOf(orbitMission.ships)
+            // Эскорт и десант флагмана остаются на борту: эскорт
+            // уезжает в ангар цели, десант — в гарнизон и в резерв
+            // FlagshipLoad.troops (модель хранит его в гарнизоне).
+            val hangarEscorts = if (relocatedCarrier != null) {
+                orbitMission.ships.filter { (ship, count) ->
+                    count > 0 && ship.hull != ShipClass.CARRIER &&
+                        FlagshipHangar.isHangarCapable(ship)
+                }
+            } else {
+                emptyMap()
+            }
+            val orbitalShips = if (relocatedCarrier != null) {
+                orbitMission.ships.filter { (ship, count) ->
+                    count > 0 && !(
+                        ship.hull != ShipClass.CARRIER &&
+                            FlagshipHangar.isHangarCapable(ship)
+                        )
+                }
+            } else {
+                orbitMission.ships
+            }
+            if (relocatedCarrier != null) {
+                val existingLoad = flagshipLoads.firstOrNull {
+                    it.planetId == targetPlanet.id && it.flagship.id == relocatedCarrier.id
+                }
+                val mergedEscorts = mergeShips(existingLoad?.escorts.orEmpty(), hangarEscorts)
+                val mergedLoadTroops = mergeTroops(existingLoad?.troops.orEmpty(), orbitMission.troops)
+                flagshipLoads.removeAll {
+                    it.planetId == targetPlanet.id && it.flagship.id == relocatedCarrier.id
+                }
+                if (mergedEscorts.isNotEmpty() || mergedLoadTroops.isNotEmpty()) {
+                    flagshipLoads += FlagshipLoad(
+                        planetId = targetPlanet.id,
+                        flagship = relocatedCarrier.blueprint,
+                        escorts = mergedEscorts,
+                        troops = mergedLoadTroops,
+                        updatedAt = now
+                    )
+                }
+            }
+            planets[targetPlanet.id] = targetPlanet.copy(
+                stationedFleet = mergeShips(targetPlanet.stationedFleet, orbitalShips),
+                garrison = mergeTroops(targetPlanet.garrison, orbitMission.troops),
+                resources = targetPlanet.resources + orbitMission.cargo
+            )
+            scratch.empireEventsToAdd += EmpireEvent(
+                id = "evt_${UUID.randomUUID()}",
+                timestamp = now,
+                kind = EmpireEventKind.DEPLOY_COMPLETED,
+                title = "ПЕРЕБРОСКА НА ${targetPlanet.name.uppercase()}",
+                detail = "${orbitMission.ships.values.sum()} КОР. · ${orbitMission.troops.values.sum()} ДЕС.",
+                planetId = targetPlanet.id
+            )
+            // Имя и состояние носителя переезжают на ключ новой
+            // планеты, а старый ключ удаляется: новый носитель,
+            // построенный на прежней планете, не должен унаследовать
+            // чужое имя и чужой ремонт.
+            if (relocatedCarrier != null) {
+                val fromKey = FlagshipNames.key(orbitMission.originPlanetId, relocatedCarrier)
+                // Свободный слот на планете-цели: второй носитель того же
+                // типа получает ключ с суффиксом `#2`, поэтому метаданные
+                // двух носителей на одной планете не перетираются.
+                val destSlot =
+                    (targetPlanet.stationedFleet[relocatedCarrier] ?: 0).coerceAtLeast(0)
+                val toKey = FlagshipConditions.keyFor(
+                    targetPlanet.id,
+                    relocatedCarrier,
+                    destSlot
+                )
+                val movedNames = FlagshipNames.migrated(scratch.player.flagshipNames, fromKey, toKey) - fromKey
+                val storedCondition = scratch.player.flagshipConditions[fromKey]
+                val movedConditions = if (storedCondition != null) {
+                    scratch.player.flagshipConditions - fromKey +
+                        (toKey to storedCondition.relocatedCopy(toKey, relocatedCarrier.tier))
+                } else {
+                    scratch.player.flagshipConditions - fromKey
+                }
+                scratch.player = scratch.player.copy(
+                    flagshipNames = movedNames,
+                    flagshipConditions = movedConditions
+                )
+            }
+        } else {
+            // Планета больше не наша: корабли, десант и груз не оседают
+            // у соперника, а идут обратным рейсом на базу.
+            scheduleReturn(
+                scratch,
+                orbitMission,
+                orbitMission.ships,
+                orbitMission.troops,
+                targetPlanet.systemId,
+                targetPlanet.orbit
+            )
+        }
+    }
+
+    private fun resolveColonizeMission(
+        scratch: MissionTickScratch,
+        orbitMission: FleetMission,
+        targetPlanet: Planet,
+    ) {
+        val state = scratch.state
+        val now = scratch.now
+        val planets = scratch.planets
+
+        if (targetPlanet.ownerId == null) {
+            // На новой колонии остаются только высаженные войска и
+            // груз: корабли (и транспорты, и боевой эскорт) не
+            // пропадают, а возвращаются на базу своим ходом.
+            // Бесплатного HQ на новой колонии нет: склад пустой,
+            // поэтому первый штаб строится после доставки ресурсов
+            // транспортом. Сетка слотов при этом готова сразу.
+            val colonized = targetPlanet.copy(
+                ownerId = state.player.id,
+                garrison = mergeTroops(targetPlanet.garrison, orbitMission.troops),
+                resources = targetPlanet.resources + orbitMission.cargo
+            ).ensureBuildingSlots()
+            planets[colonized.id] = colonized
+            scratch.empireEventsToAdd += EmpireEvent(
+                id = "evt_${UUID.randomUUID()}",
+                timestamp = now,
+                kind = EmpireEventKind.COLONIZATION_COMPLETED,
+                title = "КОЛОНИЗАЦИЯ: ${targetPlanet.name.uppercase()}",
+                detail = "ДЕСАНТ ВЫСАЖЕН · НУЖЕН HQ 1",
+                planetId = colonized.id
+            )
+            // Груз выгружен на колонии, поэтому обратно он не летит.
+            scheduleReturn(
+                scratch,
+                orbitMission,
+                orbitMission.ships,
+                emptyMap(),
+                targetPlanet.systemId,
+                targetPlanet.orbit,
+                cargoReturn = Resources()
+            )
+        } else {
+            // Планету заняли, пока колонизатор летел: корабли, десант и
+            // груз возвращаются домой, а не пропадают без следа.
+            scheduleReturn(
+                scratch,
+                orbitMission,
+                orbitMission.ships,
+                orbitMission.troops,
+                targetPlanet.systemId,
+                targetPlanet.orbit
+            )
+        }
+    }
+
+    private fun resolveSpyMission(
+        scratch: MissionTickScratch,
+        orbitMission: FleetMission,
+        targetPlanet: Planet,
+    ) {
+        val now = scratch.now
+        val originPlanet = scratch.planets[orbitMission.originPlanetId]
+        val originScannerLevel = originPlanet?.slots
+            ?.filter { it.type == BuildingType.SCANNER }
+            ?.maxOfOrNull { it.level } ?: 0
+        scratch.spyReportsToAdd[targetPlanet.id] = SpyReport(
+            planetId = targetPlanet.id,
+            systemId = targetPlanet.systemId,
+            observedAt = now,
+            ownerId = targetPlanet.ownerId,
+            hqLevel = targetPlanet.hqLevel,
+            garrison = targetPlanet.garrison,
+            stationedFleet = targetPlanet.stationedFleet,
+            orbitalDefenseLevel = targetPlanet.slots
+                .firstOrNull { it.type == BuildingType.ORBITAL_DEFENSE }?.level ?: 0,
+            resources = targetPlanet.resources,
+            scannerLevel = originScannerLevel
+        )
+        scratch.player = scratch.player.copy(stellarCredits = scratch.player.stellarCredits + 50L)
+        scratch.empireEventsToAdd += EmpireEvent(
+            id = "evt_${UUID.randomUUID()}",
+            timestamp = now,
+            kind = EmpireEventKind.SPY_COMPLETED,
+            title = "РАЗВЕДКА: ${targetPlanet.name.uppercase()}",
+            detail = "HQ ${targetPlanet.hqLevel} · +50 SC",
+            planetId = orbitMission.originPlanetId
+        )
+        scheduleReturn(
+            scratch,
+            orbitMission,
+            orbitMission.ships,
+            orbitMission.troops,
+            targetPlanet.systemId,
+            targetPlanet.orbit
+        )
+    }
+
+    private fun resolveTransportMission(
+        scratch: MissionTickScratch,
+        orbitMission: FleetMission,
+        targetPlanet: Planet,
+    ) {
+        val state = scratch.state
+        val now = scratch.now
+        val planets = scratch.planets
+        val ownTarget = targetPlanet.ownerId == state.player.id
+        if (ownTarget) {
+            // Авто-маршрут работает челноком: груз выгружается, а
+            // транспорты сразу идут порожняком домой. Ручной рейс
+            // по-прежнему остаётся на планете назначения.
+            val autoRoute = scratch.player.cargoAutoRoutes.any {
+                it.activeMissionId == orbitMission.missionId
+            }
+            val delivered = targetPlanet.copy(
+                stationedFleet = if (autoRoute) {
+                    targetPlanet.stationedFleet
+                } else {
+                    mergeShips(targetPlanet.stationedFleet, orbitMission.ships)
+                },
+                garrison = mergeTroops(targetPlanet.garrison, orbitMission.troops),
+                resources = targetPlanet.resources + orbitMission.cargo
+            )
+            planets[targetPlanet.id] = delivered
+            val tradeHubLevel = targetPlanet.slots
+                .filter { it.type == BuildingType.TRADE_HUB }
+                .maxOfOrNull { it.level } ?: 0
+            scratch.player = scratch.player.copy(
+                stellarCredits = scratch.player.stellarCredits + 80L + 40L * tradeHubLevel
+            )
+            scratch.empireEventsToAdd += EmpireEvent(
+                id = "evt_${UUID.randomUUID()}",
+                timestamp = now,
+                kind = EmpireEventKind.TRANSPORT_COMPLETED,
+                title = "ТРАНСПОРТ: ${targetPlanet.name.uppercase()}",
+                detail = "+${80L + 40L * tradeHubLevel} SC",
+                planetId = targetPlanet.id
+            )
+            if (autoRoute) {
+                scheduleReturn(
+                    scratch,
+                    orbitMission,
+                    orbitMission.ships,
+                    emptyMap(),
+                    targetPlanet.systemId,
+                    targetPlanet.orbit,
+                    cargoReturn = Resources.ZERO
+                )
+            }
+        } else {
+            scheduleReturn(
+                scratch,
+                orbitMission,
+                orbitMission.ships,
+                orbitMission.troops,
+                targetPlanet.systemId,
+                targetPlanet.orbit,
+                cargoReturn = orbitMission.cargo
+            )
+        }
+    }
+
+    private fun resolvePlanetAssault(
+        scratch: MissionTickScratch,
+        orbitMission: FleetMission,
+        targetPlanet: Planet,
+    ) {
+        val state = scratch.state
+        val now = scratch.now
+        val balanceConfig = scratch.balanceConfig
+        val planets = scratch.planets
+
+        val resolution = combatEngine.resolve(
+            BattleSetup(
+                planet = targetPlanet,
+                attacker = BattleForce(
+                    playerId = state.player.id,
+                    faction = state.player.faction,
+                    ships = orbitMission.ships,
+                    troops = orbitMission.troops,
+                    cosmetics = state.player.cosmetics,
+                    defenseMultiplier = TechTree.defenseMultiplier(state.techTree)
+                ),
+                defenderPlayerId = targetPlanet.ownerId ?: SpaceAnomaly.PIRATE_OWNER_ID,
+                defenderFaction = state.factionOf(targetPlanet.ownerId),
+                defenderCosmetics = state.playerById(targetPlanet.ownerId)?.cosmetics
+                    ?: CosmeticLoadout(),
+                seed = battleSeed(orbitMission),
+                defenderDefenseMultiplier = if (targetPlanet.ownerId == state.player.id) {
+                    TechTree.defenseMultiplier(state.techTree)
+                } else {
+                    1.0
+                },
+                damageRules = balanceConfig.battleDamage,
+                operationKind = BattleOperationKind.COLONY_ASSAULT
+            )
+        )
+        val rawReport = resolution.report
+        // Родная (стартовая) система владельца неприкосновенна:
+        // выигранный штурм не меняет ownerId, иначе один удачный
+        // бой отнимал бы стартовый мир и приводил к game over.
+        val homeProtected = targetPlanet.ownerId
+            ?.let { owner -> state.homeSystemIdOf(owner) == targetPlanet.systemId } ?: false
+        var report = if (rawReport.isPlanetCaptured && homeProtected) {
+            // Домашняя система защищена от полного захвата: владелец
+            // не меняется, трофеи штурма не начисляются. Ограниченный
+            // грабёж домашней планеты даёт только налёт
+            // (`RaidResolver.homeLootOf`).
+            rawReport.copy(
+                isPlanetCaptured = false,
+                lootedResources = Resources(),
+                homeSystemProtected = true
+            )
+        } else {
+            rawReport
+        }
+        // Поражение с флагманом: носитель не теряется, а уходит
+        // аварийным варпом на ближайшую свою колонию повреждённым.
+        if (report.winnerId != state.player.id) {
+            val battleSnapshot = state.copy(
+                planets = planets.values.toList(),
+                player = scratch.player
+            )
+            val warp = FlagshipOps.applyEmergencyWarp(
+                state = battleSnapshot,
+                report = report,
+                originPlanetId = orbitMission.originPlanetId,
+                battleSystemId = targetPlanet.systemId,
+                committedShips = orbitMission.ships,
+                rules = balanceConfig.flagshipRepair,
+                veteran = balanceConfig.flagshipVeteran
+            )
+            warp.destination?.let { refuge ->
+                report = warp.report
+                scratch.player = warp.state.player
+                warp.state.planets.firstOrNull { it.id == refuge.id }?.let { planets[refuge.id] = it }
+                scratch.empireEventsToAdd += EmpireEvent(
+                    id = "evt_${UUID.randomUUID()}",
+                    timestamp = now,
+                    kind = EmpireEventKind.BATTLE_LOST,
+                    title = "АВАРИЙНЫЙ ВАРП: ${refuge.name.uppercase()}",
+                    detail = warp.message.uppercase(),
+                    planetId = refuge.id,
+                    battleId = report.battleId
+                )
+            }
+        }
+        scratch.reports += report
+        // Опыт флагмана: захват планеты весит больше простой победы.
+        if (report.winnerId == state.player.id) {
+            scratch.player = FlagshipVeterancy.award(
+                state = state.copy(player = scratch.player),
+                planetId = orbitMission.originPlanetId,
+                ships = orbitMission.ships,
+                xp = if (report.isPlanetCaptured) {
+                    balanceConfig.flagshipVeteran.xpPlanetCapture
+                } else {
+                    balanceConfig.flagshipVeteran.xpBattleWin
+                },
+                rules = balanceConfig.flagshipVeteran
+            ).player
+        }
+        scratch.empireEventsToAdd += EmpireEvent(
+            id = "evt_${UUID.randomUUID()}",
+            timestamp = now,
+            kind = when {
+                report.isPlanetCaptured -> EmpireEventKind.PLANET_CAPTURED
+                report.homeSystemProtected && report.winnerId == state.player.id ->
+                    EmpireEventKind.BATTLE_WON
+                report.homeSystemProtected -> EmpireEventKind.BATTLE_LOST
+                report.winnerId == state.player.id -> EmpireEventKind.BATTLE_WON
+                else -> EmpireEventKind.BATTLE_LOST
+            },
+            title = when {
+                report.isPlanetCaptured -> "ПЛАНЕТА ЗАХВАЧЕНА: ${targetPlanet.name.uppercase()}"
+                report.homeSystemProtected ->
+                    "РОДНАЯ СИСТЕМА ЗАЩИЩЕНА: ${targetPlanet.name.uppercase()}"
+                report.winnerId == state.player.id -> "БОЙ ВЫИГРАН: ${targetPlanet.name.uppercase()}"
+                else -> "ПОРАЖЕНИЕ: ${targetPlanet.name.uppercase()}"
+            },
+            detail = if (report.homeSystemProtected) {
+                "РОДНАЯ СИСТЕМА · РАУНДЫ ${report.spaceRounds + report.groundRounds}"
+            } else {
+                "РАУНДЫ ${report.spaceRounds + report.groundRounds}"
+            },
+            planetId = targetPlanet.id,
+            battleId = report.battleId
+        )
+
+        if (report.isPlanetCaptured) {
+            // Хук смены владельца: носители прежнего хозяина
+            // эвакуируются в резерв или на соседнюю колонию профиля.
+            val evacuated = FlagshipOps.evacuateFlagshipsOnOwnershipChange(
+                state = state.copy(planets = planets.values.toList(), player = scratch.player),
+                planetId = targetPlanet.id,
+                newOwnerId = state.player.id,
+                now = now,
+                rules = balanceConfig.flagshipRepair
+            )
+            scratch.player = evacuated.state.player
+            evacuated.state.planets.forEach { planets[it.id] = it }
+            // Движок уже переписал ownerId, гарнизон и орбитальный флот.
+            val capturedPlanet = resolution.planet.copy(
+                // Груз, привезённый десантом, выгружается на захваченной планете.
+                resources = resolution.planet.resources + orbitMission.cargo
+            )
+            // После захвата планета гарантированно становится колонией игрока:
+            // создаём HQ 1 уровня в свободном слоте, не затирая чужие здания.
+            // Захват сохраняет уровень HQ и постройки: они переходят
+            // новому владельцу повреждёнными (работают вполсилы).
+            planets[targetPlanet.id] = capturedPlanet.withNewOwner()
+            // Трофеи доставляются на планету-источник в момент захвата.
+            planets[orbitMission.originPlanetId]?.let { origin ->
+                planets[origin.id] = origin.copy(
+                    resources = origin.resources + report.lootedResources
+                )
+            }
+            // Новая колония: носители из орбитального резерва
+            // возвращаются повреждёнными, с именами и опытом.
+            val restored = FlagshipOps.restoreReserve(
+                state.copy(planets = planets.values.toList(), player = scratch.player),
+                targetPlanet.id
+            )
+            scratch.player = restored.player
+            restored.planets.forEach { planets[it.id] = it }
+        } else {
+            // Планета осталась за защитником: сохраняем его потери
+            // и отправляем выживший флот атакующего домой.
+            planets[targetPlanet.id] = if (report.homeSystemProtected) {
+                // Родная система: планета и трофеи остаются у защитника,
+                // а выживший десант уходит обратно вместе с флотом.
+                resolution.planet.copy(
+                    ownerId = targetPlanet.ownerId,
+                    capitalFaction = targetPlanet.capitalFaction,
+                    garrison = report.survivingDefenderTroops,
+                    stationedFleet = report.survivingDefenderShips,
+                    resources = targetPlanet.resources
+                )
+            } else {
+                resolution.planet
+            }
+            scheduleReturn(
+                scratch,
+                orbitMission,
+                report.survivingAttackerShips,
+                report.survivingAttackerTroops,
+                targetPlanet.systemId,
+                targetPlanet.orbit
+            )
+        }
+    }
+}

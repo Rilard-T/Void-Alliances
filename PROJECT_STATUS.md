@@ -4,9 +4,13 @@
 Лимит файла `<= 75` строк контролируется `scripts/check_locks.py`: при добавлении нового прохода переносить старые записи в `CHANGELOG.md`.
 
 ## Текущее состояние (`main`)
-- **Последний проход:** `[V63h]` (`gradle test --offline OK` — 430+ tests, `compileDebugKotlin --offline OK`, `check_locks.py OK`, `git diff --check OK`).
+- **Последний проход:** `[AUD-05]` завершена 4-шаговая декомпозиция `LocalAuthoritativeServer.kt` (3 198 → ~598 строк, `gradle test --offline OK` — 430+ tests, `compileDebugKotlin --offline OK`, `check_locks.py OK`, `git diff --check OK`).
 - **Активный HUD:** чистый стеклянный пак V63 (`NineSliceImage`, инсеты в `androidApp/NINE_SLICE_INSETS.txt`), полноэкранные меню (`0.96f × 0.94f`), `HudTunerConfig DEFAULTS_VERSION = 13` (калибровка дока под Galaxy S23), постоянный док `ГАЛАКТИКА | СИСТЕМА | ИМПЕРИЯ`.
 - **Замки регрессий:** `.agents/locked_files.txt` (`StarSystemRenderer.kt`, `SystemCameraController.kt`, `Shaders.kt`) и `// @LOCKED` в `HudChrome.kt` (`bottom-dock-orb`, `top-right-buttons`).
+
+## `[AUD-05]` — Финальная декомпозиция `LocalAuthoritativeServer.kt` (Шаг 4)
+- **Доменные обработчики (`core/server/`):** 1-в-1 вынесены `FleetAndMissionHandler.kt` (запуск/сбор/отмена миссий, флагман, ангар, шаблоны, апгрейд/ремонт, пресеты флотов) и `CombatAndRaidHandler.kt` (`pirateRaid`, `setRookieShieldEnabled`, `scanDeepSpace`, `attackPirateCitadel`, `maybePirateRaid`) поверх минимального `ServerContext.kt` (+`missionId`, +`advance` без раскрытия `mutex`/`StateFlow`/`lastRealNow`).
+- **Движок тика (`ServerTickResolver.kt`, `MissionResolutionResolver.kt`):** разгружено тело `advance(...)`, `advancePlanet(...)`, `completeProduction(...)`, фазы миссий (`IN_TRANSIT`/`ARRIVED`/`RETURNING`, `DEPLOY`/`COLONIZE`/`SPY`/`TRANSPORT`/аномалии/цитадели/PvP) и `applyOfflineSummary(...)` с полным сохранением порядка шагов и детерминизма от `seed`; фасад `LocalAuthoritativeServer.kt` сокращён до ~598 строк без смены API, обновлена `repo-map.md`.
 
 ## `[V63h]` — Редизайн офлайн-сводки, плавные прогресс-бары, якорь бейджа флота и фокус операций
 - **Офлайн-сводка (`OfflineSummaryDialog.kt`, `VoidAlliancesApp.kt`):** окно «ПОКА ВАС НЕ БЫЛО» вынесено из `VoidAlliancesApp.kt` в отдельный файл в стиле стеклянного Starlight V63 HUD (`340..400 dp`, единая шапка `VisorModalHeader`, компактный статус-бейдж капа `Догнано: ...`, карточка `ДОБЫЧА` с чипами `MTL / GAS / CRY / VC` и табличными цифрами `tnum`, подкарточки строек/миссий/налётов/потерь, `verticalScroll`, закреплённая кнопка `OK` и `@Preview` `800×360` при `1.0f`/`1.3f`).
