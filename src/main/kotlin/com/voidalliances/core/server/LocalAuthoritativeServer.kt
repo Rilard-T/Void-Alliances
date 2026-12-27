@@ -142,6 +142,24 @@ class LocalAuthoritativeServer(
     @Volatile
     private var balanceConfig: BalanceConfig = balanceConfig.sanitized()
 
+    // Доменные обработчики Шага 2: админ/QA и профиль/альянс/пролог.
+    // Создаются до init-блока: его advance-чела вызывают profileAndAllianceHandler.applyPrologue.
+    private val serverContext = ServerContext(
+        clock = clock,
+        seed = seed,
+        balance = { this.balanceConfig },
+        updateBalance = ::setLiveBalanceConfig,
+    ) { resetRaidSession, onPreAdvance, block ->
+        mutate(resetRaidSession = resetRaidSession, onPreAdvance = onPreAdvance, block = block)
+    }
+    private val adminQaHandler = AdminQaHandler(serverContext)
+    private val profileAndAllianceHandler = ProfileAndAllianceHandler(serverContext)
+
+    /** Точка записи живого конфига баланса (вызывается из [AdminQaHandler]). */
+    private fun setLiveBalanceConfig(value: BalanceConfig) {
+        balanceConfig = value
+    }
+
     /** Множитель скорости игрового времени (1x, 5x, 20x, 60x для отладки). */
     @Volatile
     var timeScale: Double = 1.0
@@ -825,33 +843,8 @@ class LocalAuthoritativeServer(
      * Сервер принимает только валидное имя и известную фракцию, поэтому клиент
      * не может записать пустой ник или «чужую» расу из запроса.
      */
-    override suspend fun initializeProfile(nickname: String, faction: Faction): GameState = mutate { current, _ ->
-        val clean = nickname.trim().replace("\n", " ").take(18)
-        if (clean.length < 2) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Имя командира должно быть не короче 2 символов")
-        }
-        // V11-10: столица игрока должна принадлежать выбранному виду. Сид
-        // создаёт её под VESPERA, поэтому новый сейв с XYLAR/AEGIS получал
-        // чужую фракцию, биом и текстуру домашней планеты.
-        val capital = current.planets.firstOrNull {
-            it.ownerId == current.player.id && it.capitalFaction != null
-        }
-        current.copy(
-            player = current.player.copy(nickname = clean, faction = faction),
-            planets = if (capital == null) {
-                current.planets
-            } else {
-                current.planets.map {
-                    if (it.id == capital.id) {
-                        it.copy(capitalFaction = faction, biome = faction.startBiome)
-                    } else {
-                        it
-                    }
-                }
-            },
-            profileInitialized = true
-        )
-    }
+    override suspend fun initializeProfile(nickname: String, faction: Faction): GameState =
+        profileAndAllianceHandler.initializeProfile(nickname, faction)
 
     /**
      * Переименование флагмана: имя живёт в профиле, поэтому не теряется при
@@ -1037,142 +1030,29 @@ class LocalAuthoritativeServer(
         clientState(fresh, balanceConfig, timeScale)
     }
 
-    override suspend fun createAlliance(name: String, tag: String): GameState = mutate { current, now ->
-        val cleanName = name.trim().replace('\n', ' ').take(32)
-        val cleanTag = tag.trim().uppercase().replace(Regex("\\s+"), "").take(8)
-        if (cleanName.length < 2) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Название альянса должно быть не короче 2 символов")
-        }
-        if (cleanTag.length < 2) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Тег альянса должен быть не короче 2 символов")
-        }
-        if (current.playerAlliance() != null) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Игрок уже состоит в альянсе")
-        }
-        if (current.alliances.any { it.tag.equals(cleanTag, ignoreCase = true) }) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Тег альянса уже занят")
-        }
-        val rawAlliance = Alliance(
-            id = "alliance_${UUID.randomUUID()}",
-            name = cleanName,
-            tag = cleanTag,
-            leaderId = current.player.id,
-            members = listOf(
-                AllianceMember(
-                    playerId = current.player.id,
-                    nickname = current.player.nickname,
-                    faction = current.player.faction,
-                    role = AllianceRole.LEADER,
-                    joinedAt = now
-                )
-            ),
-            createdAt = now
-        )
-        val alliance = AllianceAi.bootstrapPlayerAlliance(
-            alliance = rawAlliance,
-            playerFaction = current.player.faction,
-            seed = current.worldSeed,
-            now = now
-        )
-        current.copy(
-            alliances = current.alliances + alliance,
-            player = current.player.copy(allianceTag = cleanTag)
-        )
-    }
+    override suspend fun createAlliance(name: String, tag: String): GameState =
+        profileAndAllianceHandler.createAlliance(name, tag)
 
-    override suspend fun joinAlliance(allianceId: String): GameState = mutate { current, now ->
-        val alliance = current.alliances.firstOrNull { it.id == allianceId }
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Альянс $allianceId не найден")
-        if (current.playerAlliance() != null) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Игрок уже состоит в альянсе")
-        }
-        if (alliance.contains(current.player.id)) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Игрок уже в этом альянсе")
-        }
-        val member = AllianceMember(
-            playerId = current.player.id,
-            nickname = current.player.nickname,
-            faction = current.player.faction,
-            role = AllianceRole.MEMBER,
-            joinedAt = now
-        )
-        val updated = alliance.copy(members = alliance.members + member)
-        current.copy(
-            alliances = current.alliances.map { if (it.id == allianceId) updated else it },
-            player = current.player.copy(allianceTag = alliance.tag)
-        )
-    }
+    override suspend fun joinAlliance(allianceId: String): GameState =
+        profileAndAllianceHandler.joinAlliance(allianceId)
 
-    override suspend fun leaveAlliance(): GameState = mutate { current, _ ->
-        val alliance = current.playerAlliance()
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Игрок не состоит в альянсе")
-        val remaining = alliance.members.filterNot { it.playerId == current.player.id }
-        val updatedAlliances = if (remaining.isEmpty()) {
-            current.alliances.filterNot { it.id == alliance.id }
-        } else {
-            val newLeaderId = if (alliance.leaderId == current.player.id) remaining.first().playerId else alliance.leaderId
-            current.alliances.map { existing ->
-                if (existing.id != alliance.id) existing
-                else existing.copy(
-                    leaderId = newLeaderId,
-                    members = remaining.map { member ->
-                        if (member.playerId == newLeaderId && alliance.leaderId == current.player.id) {
-                            member.copy(role = AllianceRole.LEADER)
-                        } else member
-                    }
-                )
-            }
-        }
-        current.copy(
-            alliances = updatedAlliances,
-            player = current.player.copy(allianceTag = null)
-        )
-    }
+    override suspend fun leaveAlliance(): GameState =
+        profileAndAllianceHandler.leaveAlliance()
 
-    override suspend fun sendAllianceMessage(text: String): GameState = mutate { current, now ->
-        val alliance = current.playerAlliance()
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Игрок не состоит в альянсе")
-        val clean = text.trim().take(500)
-        if (clean.isBlank()) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Сообщение не может быть пустым")
-        }
-        val message = AllianceMessage(
-            id = "msg_${UUID.randomUUID()}",
-            senderId = current.player.id,
-            senderName = current.player.nickname,
-            text = clean,
-            timestamp = now
-        )
-        val updated = alliance.copy(
-            messages = (alliance.messages + message).takeLast(balanceConfig.allianceAi.maxMessages),
-            // Антиспам-кулдаун ИИ-чата считается от живого сообщения игрока.
-            lastMessageAt = now
-        )
-        current.copy(alliances = current.alliances.map { if (it.id == alliance.id) updated else it })
-    }
+    override suspend fun sendAllianceMessage(text: String): GameState =
+        profileAndAllianceHandler.sendAllianceMessage(text)
 
-    override suspend fun acceptAllianceApplication(applicationId: String): GameState = mutate { current, now ->
-        AllianceApplications.accept(current, current.player.id, applicationId, now, balanceConfig.allianceAi).stateOrThrow()
-    }
+    override suspend fun acceptAllianceApplication(applicationId: String): GameState =
+        profileAndAllianceHandler.acceptAllianceApplication(applicationId)
 
-    override suspend fun rejectAllianceApplication(applicationId: String): GameState = mutate { current, _ ->
-        AllianceApplications.reject(current, current.player.id, applicationId).stateOrThrow()
-    }
+    override suspend fun rejectAllianceApplication(applicationId: String): GameState =
+        profileAndAllianceHandler.rejectAllianceApplication(applicationId)
 
-    override suspend fun markPrologueStep(step: PrologueStep): GameState = mutate { current, now ->
-        applyPrologue(current, setOf(step), now)
-    }
+    override suspend fun markPrologueStep(step: PrologueStep): GameState =
+        profileAndAllianceHandler.markPrologueStep(step)
 
-    override suspend fun dismissPrologue(): GameState = mutate { current, now ->
-        if (current.prologue.dismissed && current.player.prologueDismissed) {
-            current
-        } else {
-            current.copy(
-                prologue = current.prologue.copy(dismissed = true, updatedAt = now),
-                player = current.player.copy(prologueDismissed = true)
-            )
-        }
-    }
+    override suspend fun dismissPrologue(): GameState =
+        profileAndAllianceHandler.dismissPrologue()
 
     /**
      * Награда шага 7-шагового пролога.
@@ -1181,53 +1061,11 @@ class LocalAuthoritativeServer(
      * повторный сбор. Ресурсы идут на склад домашней (столичной) колонии, а
      * если её нет — на первую доступную; VC начисляются в профиль.
      */
-    override suspend fun claimPrologueReward(stepId: String): GameState = mutate { current, _ ->
-        val rule = current.balanceConfig.prologue.steps.firstOrNull { it.id == stepId }
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Шаг пролога не найден")
-        if (stepId in current.player.claimedPrologueSteps) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Награда шага уже получена")
-        }
-        if (!PrologueTracker.stepDone(current, stepId)) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Шаг пролога ещё не выполнен")
-        }
-        val target = current.planets.firstOrNull {
-            it.ownerId == current.player.id && it.capitalFaction != null
-        } ?: current.planets.firstOrNull { it.ownerId == current.player.id }
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Нет доступной колонии для награды")
-        val reward = rule.reward
-        current.copy(
-            planets = current.planets.map {
-                if (it.id == target.id) it.copy(resources = it.resources + reward) else it
-            },
-            player = current.player.copy(
-                voidCores = current.player.voidCores + rule.rewardVoidCores.coerceAtLeast(0L),
-                claimedPrologueSteps = current.player.claimedPrologueSteps + stepId
-            )
-        )
-    }
+    override suspend fun claimPrologueReward(stepId: String): GameState =
+        profileAndAllianceHandler.claimPrologueReward(stepId)
 
-    override suspend fun setAllianceDiplomacy(targetPlayerId: String, status: DiplomaticStatus): GameState = mutate { current, now ->
-        val alliance = current.playerAlliance()
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Игрок не состоит в альянсе")
-        if (!alliance.isOfficerOrLeader(current.player.id)) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Недостаточно прав для изменения дипломатии")
-        }
-        val target = targetPlayerId.trim()
-        if (target.isBlank()) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Не указан игрок")
-        }
-        val targetLabel = current.alliances.firstOrNull { it.id == target }?.let { "[${it.tag}] ${it.name}" }
-            ?: current.otherPlayers.firstOrNull { it.id == target }?.nickname
-            ?: target
-        var updated = alliance.copy(diplomacy = alliance.diplomacy + (target to status))
-        AllianceAi.diplomacyAckMessage(updated, targetLabel, status, current.worldSeed, now)?.let { ack ->
-            updated = updated.copy(
-                messages = (updated.messages + ack).takeLast(balanceConfig.allianceAi.maxMessages),
-                lastMessageAt = now
-            )
-        }
-        current.copy(alliances = current.alliances.map { if (it.id == alliance.id) updated else it })
-    }
+    override suspend fun setAllianceDiplomacy(targetPlayerId: String, status: DiplomaticStatus): GameState =
+        profileAndAllianceHandler.setAllianceDiplomacy(targetPlayerId, status)
 
 
     /**
@@ -1300,34 +1138,13 @@ class LocalAuthoritativeServer(
         gas: Double,
         crystals: Double,
         cap: Double
-    ): GameState = mutate { current, _ ->
-        current.copy(
-            planets = current.planets.map { planet ->
-                if (planetId != null && planet.id != planetId) planet
-                else planet.copy(
-                    resources = Resources(
-                        metal = (planet.resources.metal + metal).coerceAtMost(cap),
-                        gas = (planet.resources.gas + gas).coerceAtMost(cap),
-                        crystals = (planet.resources.crystals + crystals).coerceAtMost(cap),
-                        serverTimestamp = planet.resources.serverTimestamp
-                    )
-                )
-            }
-        )
-    }
+    ): GameState = adminQaHandler.adminAddResources(planetId, metal, gas, crystals, cap)
 
     /** Добавить редкую валюту игроку. */
     suspend fun adminAddRareCurrency(
         stellarCredits: Long,
         voidCores: Long
-    ): GameState = mutate { current, _ ->
-        current.copy(
-            player = current.player.copy(
-                stellarCredits = (current.player.stellarCredits + stellarCredits).coerceAtLeast(0L),
-                voidCores = current.player.voidCores + voidCores
-            )
-        )
-    }
+    ): GameState = adminQaHandler.adminAddRareCurrency(stellarCredits, voidCores)
 
     /**
      * Спавнит PvE-событие в выбранной системе (по умолчанию — в системе игрока).
@@ -1339,48 +1156,7 @@ class LocalAuthoritativeServer(
     suspend fun adminSpawnAnomaly(
         systemId: String? = null,
         anomalyType: AnomalyType? = null
-    ): GameState = mutate { current, now ->
-        val targetSystemId = systemId
-            ?: current.ownedPlanets().firstOrNull()?.systemId
-            ?: current.systems.firstOrNull()?.id
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "В мире нет ни одной звёздной системы")
-        // Лимит одномоментных событий в системе: шестое не создаём.
-        if (!EventSpawnRules.canSpawn(
-                targetSystemId,
-                current.anomalies,
-                now,
-                balanceConfig.events.maxActivePerSystem
-            )
-        ) {
-            throw GameException(
-                GameErrorCode.INVALID_REQUEST,
-                "В системе уже ${balanceConfig.events.maxActivePerSystem} активных событий — лимит исчерпан"
-            )
-        }
-        val type = anomalyType ?: AnomalyType.entries[Random.nextInt(AnomalyType.entries.size)]
-        // Разброс по системе: точка не должна совпадать с другими событиями,
-        // планетами и звездой. Если свободных точек нет — честная ошибка.
-        val spot = EventSpawnRules.pickSpot(
-            systemId = targetSystemId,
-            planets = current.planets,
-            anomalies = current.anomalies,
-            now = now,
-            seed = Random.nextLong(),
-            minDistance = balanceConfig.events.minDistance
-        ) ?: throw GameException(
-            GameErrorCode.INVALID_REQUEST,
-            "В системе нет свободной точки для нового события"
-        )
-        val anomaly = buildAnomaly(
-            type = type,
-            systemId = targetSystemId,
-            now = now,
-            spot = spot,
-            balanceConfig = balanceConfig,
-            idPrefix = "anomaly_dev"
-        )
-        current.copy(anomalies = current.anomalies + anomaly)
-    }
+    ): GameState = adminQaHandler.adminSpawnAnomaly(systemId, anomalyType)
 
     /**
      * Активный поиск событий сканером.
@@ -1571,22 +1347,15 @@ class LocalAuthoritativeServer(
     }
 
     /** Применить JSON-пресет баланса на живом сервере (без перезапуска матча). */
-    override suspend fun applyBalance(json: String): GameState = mutate { current, _ ->
-        val parsed = BalanceConfig.parseOrNull(json)
-            ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Некорректный JSON баланса")
-        balanceConfig = parsed
-        current.copy(balanceConfig = parsed)
-    }
+    override suspend fun applyBalance(json: String): GameState =
+        adminQaHandler.applyBalance(json)
 
     /** Сбросить баланс к дефолтным значениям. */
-    override suspend fun resetBalance(): GameState = mutate { current, _ ->
-        val defaults = BalanceConfig.default()
-        balanceConfig = defaults
-        current.copy(balanceConfig = defaults)
-    }
+    override suspend fun resetBalance(): GameState =
+        adminQaHandler.resetBalance()
 
     /** Текущий баланс как JSON (для экспорта из DEV-консоли). */
-    override fun exportBalance(): String = balanceConfig.toJson()
+    override fun exportBalance(): String = adminQaHandler.exportBalance()
 
     /** Текущие параметры баланса (только чтение, для UI). */
     fun balance(): BalanceConfig = balanceConfig
@@ -2167,45 +1936,7 @@ class LocalAuthoritativeServer(
         planetId: String?,
         deltaMs: Long,
         reset: Boolean
-    ): GameState = mutate { current, now ->
-        val planets = current.planets.map { planet ->
-            if (planetId != null && planet.id != planetId) return@map planet
-            planet.copy(
-                slots = planet.slots.map { slot ->
-                    if (slot.upgradeCompletesAt == null) slot
-                    else slot.copy(
-                        upgradeCompletesAt = if (reset) now else (slot.upgradeCompletesAt + deltaMs).coerceAtLeast(now)
-                    )
-                },
-                shipBuildQueue = planet.shipBuildQueue.map { order ->
-                    order.copy(completesAt = if (reset) now else (order.completesAt + deltaMs).coerceAtLeast(now))
-                },
-                troopBuildQueue = planet.troopBuildQueue.map { order ->
-                    order.copy(completesAt = if (reset) now else (order.completesAt + deltaMs).coerceAtLeast(now))
-                },
-                orbitalDefenseBuildQueue = planet.orbitalDefenseBuildQueue.map { order ->
-                    order.copy(completesAt = if (reset) now else (order.completesAt + deltaMs).coerceAtLeast(now))
-                }
-            )
-        }
-        val fleets = current.fleets.map { mission ->
-            mission.copy(
-                arrivalTime = if (reset) now.coerceAtMost(mission.arrivalTime) else (mission.arrivalTime + deltaMs).coerceAtLeast(now),
-                departureTime = if (reset) mission.departureTime.coerceAtMost(now) else (mission.departureTime + deltaMs).coerceAtLeast(0L)
-            )
-        }
-        val anomalies = current.anomalies.map { anomaly ->
-            anomaly.copy(
-                expiresAt = if (reset) anomaly.expiresAt else (anomaly.expiresAt + deltaMs).coerceAtLeast(now)
-            )
-        }
-        val activeRaids = current.activeRaids.map { raid ->
-            raid.copy(
-                arrivesAt = if (reset) now else (raid.arrivesAt + deltaMs).coerceAtLeast(now)
-            )
-        }
-        current.copy(planets = planets, fleets = fleets, anomalies = anomalies, activeRaids = activeRaids)
-    }
+    ): GameState = adminQaHandler.adminAdjustTimers(planetId, deltaMs, reset)
 
     /**
      * [V63g] QA-пресет «Мидгейм» (только DEV MENU): выставляет ШТАБ домашней планеты
@@ -2214,60 +1945,7 @@ class LocalAuthoritativeServer(
      */
     suspend fun adminApplyQaMidgamePreset(
         planetId: String? = null
-    ): GameState = mutate { current, now ->
-        val homeSystemId = current.homeSystemIdOf(current.player.id)
-        val homePlanet = planetId?.let { id ->
-            current.planet(id)?.takeIf { it.ownerId == current.player.id }
-        } ?: current.planets.firstOrNull {
-            it.ownerId == current.player.id && (homeSystemId == null || it.systemId == homeSystemId)
-        } ?: current.planets.firstOrNull { it.ownerId == current.player.id }
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Домашняя планета игрока не найдена")
-
-        val hqSlotIdx = homePlanet.slots.indexOfFirst { it.type == BuildingType.HQ }
-        val updatedSlots = if (hqSlotIdx >= 0) {
-            homePlanet.slots.mapIndexed { idx, slot ->
-                if (idx == hqSlotIdx) {
-                    slot.copy(
-                        level = maxOf(slot.level, 4),
-                        upgradeCompletesAt = null,
-                        integrity = 100
-                    )
-                } else {
-                    slot
-                }
-            }
-        } else {
-            homePlanet.slots.mapIndexed { idx, slot ->
-                if (idx == 0) {
-                    slot.copy(
-                        type = BuildingType.HQ,
-                        level = 4,
-                        upgradeCompletesAt = null,
-                        integrity = 100
-                    )
-                } else {
-                    slot
-                }
-            }
-        }
-        val updatedHome = homePlanet.copy(slots = updatedSlots)
-        val qaShipTitle = "ВЕРФЬ: ${ShipClass.INTERCEPTOR.displayName}"
-        val qaShipEvents = listOf(2, 3, 1).mapIndexed { index, qty ->
-            EmpireEvent(
-                id = "evt_${UUID.randomUUID()}",
-                timestamp = now - (2 - index) * 1_000L,
-                kind = EmpireEventKind.SHIP_BUILT,
-                title = qaShipTitle,
-                detail = "$qty ШТ.",
-                planetId = updatedHome.id
-            )
-        }
-        current
-            .replacePlanet(updatedHome)
-            .copy(
-                empireEvents = (current.empireEvents + qaShipEvents).takeLast(80)
-            )
-    }
+    ): GameState = adminQaHandler.adminApplyQaMidgamePreset(planetId)
 
     /**
      * Запланировать пиратский налёт на выбранную планету (только dev/admin).
@@ -2277,47 +1955,7 @@ class LocalAuthoritativeServer(
     suspend fun adminTriggerRaid(
         planetId: String? = null,
         arrivalDelayMs: Long = 30_000L
-    ): GameState = mutate { current, now ->
-        val homeSystemId = current.homeSystemIdOf(current.player.id)
-        val colony = if (planetId != null) {
-            current.planet(planetId)?.takeIf { it.ownerId == current.player.id }
-                ?: throw GameException(GameErrorCode.NOT_FOUND, "Планета не найдена или не принадлежит игроку")
-        } else {
-            current.planets
-                .filter { it.ownerId == current.player.id && (homeSystemId == null || it.systemId != homeSystemId) }
-                .maxByOrNull { it.resources.totalUnits }
-                ?: current.planets.firstOrNull { it.ownerId == current.player.id }
-                ?: throw GameException(GameErrorCode.NOT_FOUND, "Нет колонии игрока для налёта")
-        }
-        val rules = RaidResolver.Rules.from(balanceConfig)
-        val allyBonus = rules.allyBonusPerMember * current.allyCount()
-        val delayMs = arrivalDelayMs.coerceIn(0L, 24L * 3_600_000L)
-        val seed = RaidResolver.seedFor(now, colony.id) xor (current.activeRaids.size.toLong() * 31L)
-        val power = RaidResolver.raidPowerFor(colony, seed)
-        if (delayMs == 0L) {
-            val outcome = RaidResolver.resolveArrival(colony, power, rules, allyBonus)
-            current.replacePlanet(outcome.colony).copy(
-                empireEvents = (current.empireEvents + raidEvent(now, outcome)).takeLast(80)
-            )
-        } else {
-            val raid = ActiveRaid(
-                id = "raid_dev_${colony.id}_${now}_${current.activeRaids.size}",
-                targetPlanetId = colony.id,
-                targetSystemId = colony.systemId,
-                arrivesAt = now + delayMs,
-                raidPower = power,
-                // DEV-налёт не гаснет от щита новичка: это отладочный вызов.
-                shieldBypass = true
-            )
-            current.copy(
-                activeRaids = current.activeRaids + raid,
-                empireEvents = (
-                    current.empireEvents +
-                        warningEvent(now, raid, colony.name, RaidIntel.empireScannerLevel(current.planets, current.player.id))
-                    ).takeLast(80)
-            )
-        }
-    }
+    ): GameState = adminQaHandler.adminTriggerRaid(planetId, arrivalDelayMs)
 
     // ---------------------------------------------------------------------------------------------
     // Отправка флота
@@ -3774,7 +3412,7 @@ class LocalAuthoritativeServer(
         val withAlliances = AllianceAi.tick(withCitadels, now, balanceConfig.allianceAi)
         // Пролог-обучение: шаги закрываются по фактическим изменениям
         // состояния (стройка, верфь, миссия, сигнал, альянс), в любом порядке.
-        return applyPrologue(
+        return profileAndAllianceHandler.applyPrologue(
             withAlliances,
             Prologue.detect(state, advanced) + Prologue.detect(withCitadels, withAlliances),
             now
@@ -4124,7 +3762,7 @@ class LocalAuthoritativeServer(
         val applied = block(current, now)
         // Пролог: шаги закрываются по фактическим изменениям, а не по командам,
         // поэтому подходит и для UI-меток, и для любых действий игрока.
-        val withTutorial = applyPrologue(applied, Prologue.detect(current, applied), now)
+        val withTutorial = profileAndAllianceHandler.applyPrologue(applied, Prologue.detect(current, applied), now)
         // Действие игрока закрывает офлайн-сессию: лимит налётов снова полный.
         val next = if (resetRaidSession && withTutorial.pirateRaidCount != 0) {
             withTutorial.copy(pirateRaidCount = 0)
@@ -4135,36 +3773,6 @@ class LocalAuthoritativeServer(
         _state.value = clientState(next, balanceConfig, timeScale)
         withContext(Dispatchers.IO) { persist(storageFile, json, next) }
         clientState(next, balanceConfig, timeScale)
-    }
-
-    /**
-     * Отмечает шаги пролога и пишет их в журнал событий.
-     *
-     * Идемпотентно: уже отмеченные шаги и отключённый пролог ничего не
-     * меняют, поэтому повторный вызов с тем же временем безопасен.
-     */
-    private fun applyPrologue(state: GameState, steps: Set<PrologueStep>, now: Long): GameState {
-        if (steps.isEmpty() || state.prologue.isComplete) return state
-        var progress = state.prologue
-        val events = mutableListOf<EmpireEvent>()
-        steps.sortedBy { it.ordinal }.forEach { step ->
-            val next = Prologue.mark(progress, step, now)
-            if (next != progress) {
-                progress = next
-                events += EmpireEvent(
-                    id = "evt_prologue_${step.name}",
-                    timestamp = now,
-                    kind = EmpireEventKind.PROLOGUE_STEP,
-                    title = "ПРОЛОГ: ${step.displayName}",
-                    detail = step.hint
-                )
-            }
-        }
-        if (events.isEmpty()) return state
-        return state.copy(
-            prologue = progress,
-            empireEvents = (state.empireEvents + events).takeLast(80)
-        )
     }
 
     companion object {
