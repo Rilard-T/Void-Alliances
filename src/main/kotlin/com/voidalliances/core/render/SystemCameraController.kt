@@ -203,6 +203,8 @@ class SystemCameraController(
      */
     fun setGoal(next: CameraGoal, transitionMs: Long = 0L) {
         val frozen = pose
+        followTarget = null
+        followDelta = 0f
         fromPose = frozen
         toPose = goalPose(next, frozen)
         elapsedMs = 0L
@@ -318,6 +320,13 @@ class SystemCameraController(
             elapsedMs = (elapsedMs + dtMs).coerceAtMost(durationMs)
             val t = (elapsedMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
             val eased = easeInOutCubic(t)
+            // [V63i] Для орбитальных планет (например, UMBRA REACH на внешней орбите)
+            // держим целевую точку актуальной на всём протяжении подлёта, чтобы не было
+            // рывка догона после завершения перехода.
+            val activeGoal = goal
+            if (activeGoal is CameraGoal.BasePlanet) {
+                toPose = goalPose(activeGoal, fromPose)
+            }
             pose = lerpPose(fromPose, toPose, eased)
             if (elapsedMs >= durationMs) {
                 adopt(pose)
@@ -526,6 +535,8 @@ class SystemCameraController(
         shiftTarget = p.shiftNdc
         blendNow = p.baseBlend
         target = unshift(p.target, yawDeg, p.distance, p.shiftNdc)
+        followTarget = null
+        followDelta = 0f
         durationMs = 0L
         elapsedMs = 0L
     }

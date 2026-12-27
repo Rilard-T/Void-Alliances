@@ -467,6 +467,73 @@ class SystemCameraControllerTest {
         )
     }
 
+    /**
+     * [V63i] Фокус и выход на орбитальной внешней планете (`UMBRA REACH`):
+     * во время подлёта цель синхронизируется с живыми координатами планеты без
+     * пост-переходного рывка, а выход в `Overview` очищает `followTarget` и
+     * возвращает камеру строго в `(0, 0, 0)` без отката обратно к планете.
+     */
+    @Test
+    fun orbitingOuterPlanetFocusAndExitHaveNoDesyncOrPullback() {
+        var orbitAngleRad = 4.712389f // ~270° (UMBRA REACH)
+        val orbitRadius = 5.4f
+        val movingScene = object : CameraScene {
+            override fun planetCenter(planetId: String): CameraVec =
+                if (planetId == "planet_sol_umbra") {
+                    CameraVec(
+                        kotlin.math.cos(orbitAngleRad.toDouble()).toFloat() * orbitRadius,
+                        0f,
+                        kotlin.math.sin(orbitAngleRad.toDouble()).toFloat() * orbitRadius,
+                    )
+                } else {
+                    CameraVec.ZERO
+                }
+
+            override fun planetRadius(planetId: String): Float = 0.8f
+            override fun fleetPosition(fleetId: String): CameraVec? = null
+            override fun overviewDistance(): Float = 9.375f
+        }
+
+        val controller = SystemCameraController(movingScene)
+        controller.setGoal(CameraGoal.BasePlanet("planet_sol_umbra", panelFraction = 0.34f))
+        var prev = controller.pose
+        var guard = 0
+        while (controller.isTransitioning && guard++ < 80) {
+            orbitAngleRad += 0.004f
+            controller.step(16L)
+            assertSmooth("Overview -> UMBRA REACH", prev, controller.pose)
+            prev = controller.pose
+        }
+        assertTrue(!controller.isTransitioning)
+        assertTrue(SystemCameraController.pitchInsideBaseCorridor(controller.pose))
+
+        // После подлёта камера должна смотреть точно в текущую (сдвинутую) точку UMBRA REACH.
+        val liveCenter = movingScene.planetCenter("planet_sol_umbra")
+        val settledPose = controller.pose
+        controller.setFollowTarget(liveCenter, rate = 16f, snap = false)
+        controller.step(16L)
+        assertSamePose("UMBRA REACH post-arrival sync", settledPose, controller.pose)
+
+        // Выход с UMBRA REACH в Overview: старый followTarget не должен тянуть обратно.
+        controller.setGoal(CameraGoal.Overview)
+        prev = controller.pose
+        repeat(40) {
+            orbitAngleRad += 0.004f
+            controller.step(16L)
+            assertSmooth("UMBRA REACH -> Overview", prev, controller.pose)
+            prev = controller.pose
+        }
+        assertTrue(!controller.isTransitioning)
+        assertEquals(0f, controller.pose.baseBlend, 0.001f)
+        assertEquals(0f, controller.pose.target.x, 0.001f)
+        assertEquals(0f, controller.pose.target.z, 0.001f)
+
+        // Дополнительные кадры после выхода не смещают камеру обратно к UMBRA REACH.
+        val afterExit = controller.pose
+        repeat(10) { controller.step(16L) }
+        assertSamePose("Overview after UMBRA REACH exit", afterExit, controller.pose)
+    }
+
     private fun assertSamePose(name: String, a: CameraPose, b: CameraPose) {
         assertEquals(a.distance, b.distance, 0.0005f, "$name: дистанция")
         assertEquals(a.target.x, b.target.x, 0.0005f, "$name: target.x")

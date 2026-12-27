@@ -233,29 +233,50 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
         current.copy(contracts = updated)
     }
 
-    suspend fun speedUpContractRefresh(): GameState = ctx.mutate { current, now ->
-        val board = Contracts.advance(current.contracts, now, current.worldSeed)
-        // Если окно уже наступило, обновление бесплатное: не берём VC зря.
-        if (Contracts.refreshRemainingMs(board, now) <= 0L) {
-            return@mutate current.copy(contracts = board)
-        }
-        if (!Contracts.canSpeedUp(board, now)) {
-            throw GameException(
-                GameErrorCode.INVALID_REQUEST,
-                "Все связные на кулдауне: ускорять обновление некому"
+    suspend fun speedUpContractRefresh(): GameState {
+        var preAdvanceBoard: com.voidalliances.core.contracts.NpcContractBoard? = null
+        return ctx.mutate(onPreAdvance = { pre -> preAdvanceBoard = pre.contracts }) { current, now ->
+            val raw = preAdvanceBoard ?: current.contracts
+            val board = Contracts.advance(current.contracts, now, current.worldSeed)
+            // [V63i] Если доска до тика была пустой или окно обновления уже наступило,
+            // `Contracts.advance` уже бесплатно обновил предложения — не списываем VC зря.
+            val wasEmpty = raw.offers.isEmpty() || current.contracts.offers.isEmpty()
+            val windowAlreadyOpen = raw.refreshAt <= 0L || Contracts.refreshRemainingMs(raw, now) <= 0L
+            if (wasEmpty || windowAlreadyOpen) {
+                if (board.offers.isNotEmpty()) {
+                    return@mutate current.copy(contracts = board)
+                }
+                throw GameException(
+                    GameErrorCode.INVALID_REQUEST,
+                    "Нет доступных контрактов для обновления: VC не списаны"
+                )
+            }
+            if (!Contracts.canSpeedUp(board, now)) {
+                throw GameException(
+                    GameErrorCode.INVALID_REQUEST,
+                    "Все связные на кулдауне или заняты активными контрактами: ускорять обновление некому"
+                )
+            }
+            val updatedBoard = Contracts.speedUp(board, now)
+            // [V63i] Жёсткий пост-гард: если ускорение не породило новых предложений, VC не списываем.
+            if (updatedBoard.offers.isEmpty() || updatedBoard.offers == board.offers) {
+                throw GameException(
+                    GameErrorCode.INVALID_REQUEST,
+                    "Обновление контрактов не дало новых предложений: VC не списаны"
+                )
+            }
+            val cost = Contracts.refreshCost(board)
+            if (current.player.voidCores < cost) {
+                throw GameException(
+                    GameErrorCode.INSUFFICIENT_CORES,
+                    "Нужно $cost VC, доступно ${current.player.voidCores}"
+                )
+            }
+            current.copy(
+                player = current.player.copy(voidCores = current.player.voidCores - cost),
+                contracts = updatedBoard,
             )
         }
-        val cost = Contracts.refreshCost(board)
-        if (current.player.voidCores < cost) {
-            throw GameException(
-                GameErrorCode.INSUFFICIENT_CORES,
-                "Нужно $cost VC, доступно ${current.player.voidCores}"
-            )
-        }
-        current.copy(
-            player = current.player.copy(voidCores = current.player.voidCores - cost),
-            contracts = Contracts.speedUp(board, now),
-        )
     }
 
     suspend fun startResearch(techId: String, planetId: String?): GameState = ctx.mutate { current, now ->

@@ -221,4 +221,60 @@ class ContractsTest {
         assertEquals(NpcBroker.ordered(), normalized.standings.map { it.broker })
         assertTrue(normalized.refreshAt > now)
     }
+
+    @Test
+    fun `speed up on empty contract board never drains VC and stays deterministic`() = runTest {
+        val base = seedWithCores(100L)
+        val emptyBoard = base.contracts.copy(
+            offers = emptyList(),
+            refreshAt = now + Contracts.REFRESH_WINDOW_MS,
+        )
+        val gameA = server(base.copy(contracts = emptyBoard))
+        val gameB = server(base.copy(contracts = emptyBoard))
+
+        val afterA = gameA.speedUpContractRefresh()
+        val afterB = gameB.speedUpContractRefresh()
+
+        assertEquals(100L, afterA.player.voidCores, "пустая доска обновляется бесплатно без списания VC")
+        assertEquals(0, afterA.contracts.speedUpCount, "счётчик платных ускорений не растёт")
+        assertEquals(NpcBroker.ordered(), afterA.contracts.offers.map { it.broker })
+        assertEquals(afterA.contracts, afterB.contracts, "восстановление пустой доски детерминировано от seed")
+
+        // Если все связные на кулдауне и доска пуста — VC тоже не списываются.
+        val allCooldown = emptyBoard.copy(
+            standings = NpcBroker.ordered().map {
+                BrokerStanding(broker = it, cooldownUntil = now + Contracts.DECLINE_COOLDOWN_MS)
+            },
+        )
+        val cooledGame = server(base.copy(contracts = allCooldown))
+        val err = assertFailsWith<GameException> { cooledGame.speedUpContractRefresh() }
+        assertEquals(GameErrorCode.INVALID_REQUEST, err.code)
+        assertEquals(100L, cooledGame.getPlayerState().player.voidCores)
+    }
+
+    @Test
+    fun `speed up when all free brokers have active contracts or window already open never drains VC`() = runTest {
+        val base = seedWithCores(100L)
+        val game = server(base)
+        val planetId = base.planets.first { it.ownerId == base.player.id }.id
+
+        // Принимаем все 3 контракта: ни один слот не обновится, ускорение запрещено.
+        base.contracts.offers.forEach { offer ->
+            game.acceptContract(offer.id, planetId)
+        }
+        val allActive = game.getPlayerState()
+        assertTrue(!Contracts.canSpeedUp(allActive.contracts, now))
+        val err = assertFailsWith<GameException> { game.speedUpContractRefresh() }
+        assertEquals(GameErrorCode.INVALID_REQUEST, err.code)
+        assertEquals(100L, game.getPlayerState().player.voidCores)
+
+        // Если окно обновления уже истекло, вызов speedUpContractRefresh обновляет бесплатно.
+        val openWindowGame = server(
+            base.copy(contracts = base.contracts.copy(refreshAt = now - 1_000L)),
+        )
+        val refreshed = openWindowGame.speedUpContractRefresh()
+        assertEquals(100L, refreshed.player.voidCores, "истёкшее окно не должно списывать VC")
+        assertEquals(0, refreshed.contracts.speedUpCount)
+        assertTrue(refreshed.contracts.offers.isNotEmpty())
+    }
 }

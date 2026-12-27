@@ -243,6 +243,9 @@ fun VoidAlliancesApp(
     // [V50] Шторку чужой планеты убираем ДО старта отлёта: пока она уезжает,
     // камера ещё смотрит на планету; `pendingRemoteExitId` держит фокус.
     var pendingRemoteExitId by remember { mutableStateOf<String?>(null) }
+    // [V63i] Последняя планета в фокусе (включая чужие вроде UMBRA REACH),
+    // чтобы при закрытии отлёт камеры шёл именно от неё, а не от стартовой колонии.
+    var lastPullBackPlanetId by remember { mutableStateOf<String?>(null) }
     var remoteExitToken by remember { mutableIntStateOf(0) }
     // [V50] Камера ещё отлетает с планеты: ПРОЛОГ/ВАРП-МАЯК и ромбы не мигают.
     var planetDepartureActive by remember { mutableStateOf(false) }
@@ -576,6 +579,7 @@ fun VoidAlliancesApp(
         }
         val leavingRemote = selectedRemotePlanetId
         val wasFocused = leavingRemote != null || approachPlanetId != null || pendingRemoteExitId != null
+        lastPullBackPlanetId = leavingRemote ?: approachPlanetId ?: pendingRemoteExitId ?: lastPullBackPlanetId
         approachPlanetId = null
         pendingRemoteExitId = null
         remoteExitToken++
@@ -1010,7 +1014,7 @@ fun VoidAlliancesApp(
                     renderPaused = modalOpen || scale == MapScale.GALAXY,
                     pullBackToken = if (scale == MapScale.BASE || focusedPlanetId != null) 0 else systemPullBackToken,
                     systemResetToken = if (scale == MapScale.BASE || focusedPlanetId != null) 0 else systemResetToken,
-                    pullBackPlanetId = focusedPlanetId ?: ownPlanet?.id,
+                    pullBackPlanetId = focusedPlanetId ?: lastPullBackPlanetId ?: ownPlanet?.id,
                     basePlanetId = focusedPlanetId,
                     basePlanetOverride = if (scale == MapScale.BASE && focusedPlanetOwned &&
                         debugViewPlanet != null && debugViewPlanet.id == ownPlanet?.id) debugViewPlanet else null,
@@ -1240,1431 +1244,257 @@ fun VoidAlliancesApp(
                 }
             }
             if (scale == MapScale.SYSTEM) {
-                // [HUD-DESIGN] Экран «Система»: слой органов управления собран в одном
-                // `HudOverlay` из `ui/hud` поверх карты. Карта, 3D-сцена, данные и все
-                // обработчики остаются прежними; экраны «Галактика» и «База» пока
-                // используют прежний визорный HUD (их промпты — отдельно).
-                val hudResources = state.empireResources()
-                val navigateHud: (MapScale) -> Unit = { nextScale ->
-                    if (nextScale == MapScale.BASE && ownPlanet != null) {
-                        openBaseFor(ownPlanet.id)
-                    } else if (nextScale == MapScale.SYSTEM) {
-                        if (focusedPlanetId != null || selectedRemotePlanetId != null || approachPlanetId != null) {
-                            closePlanetFocus()
-                        } else if (
-                            selectedAnomalyId != null || selectedCitadelId != null ||
-                            selectedMissionId != null || selectedStationedFleetPlanetId != null ||
-                            planetPanelOpen
-                        ) {
+                SystemHudSection(
+                    hudState = SystemHudState(
+                        game = game,
+                        state = state,
+                        accent = accent,
+                        now = now,
+                        scale = scale,
+                        visorVisible = visorVisible,
+                        hudChromeV41 = hudChromeV41,
+                        hudScalePercent = hudScalePercent,
+                        hudTunerConfig = hudTunerConfig,
+                        hudTopInsetBelowBar = hudTopInsetBelowBar,
+                        hudBottomInsetAboveOps = hudBottomInsetAboveOps,
+                        activeSystemId = activeSystemId,
+                        ownedPlanets = ownedPlanets,
+                        ownedSystems = ownedSystems,
+                        ownPlanet = ownPlanet,
+                        focusedPlanetId = focusedPlanetId,
+                        pendingRemoteExitId = pendingRemoteExitId,
+                        planetDepartureActive = planetDepartureActive,
+                        systemCameraFocus = systemCameraFocus,
+                        highestHq = highestHq,
+                        balanceConfig = balanceConfig,
+                        scaleHeaderLabel = scaleHeaderLabel,
+                        productionTooltipText = productionTooltipText,
+                        availableContracts = availableContracts,
+                        availableTech = availableTech,
+                        unreadEmpireEvents = unreadEmpireEvents,
+                        hasRaidUnread = hasRaidUnread,
+                        pendingAllianceApps = pendingAllianceApps,
+                        speedLabel = speedLabel,
+                        hudFleetCount = hudFleetCount,
+                        hudOpsExpanded = hudOpsExpanded,
+                        hudOpsCount = hudOpsCount,
+                        empireAlertLevel = empireAlertLevel,
+                        modalOpen = modalOpen,
+                        overlayOpen = overlayOpen,
+                        drawerOpen = drawerOpen,
+                        basePanelVisible = basePanelVisible,
+                        showPrologue = showPrologue,
+                    ),
+                    callbacks = SystemHudCallbacks(
+                        runAction = { sound, block -> run(sound, block) },
+                        onShowVisor = { visorVisible = true },
+                        onNavigateHud = { nextScale ->
+                            if (nextScale == MapScale.BASE && ownPlanet != null) {
+                                openBaseFor(ownPlanet.id)
+                            } else if (nextScale == MapScale.SYSTEM) {
+                                if (focusedPlanetId != null || selectedRemotePlanetId != null || approachPlanetId != null) {
+                                    closePlanetFocus()
+                                } else if (
+                                    selectedAnomalyId != null || selectedCitadelId != null ||
+                                    selectedMissionId != null || selectedStationedFleetPlanetId != null ||
+                                    planetPanelOpen
+                                ) {
+                                    clearSelection()
+                                    systemResetToken++
+                                }
+                            } else {
+                                approachPlanetId = null
+                                scale = nextScale
+                                clearSelection()
+                            }
+                        },
+                        onOpenRaidPlanet = { raidPlanet ->
+                            clearSelection()
+                            selectedPlanetId = raidPlanet.id
+                            selectedSystemId = raidPlanet.systemId
+                            scale = MapScale.SYSTEM
+                            planetPanelOpen = true
+                        },
+                        onOpenPrologue = { showPrologue = true },
+                        onOpenContracts = { showContracts = true },
+                        onOpenTech = { showTech = true },
+                        onOpenEmpireLog = {
+                            showEmpireLog = true
+                            seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
+                        },
+                        onOpenSettings = { showSettings = true },
+                        onOpenProfile = { showProfile = true },
+                        onOpenAlliance = { showAlliance = true },
+                        onOpenCosmetics = { showCosmetics = true },
+                        onCycleSpeed = cycleSimulationSpeed,
+                        onToggleAdminPanel = { showAdminPanel = !showAdminPanel },
+                        onSelectOwnedSystem = { sys ->
+                            selectedSystemId = sys.id
+                            ownedPlanets.firstOrNull { it.systemId == sys.id }?.let { selectedPlanetId = it.id }
                             clearSelection()
                             systemResetToken++
-                        }
-                    } else {
-                        approachPlanetId = null
-                        scale = nextScale
-                        clearSelection()
-                    }
-                }
-                val hudDockIcons = mapOf(
-                    HudTab.GALAXY to HudIcons.NavGalaxy,
-                    HudTab.SYSTEM to HudIcons.NavSystem,
-                    HudTab.BASE to HudIcons.NavBase,
+                        },
+                        onOpenBeaconPlanet = { planet ->
+                            clearSelection()
+                            selectedPlanetId = planet.id
+                            selectedSystemId = planet.systemId
+                            planetPanelOpen = true
+                        },
+                        onCollectMission = { mid -> collectMissionSafely(mid) },
+                        onFocusMission = { mid -> focusMissionFromOps(mid) },
+                        onOpsExpandedChange = { hudOpsExpanded = it },
+                        onOpsCountChange = { hudOpsCount = it },
+                        onOpenFleetTroops = { showFleetTroops = true },
+                        onOpenEmpireOverview = { showEmpireOverview = true },
+                        onClosePlanetFocus = { closePlanetFocus() },
+                    ),
                 )
-                val hudAction: @Composable (Int, String?, Color?, () -> Unit) -> Unit =
-                    { icon, badgeText, badgeColor, action ->
-                        HudIconButton(
-                            onClick = action,
-                            badge = if (badgeText != null) badgeColor else null,
-                            badgeText = badgeText,
-                        ) {
-                            HudGlyph(icon, 24.dp)
-                        }
-                    }
-                if (!visorVisible) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                            .zIndex(10f),
-                    ) {
-                        VisorToggle(
-                            hidden = true,
-                            accent = accent,
-                            onToggle = { visorVisible = true },
-                            modifier = Modifier.align(Alignment.CenterStart),
-                        )
-                        NavDock(
-                            selected = HudTab.SYSTEM,
-                            icons = hudDockIcons,
-                            onSelect = { tab ->
-                                navigateHud(
-                                    when (tab) {
-                                        HudTab.GALAXY -> MapScale.GALAXY
-                                        HudTab.SYSTEM -> MapScale.SYSTEM
-                                        HudTab.BASE -> MapScale.BASE
-                                    },
-                                )
-                                visorVisible = true
-                            },
-                            modifier = Modifier.align(Alignment.Center),
-                        )
-                    }
-                } else if (hudChromeV41) {
-                    // [V41a] Новый каркас «Система»: верхний бар и нижний док.
-                    // Прежний HUD ниже не изменён и включается тумблером в DEV-меню.
-                    HudOverlay(
-                        modifier = Modifier.fillMaxSize().zIndex(10f),
-                        userScale = HudScalePrefs.factor(hudScalePercent),
-                        topStart = {
-                            Column(
-                                Modifier.padding(top = hudTopInsetBelowBar),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                val v41Raid = state.activeRaids
-                                    .filter { it.arrivesAt > now }
-                                    .minByOrNull { it.arrivesAt }
-                                if (v41Raid != null) {
-                                    val raidPlanet = state.planet(v41Raid.targetPlanetId)
-                                    val raidPlanetName = (raidPlanet?.name ?: v41Raid.targetPlanetId).uppercase(Locale.US)
-                                    val raidIntel = RaidIntel.report(
-                                        v41Raid,
-                                        RaidIntel.empireScannerLevel(state.planets, state.player.id),
-                                        now,
-                                        raidPlanet?.name,
-                                    )
-                                    HudChip(
-                                        text = "Налёт · $raidPlanetName · ${raidIntel.threatLabel}",
-                                        accent = raidIntel.powerLabel,
-                                        badge = HudTokens.BadgeAlert,
-                                        compact = true,
-                                        onClick = {
-                                            if (raidPlanet != null) {
-                                                clearSelection()
-                                                selectedPlanetId = raidPlanet.id
-                                                selectedSystemId = raidPlanet.systemId
-                                                scale = MapScale.SYSTEM
-                                                planetPanelOpen = true
-                                            }
-                                        },
-                                    )
-                                }
-                                val v41Prologue = remember(state) { PrologueTracker.status(state) }
-                                // [V50] ПРОЛОГ не возвращается, пока камера отлетает с планеты.
-                                if (state.profileInitialized && v41Prologue.visible &&
-                                    focusedPlanetId == null && pendingRemoteExitId == null && !planetDepartureActive
-                                ) {
-                                    // [V62a] Чип `ПРОЛОГ` — самостоятельный блок:
-                                    // только `prologueChip`, старые `prologueOffsetX/Y` не суммируются.
-                                    HudCalmChip(
-                                        text = "ПРОЛОГ · ${v41Prologue.claimedCount}/${v41Prologue.total}",
-                                        tune = hudTunerConfig.prologueChip,
-                                        badge = if (v41Prologue.hasClaimable) HudTokens.BadgeAmber else null,
-                                        onClick = { showPrologue = true },
-                                        target = TunerTarget.PROLOGUE_CHIP,
-                                    )
-                                }
-                            }
-                        },
-                        topCenter = {
-                            V41HudTopBar(
-                                contextLabel = scaleHeaderLabel,
-                                playerTitle = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
-                                resources = listOf(
-                                    HudChromeResource(HudAssets.ResMetal, formatAmount(hudResources.metal), "MTL", untinted = true),
-                                    HudChromeResource(HudAssets.ResGas, formatAmount(hudResources.gas), "GAS", untinted = true),
-                                    HudChromeResource(HudAssets.ResCrystal, formatAmount(hudResources.crystals), "CRY", untinted = true),
-                                    HudChromeResource(HudAssets.ResVc, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber, untinted = true),
-                                ),
-                                // [V43] Строгий порядок по концептам:
-                                // Контракты → Технологии → Журнал событий → Настройки.
-                                // Скорость `1x` ушла в диалог `НАСТРОЙКИ`.
-                                actions = buildList {
-                                    add(
-                                        HudChromeAction(
-                                            icon = HudAssets.TopQuest,
-                                            untinted = true,
-                                            onClick = { showContracts = true },
-                                            alert = availableContracts > 0,
-                                            counter = availableContracts.takeIf { it > 0 }?.toString(),
-                                        ),
-                                    )
-                                    add(
-                                        HudChromeAction(
-                                            icon = HudAssets.TopAtom,
-                                            untinted = true,
-                                            onClick = { showTech = true },
-                                            alert = availableTech > 0,
-                                            counter = availableTech.takeIf { it > 0 }?.toString(),
-                                        ),
-                                    )
-                                    add(
-                                        HudChromeAction(
-                                            icon = HudAssets.TopLog,
-                                            untinted = true,
-                                            // [V43] Третья кнопка открывает игровой
-                                            // `ЖУРНАЛ СОБЫТИЙ`, а не технический `DEBUG LOG`.
-                                            onClick = {
-                                                showEmpireLog = true
-                                                seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
-                                            },
-                                            alert = unreadEmpireEvents > 0,
-                                        ),
-                                    )
-                                    add(
-                                        HudChromeAction(
-                                            icon = HudAssets.TopSettings,
-                                            untinted = true,
-                                            onClick = { showSettings = true },
-                                            alert = hasRaidUnread || unreadEmpireEvents > 0,
-                                        ),
-                                    )
-                                },
-                                profileAlert = pendingAllianceApps > 0,
-                                onProfileClick = { showProfile = true },
-                                showSigma = true,
-                                productionTooltipText = productionTooltipText,
-                                onPrevContext = if (ownedSystems.size >= 2) {
-                                    {
-                                        val idx = ownedSystems.indexOfFirst { it.id == activeSystemId }.coerceAtLeast(0)
-                                        val prev = ownedSystems[(idx - 1 + ownedSystems.size) % ownedSystems.size]
-                                        selectedSystemId = prev.id
-                                        ownedPlanets.firstOrNull { it.systemId == prev.id }?.let { selectedPlanetId = it.id }
-                                        clearSelection()
-                                        systemResetToken++
-                                    }
-                                } else {
-                                    null
-                                },
-                                onNextContext = if (ownedSystems.size >= 2) {
-                                    {
-                                        val idx = ownedSystems.indexOfFirst { it.id == activeSystemId }.coerceAtLeast(0)
-                                        val next = ownedSystems[(idx + 1) % ownedSystems.size]
-                                        selectedSystemId = next.id
-                                        ownedPlanets.firstOrNull { it.systemId == next.id }?.let { selectedPlanetId = it.id }
-                                        clearSelection()
-                                        systemResetToken++
-                                    }
-                                } else {
-                                    null
-                                },
-                            )
-                        },
-                        topEnd = {
-                            if (!overlayOpen && highestHq < balanceConfig.capture.minimumHqLevel) {
-                                Column(
-                                    modifier = Modifier.padding(top = hudTopInsetBelowBar),
-                                    horizontalAlignment = Alignment.End,
-                                ) {
-                                    // [V62a] `ПРОТЕКТОРАТ` — самостоятельный блок в `HUD-ИНСПЕКТОРЕ`.
-                                    HudCalmChip(
-                                        text = "ПРОТЕКТОРАТ",
-                                        tune = hudTunerConfig.protectorateChip,
-                                        target = TunerTarget.PROTECTORATE_CHIP,
-                                    )
-                                }
-                            }
-                        },
-                        bottomStart = {
-                            Column(
-                                Modifier.padding(bottom = hudBottomInsetAboveOps),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                if (!overlayOpen) {
-                                    val systemBeacon = state.warpBeacons[activeSystemId]
-                                    // [V63d] Скрываем плашку ВАРП-МАЯК, пока не достигнут
-                                    // требуемый уровень ШТАБа; при доступности/наличии маяка
-                                    // плашка аккуратно кликабельна и открывает инфо-экран маяка.
-                                    if (focusedPlanetId == null &&
-                                        pendingRemoteExitId == null && !planetDepartureActive
-                                    ) {
-                                        val isOp = systemBeacon?.isOperational(
-                                            state.balanceConfig.warpBeacons.operationalIntegrityFloor,
-                                        ) == true
-                                        val beaconPlanet = state.planets
-                                            .filter { it.ownerId == state.player.id && it.systemId == activeSystemId }
-                                            .maxByOrNull { it.hqLevel }
-                                        val reqHq = state.balanceConfig.warpBeacons.requiredHqLevel
-                                        val maxHqInSystem = beaconPlanet?.hqLevel ?: 0
-                                        val beaconAvailable = beaconPlanet != null && maxHqInSystem >= reqHq
-                                        if (systemBeacon != null || beaconAvailable) {
-                                            val beaconAccent = when {
-                                                systemBeacon == null -> HudTokens.BorderActive
-                                                isOp -> HudTokens.BorderActive
-                                                else -> HudTokens.BadgeAmber
-                                            }
-                                            val beaconLabel = when {
-                                                systemBeacon == null -> "ВАРП-МАЯК · ПОСТРОИТЬ"
-                                                isOp -> "ВАРП-МАЯК · АКТИВЕН"
-                                                else -> "ВАРП-МАЯК · ПОВРЕЖДЁН ${systemBeacon.integrity}%"
-                                            }
-                                            HudCalmChip(
-                                                text = beaconLabel,
-                                                tune = hudTunerConfig.warpBeaconChip,
-                                                indicatorColor = beaconAccent,
-                                                leadingVector = VisorIcons.WarpGate,
-                                                forceBorderColor = beaconAccent,
-                                                enabled = beaconPlanet != null,
-                                                onClick = beaconPlanet?.let { planet ->
-                                                    {
-                                                        clearSelection()
-                                                        selectedPlanetId = planet.id
-                                                        selectedSystemId = planet.systemId
-                                                        planetPanelOpen = true
-                                                    }
-                                                },
-                                                target = TunerTarget.WARP_BEACON_CHIP,
-                                            )
-                                        }
-                                    }
-                                }
-                                ActiveOperationsHud(
-                                    state = state,
-                                    now = now,
-                                    accent = accent,
-                                    onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
-                                    onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
-                                    onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
-                                    onSpeedUpOrbitalDefenseOrder = { pid, oid ->
-                                        run { game.speedUpOrbitalDefenseBuild(pid, oid) }
-                                    },
-                                    onCollectMission = { mid -> collectMissionSafely(mid) },
-                                    onCancelMission = { mid -> run { game.cancelMission(mid) } },
-                                    onFocusMission = { mid -> focusMissionFromOps(mid) },
-                                    contentMaxHeight = 180.dp,
-                                    forceCollapse = modalOpen || overlayOpen,
-                                    hudStyle = true,
-                                    anchorBottom = true,
-                                    showChip = false,
-                                    expandedOverride = hudOpsExpanded,
-                                    onExpandedChange = { hudOpsExpanded = it },
-                                    onOperationCountChange = { hudOpsCount = it },
-                                    // [V62a] Ширину и высоту окна `ОПЕРАЦИИ` считает само окно.
-                                    modifier = Modifier,
-                                )
-                            }
-                        },
-                        bottomCenter = {
-                            SciFiBottomDock(
-                                selected = HudTab.SYSTEM,
-                                onSelect = { tab ->
-                                    navigateHud(
-                                        when (tab) {
-                                            HudTab.GALAXY -> MapScale.GALAXY
-                                            HudTab.SYSTEM -> MapScale.SYSTEM
-                                            HudTab.BASE -> MapScale.BASE
-                                        },
-                                    )
-                                    hudOpsExpanded = false
-                                },
-                                opsCount = hudOpsCount,
-                                opsExpanded = hudOpsExpanded,
-                                onOpsClick = { hudOpsExpanded = !hudOpsExpanded },
-                                onFleetClick = { showFleetTroops = true },
-                                fleetCount = hudFleetCount,
-                                onEmpireClick = {
-                                    showEmpireOverview = true
-                                    hudOpsExpanded = false
-                                },
-                                empireAlertLevel = empireAlertLevel,
-                                hideFleetCard = drawerOpen,
-                                // [V62e-7b] Правое крыло дока не просвечивает под шторкой/панелью.
-                                hideRightWing = drawerOpen || (scale == MapScale.BASE && basePanelVisible),
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                            )
-                        },
-                    )
-                } else {
-                    HudOverlay(
-                        modifier = Modifier.fillMaxSize().zIndex(10f),
-                        userScale = HudScalePrefs.factor(hudScalePercent),
-                        topStart = {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PlayerCard(
-                                    title = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
-                                    subtitle = scaleHeaderLabel,
-                                    leading = { HudGlyph(HudIcons.MenuGrid, 20.dp, HudColors.TextPrimary) },
-                                    trailing = { HudGlyph(HudIcons.Emblem, 26.dp) },
-                                    onClick = { showProfile = true },
-                                )
-                                // [V27-06] Компактный чип `ОПЕРАЦИИ · N` сразу под
-                                // верхним баром; раскрытая панель растёт вниз.
-                                ActiveOperationsHud(
-                                    state = state,
-                                    now = now,
-                                    accent = accent,
-                                    onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
-                                    onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
-                                    onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
-                                    onSpeedUpOrbitalDefenseOrder = { pid, oid ->
-                                        run { game.speedUpOrbitalDefenseBuild(pid, oid) }
-                                    },
-                                    onCollectMission = { mid -> collectMissionSafely(mid) },
-                                    onCancelMission = { mid -> run { game.cancelMission(mid) } },
-                                    onFocusMission = { mid -> focusMissionFromOps(mid) },
-                                    contentMaxHeight = 236.dp,
-                                    forceCollapse = modalOpen || overlayOpen,
-                                    hudStyle = true,
-                                )
-                                if (!modalOpen && ownedPlanets.isNotEmpty()) {
-                                    HudChip(
-                                        text = "Империя · ${ownedPlanets.size}",
-                                        leading = { HudGlyph(HudIcons.Emblem, 16.dp) },
-                                        onClick = { showEmpireOverview = true },
-                                    )
-                                }
-                                // [V43/V48] Чип возврата виден и при открытой шторке
-                                // чужой планеты; выход идёт плавным отлётом в Overview.
-                                if (!modalOpen &&
-                                    (focusedPlanetId != null || (systemCameraFocus != null && !overlayOpen))
-                                ) {
-                                    HudChip(
-                                        text = if (focusedPlanetId != null) "← СИСТЕМА" else "← Обзор системы",
-                                        onClick = { closePlanetFocus() },
-                                    )
-                                }
-                                val soonestRaid = state.activeRaids
-                                    .filter { it.arrivesAt > now }
-                                    .minByOrNull { it.arrivesAt }
-                                if (soonestRaid != null) {
-                                    val raidPlanet = state.planet(soonestRaid.targetPlanetId)
-                                    val raidPlanetName = (raidPlanet?.name ?: soonestRaid.targetPlanetId).uppercase(Locale.US)
-                                    val raidIntel = RaidIntel.report(
-                                        soonestRaid,
-                                        RaidIntel.empireScannerLevel(state.planets, state.player.id),
-                                        now,
-                                        raidPlanet?.name,
-                                    )
-                                    val raidShape = remember { TacticalChamferShape(5.dp) }
-                                    // [V32-01] Баннер налёта тоже получил отклик нажатия.
-                                    HudPressSurface(
-                                        onClick = {
-                                            if (raidPlanet != null) {
-                                                clearSelection()
-                                                selectedPlanetId = raidPlanet.id
-                                                selectedSystemId = raidPlanet.systemId
-                                                scale = MapScale.SYSTEM
-                                                planetPanelOpen = true
-                                            }
-                                        },
-                                        flash = VisorColors.PirateRaid,
-                                        modifier = Modifier
-                                            .widthIn(max = 256.dp)
-                                            .clip(raidShape)
-                                            .background(VisorColors.Panel.copy(alpha = 0.94f), raidShape)
-                                            .border(1.dp, VisorColors.PirateRaid.copy(alpha = 0.85f), raidShape),
-                                        contentAlignment = Alignment.CenterStart,
-                                    ) {
-                                        Row(
-                                            Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            VisorIcon(VisorIcons.FactionPirates, tint = VisorColors.PirateRaid, size = 12.dp)
-                                            VisorBadge(text = "НАЛЁТ", color = VisorColors.PirateRaid)
-                                            VisorText(
-                                                "$raidPlanetName · ${raidIntel.threatLabel}",
-                                                style = VisorType.micro,
-                                                color = VisorColors.TextPrimary,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            VisorText(raidIntel.powerLabel, style = VisorType.micro, color = VisorColors.PirateRaid)
-                                        }
-                                    }
-                                }
-                                val prologueStatus = remember(state) { PrologueTracker.status(state) }
-                                // [V50] ПРОЛОГ не возвращается, пока камера отлетает с планеты.
-                                if (state.profileInitialized && prologueStatus.visible &&
-                                    focusedPlanetId == null && pendingRemoteExitId == null && !planetDepartureActive
-                                ) {
-                                    VisorChip(
-                                        label = "ПРОЛОГ · ${prologueStatus.claimedCount}/${prologueStatus.total}",
-                                        selected = showPrologue,
-                                        onClick = { showPrologue = true },
-                                        accent = accent,
-                                        leading = if (prologueStatus.hasClaimable) {
-                                            {
-                                                Box(
-                                                    Modifier
-                                                        .size(6.dp)
-                                                        .clip(CircleShape)
-                                                        .background(VisorColors.AccentHighlight),
-                                                )
-                                            }
-                                        } else {
-                                            null
-                                        },
-                                    )
-                                }
-                            }
-                        },
-                        topCenter = {
-                            ResourceBar(
-                                sigma = true,
-                                items = listOf(
-                                    ResourceUi(HudIcons.Metal, formatAmount(hudResources.metal), HudColors.TextPrimary),
-                                    ResourceUi(HudIcons.Fuel, formatAmount(hudResources.gas), HudColors.TextPrimary),
-                                    ResourceUi(HudIcons.Crystal, formatAmount(hudResources.crystals), HudColors.TextPrimary),
-                                    ResourceUi(HudIcons.Core, state.player.voidCores.toString(), HudColors.Warning),
-                                ),
-                            )
-                        },
-                        topEnd = {
-                            if (!overlayOpen) {
-                                Column(
-                                    horizontalAlignment = Alignment.End,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    // [HUD v2.1] Основной ряд: задачи, наука, журнал, настройки.
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        hudAction(
-                                            HudIcons.Tasks,
-                                            availableContracts.takeIf { it > 0 }?.toString(),
-                                            HudColors.Warning,
-                                        ) { showContracts = true }
-                                        hudAction(
-                                            HudIcons.Science,
-                                            availableTech.takeIf { it > 0 }?.toString(),
-                                            HudColors.Warning,
-                                        ) { showTech = true }
-                                        hudAction(
-                                            HudIcons.Codex,
-                                            when {
-                                                hasRaidUnread -> "!"
-                                                unreadEmpireEvents > 0 -> unreadEmpireEvents.toString()
-                                                else -> null
-                                            },
-                                            if (hasRaidUnread) HudColors.Alert else HudColors.Warning,
-                                        ) {
-                                            showEmpireLog = true
-                                            seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
-                                        }
-                                        hudAction(HudIcons.Settings, null, null) { showSettings = true }
-                                    }
-                                    // [HUD v2.1] Второй ряд: остальные существующие кнопки компактными чипами.
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        HudChip(
-                                            text = "Альянс ·",
-                                            accent = pendingAllianceApps.takeIf { it > 0 }?.toString(),
-                                            badge = if (pendingAllianceApps > 0) HudColors.Warning else null,
-                                            compact = true,
-                                            leading = { HudGlyph(HudIcons.Emblem, 16.dp, HudColors.Accent) },
-                                            onClick = { showAlliance = true },
-                                        )
-                                        HudChip(
-                                            text = "Косметика",
-                                            compact = true,
-                                            leading = { HudGlyph(HudIcons.Crystal, 16.dp, HudColors.Accent) },
-                                            onClick = { showCosmetics = true },
-                                        )
-                                        HudChip(
-                                            text = speedLabel,
-                                            compact = true,
-                                            onClick = {
-                                                val nextScale = SimulationSpeed.nextScale(game.state.value.timeScale)
-                                                val transport = game as? com.voidalliances.core.transport.LocalServerTransport
-                                                scope.launch {
-                                                    runCatching {
-                                                        transport?.submitCommand(
-                                                            com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = nextScale),
-                                                        )
-                                                    }
-                                                }
-                                            },
-                                        )
-                                        if (BuildConfig.ENABLE_DEV_MENU) {
-                                            HudChip(
-                                                text = "DEV",
-                                                compact = true,
-                                                leading = { HudGlyph(HudIcons.Wrench, 16.dp, HudColors.Accent) },
-                                                onClick = { showAdminPanel = !showAdminPanel },
-                                            )
-                                        }
-                                    }
-                                    if (highestHq < balanceConfig.capture.minimumHqLevel) {
-                                        ProtectorateBadge()
-                                    }
-                                }
-                            }
-                        },
-                        bottomStart = {
-                            if (!overlayOpen) {
-                                // [HUD v2.1] Единственный экземпляр операций и варп-маяка на экране «Система»:
-                                // старый дублирующий чип варп-маяка в MapLayers удалён, а тап по полосе
-                                // открывает карточку своей колонии системы.
-                                val systemBeacon = state.warpBeacons[activeSystemId]
-                                if (focusedPlanetId == null &&
-                                    pendingRemoteExitId == null && !planetDepartureActive
-                                ) {
-                                    val isOp = systemBeacon?.isOperational(
-                                        state.balanceConfig.warpBeacons.operationalIntegrityFloor,
-                                    ) == true
-                                    val beaconPlanet = state.planets
-                                        .filter { it.ownerId == state.player.id && it.systemId == activeSystemId }
-                                        .maxByOrNull { it.hqLevel }
-                                    val reqHq = state.balanceConfig.warpBeacons.requiredHqLevel
-                                    val maxHqInSystem = beaconPlanet?.hqLevel ?: 0
-                                    val beaconAvailable = beaconPlanet != null && maxHqInSystem >= reqHq
-                                    if (systemBeacon != null || beaconAvailable) {
-                                        val beaconAccent = when {
-                                            systemBeacon == null -> HudColors.Accent
-                                            isOp -> HudColors.Accent
-                                            else -> HudColors.Warning
-                                        }
-                                        val beaconLabel = when {
-                                            systemBeacon == null -> "Варп-маяк · Построить"
-                                            isOp -> "Варп-маяк · Активен"
-                                            else -> "Варп-маяк · Повреждён ${systemBeacon.integrity}%"
-                                        }
-                                        HudStatusStrip(
-                                            text = beaconLabel,
-                                            color = beaconAccent,
-                                            onClick = beaconPlanet?.let { planet ->
-                                                {
-                                                    clearSelection()
-                                                    selectedPlanetId = planet.id
-                                                    selectedSystemId = planet.systemId
-                                                    planetPanelOpen = true
-                                                }
-                                            },
-                                            modifier = Modifier.widthIn(max = 236.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        },
-                        bottomCenter = {
-                            NavDock(
-                                selected = HudTab.SYSTEM,
-                                icons = hudDockIcons,
-                                onSelect = { tab ->
-                                    navigateHud(
-                                        when (tab) {
-                                            HudTab.GALAXY -> MapScale.GALAXY
-                                            HudTab.SYSTEM -> MapScale.SYSTEM
-                                            HudTab.BASE -> MapScale.BASE
-                                        },
-                                    )
-                                },
-                            )
-                        },
-                        bottomEnd = {
-                            if (!overlayOpen) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    HudFleetCard(
-                                        title = "Флот",
-                                        icon = HudIcons.Fleet,
-                                        onClick = { showFleetTroops = true },
-                                    )
-                                    // [V43] Технический `DEBUG LOG` перенесён в `DEV MENU`:
-                                    // в нижнем баре его больше нет.
-                                }
-                            }
-                        },
-                    )
-                }
             } else if (scale == MapScale.BASE && ownPlanet != null) {
-                // [HUD v2.1] Экран «База»: 2D-слой органов управления собран в одном
-                // `HudOverlay` поверх карты. Правая панель колонии живёт отдельно.
                 val basePlanet = ownPlanet
-                val hudDockIcons = mapOf(
-                    HudTab.GALAXY to HudIcons.NavGalaxy,
-                    HudTab.SYSTEM to HudIcons.NavSystem,
-                    HudTab.BASE to HudIcons.NavBase,
+                BaseHudSection(
+                    hudState = BaseHudState(
+                        game = game,
+                        state = state,
+                        basePlanet = basePlanet,
+                        accent = accent,
+                        now = now,
+                        visorVisible = visorVisible,
+                        hudChromeV41 = hudChromeV41,
+                        hudScalePercent = hudScalePercent,
+                        hudBottomInsetAboveOps = hudBottomInsetAboveOps,
+                        scaleHeaderLabel = scaleHeaderLabel,
+                        productionTooltipText = productionTooltipText,
+                        availableContracts = availableContracts,
+                        availableTech = availableTech,
+                        unreadEmpireEvents = unreadEmpireEvents,
+                        hasRaidUnread = hasRaidUnread,
+                        pendingAllianceApps = pendingAllianceApps,
+                        hudOpsExpanded = hudOpsExpanded,
+                        hudOpsCount = hudOpsCount,
+                        empireAlertLevel = empireAlertLevel,
+                        modalOpen = modalOpen,
+                        overlayOpen = overlayOpen,
+                        drawerOpen = drawerOpen,
+                        basePanelVisible = basePanelVisible,
+                    ),
+                    callbacks = BaseHudCallbacks(
+                        runAction = { sound, block -> run(sound, block) },
+                        onShowVisor = { visorVisible = true },
+                        onNavigateHud = { nextScale ->
+                            if (nextScale == MapScale.SYSTEM) {
+                                selectedSystemId = basePlanet.systemId
+                                clearSelection()
+                                leaveBaseForSystem()
+                            } else {
+                                approachPlanetId = null
+                                scale = nextScale
+                                clearSelection()
+                            }
+                        },
+                        onOpenContracts = { showContracts = true },
+                        onOpenTech = { showTech = true },
+                        onOpenEmpireLog = {
+                            showEmpireLog = true
+                            seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
+                        },
+                        onOpenSettings = { showSettings = true },
+                        onOpenProfile = { showProfile = true },
+                        onCollectMission = { mid -> collectMissionSafely(mid) },
+                        onFocusMission = { mid -> focusMissionFromOps(mid) },
+                        onOpsExpandedChange = { hudOpsExpanded = it },
+                        onOpsCountChange = { hudOpsCount = it },
+                        onOpenEmpireOverview = { showEmpireOverview = true },
+                        onOpenBaseSlots = { showBaseSlots = true },
+                    ),
                 )
-                val navigateHud: (MapScale) -> Unit = { nextScale ->
-                    if (nextScale == MapScale.SYSTEM) {
-                        selectedSystemId = basePlanet.systemId
-                        clearSelection()
-                        leaveBaseForSystem()
-                    } else {
-                        approachPlanetId = null
-                        scale = nextScale
-                        clearSelection()
-                    }
-                }
-                val hudAction: @Composable (Int, String?, Color?, () -> Unit) -> Unit =
-                    { icon, badgeText, badgeColor, action ->
-                        HudIconButton(
-                            onClick = action,
-                            badge = if (badgeText != null) badgeColor else null,
-                            badgeText = badgeText,
-                        ) {
-                            HudGlyph(icon, 24.dp)
-                        }
-                    }
-                if (!visorVisible) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                            .zIndex(10f),
-                    ) {
-                        VisorToggle(
-                            hidden = true,
-                            accent = accent,
-                            onToggle = { visorVisible = true },
-                            modifier = Modifier.align(Alignment.CenterStart),
-                        )
-                        NavDock(
-                            selected = HudTab.BASE,
-                            icons = hudDockIcons,
-                            onSelect = { tab ->
-                                navigateHud(
-                                    when (tab) {
-                                        HudTab.GALAXY -> MapScale.GALAXY
-                                        HudTab.SYSTEM -> MapScale.SYSTEM
-                                        HudTab.BASE -> MapScale.BASE
-                                    },
-                                )
-                                visorVisible = true
-                            },
-                            modifier = Modifier.align(Alignment.Center),
-                        )
-                    }
-                } else if (hudChromeV41) {
-                    // [V41a] Новый каркас «База»: верхний бар, нижний док и кнопка слотов.
-                    // Правая панель колонии пока остаётся прежней (её черёд — в V41b).
-                    HudOverlay(
-                        modifier = Modifier.fillMaxSize().zIndex(10f),
-                        userScale = HudScalePrefs.factor(hudScalePercent),
-                        topCenter = {
-                            V41HudTopBar(
-                                contextLabel = scaleHeaderLabel,
-                                playerTitle = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
-                                resources = listOf(
-                                    HudChromeResource(HudAssets.ResMetal, formatAmount(basePlanet.resources.metal), "MTL", untinted = true),
-                                    HudChromeResource(HudAssets.ResGas, formatAmount(basePlanet.resources.gas), "GAS", untinted = true),
-                                    HudChromeResource(HudAssets.ResCrystal, formatAmount(basePlanet.resources.crystals), "CRY", untinted = true),
-                                    HudChromeResource(HudAssets.ResVc, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber, untinted = true),
-                                ),
-                                // [V43] Строгий порядок по концептам:
-                                // Контракты → Технологии → Журнал событий → Настройки.
-                                // Скорость `1x` ушла в диалог `НАСТРОЙКИ`.
-                                actions = buildList {
-                                    add(
-                                        HudChromeAction(
-                                            icon = HudAssets.TopQuest,
-                                            untinted = true,
-                                            onClick = { showContracts = true },
-                                            alert = availableContracts > 0,
-                                            counter = availableContracts.takeIf { it > 0 }?.toString(),
-                                        ),
-                                    )
-                                    add(
-                                        HudChromeAction(
-                                            icon = HudAssets.TopAtom,
-                                            untinted = true,
-                                            onClick = { showTech = true },
-                                            alert = availableTech > 0,
-                                            counter = availableTech.takeIf { it > 0 }?.toString(),
-                                        ),
-                                    )
-                                    add(
-                                        HudChromeAction(
-                                            icon = HudAssets.TopLog,
-                                            untinted = true,
-                                            // [V43] Третья кнопка открывает игровой
-                                            // `ЖУРНАЛ СОБЫТИЙ`, а не технический `DEBUG LOG`.
-                                            onClick = {
-                                                showEmpireLog = true
-                                                seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
-                                            },
-                                            alert = unreadEmpireEvents > 0,
-                                        ),
-                                    )
-                                    add(
-                                        HudChromeAction(
-                                            icon = HudAssets.TopSettings,
-                                            untinted = true,
-                                            onClick = { showSettings = true },
-                                            alert = hasRaidUnread || unreadEmpireEvents > 0,
-                                        ),
-                                    )
-                                },
-                                profileAlert = pendingAllianceApps > 0,
-                                onProfileClick = { showProfile = true },
-                                showSigma = false,
-                                productionTooltipText = productionTooltipText,
-                            )
-                        },
-                        bottomStart = {
-                            if (!overlayOpen) {
-                                ActiveOperationsHud(
-                                    state = state,
-                                    now = now,
-                                    accent = accent,
-                                    onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
-                                    onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
-                                    onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
-                                    onSpeedUpOrbitalDefenseOrder = { pid, oid ->
-                                        run { game.speedUpOrbitalDefenseBuild(pid, oid) }
-                                    },
-                                    onCollectMission = { mid -> collectMissionSafely(mid) },
-                                    onCancelMission = { mid -> run { game.cancelMission(mid) } },
-                                    onFocusMission = { mid -> focusMissionFromOps(mid) },
-                                    contentMaxHeight = 180.dp,
-                                    forceCollapse = modalOpen || overlayOpen,
-                                    hudStyle = true,
-                                    anchorBottom = true,
-                                    showChip = false,
-                                    expandedOverride = hudOpsExpanded,
-                                    onExpandedChange = { hudOpsExpanded = it },
-                                    onOperationCountChange = { hudOpsCount = it },
-                                    // [V62d-3] Снимаем прежний потолок 340 dp: окно
-                                    // ОПЕРАЦИИ само считает ширину до 460 dp.
-                                    modifier = Modifier
-                                        .padding(bottom = hudBottomInsetAboveOps)
-                                        .fillMaxWidth(),
-                                )
-                            }
-                        },
-                        bottomCenter = {
-                            val baseDamagedCount = ownPlanet?.slots?.count { CaptureDamage.needsRepair(it) } ?: 0
-                            SciFiBottomDock(
-                                selected = HudTab.BASE,
-                                onSelect = { tab ->
-                                    navigateHud(
-                                        when (tab) {
-                                            HudTab.GALAXY -> MapScale.GALAXY
-                                            HudTab.SYSTEM -> MapScale.SYSTEM
-                                            HudTab.BASE -> MapScale.BASE
-                                        },
-                                    )
-                                    hudOpsExpanded = false
-                                },
-                                opsCount = hudOpsCount,
-                                opsExpanded = hudOpsExpanded,
-                                onOpsClick = { hudOpsExpanded = !hudOpsExpanded },
-                                // [V62e-8] Кнопка массового ремонта на БАЗЕ видна только при наличии повреждений.
-                                baseActionLabel = baseDamagedCount.takeIf { it > 0 }?.toString(),
-                                onBaseActionClick = if (baseDamagedCount > 0 && ownPlanet != null) {
-                                    { run { game.repairAllBuildings(ownPlanet.id) } }
-                                } else {
-                                    null
-                                },
-                                onEmpireClick = {
-                                    showEmpireOverview = true
-                                    hudOpsExpanded = false
-                                },
-                                empireAlertLevel = empireAlertLevel,
-                                hideFleetCard = true,
-                                hideRightWing = drawerOpen || basePanelVisible,
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                            )
-                        },
-                    )
-                } else {
-                    HudOverlay(
-                        modifier = Modifier.fillMaxSize().zIndex(10f),
-                        userScale = HudScalePrefs.factor(hudScalePercent),
-                        topStart = {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                PlayerCard(
-                                    title = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
-                                    subtitle = scaleHeaderLabel,
-                                    leading = { HudGlyph(HudIcons.MenuGrid, 20.dp, HudColors.TextPrimary) },
-                                    trailing = { HudGlyph(HudIcons.Emblem, 26.dp) },
-                                    onClick = { showProfile = true },
-                                )
-                                // [V27-06] Чип `ОПЕРАЦИИ · N` — наверху под карточкой
-                                // игрока: раскрытая панель растёт вниз и не закрывает док.
-                                ActiveOperationsHud(
-                                    state = state,
-                                    now = now,
-                                    accent = accent,
-                                    onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
-                                    onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
-                                    onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
-                                    onSpeedUpOrbitalDefenseOrder = { pid, oid ->
-                                        run { game.speedUpOrbitalDefenseBuild(pid, oid) }
-                                    },
-                                    onCollectMission = { mid -> collectMissionSafely(mid) },
-                                    onCancelMission = { mid -> run { game.cancelMission(mid) } },
-                                    onFocusMission = { mid -> focusMissionFromOps(mid) },
-                                    contentMaxHeight = 236.dp,
-                                    forceCollapse = modalOpen || overlayOpen,
-                                    hudStyle = true,
-                                )
-                            }
-                        },
-                        topCenter = {
-                            ResourceBar(
-                                items = listOf(
-                                    ResourceUi(HudIcons.Metal, formatAmount(basePlanet.resources.metal), HudColors.TextPrimary),
-                                    ResourceUi(HudIcons.Fuel, formatAmount(basePlanet.resources.gas), HudColors.TextPrimary),
-                                    ResourceUi(HudIcons.Crystal, formatAmount(basePlanet.resources.crystals), HudColors.TextPrimary),
-                                    ResourceUi(HudIcons.Core, state.player.voidCores.toString(), HudColors.Warning),
-                                ),
-                            )
-                        },
-                        topEnd = {
-                            if (!overlayOpen) {
-                                // [HUD v2.1] Один ряд из 4 основных кнопок — без второго
-                                // ряда, чтобы не спорить по высоте с правой панелью.
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    hudAction(
-                                        HudIcons.Tasks,
-                                        availableContracts.takeIf { it > 0 }?.toString(),
-                                        HudColors.Warning,
-                                    ) { showContracts = true }
-                                    hudAction(
-                                        HudIcons.Science,
-                                        availableTech.takeIf { it > 0 }?.toString(),
-                                        HudColors.Warning,
-                                    ) { showTech = true }
-                                    hudAction(
-                                        HudIcons.Codex,
-                                        when {
-                                            hasRaidUnread -> "!"
-                                            unreadEmpireEvents > 0 -> unreadEmpireEvents.toString()
-                                            else -> null
-                                        },
-                                        if (hasRaidUnread) HudColors.Alert else HudColors.Warning,
-                                    ) {
-                                        showEmpireLog = true
-                                        seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
-                                    }
-                                    hudAction(HudIcons.Settings, null, null) { showSettings = true }
-                                }
-                            }
-                        },
-                        bottomStart = {
-                            if (!overlayOpen) {
-                                // [V27-06] `ОПЕРАЦИИ · N` переехал наверх: в левом
-                                // нижнем углу остался только реестр слотов (`Wrench`).
-                                HudIconButton(
-                                    onClick = { showBaseSlots = true },
-                                    modifier = Modifier.size(48.dp),
-                                ) {
-                                    HudGlyph(HudIcons.Wrench, 24.dp)
-                                }
-                            }
-                        },
-                        bottomCenter = {
-                            NavDock(
-                                selected = HudTab.BASE,
-                                icons = hudDockIcons,
-                                onSelect = { tab ->
-                                    navigateHud(
-                                        when (tab) {
-                                            HudTab.GALAXY -> MapScale.GALAXY
-                                            HudTab.SYSTEM -> MapScale.SYSTEM
-                                            HudTab.BASE -> MapScale.BASE
-                                        },
-                                    )
-                                },
-                            )
-                        },
-                    )
-                }
             } else if (scale == MapScale.GALAXY) {
-                // [HUD v2.1] Экран «Галактика»: 2D-слой органов управления собран в
-                // одном `HudOverlay` поверх карты. Карта, звёзды, подписи и жесты
-                // остаются в `GalaxyMapLayer`.
-                val hudResources = state.empireResources()
-                val hudDockIcons = mapOf(
-                    HudTab.GALAXY to HudIcons.NavGalaxy,
-                    HudTab.SYSTEM to HudIcons.NavSystem,
-                    HudTab.BASE to HudIcons.NavBase,
+                GalaxyHudSection(
+                    hudState = GalaxyHudState(
+                        game = game,
+                        state = state,
+                        accent = accent,
+                        now = now,
+                        scale = scale,
+                        visorVisible = visorVisible,
+                        hudChromeV41 = hudChromeV41,
+                        hudScalePercent = hudScalePercent,
+                        hudTunerConfig = hudTunerConfig,
+                        hudTopInsetBelowBar = hudTopInsetBelowBar,
+                        hudBottomInsetAboveOps = hudBottomInsetAboveOps,
+                        galaxyMapActions = galaxyMapActions,
+                        galaxyShowCosmos = galaxyShowCosmos,
+                        galaxyShowAlliances = galaxyShowAlliances,
+                        galaxyShowActivity = galaxyShowActivity,
+                        focusedPlanetId = focusedPlanetId,
+                        pendingRemoteExitId = pendingRemoteExitId,
+                        planetDepartureActive = planetDepartureActive,
+                        highestHq = highestHq,
+                        balanceConfig = balanceConfig,
+                        scaleHeaderLabel = scaleHeaderLabel,
+                        productionTooltipText = productionTooltipText,
+                        availableContracts = availableContracts,
+                        availableTech = availableTech,
+                        unreadEmpireEvents = unreadEmpireEvents,
+                        hasRaidUnread = hasRaidUnread,
+                        pendingAllianceApps = pendingAllianceApps,
+                        hudFleetCount = hudFleetCount,
+                        hudOpsExpanded = hudOpsExpanded,
+                        hudOpsCount = hudOpsCount,
+                        empireAlertLevel = empireAlertLevel,
+                        modalOpen = modalOpen,
+                        overlayOpen = overlayOpen,
+                        drawerOpen = drawerOpen,
+                        basePanelVisible = basePanelVisible,
+                    ),
+                    callbacks = GalaxyHudCallbacks(
+                        runAction = { sound, block -> run(sound, block) },
+                        onShowVisor = { visorVisible = true },
+                        onNavigateHud = { nextScale ->
+                            if (nextScale == MapScale.BASE && ownPlanet != null) {
+                                openBaseFor(ownPlanet.id)
+                            } else if (nextScale == MapScale.SYSTEM) {
+                                val targetSysId = selectedSystemId?.takeIf { sid ->
+                                    state.systems.any { it.id == sid }
+                                } ?: homeSystemId
+                                selectedSystemId = targetSysId
+                                approachPlanetId = null
+                                scale = MapScale.SYSTEM
+                                clearSelection()
+                            } else {
+                                approachPlanetId = null
+                                scale = nextScale
+                                clearSelection()
+                            }
+                        },
+                        onSelectGalaxyLayer = { cosmos, alliances, activity ->
+                            galaxyShowCosmos = cosmos
+                            galaxyShowAlliances = alliances
+                            galaxyShowActivity = activity
+                        },
+                        onOpenRaidPlanet = { raidPlanet ->
+                            clearSelection()
+                            selectedPlanetId = raidPlanet.id
+                            selectedSystemId = raidPlanet.systemId
+                            scale = MapScale.SYSTEM
+                            planetPanelOpen = true
+                        },
+                        onOpenPrologue = { showPrologue = true },
+                        onOpenContracts = { showContracts = true },
+                        onOpenTech = { showTech = true },
+                        onOpenEmpireLog = {
+                            showEmpireLog = true
+                            seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
+                        },
+                        onOpenSettings = { showSettings = true },
+                        onOpenProfile = { showProfile = true },
+                        onCollectMission = { mid -> collectMissionSafely(mid) },
+                        onFocusMission = { mid -> focusMissionFromOps(mid) },
+                        onOpsExpandedChange = { hudOpsExpanded = it },
+                        onOpsCountChange = { hudOpsCount = it },
+                        onOpenFleetTroops = { showFleetTroops = true },
+                        onOpenEmpireOverview = { showEmpireOverview = true },
+                    ),
                 )
-                val navigateHud: (MapScale) -> Unit = { nextScale ->
-                    if (nextScale == MapScale.BASE && ownPlanet != null) {
-                        openBaseFor(ownPlanet.id)
-                    } else if (nextScale == MapScale.SYSTEM) {
-                        val targetSysId = selectedSystemId?.takeIf { sid ->
-                            state.systems.any { it.id == sid }
-                        } ?: homeSystemId
-                        selectedSystemId = targetSysId
-                        approachPlanetId = null
-                        scale = MapScale.SYSTEM
-                        clearSelection()
-                    } else {
-                        approachPlanetId = null
-                        scale = nextScale
-                        clearSelection()
-                    }
-                }
-                val hudAction: @Composable (Int, String?, Color?, () -> Unit) -> Unit =
-                    { icon, badgeText, badgeColor, action ->
-                        HudIconButton(
-                            onClick = action,
-                            badge = if (badgeText != null) badgeColor else null,
-                            badgeText = badgeText,
-                        ) {
-                            HudGlyph(icon, 24.dp)
-                        }
-                    }
-                if (!visorVisible) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                            .zIndex(10f),
-                    ) {
-                        VisorToggle(
-                            hidden = true,
-                            accent = accent,
-                            onToggle = { visorVisible = true },
-                            modifier = Modifier.align(Alignment.CenterStart),
-                        )
-                        NavDock(
-                            selected = HudTab.GALAXY,
-                            icons = hudDockIcons,
-                            onSelect = { tab ->
-                                navigateHud(
-                                    when (tab) {
-                                        HudTab.GALAXY -> MapScale.GALAXY
-                                        HudTab.SYSTEM -> MapScale.SYSTEM
-                                        HudTab.BASE -> MapScale.BASE
-                                    },
-                                )
-                                visorVisible = true
-                            },
-                            modifier = Modifier.align(Alignment.Center),
-                        )
-                    }
-                } else if (hudChromeV41) {
-                    // [V41a] Новый каркас «Галактика»: верхний бар, нижний док
-                    // с кнопкой `ДОМ` и карточкой `ФЛОТ`.
-                    HudOverlay(
-                        modifier = Modifier.fillMaxSize().zIndex(10f),
-                        userScale = HudScalePrefs.factor(hudScalePercent),
-                        topStart = {
-                            Column(
-                                Modifier.padding(top = hudTopInsetBelowBar),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                if (!overlayOpen) {
-                                    Row(
-                                        modifier = Modifier
-                                            .offset(
-                                                x = hudTunerConfig.galaxyTabsOffsetX.dp,
-                                                y = (hudTunerConfig.galaxyTabsTopOffsetDp + hudTunerConfig.galaxyTabsOffsetY).dp,
-                                            )
-                                            .graphicsLayer(
-                                                scaleX = hudTunerConfig.galaxyTabsScale.coerceIn(0.4f, 2.5f),
-                                                scaleY = hudTunerConfig.galaxyTabsScale.coerceIn(0.4f, 2.5f),
-                                                transformOrigin = TransformOrigin(0f, 0.5f),
-                                            )
-                                            // [A1] Прокрутка вместо сжатия: при `85 / 95%`
-                                            // вкладки держат натуральную ширину и не
-                                            // налезают друг на друга.
-                                            .horizontalScroll(rememberScrollState())
-                                            .tunerTarget(TunerTarget.GALAXY_TABS),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        HudChip(
-                                            text = "Космос",
-                                            compact = true,
-                                            active = galaxyShowCosmos,
-                                            onClick = { galaxyShowCosmos = true; galaxyShowAlliances = false; galaxyShowActivity = false },
-                                        )
-                                        HudChip(
-                                            text = "Альянсы",
-                                            compact = true,
-                                            active = galaxyShowAlliances,
-                                            onClick = { galaxyShowCosmos = false; galaxyShowAlliances = true; galaxyShowActivity = false },
-                                        )
-                                        HudChip(
-                                            text = "Активность",
-                                            compact = true,
-                                            active = galaxyShowActivity,
-                                            onClick = { galaxyShowCosmos = false; galaxyShowAlliances = false; galaxyShowActivity = true },
-                                        )
-                                    }
-                                    // [V55] Строго один ряд вкладок под `ECHO` (как на Galaxy Map):
-                                    // 3-й ряд `КОЛОНИИ · N / ИМПЕРИЯ` убран (Империя по `Σ`, Колонии в Поиске).
-                                }
-                                if (!overlayOpen && (galaxyShowAlliances || galaxyShowActivity)) {
-                                    // [V47] Легенда компактно под верхними вкладками,
-                                    // только на вкладках `АЛЬЯНСЫ` / `АКТИВНОСТЬ`.
-                                    GalaxyMapLegend(
-                                        showAlliances = galaxyShowAlliances,
-                                        showActivity = galaxyShowActivity,
-                                        flightCount = state.fleets.count { it.ownerId == state.player.id },
-                                        threatCount = state.activeRaids.count { it.arrivesAt > now } +
-                                            state.anomalies.count { it.isActiveAt(now) },
-                                    )
-                                }
-                                val v41Raid = state.activeRaids
-                                    .filter { it.arrivesAt > now }
-                                    .minByOrNull { it.arrivesAt }
-                                if (v41Raid != null) {
-                                    val raidPlanet = state.planet(v41Raid.targetPlanetId)
-                                    val raidPlanetName = (raidPlanet?.name ?: v41Raid.targetPlanetId).uppercase(Locale.US)
-                                    val raidIntel = RaidIntel.report(
-                                        v41Raid,
-                                        RaidIntel.empireScannerLevel(state.planets, state.player.id),
-                                        now,
-                                        raidPlanet?.name,
-                                    )
-                                    HudChip(
-                                        text = "Налёт · $raidPlanetName · ${raidIntel.threatLabel}",
-                                        accent = raidIntel.powerLabel,
-                                        badge = HudTokens.BadgeAlert,
-                                        compact = true,
-                                        onClick = {
-                                            if (raidPlanet != null) {
-                                                clearSelection()
-                                                selectedPlanetId = raidPlanet.id
-                                                selectedSystemId = raidPlanet.systemId
-                                                scale = MapScale.SYSTEM
-                                                planetPanelOpen = true
-                                            }
-                                        },
-                                    )
-                                }
-                                val v41Prologue = remember(state) { PrologueTracker.status(state) }
-                                // [V50] ПРОЛОГ не возвращается, пока камера отлетает с планеты.
-                                if (state.profileInitialized && v41Prologue.visible &&
-                                    focusedPlanetId == null && pendingRemoteExitId == null && !planetDepartureActive
-                                ) {
-                                    // [V62a] Чип `ПРОЛОГ` — самостоятельный блок:
-                                    // только `prologueChip`, старые `prologueOffsetX/Y` не суммируются.
-                                    HudCalmChip(
-                                        text = "ПРОЛОГ · ${v41Prologue.claimedCount}/${v41Prologue.total}",
-                                        tune = hudTunerConfig.prologueChip,
-                                        badge = if (v41Prologue.hasClaimable) HudTokens.BadgeAmber else null,
-                                        onClick = { showPrologue = true },
-                                        target = TunerTarget.PROLOGUE_CHIP,
-                                    )
-                                }
-                            }
-                        },
-                        topCenter = {
-                            V41HudTopBar(
-                                contextLabel = scaleHeaderLabel,
-                                playerTitle = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
-                                resources = listOf(
-                                    HudChromeResource(HudAssets.ResMetal, formatAmount(hudResources.metal), "MTL", untinted = true),
-                                    HudChromeResource(HudAssets.ResGas, formatAmount(hudResources.gas), "GAS", untinted = true),
-                                    HudChromeResource(HudAssets.ResCrystal, formatAmount(hudResources.crystals), "CRY", untinted = true),
-                                    HudChromeResource(HudAssets.ResVc, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber, untinted = true),
-                                ),
-                                // [V43] `ГАЛАКТИКА`: шесть кнопок по концептам —
-                                // Контракты → Технологии → Журнал → Поиск → Закладки → Настройки.
-                                actions = buildList {
-                                    add(
-                                        HudChromeAction(
-                                            icon = HudAssets.TopQuest,
-                                            untinted = true,
-                                            onClick = { showContracts = true },
-                                            alert = availableContracts > 0,
-                                            counter = availableContracts.takeIf { it > 0 }?.toString(),
-                                        ),
-                                    )
-                                    add(
-                                        HudChromeAction(
-                                            icon = HudAssets.TopAtom,
-                                            untinted = true,
-                                            onClick = { showTech = true },
-                                            alert = availableTech > 0,
-                                            counter = availableTech.takeIf { it > 0 }?.toString(),
-                                        ),
-                                    )
-                                    add(
-                                        HudChromeAction(
-                                            icon = HudAssets.TopLog,
-                                            untinted = true,
-                                            // [V43] Третья кнопка открывает игровой
-                                            // `ЖУРНАЛ СОБЫТИЙ`, а не технический `DEBUG LOG`.
-                                            onClick = {
-                                                showEmpireLog = true
-                                                seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
-                                            },
-                                            alert = unreadEmpireEvents > 0,
-                                        ),
-                                    )
-                                    add(HudChromeAction(HudAssets.TopSearch, untinted = true, onClick = { galaxyMapActions.openSearch() }))
-                                    add(HudChromeAction(HudAssets.TopBookmark, untinted = true, onClick = { galaxyMapActions.openBookmarks() }))
-                                    add(
-                                        HudChromeAction(
-                                            icon = HudAssets.TopSettings,
-                                            untinted = true,
-                                            onClick = { showSettings = true },
-                                            alert = hasRaidUnread || unreadEmpireEvents > 0,
-                                        ),
-                                    )
-                                },
-                                profileAlert = pendingAllianceApps > 0,
-                                onProfileClick = { showProfile = true },
-                                showSigma = true,
-                                productionTooltipText = productionTooltipText,
-                            )
-                        },
-                        bottomStart = {
-                            Column(
-                                Modifier.padding(bottom = hudBottomInsetAboveOps),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                if (!overlayOpen) {
-                                    ActiveOperationsHud(
-                                        state = state,
-                                        now = now,
-                                        accent = accent,
-                                        onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
-                                        onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
-                                        onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
-                                        onSpeedUpOrbitalDefenseOrder = { pid, oid ->
-                                            run { game.speedUpOrbitalDefenseBuild(pid, oid) }
-                                        },
-                                        onCollectMission = { mid -> collectMissionSafely(mid) },
-                                        onCancelMission = { mid -> run { game.cancelMission(mid) } },
-                                        onFocusMission = { mid -> focusMissionFromOps(mid) },
-                                        contentMaxHeight = 180.dp,
-                                        forceCollapse = modalOpen || overlayOpen,
-                                        hudStyle = true,
-                                        anchorBottom = true,
-                                        showChip = false,
-                                        expandedOverride = hudOpsExpanded,
-                                        onExpandedChange = { hudOpsExpanded = it },
-                                        onOperationCountChange = { hudOpsCount = it },
-                                        // [V62d-3] Полная ширина слота: окно ОПЕРАЦИИ
-                                        // выравнивается влево и не зажато справа.
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
-                            }
-                        },
-                        bottomCenter = {
-                            SciFiBottomDock(
-                                selected = HudTab.GALAXY,
-                                onSelect = { tab ->
-                                    navigateHud(
-                                        when (tab) {
-                                            HudTab.GALAXY -> MapScale.GALAXY
-                                            HudTab.SYSTEM -> MapScale.SYSTEM
-                                            HudTab.BASE -> MapScale.BASE
-                                        },
-                                    )
-                                    hudOpsExpanded = false
-                                },
-                                opsCount = hudOpsCount,
-                                opsExpanded = hudOpsExpanded,
-                                onOpsClick = { hudOpsExpanded = !hudOpsExpanded },
-                                onHomeClick = { galaxyMapActions.cycleHome() },
-                                onFleetClick = { showFleetTroops = true },
-                                fleetCount = hudFleetCount,
-                                onEmpireClick = {
-                                    showEmpireOverview = true
-                                    hudOpsExpanded = false
-                                },
-                                empireAlertLevel = empireAlertLevel,
-                                hideFleetCard = drawerOpen,
-                                hideRightWing = drawerOpen || (scale == MapScale.BASE && basePanelVisible),
-                            )
-                        },
-                    )
-                } else {
-                    HudOverlay(
-                        modifier = Modifier.fillMaxSize().zIndex(10f),
-                        userScale = HudScalePrefs.factor(hudScalePercent),
-                        topStart = {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PlayerCard(
-                                    title = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
-                                    subtitle = scaleHeaderLabel,
-                                    leading = { HudGlyph(HudIcons.MenuGrid, 20.dp, HudColors.TextPrimary) },
-                                    trailing = { HudGlyph(HudIcons.Emblem, 26.dp) },
-                                    onClick = { showProfile = true },
-                                )
-                                // [V27-06] Чип `ОПЕРАЦИИ · N` — сразу под верхним баром.
-                                ActiveOperationsHud(
-                                    state = state,
-                                    now = now,
-                                    accent = accent,
-                                    onSpeedUpBuilding = { pid, sid -> run { game.speedUpWithCores(pid, sid) } },
-                                    onSpeedUpShipOrder = { pid, oid -> run { game.speedUpShipBuild(pid, oid) } },
-                                    onSpeedUpTroopOrder = { pid, oid -> run { game.speedUpTroopBuild(pid, oid) } },
-                                    onSpeedUpOrbitalDefenseOrder = { pid, oid ->
-                                        run { game.speedUpOrbitalDefenseBuild(pid, oid) }
-                                    },
-                                    onCollectMission = { mid -> collectMissionSafely(mid) },
-                                    onCancelMission = { mid -> run { game.cancelMission(mid) } },
-                                    onFocusMission = { mid -> focusMissionFromOps(mid) },
-                                    contentMaxHeight = 236.dp,
-                                    forceCollapse = modalOpen || overlayOpen,
-                                    hudStyle = true,
-                                )
-                                if (!overlayOpen) {
-                                    // [HUD v2.1] Три фильтра-чипа под карточкой игрока.
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        HudChip(
-                                            text = "Космос",
-                                            compact = true,
-                                            active = galaxyShowCosmos,
-                                            onClick = { galaxyShowCosmos = true; galaxyShowAlliances = false; galaxyShowActivity = false },
-                                        )
-                                        HudChip(
-                                            text = "Альянсы",
-                                            compact = true,
-                                            active = galaxyShowAlliances,
-                                            onClick = { galaxyShowCosmos = false; galaxyShowAlliances = true; galaxyShowActivity = false },
-                                        )
-                                        HudChip(
-                                            text = "Активность",
-                                            compact = true,
-                                            active = galaxyShowActivity,
-                                            onClick = { galaxyShowCosmos = false; galaxyShowAlliances = false; galaxyShowActivity = true },
-                                        )
-                                    }
-                                    // [V55] Строго один ряд вкладок под `ECHO` (без 3-го ряда `КОЛОНИИ / ИМПЕРИЯ`).
-                                    if (galaxyShowAlliances || galaxyShowActivity) {
-                                        // [V47] Легенда компактно под верхними вкладками.
-                                        GalaxyMapLegend(
-                                            showAlliances = galaxyShowAlliances,
-                                            showActivity = galaxyShowActivity,
-                                            flightCount = state.fleets.count { it.ownerId == state.player.id },
-                                            threatCount = state.activeRaids.count { it.arrivesAt > now } +
-                                                state.anomalies.count { it.isActiveAt(now) },
-                                        )
-                                    }
-                                }
-                                val soonestRaid = state.activeRaids
-                                    .filter { it.arrivesAt > now }
-                                    .minByOrNull { it.arrivesAt }
-                                if (soonestRaid != null) {
-                                    val raidPlanet = state.planet(soonestRaid.targetPlanetId)
-                                    val raidPlanetName =
-                                        (raidPlanet?.name ?: soonestRaid.targetPlanetId).uppercase(Locale.US)
-                                    val raidIntel = RaidIntel.report(
-                                        soonestRaid,
-                                        RaidIntel.empireScannerLevel(state.planets, state.player.id),
-                                        now,
-                                        raidPlanet?.name,
-                                    )
-                                    HudChip(
-                                        text = "Налёт · $raidPlanetName · ${raidIntel.threatLabel}",
-                                        accent = raidIntel.powerLabel,
-                                        badge = HudColors.Alert,
-                                        compact = true,
-                                        onClick = {
-                                            if (raidPlanet != null) {
-                                                clearSelection()
-                                                selectedPlanetId = raidPlanet.id
-                                                selectedSystemId = raidPlanet.systemId
-                                                scale = MapScale.SYSTEM
-                                                planetPanelOpen = true
-                                            }
-                                        },
-                                    )
-                                }
-                                val prologueStatus = remember(state) { PrologueTracker.status(state) }
-                                // [V50] ПРОЛОГ не возвращается, пока камера отлетает с планеты.
-                                if (state.profileInitialized && prologueStatus.visible &&
-                                    focusedPlanetId == null && pendingRemoteExitId == null && !planetDepartureActive
-                                ) {
-                                    HudCalmChip(
-                                        text = "ПРОЛОГ · ${prologueStatus.claimedCount}/${prologueStatus.total}",
-                                        tune = hudTunerConfig.prologueChip,
-                                        badge = if (prologueStatus.hasClaimable) HudTokens.BadgeAmber else null,
-                                        onClick = { showPrologue = true },
-                                        target = TunerTarget.PROLOGUE_CHIP,
-                                    )
-                                }
-                            }
-                        },
-                        topCenter = {
-                            ResourceBar(
-                                sigma = true,
-                                items = listOf(
-                                    ResourceUi(HudIcons.Metal, formatAmount(hudResources.metal), HudColors.TextPrimary),
-                                    ResourceUi(HudIcons.Fuel, formatAmount(hudResources.gas), HudColors.TextPrimary),
-                                    ResourceUi(HudIcons.Crystal, formatAmount(hudResources.crystals), HudColors.TextPrimary),
-                                    ResourceUi(HudIcons.Core, state.player.voidCores.toString(), HudColors.Warning),
-                                ),
-                            )
-                        },
-                        topEnd = {
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                if (!overlayOpen) {
-                                    // [HUD v2.1] Шесть кнопок: задачи, наука, журнал,
-                                    // поиск, закладки, настройки (красная точка).
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        hudAction(
-                                            HudIcons.Tasks,
-                                            availableContracts.takeIf { it > 0 }?.toString(),
-                                            HudColors.Warning,
-                                        ) { showContracts = true }
-                                        hudAction(
-                                            HudIcons.Science,
-                                            availableTech.takeIf { it > 0 }?.toString(),
-                                            HudColors.Warning,
-                                        ) { showTech = true }
-                                        hudAction(
-                                            HudIcons.Codex,
-                                            when {
-                                                hasRaidUnread -> "!"
-                                                unreadEmpireEvents > 0 -> unreadEmpireEvents.toString()
-                                                else -> null
-                                            },
-                                            if (hasRaidUnread) HudColors.Alert else HudColors.Warning,
-                                        ) {
-                                            showEmpireLog = true
-                                            seenEmpireEventIds = state.empireEvents.map { it.id }.toSet()
-                                        }
-                                        hudAction(HudIcons.Search, null, null) { galaxyMapActions.openSearch() }
-                                        hudAction(HudIcons.Bookmark, null, null) { galaxyMapActions.openBookmarks() }
-                                        HudIconButton(
-                                            onClick = { showSettings = true },
-                                            badge = HudColors.Alert,
-                                        ) {
-                                            HudGlyph(HudIcons.Settings, 24.dp)
-                                        }
-                                    }
-                                    if (highestHq < balanceConfig.capture.minimumHqLevel) {
-                                        ProtectorateBadge()
-                                    }
-                                }
-                            }
-                        },
-                        bottomStart = {
-                            if (!overlayOpen) {
-                                // [HUD v2.1] Единственный экземпляр операций на «Галактике»:
-                                // старый нижний слой удалён полностью.
-                                // [V27-06] `ОПЕРАЦИИ · N` живёт наверху; здесь
-                                // остались только кнопки карты `ДОМ` / `ИМПЕРИЯ`.
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    // [V53] Внизу слева — только `ДОМ`; колонии и империя
-                                    // живут компактным рядом под верхними вкладками.
-                                    HudChip(
-                                        text = "Дом",
-                                        compact = true,
-                                        leading = { HudGlyph(HudIcons.HomeArrow, 16.dp, HudColors.Accent) },
-                                        onClick = { galaxyMapActions.cycleHome() },
-                                    )
-                                }
-                            }
-                        },
-                        bottomCenter = {
-                            NavDock(
-                                selected = HudTab.GALAXY,
-                                icons = hudDockIcons,
-                                onSelect = { tab ->
-                                    navigateHud(
-                                        when (tab) {
-                                            HudTab.GALAXY -> MapScale.GALAXY
-                                            HudTab.SYSTEM -> MapScale.SYSTEM
-                                            HudTab.BASE -> MapScale.BASE
-                                        },
-                                    )
-                                },
-                            )
-                        },
-                        bottomEnd = {
-                            if (!overlayOpen) {
-                                HudFleetCard(
-                                    title = "Флот",
-                                    icon = HudIcons.Fleet,
-                                    onClick = { showFleetTroops = true },
-                                )
-                            }
-                        },
-                    )
-                }
             } else {
                 // [HUD v2.1] Запасной слой: на «Базе» ещё нет своей планеты
                 // (`ownPlanet == null`). Он не даёт экрану остаться без органов
@@ -2758,640 +1588,79 @@ fun VoidAlliancesApp(
             // [V9-06] Когда правый ActionDrawer закрыт, контейнер полностью исключается
             // из композиции и hit-test, чтобы правая часть экрана скроллила 3D-сцену.
             if (drawerOpen && ownPlanet != null) {
-                BoxWithConstraints(
-                    Modifier
-                        .fillMaxSize()
-                        // [V62e-6b] Шторки рисуются поверх центрированного дока (10f).
-                        .zIndex(16f),
-                ) {
-                    val spec = remember(maxWidth, maxHeight) { HudLayoutSpec.from(maxWidth, maxHeight) }
-                    val slot = selectedSlotId?.let { ownPlanet.slot(it) }
-                    // [V50] Тело шторки и её заголовок берут одну и ту же планету.
-                    val remotePlanet = selectedRemotePlanet
-                    val selectedAnomaly = selectedAnomalyId?.let { state.anomaly(it) }
-                    val selectedCitadel = selectedCitadelId?.let { id ->
-                        state.pirateCitadels.firstOrNull { it.id == id }
-                    }
-                    val selectedMission = selectedMissionId?.let { mid -> uiState.fleets.firstOrNull { it.missionId == mid } }
-                    val selectedStationedPlanet = selectedStationedFleetPlanetId
-                        ?.let { pid -> uiState.planet(pid) }
-                        ?.takeIf { it.stationedFleet.values.any { count -> count > 0 } }
-                    // [V50] В планетарном зуме scrim выключен: иначе он перехватывает
-                    // свайпы вращения планеты и одиночный тап закрывает шторку.
-                    if (drawerOpen && focusedPlanetId == null && pendingRemoteExitId == null) {
-                        // [V34-02] Scrim дровера активируется через ~280 мс после
-                        // появления: второй тап быстрого дабл-тапа не закрывает панель.
-                        var drawerDismissArmed by remember { mutableStateOf(false) }
-                        LaunchedEffect(Unit) {
-                            delay(280)
-                            drawerDismissArmed = true
-                        }
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .pointerInput(drawerDismissArmed) {
-                                    detectTapGestures {
-                                        if (drawerDismissArmed) clearSelection()
-                                    }
-                                },
-                        )
-                    }
-                    // [V50] Вертикаль шторки чужой планеты = шторка БАЗЫ:
-                    // от `safeTopBelowBar` до нижнего края экрана.
-                    val remoteDrawerHudScale = (maxHeight / 640.dp).coerceIn(0.5f, 1.25f)
-                    val safeBottomInset = safeInsets.asPaddingValues().calculateBottomPadding()
-                    val remoteDrawerTop = (safeTopBelowBar + hudTunerConfig.planetDrawerTopOffsetDp.dp) * remoteDrawerHudScale
-                    // [V62e-5a] Нижний зазор шторки — 8–10 dp от края экрана.
-                    // Гигантский отступ над доком (81 dp) убран: шторка тянется
-                    // на всю свободную высоту, а нижняя кнопка действия закреплена.
-                    val remoteDrawerBottom = (
-                        (hudTunerConfig.bottomMarginDp.dp + hudTunerConfig.planetDrawerBottomOffsetDp.dp) *
-                            remoteDrawerHudScale
-                        ).coerceIn(8.dp, 10.dp) + safeBottomInset
-                    val remoteDrawerEnd = hudTunerConfig.safeRightDp.dp * remoteDrawerHudScale
-                    val isCompactSystemFocusDrawer = scale == MapScale.SYSTEM &&
-                        (planetPanelOpen || selectedMission != null || selectedStationedPlanet != null) &&
-                        slot == null &&
-                        remotePlanet == null &&
-                        selectedAnomaly == null
-                    val isCompactOwnPlanetDrawer = isCompactSystemFocusDrawer && planetPanelOpen
-                    // Карточка планеты сама владеет прокруткой (шапка закреплена,
-                    // содержимое — в LazyColumn), поэтому дровер не оборачивает её
-                    // во второй verticalScroll.
-                    val planetPanelOwnsScroll = planetPanelOpen &&
-                        slot == null &&
-                        selectedMission == null &&
-                        selectedStationedPlanet == null &&
-                        remotePlanet == null &&
-                        selectedAnomaly == null
-                    val ownPlanetDamagedCount = ownPlanet.slots.count { CaptureDamage.needsRepair(it) }
-                    // [V57] Синхронизируем появление шторки чужой планеты со стартом
-                    // зума: мягкий fade-in ~220 мс во время подлёта вместо мгновенного рывка.
-                    var remoteDrawerAlphaTarget by remember(remotePlanet?.id) {
-                        mutableStateOf(if (remotePlanet != null) 0f else 1f)
-                    }
-                    LaunchedEffect(remotePlanet?.id) {
-                        if (remotePlanet != null) {
-                            remoteDrawerAlphaTarget = 0f
-                            delay(80L)
-                            remoteDrawerAlphaTarget = 1f
-                        } else {
-                            remoteDrawerAlphaTarget = 1f
-                        }
-                    }
-                    val remoteDrawerAlpha by animateFloatAsState(
-                        targetValue = remoteDrawerAlphaTarget,
-                        animationSpec = tween(durationMillis = 220),
-                        label = "remoteDrawerFadeIn",
-                    )
-                    ActionDrawer(
-                        visible = drawerOpen,
+                AppActionDrawerHost(
+                    drawerState = AppActionDrawerState(
+                        game = game,
+                        state = state,
+                        uiState = uiState,
+                        ownPlanet = ownPlanet,
                         accent = accent,
-                        onClose = {
-                            // [V50] Шторка уезжает до старта отлёта камеры.
-                            if (scale == MapScale.SYSTEM && (selectedRemotePlanetId != null || approachPlanetId != null)) {
-                                closePlanetFocus()
-                            } else {
-                                clearSelection()
-                                if (scale == MapScale.SYSTEM) systemResetToken++
+                        now = now,
+                        scale = scale,
+                        drawerOpen = drawerOpen,
+                        focusedPlanetId = focusedPlanetId,
+                        pendingRemoteExitId = pendingRemoteExitId,
+                        safeInsets = safeInsets,
+                        safeTopBelowBar = safeTopBelowBar,
+                        hudTunerConfig = hudTunerConfig,
+                        selectedSlotId = selectedSlotId,
+                        selectedRemotePlanet = selectedRemotePlanet,
+                        selectedRemotePlanetId = selectedRemotePlanetId,
+                        approachPlanetId = approachPlanetId,
+                        selectedAnomalyId = selectedAnomalyId,
+                        selectedCitadelId = selectedCitadelId,
+                        selectedMissionId = selectedMissionId,
+                        selectedStationedFleetPlanetId = selectedStationedFleetPlanetId,
+                        planetPanelOpen = planetPanelOpen,
+                        remoteStartTab = remoteStartTab,
+                        troopPlans = troopPlans,
+                        flagshipPlans = flagshipPlans,
+                        empireFlagshipCount = empireFlagshipCount,
+                        flagshipLimit = flagshipLimit,
+                        balanceConfig = balanceConfig,
+                    ),
+                    callbacks = AppActionDrawerCallbacks(
+                        runAction = { sound, block -> run(sound, block) },
+                        onClearSelection = { clearSelection() },
+                        onClosePlanetFocus = { closePlanetFocus() },
+                        onResetSystemCamera = { systemResetToken++ },
+                        onClearError = { error = null },
+                        onCollectMission = { mid -> collectMissionSafely(mid) },
+                        onRequestRenameFlagship = { target -> orbitFlagshipRenameTarget = target },
+                        onOpenFleetTroops = {
+                            clearSelection()
+                            showFleetTroops = true
+                        },
+                        onOpenStationedPlanet = { planet ->
+                            clearSelection()
+                            selectedPlanetId = planet.id
+                            selectedSystemId = planet.systemId
+                            planetPanelOpen = true
+                        },
+                        onTroopPlanChange = { planetId, plan ->
+                            if (plan.isEmpty()) {
+                                troopPlans = troopPlans - planetId
+                            } else if (troopPlans[planetId] != plan) {
+                                troopPlans = troopPlans + (planetId to plan)
                             }
                         },
-                        scrollable = drawerOpen && !planetPanelOwnsScroll && remotePlanet == null && selectedAnomaly == null && selectedCitadel == null && selectedMission == null,
-                        // [V62e-7b] Шторка полёта/орбиты — по высоте контента, без пустого провала.
-                        wrapHeight = selectedMission != null,
-                        // [V44] Ширина дровера — из `HUD & 3D TUNER` (`МЕНЮ`).
-                        widthFraction = if (isCompactSystemFocusDrawer) {
-                            hudTunerConfig.planetDrawerWidthFraction
-                        } else {
-                            spec.drawerMaxWidthFraction
+                        onFlagshipPlanChange = { planetId, ship ->
+                            if (flagshipPlans[planetId] != ship) {
+                                flagshipPlans = flagshipPlans + (planetId to ship)
+                            }
                         },
-                        // [V62e-7b] Полная высота шторки и ширина 335–380 dp.
-                        minWidth = 335.dp,
-                        maxWidth = 380.dp,
-                        // [QA-08] Заголовок слота постройки (или ПВО) закреплён
-                        // в шапке дровера вместе с `[ X ]` снаружи прокрутки.
-                        headerTitle = when {
-                            // [V11-07] Один заголовок: тип постройки или ПУСТОЙ
-                            // СЛОТ · #N (номер слота больше не отдельной строкой).
-                            slot != null -> slot.type?.displayName?.uppercase(java.util.Locale.US)
-                                ?: "ПУСТОЙ СЛОТ"
-                            planetPanelOwnsScroll -> ownPlanet.name.uppercase(java.util.Locale.US)
-                            // [A5] Реальное имя выбранного объекта вместо `ПАНЕЛЬ`.
-                            remotePlanet != null -> remotePlanet.name.uppercase(java.util.Locale.US)
-                            selectedAnomaly != null ->
-                                selectedAnomaly.type.displayName.uppercase(java.util.Locale.US)
-                            selectedCitadel != null ->
-                                selectedCitadel.name.ifBlank { "ПИРАТСКАЯ ЦИТАДЕЛЬ" }
-                                    .uppercase(java.util.Locale.US)
-                            selectedMission != null ->
-                                (localizedMissionTargetName(state, selectedMission)
-                                    ?: selectedMission.missionType.displayName)
-                                    .uppercase(java.util.Locale.US)
-                            selectedStationedPlanet != null ->
-                                selectedStationedPlanet.name.uppercase(java.util.Locale.US)
-                            else -> null
+                        onClearRemotePlanet = { selectedRemotePlanetId = null },
+                        onOpenShipyardFor = { originId ->
+                            clearSelection()
+                            openBaseFor(originId)
+                            baseTab = BasePlanetTab.BUILDINGS
                         },
-                        headerBadge = when {
-                            slot != null && CaptureDamage.needsRepair(slot) -> "ПОВРЕЖДЕНО"
-                            planetPanelOwnsScroll && ownPlanetDamagedCount > 0 -> "ПОВР. $ownPlanetDamagedCount"
-                            planetPanelOwnsScroll -> "ИНФРА 100%"
-                            else -> null
-                        },
-                        headerBadgeColor = when {
-                            slot != null && CaptureDamage.needsRepair(slot) -> VisorColors.ProgressAttack
-                            planetPanelOwnsScroll && ownPlanetDamagedCount > 0 -> VisorColors.Warning
-                            planetPanelOwnsScroll -> VisorColors.Gas
-                            else -> VisorColors.ProgressAttack
-                        },
-                        headerIcon = when {
-                            slot != null -> slot.type?.let { VisorIcons.buildingIcon(it) }
-                            planetPanelOwnsScroll -> VisorIcons.factionEmblem(state.player.faction)
-                            else -> null
-                        },
-                        // Дровер зажат в безопасной зоне МЕЖДУ верхним HUD-баром
-                        // (MTL/GAS/CRY/VC + меню) и нижней навигацией.
-                        // [V33-10] Верхний отступ поднят до 66 dp: панель
-                        // `ПЕРЕБРОСКА` / `РЕЙД` / карточка планеты начинается
-                        // ниже ряда чипов `АЛЬЯНС / ФЛОТ / КОСМЕТИКА / 1X / DEV`
-                        // и не накрывает его даже при шрифте 1.3×.
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .graphicsLayer { alpha = if (remotePlanet != null) remoteDrawerAlpha else 1f }
-                            .padding(
-                                top = if (remotePlanet != null) remoteDrawerTop else 60.dp,
-                                bottom = if (remotePlanet != null) remoteDrawerBottom else 10.dp,
-                                end = if (remotePlanet != null) remoteDrawerEnd else 6.dp,
-                            )
-                            .zIndex(16f),
-                    ) {
-                        when {
-                            slot != null -> {
-                                SlotActionContent(
-                                    planet = ownPlanet,
-                                    slot = slot,
-                                    now = now,
-                                    voidCores = state.player.voidCores,
-                                    accent = accent,
-                                    onStartUpgrade = { type ->
-                                        run { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
-                                    },
-                                    onSpeedUp = {
-                                        run { game.speedUpWithCores(ownPlanet.id, slot.slotId) }
-                                    },
-                                    onBuildShip = { shipType ->
-                                        run { game.buildShips(ownPlanet.id, shipType, count = 1) }
-                                    },
-                                    onSpeedUpShipOrder = { orderId ->
-                                        run { game.speedUpShipBuild(ownPlanet.id, orderId) }
-                                    },
-                                    onBuildTroop = { troop, count ->
-                                        run { game.buildTroops(ownPlanet.id, troop, count) }
-                                    },
-                                    onSpeedUpTroopOrder = { orderId ->
-                                        run { game.speedUpTroopBuild(ownPlanet.id, orderId) }
-                                    },
-                                    onBuildOrbitalDefense = { count ->
-                                        run { game.buildOrbitalDefense(ownPlanet.id, count) }
-                                    },
-                                    onSpeedUpOrbitalDefenseOrder = { orderId ->
-                                        run { game.speedUpOrbitalDefenseBuild(ownPlanet.id, orderId) }
-                                    },
-                                    onDemolish = {
-                                        run { game.demolishBuilding(ownPlanet.id, slot.slotId) }
-                                    },
-                                    onRepair = {
-                                        run { game.repairBuilding(ownPlanet.id, slot.slotId) }
-                                    },
-                                    onClearError = { error = null },
-                                    localResources = ownPlanet.resources,
-                                    empireFlagshipCount = empireFlagshipCount,
-                                    flagshipLimit = flagshipLimit,
-                                    balanceConfig = balanceConfig,
-                                    techTree = state.techTree,
-                                    onScanDeepSpace = {
-                                        run { game.scanDeepSpace(ownPlanet.id) }
-                                    },
-                                    deepScanReadyAt = state.deepScanCooldowns[ownPlanet.id] ?: 0L,
-                                    revealedCitadelCount = state.pirateCitadels.count {
-                                        it.discoveredByPlayer && it.isActiveAt(now)
-                                    },
-                                )
-                            }
-                            selectedMission != null -> {
-                                MissionFocusContent(
-                                    state = uiState,
-                                    mission = selectedMission,
-                                    now = now,
-                                    accent = accent,
-                                    onRecall = {
-                                        run { game.cancelMission(selectedMission.missionId) }
-                                    },
-                                    onBoost = {
-                                        collectMissionSafely(selectedMission.missionId)
-                                    },
-                                    onReturnToSystem = { clearSelection() },
-                                )
-                            }
-                            selectedStationedPlanet != null -> {
-                                val stationedSystemName = state.system(selectedStationedPlanet.systemId)?.name
-                                    ?: selectedStationedPlanet.systemId
-                                val stationedFlagship = FleetLoadout.resolveFlagship(
-                                    selectedStationedPlanet.stationedFleet,
-                                    flagshipPlans[selectedStationedPlanet.id],
-                                )
-                                val stationedLoad = stationedFlagship?.let { carrier ->
-                                    state.flagshipLoads.firstOrNull {
-                                        it.planetId == selectedStationedPlanet.id && it.flagship.id == carrier.id
-                                    }
-                                }
-                                StationedFleetFocusContent(
-                                    planet = selectedStationedPlanet,
-                                    systemName = stationedSystemName,
-                                    flagship = stationedFlagship,
-                                    accent = accent,
-                                    flagshipName = stationedFlagship?.let {
-                                        FlagshipNames.nameOf(
-                                            state.player,
-                                            selectedStationedPlanet.id,
-                                            it,
-                                        )
-                                    }.orEmpty(),
-                                    onRequestRenameFlagship = {
-                                        if (stationedFlagship != null) {
-                                            val currentName = FlagshipNames.nameOf(
-                                                state.player,
-                                                selectedStationedPlanet.id,
-                                                stationedFlagship,
-                                            ).ifBlank { FlagshipNames.DEFAULT }
-                                            orbitFlagshipRenameTarget = FlagshipNames.key(
-                                                selectedStationedPlanet.id,
-                                                stationedFlagship,
-                                            ) to currentName
-                                        }
-                                    },
-                                    onUpgradeFlagship = {
-                                        if (stationedFlagship != null) {
-                                            run {
-                                                game.upgradeFlagship(
-                                                    selectedStationedPlanet.id,
-                                                    stationedFlagship,
-                                                )
-                                            }
-                                        }
-                                    },
-                                    flagshipCondition = stationedFlagship?.let {
-                                        com.voidalliances.core.model.FlagshipConditions.of(
-                                            state.player,
-                                            selectedStationedPlanet.id,
-                                            it,
-                                        )
-                                    },
-                                    flagshipRepairCost = stationedFlagship?.let {
-                                        state.balanceConfig.flagshipRepair.cost(it.tier)
-                                    } ?: Resources(),
-                                    now = now,
-                                    onRepairFlagship = {
-                                        if (stationedFlagship != null) {
-                                            run {
-                                                game.repairFlagship(
-                                                    selectedStationedPlanet.id,
-                                                    stationedFlagship,
-                                                )
-                                            }
-                                        }
-                                    },
-                                    voidCores = state.player.voidCores,
-                                    speedupRules = balanceConfig.speedup,
-                                    onSpeedUpFlagshipRepair = {
-                                        if (stationedFlagship != null) {
-                                            run {
-                                                game.speedUpFlagshipRepair(
-                                                    selectedStationedPlanet.id,
-                                                    stationedFlagship,
-                                                )
-                                            }
-                                        }
-                                    },
-                                    // [V62e-7a] Карточка с карты системы работает с тем же
-                                    // ангаром, что и вкладка `БАЗА → ФЛОТ`: без этих
-                                    // колбэков эскорт выглядел сброшенным.
-                                    flagshipEscort = stationedLoad?.escorts.orEmpty(),
-                                    onTransferEscort = { ship, delta ->
-                                        stationedFlagship?.let { carrier ->
-                                            run {
-                                                game.transferFlagshipEscort(
-                                                    selectedStationedPlanet.id,
-                                                    carrier,
-                                                    ship,
-                                                    delta,
-                                                )
-                                            }
-                                        }
-                                    },
-                                    onLoadEscortAuto = {
-                                        stationedFlagship?.let { carrier ->
-                                            val hangar = stationedLoad?.escorts.orEmpty()
-                                            var free = (FlagshipHangar.capacitySlots(carrier.tier) -
-                                                FlagshipHangar.usedSlots(hangar)).coerceAtLeast(0)
-                                            val available = FleetLoadout.combatShips(
-                                                selectedStationedPlanet.stationedFleet
-                                            ).filterKeys {
-                                                it.hull != ShipClass.CARRIER && it.hull != ShipClass.CARGO
-                                            }
-                                            val load = linkedMapOf<ShipType, Int>()
-                                            available.keys
-                                                .sortedWith(compareBy({ it.hull.ordinal }, { it.tier.ordinal }))
-                                                .forEach { ship ->
-                                                    val slot = FlagshipHangar.slotCost(ship).coerceAtLeast(1)
-                                                    val fits = minOf(available[ship] ?: 0, free / slot)
-                                                    if (fits > 0) {
-                                                        load[ship] = fits
-                                                        free -= fits * slot
-                                                    }
-                                                }
-                                            if (load.isNotEmpty()) {
-                                                run {
-                                                    game.loadFlagship(
-                                                        selectedStationedPlanet.id,
-                                                        carrier,
-                                                        load,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    },
-                                    onUnloadEscortAll = {
-                                        stationedFlagship?.let { carrier ->
-                                            run {
-                                                game.unloadFlagship(
-                                                    selectedStationedPlanet.id,
-                                                    carrier,
-                                                )
-                                            }
-                                        }
-                                    },
-                                    showRelocateAction = true,
-                                    relocateTargets = state.planets.filter { it.ownerId == state.player.id },
-                                    onRelocateFlagship = { targetId ->
-                                        if (stationedFlagship != null) {
-                                            run(TacticalSound.WARP_ENGAGE) {
-                                                val relocateName = FlagshipNames.nameOf(
-                                                    state.player,
-                                                    selectedStationedPlanet.id,
-                                                    stationedFlagship,
-                                                )
-                                                game.launchFleet(
-                                                    LaunchFleetRequest(
-                                                        originPlanetId = selectedStationedPlanet.id,
-                                                        targetPlanetId = targetId,
-                                                        missionType = com.voidalliances.core.model.MissionType.DEPLOY,
-                                                        ships = mapOf(stationedFlagship to 1),
-                                                        troops = stationedLoad?.troops.orEmpty(),
-                                                    )
-                                                )
-                                                game.renameFlagship(
-                                                    FlagshipNames.key(targetId, stationedFlagship),
-                                                    relocateName,
-                                                )
-                                            }
-                                        }
-                                    },
-                                    onOpenFleetTroops = {
-                                        clearSelection()
-                                        showFleetTroops = true
-                                    },
-                                    onOpenPlanet = {
-                                        clearSelection()
-                                        selectedPlanetId = selectedStationedPlanet.id
-                                        selectedSystemId = selectedStationedPlanet.systemId
-                                        planetPanelOpen = true
-                                    },
-                                    onReturnToSystem = { clearSelection() },
-                                )
-                            }
-                            remotePlanet != null -> {
-                                RemotePlanetActionContent(
-                                    state = state,
-                                    originPlanet = ownPlanet,
-                                    originOptions = state.planets.filter { it.ownerId == state.player.id },
-                                    targetPlanet = remotePlanet,
-                                    accent = accent,
-                                    twoColumns = spec.drawerTwoColumns,
-                                    troopPlans = troopPlans,
-                                    onTroopPlanChange = { planetId, plan ->
-                                        if (plan.isEmpty()) {
-                                            troopPlans = troopPlans - planetId
-                                        } else if (troopPlans[planetId] != plan) {
-                                            troopPlans = troopPlans + (planetId to plan)
-                                        }
-                                    },
-                                    flagships = flagshipPlans,
-                                    onFlagshipChange = { planetId, ship ->
-                                        if (flagshipPlans[planetId] != ship) {
-                                            flagshipPlans = flagshipPlans + (planetId to ship)
-                                        }
-                                    },
-                                    templates = state.player.flagshipTemplates,
-                                    onApplyTemplate = { planetId, flagship, template ->
-                                        run { game.applyFlagshipTemplate(template.id, planetId, flagship) }
-                                    },
-                                    onSaveTemplate = { name, troops ->
-                                        run { game.saveFlagshipTemplate(name, troops, emptyMap()) }
-                                    },
-                                    onLaunchMission = { origin, missionType, ships, troops, cargo ->
-                                        run(TacticalSound.WARP_ENGAGE) {
-                                            // [V40-03] Эскорт флагмана лежит в ангаре
-                                            // (`flagshipLoads`), а не на орбите:
-                                            // перед вылетом возвращаем его на планету.
-                                            ships.keys
-                                                .firstOrNull { it.hull == ShipClass.CARRIER }
-                                                ?.let { carrier ->
-                                                    val load = state.flagshipLoads.firstOrNull {
-                                                        it.planetId == origin.id && it.flagship.id == carrier.id
-                                                    }
-                                                    if (load != null && load.escorts.isNotEmpty()) {
-                                                        game.unloadFlagship(origin.id, carrier)
-                                                    }
-                                                }
-                                            game.launchFleet(
-                                                LaunchFleetRequest(
-                                                    originPlanetId = origin.id,
-                                                    targetPlanetId = remotePlanet.id,
-                                                    missionType = missionType,
-                                                    ships = ships,
-                                                    troops = troops,
-                                                    cargo = cargo,
-                                                )
-                                            )
-                                            selectedRemotePlanetId = null
-                                        }
-                                    },
-                                    onClose = {
-                                        if (scale == MapScale.SYSTEM && selectedRemotePlanetId != null) {
-                                            closePlanetFocus()
-                                        } else {
-                                            selectedRemotePlanetId = null
-                                        }
-                                    },
-                                    initialTabIndex = remoteStartTab,
-                                    onOpenShipyard = { originId ->
-                                        clearSelection()
-                                        openBaseFor(originId)
-                                        baseTab = BasePlanetTab.BUILDINGS
-                                    },
-                                    onOpenFleet = {
-                                        clearSelection()
-                                        showFleetTroops = true
-                                    },
-                                )
-                            }
-                            selectedAnomaly != null -> {
-                                AnomalyActionContent(
-                                    state = state,
-                                    originPlanet = ownPlanet,
-                                    originOptions = state.planets.filter { it.ownerId == state.player.id },
-                                    anomaly = selectedAnomaly,
-                                    now = now,
-                                    accent = accent,
-                                    flagships = flagshipPlans,
-                                    onFlagshipChange = { planetId, ship ->
-                                        if (flagshipPlans[planetId] != ship) {
-                                            flagshipPlans = flagshipPlans + (planetId to ship)
-                                        }
-                                    },
-                                    onRaid = { origin, ships ->
-                                        run(TacticalSound.WARP_ENGAGE) {
-                                            // [V40-03] Эскорт флагмана из ангара
-                                            // возвращается на планету перед вылетом
-                                            // на боевой сигнал.
-                                            ships.keys
-                                                .firstOrNull { it.hull == ShipClass.CARRIER }
-                                                ?.let { carrier ->
-                                                    val load = state.flagshipLoads.firstOrNull {
-                                                        it.planetId == origin.id && it.flagship.id == carrier.id
-                                                    }
-                                                    if (load != null && load.escorts.isNotEmpty()) {
-                                                        game.unloadFlagship(origin.id, carrier)
-                                                    }
-                                                }
-                                            game.raidAnomaly(
-                                                RaidAnomalyRequest(
-                                                    originPlanetId = origin.id,
-                                                    anomalyId = selectedAnomaly.id,
-                                                    ships = ships,
-                                                )
-                                            )
-                                            selectedAnomalyId = null
-                                        }
-                                    },
-                                    onClose = { selectedAnomalyId = null },
-                                    onOpenShipyard = { originId ->
-                                        clearSelection()
-                                        openBaseFor(originId)
-                                        baseTab = BasePlanetTab.BUILDINGS
-                                    },
-                                    onOpenFleet = {
-                                        clearSelection()
-                                        showFleetTroops = true
-                                    },
-                                    onAutoLoadFlagshipEscort = { originId, carrier ->
-                                        val origin = state.planet(originId) ?: return@AnomalyActionContent
-                                        val load = state.flagshipLoads.firstOrNull {
-                                            it.planetId == originId && it.flagship.id == carrier.id
-                                        }
-                                        val hangar = load?.escorts.orEmpty()
-                                        var free = (FlagshipHangar.capacitySlots(carrier.tier) -
-                                            FlagshipHangar.usedSlots(hangar)).coerceAtLeast(0)
-                                        val available = FleetLoadout.combatShips(origin.stationedFleet)
-                                            .filterKeys { it.hull != ShipClass.CARRIER && it.hull != ShipClass.CARGO }
-                                        val toLoad = linkedMapOf<ShipType, Int>()
-                                        available.keys
-                                            .sortedWith(compareBy({ it.hull.ordinal }, { it.tier.ordinal }))
-                                            .forEach { ship ->
-                                                val slot = FlagshipHangar.slotCost(ship).coerceAtLeast(1)
-                                                val fits = minOf(available[ship] ?: 0, free / slot)
-                                                if (fits > 0) {
-                                                    toLoad[ship] = fits
-                                                    free -= fits * slot
-                                                }
-                                            }
-                                        if (toLoad.isNotEmpty()) {
-                                            run { game.loadFlagship(originId, carrier, toLoad) }
-                                        }
-                                    },
-                                )
-                            }
-                            selectedCitadel != null -> {
-                                CitadelActionContent(
-                                    state = state,
-                                    citadel = selectedCitadel,
-                                    now = now,
-                                    accent = accent,
-                                    onAttack = { planet, chosenShips ->
-                                        if (chosenShips.isNotEmpty()) {
-                                            run(TacticalSound.WARP_ENGAGE) {
-                                                game.attackPirateCitadel(
-                                                    originPlanetId = planet.id,
-                                                    citadelId = selectedCitadel.id,
-                                                    ships = chosenShips,
-                                                )
-                                            }
-                                            selectedCitadelId = null
-                                        }
-                                    },
-                                    onClose = { selectedCitadelId = null },
-                                )
-                            }
-                            planetPanelOpen -> {
-                                val lastBattle = state.battleReports.lastOrNull()
-                                val planetRaid = state.activeRaids
-                                    .filter { it.targetPlanetId == ownPlanet.id && it.arrivesAt > now }
-                                    .minByOrNull { it.arrivesAt }
-                                PlanetActionContent(
-                                    planet = ownPlanet,
-                                    faction = state.player.faction,
-                                    now = now,
-                                    lastBattleId = lastBattle?.battleId,
-                                    accent = accent,
-                                    onOpenReplay = { battleId ->
-                                        val rep = state.battleReports.firstOrNull { it.battleId == battleId }
-                                        if (rep != null) {
-                                            battleSummaryReport = rep
-                                        }
-                                    },
-                                    localResources = ownPlanet.resources,
-                                    onOpenBase = if (scale == MapScale.SYSTEM) {
-                                        { openBaseFor(ownPlanet.id) }
-                                    } else {
-                                        null
-                                    },
-                                    onOpenFleetTroops = {
-                                        clearSelection()
-                                        showFleetTroops = true
-                                    },
-                                    onRepairAll = {
-                                        run { game.repairAllBuildings(ownPlanet.id) }
-                                    },
-                                    onRepairSlot = { slotId ->
-                                        run { game.repairBuilding(ownPlanet.id, slotId) }
-                                    },
-                                    balanceConfig = balanceConfig,
-                                    incomingRaid = planetRaid,
-                                    raidScannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id),
-                                    techTree = state.techTree,
-                                    warpBeacon = state.warpBeacons[ownPlanet.systemId],
-                                    warpBeaconRules = balanceConfig.warpBeacons,
-                                    onBuildWarpBeacon = {
-                                        run(TacticalSound.BUILD_START) { game.buildWarpBeacon(ownPlanet.id) }
-                                    },
-                                    onRepairWarpBeacon = {
-                                        run(TacticalSound.BUILD_START) { game.repairWarpBeacon(ownPlanet.id) }
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
+                        onClearAnomaly = { selectedAnomalyId = null },
+                        onClearCitadel = { selectedCitadelId = null },
+                        onOpenBattleSummary = { rep -> battleSummaryReport = rep },
+                        onOpenBaseFor = { planetId -> openBaseFor(planetId) },
+                    ),
+                )
             }
 
             // [V63e/V63g] Единая заметная стеклянная плашка «БОЙ ЗАВЕРШЁН · ОТКРЫТЬ ОТЧЁТ →»
@@ -3433,432 +1702,57 @@ fun VoidAlliancesApp(
             // Панель живёт независимо от `drawerOpen`: слот и ИНФО открываются
             // прямо здесь и не закрывают 3D-сферу слева.
             if (visorVisible && ownPlanet != null && scale == MapScale.BASE) {
-                BoxWithConstraints(
-                    Modifier
-                        .fillMaxSize()
-                        // [V62e-6b] Панель БАЗЫ рисуется поверх центрированного дока (10f).
-                        .zIndex(16f),
-                ) {
-                    HudScaleScope(HudScalePrefs.factor(hudScalePercent)) {
-                    val lastBattle = state.battleReports.lastOrNull()
-                    val planetRaid = state.activeRaids
-                        .filter { it.targetPlanetId == ownPlanet.id && it.arrivesAt > now }
-                        .minByOrNull { it.arrivesAt }
-                    val splitFlagship = FleetLoadout.resolveFlagship(
-                        ownPlanet.stationedFleet,
-                        flagshipPlans[ownPlanet.id],
-                    )
-                    val splitSystemName = state.system(ownPlanet.systemId)?.name ?: ownPlanet.systemId
-                    // [V62e-4b] Реальные границы панели БАЗЫ от экрана и тюнера:
-                    // ширина 42–46% экрана (ориентир 340–380 dp на смартфоне в
-                    // ландшафте) с безопасным coerceIn, чтобы 3D-планета слева
-                    // оставалась хорошо видна и кликабельна, а названия построек
-                    // не резались троеточием. Верх — ниже правых кнопок бара
-                    // (`safeTopBelowBar + planetDrawerTopOffsetDp`), низ — выше
-                    // тап-зоны правого крыла дока, справа — `safeRightDp`.
-                    val hudToScreen = (maxHeight / 640.dp).coerceIn(0.5f, 1.25f)
-                    // [V62e-5a] Правая панель БАЗЫ: 37–40% ширины экрана
-                    // (~300–325 dp на смартфоне), полная высота от нижнего края
-                    // верхней панели кнопок до 8–10 dp от низа экрана.
-                    val basePanelWidthFraction = hudTunerConfig.planetDrawerWidthFraction
-                        .coerceIn(0.42f, 0.46f)
-                    // [V62e-7b] Ширина панели БАЗЫ 380 dp с адаптивным пределом
-                    // для узких экранов: 3D-планета слева остаётся видна.
-                    val basePanelWidth = (maxWidth * 0.47f)
-                        .coerceAtMost(380.dp)
-                        .coerceAtLeast(260.dp)
-                    val basePanelTop = (safeTopBelowBar + hudTunerConfig.planetDrawerTopOffsetDp.dp * 0.5f) * hudToScreen
-                    val basePanelBottomRaw = (
-                        hudTunerConfig.planetDrawerBottomOffsetDp.dp * hudToScreen
-                        ).coerceIn(8.dp, 10.dp)
-                    val basePanelBottom = basePanelBottomRaw / HudScalePrefs.factor(hudScalePercent)
-                    // [A1-fix] Раньше здесь складывались рамка `HudOverlay` (`24 dp`)
-                    // и `safeRightDp` (`24 dp`) — получалось `48 dp` на сторону.
-                    // Панель живёт вне `HudOverlay`, поэтому достаточно `safeRightDp`:
-                    // суммарный отступ `~24 dp`, как у верхнего бара и дока.
-                    val basePanelEnd = hudTunerConfig.safeRightDp.dp * hudToScreen
-                    // [V20-07] Панель выезжает слева→вправо 0 = на месте,
-                    // 1 = полностью за правым краем. Анимация та же при уходе.
-                    val basePanelShift by animateFloatAsState(
-                        targetValue = if (basePanelVisible) 0f else 1f,
-                        animationSpec = tween(durationMillis = if (basePanelVisible) 300 else 200),
-                        label = "baseSplitPanelShift",
-                    )
-                    PlanetBaseSplitPanel(
-                        planet = ownPlanet,
-                        faction = state.player.faction,
+                BaseSplitPanelOverlay(
+                    panelState = BaseSplitPanelState(
+                        game = game,
+                        state = state,
+                        ownPlanet = ownPlanet,
+                        ownedPlanets = ownedPlanets,
+                        ownedPlanetIds = ownedPlanetIds,
                         accent = accent,
                         now = now,
-                        selectedTab = baseTab,
-                        onTabSelect = { baseTab = it },
+                        hudScalePercent = hudScalePercent,
+                        hudTunerConfig = hudTunerConfig,
+                        safeTopBelowBar = safeTopBelowBar,
+                        basePanelVisible = basePanelVisible,
+                        baseTab = baseTab,
                         selectedSlotId = selectedSlotId,
-                        onSlotSelect = { selectedSlotId = it },
-                        techTree = state.techTree,
+                        flagshipPlans = flagshipPlans,
+                        empireFlagshipCount = empireFlagshipCount,
+                        flagshipLimit = flagshipLimit,
                         balanceConfig = balanceConfig,
-                        // [V27-07] Компактные действия в строке слота идут в те же
-                        // существующие обработчики, что и карточка слота.
-                        onSpeedUpSlot = { slot ->
-                            run { game.speedUpWithCores(ownPlanet.id, slot.slotId) }
-                        },
-                        onUpgradeSlot = { slot ->
-                            slot.type?.let { type ->
-                                run { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
-                            }
-                        },
-                        onPrevColony = if (ownedPlanets.size >= 2) {
-                            {
-                                val idx = ownedPlanets.indexOfFirst { it.id == ownPlanet.id }.coerceAtLeast(0)
-                                val prev = ownedPlanets[(idx - 1 + ownedPlanets.size) % ownedPlanets.size]
-                                openBaseFor(prev.id)
-                            }
-                        } else {
-                            null
-                        },
-                        onNextColony = if (ownedPlanets.size >= 2) {
-                            {
-                                val idx = ownedPlanets.indexOfFirst { it.id == ownPlanet.id }.coerceAtLeast(0)
-                                val next = ownedPlanets[(idx + 1) % ownedPlanets.size]
-                                openBaseFor(next.id)
-                            }
-                        } else {
-                            null
-                        },
-                        // [V62e-7b] Тап по заголовку открывает ИМПЕРИЮ поверх панели;
-                        // кнопка «✕» сразу закрывает планету и возвращает на СИСТЕМУ.
-                        onOpenEmpire = { showEmpireOverview = true },
-                        onClosePanel = {
+                    ),
+                    callbacks = BaseSplitPanelCallbacks(
+                        runAction = { sound, block -> run(sound, block) },
+                        onTabSelect = { baseTab = it },
+                        onSlotSelect = { selectedSlotId = it },
+                        onOpenBaseFor = { planetId -> openBaseFor(planetId) },
+                        onOpenEmpireOverview = { showEmpireOverview = true },
+                        onLeaveBaseForSystem = {
                             clearSelection()
                             leaveBaseForSystem()
                         },
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .fillMaxHeight()
-                            .width(basePanelWidth)
-                            .padding(top = basePanelTop, bottom = basePanelBottom, end = basePanelEnd)
-                            .graphicsLayer {
-                                translationX = basePanelShift * (size.width + basePanelEnd.toPx())
-                                clip = false
-                            }
-                            .zIndex(16f),
-                        fleetContent = {
-                            StationedFleetFocusContent(
-                                planet = ownPlanet,
-                                systemName = splitSystemName,
-                                flagship = splitFlagship,
-                                accent = accent,
-                                onOpenFleetTroops = {
-                                    clearSelection()
-                                    showFleetTroops = true
-                                },
-                                onOpenPlanet = { baseTab = BasePlanetTab.INFO },
-                                onReturnToSystem = {
-                                    clearSelection()
-                                    leaveBaseForSystem()
-                                },
-                                flagshipName = splitFlagship?.let {
-                                    FlagshipNames.nameOf(state.player, ownPlanet.id, it)
-                                }.orEmpty(),
-                                onRequestRenameFlagship = {
-                                    if (splitFlagship != null) {
-                                        val currentName = FlagshipNames.nameOf(
-                                            state.player,
-                                            ownPlanet.id,
-                                            splitFlagship,
-                                        ).ifBlank { FlagshipNames.DEFAULT }
-                                        orbitFlagshipRenameTarget = FlagshipNames.key(
-                                            ownPlanet.id,
-                                            splitFlagship,
-                                        ) to currentName
-                                    }
-                                },
-                                onUpgradeFlagship = {
-                                    if (splitFlagship != null) {
-                                        run { game.upgradeFlagship(ownPlanet.id, splitFlagship) }
-                                    }
-                                },
-                                flagshipCondition = splitFlagship?.let {
-                                    com.voidalliances.core.model.FlagshipConditions.of(
-                                        state.player,
-                                        ownPlanet.id,
-                                        it,
-                                    )
-                                },
-                                flagshipRepairCost = splitFlagship?.let {
-                                    state.balanceConfig.flagshipRepair.cost(it.tier)
-                                } ?: Resources(),
-                                now = now,
-                                onRepairFlagship = {
-                                    if (splitFlagship != null) {
-                                        run { game.repairFlagship(ownPlanet.id, splitFlagship) }
-                                    }
-                                },
-                                voidCores = state.player.voidCores,
-                                speedupRules = balanceConfig.speedup,
-                                onSpeedUpFlagshipRepair = {
-                                    if (splitFlagship != null) {
-                                        run { game.speedUpFlagshipRepair(ownPlanet.id, splitFlagship) }
-                                    }
-                                },
-                                // [V33-04] Погрузка эскорта на вкладке `БАЗА → ФЛОТ`.
-                                flagshipEscort = splitFlagship?.let { carrier ->
-                                    state.flagshipLoads.firstOrNull {
-                                        it.planetId == ownPlanet.id && it.flagship.id == carrier.id
-                                    }?.escorts.orEmpty()
-                                }.orEmpty(),
-                                onTransferEscort = { ship, delta ->
-                                    splitFlagship?.let { carrier ->
-                                        run { game.transferFlagshipEscort(ownPlanet.id, carrier, ship, delta) }
-                                    }
-                                },
-                                onLoadEscortAuto = {
-                                    splitFlagship?.let { carrier ->
-                                        val hangar = state.flagshipLoads.firstOrNull {
-                                            it.planetId == ownPlanet.id && it.flagship.id == carrier.id
-                                        }?.escorts.orEmpty()
-                                        var free = (FlagshipHangar.capacitySlots(carrier.tier) -
-                                            FlagshipHangar.usedSlots(hangar)).coerceAtLeast(0)
-                                        val available = FleetLoadout.combatShips(ownPlanet.stationedFleet)
-                                            .filterKeys {
-                                                it.hull != ShipClass.CARRIER && it.hull != ShipClass.CARGO
-                                            }
-                                        val load = linkedMapOf<ShipType, Int>()
-                                        available.keys
-                                            .sortedWith(compareBy({ it.hull.ordinal }, { it.tier.ordinal }))
-                                            .forEach { ship ->
-                                                val slot = FlagshipHangar.slotCost(ship).coerceAtLeast(1)
-                                                val fits = minOf(available[ship] ?: 0, free / slot)
-                                                if (fits > 0) {
-                                                    load[ship] = fits
-                                                    free -= fits * slot
-                                                }
-                                            }
-                                        if (load.isNotEmpty()) {
-                                            run { game.loadFlagship(ownPlanet.id, carrier, load) }
-                                        }
-                                    }
-                                },
-                                onUnloadEscortAll = {
-                                    splitFlagship?.let { carrier ->
-                                        run { game.unloadFlagship(ownPlanet.id, carrier) }
-                                    }
-                                },
-                            )
-                            // Доступные транспорты CARGO этой колонии.
-                            val transports = FleetLoadout.transportShips(ownPlanet.stationedFleet)
-                                .filterValues { it > 0 }
-                            VisorText(
-                                "ГРУЗОВЫЕ ТРАНСПОРТЫ: ${transports.values.sum()}",
-                                style = VisorType.micro,
-                                color = VisorColors.VesperaSecondary,
-                            )
-                            if (transports.isEmpty()) {
-                                VisorText(
-                                    "НЕТ ТРАНСПОРТОВ НА ОРБИТЕ — ЗАКАЖИТЕ НА ВЕРФИ",
-                                    style = VisorType.micro,
-                                    color = VisorColors.TextDim,
-                                    maxLines = 2,
-                                )
-                            } else {
-                                transports.forEach { (ship, count) ->
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        VisorIcon(
-                                            imageVector = VisorIcons.ShipCargo,
-                                            tint = VisorColors.VesperaSecondary,
-                                            size = 12.dp,
-                                        )
-                                        VisorText(
-                                            "${ship.hull.displayName} ${ship.tier.name}: $count",
-                                            style = VisorType.micro,
-                                            color = VisorColors.TextPrimary,
-                                        )
-                                    }
-                                }
-                            }
-                            // [17a] Две разные отправки без дублей: боевой перенос
-                            // носителя/эскорта и грузовой рейс CARGO.
-                            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-                            VisorText(
-                                "ОТПРАВКА С ЭТОЙ КОЛОНИИ",
-                                style = VisorType.micro,
-                                color = VisorColors.TextDim,
-                            )
-                            // [V24-04] Кнопки действительно открывают сценарий
-                            // вылета: нужна вкладка «ФЛОТ» с «ПЕРЕМЕСТИТЬ» или
-                            // «ТРАНСПОРТ». Раньше они ставили цель = сама база,
-                            // отправка блокировалась и тап ни к чему не вёл.
-                            val canRelocate = splitFlagship != null && ownedPlanetIds.size > 1
-                            val canTransport = transports.isNotEmpty() && ownedPlanetIds.size > 1
-                            VisorPrimaryButton(
-                                label = "ПЕРЕБРОСКА ФЛОТА",
-                                accent = accent,
-                                enabled = canRelocate,
-                                onClick = {
-                                    clearSelection()
-                                    fleetTabRequest = 0
-                                    cargoRunTargetId = null
-                                    showFleetTroops = true
-                                },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
-                            )
-                            if (!canRelocate) {
-                                VisorText(
-                                    "НЕТ ДОСТУПНОГО ФЛАГМАНА НА ОРБИТЕ",
-                                    style = VisorType.micro,
-                                    color = VisorColors.TextDim,
-                                    maxLines = 1,
-                                )
-                            }
-                            VisorPrimaryButton(
-                                label = "ТРАНСПОРТ",
-                                accent = VisorColors.Gas,
-                                enabled = canTransport,
-                                onClick = {
-                                    clearSelection()
-                                    fleetTabRequest = 1
-                                    cargoRunTargetId = null
-                                    showFleetTroops = true
-                                },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
-                            )
-                            if (!canTransport) {
-                                VisorText(
-                                    "НЕТ СВОБОДНОГО ТРАНСПОРТА НА КОЛОНИИ",
-                                    style = VisorType.micro,
-                                    color = VisorColors.TextDim,
-                                    maxLines = 1,
-                                )
-                            }
+                        onOpenFleetTroops = {
+                            clearSelection()
+                            showFleetTroops = true
                         },
-                        infoContent = {
-                            // [V62e-6b] Биом, орбита и бейдж ИНФРА перенесены из шапки
-                            // БАЗЫ во вкладку ИНФО.
-                            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                VisorText(
-                                    "${ownPlanet.biome.displayName.uppercase(java.util.Locale.US)} · ОРБИТА ${ownPlanet.orbit}",
-                                    style = VisorType.micro,
-                                    color = VisorColors.TextSecondary,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                val infoDamaged = ownPlanet.slots.count { CaptureDamage.needsRepair(it) }
-                                if (infoDamaged > 0) {
-                                    VisorBadge(text = "ПОВР. $infoDamaged", color = VisorColors.Warning)
-                                } else {
-                                    VisorBadge(text = "ИНФРА 100%", color = VisorColors.Gas)
-                                }
-                            }
-                            Box(Modifier.fillMaxWidth().weight(1f)) {
-                            PlanetActionContent(
-                                planet = ownPlanet,
-                                faction = state.player.faction,
-                                now = now,
-                                lastBattleId = lastBattle?.battleId,
-                                accent = accent,
-                                onOpenReplay = { battleId ->
-                                    val rep = state.battleReports.firstOrNull { it.battleId == battleId }
-                                    if (rep != null) {
-                                        battleSummaryReport = rep
-                                    }
-                                },
-                                localResources = ownPlanet.resources,
-                                onOpenFleetTroops = {
-                                    clearSelection()
-                                    showFleetTroops = true
-                                },
-                                onRepairAll = {
-                                    run { game.repairAllBuildings(ownPlanet.id) }
-                                },
-                                onRepairSlot = { slotId ->
-                                    run { game.repairBuilding(ownPlanet.id, slotId) }
-                                },
-                                balanceConfig = balanceConfig,
-                                incomingRaid = planetRaid,
-                                raidScannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id),
-                                techTree = state.techTree,
-                                warpBeacon = state.warpBeacons[ownPlanet.systemId],
-                                warpBeaconRules = balanceConfig.warpBeacons,
-                                onBuildWarpBeacon = {
-                                    run(TacticalSound.BUILD_START) { game.buildWarpBeacon(ownPlanet.id) }
-                                },
-                                onRepairWarpBeacon = {
-                                    run(TacticalSound.BUILD_START) { game.repairWarpBeacon(ownPlanet.id) }
-                                },
-                                showSubtitle = false,
-                            )
-                            }
-                            }
+                        onOpenFleetRelocate = {
+                            clearSelection()
+                            fleetTabRequest = 0
+                            cargoRunTargetId = null
+                            showFleetTroops = true
                         },
-                        // [V43] Кнопка `УЛУЧШИТЬ` закреплена внизу панели слота.
-                        onStartUpgrade = { slot, type ->
-                            run(TacticalSound.BUILD_START) { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
+                        onOpenFleetTransport = {
+                            clearSelection()
+                            fleetTabRequest = 1
+                            cargoRunTargetId = null
+                            showFleetTroops = true
                         },
-                        slotDetailContent = { slot ->
-                            SlotActionContent(
-                                planet = ownPlanet,
-                                slot = slot,
-                                now = now,
-                                voidCores = state.player.voidCores,
-                                accent = accent,
-                                onStartUpgrade = { type ->
-                                    run(TacticalSound.BUILD_START) { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
-                                },
-                                onSpeedUp = {
-                                    run { game.speedUpWithCores(ownPlanet.id, slot.slotId) }
-                                },
-                                onBuildShip = { shipType ->
-                                    run(TacticalSound.BUILD_START) { game.buildShips(ownPlanet.id, shipType, count = 1) }
-                                },
-                                onSpeedUpShipOrder = { orderId ->
-                                    run { game.speedUpShipBuild(ownPlanet.id, orderId) }
-                                },
-                                onBuildTroop = { troop, count ->
-                                    run(TacticalSound.BUILD_START) { game.buildTroops(ownPlanet.id, troop, count) }
-                                },
-                                onSpeedUpTroopOrder = { orderId ->
-                                    run { game.speedUpTroopBuild(ownPlanet.id, orderId) }
-                                },
-                                onBuildOrbitalDefense = { count ->
-                                    run(TacticalSound.BUILD_START) { game.buildOrbitalDefense(ownPlanet.id, count) }
-                                },
-                                onSpeedUpOrbitalDefenseOrder = { orderId ->
-                                    run { game.speedUpOrbitalDefenseBuild(ownPlanet.id, orderId) }
-                                },
-                                onDemolish = {
-                                    run { game.demolishBuilding(ownPlanet.id, slot.slotId) }
-                                },
-                                onRepair = {
-                                    run { game.repairBuilding(ownPlanet.id, slot.slotId) }
-                                },
-                                onClearError = { error = null },
-                                localResources = ownPlanet.resources,
-                                empireFlagshipCount = empireFlagshipCount,
-                                flagshipLimit = flagshipLimit,
-                                balanceConfig = balanceConfig,
-                                techTree = state.techTree,
-                                onScanDeepSpace = {
-                                    run { game.scanDeepSpace(ownPlanet.id) }
-                                },
-                                deepScanReadyAt = state.deepScanCooldowns[ownPlanet.id] ?: 0L,
-                                revealedCitadelCount = state.pirateCitadels.count {
-                                    it.discoveredByPlayer && it.isActiveAt(now)
-                                },
-                                // [V43] Кнопка `УЛУЧШИТЬ` уже закреплена внизу панели:
-                                // в прокрутке её второй экземпляр не нужен.
-                                showUpgradeButton = false,
-                            )
-                        },
-                    )
-                    }
-                }
+                        onRequestRenameFlagship = { target -> orbitFlagshipRenameTarget = target },
+                        onOpenBattleSummary = { rep -> battleSummaryReport = rep },
+                        onClearError = { error = null },
+                    ),
+                )
             }
 
             // --- 4. Единый верхний модальный слой строго поверх всего HUD и шторок (zIndex 40f) ---

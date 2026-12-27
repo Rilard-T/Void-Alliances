@@ -630,9 +630,9 @@ class StarSystemRenderer(
                     }
                     baseProjection?.let { it.begin(); it.commit() }
                 }
-                // [V43] Наклон сразу в коридор ±22°, дистанция — в кадр колонии.
+                // [V43/V63i] Дистанцию и наклон в коридор ±22° плавно ведёт
+                // сам переход `startBaseAnim -> setGoal(BasePlanet)` без 1-кадрового скачка.
                 syncControllerBaseDistanceFactor()
-                cameraController.prepareBasePitch()
                 cameraController.zoomTo(baseOrbitDistance())
                 val durationMs = if (switchingOnBase) BASE_SWITCH_MS else BASE_APPROACH_MS
                 startBaseAnim(1f, durationMs)
@@ -934,11 +934,10 @@ class StarSystemRenderer(
                 )
                 // [V43] Автодоворот камеры по `yaw` убран: в СИСТЕМЕ yaw заморожен.
             } else if (previous != null) {
-                // [A4] Закрытие панели: цель строго в центр звезды `(0, 0, 0)` и
-                // зум к дефолту тюнера. Раньше цель оставалась на последней
-                // планете, и Солнце уезжало вниз за док.
+                // [A4/V63i] Закрытие панели: плавный возврат цели в центр звезды `(0, 0, 0)`
+                // и дефолтного зума вместо 1-мс скачка.
                 cameraController.forgetSavedZoom()
-                cameraController.setGoal(CameraGoal.Overview, 1L)
+                cameraController.setGoal(CameraGoal.Overview, BASE_EXIT_MS)
             }
         }
     }
@@ -1168,9 +1167,10 @@ class StarSystemRenderer(
             }
 
             val activeFocus = cameraFocus
-            val focusResolution = if (baseIdx >= 0) {
-                // [V25-01] На БАЗЕ камера жёстко ведёт выбранную планету в её
-                // актуальных мировых координатах: сфера не уплывает из-под пальца.
+            val focusResolution = if (baseIdx >= 0 && !baseExiting) {
+                // [V25-01/V63i] На БАЗЕ камера жёстко ведёт выбранную планету в её
+                // актуальных мировых координатах; при выходе (`baseExiting`) слежение
+                // отключено, чтобы не дёргать камеру обратно к планете (напр. UMBRA REACH).
                 Triple(planetPositions[baseIdx], baseShiftNdc(), 16f)
             } else when (activeFocus) {
                 is SystemCameraFocus.PlanetFocus -> {
@@ -1256,10 +1256,11 @@ class StarSystemRenderer(
                 baseSwitchFromPlanetId = null
             }
             activeSwitchFromId = baseSwitchFromPlanetId
-            // Конец выхода с `БАЗЫ`: режим снимается только когда камера уже
-            // отлетела, иначе огромная планета вспыхивает по центру кадра.
+            // Конец выхода с `БАЗЫ` / фокуса чужой планеты: режим снимается, когда
+            // переход к Overview завершён (`!camTransitioning && baseBlend <= 0.001f`)
+            // или камера уже отлетела на обзорную дистанцию.
             if (baseIdx >= 0 && camPose.baseBlend <= 0.001f && basePlanetId != null &&
-                camPose.distance >= OVERVIEW_DISTANCE * BASE_EXIT_RELEASE_FACTOR
+                ((baseExiting && !camTransitioning) || camPose.distance >= OVERVIEW_DISTANCE * BASE_EXIT_RELEASE_FACTOR)
             ) {
                 val pendingFocus = cameraFocus
                 if (pendingFocus != null) {
@@ -1277,6 +1278,7 @@ class StarSystemRenderer(
                         minOf(cameraController.desiredDistance, focusZoomDistance(pendingFocus, pendingPhase)),
                     )
                 }
+                cameraController.setFollowTarget(null)
                 basePlanetId = null
                 baseExiting = false
                 baseIdx = -1

@@ -367,9 +367,16 @@ object Contracts {
     fun refreshCost(board: NpcContractBoard): Long =
         SPEED_UP_BASE_COST + SPEED_UP_STEP_COST * board.speedUpCount.coerceAtLeast(0)
 
-    /** Есть ли кого обновлять: связные на кулдауне не получают предложений. */
+    /**
+     * Есть ли кого обновлять: связные на кулдауне не получают предложений,
+     * а уже принятые (`ACTIVE`) контракты не заменяются при ускорении.
+     */
     fun canSpeedUp(board: NpcContractBoard, now: Long): Boolean =
-        NpcBroker.ordered().any { board.standingFor(it).cooldownUntil <= now }
+        NpcBroker.ordered().any { broker ->
+            val standing = board.standingFor(broker)
+            val existing = board.offerFor(broker)
+            standing.cooldownUntil <= now && existing?.status != ContractStatus.ACTIVE
+        }
 
     /**
      * Ускорение окна: окно сдвигается на текущий момент, предложения
