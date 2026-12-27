@@ -10,8 +10,10 @@
 - Все поля `@Serializable` моделей обязаны иметь безопасные дефолты для обратной совместимости сейвов.
 
 ## Корневые файлы и сборка
-- `build.gradle.kts` (модули `core` + `androidApp`), `settings.gradle.kts`, `gradle.properties`, `local.properties`, `androidApp/build.gradle.kts`, `androidApp/settings.gradle.kts` — сборка, зависимости и плагины.
-- `PROJECT_STATUS.md` — дневник задач и текущий статус (обновлять после крупных правок).
+- `build.gradle.kts` (модули `core` + `androidApp`), `settings.gradle.kts`, `gradle.properties`, `local.properties`, `androidApp/build.gradle.kts`, `androidApp/settings.gradle.kts`, `gradlew` / `gradlew.bat` (Gradle `8.10.2`) — сборка, зависимости и плагины.
+- `PROJECT_STATUS.md` — компактный срез текущего состояния (`<= 75` строк и `<= 10 240` байт); полная история проходов — в `CHANGELOG.md` (ранняя — `docs/HISTORY.md`).
+- `docs/GAME_DESIGN.md` — каноническая сводка реализованных игровых правил из `core/` (экономика, фракции, флагманы, логистика, бой/защита, контракты, технологии, ускорения).
+- `.agents/skills/` — проектные скилы (`starlight-core-rules`, `starlight-compose-hud`, `starlight-verify-and-push`, `void-alliances-qa`); артефакты QA-прогонов складываются в `qa_runs/` (в `.gitignore`).
 - `OtaManifest.json`, `androidApp/ui/visor/...` — UI-стейл-ресурсы и OTA-манифест.
 
 ## core — модели (model)
