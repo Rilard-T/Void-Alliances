@@ -27,7 +27,6 @@ import com.voidalliances.core.tech.TechTree
 import com.voidalliances.core.tech.TechTreeState
 import com.voidalliances.core.tutorial.Prologue
 import com.voidalliances.core.tutorial.PrologueStep
-import java.util.UUID
 import kotlin.random.Random
 
 /**
@@ -41,6 +40,8 @@ import kotlin.random.Random
 internal class ServerTickResolver(
     private val balance: () -> BalanceConfig,
     combatEngine: CombatEngine,
+    private val eventId: () -> String,
+    private val entityId: (String) -> String,
     private val launchFleet: (GameState, Long, LaunchFleetRequest) -> GameState,
     private val maybePirateRaid: (
         state: GameState,
@@ -51,7 +52,7 @@ internal class ServerTickResolver(
     ) -> Triple<Long, Int, List<ActiveRaid>>,
     private val applyPrologue: (GameState, Set<PrologueStep>, Long) -> GameState,
 ) {
-    private val missionResolver = MissionResolutionResolver(combatEngine)
+    private val missionResolver = MissionResolutionResolver(combatEngine, eventId)
 
     /**
      * «Догоняет» состояние до [now]:
@@ -231,7 +232,7 @@ internal class ServerTickResolver(
                 // ненулевые счётчики построек, кораблей, десанта, миссий или налётов).
                 empireEvents = if (hasSummaryCounters && hasRealOfflinePeriod) {
                     (fresh.empireEvents + EmpireEvent(
-                        id = "evt_${UUID.randomUUID()}",
+                        id = eventId(),
                         timestamp = start,
                         kind = EmpireEventKind.OFFLINE_SUMMARY,
                         title = "ОФЛАЙН: ПРОПУЩЕНО ${summary.elapsedMs / 60_000L} МИН",
@@ -266,7 +267,7 @@ internal class ServerTickResolver(
                     newSlot.upgradeCompletesAt == null && newSlot.level > oldSlot.level && oldSlot.type != null
                 ) {
                     empireEventsToAdd += EmpireEvent(
-                        id = "evt_${UUID.randomUUID()}",
+                        id = eventId(),
                         timestamp = now,
                         kind = EmpireEventKind.BUILDING_COMPLETED,
                         title = "СТРОЙКА: ${oldSlot.type}",
@@ -278,7 +279,7 @@ internal class ServerTickResolver(
             oldPlanet.shipBuildQueue.forEach { oldOrder ->
                 if (oldOrder.completesAt <= now && newPlanet.shipBuildQueue.none { it.orderId == oldOrder.orderId }) {
                     empireEventsToAdd += EmpireEvent(
-                        id = "evt_${UUID.randomUUID()}",
+                        id = eventId(),
                         timestamp = now,
                         kind = EmpireEventKind.SHIP_BUILT,
                         title = "ВЕРФЬ: ${oldOrder.shipType.hull.displayName}",
@@ -290,7 +291,7 @@ internal class ServerTickResolver(
             oldPlanet.troopBuildQueue.forEach { oldOrder ->
                 if (oldOrder.completesAt <= now && newPlanet.troopBuildQueue.none { it.orderId == oldOrder.orderId }) {
                     empireEventsToAdd += EmpireEvent(
-                        id = "evt_${UUID.randomUUID()}",
+                        id = eventId(),
                         timestamp = now,
                         kind = EmpireEventKind.TROOP_BUILT,
                         title = "КАЗАРМА: ${oldOrder.troopType.displayName}",
@@ -335,7 +336,15 @@ internal class ServerTickResolver(
             minDistance = rules.minDistance
         ) ?: return now
         val type = AnomalyType.entries[rng.nextInt(AnomalyType.entries.size)]
-        val anomaly = buildAnomaly(type, systemId, now, spot, balanceConfig = balanceConfig, idPrefix = "anomaly_passive")
+        val anomaly = buildAnomaly(
+            type = type,
+            systemId = systemId,
+            now = now,
+            spot = spot,
+            balanceConfig = balanceConfig,
+            idPrefix = "anomaly_passive",
+            entityId = entityId,
+        )
         anomalies[anomaly.id] = anomaly
         return now
     }

@@ -29,7 +29,6 @@ import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.net.LaunchFleetsRequest
 import com.voidalliances.core.net.RaidAnomalyRequest
-import java.util.UUID
 
 /**
  * Управление флотами, миссиями, ангарами, шаблонами и апгрейдом/ремонтом
@@ -140,7 +139,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
         current.replacePlanet(restored).copy(
             fleets = current.fleets.filterNot { it.missionId == missionId },
             empireEvents = (current.empireEvents + EmpireEvent(
-                id = "evt_${UUID.randomUUID()}",
+                id = ctx.eventId(),
                 timestamp = current.serverTimestamp,
                 kind = EmpireEventKind.MISSION_CANCELLED,
                 title = "ФЛОТ ОТОЗВАН: ${mission.targetName ?: mission.targetId}",
@@ -946,7 +945,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                 // Отметка для пролога: шаг «разведка» не откатывается после возврата.
                 player = current.player.copy(hasDispatchedFleet = true),
                 empireEvents = (current.empireEvents + EmpireEvent(
-                    id = "evt_${UUID.randomUUID()}",
+                    id = ctx.eventId(),
                     timestamp = now,
                     kind = EmpireEventKind.FLEET_LAUNCHED,
                     title = launchTitle,

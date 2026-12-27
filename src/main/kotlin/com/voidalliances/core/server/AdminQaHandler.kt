@@ -14,7 +14,6 @@ import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.raid.ActiveRaid
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RaidResolver
-import java.util.UUID
 import kotlin.random.Random
 
 /**
@@ -110,7 +109,8 @@ internal class AdminQaHandler(private val ctx: ServerContext) {
             now = now,
             spot = spot,
             balanceConfig = ctx.balance(),
-            idPrefix = "anomaly_dev"
+            idPrefix = "anomaly_dev",
+            entityId = ctx.entityId,
         )
         current.copy(anomalies = current.anomalies + anomaly)
     }
@@ -234,7 +234,7 @@ internal class AdminQaHandler(private val ctx: ServerContext) {
         val qaShipTitle = "ВЕРФЬ: ${ShipClass.INTERCEPTOR.displayName}"
         val qaShipEvents = listOf(2, 3, 1).mapIndexed { index, qty ->
             EmpireEvent(
-                id = "evt_${UUID.randomUUID()}",
+                id = ctx.eventId(),
                 timestamp = now - (2 - index) * 1_000L,
                 kind = EmpireEventKind.SHIP_BUILT,
                 title = qaShipTitle,
@@ -277,7 +277,7 @@ internal class AdminQaHandler(private val ctx: ServerContext) {
         if (delayMs == 0L) {
             val outcome = RaidResolver.resolveArrival(colony, power, rules, allyBonus)
             current.replacePlanet(outcome.colony).copy(
-                empireEvents = (current.empireEvents + raidEvent(now, outcome)).takeLast(80)
+                empireEvents = (current.empireEvents + raidEvent(now, outcome, ctx.eventId)).takeLast(80)
             )
         } else {
             val raid = ActiveRaid(
@@ -293,7 +293,13 @@ internal class AdminQaHandler(private val ctx: ServerContext) {
                 activeRaids = current.activeRaids + raid,
                 empireEvents = (
                     current.empireEvents +
-                        warningEvent(now, raid, colony.name, RaidIntel.empireScannerLevel(current.planets, current.player.id))
+                        warningEvent(
+                            now = now,
+                            raid = raid,
+                            planetName = colony.name,
+                            scannerLevel = RaidIntel.empireScannerLevel(current.planets, current.player.id),
+                            eventId = ctx.eventId,
+                        )
                     ).takeLast(80)
             )
         }

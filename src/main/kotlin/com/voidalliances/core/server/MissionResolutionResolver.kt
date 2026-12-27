@@ -36,7 +36,6 @@ import com.voidalliances.core.model.SpyReport
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.raid.PirateCitadelOps
 import com.voidalliances.core.tech.TechTree
-import java.util.UUID
 
 /**
  * Общее изменяемое состояние одного тика разрешения миссий.
@@ -69,6 +68,7 @@ internal class MissionTickScratch(
  */
 internal class MissionResolutionResolver(
     private val combatEngine: CombatEngine,
+    private val eventId: () -> String,
 ) {
 
     fun resolveMissions(scratch: MissionTickScratch) {
@@ -334,7 +334,7 @@ internal class MissionResolutionResolver(
             if (cargoParts.isNotEmpty()) add("ГРУЗ: ${cargoParts.joinToString(" ")}")
         }.joinToString(" · ")
         scratch.empireEventsToAdd += EmpireEvent(
-            id = "evt_${UUID.randomUUID()}",
+            id = eventId(),
             timestamp = now,
             kind = EmpireEventKind.FLEET_RETURNED,
             title = returnTitle,
@@ -401,7 +401,7 @@ internal class MissionResolutionResolver(
             ).player
             scratch.clearedCitadels += citadel.id
             scratch.empireEventsToAdd += EmpireEvent(
-                id = "evt_${UUID.randomUUID()}",
+                id = eventId(),
                 timestamp = now,
                 kind = EmpireEventKind.ANOMALY_RAIDED,
                 title = "ЦИТАДЕЛЬ ВЗЯТА: ${citadel.name.uppercase()}",
@@ -426,7 +426,7 @@ internal class MissionResolutionResolver(
                 scratch.player = warp.state.player
                 warp.state.planets.firstOrNull { it.id == refuge.id }?.let { planets[refuge.id] = it }
                 scratch.empireEventsToAdd += EmpireEvent(
-                    id = "evt_${UUID.randomUUID()}",
+                    id = eventId(),
                     timestamp = now,
                     kind = EmpireEventKind.BATTLE_LOST,
                     title = "АВАРИЙНЫЙ ВАРП: ${refuge.name.uppercase()}",
@@ -436,7 +436,7 @@ internal class MissionResolutionResolver(
                 )
             }
             scratch.empireEventsToAdd += EmpireEvent(
-                id = "evt_${UUID.randomUUID()}",
+                id = eventId(),
                 timestamp = now,
                 kind = EmpireEventKind.ANOMALY_FAILED,
                 title = "ШТУРМ ПРОВАЛЕН: ${citadel.name.uppercase()}",
@@ -502,7 +502,7 @@ internal class MissionResolutionResolver(
             )
             anomalies.remove(targetAnomaly.id)
             scratch.empireEventsToAdd += EmpireEvent(
-                id = "evt_${UUID.randomUUID()}",
+                id = eventId(),
                 timestamp = now,
                 kind = EmpireEventKind.ANOMALY_SCOUTED,
                 title = "РАЗВЕДКА: ${targetAnomaly.type.displayName.uppercase()}",
@@ -591,7 +591,7 @@ internal class MissionResolutionResolver(
                 scratch.player = warp.state.player
                 warp.state.planets.firstOrNull { it.id == refuge.id }?.let { planets[refuge.id] = it }
                 scratch.empireEventsToAdd += EmpireEvent(
-                    id = "evt_${UUID.randomUUID()}",
+                    id = eventId(),
                     timestamp = now,
                     kind = EmpireEventKind.BATTLE_LOST,
                     title = "АВАРИЙНЫЙ ВАРП: ${refuge.name.uppercase()}",
@@ -634,7 +634,7 @@ internal class MissionResolutionResolver(
                 if (targetAnomaly.guaranteedVoidCores > 0L) add("+${targetAnomaly.guaranteedVoidCores} VC")
             }
             scratch.empireEventsToAdd += EmpireEvent(
-                id = "evt_${UUID.randomUUID()}",
+                id = eventId(),
                 timestamp = now,
                 kind = EmpireEventKind.ANOMALY_RAIDED,
                 title = "РЕЙД: ${targetAnomaly.type.displayName.uppercase()}",
@@ -645,7 +645,7 @@ internal class MissionResolutionResolver(
             )
         } else {
             scratch.empireEventsToAdd += EmpireEvent(
-                id = "evt_${UUID.randomUUID()}",
+                id = eventId(),
                 timestamp = now,
                 kind = EmpireEventKind.ANOMALY_FAILED,
                 title = "РЕЙД ПРОВАЛЕН: ${targetAnomaly.type.displayName.uppercase()}",
@@ -724,7 +724,7 @@ internal class MissionResolutionResolver(
                 resources = targetPlanet.resources + orbitMission.cargo
             )
             scratch.empireEventsToAdd += EmpireEvent(
-                id = "evt_${UUID.randomUUID()}",
+                id = eventId(),
                 timestamp = now,
                 kind = EmpireEventKind.DEPLOY_COMPLETED,
                 title = "ПЕРЕБРОСКА НА ${targetPlanet.name.uppercase()}",
@@ -797,7 +797,7 @@ internal class MissionResolutionResolver(
             ).ensureBuildingSlots()
             planets[colonized.id] = colonized
             scratch.empireEventsToAdd += EmpireEvent(
-                id = "evt_${UUID.randomUUID()}",
+                id = eventId(),
                 timestamp = now,
                 kind = EmpireEventKind.COLONIZATION_COMPLETED,
                 title = "КОЛОНИЗАЦИЯ: ${targetPlanet.name.uppercase()}",
@@ -853,7 +853,7 @@ internal class MissionResolutionResolver(
         )
         scratch.player = scratch.player.copy(stellarCredits = scratch.player.stellarCredits + 50L)
         scratch.empireEventsToAdd += EmpireEvent(
-            id = "evt_${UUID.randomUUID()}",
+            id = eventId(),
             timestamp = now,
             kind = EmpireEventKind.SPY_COMPLETED,
             title = "РАЗВЕДКА: ${targetPlanet.name.uppercase()}",
@@ -903,7 +903,7 @@ internal class MissionResolutionResolver(
                 stellarCredits = scratch.player.stellarCredits + 80L + 40L * tradeHubLevel
             )
             scratch.empireEventsToAdd += EmpireEvent(
-                id = "evt_${UUID.randomUUID()}",
+                id = eventId(),
                 timestamp = now,
                 kind = EmpireEventKind.TRANSPORT_COMPLETED,
                 title = "ТРАНСПОРТ: ${targetPlanet.name.uppercase()}",
@@ -1009,7 +1009,7 @@ internal class MissionResolutionResolver(
                 scratch.player = warp.state.player
                 warp.state.planets.firstOrNull { it.id == refuge.id }?.let { planets[refuge.id] = it }
                 scratch.empireEventsToAdd += EmpireEvent(
-                    id = "evt_${UUID.randomUUID()}",
+                    id = eventId(),
                     timestamp = now,
                     kind = EmpireEventKind.BATTLE_LOST,
                     title = "АВАРИЙНЫЙ ВАРП: ${refuge.name.uppercase()}",
@@ -1035,7 +1035,7 @@ internal class MissionResolutionResolver(
             ).player
         }
         scratch.empireEventsToAdd += EmpireEvent(
-            id = "evt_${UUID.randomUUID()}",
+            id = eventId(),
             timestamp = now,
             kind = when {
                 report.isPlanetCaptured -> EmpireEventKind.PLANET_CAPTURED

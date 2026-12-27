@@ -31,7 +31,6 @@ import com.voidalliances.core.raid.ActiveRaid
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RaidResolver
 import com.voidalliances.core.raid.RookieShield
-import java.util.UUID
 import kotlin.random.Random
 
 /** Сколько единиц указанного ресурса лежит на складе. */
@@ -55,9 +54,10 @@ internal fun GameState.withContractEvent(
     title: String,
     detail: String,
     planetId: String?,
+    eventId: () -> String,
 ): GameState = copy(
     empireEvents = (empireEvents + EmpireEvent(
-        id = "evt_${UUID.randomUUID()}",
+        id = eventId(),
         timestamp = now,
         kind = kind,
         title = title,
@@ -74,6 +74,7 @@ internal fun buildAnomaly(
     spot: com.voidalliances.core.economy.EventSpot,
     balanceConfig: BalanceConfig,
     idPrefix: String,
+    entityId: (String) -> String,
 ): SpaceAnomaly {
     val (guard, reward, cores) = when (type) {
         AnomalyType.PIRATE_AMBUSH -> Triple(
@@ -93,7 +94,7 @@ internal fun buildAnomaly(
         )
     }
     return SpaceAnomaly(
-        id = idPrefix + "_" + UUID.randomUUID().toString(),
+        id = entityId(idPrefix),
         systemId = systemId,
         type = type,
         expiresAt = now + balanceConfig.events.ttlMs,
@@ -124,12 +125,13 @@ internal fun warningEvent(
     now: Long,
     raid: ActiveRaid,
     planetName: String? = null,
-    scannerLevel: Int = 0
+    scannerLevel: Int = 0,
+    eventId: () -> String,
 ): EmpireEvent {
     val displayName = (planetName ?: raid.targetPlanetId).uppercase()
     val intel = RaidIntel.report(raid, scannerLevel, now, planetName)
     return EmpireEvent(
-        id = "evt_${UUID.randomUUID()}",
+        id = eventId(),
         timestamp = now,
         kind = EmpireEventKind.PIRATE_RAID_WARNING,
         title = "НАЛЁТ: $displayName",
@@ -139,7 +141,7 @@ internal fun warningEvent(
 }
 
 /** Событие журнала для налёта (ручного и автоматического). */
-internal fun raidEvent(timestamp: Long, outcome: RaidResolver.Outcome): EmpireEvent {
+internal fun raidEvent(timestamp: Long, outcome: RaidResolver.Outcome, eventId: () -> String): EmpireEvent {
     val name = outcome.colony.name.uppercase()
     val detail = if (outcome.repelled) {
         "ЗАЩИТА ${outcome.defense.total} · ПИРАТЫ ${outcome.raidPower} · ПОБЕДА"
@@ -149,7 +151,7 @@ internal fun raidEvent(timestamp: Long, outcome: RaidResolver.Outcome): EmpireEv
             "−${outcome.looted.crystals.toInt()} CRY"
     }
     return EmpireEvent(
-        id = "evt_${UUID.randomUUID()}",
+        id = eventId(),
         timestamp = timestamp,
         kind = EmpireEventKind.PIRATE_RAID,
         title = if (outcome.repelled) "НАЛЁТ ОТРАЖЁН: $name" else "НАЛЁТ ПИРАТОВ: $name",

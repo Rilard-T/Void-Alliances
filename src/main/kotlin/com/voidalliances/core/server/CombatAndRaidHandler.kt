@@ -24,7 +24,6 @@ import com.voidalliances.core.raid.PirateCitadelOps
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RaidResolver
 import com.voidalliances.core.raid.RaidShield
-import java.util.UUID
 import kotlin.random.Random
 
 /**
@@ -93,7 +92,7 @@ internal class CombatAndRaidHandler(private val ctx: ServerContext) {
             raided, colony.systemId, balanceConfig.warpBeacons
         )
         damaged.copy(
-            empireEvents = current.empireEvents + raidEvent(now, outcome)
+            empireEvents = current.empireEvents + raidEvent(now, outcome, ctx.eventId)
         )
     }
 
@@ -233,7 +232,7 @@ internal class CombatAndRaidHandler(private val ctx: ServerContext) {
                 // Отметка для пролога: шаг «разведка» не откатывается после возврата.
                 player = current.player.copy(hasDispatchedFleet = true),
                 empireEvents = (current.empireEvents + EmpireEvent(
-                    id = "evt_${UUID.randomUUID()}",
+                    id = ctx.eventId(),
                     timestamp = now,
                     kind = EmpireEventKind.FLEET_LAUNCHED,
                     title = "ШТУРМ ЦИТАДЕЛИ: ${citadel.name.uppercase()}",
@@ -279,7 +278,7 @@ internal class CombatAndRaidHandler(private val ctx: ServerContext) {
                     colony != null && colony.ownerId == state.player.id -> {
                         val outcome = RaidResolver.resolveArrival(colony, raid.raidPower, rules, allyBonus, state.techTree)
                         planets[colony.id] = outcome.colony
-                        events += raidEvent(raid.arrivesAt, outcome)
+                        events += raidEvent(raid.arrivesAt, outcome, ctx.eventId)
                     }
                 }
             }
@@ -303,7 +302,7 @@ internal class CombatAndRaidHandler(private val ctx: ServerContext) {
                         balanceConfig.homeDefense
                     )
                     if (!outcome.repelled) damagedSystems += colony.systemId
-                    events += raidEvent(raid.arrivesAt, outcome)
+                    events += raidEvent(raid.arrivesAt, outcome, ctx.eventId)
                 }
             }
         }
@@ -352,11 +351,11 @@ internal class CombatAndRaidHandler(private val ctx: ServerContext) {
                             )
                             planets[colony.id] = shielded
                             if (!outcome.repelled) damagedSystems += colony.systemId
-                            events += raidEvent(planned.arrivesAt, outcome)
+                            events += raidEvent(planned.arrivesAt, outcome, ctx.eventId)
                         } else {
                             pending += planned
                             pendingTargets += colony.id
-                            events += warningEvent(now, planned, colony.name, scannerLevel)
+                            events += warningEvent(now, planned, colony.name, scannerLevel, ctx.eventId)
                         }
                         raids++
                     }

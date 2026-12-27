@@ -10,6 +10,7 @@ import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.net.LaunchFleetRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -141,5 +142,114 @@ class ServerDecompositionRegressionTest {
         assertEquals(first.spyReports, second.spyReports)
         assertEquals(first.pirateCitadels, second.pirateCitadels)
         assertEquals(first.player.stellarCredits, second.player.stellarCredits)
+    }
+
+    @Test
+    fun deterministicEventIdsMatchAcrossIdenticalRunsWithoutRandomUuid() = runTest {
+        suspend fun runEventIds(): List<String> {
+            var now = 1_700_000_000_000L
+            var mid = 0
+            var oid = 0
+            val seed = GameStateSeed.newGame(now)
+            val server = LocalAuthoritativeServer(
+                clock = { now },
+                seed = seed,
+                missionIdFactory = { "m_${++mid}" },
+                orderIdFactory = { "o_${++oid}" },
+            )
+            val init = server.getPlayerState()
+            val origin = init.ownedPlanets().first()
+            val target = init.planets.first { it.ownerId != seed.player.id }
+            server.launchFleet(
+                LaunchFleetRequest(
+                    originPlanetId = origin.id,
+                    targetPlanetId = target.id,
+                    missionType = MissionType.SPY,
+                    ships = mapOf(interceptor to 1),
+                )
+            )
+            repeat(8) {
+                now += 120_000L
+                server.getPlayerState()
+            }
+            return server.getPlayerState().empireEvents.map { it.id }
+        }
+
+        val firstIds = runEventIds()
+        val secondIds = runEventIds()
+
+        assertTrue(firstIds.isNotEmpty(), "Ожидались записи в журнале событий")
+        assertEquals(firstIds, secondIds, "Идентичные прогоны должны давать одинаковые event.id")
+        val uuidPattern = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+        assertTrue(
+            firstIds.none { uuidPattern.containsMatchIn(it) },
+            "Журнал не должен содержать случайных UUID, получено: $firstIds"
+        )
+        val numericIds = firstIds.mapNotNull { it.removePrefix("evt_").toLongOrNull() }
+        assertTrue(numericIds.size >= 3, "Ожидались монотонные evt_<N> события сервера, получено: $firstIds")
+        assertEquals(numericIds.sorted(), numericIds, "Серверные event.id должны расти монотонно")
+    }
+
+    @Test
+    fun reloadedSaveGeneratesNonCollidingEventIds() = runTest {
+        val storage = File.createTempFile("starlight_evt_reload_", ".json")
+        storage.delete()
+        try {
+            var now = 1_700_000_000_000L
+            var mid = 0
+            val seed = GameStateSeed.newGame(now)
+
+            val firstServer = LocalAuthoritativeServer(
+                storageFile = storage,
+                clock = { now },
+                seed = seed,
+                missionIdFactory = { "m_${++mid}" },
+            )
+            val origin = firstServer.getPlayerState().ownedPlanets().first()
+            val target = firstServer.getPlayerState().planets.first { it.ownerId != seed.player.id }
+            firstServer.launchFleet(
+                LaunchFleetRequest(
+                    originPlanetId = origin.id,
+                    targetPlanetId = target.id,
+                    missionType = MissionType.SPY,
+                    ships = mapOf(interceptor to 1),
+                )
+            )
+            repeat(6) {
+                now += 120_000L
+                firstServer.getPlayerState()
+            }
+            val beforeIds = firstServer.getPlayerState().empireEvents.map { it.id }
+            assertTrue(beforeIds.isNotEmpty(), "До перезагрузки должны накопиться события журнала")
+            val maxBefore = beforeIds.mapNotNull { it.removePrefix("evt_").toLongOrNull() }.max()
+
+            // Перезагрузка сейва новым экземпляром сервера.
+            val reloadedServer = LocalAuthoritativeServer(
+                storageFile = storage,
+                clock = { now },
+                seed = seed,
+                missionIdFactory = { "m_${++mid}" },
+            )
+            reloadedServer.launchFleet(
+                LaunchFleetRequest(
+                    originPlanetId = origin.id,
+                    targetPlanetId = target.id,
+                    missionType = MissionType.SPY,
+                    ships = mapOf(interceptor to 1),
+                )
+            )
+            val afterIds = reloadedServer.getPlayerState().empireEvents.map { it.id }
+            val addedIds = afterIds.drop(beforeIds.size)
+            val addedNumeric = addedIds.mapNotNull { it.removePrefix("evt_").toLongOrNull() }
+
+            assertTrue(addedNumeric.isNotEmpty(), "После перезагрузки должны добавиться новые evt_<N> события")
+            assertEquals(afterIds.size, afterIds.distinct().size, "Новые event.id не должны конфликтовать со старыми")
+            assertTrue(
+                addedNumeric.all { it > maxBefore },
+                "Новые event.id ($addedIds) должны быть строго больше прежнего максимума ($maxBefore)"
+            )
+        } finally {
+            storage.delete()
+        }
     }
 }

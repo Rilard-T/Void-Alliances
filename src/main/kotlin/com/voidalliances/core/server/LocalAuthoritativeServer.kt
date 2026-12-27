@@ -33,6 +33,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Локальная имитация авторитарного сервера.
@@ -79,6 +80,37 @@ class LocalAuthoritativeServer(
     @Volatile
     private var balanceConfig: BalanceConfig = balanceConfig.sanitized()
 
+    /**
+     * Монотонные детерминированные счётчики ID событий журнала (`evt_<N>`) и
+     * игровых сущностей (`anomaly_*`, `alliance_*`, `msg_*`). Инициализируются
+     * в `init` после `loadOrSeed` и при `resetSession`, чтобы исключить коллизии
+     * после перезагрузки сейва и гарантировать воспроизводимость от `seed`.
+     */
+    private val eventSequence = AtomicLong(0L)
+    private val entitySequence = AtomicLong(0L)
+
+    private fun nextEventId(): String = "evt_${eventSequence.incrementAndGet()}"
+
+    private fun nextEntityId(prefix: String): String = "${prefix}_${entitySequence.incrementAndGet()}"
+
+    private fun seedIdSequences(state: GameState) {
+        val maxEventSeq = state.empireEvents.maxOfOrNull { event ->
+            event.id.removePrefix("evt_").takeIf { it != event.id }?.toLongOrNull() ?: 0L
+        } ?: 0L
+        eventSequence.set(maxOf(maxEventSeq, state.empireEvents.size.toLong()))
+
+        val maxAnomalySeq = state.anomalies.maxOfOrNull { trailingNumericId(it.id) } ?: 0L
+        val maxAllianceSeq = state.alliances.maxOfOrNull { trailingNumericId(it.id) } ?: 0L
+        val maxMessageSeq = state.alliances.flatMap { it.messages }.maxOfOrNull { trailingNumericId(it.id) } ?: 0L
+        val existingEntityCount = state.anomalies.size.toLong() +
+            state.alliances.size.toLong() +
+            state.alliances.sumOf { it.messages.size.toLong() }
+        entitySequence.set(maxOf(maxAnomalySeq, maxAllianceSeq, maxMessageSeq, existingEntityCount))
+    }
+
+    private fun trailingNumericId(id: String): Long =
+        id.substringAfterLast('_', missingDelimiterValue = "").toLongOrNull() ?: 0L
+
     // Единый контекст и доменные обработчики: создаются до init-блока, так как
     // офлайн-догон вызывает `tickResolver` и `profileAndAllianceHandler.applyPrologue`.
     private val serverContext = ServerContext(
@@ -88,6 +120,8 @@ class LocalAuthoritativeServer(
         updateBalance = ::setLiveBalanceConfig,
         orderId = orderIdFactory,
         missionId = missionIdFactory,
+        eventId = { this.nextEventId() },
+        entityId = { prefix -> this.nextEntityId(prefix) },
         advance = { state, realNow, extraElapsedMs ->
             advance(state, realNow, extraElapsedMs)
         },
@@ -103,6 +137,8 @@ class LocalAuthoritativeServer(
     private val tickResolver = ServerTickResolver(
         balance = { this.balanceConfig },
         combatEngine = combatEngine,
+        eventId = { this.nextEventId() },
+        entityId = { prefix -> this.nextEntityId(prefix) },
         launchFleet = fleetAndMissionHandler::launchFleetLocked,
         maybePirateRaid = combatAndRaidHandler::maybePirateRaid,
         applyPrologue = profileAndAllianceHandler::applyPrologue,
@@ -151,6 +187,7 @@ class LocalAuthoritativeServer(
 
     init {
         val initial = loadOrSeed(storageFile, json, seed, this.balanceConfig)
+        seedIdSequences(initial)
         val start = clock()
         val offlineElapsed = (start - initial.serverTimestamp).coerceAtLeast(0L)
         // Сразу догоняем время чанками из BalanceConfig: `advance` ограничивает dt,
@@ -191,6 +228,7 @@ class LocalAuthoritativeServer(
     override suspend fun resetSession(): GameState = mutex.withLock {
         val now = clock()
         val seed = GameStateSeed.newGame(now)
+        seedIdSequences(seed)
         val fresh = advance(seed, now)
         lastRealNow = now
         offlineElapsedMs = 0L

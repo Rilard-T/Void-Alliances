@@ -19,7 +19,6 @@ import com.voidalliances.core.model.ShipyardRules
 import com.voidalliances.core.model.TroopBuildOrder
 import com.voidalliances.core.model.TroopCatalog
 import com.voidalliances.core.model.TroopType
-import java.util.UUID
 
 /**
  * Постройки, верфи и производство (Шаг 3 рефакторинга: 1-в-1 перенос из
@@ -217,7 +216,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
         )
         current.replacePlanet(updated).copy(
             empireEvents = current.empireEvents + EmpireEvent(
-                id = "evt_${UUID.randomUUID()}",
+                id = ctx.eventId(),
                 timestamp = now,
                 kind = EmpireEventKind.COLONY_REPAIRED,
                 title = "РЕМОНТ КОЛОНИИ: ${planet.name.uppercase()}",
@@ -249,7 +248,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
             .replacePlanet(updatedPlanet)
             .copy(player = current.player.copy(voidCores = current.player.voidCores - coreCost))
             .copy(empireEvents = current.empireEvents + EmpireEvent(
-                id = "evt_${UUID.randomUUID()}",
+                id = ctx.eventId(),
                 timestamp = now,
                 kind = EmpireEventKind.BUILDING_COMPLETED,
                 title = "СТРОЙКА (УСКОРЕНИЕ): ${slotType}",
@@ -454,7 +453,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
                 )
                 .copy(player = current.player.copy(voidCores = current.player.voidCores - coreCost))
                 .copy(empireEvents = current.empireEvents + EmpireEvent(
-                    id = "evt_${UUID.randomUUID()}",
+                    id = ctx.eventId(),
                     timestamp = now,
                     kind = EmpireEventKind.SHIP_BUILT,
                     title = "ВЕРФЬ (УСКОРЕНИЕ): ${order.shipType.hull.displayName}",
@@ -482,7 +481,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
                 )
                 .copy(player = current.player.copy(voidCores = current.player.voidCores - coreCost))
                 .copy(empireEvents = current.empireEvents + EmpireEvent(
-                    id = "evt_${UUID.randomUUID()}",
+                    id = ctx.eventId(),
                     timestamp = now,
                     kind = EmpireEventKind.TROOP_BUILT,
                     title = "КАЗАРМА (УСКОРЕНИЕ): ${order.troopType.displayName}",

@@ -17,6 +17,8 @@ import com.voidalliances.core.model.GameState
  *   `orderIdFactory` по-прежнему является приватным параметром фасада.
  * @param missionId генератор id миссий (тот же, что у фасада);
  *   `missionIdFactory` по-прежнему является приватным параметром фасада.
+ * @param eventId монотонный детерминированный генератор id событий журнала (`evt_<N>`).
+ * @param entityId монотонный детерминированный генератор id сущностей (`<prefix>_<N>`).
  * @param advance мост к `LocalAuthoritativeServer.advance(...)` для досрочного
  *   завершения фаз миссии (`collectMission`); `lastRealNow` и `timeScale`
  *   остаются приватными полями фасада.
@@ -30,6 +32,8 @@ internal class ServerContext(
     val updateBalance: (BalanceConfig) -> Unit,
     val orderId: () -> String,
     val missionId: () -> String,
+    val eventId: () -> String,
+    val entityId: (String) -> String,
     val advance: (state: GameState, realNow: Long, extraElapsedMs: Long) -> GameState,
     /**
      * Мост к приватному `LocalAuthoritativeServer.mutate(...)`: та же сигнатура

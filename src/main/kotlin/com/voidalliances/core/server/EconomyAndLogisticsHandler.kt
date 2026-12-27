@@ -119,7 +119,15 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
             minDistance = ctx.balance().events.minDistance
         ) ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Свободных точек в системе нет")
         val type = AnomalyType.entries[Random(seed).nextInt(AnomalyType.entries.size)]
-        val anomaly = buildAnomaly(type, systemId, now, spot, balanceConfig = ctx.balance(), idPrefix = "anomaly_scan")
+        val anomaly = buildAnomaly(
+            type = type,
+            systemId = systemId,
+            now = now,
+            spot = spot,
+            balanceConfig = ctx.balance(),
+            idPrefix = "anomaly_scan",
+            entityId = ctx.entityId,
+        )
         current.copy(
             anomalies = current.anomalies + anomaly,
             eventScanCooldowns = current.eventScanCooldowns + (systemId to now + ctx.balance().events.scannerCooldownMs)
@@ -189,6 +197,7 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
                 detail = "${delivery.contract.broker.displayName} · +${delivery.reputationGain} РЕПУТАЦИИ · " +
                     "+${delivery.rewardVoidCores} VC",
                 planetId = planet.id,
+                eventId = ctx.eventId,
             )
         }
         next
@@ -208,6 +217,7 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
                 (Contracts.declineCooldownMs(board.standingFor(offer.broker).reputation) / 60_000L)
             } МИН · ДОСТАВЛЕННОЕ НЕ ВОЗВРАЩАЕТСЯ",
             planetId = null,
+            eventId = ctx.eventId,
         )
     }
 

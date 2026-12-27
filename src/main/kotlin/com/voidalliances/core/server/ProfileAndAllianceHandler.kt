@@ -16,7 +16,6 @@ import com.voidalliances.core.model.GameState
 import com.voidalliances.core.tutorial.Prologue
 import com.voidalliances.core.tutorial.PrologueStep
 import com.voidalliances.core.tutorial.PrologueTracker
-import java.util.UUID
 
 /**
  * Профиль игрока, альянсы и пролог (Шаг 2 рефакторинга: 1-в-1 перенос из
@@ -78,7 +77,7 @@ internal class ProfileAndAllianceHandler(private val ctx: ServerContext) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Тег альянса уже занят")
         }
         val rawAlliance = Alliance(
-            id = "alliance_${UUID.randomUUID()}",
+            id = ctx.entityId("alliance"),
             name = cleanName,
             tag = cleanTag,
             leaderId = current.player.id,
@@ -162,7 +161,7 @@ internal class ProfileAndAllianceHandler(private val ctx: ServerContext) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Сообщение не может быть пустым")
         }
         val message = AllianceMessage(
-            id = "msg_${UUID.randomUUID()}",
+            id = ctx.entityId("msg"),
             senderId = current.player.id,
             senderName = current.player.nickname,
             text = clean,
