@@ -118,6 +118,7 @@ class StarSystemRenderer(
         val spaceBg = GlProgram(Shaders.SPACE_BG_VERT, Shaders.SPACE_BG_FRAG)
         val star = GlProgram(Shaders.STAR_VERT, Shaders.STAR_FRAG)
         val planet = GlProgram(Shaders.PLANET_VERT, Shaders.PLANET_FRAG)
+        val clouds = GlProgram(Shaders.CLOUD_VERT, Shaders.CLOUD_FRAG)
         val atmosphere = GlProgram(Shaders.ATMOSPHERE_VERT, Shaders.ATMOSPHERE_FRAG)
         val ring = GlProgram(Shaders.RING_VERT, Shaders.RING_FRAG)
         val glow = GlProgram(Shaders.GLOW_VERT, Shaders.GLOW_FRAG)
@@ -130,6 +131,7 @@ class StarSystemRenderer(
             spaceBg.delete()
             star.delete()
             planet.delete()
+            clouds.delete()
             atmosphere.delete()
             ring.delete()
             glow.delete()
@@ -1021,6 +1023,7 @@ class StarSystemRenderer(
         val spaceBgProgram = progs.spaceBg
         val starProgram = progs.star
         val planetProgram = progs.planet
+        val cloudProgram = progs.clouds
         val atmosphereProgram = progs.atmosphere
         val ringProgram = progs.ring
         val shipProgram = progs.ship
@@ -1568,11 +1571,25 @@ class StarSystemRenderer(
             planetProgram.setVec3("uAtmosphere", currentAccent.r, currentAccent.g, currentAccent.b)
             val textures = texturesFor(renderPlanet)
             val dayMap = textureProvider.texture(textures.dayMap)
-            val emissiveMap = textures.emissiveMap?.let(textureProvider::texture)
-            val specularMap = textures.specularMap?.let(textureProvider::texture)
+            val normalMap = textures.normalMap?.let(textureProvider::texture)
+            val maskMap = textures.maskMap?.let(textureProvider::texture)
             planetProgram.setInt("uHasTexture", if (dayMap != null) 1 else 0)
-            planetProgram.setInt("uHasEmissive", if (emissiveMap != null) 1 else 0)
-            planetProgram.setInt("uHasSpecular", if (specularMap != null) 1 else 0)
+            planetProgram.setInt("uHasNormal", if (normalMap != null) 1 else 0)
+            planetProgram.setInt("uHasMask", if (maskMap != null) 1 else 0)
+            planetProgram.setInt("uIsColonized", if (textures.isColonized) 1 else 0)
+            planetProgram.setFloat("uNormalStrength", textures.normalStrength)
+            planetProgram.setVec3(
+                "uColonyLightColor",
+                textures.colonyLightColor.first,
+                textures.colonyLightColor.second,
+                textures.colonyLightColor.third,
+            )
+            planetProgram.setVec3(
+                "uNaturalGlowColor",
+                textures.naturalGlowColor.first,
+                textures.naturalGlowColor.second,
+                textures.naturalGlowColor.third,
+            )
             // [V25-01] На БАЗЕ уважаем ручной пресет свечения из настроек.
             val baseEmissive = if (baseStyled) PlanetLightSettings.emissive else 1f
             planetProgram.setFloat("uEmissiveStrength", textures.emissiveStrength * baseEmissive)
@@ -1582,13 +1599,13 @@ class StarSystemRenderer(
                 planetProgram.setInt("uDayMap", 0)
                 dayMap.bind(0)
             }
-            if (emissiveMap != null) {
-                planetProgram.setInt("uEmissiveMap", 1)
-                emissiveMap.bind(1)
+            if (normalMap != null) {
+                planetProgram.setInt("uNormalMap", 1)
+                normalMap.bind(1)
             }
-            if (specularMap != null) {
-                planetProgram.setInt("uSpecularMap", 2)
-                specularMap.bind(2)
+            if (maskMap != null) {
+                planetProgram.setInt("uMaskMap", 2)
+                maskMap.bind(2)
             }
             meshCache.get(MeshKeys.PLANET).draw()
 
@@ -1636,6 +1653,40 @@ class StarSystemRenderer(
                 drawBeam(axisStart, axisEnd, 0.018f, currentAccent, 0.55f * axisBlend, vpMatrix)
             }
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+            // Drifting 3D cloud shell for planets with an atmosphere cloud layer.
+            val cloudTex = texturesFor(planet).cloudMap?.let(textureProvider::texture)
+            if (cloudTex != null) {
+                GLES30.glEnable(GLES30.GL_CULL_FACE)
+                GLES30.glCullFace(GLES30.GL_BACK)
+                GLES30.glDepthMask(false)
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                Matrix.setIdentityM(planetModel, 0)
+                Matrix.translateM(planetModel, 0, px, py, pz)
+                val cloudRadius = planetRenderRadius(baseStyled, baseBlend) * 1.016f
+                Matrix.scaleM(planetModel, 0, cloudRadius, cloudRadius, cloudRadius)
+                Matrix.rotateM(planetModel, 0, tiltDeg, 1f, 0f, 0f)
+                val cloudSpin = ((now % 240_000L) / 240_000f) * 360f + ((planet.id.hashCode() and 0xff) * 1.4f)
+                Matrix.rotateM(planetModel, 0, cloudSpin, 0f, 1f, 0f)
+                Matrix.multiplyMM(atmosphereMvp, 0, vpMatrix, 0, planetModel, 0)
+                val cln = sqrt(px * px + py * py + pz * pz).coerceAtLeast(1e-3f)
+                val cBlend = if (baseStyled) smoothstep01(baseBlend) else 0f
+                val cLx = (-px / cln) + (heroLightDir[0] - (-px / cln)) * cBlend
+                val cLy = (-py / cln) + (heroLightDir[1] - (-py / cln)) * cBlend
+                val cLz = (-pz / cln) + (heroLightDir[2] - (-pz / cln)) * cBlend
+                val cLen = sqrt(cLx * cLx + cLy * cLy + cLz * cLz).coerceAtLeast(1e-4f)
+                cloudProgram.use()
+                cloudProgram.setMat4("uMvp", atmosphereMvp)
+                cloudProgram.setMat4("uModel", planetModel)
+                cloudProgram.setVec3("uLightDir", cLx / cLen, cLy / cLen, cLz / cLen)
+                cloudProgram.setFloat("uOpacity", 0.78f)
+                cloudProgram.setInt("uCloudMap", 0)
+                cloudTex.bind(0)
+                meshCache.get(MeshKeys.PLANET).draw()
+                GLES30.glDepthMask(true)
+                GLES30.glDisable(GLES30.GL_CULL_FACE)
+            }
 
             // Atmosphere halo for owned planets.
             if (planet.ownerId != null) {

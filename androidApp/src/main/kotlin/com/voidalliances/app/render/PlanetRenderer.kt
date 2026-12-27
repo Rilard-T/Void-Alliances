@@ -43,6 +43,7 @@ class PlanetRenderer(
     private val planetTextures = PlanetTextureCatalog.forPlanet(biome, ownerId, capitalFaction, planetId)
 
     private var planetProgram: GlProgram? = null
+    private var cloudProgram: GlProgram? = null
     private var atmosphereProgram: GlProgram? = null
     private var starfieldProgram: GlProgram? = null
     private var shipProgram: GlProgram? = null
@@ -161,6 +162,7 @@ class PlanetRenderer(
         meshCache.clear()
         textureProvider.clear()
         planetProgram = GlProgram(Shaders.PLANET_VERT, Shaders.PLANET_FRAG)
+        cloudProgram = GlProgram(Shaders.CLOUD_VERT, Shaders.CLOUD_FRAG)
         atmosphereProgram = GlProgram(Shaders.ATMOSPHERE_VERT, Shaders.ATMOSPHERE_FRAG)
         starfieldProgram = GlProgram(Shaders.STARFIELD_VERT, Shaders.STARFIELD_FRAG)
         shipProgram = GlProgram(Shaders.SHIP_VERT, Shaders.SHIP_FRAG)
@@ -308,6 +310,32 @@ class PlanetRenderer(
         bindPlanetTextures(planetProg)
         meshCache.get(MeshKeys.PLANET).draw()
 
+        // Drifting 3D cloud shell over planet surface.
+        val cloudTex = planetTextures.cloudMap?.let(textureProvider::texture)
+        val cProg = cloudProgram
+        if (cloudTex != null && cProg != null) {
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glEnable(GLES30.GL_CULL_FACE)
+            GLES30.glCullFace(GLES30.GL_BACK)
+            GLES30.glDepthMask(false)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            System.arraycopy(modelMatrix, 0, atmosphereModel, 0, 16)
+            Matrix.scaleM(atmosphereModel, 0, 1.016f, 1.016f, 1.016f)
+            val driftDeg = ((System.currentTimeMillis() % 240_000L) / 240_000f) * 360f
+            Matrix.rotateM(atmosphereModel, 0, driftDeg, 0f, 1f, 0f)
+            Matrix.multiplyMM(atmosphereMvp, 0, vpMatrix, 0, atmosphereModel, 0)
+            cProg.use()
+            cProg.setMat4("uMvp", atmosphereMvp)
+            cProg.setMat4("uModel", atmosphereModel)
+            cProg.setVec3("uLightDir", ld[0], ld[1], ld[2])
+            cProg.setFloat("uOpacity", 0.78f)
+            cProg.setInt("uCloudMap", 0)
+            cloudTex.bind(0)
+            meshCache.get(MeshKeys.PLANET).draw()
+            GLES30.glDepthMask(true)
+            GLES30.glDisable(GLES30.GL_CULL_FACE)
+        }
+
         // Atmosphere halo: cull front faces so only the limb glows.
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glCullFace(GLES30.GL_FRONT)
@@ -377,26 +405,40 @@ class PlanetRenderer(
         }
     }
 
-    /** Binds the day/night/specular maps for this planet and toggles the shader texture path. */
+    /** Binds the albedo/normal/mask maps for this planet and toggles the shader texture path. */
     private fun bindPlanetTextures(program: GlProgram) {
         val dayMap = textureProvider.texture(planetTextures.dayMap)
-        val emissiveMap = planetTextures.emissiveMap?.let(textureProvider::texture)
-        val specularMap = planetTextures.specularMap?.let(textureProvider::texture)
+        val normalMap = planetTextures.normalMap?.let(textureProvider::texture)
+        val maskMap = planetTextures.maskMap?.let(textureProvider::texture)
         program.setInt("uHasTexture", if (dayMap != null) 1 else 0)
-        program.setInt("uHasEmissive", if (emissiveMap != null) 1 else 0)
-        program.setInt("uHasSpecular", if (specularMap != null) 1 else 0)
+        program.setInt("uHasNormal", if (normalMap != null) 1 else 0)
+        program.setInt("uHasMask", if (maskMap != null) 1 else 0)
+        program.setInt("uIsColonized", if (planetTextures.isColonized) 1 else 0)
+        program.setFloat("uNormalStrength", planetTextures.normalStrength)
+        program.setVec3(
+            "uColonyLightColor",
+            planetTextures.colonyLightColor.first,
+            planetTextures.colonyLightColor.second,
+            planetTextures.colonyLightColor.third,
+        )
+        program.setVec3(
+            "uNaturalGlowColor",
+            planetTextures.naturalGlowColor.first,
+            planetTextures.naturalGlowColor.second,
+            planetTextures.naturalGlowColor.third,
+        )
         program.setFloat("uEmissiveStrength", planetTextures.emissiveStrength * PlanetLightSettings.emissive)
         if (dayMap != null) {
             program.setInt("uDayMap", 0)
             dayMap.bind(0)
         }
-        if (emissiveMap != null) {
-            program.setInt("uEmissiveMap", 1)
-            emissiveMap.bind(1)
+        if (normalMap != null) {
+            program.setInt("uNormalMap", 1)
+            normalMap.bind(1)
         }
-        if (specularMap != null) {
-            program.setInt("uSpecularMap", 2)
-            specularMap.bind(2)
+        if (maskMap != null) {
+            program.setInt("uMaskMap", 2)
+            maskMap.bind(2)
         }
     }
 
@@ -550,6 +592,7 @@ class PlanetRenderer(
         textureProvider.release()
         starfieldMesh = null
         planetProgram?.delete(); planetProgram = null
+        cloudProgram?.delete(); cloudProgram = null
         atmosphereProgram?.delete(); atmosphereProgram = null
         starfieldProgram?.delete(); starfieldProgram = null
         shipProgram?.delete(); shipProgram = null

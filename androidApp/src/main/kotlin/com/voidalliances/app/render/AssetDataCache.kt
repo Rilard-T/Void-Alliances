@@ -124,8 +124,9 @@ object AssetDataCache {
                 planets.forEach { planet ->
                     val textures = PlanetTextureCatalog.forPlanet(planet)
                     getOrLoadBitmap(assets, textures.dayMap)
-                    textures.emissiveMap?.let { getOrLoadBitmap(assets, it) }
-                    textures.specularMap?.let { getOrLoadBitmap(assets, it) }
+                    textures.normalMap?.let { getOrLoadBitmap(assets, it) }
+                    textures.maskMap?.let { getOrLoadBitmap(assets, it) }
+                    textures.cloudMap?.let { getOrLoadBitmap(assets, it) }
                 }
             }.onFailure { error ->
                 Log.w(TAG, "Planet texture preload failed: $error")
@@ -179,8 +180,14 @@ object AssetDataCache {
      * degrades to the bundled asset instead of failing the scene.
      */
     private fun decodeBitmap(assets: AssetManager, assetPath: String): Bitmap? {
+        // Cloud RGBA maps and 8-bit data maps (normals, packed RGB masks) require
+        // full ARGB_8888 precision; opaque diffuse maps stay compact in RGB_565.
+        val needsFullPrecision = assetPath.contains("clouds_") ||
+            assetPath.endsWith("_mask.webp") ||
+            assetPath.endsWith("_normal.webp")
         val options = BitmapFactory.Options().apply {
-            inPreferredConfig = Bitmap.Config.RGB_565
+            inPreferredConfig = if (needsFullPrecision) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
+            inScaled = false
             inMutable = false
         }
         val cached = runCatching { otaSource?.open(assetPath) }.getOrNull()

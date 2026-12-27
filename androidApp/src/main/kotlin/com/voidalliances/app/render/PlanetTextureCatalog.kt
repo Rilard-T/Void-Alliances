@@ -5,42 +5,92 @@ import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.Planet
 
 /**
- * Day + night + optional specular map set for a planet sphere.
+ * Baked 2K/1K WebP map set for a planet sphere (Phase 2 pipeline).
  *
- * @property dayMap equirectangular 2:1 diffuse map under `ota-assets/textures/planets/`.
- * @property emissiveMap night lights / lava fissures / bioluminescence overlay, if present.
- * @property emissiveStrength additive glow scale used by the planet shader.
- * @property specularMap grayscale ocean/ice reflectivity mask, if present.
+ * @property dayMap equirectangular 2048x1024 WebP diffuse map under `ota-assets/textures/planets/`.
+ * @property normalMap tangent-space OpenGL (+Y up) 1024x512 WebP normal map, if present.
+ * @property maskMap packed lossless 1024x512 RGB WebP mask:
+ *   - `R`: water/ice/acid specular reflectivity
+ *   - `G`: colonized night lights (enabled by [isColonized], tinted by [colonyLightColor])
+ *   - `B`: natural emissive (volcanic lava / toxic calderas, tinted by [naturalGlowColor])
+ * @property cloudMap optional seamless 2048x1024 RGBA WebP cloud layer (`clouds_earthlike.webp` / `clouds_dense.webp`).
  */
 data class PlanetTextures(
     val dayMap: String,
-    val emissiveMap: String? = null,
+    val normalMap: String? = null,
+    val maskMap: String? = null,
+    val cloudMap: String? = null,
+    val isColonized: Boolean = false,
     val emissiveStrength: Float = 1.6f,
-    val specularMap: String? = null,
-)
+    val normalStrength: Float = 1.0f,
+    val colonyLightColor: Triple<Float, Float, Float> = COLONY_GOLD,
+    val naturalGlowColor: Triple<Float, Float, Float> = LAVA_ORANGE,
+) {
+    companion object {
+        val COLONY_GOLD = Triple(1.00f, 0.84f, 0.48f)
+        val COLONY_VESPERA = Triple(0.64f, 0.88f, 1.00f)
+        val COLONY_XYLAR = Triple(0.76f, 1.00f, 0.36f)
+        val COLONY_AMBER = Triple(1.00f, 0.74f, 0.36f)
+        val LAVA_ORANGE = Triple(1.00f, 0.28f, 0.03f)
+        val TOXIC_LIME = Triple(0.56f, 1.00f, 0.16f)
+    }
+}
 
 /**
- * Maps a planet to the baked texture set shipped in `ota-assets/textures/planets`.
+ * Maps a planet to the 22-world baked WebP texture set shipped in `ota-assets/textures/planets`.
  *
  * - faction capitals (`AEGIS`, `VESPERA`, `XYLAR`) use dedicated homeworld maps;
  * - neutral and colonized worlds deterministically pick a biome variant from `planet.id`
  *   using FNV-1a (100% deterministic from seed), preserving identical visuals across clients/saves;
- * - gas giants and toxic worlds fall back to their retained biome maps.
+ * - clouds are assigned per biome (`clouds_earthlike.webp` for terran/oceanic/rocky-ocean/ice,
+ *   `clouds_dense.webp` for toxic/xylar).
  */
 object PlanetTextureCatalog {
 
     private const val ROOT = "textures/planets/"
+    private const val CLOUDS_EARTHLIKE = "${ROOT}clouds_earthlike.webp"
+    private const val CLOUDS_DENSE = "${ROOT}clouds_dense.webp"
 
     private val TERRAN_VARIANTS = listOf("planet_oceanic_01", "planet_oceanic_02")
     private val VOLCANIC_VARIANTS = listOf("planet_volcanic_01", "planet_volcanic_02", "planet_volcanic_03")
     private val ICE_VARIANTS = listOf("planet_ice_crystal_01", "planet_ice_crystal_02")
     private val CRYSTAL_VARIANTS = listOf("planet_ice_crystal_02", "planet_ice_crystal_01")
-    private val DESERT_VARIANTS = listOf("planet_rocky_mineral_01", "planet_rocky_mineral_02")
+    private val DESERT_VARIANTS = listOf(
+        "planet_desert_canyon_01",
+        "planet_rocky_mineral_01",
+        "planet_rocky_mineral_02",
+    )
     private val BARREN_VARIANTS = listOf(
         "planet_barren_lunar_01",
         "planet_barren_lunar_02",
         "planet_barren_iron_rust_01",
         "planet_barren_iron_graphite_02",
+    )
+    private val TOXIC_VARIANTS = listOf("planet_toxic_01", "planet_toxic_02")
+    private val GAS_GIANT_VARIANTS = listOf(
+        "planet_gas_giant_01",
+        "planet_gas_giant_02",
+        "planet_gas_giant_03",
+    )
+
+    private fun pack(
+        stem: String,
+        cloudMap: String? = null,
+        isColonized: Boolean = false,
+        emissiveStrength: Float = 1.6f,
+        normalStrength: Float = 1.0f,
+        colonyLightColor: Triple<Float, Float, Float> = PlanetTextures.COLONY_GOLD,
+        naturalGlowColor: Triple<Float, Float, Float> = PlanetTextures.LAVA_ORANGE,
+    ): PlanetTextures = PlanetTextures(
+        dayMap = "${ROOT}${stem}_albedo.webp",
+        normalMap = if (normalStrength > 0f) "${ROOT}${stem}_normal.webp" else null,
+        maskMap = "${ROOT}${stem}_mask.webp",
+        cloudMap = cloudMap,
+        isColonized = isColonized,
+        emissiveStrength = emissiveStrength,
+        normalStrength = normalStrength,
+        colonyLightColor = colonyLightColor,
+        naturalGlowColor = naturalGlowColor,
     )
 
     fun forPlanet(planet: Planet): PlanetTextures =
@@ -54,29 +104,33 @@ object PlanetTextureCatalog {
     ): PlanetTextures {
         if (capitalFaction != null) {
             return when (capitalFaction) {
-                Faction.AEGIS -> PlanetTextures(
-                    dayMap = "${ROOT}planet_aegis_homeworld.png",
-                    emissiveMap = "${ROOT}planet_aegis_emissive.png",
-                    emissiveStrength = 1.9f,
-                    specularMap = "${ROOT}planet_aegis_specular.png",
+                Faction.AEGIS -> pack(
+                    stem = "planet_home_aegis",
+                    cloudMap = CLOUDS_EARTHLIKE,
+                    isColonized = true,
+                    emissiveStrength = 1.85f,
+                    colonyLightColor = PlanetTextures.COLONY_GOLD,
                 )
-                Faction.VESPERA -> PlanetTextures(
-                    dayMap = "${ROOT}planet_vespera_homeworld.png",
-                    emissiveMap = "${ROOT}planet_vespera_emissive.png",
-                    emissiveStrength = 1.9f,
-                    specularMap = "${ROOT}planet_vespera_specular.png",
+                Faction.VESPERA -> pack(
+                    stem = "planet_home_vespera",
+                    cloudMap = CLOUDS_EARTHLIKE,
+                    isColonized = true,
+                    emissiveStrength = 1.85f,
+                    colonyLightColor = PlanetTextures.COLONY_VESPERA,
                 )
-                Faction.XYLAR -> PlanetTextures(
-                    dayMap = "${ROOT}planet_xylar_homeworld.png",
-                    emissiveMap = "${ROOT}planet_xylar_emissive.png",
-                    emissiveStrength = 2.0f,
-                    specularMap = null,
+                Faction.XYLAR -> pack(
+                    stem = "planet_home_xylar",
+                    cloudMap = CLOUDS_DENSE,
+                    isColonized = true,
+                    emissiveStrength = 1.90f,
+                    colonyLightColor = PlanetTextures.COLONY_XYLAR,
+                    naturalGlowColor = PlanetTextures.TOXIC_LIME,
                 )
-                Faction.PIRATES -> PlanetTextures(
-                    dayMap = "${ROOT}planet_barren_iron_graphite_02.png",
-                    emissiveMap = "${ROOT}planet_barren_iron_graphite_02_colonized_emissive.png",
-                    emissiveStrength = 1.5f,
-                    specularMap = null,
+                Faction.PIRATES -> pack(
+                    stem = "planet_barren_iron_graphite_02",
+                    isColonized = true,
+                    emissiveStrength = 1.50f,
+                    colonyLightColor = PlanetTextures.COLONY_AMBER,
                 )
             }
         }
@@ -85,70 +139,83 @@ object PlanetTextureCatalog {
         return when (biome) {
             Biome.TERRAN -> {
                 val stem = pickVariant(TERRAN_VARIANTS, variantSeed)
-                PlanetTextures(
-                    dayMap = "${ROOT}$stem.png",
-                    emissiveMap = if (colonized) "${ROOT}${stem}_colonized_emissive.png" else null,
-                    emissiveStrength = if (colonized) 1.55f else 1.0f,
-                    specularMap = "${ROOT}${stem}_specular.png",
+                pack(
+                    stem = stem,
+                    cloudMap = CLOUDS_EARTHLIKE,
+                    isColonized = colonized,
+                    emissiveStrength = if (colonized) 1.60f else 1.0f,
+                    colonyLightColor = PlanetTextures.COLONY_GOLD,
                 )
             }
             Biome.VOLCANIC -> {
                 val stem = pickVariant(VOLCANIC_VARIANTS, variantSeed)
-                PlanetTextures(
-                    dayMap = "${ROOT}$stem.png",
-                    emissiveMap = "${ROOT}${stem}_emissive.png",
-                    emissiveStrength = if (colonized) 1.65f else 1.35f,
-                    specularMap = null,
+                pack(
+                    stem = stem,
+                    isColonized = colonized,
+                    emissiveStrength = if (colonized) 1.65f else 1.45f,
+                    colonyLightColor = PlanetTextures.COLONY_AMBER,
+                    naturalGlowColor = PlanetTextures.LAVA_ORANGE,
                 )
             }
             Biome.ICE -> {
                 val stem = pickVariant(ICE_VARIANTS, variantSeed)
-                PlanetTextures(
-                    dayMap = "${ROOT}$stem.png",
-                    emissiveMap = "${ROOT}${stem}_emissive.png",
-                    emissiveStrength = if (colonized) 1.35f else 0.90f,
-                    specularMap = "${ROOT}${stem}_specular.png",
+                pack(
+                    stem = stem,
+                    cloudMap = if (stem == "planet_ice_crystal_01") CLOUDS_EARTHLIKE else null,
+                    isColonized = colonized,
+                    emissiveStrength = if (colonized) 1.50f else 1.0f,
+                    colonyLightColor = PlanetTextures.COLONY_VESPERA,
                 )
             }
             Biome.CRYSTAL -> {
                 val stem = pickVariant(CRYSTAL_VARIANTS, variantSeed)
-                PlanetTextures(
-                    dayMap = "${ROOT}$stem.png",
-                    emissiveMap = "${ROOT}${stem}_emissive.png",
-                    emissiveStrength = if (colonized) 1.85f else 1.55f,
-                    specularMap = "${ROOT}${stem}_specular.png",
+                pack(
+                    stem = stem,
+                    isColonized = colonized,
+                    emissiveStrength = if (colonized) 1.60f else 1.0f,
+                    colonyLightColor = PlanetTextures.COLONY_VESPERA,
                 )
             }
             Biome.DESERT -> {
                 val stem = pickVariant(DESERT_VARIANTS, variantSeed)
-                PlanetTextures(
-                    dayMap = "${ROOT}$stem.png",
-                    emissiveMap = if (colonized) "${ROOT}${stem}_colonized_emissive.png" else null,
+                val hasOceans = stem.startsWith("planet_rocky_mineral_")
+                pack(
+                    stem = stem,
+                    cloudMap = if (hasOceans) CLOUDS_EARTHLIKE else null,
+                    isColonized = colonized,
                     emissiveStrength = if (colonized) 1.55f else 1.0f,
-                    specularMap = "${ROOT}${stem}_specular.png",
+                    colonyLightColor = PlanetTextures.COLONY_AMBER,
                 )
             }
             Biome.BARREN -> {
                 val stem = pickVariant(BARREN_VARIANTS, variantSeed)
-                PlanetTextures(
-                    dayMap = "${ROOT}$stem.png",
-                    emissiveMap = if (colonized) "${ROOT}${stem}_colonized_emissive.png" else null,
+                pack(
+                    stem = stem,
+                    isColonized = colonized,
                     emissiveStrength = if (colonized) 1.50f else 1.0f,
-                    specularMap = null,
+                    colonyLightColor = PlanetTextures.COLONY_AMBER,
                 )
             }
-            Biome.TOXIC -> PlanetTextures(
-                dayMap = "${ROOT}planet_toxic.png",
-                emissiveMap = if (colonized) "${ROOT}planet_toxic_colonized_emissive.png" else null,
-                emissiveStrength = if (colonized) 1.6f else 1.0f,
-                specularMap = null,
-            )
-            Biome.GAS_GIANT -> PlanetTextures(
-                dayMap = "${ROOT}planet_gas_giant.png",
-                emissiveMap = null,
-                emissiveStrength = 1.0f,
-                specularMap = null,
-            )
+            Biome.TOXIC -> {
+                val stem = pickVariant(TOXIC_VARIANTS, variantSeed)
+                pack(
+                    stem = stem,
+                    cloudMap = CLOUDS_DENSE,
+                    isColonized = colonized,
+                    emissiveStrength = if (colonized) 1.60f else 1.30f,
+                    colonyLightColor = PlanetTextures.COLONY_XYLAR,
+                    naturalGlowColor = PlanetTextures.TOXIC_LIME,
+                )
+            }
+            Biome.GAS_GIANT -> {
+                val stem = pickVariant(GAS_GIANT_VARIANTS, variantSeed)
+                pack(
+                    stem = stem,
+                    isColonized = false,
+                    emissiveStrength = 1.0f,
+                    normalStrength = 0.0f,
+                )
+            }
         }
     }
 

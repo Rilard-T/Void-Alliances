@@ -145,13 +145,20 @@ uniform mat4 uModel;
 out vec3 vWorldPos;
 out vec3 vNormal;
 out vec3 vLocalPos;
+out vec3 vWorldTangent;
 out vec2 vUv;
 
 void main() {
     vec4 world = uModel * vec4(aPos, 1.0);
     vWorldPos = world.xyz;
-    vNormal = mat3(uModel) * aNormal;
+    mat3 normalMat = mat3(uModel);
+    vNormal = normalMat * aNormal;
     vLocalPos = aPos;
+    // Analytical sphere tangent along +u (east): (-z, 0, x), with pole fallback.
+    vec3 localTan = vec3(-aPos.z, 0.0, aPos.x);
+    float tanLen = length(localTan);
+    localTan = tanLen > 1e-4 ? (localTan / tanLen) : vec3(1.0, 0.0, 0.0);
+    vWorldTangent = normalMat * localTan;
     vUv = aUv;
     gl_Position = uMvp * vec4(aPos, 1.0);
 }
@@ -163,6 +170,7 @@ precision highp float;
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec3 vLocalPos;
+in vec3 vWorldTangent;
 in vec2 vUv;
 
 uniform int   uBiome;      // 0 terran, 1 volcanic, 2 ice, 3 gas, 4 desert, 5 toxic, 6 barren, 7 crystal
@@ -175,14 +183,21 @@ uniform float uAmbient;       // [V44] ambient БАЗЫ из тюнера (0 = �
 uniform vec3  uCameraPos;
 uniform vec3  uAtmosphere;
 
-// Baked 2:1 equirectangular maps: day albedo + night lights / lava fissures + water/ice specular.
-uniform int       uHasTexture;      // 1 = sample uDayMap instead of procedural albedo
-uniform int       uHasEmissive;     // 1 = sample uEmissiveMap on the night side
-uniform int       uHasSpecular;     // 1 = sample uSpecularMap for water/ice glint
+// Baked 2:1 equirectangular maps (Phase 2):
+//   unit 0: uDayMap (2K albedo)
+//   unit 1: uNormalMap (1K tangent-space OpenGL +Y up)
+//   unit 2: uMaskMap (1K lossless RGB: R=spec, G=colonized_lights, B=natural_emissive)
+uniform int       uHasTexture;
+uniform int       uHasNormal;
+uniform int       uHasMask;
+uniform int       uIsColonized;
 uniform sampler2D uDayMap;
-uniform sampler2D uEmissiveMap;
-uniform sampler2D uSpecularMap;
+uniform sampler2D uNormalMap;
+uniform sampler2D uMaskMap;
 uniform float     uEmissiveStrength;
+uniform float     uNormalStrength;
+uniform vec3      uColonyLightColor;
+uniform vec3      uNaturalGlowColor;
 
 out vec4 fragColor;
 
@@ -331,27 +346,38 @@ void main() {
     // Baked maps override the procedural albedo; UV is flipped because the
     // sphere mesh uses +v at the north pole while bitmap row 0 is the north.
     vec2 texUv = vec2(vUv.x, 1.0 - vUv.y);
+    vec3 geomN = n;
+    vec3 packedMask = vec3(0.0);
     if (uHasTexture == 1) {
         albedo = texture(uDayMap, texUv).rgb;
         emission *= 0.0;
-        if (uHasSpecular == 1) {
-            float specMask = texture(uSpecularMap, texUv).r;
+        if (uHasNormal == 1 && uNormalStrength > 0.001) {
+            vec3 T = normalize(vWorldTangent - geomN * dot(geomN, vWorldTangent));
+            vec3 B = normalize(cross(T, geomN));
+            vec3 nMap = texture(uNormalMap, texUv).rgb * 2.0 - 1.0;
+            nMap.xy *= uNormalStrength;
+            n = normalize(T * nMap.x + B * nMap.y + geomN * max(nMap.z, 0.001));
+        }
+        if (uHasMask == 1) {
+            packedMask = texture(uMaskMap, texUv).rgb;
+            float specMask = packedMask.r;
             vec3 H = normalize(L + viewDir);
-            float specNdl = smoothstep(0.0, 0.25, max(dot(n, L), 0.0));
-            specular = specMask * pow(max(dot(n, H), 0.0), 42.0) * 0.85 * specNdl;
-            roughness = mix(0.88, 0.20, specMask);
+            float specNdl = smoothstep(0.0, 0.25, max(dot(geomN, L), 0.0));
+            specular = specMask * pow(max(dot(n, H), 0.0), 46.0) * 1.05 * specNdl;
+            roughness = mix(0.88, 0.18, specMask);
         } else {
             specular *= 0.35;
         }
     }
 
+    float rawNdlGeom = dot(geomN, L);
     float rawNdl = dot(n, L);
     // Глубокий мягкий терминатор: тень выразительна и естественно огибает сферу.
-    float term = smoothstep(-0.10, 0.82, rawNdl);
-    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.2);
+    float term = smoothstep(-0.10, 0.82, rawNdl) * smoothstep(-0.18, 0.06, rawNdlGeom);
+    float rim = pow(1.0 - max(dot(geomN, viewDir), 0.0), 3.2);
     // 0 on the day side, 1 once the surface turns past the terminator.
     // Written with ascending edges: smoothstep(edge0 > edge1) is undefined in GLSL ES.
-    float nightSide = smoothstep(-0.02, 0.34, -rawNdl);
+    float nightSide = smoothstep(-0.02, 0.34, -rawNdlGeom);
 
     // Холодный ambient из тюнера (`0.11` по умолчанию): теневая сторона глубокая,
     // ночные огни контрастируют с терминатором.
@@ -359,22 +385,67 @@ void main() {
     // [V50] В обзоре СИСТЕМЫ чуть мягче fill/rim-light; на БАЗЕ и зуме гаснет.
     float sysFill = 1.0 - lightMix;
     vec3 ambient = vec3(0.76, 0.94, 1.24) * amb;
-    vec3 color = albedo * (ambient + 0.96 * term);
-    color += albedo * vec3(0.12, 0.20, 0.32) * (0.30 + 0.70 * (1.0 - max(rawNdl, 0.0))) * sysFill * 0.50;
-    color += vec3(0.9, 0.95, 1.0) * specular * (1.0 - roughness * 0.6) * term;
+    vec3 color = albedo * (ambient + 0.98 * term);
+    color += albedo * vec3(0.12, 0.20, 0.32) * (0.30 + 0.70 * (1.0 - max(rawNdlGeom, 0.0))) * sysFill * 0.50;
+    color += vec3(0.92, 0.96, 1.0) * specular * (1.0 - roughness * 0.55) * term;
     color += emission;
-    if (uHasEmissive == 1) {
-        vec3 lights = texture(uEmissiveMap, texUv).rgb;
-        // Огни колонии горят строго на теневой стороне.
-        float lightsMask = 1.85 * nightSide;
-        color += lights * uEmissiveStrength * lightsMask;
+    if (uHasMask == 1) {
+        // G: огни колонии горят строго на теневой стороне и только при uIsColonized == 1.
+        if (uIsColonized == 1) {
+            color += uColonyLightColor * packedMask.g * uEmissiveStrength * (1.75 * nightSide);
+        }
+        // B: природное свечение (лава / кислотные кальдеры) активно всегда, ярче на теневой стороне.
+        color += uNaturalGlowColor * packedMask.b * uEmissiveStrength * (0.35 + 1.25 * nightSide);
     }
     // [V46] Атмосферный контур модулируется освещённостью: мягко светится со
     // стороны солнца и почти растворяется на ночной стороне.
-    float atmoSun = smoothstep(-0.2, 0.7, rawNdl);
+    float atmoSun = smoothstep(-0.2, 0.7, rawNdlGeom);
     color += uAtmosphere * rim * (0.04 + 0.52 * atmoSun + 0.22 * sysFill);
+    // Мягкий highlight rolloff, чтобы лава и солнечный блик не клиповали в плоский неон.
+    color = color / (1.0 + color * 0.16);
 
     fragColor = vec4(color, 1.0);
+}
+"""
+
+    const val CLOUD_VERT = """#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+
+uniform mat4 uMvp;
+uniform mat4 uModel;
+
+out vec3 vNormal;
+out vec2 vUv;
+
+void main() {
+    vNormal = mat3(uModel) * aNormal;
+    vUv = aUv;
+    gl_Position = uMvp * vec4(aPos, 1.0);
+}
+"""
+
+    const val CLOUD_FRAG = """#version 300 es
+precision highp float;
+
+in vec3 vNormal;
+in vec2 vUv;
+
+uniform sampler2D uCloudMap;
+uniform vec3  uLightDir;
+uniform float uOpacity;
+
+out vec4 fragColor;
+
+void main() {
+    vec3 n = normalize(vNormal);
+    vec2 texUv = vec2(vUv.x, 1.0 - vUv.y);
+    vec4 cloud = texture(uCloudMap, texUv);
+    float rawNdl = dot(n, normalize(uLightDir + vec3(0.0001)));
+    float term = smoothstep(-0.14, 0.68, rawNdl);
+    vec3 col = cloud.rgb * (0.05 + 0.98 * term);
+    fragColor = vec4(col, cloud.a * uOpacity);
 }
 """
 

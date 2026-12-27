@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Void Alliances: Starlight — 3D Planet Viewer (22 Baked Worlds)</title>
+<style>
+  :root {
+    --bg: #040914;
+    --panel: rgba(8, 18, 34, 0.86);
+    --border: rgba(74, 156, 232, 0.32);
+    --accent: #4ecbff;
+    --text: #dcebff;
+    --muted: #7da0c4;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  #gl:active { cursor: grabbing; }
+
+  #sidebar {
+    position: fixed; top: 14px; left: 14px; bottom: 14px; width: 290px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    backdrop-filter: blur(10px); display: flex; flex-direction: column; overflow: hidden;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55); z-index: 10;
+  }
+  .hdr { padding: 12px 14px 10px; border-bottom: 1px solid var(--border); }
+  .hdr h1 { font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
+  .hdr .sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+  #planet-list {
+    flex: 1; overflow-y: auto; padding: 6px;
+    scrollbar-width: thin; scrollbar-color: rgba(78,203,255,0.35) transparent;
+  }
+  .p-btn {
+    width: 100%; text-align: left; padding: 7px 10px; margin-bottom: 3px;
+    background: rgba(16, 32, 56, 0.45); border: 1px solid transparent; border-radius: 6px;
+    color: var(--text); font-size: 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .p-btn:hover { background: rgba(34, 72, 118, 0.55); border-color: rgba(78, 203, 255, 0.35); }
+  .p-btn.active { background: rgba(34, 96, 152, 0.72); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .p-tag { font-size: 10px; padding: 1px 6px; border-radius: 4px; background: rgba(255,255,255,0.08); color: var(--muted); text-transform: uppercase; }
+  .p-btn.active .p-tag { background: rgba(78,203,255,0.25); color: #d8f4ff; }
+
+  #controls {
+    position: fixed; top: 14px; right: 14px; width: 270px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    backdrop-filter: blur(10px); padding: 12px 14px; z-index: 10;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55); font-size: 12px;
+  }
+  #controls h2 { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
+  .row { margin-bottom: 9px; }
+  .row label { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; margin-bottom: 3px; }
+  .row label span { color: var(--text); font-variant-numeric: tabular-nums; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+  select {
+    width: 100%; background: rgba(10, 24, 46, 0.9); color: var(--text);
+    border: 1px solid var(--border); border-radius: 5px; padding: 5px 8px; font-size: 12px;
+  }
+  .chk { display: flex; align-items: center; gap: 7px; cursor: pointer; margin-bottom: 6px; color: var(--text); font-size: 12px; }
+  .chk input { accent-color: var(--accent); cursor: pointer; }
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+  .act-btn {
+    background: rgba(26, 58, 96, 0.7); border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: 6px 8px; font-size: 11px; cursor: pointer;
+  }
+  .act-btn:hover { border-color: var(--accent); background: rgba(38, 86, 140, 0.85); }
+
+  #hud-bottom {
+    position: fixed; left: 318px; right: 298px; bottom: 14px;
+    display: flex; justify-content: center; pointer-events: none; z-index: 5;
+  }
+  .pill {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 999px;
+    padding: 6px 14px; font-size: 11px; color: var(--muted); backdrop-filter: blur(8px);
+  }
+  .pill b { color: var(--text); }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<aside id="sidebar">
+  <div class="hdr">
+    <h1>Starlight 3D Planets</h1>
+    <div class="sub">22 запечённых мира (WebP 2K + Normal + Mask)</div>
+  </div>
+  <div id="planet-list"></div>
+</aside>
+
+<aside id="controls">
+  <h2>Управление сценой</h2>
+  <div class="row">
+    <label>Угол солнца <span id="v-sun">38°</span></label>
+    <input id="r-sun" type="range" min="-180" max="180" value="38" />
+  </div>
+  <div class="row">
+    <label>Скорость вращения <span id="v-spin">0.12</span></label>
+    <input id="r-spin" type="range" min="0" max="60" value="12" />
+  </div>
+  <div class="row">
+    <label>Рельеф (Normal) <span id="v-nrm">1.0</span></label>
+    <input id="r-nrm" type="range" min="0" max="200" value="100" />
+  </div>
+  <div class="row">
+    <label>Облака</label>
+    <select id="s-clouds">
+      <option value="auto" selected>Авто (по биому)</option>
+      <option value="earthlike">Earthlike (перистые)</option>
+      <option value="dense">Dense (плотные вихри)</option>
+      <option value="none">Выкл</option>
+    </select>
+  </div>
+  <div class="row">
+    <label>Цвет огней колонии (Mask G)</label>
+    <select id="s-faction">
+      <option value="aegis" selected>Aegis (тёплый золотой)</option>
+      <option value="vespera">Vespera (ледяной циан)</option>
+      <option value="xylar">Xylar (био-лайм)</option>
+      <option value="neutral">Нейтральный (янтарь)</option>
+    </select>
+  </div>
+  <label class="chk"><input id="c-colonized" type="checkbox" checked /> Колонизирована (ночные огни G)</label>
+  <label class="chk"><input id="c-natural" type="checkbox" checked /> Природное свечение (Mask B)</label>
+  <label class="chk"><input id="c-spec" type="checkbox" checked /> Блик океанов/кислоты (Mask R)</label>
+  <label class="chk"><input id="c-atmo" type="checkbox" checked /> Атмосферный ореол</label>
+  <div class="btn-row">
+    <button class="act-btn" id="b-meridian">Шов ±180°</button>
+    <button class="act-btn" id="b-pole">Северный полюс</button>
+    <button class="act-btn" id="b-base">Вид БАЗЫ</button>
+    <button class="act-btn" id="b-reset">Сброс камеры</button>
+  </div>
+</aside>
+
+<div id="hud-bottom">
+  <div class="pill" id="status">Загрузка… — ЛКМ: вращение • Колесо: зум • ↑/↓: смена планеты</div>
+</div>
+
+<script>
+const PLANETS = [
+  { id: "planet_home_aegis", label: "Aegis Homeworld", tag: "HOME", atmo: [0.24, 0.62, 1.00], natCol: [1.0, 0.35, 0.05], clouds: "earthlike", faction: "aegis" },
+  { id: "planet_home_vespera", label: "Vespera Homeworld", tag: "HOME", atmo: [0.46, 0.40, 1.00], natCol: [0.5, 0.85, 1.0], clouds: "earthlike", faction: "vespera" },
+  { id: "planet_home_xylar", label: "Xylar Homeworld", tag: "HOME", atmo: [0.40, 0.88, 0.28], natCol: [0.55, 1.0, 0.22], clouds: "dense", faction: "xylar" },
+  { id: "planet_oceanic_01", label: "Oceanic 01", tag: "TERRAN", atmo: [0.24, 0.64, 1.00], natCol: [1.0, 0.35, 0.05], clouds: "earthlike" },
+  { id: "planet_oceanic_02", label: "Oceanic 02", tag: "TERRAN", atmo: [0.24, 0.70, 0.96], natCol: [1.0, 0.35, 0.05], clouds: "earthlike" },
+  { id: "planet_desert_canyon_01", label: "Desert Canyon 01", tag: "DESERT 2K", atmo: [0.88, 0.54, 0.28], natCol: [1.0, 0.35, 0.05], clouds: "none" },
+  { id: "planet_rocky_mineral_01", label: "Rocky Mineral 01", tag: "ROCKY", atmo: [0.42, 0.64, 0.88], natCol: [1.0, 0.35, 0.05], clouds: "earthlike" },
+  { id: "planet_rocky_mineral_02", label: "Rocky Mineral 02", tag: "ROCKY", atmo: [0.38, 0.62, 0.88], natCol: [1.0, 0.35, 0.05], clouds: "earthlike" },
+  { id: "planet_toxic_01", label: "Toxic 01", tag: "TOXIC 2K", atmo: [0.56, 0.88, 0.18], natCol: [0.60, 1.0, 0.14], clouds: "dense" },
+  { id: "planet_toxic_02", label: "Toxic 02", tag: "TOXIC 2K", atmo: [0.50, 0.84, 0.22], natCol: [0.55, 1.0, 0.18], clouds: "dense" },
+  { id: "planet_volcanic_01", label: "Volcanic 01", tag: "VOLCANIC", atmo: [0.95, 0.34, 0.12], natCol: [1.0, 0.28, 0.03], clouds: "none" },
+  { id: "planet_volcanic_02", label: "Volcanic 02", tag: "VOLCANIC", atmo: [0.95, 0.30, 0.10], natCol: [1.0, 0.28, 0.03], clouds: "none" },
+  { id: "planet_volcanic_03", label: "Volcanic 03", tag: "VOLCANIC", atmo: [0.95, 0.38, 0.14], natCol: [1.0, 0.28, 0.03], clouds: "none" },
+  { id: "planet_ice_crystal_01", label: "Ice Crystal 01", tag: "ICE", atmo: [0.48, 0.80, 1.00], natCol: [0.4, 0.75, 1.0], clouds: "earthlike" },
+  { id: "planet_ice_crystal_02", label: "Ice Crystal 02", tag: "CRYSTAL", atmo: [0.52, 0.78, 1.00], natCol: [0.4, 0.75, 1.0], clouds: "none" },
+  { id: "planet_barren_lunar_01", label: "Barren Lunar 01", tag: "BARREN", atmo: [0.42, 0.46, 0.52], natCol: [1.0, 0.35, 0.05], clouds: "none" },
+  { id: "planet_barren_lunar_02", label: "Barren Lunar 02", tag: "BARREN", atmo: [0.42, 0.46, 0.52], natCol: [1.0, 0.35, 0.05], clouds: "none" },
+  { id: "planet_barren_iron_rust_01", label: "Barren Iron Rust 01", tag: "BARREN", atmo: [0.62, 0.36, 0.24], natCol: [1.0, 0.35, 0.05], clouds: "none" },
+  { id: "planet_barren_iron_graphite_02", label: "Barren Iron Graphite 02", tag: "BARREN", atmo: [0.35, 0.40, 0.48], natCol: [1.0, 0.35, 0.05], clouds: "none" },
+  { id: "planet_gas_giant_01", label: "Gas Giant 01", tag: "GAS 2K", atmo: [0.86, 0.68, 0.44], natCol: [0,0,0], clouds: "none", isGas: true },
+  { id: "planet_gas_giant_02", label: "Gas Giant 02", tag: "GAS 2K", atmo: [0.54, 0.68, 0.92], natCol: [0,0,0], clouds: "none", isGas: true },
+  { id: "planet_gas_giant_03", label: "Gas Giant 03 (Neptune)", tag: "GAS PROC", atmo: [0.24, 0.68, 1.00], natCol: [0,0,0], clouds: "none", isGas: true },
+];
+
+const FACTION_TINTS = {
+  aegis:   [1.00, 0.84, 0.48],
+  vespera: [0.62, 0.88, 1.00],
+  xylar:   [0.78, 1.00, 0.38],
+  neutral: [1.00, 0.72, 0.35],
+};
+
+const canvas = document.getElementById("gl");
+const gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
+if (!gl) { alert("WebGL2 не поддерживается вашим браузером"); throw new Error("No WebGL2"); }
+const anisoExt = gl.getExtension("EXT_texture_filter_anisotropic") || gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic");
+const maxAniso = anisoExt ? Math.min(8, gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function link(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+const PLANET_VS = `#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNrm;
+layout(location=2) in vec3 aTan;
+layout(location=3) in vec2 aUv;
+uniform mat4 uMvp;
+uniform mat4 uModel;
+out vec3 vWorldPos;
+out vec3 vNrm;
+out vec3 vTan;
+out vec2 vUv;
+void main() {
+  vec4 w = uModel * vec4(aPos, 1.0);
+  vWorldPos = w.xyz;
+  mat3 nm = mat3(uModel);
+  vNrm = normalize(nm * aNrm);
+  vTan = normalize(nm * aTan);
+  vUv = aUv;
+  gl_Position = uMvp * vec4(aPos, 1.0);
+}`;
+
+const PLANET_FS = `#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec3 vNrm;
+in vec3 vTan;
+in vec2 vUv;
+uniform sampler2D uAlbedo;
+uniform sampler2D uNormal;
+uniform sampler2D uMask;
+uniform vec3 uLightDir;
+uniform vec3 uCamPos;
+uniform vec3 uAtmoColor;
+uniform vec3 uLightTint;
+uniform vec3 uNatColor;
+uniform float uNormalStrength;
+uniform float uColonized;
+uniform float uShowNat;
+uniform float uShowSpec;
+uniform float uShowAtmo;
+out vec4 fragColor;
+
+void main() {
+  vec3 Ngeom = normalize(vNrm);
+  vec3 T = normalize(vTan - Ngeom * dot(Ngeom, vTan));
+  vec3 B = cross(Ngeom, T);
+
+  vec3 nSample = texture(uNormal, vUv).rgb * 2.0 - 1.0;
+  nSample.xy *= uNormalStrength;
+  vec3 N = normalize(T * nSample.x + B * nSample.y + Ngeom * max(nSample.z, 0.001));
+
+  vec3 L = normalize(uLightDir);
+  vec3 V = normalize(uCamPos - vWorldPos);
+
+  vec3 albedo = texture(uAlbedo, vUv).rgb;
+  vec3 msk = texture(uMask, vUv).rgb;
+  float specMask = msk.r * uShowSpec;
+  float colLights = msk.g * uColonized;
+  float natEmis = msk.b * uShowNat;
+
+  float ndlGeom = dot(Ngeom, L);
+  float ndl = dot(N, L);
+  float term = smoothstep(-0.10, 0.82, ndl) * smoothstep(-0.18, 0.08, ndlGeom);
+  float nightSide = smoothstep(-0.02, 0.32, -ndlGeom);
+
+  vec3 ambient = vec3(0.085, 0.11, 0.15);
+  vec3 color = albedo * (ambient + 1.02 * term);
+
+  // Specular glint on oceans / ice / acid pools (Mask R)
+  vec3 H = normalize(L + V);
+  float specNdl = smoothstep(0.0, 0.25, max(ndlGeom, 0.0));
+  float spec = specMask * pow(max(dot(N, H), 0.0), 48.0) * 1.15 * specNdl;
+  color += vec3(0.95, 0.98, 1.0) * spec;
+
+  // Colonized night lights (Mask G) strictly on night side
+  color += uLightTint * colLights * nightSide * 2.1;
+
+  // Natural emissive (Mask B: lava / toxic calderas) visible always, brighter on night side
+  color += uNatColor * natEmis * (0.35 + 1.35 * nightSide);
+
+  // Atmospheric Fresnel rim
+  float rim = pow(1.0 - max(dot(Ngeom, V), 0.0), 3.2);
+  float atmoSun = smoothstep(-0.22, 0.72, ndlGeom);
+  color += uAtmoColor * rim * (0.05 + 0.62 * atmoSun) * uShowAtmo;
+
+  // Soft Filmic/Reinhard highlight rolloff so lava & specular never clip to flat neon
+  color = color / (1.0 + color * 0.22);
+  fragColor = vec4(color, 1.0);
+}`;
+
+const CLOUD_FS = `#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec3 vNrm;
+in vec2 vUv;
+uniform sampler2D uCloud;
+uniform vec3 uLightDir;
+uniform vec3 uCamPos;
+out vec4 fragColor;
+void main() {
+  vec4 c = texture(uCloud, vUv);
+  float ndl = dot(normalize(vNrm), normalize(uLightDir));
+  float term = smoothstep(-0.14, 0.65, ndl);
+  vec3 col = c.rgb * (0.04 + 1.05 * term);
+  fragColor = vec4(col, c.a * 0.82);
+}`;
+
+const planetProg = link(PLANET_VS, PLANET_FS);
+const cloudProg = link(PLANET_VS, CLOUD_FS);
+
+// Build high-res UV sphere matching equirectangular V=0 at north pole
+function buildSphere(seg = 96, rings = 48) {
+  const pos = [], nrm = [], tan = [], uv = [], idx = [];
+  for (let r = 0; r <= rings; r++) {
+    const v = r / rings;
+    const phi = v * Math.PI; // 0 = north (+Y), PI = south (-Y)
+    const sinP = Math.sin(phi), cosP = Math.cos(phi);
+    for (let s = 0; s <= seg; s++) {
+      const u = s / seg;
+      const theta = u * Math.PI * 2.0; // seam at u=0 / u=1 (+X)
+      const cosT = Math.cos(theta), sinT = Math.sin(theta);
+      const nx = sinP * cosT, ny = cosP, nz = sinP * sinT;
+      pos.push(nx, ny, nz);
+      nrm.push(nx, ny, nz);
+      // Tangent along +u (increasing theta)
+      tan.push(-sinT, 0.0, cosT);
+      uv.push(u, v);
+    }
+  }
+  const stride = seg + 1;
+  for (let r = 0; r < rings; r++) {
+    for (let s = 0; s < seg; s++) {
+      const a = r * stride + s;
+      const b = a + stride;
+      idx.push(a, a + 1, b, b, a + 1, b + 1);
+    }
+  }
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  function bindBuf(data, loc, size) {
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+  }
+  bindBuf(pos, 0, 3);
+  bindBuf(nrm, 1, 3);
+  bindBuf(tan, 2, 3);
+  bindBuf(uv,  3, 2);
+  const ib = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  return { vao, count: idx.length };
+}
+const sphere = buildSphere(128, 64);
+
+// Minimal 4x4 matrix math
+function mat4Persp(fov, aspect, near, far) {
+  const f = 1 / Math.tan(fov / 2), nf = 1 / (near - far);
+  return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
+}
+function mat4LookAt(eye, ctr, up) {
+  let zx = eye[0]-ctr[0], zy = eye[1]-ctr[1], zz = eye[2]-ctr[2];
+  let l = Math.hypot(zx, zy, zz) || 1; zx/=l; zy/=l; zz/=l;
+  let xx = up[1]*zz - up[2]*zy, xy = up[2]*zx - up[0]*zz, xz = up[0]*zy - up[1]*zx;
+  l = Math.hypot(xx, xy, xz) || 1; xx/=l; xy/=l; xz/=l;
+  let yx = zy*xz - zz*xy, yy = zz*xx - zx*xz, yz = zx*xy - zy*xx;
+  return new Float32Array([
+    xx, yx, zx, 0,
+    xy, yy, zy, 0,
+    xz, yz, zz, 0,
+    -(xx*eye[0]+xy*eye[1]+xz*eye[2]),
+    -(yx*eye[0]+yy*eye[1]+yz*eye[2]),
+    -(zx*eye[0]+zy*eye[1]+zz*eye[2]), 1
+  ]);
+}
+function mat4Mul(a, b) {
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++)
+    for (let r = 0; r < 4; r++)
+      o[c*4+r] = a[r]*b[c*4] + a[4+r]*b[c*4+1] + a[8+r]*b[c*4+2] + a[12+r]*b[c*4+3];
+  return o;
+}
+function mat4RotYScale(ang, sc) {
+  const c = Math.cos(ang) * sc, s = Math.sin(ang) * sc;
+  return new Float32Array([c,0,-s,0, 0,sc,0,0, s,0,c,0, 0,0,0,1]);
+}
+
+const texCache = new Map();
+function makeSolidTex(r, g, b, a) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([r,g,b,a]));
+  return t;
+}
+const fallbackWhite = makeSolidTex(60, 80, 110, 255);
+const fallbackNrm = makeSolidTex(128, 128, 255, 255);
+const fallbackBlack = makeSolidTex(0, 0, 0, 255);
+
+function loadTexture(url) {
+  if (texCache.has(url)) return texCache.get(url);
+  const entry = { tex: null, loaded: false };
+  texCache.set(url, entry);
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.onload = () => {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (anisoExt) gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
+    entry.tex = t;
+    entry.loaded = true;
+    updateStatus();
+  };
+  img.src = url + "?t=" + Date.now();
+  return entry;
+}
+
+const cloudTex = {
+  earthlike: loadTexture("/qa_runs/planet_baked/clouds_earthlike.webp"),
+  dense: loadTexture("/qa_runs/planet_baked/clouds_dense.webp"),
+};
+
+// State
+let curIdx = 0;
+let curMaps = null;
+let yaw = 0.65, pitch = 0.22, dist = 2.85;
+let planetAngle = 0.0, cloudAngle = 0.0;
+
+function selectPlanet(idx) {
+  curIdx = (idx + PLANETS.length) % PLANETS.length;
+  const p = PLANETS[curIdx];
+  curMaps = {
+    albedo: loadTexture(`/qa_runs/planet_baked/${p.id}_albedo.webp`),
+    normal: loadTexture(`/qa_runs/planet_baked/${p.id}_normal.webp`),
+    mask:   loadTexture(`/qa_runs/planet_baked/${p.id}_mask.webp`),
+  };
+  document.getElementById("s-faction").value = p.faction || "neutral";
+  document.querySelectorAll(".p-btn").forEach((el, i) => el.classList.toggle("active", i === curIdx));
+  updateStatus();
+}
+
+function updateStatus() {
+  const p = PLANETS[curIdx];
+  const ok = curMaps && curMaps.albedo.loaded && curMaps.normal.loaded && curMaps.mask.loaded;
+  document.getElementById("status").innerHTML =
+    `<b>${p.label}</b> (${p.id}) • ${ok ? "2K WebP готов" : "загрузка…"} • ЛКМ: вращение • Колесо: зум • ↑/↓: смена`;
+}
+
+// Build sidebar
+const listEl = document.getElementById("planet-list");
+PLANETS.forEach((p, i) => {
+  const b = document.createElement("button");
+  b.className = "p-btn";
+  b.innerHTML = `<span>${p.label}</span><span class="p-tag">${p.tag}</span>`;
+  b.onclick = () => selectPlanet(i);
+  listEl.appendChild(b);
+});
+
+// Controls
+const rSun = document.getElementById("r-sun");
+const rSpin = document.getElementById("r-spin");
+const rNrm = document.getElementById("r-nrm");
+const sClouds = document.getElementById("s-clouds");
+const sFaction = document.getElementById("s-faction");
+const cColonized = document.getElementById("c-colonized");
+const cNatural = document.getElementById("c-natural");
+const cSpec = document.getElementById("c-spec");
+const cAtmo = document.getElementById("c-atmo");
+
+rSun.oninput = () => document.getElementById("v-sun").textContent = `${rSun.value}°`;
+rSpin.oninput = () => document.getElementById("v-spin").textContent = (rSpin.value / 100).toFixed(2);
+rNrm.oninput = () => document.getElementById("v-nrm").textContent = (rNrm.value / 100).toFixed(2);
+
+document.getElementById("b-meridian").onclick = () => { planetAngle = 0; yaw = 0.0; pitch = 0.0; dist = 2.6; rSpin.value = 0; rSpin.oninput(); rSun.value = 0; rSun.oninput(); };
+document.getElementById("b-pole").onclick = () => { pitch = 1.52; dist = 2.6; rSun.value = 25; rSun.oninput(); };
+document.getElementById("b-base").onclick = () => { yaw = 0.55; pitch = 0.24; dist = 2.35; rSun.value = 48; rSun.oninput(); rSpin.value = 12; rSpin.oninput(); };
+document.getElementById("b-reset").onclick = () => { yaw = 0.65; pitch = 0.22; dist = 2.85; rSun.value = 38; rSun.oninput(); rSpin.value = 12; rSpin.oninput(); };
+
+// Mouse orbit & zoom
+let dragging = false, lastX = 0, lastY = 0;
+canvas.addEventListener("pointerdown", e => { dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener("pointerup", () => { dragging = false; });
+canvas.addEventListener("pointermove", e => {
+  if (!dragging) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  yaw -= dx * 0.007;
+  pitch = Math.max(-1.54, Math.min(1.54, pitch + dy * 0.007));
+});
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  dist = Math.max(1.45, Math.min(6.5, dist * (1 + e.deltaY * 0.001)));
+}, { passive: false });
+window.addEventListener("keydown", e => {
+  if (e.key === "ArrowDown") selectPlanet(curIdx + 1);
+  if (e.key === "ArrowUp") selectPlanet(curIdx - 1);
+});
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.floor(window.innerWidth * dpr);
+  canvas.height = Math.floor(window.innerHeight * dpr);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+window.addEventListener("resize", resize);
+resize();
+selectPlanet(0);
+
+let prevT = performance.now();
+function frame(now) {
+  const dt = Math.min((now - prevT) / 1000, 0.05);
+  prevT = now;
+
+  const spin = Number(rSpin.value) / 100;
+  planetAngle += spin * dt;
+  cloudAngle += (spin * 1.28 + 0.015) * dt;
+
+  gl.clearColor(0.014, 0.028, 0.058, 1.0);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.CULL_FACE);
+
+  const aspect = canvas.width / Math.max(canvas.height, 1);
+  const proj = mat4Persp(40 * Math.PI / 180, aspect, 0.1, 50.0);
+  const camPos = [
+    dist * Math.cos(pitch) * Math.cos(yaw),
+    dist * Math.sin(pitch),
+    dist * Math.cos(pitch) * Math.sin(yaw),
+  ];
+  const view = mat4LookAt(camPos, [0, 0, 0], [0, 1, 0]);
+  const vp = mat4Mul(proj, view);
+
+  const sunRad = Number(rSun.value) * Math.PI / 180;
+  const lightDir = [Math.cos(sunRad) * 0.92, 0.34, Math.sin(sunRad) * 0.92];
+  const p = PLANETS[curIdx];
+  const tint = FACTION_TINTS[sFaction.value] || FACTION_TINTS.aegis;
+
+  // 1. Planet sphere
+  gl.disable(gl.BLEND);
+  gl.useProgram(planetProg);
+  const model = mat4RotYScale(planetAngle, 1.0);
+  const mvp = mat4Mul(vp, model);
+
+  gl.uniformMatrix4fv(gl.getUniformLocation(planetProg, "uMvp"), false, mvp);
+  gl.uniformMatrix4fv(gl.getUniformLocation(planetProg, "uModel"), false, model);
+  gl.uniform3fv(gl.getUniformLocation(planetProg, "uLightDir"), lightDir);
+  gl.uniform3fv(gl.getUniformLocation(planetProg, "uCamPos"), camPos);
+  gl.uniform3fv(gl.getUniformLocation(planetProg, "uAtmoColor"), p.atmo);
+  gl.uniform3fv(gl.getUniformLocation(planetProg, "uLightTint"), tint);
+  gl.uniform3fv(gl.getUniformLocation(planetProg, "uNatColor"), p.natCol);
+  gl.uniform1f(gl.getUniformLocation(planetProg, "uNormalStrength"), p.isGas ? 0.0 : Number(rNrm.value) / 100);
+  gl.uniform1f(gl.getUniformLocation(planetProg, "uColonized"), cColonized.checked ? 1.0 : 0.0);
+  gl.uniform1f(gl.getUniformLocation(planetProg, "uShowNat"), cNatural.checked ? 1.0 : 0.0);
+  gl.uniform1f(gl.getUniformLocation(planetProg, "uShowSpec"), cSpec.checked ? 1.0 : 0.0);
+  gl.uniform1f(gl.getUniformLocation(planetProg, "uShowAtmo"), cAtmo.checked ? 1.0 : 0.0);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, (curMaps && curMaps.albedo.tex) || fallbackWhite);
+  gl.uniform1i(gl.getUniformLocation(planetProg, "uAlbedo"), 0);
+
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, (curMaps && curMaps.normal.tex) || fallbackNrm);
+  gl.uniform1i(gl.getUniformLocation(planetProg, "uNormal"), 1);
+
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, (curMaps && curMaps.mask.tex) || fallbackBlack);
+  gl.uniform1i(gl.getUniformLocation(planetProg, "uMask"), 2);
+
+  gl.bindVertexArray(sphere.vao);
+  gl.drawElements(gl.TRIANGLES, sphere.count, gl.UNSIGNED_INT, 0);
+
+  // 2. Optional 3D cloud shell
+  let cMode = sClouds.value === "auto" ? p.clouds : sClouds.value;
+  if (cMode !== "none" && cloudTex[cMode] && cloudTex[cMode].tex) {
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    gl.useProgram(cloudProg);
+    const cModel = mat4RotYScale(cloudAngle, 1.016);
+    const cMvp = mat4Mul(vp, cModel);
+    gl.uniformMatrix4fv(gl.getUniformLocation(cloudProg, "uMvp"), false, cMvp);
+    gl.uniformMatrix4fv(gl.getUniformLocation(cloudProg, "uModel"), false, cModel);
+    gl.uniform3fv(gl.getUniformLocation(cloudProg, "uLightDir"), lightDir);
+    gl.uniform3fv(gl.getUniformLocation(cloudProg, "uCamPos"), camPos);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, cloudTex[cMode].tex);
+    gl.uniform1i(gl.getUniformLocation(cloudProg, "uCloud"), 0);
+    gl.drawElements(gl.TRIANGLES, sphere.count, gl.UNSIGNED_INT, 0);
+    gl.depthMask(true);
+  }
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

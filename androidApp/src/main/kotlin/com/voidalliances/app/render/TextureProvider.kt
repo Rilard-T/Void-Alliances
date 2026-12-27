@@ -107,7 +107,15 @@ class AssetTextureProvider(
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+        val isPlanetEquirect = assetPath.startsWith(PLANET_TEXTURE_DIRECTORY)
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_WRAP_T,
+            if (isPlanetEquirect) GLES30.GL_CLAMP_TO_EDGE else GLES30.GL_REPEAT,
+        )
+        if (anisotropy && isPlanetEquirect) {
+            applyAnisotropy()
+        }
         // Печёные атласы корпусов (`assets/models/*_diffuse.png`) склеены из
         // тысяч мелких UV-островов без зазоров. На глубоких мип-уровнях
         // линейная фильтрация смешивает соседние острова и на корпусе
@@ -123,9 +131,28 @@ class AssetTextureProvider(
         return GpuTexture(ids[0])
     }
 
+    private var cachedMaxAnisotropy: Float? = null
+
+    private fun applyAnisotropy() {
+        val level = cachedMaxAnisotropy ?: run {
+            val extensions = GLES30.glGetString(GLES30.GL_EXTENSIONS).orEmpty()
+            if (!extensions.contains("GL_EXT_texture_filter_anisotropic")) {
+                0f
+            } else {
+                val max = FloatArray(1)
+                GLES30.glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, max, 0)
+                max[0].coerceIn(1f, MAX_ANISOTROPY_LEVEL)
+            }
+        }.also { cachedMaxAnisotropy = it }
+        if (level > 1f) {
+            GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, level)
+        }
+    }
+
     override fun clear() {
         // Context loss already invalidated the GL names; just drop references.
         cache.clear()
+        cachedMaxAnisotropy = null
         seenGeneration = AssetDataCache.otaGeneration
     }
 
@@ -144,8 +171,15 @@ class AssetTextureProvider(
         /** Каталог печёных атласов корпусов в APK/OTA ассетах. */
         const val HULL_ATLAS_DIRECTORY = "models/"
 
+        /** Каталог равнопрямоугольных текстур планет и облаков в OTA ассетах. */
+        const val PLANET_TEXTURE_DIRECTORY = "textures/planets/"
+
         /** `GL_TEXTURE_MAX_LOD`: читаем строго базовый мип, чтобы соседние острова атласа не просачивались. */
         const val GL_TEXTURE_MAX_LOD = 0x813B
         const val HULL_ATLAS_MAX_LOD = 0f
+
+        const val GL_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE
+        const val GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FF
+        const val MAX_ANISOTROPY_LEVEL = 8f
     }
 }
