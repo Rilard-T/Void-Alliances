@@ -4,15 +4,12 @@ import android.app.Activity
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.voidalliances.app.BuildConfig
-import com.voidalliances.app.R
 import com.voidalliances.app.audio.TacticalAudioEngine
 import com.voidalliances.app.audio.TacticalSound
 import com.voidalliances.app.debug.DevLog
 import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.SystemCameraFocus
-import com.voidalliances.app.render.rememberProjectionFrame
-import com.voidalliances.app.ui.hud.EmpireAlertLevel
 import com.voidalliances.app.ui.hud.HudCalmChip
 import com.voidalliances.app.ui.hud.HudChip
 import com.voidalliances.app.ui.hud.HudAssets
@@ -30,13 +27,11 @@ import com.voidalliances.app.ui.hud.HudOverlay
 import com.voidalliances.app.ui.hud.HudScalePrefs
 import com.voidalliances.app.ui.hud.HudScaleScope
 import com.voidalliances.app.ui.hud.HudTab
-import com.voidalliances.app.ui.hud.HudText
 import com.voidalliances.app.ui.hud.NavDock
 import com.voidalliances.app.ui.hud.PlayerCard
 import com.voidalliances.app.ui.hud.ResourceBar
 import com.voidalliances.app.ui.hud.ResourceUi
 import com.voidalliances.app.ui.hud.SciFiBottomDock
-import com.voidalliances.app.ui.hud.SciFiTopBar
 import com.voidalliances.app.ui.hud.HudTokens
 import com.voidalliances.app.ui.hud.LocalHudChromeV41
 import com.voidalliances.app.ui.hud.LocalHudTuner
@@ -49,21 +44,14 @@ import com.voidalliances.app.ui.hud.HudTunerConfig
 import com.voidalliances.app.ui.hud.HudTunerOverlay
 import com.voidalliances.app.ui.hud.HudTunerPrefs
 import com.voidalliances.app.ui.hud.VisorEdges
-import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.balance.SimulationSpeed
 import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.economy.CaptureDamage
-import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.economy.commanderProfile
 import com.voidalliances.core.model.Biome
-import com.voidalliances.core.model.BuildingSlot
-import com.voidalliances.core.model.BuildingType
-import com.voidalliances.core.model.DiplomaticStatus
-import com.voidalliances.core.model.EmpireEvent
 import com.voidalliances.core.model.EmpireEventKind
-import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.FlagshipNames
 import com.voidalliances.core.model.GameErrorCode
@@ -73,7 +61,6 @@ import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
-import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopType
 import androidx.activity.compose.BackHandler
 import com.voidalliances.core.tutorial.PrologueStep
@@ -83,33 +70,20 @@ import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.net.RaidAnomalyRequest
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RookieShield
-import com.voidalliances.core.render.SystemTapResolver
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
@@ -118,26 +92,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -149,44 +114,24 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import com.voidalliances.app.ota.ApkOtaPhase
-import com.voidalliances.app.ota.ApkOtaState
 import com.voidalliances.app.ota.OtaAssets
 import com.voidalliances.app.ota.OtaUpdater
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /** [17a] Доля ширины экрана под открытую 3D-сферу планеты на Split-экране БАЗЫ. */
 // [V38-02] Панель колонии — 34% ширины (`~272 dp` на 800×360): слотов и
@@ -1243,55 +1188,10 @@ fun VoidAlliancesApp(
             }
             val homeSystemId = ownedPlanets.firstOrNull()?.systemId ?: state.systems.firstOrNull()?.id
             val empireAlertLevel = remember(ownedPlanets, state.activeRaids, now) {
-                val hasDamage = ownedPlanets.any { p ->
-                    p.slots.any { it.type != null && it.integrity < 100 }
-                }
-                val hasRaid = state.activeRaids.any {
-                    it.arrivesAt > now && it.targetPlanetId in ownedPlanetIds
-                }
-                when {
-                    hasDamage || hasRaid -> EmpireAlertLevel.RED
-                    ownedPlanets.any { p ->
-                        val cap = Economy.storageCapacity(p).coerceAtLeast(1.0)
-                        maxOf(p.resources.metal, p.resources.gas, p.resources.crystals) >= cap * 0.95
-                    } -> EmpireAlertLevel.AMBER
-                    else -> EmpireAlertLevel.NONE
-                }
+                computeEmpireAlertLevel(ownedPlanets, ownedPlanetIds, state.activeRaids, now)
             }
             val productionTooltipText = remember(scale, ownPlanet, ownedPlanets, state.player.faction, balanceConfig, state.techTree) {
-                fun rateStr(perHour: Double): String = when {
-                    perHour >= 1000.0 -> formatAmount(perHour)
-                    perHour >= 10.0 -> String.format(Locale.US, "%.0f", perHour)
-                    perHour > 0.0 -> String.format(Locale.US, "%.1f", perHour)
-                    else -> "0"
-                }
-                fun fillPct(p: Planet): Int {
-                    val cap = Economy.storageCapacity(p).coerceAtLeast(1.0)
-                    return ((maxOf(p.resources.metal, p.resources.gas, p.resources.crystals) / cap) * 100.0)
-                        .roundToInt()
-                        .coerceIn(0, 100)
-                }
-                if (scale == MapScale.BASE && ownPlanet != null) {
-                    val prod = Economy.productionPerSecond(ownPlanet, state.player.faction, balanceConfig, state.techTree)
-                    val pct = fillPct(ownPlanet)
-                    "+${rateStr(prod.metal * 3600.0)}/ч MTL · +${rateStr(prod.gas * 3600.0)}/ч GAS · +${rateStr(prod.crystals * 3600.0)}/ч CRY · Склад $pct%"
-                } else if (ownedPlanets.isNotEmpty()) {
-                    var sumM = 0.0
-                    var sumG = 0.0
-                    var sumC = 0.0
-                    var maxPct = 0
-                    ownedPlanets.forEach { p ->
-                        val prod = Economy.productionPerSecond(p, state.player.faction, balanceConfig, state.techTree)
-                        sumM += prod.metal
-                        sumG += prod.gas
-                        sumC += prod.crystals
-                        val pct = fillPct(p)
-                        if (pct > maxPct) maxPct = pct
-                    }
-                    "+${rateStr(sumM * 3600.0)}/ч MTL · +${rateStr(sumG * 3600.0)}/ч GAS · +${rateStr(sumC * 3600.0)}/ч CRY · Склад $maxPct%"
-                } else {
-                    null
-                }
+                computeProductionTooltipText(scale, ownPlanet, ownedPlanets, state.player.faction, balanceConfig, state.techTree)
             }
             val unreadEmpireEvents = state.empireEvents.count {
                 !isEmptyOfflineSummaryEvent(it) && it.id !in seenEmpireEventIds
@@ -1302,59 +1202,31 @@ fun VoidAlliancesApp(
                     (it.kind == EmpireEventKind.PIRATE_RAID || it.kind == EmpireEventKind.PIRATE_RAID_WARNING)
             }
             val activeSystemName = activeSystemId?.let { state.system(it)?.name } ?: "—"
-            val scaleHeaderLabel = when (scale) {
-                // [V25-04] В демо-режиме в капсуле — реальное число демо-систем,
-                // а не размер обычного сейва игрока.
-                MapScale.GALAXY -> {
-                    val sysCount = if (galaxyDemoEnabled) GALAXY_DEMO_SYSTEM_COUNT else state.systems.size
-                    "ГАЛАКТИКА · $sysCount ${ruPlural(sysCount, "СИСТЕМА", "СИСТЕМЫ", "СИСТЕМ")}"
-                }
-                MapScale.SYSTEM -> "СИСТЕМА · ${activeSystemName.uppercase()}"
-                MapScale.BASE -> "БАЗА · ${(ownPlanet?.name ?: "—").uppercase()}"
-            }
+            val scaleHeaderLabel = computeScaleHeaderLabel(
+                scale = scale,
+                activeSystemName = activeSystemName,
+                ownPlanetName = ownPlanet?.name,
+                galaxyDemoEnabled = galaxyDemoEnabled,
+                systemsCount = state.systems.size,
+            )
 
             val pendingAllianceApps = state.playerAlliance()?.pendingApplications?.size ?: 0
             // [QA-08] Бейджи разделов верхнего HUD: сколько контрактов можно взять
             // и сколько технологий доступно к исследованию прямо сейчас.
-            val availableContracts = state.contracts.offers.count {
-                it.status == com.voidalliances.core.contracts.ContractStatus.OFFERED
-            }
-            val hudTechLabLevel = com.voidalliances.core.tech.TechTree.empireTechLabLevel(
-                state.planets,
-                state.player.id,
-            )
-            val availableTech = com.voidalliances.core.tech.TechTree.technologies.count { tech ->
-                com.voidalliances.core.tech.TechTree.canResearch(
-                    state.techTree,
-                    tech.id,
-                    hudTechLabLevel,
-                    state.player.faction,
-                )
-            }
+            val availableContracts = computeAvailableContractsCount(state)
+            val availableTech = computeAvailableTechCount(state)
             val speedLabel = SimulationSpeed.labelFor(state.timeScale)
             // [V41] Живой счётчик карточки `ФЛОТ` в нижнем доке.
             val hudFleetCount = remember(state.fleets, ownedPlanets, state.player.id) {
-        val activeMissions = state.fleets.count { it.ownerId == state.player.id }
-        val readyFlagships = ownedPlanets.sumOf { planet ->
-            planet.stationedFleet.entries
-                .filter { it.key.hull == ShipClass.CARRIER && it.value > 0 }
-                .sumOf { it.value }
-        }
-        (activeMissions + readyFlagships).takeIf { it > 0 }?.toString()
-    }
+                computeHudFleetCount(state.fleets, ownedPlanets, state.player.id)
+            }
             // [V46] Единый верхний/нижний запас от верхнего бара и блока `ОПЕРАЦИИ`:
             // HudOverlay уже добавляет `24 dp` по периметру для угловых слотов.
-            val safeTopBelowBar = (hudTunerConfig.topMarginDp +
-                maxOf(
-                    hudTunerConfig.topBarHeightDp,
-                    hudTunerConfig.resTrapezoidHeightDp,
-                    hudTunerConfig.topButtonsSizeDp,
-                ) + 8f).dp
-            val hudTopInsetBelowBar = (safeTopBelowBar - 24.dp).coerceAtLeast(0.dp)
-            val safeBottomAboveOps = (hudTunerConfig.bottomMarginDp + 4f +
-                hudTunerConfig.opsChipHeightDp +
-                (-hudTunerConfig.opsOffsetY).coerceAtLeast(0f) + 8f).dp
-            val hudBottomInsetAboveOps = (safeBottomAboveOps - 24.dp).coerceAtLeast(0.dp)
+            val hudInsets = computeHudSafeInsets(hudTunerConfig)
+            val safeTopBelowBar = hudInsets.safeTopBelowBar
+            val hudTopInsetBelowBar = hudInsets.hudTopInsetBelowBar
+            val safeBottomAboveOps = hudInsets.safeBottomAboveOps
+            val hudBottomInsetAboveOps = hudInsets.hudBottomInsetAboveOps
             // [V41a] Один обработчик скорости для нового верхнего бара.
             val cycleSimulationSpeed: () -> Unit = {
                 val nextScale = SimulationSpeed.nextScale(game.state.value.timeScale)
@@ -3526,90 +3398,34 @@ fun VoidAlliancesApp(
             // по центру сверху (под полосой ресурсов) на гарантированные 10 сек видимого показа.
             battleBannerReport?.let { latestReport ->
                 if (battleBannerVisible) {
-                    val won = latestReport.winnerId == state.player.id
-                    val bannerAccent = if (won) VisorColors.AccentHighlight else VisorColors.Danger
-                    val bannerShape = RoundedCornerShape(10.dp)
-                    Box(
-                        Modifier
+                    BattleBannerOverlay(
+                        report = latestReport,
+                        localPlayerId = state.player.id,
+                        onOpenReport = {
+                            seenReportIds += latestReport.battleId
+                            if (latestReport.battleId !in dismissedReportIds) {
+                                dismissedReportIds = dismissedReportIds + latestReport.battleId
+                            }
+                            battleBannerReport = null
+                            battleBannerRemainingMs = 0L
+                            pendingBattleSummary = null
+                            battleSummaryReport = null
+                            activeReplay = latestReport.toReplay()
+                        },
+                        onDismiss = {
+                            seenReportIds += latestReport.battleId
+                            if (latestReport.battleId !in dismissedReportIds) {
+                                dismissedReportIds = dismissedReportIds + latestReport.battleId
+                            }
+                            battleBannerReport = null
+                            battleBannerRemainingMs = 0L
+                            pendingBattleSummary = null
+                        },
+                        modifier = Modifier
                             .align(Alignment.TopCenter)
                             .padding(top = safeTopBelowBar + 6.dp)
                             .zIndex(22f),
-                    ) {
-                        Row(
-                            Modifier
-                                .clip(bannerShape)
-                                .background(Color(0xFF091829).copy(alpha = 0.94f), bannerShape)
-                                .border(1.4.dp, bannerAccent.copy(alpha = 0.92f), bannerShape)
-                                .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            HudPressSurface(
-                                onClick = {
-                                    seenReportIds += latestReport.battleId
-                                    if (latestReport.battleId !in dismissedReportIds) {
-                                        dismissedReportIds = dismissedReportIds + latestReport.battleId
-                                    }
-                                    battleBannerReport = null
-                                    battleBannerRemainingMs = 0L
-                                    pendingBattleSummary = null
-                                    battleSummaryReport = null
-                                    activeReplay = latestReport.toReplay()
-                                },
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .padding(vertical = 2.dp, horizontal = 2.dp),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                ) {
-                                    VisorIcon(
-                                        imageVector = VisorIcons.Crosshair,
-                                        tint = bannerAccent,
-                                        size = 15.dp,
-                                    )
-                                    VisorText(
-                                        text = when {
-                                            latestReport.isBloodlessCapture() -> "СЕКТОР ЗАНЯТ · ОТКРЫТЬ ОТЧЁТ →"
-                                            else -> "БОЙ ЗАВЕРШЁН · ОТКРЫТЬ ОТЧЁТ →"
-                                        },
-                                        style = VisorType.label.copy(
-                                            fontSize = 11.sp,
-                                            lineHeight = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                        ),
-                                        color = VisorColors.TextPrimary,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                            HudPressSurface(
-                                onClick = {
-                                    seenReportIds += latestReport.battleId
-                                    if (latestReport.battleId !in dismissedReportIds) {
-                                        dismissedReportIds = dismissedReportIds + latestReport.battleId
-                                    }
-                                    battleBannerReport = null
-                                    battleBannerRemainingMs = 0L
-                                    pendingBattleSummary = null
-                                },
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(VisorColors.Void.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-                                    .border(0.8.dp, VisorColors.BorderSubtle, RoundedCornerShape(6.dp)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                VisorText(
-                                    "×",
-                                    style = VisorType.label.copy(fontSize = 12.sp, lineHeight = 12.sp),
-                                    color = VisorColors.TextSecondary,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
+                    )
                 }
             }
 
@@ -4050,39 +3866,62 @@ fun VoidAlliancesApp(
             // внутри `VisorModalBackdrop` строго к содержимому окна, чтобы scrim всегда закрывал весь экран.
             if (modalOpen) {
                 HudScaleScope(HudScalePrefs.factor(hudScalePercent)) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .zIndex(40f),
-                ) {
-                    // [V54] Плотная подложка поверх всего `HudOverlay`: визор, боковые
-                    // бары и шар дока не просвечивают сквозь текст модалки.
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(VisorColors.HudModalScrim),
-                    )
-                    if (showExitConfirm) {
-                        ExitConfirmDialog(
+                    AppModalHost(
+                        hostState = AppModalHostState(
+                            game = game,
+                            state = state,
+                            scope = scope,
                             accent = accent,
-                            onDismiss = { showExitConfirm = false },
-                            onExit = {
+                            now = now,
+                            safeInsets = safeInsets,
+                            ownPlanet = ownPlanet,
+                            selectedPlanetId = selectedPlanetId,
+                            commander = commander,
+                            rookieShieldAvailable = rookieShield.available,
+                            rookieShieldEnabled = rookieShield.active,
+                            visorVisible = visorVisible,
+                            hudScalePercent = hudScalePercent,
+                            debugPlanetName = debugBasePlanet?.name ?: "-",
+                            debugBiomeName = (debugBiomeOverride ?: debugBasePlanet?.biome)?.name ?: "-",
+                            speedLabel = speedLabel,
+                            galaxyDemoEnabled = galaxyDemoEnabled,
+                            hudChromeV41 = hudChromeV41,
+                            hudTunerEnabled = hudTunerEnabled,
+                            showExitConfirm = showExitConfirm,
+                            showAdminPanel = showAdminPanel,
+                            showProfile = showProfile,
+                            showCosmetics = showCosmetics,
+                            showSettings = showSettings,
+                            battleSummaryReport = battleSummaryReport,
+                            activeReplay = activeReplay,
+                            showAlliance = showAlliance,
+                            allianceNameInput = allianceNameInput,
+                            allianceTagInput = allianceTagInput,
+                            allianceMessageInput = allianceMessageInput,
+                            showContracts = showContracts,
+                            showBaseSlots = showBaseSlots,
+                            orbitFlagshipRenameTarget = orbitFlagshipRenameTarget,
+                            showEmpireOverview = showEmpireOverview,
+                            showPrologue = showPrologue,
+                            showTech = showTech,
+                            showFleetTroops = showFleetTroops,
+                            troopPlans = troopPlans,
+                            flagshipLimit = flagshipLimit,
+                            cargoRunTargetId = cargoRunTargetId,
+                            fleetTabRequest = fleetTabRequest,
+                            showDebugLog = showDebugLog,
+                            showEmpireLog = showEmpireLog,
+                            showOfflineSummary = showOfflineSummary,
+                        ),
+                        callbacks = AppModalHostCallbacks(
+                            runAction = { sound, block -> run(sound, block) },
+                            onDismissExitConfirm = { showExitConfirm = false },
+                            onExitApp = {
                                 showExitConfirm = false
                                 (context as? Activity)?.finish()
                             },
-                        )
-                    }
-                    if (showAdminPanel && BuildConfig.ENABLE_DEV_MENU) {
-                        DevMenuDialog(
-                            game = game,
-                            state = state,
-                            selectedPlanetId = selectedPlanetId,
-                            onDismiss = { showAdminPanel = false },
-                            scope = scope,
-                            accent = accent,
-                            galaxyDemoEnabled = galaxyDemoEnabled,
-                            // [V43] Технический `DEBUG LOG` живёт только в `DEV MENU`.
-                            onOpenDebugLog = {
+                            onDismissAdminPanel = { showAdminPanel = false },
+                            onOpenDebugLogFromAdmin = {
                                 showAdminPanel = false
                                 showDebugLog = true
                             },
@@ -4093,74 +3932,29 @@ fun VoidAlliancesApp(
                                     scale = MapScale.GALAXY
                                 }
                             },
-                            hudChromeV41 = hudChromeV41,
                             onToggleHudChrome = toggleHudChrome,
-                            hudTunerEnabled = hudTunerEnabled,
-                            // [V44b] Включение сразу закрывает `DEV MENU`: чип и
-                            // панель тюнера живут в корневом слое, а не в модалке.
-                            onToggleHudTuner = { enabled ->
+                            onToggleHudTunerFromAdmin = { enabled ->
                                 toggleHudTuner(enabled)
                                 if (enabled) {
                                     hudTunerExpandSignal++
                                     showAdminPanel = false
                                 }
                             },
-                        )
-                    }
-
-                    // Новый мир: пока профиль не инициализирован, показываем стартовый экран
-                    // с вводом имени и выбором расы. Без него игра не начинается.
-                    if (!state.profileInitialized) {
-                        StartProfileDialog(
-                            initialFaction = state.player.faction,
-                            onConfirm = { nickname, faction ->
-                                run { game.initializeProfile(nickname, faction) }
-                            },
-                        )
-                    }
-                    if (showProfile) {
-                        ProfileDialog(
-                            player = state.player,
-                            profile = commander,
-                            rookieShieldAvailable = rookieShield.available,
-                            rookieShieldEnabled = rookieShield.active,
-                            onToggleRookieShield = { enabled -> run { game.setRookieShieldEnabled(enabled) } },
-                            themeAccent = accent,
-                            activeRaids = state.activeRaids,
-                            now = now,
-                            onSelectPlanet = { planetId ->
+                            onSelectPlanetFromProfile = { planetId ->
                                 val target = state.planet(planetId)
                                 if (target != null && target.ownerId == state.player.id) {
                                     openBaseFor(target.id)
                                 }
                                 showProfile = false
                             },
-                            onDismiss = { showProfile = false },
-                        )
-                    }
-                    if (showCosmetics) {
-                        CosmeticsDialog(
-                            player = state.player,
-                            ownedCosmetics = state.ownedCosmetics,
-                            onEquip = { itemId -> run { game.equipCosmetic(itemId) } },
-                            themeAccent = accent,
-                            onDismiss = { showCosmetics = false },
-                        )
-                    }
-                    if (showSettings) {
-                        SettingsDialog(
-                            visorVisible = visorVisible,
+                            onDismissProfile = { showProfile = false },
+                            onDismissCosmetics = { showCosmetics = false },
                             onToggleVisor = { visorVisible = !visorVisible },
-                            accent = accent,
-                            playerFaction = state.player.faction,
-                            hudScale = hudScalePercent,
                             onSelectHudScale = { percent ->
                                 hudScalePercent = HudScalePrefs.normalize(percent)
                                 HudScalePrefs.save(context, hudScalePercent)
                             },
-                            debugPlanetName = debugBasePlanet?.name ?: "-",
-                            debugBiomeName = (debugBiomeOverride ?: debugBasePlanet?.biome)?.name ?: "-",
-                            onCyclePlanet = {
+                            onCycleDebugPlanet = {
                                 val planets = state.planets
                                 if (planets.isNotEmpty()) {
                                     val currentId = debugPlanetId ?: ownPlanet?.id
@@ -4170,7 +3964,7 @@ fun VoidAlliancesApp(
                                     debugBiomeOverride = null
                                 }
                             },
-                            onCycleBiome = {
+                            onCycleDebugBiome = {
                                 val biomes = Biome.entries
                                 val current = debugBiomeOverride ?: debugBasePlanet?.biome ?: Biome.TERRAN
                                 val idx = biomes.indexOf(current).coerceAtLeast(0)
@@ -4180,20 +3974,15 @@ fun VoidAlliancesApp(
                                 debugPlanetId = null
                                 debugBiomeOverride = null
                             },
-                            onResetSession = { run { game.resetSession() } },
-                            // [V41-polish2] Экраны, чьих кнопок больше нет в верхнем баре,
-                            // остаются доступны из `НАСТРОЕК`.
-                            onOpenCosmetics = {
+                            onOpenCosmeticsFromSettings = {
                                 showSettings = false
                                 showCosmetics = true
                             },
-                            onOpenAlliance = {
+                            onOpenAllianceFromSettings = {
                                 showSettings = false
                                 showAlliance = true
                             },
-                            // [V43] Быстрый доступ к `DEV MENU` и скорости
-                            // времени без кнопки `1x` в верхнем баре.
-                            onOpenDevMenu = if (BuildConfig.ENABLE_DEV_MENU) {
+                            onOpenDevMenuFromSettings = if (BuildConfig.ENABLE_DEV_MENU) {
                                 {
                                     showSettings = false
                                     showAdminPanel = true
@@ -4201,21 +3990,13 @@ fun VoidAlliancesApp(
                             } else {
                                 null
                             },
-                            speedLabel = speedLabel,
                             onCycleSpeed = cycleSimulationSpeed,
-                            onRequestExit = {
+                            onRequestExitFromSettings = {
                                 showSettings = false
                                 showExitConfirm = true
                             },
-                            onDismiss = { showSettings = false },
-                        )
-                    }
-                    battleSummaryReport?.let { report ->
-                        BattleSummaryDialog(
-                            report = report,
-                            localPlayerId = state.player.id,
-                            accent = accent,
-                            onDismiss = {
+                            onDismissSettings = { showSettings = false },
+                            onDismissBattleSummary = { report ->
                                 seenReportIds += report.battleId
                                 if (report.battleId !in dismissedReportIds) {
                                     dismissedReportIds = dismissedReportIds + report.battleId
@@ -4226,7 +4007,7 @@ fun VoidAlliancesApp(
                                 }
                                 battleSummaryReport = null
                             },
-                            onWatchReplay = {
+                            onWatchBattleReplay = { report ->
                                 seenReportIds += report.battleId
                                 if (report.battleId !in dismissedReportIds) {
                                     dismissedReportIds = dismissedReportIds + report.battleId
@@ -4234,15 +4015,7 @@ fun VoidAlliancesApp(
                                 battleSummaryReport = null
                                 activeReplay = report.toReplay()
                             },
-                        )
-                    }
-                    activeReplay?.let { replay ->
-                        BattleReplayScreen(
-                            replay = replay,
-                            accent = accent,
-                            attackerFaction = state.player.faction,
-                            localPlayerId = state.player.id,
-                            onExit = {
+                            onExitBattleReplay = { replay ->
                                 seenReportIds += replay.report.battleId
                                 if (replay.report.battleId !in dismissedReportIds) {
                                     dismissedReportIds = dismissedReportIds + replay.report.battleId
@@ -4255,68 +4028,13 @@ fun VoidAlliancesApp(
                                 battleSummaryReport = null
                                 pendingBattleSummary = null
                             },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .windowInsetsPadding(safeInsets),
-                        )
-                    }
-                    if (showAlliance) {
-                        AllianceCompactModal(
-                            state = state,
-                            accent = accent,
-                            allianceNameInput = allianceNameInput,
                             onAllianceNameChange = { allianceNameInput = it },
-                            allianceTagInput = allianceTagInput,
                             onAllianceTagChange = { allianceTagInput = it },
-                            messageInput = allianceMessageInput,
-                            onMessageInputChange = { allianceMessageInput = it },
-                            onJoinAlliance = { id -> run { game.joinAlliance(id) } },
-                            onCreateAlliance = { name, tag -> run { game.createAlliance(name, tag) } },
-                            onSendMessage = { text ->
-                                scope.launch {
-                                    runCatching { game.sendAllianceMessage(text) }
-                                }
-                            },
-                            onSetDiplomacy = { playerId, status ->
-                                run { game.setAllianceDiplomacy(playerId, status) }
-                            },
-                            onLeaveAlliance = { run { game.leaveAlliance() } },
-                            onClose = { showAlliance = false },
-                            onAcceptApplication = { applicationId ->
-                                run { game.acceptAllianceApplication(applicationId) }
-                            },
-                            onRejectApplication = { applicationId ->
-                                run { game.rejectAllianceApplication(applicationId) }
-                            },
-                        )
-                    }
-                    if (showContracts) {
-                        ContractsScreen(
-                            state = state,
-                            accent = accent,
-                            now = now,
-                            onAccept = { contractId, planetId ->
-                                run { game.acceptContract(contractId, planetId) }
-                            },
-                            onDeliver = { contractId, planetId ->
-                                run { game.deliverContract(contractId, planetId) }
-                            },
-                            onDecline = { contractId -> run { game.declineContract(contractId) } },
-                            onReplace = { contractId -> run { game.replaceContract(contractId) } },
-                            onSpeedUpRefresh = { run { game.speedUpContractRefresh() } },
-                            onClose = { showContracts = false },
-                        )
-                    }
-
-                    // [UX-01] Реестр слотов: тап по строке закрывает его и
-                    // сразу открывает выбранный слот в `ActionDrawer`.
-                    if (showBaseSlots && ownPlanet != null) {
-                        ColonySlotsRegistryModal(
-                            planet = ownPlanet,
-                            accent = accent,
-                            now = now,
-                            onClose = { showBaseSlots = false },
-                            onPickSlot = { slotId ->
+                            onAllianceMessageChange = { allianceMessageInput = it },
+                            onCloseAlliance = { showAlliance = false },
+                            onCloseContracts = { showContracts = false },
+                            onCloseBaseSlots = { showBaseSlots = false },
+                            onPickBaseSlot = { slotId ->
                                 showBaseSlots = false
                                 baseTab = BasePlanetTab.BUILDINGS
                                 basePanelVisible = true
@@ -4327,33 +4045,16 @@ fun VoidAlliancesApp(
                                 selectedMissionId = null
                                 selectedStationedFleetPlanetId = null
                             },
-                        )
-                    }
-                    orbitFlagshipRenameTarget?.let { (flagshipKey, initialName) ->
-                        FlagshipRenameDialog(
-                            title = "ПЕРЕИМЕНОВАТЬ ФЛАГМАН",
-                            initialName = initialName,
-                            accent = accent,
-                            onSave = { newName ->
+                            onSaveOrbitFlagshipRename = { flagshipKey, newName ->
                                 run { game.renameFlagship(flagshipKey, newName) }
                                 orbitFlagshipRenameTarget = null
                             },
-                            onDismiss = { orbitFlagshipRenameTarget = null },
-                        )
-                    }
-                    // [UX-02] Сводка колоний «Империя»: тап по колонии закрывает окно и
-                    // переводит камеру/контекст в режим БАЗА.
-                    if (showEmpireOverview) {
-                        EmpireOverviewDialog(
-                            state = state,
-                            selectedPlanetId = selectedPlanetId ?: ownPlanet?.id,
-                            accent = accent,
-                            now = now,
-                            onSelectColony = { colony ->
+                            onDismissOrbitFlagshipRename = { orbitFlagshipRenameTarget = null },
+                            onSelectColonyFromOverview = { colony ->
                                 showEmpireOverview = false
                                 openBaseFor(colony.id, instant = true)
                             },
-                            onSelectSystem = { sys ->
+                            onSelectSystemFromOverview = { sys ->
                                 showEmpireOverview = false
                                 selectedSystemId = sys.id
                                 ownedPlanets.firstOrNull { it.systemId == sys.id }?.let { selectedPlanetId = it.id }
@@ -4364,171 +4065,36 @@ fun VoidAlliancesApp(
                                 scale = MapScale.SYSTEM
                                 systemResetToken++
                             },
-                            onClose = { showEmpireOverview = false },
-                        )
-                    }
-                    if (showPrologue) {
-                        PrologueDialog(
-                            state = state,
-                            accent = accent,
-                            onClaim = { stepId -> run { game.claimPrologueReward(stepId) } },
-                            onDismiss = {
+                            onCloseEmpireOverview = { showEmpireOverview = false },
+                            onDismissPrologue = {
                                 showPrologue = false
                                 run { game.dismissPrologue() }
                             },
-                            onClose = { showPrologue = false },
-                        )
-                    }
-                    if (showTech) {
-                        TechScreen(
-                            state = state,
-                            accent = accent,
-                            now = now,
-                            initialPlanetId = ownPlanet?.id,
-                            onStartResearch = { techId, planetId ->
-                                run(TacticalSound.BUILD_START) { game.startResearch(techId, planetId) }
-                            },
-                            onCancelResearch = { run { game.cancelResearch() } },
-                            onSpeedUpResearch = { run { game.speedUpResearch() } },
+                            onClosePrologue = { showPrologue = false },
                             onOpenBaseForLab = { targetPlanetId ->
                                 showTech = false
                                 openBaseFor(targetPlanetId, instant = true)
                                 baseTab = BasePlanetTab.BUILDINGS
                             },
-                            onClose = { showTech = false },
-                        )
-                    }
-                    if (showFleetTroops) {
-                        FleetTroopScreen(
-                            state = state,
-                            accent = accent,
-                            plans = troopPlans,
-                            onPlansChange = { troopPlans = it },
-                            flagshipLimit = flagshipLimit,
-                            now = now,
-                            initialTransportTargetId = cargoRunTargetId,
-                            initialFleetTab = fleetTabRequest,
-                            onRenameFlagship = { flagshipId, name ->
-                                run { game.renameFlagship(flagshipId, name) }
-                            },
-                            onUpgradeFlagship = { planetId, flagship ->
-                                run { game.upgradeFlagship(planetId, flagship) }
-                            },
-                            onRepairFlagship = { planetId, flagship ->
-                                run { game.repairFlagship(planetId, flagship) }
-                            },
-                            templates = state.player.flagshipTemplates,
-                            onApplyTemplate = { planetId, flagship, template ->
-                                run { game.applyFlagshipTemplate(template.id, planetId, flagship) }
-                            },
-                            onSaveTemplate = { name, troops, escorts ->
-                                run { game.saveFlagshipTemplate(name, troops, escorts) }
-                            },
-                            onLoadEscort = { planetId, flagship, escorts ->
-                                run { game.loadFlagship(planetId, flagship, escorts) }
-                            },
-                            onTransferEscort = { planetId, flagship, ship, delta ->
-                                run { game.transferFlagshipEscort(planetId, flagship, ship, delta) }
-                            },
-                            onUnloadEscort = { planetId, flagship ->
-                                run { game.unloadFlagship(planetId, flagship) }
-                            },
-                            cargoRoutes = state.player.cargoAutoRoutes,
-                            cargoRouteLimit = com.voidalliances.core.fleet.CargoRouteOps.limitFor(state),
-                            onCreateCargoRoute = { route ->
-                                run {
-                                    game.createCargoAutoRoute(
-                                        fromPlanetId = route.fromPlanetId,
-                                        toPlanetId = route.toPlanetId,
-                                        metalAmount = route.metalAmount,
-                                        gasAmount = route.gasAmount,
-                                        crystalsAmount = route.crystalAmount,
-                                        keepReserveMetal = route.keepReserveMetal,
-                                        keepReserveGas = route.keepReserveGas,
-                                        keepReserveCrystals = route.keepReserveCrystal,
-                                    )
-                                }
-                            },
-                            onToggleCargoRoute = { routeId, enabled ->
-                                run { game.toggleCargoAutoRoute(routeId, enabled) }
-                            },
-                            onDeleteCargoRoute = { routeId ->
-                                run { game.deleteCargoAutoRoute(routeId) }
-                            },
-                            onRelocateFlagship = { originId, targetId, flagship, ships, troops ->
-                                run(TacticalSound.WARP_ENGAGE) {
-                                    // Личное имя носителя кочует на ключ планеты назначения:
-                                    // иначе после переброски флагман потерял бы своё название.
-                                    // [V62e-4c] Сначала фиксируем имя, затем выполняем
-                                    // успешную переброску, и только после неё переименовываем:
-                                    // при отказе launchFleet состояние остаётся прежним.
-                                    val relocateName = FlagshipNames.nameOf(state.player, originId, flagship)
-                                    // [V62e-7a] Сервер сам забирает ангар (эскорт и
-                                    // погруженный десант) из FlagshipLoad: выгружать
-                                    // его перед стартом больше не нужно.
-                                    game.launchFleet(
-                                        LaunchFleetRequest(
-                                            originPlanetId = originId,
-                                            targetPlanetId = targetId,
-                                            missionType = com.voidalliances.core.model.MissionType.DEPLOY,
-                                            ships = mapOf(flagship to 1),
-                                            troops = troops,
-                                        )
-                                    )
-                                    game.renameFlagship(
-                                        FlagshipNames.key(targetId, flagship),
-                                        relocateName,
-                                    )
-                                }
-                            },
-                            onLaunchTransport = { originId, targetId, ships, cargo ->
-                                run(TacticalSound.WARP_ENGAGE) {
-                                    game.launchFleet(
-                                        LaunchFleetRequest(
-                                            originPlanetId = originId,
-                                            targetPlanetId = targetId,
-                                            missionType = com.voidalliances.core.model.MissionType.TRANSPORT,
-                                            ships = ships,
-                                            cargo = cargo,
-                                        )
-                                    )
-                                }
-                            },
-                            onClose = {
+                            onCloseTech = { showTech = false },
+                            onTroopPlansChange = { troopPlans = it },
+                            onCloseFleetTroops = {
                                 showFleetTroops = false
                                 cargoRunTargetId = null
                                 fleetTabRequest = null
                             },
-                        )
-                    }
-                    if (showDebugLog) {
-                        DebugLogOverlay(
-                            onClose = { showDebugLog = false },
-                        )
-                    }
-                    if (showEmpireLog) {
-                        EmpireLogDialog(
-                            events = state.empireEvents,
-                            now = now,
-                            onOpenBattleReport = { battleId ->
+                            onCloseDebugLog = { showDebugLog = false },
+                            onOpenBattleReportFromLog = { battleId ->
                                 val rep = state.battleReports.firstOrNull { it.battleId == battleId }
                                 if (rep != null) {
                                     showEmpireLog = false
                                     activeReplay = rep.toReplay()
                                 }
                             },
-                            onClose = { showEmpireLog = false },
-                        )
-                    }
-                    if (showOfflineSummary) {
-                        OfflineSummaryDialog(
-                            summary = state.lastOfflineSummary,
-                            elapsedMs = game.offlineElapsedMs,
-                            accent = accent,
-                            onDismiss = { showOfflineSummary = false },
-                        )
-                    }
-                }
+                            onCloseEmpireLog = { showEmpireLog = false },
+                            onDismissOfflineSummary = { showOfflineSummary = false },
+                        ),
+                    )
                 }
             }
         // [V44b] Тюнер живёт в корневом слое поверх HUD и шторок: он не
@@ -4557,1211 +4123,5 @@ fun VoidAlliancesApp(
             onVisibilityChange = { splashVisible = it },
         )
     }
-    }
-}
-
-/**
- * Сплэш холодного запуска: Key Art на фоне `#080D16` и нижняя OTA-строка.
- *
- * [V27-10] Тап по фону больше ничего не пропускает. Раньше у картинки стоял
- * `.clickable(enabled = quiet || tapToContinue)`, где `tapToContinue` включался
- * через 2.6 с: любое нажатие в любом месте скрывало сплэш и сбрасывало игрока
- * на главный экран — в том числе при найденном или скачиваемом обновлении.
- * Теперь корневой слой сплэша перехватывает касания без побочных действий,
- * окно закрывается само только когда проверка закончилась без обновления,
- * а при подтверждённой новой версии оно держит вход до установки.
- */
-@Composable
-private fun KeyArtSplashOverlay(
-    modifier: Modifier = Modifier,
-    /** [A1-fix] Сообщает наружу, держит ли сплэш вход: тюнер на это время скрыт. */
-    onVisibilityChange: (Boolean) -> Unit = {},
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val otaState by OtaUpdater.state.collectAsState()
-    var visible by remember { mutableStateOf(true) }
-    var artVisible by remember { mutableStateOf(true) }
-    var showStatusText by remember { mutableStateOf(true) }
-    LaunchedEffect(visible) { onVisibilityChange(visible) }
-
-    LaunchedEffect(Unit) {
-        OtaUpdater.initialize(context)
-        OtaUpdater.checkForUpdates(scope)
-    }
-
-    // Проверка закончилась без обновления или сеть недоступна и версия не
-    // подтверждена — офлайн-исключение: штатный вход. Остальные фазы гейт
-    // держат, таймера у них нет: сплэш закрывает только `quiet`.
-    val quiet = otaState.phase == ApkOtaPhase.NONE ||
-        (otaState.phase == ApkOtaPhase.ERROR && !otaState.updateConfirmed)
-
-    LaunchedEffect(quiet) {
-        if (quiet) {
-            // [V58] Гасим текст версии сплэша до начала fade-out, чтобы он не просвечивал поверх БАЗЫ.
-            delay(1_350L)
-            showStatusText = false
-            delay(250L)
-            // [V62e-4b] Сначала арт гаснет на непрозрачной подложке `BgDeep`,
-            // и только потом сплэш-слой снимается мгновенно: полупрозрачный
-            // логотип STARLIGHT больше не накладывается поверх нижнего дока.
-            artVisible = false
-            delay(200L)
-            visible = false
-        } else {
-            artVisible = true
-            showStatusText = true
-        }
-    }
-
-    // Пока гейт держит вход, системная кнопка «Назад» тоже ничего не делает.
-    BackHandler(enabled = visible && !quiet) { }
-
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(120)),
-        // [V62e-4b] Чистое снятие слоя: арт уже погашен на сплошном фоне,
-        // поэтому исчезновение без fade-out не оставляет «призрака» над HUD.
-        exit = ExitTransition.None,
-        modifier = modifier.fillMaxSize(),
-    ) {
-        Box(Modifier.fillMaxSize().background(VisorColors.BgDeep)) {
-            AnimatedVisibility(
-                visible = artVisible,
-                enter = fadeIn(tween(120)),
-                exit = fadeOut(tween(180)),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.splash_key_art),
-                    contentDescription = null,
-                    // `Fit` вместо `Crop`: на 20:9 логотип STARLIGHT виден целиком.
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            // Прозрачный перехватчик касаний: жесты гасятся здесь и не доходят
-            // до карты под сплэшем, но состояние игры не меняется.
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        // [V37-01] `detectTapGestures` сам гасит down и up, поэтому
-                        // нажатие не доходит до карты под сплэшем. Своего
-                        // `consume()` у `PressGestureScope` нет (только
-                        // `awaitRelease` / `tryAwaitRelease`) — сборка релиза
-                        // падала именно на этом вызове.
-                        detectTapGestures(onTap = {})
-                    },
-            )
-            // [V58] Текст версии гаснет до начала fade-out сплэша.
-            AnimatedVisibility(
-                visible = showStatusText,
-                enter = fadeIn(tween(100)),
-                exit = fadeOut(tween(180)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .zIndex(1f),
-            ) {
-                // [V62e-3] Статус OTA закреплён у верхнего края с safeDrawingPadding:
-                // логотип STARLIGHT в нижней части арта остаётся полностью открытым.
-                OtaSplashStatusBar(
-                    state = otaState,
-                    onUpdate = { OtaUpdater.startDownload(scope) },
-                    onRetry = { OtaUpdater.retry(scope) },
-                    onInstall = { OtaUpdater.install(context) },
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-            }
-        }
-    }
-}
-
-/** Компактная нижняя полоса OTA на сплэше: проверка, оффер, загрузка, установка. */
-@Composable
-private fun OtaSplashStatusBar(
-    state: ApkOtaState,
-    onUpdate: () -> Unit,
-    onRetry: () -> Unit,
-    onInstall: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // Строка видна с первого кадра: `IDLE` до первого отчёта показываем как проверку.
-    val phase = if (state.phase == ApkOtaPhase.IDLE) ApkOtaPhase.CHECKING else state.phase
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        VisorColors.BgDeep.copy(alpha = 0.78f),
-                        VisorColors.Scrim.copy(alpha = 0.40f),
-                        Color.Transparent,
-                    ),
-                ),
-            )
-            // [V62e-3] Верхний край с учётом системных панелей и выреза:
-            // статус не касается логотипа «STARLIGHT» внизу сплэш-арта.
-            .safeDrawingPadding()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        when (phase) {
-            ApkOtaPhase.CHECKING -> {
-                VisorText(
-                    "ПРОВЕРКА ОБНОВЛЕНИЙ…",
-                    style = VisorType.telemetry,
-                    color = VisorColors.TextPrimary,
-                )
-                Spacer(Modifier.height(4.dp))
-                OtaIndeterminateLine()
-            }
-
-            ApkOtaPhase.AVAILABLE -> Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    VisorText(
-                        "ДОСТУПНА ВЕРСИЯ ${state.versionName}",
-                        style = VisorType.telemetry,
-                        color = VisorColors.TextPrimary,
-                    )
-                    VisorText(
-                        "Полное обновление игры",
-                        style = VisorType.micro,
-                        color = VisorColors.TextSecondary,
-                    )
-                }
-                // Обновление обязательно: у гейта только рабочее действие.
-                VisorPrimaryButton(
-                    label = "ОБНОВИТЬ",
-                    onClick = onUpdate,
-                    modifier = Modifier.height(26.dp),
-                )
-            }
-
-            ApkOtaPhase.DOWNLOADING -> {
-                VisorText(
-                    "ЗАГРУЗКА ОБНОВЛЕНИЯ · ${(state.progress.coerceIn(0f, 1f) * 100f).toInt()}%",
-                    style = VisorType.telemetry,
-                    color = VisorColors.TextPrimary,
-                )
-                val trackShape = remember { RoundedCornerShape(999.dp) }
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(0.40f)
-                            .height(3.dp)
-                            .clip(trackShape)
-                            .background(VisorColors.BorderSubtle),
-                    ) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(state.progress.coerceIn(0f, 1f))
-                                .height(3.dp)
-                                .clip(trackShape)
-                                .background(VisorColors.AccentHighlight),
-                        )
-                    }
-                }
-            }
-
-            ApkOtaPhase.NONE -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                VisorText(
-                    "ВЕРСИЯ АКТУАЛЬНА · ${BuildConfig.VERSION_NAME}",
-                    style = VisorType.telemetry,
-                    color = VisorColors.TextPrimary,
-                )
-                // [V62e-3] Технический отладочный счётчик (`manifest=... · 2D=... · 3D=...`)
-                // скрыт из пользовательского сплэша: остаётся только статус версии.
-            }
-
-            ApkOtaPhase.ERROR -> if (state.updateConfirmed) {
-                // Обновление найдено, но загрузка/проверка сорвалась: вход закрыт.
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        VisorText(
-                            "ОБНОВЛЕНИЕ НЕ ЗАГРУЖЕНО",
-                            style = VisorType.telemetry,
-                            color = VisorColors.TextPrimary,
-                        )
-                        state.detail?.let {
-                            VisorText(it, style = VisorType.micro, color = VisorColors.Warning, maxLines = 2)
-                        }
-                    }
-                    VisorPrimaryButton(
-                        label = "ПОВТОРИТЬ",
-                        onClick = onRetry,
-                        modifier = Modifier.height(26.dp),
-                    )
-                }
-            } else Column {
-                VisorText(
-                    "ОБНОВЛЕНИЕ НЕ ПРОВЕРЕНО",
-                    style = VisorType.telemetry,
-                    color = VisorColors.TextSecondary,
-                )
-                // Причина видна сразу: таймаут, HTTP-код или разбор version.json.
-                state.detail?.let {
-                    VisorText(it, style = VisorType.micro, color = VisorColors.Warning)
-                }
-            }
-
-            ApkOtaPhase.DOWNLOADED -> Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    VisorText(
-                        "ОБНОВЛЕНИЕ ЗАГРУЖЕНО",
-                        style = VisorType.telemetry,
-                        color = VisorColors.TextPrimary,
-                    )
-                    state.detail?.let { detail ->
-                        VisorText(detail, style = VisorType.micro, color = VisorColors.Warning)
-                    }
-                }
-                VisorPrimaryButton(
-                    label = "УСТАНОВИТЬ",
-                    onClick = onInstall,
-                    modifier = Modifier.height(26.dp),
-                )
-            }
-
-            else -> Unit
-        }
-    }
-}
-
-/** Тонкий неопределённый циановый индикатор проверки обновлений. */
-@Composable
-private fun OtaIndeterminateLine() {
-    val transition = rememberInfiniteTransition(label = "ota-splash")
-    val sweep by transition.animateFloat(
-        initialValue = 0.08f,
-        targetValue = 0.92f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "ota-splash-sweep",
-    )
-    val trackShape = remember { RoundedCornerShape(999.dp) }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier
-                .fillMaxWidth(0.40f)
-                .height(2.5.dp)
-                .clip(trackShape)
-                .background(VisorColors.BorderSubtle.copy(alpha = 0.75f)),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth(sweep)
-                    .height(2.5.dp)
-                    .clip(trackShape)
-                    .background(VisorColors.AccentHighlight),
-            )
-        }
-    }
-}
-
-fun formatEventTime(timestamp: Long, now: Long): String {
-    val diff = (now - timestamp).coerceAtLeast(0L)
-    return when {
-        diff < 60_000L -> "только что"
-        diff < 3_600_000L -> "${diff / 60_000L} мин назад"
-        else -> java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(timestamp))
-    }
-}
-
-/** Заменяет сырые имена enum построек, корпусов, войск и фракций в записях журнала на русские названия. */
-private fun localizeEmpireEventText(raw: String): String {
-    var result = localizeAllianceText(raw)
-    // [V62e-5a] Имя флагмана по умолчанию — «ФЛАГМАН», а ядро добавляет
-    // префикс «Флагман»: в журнале убираем дубль «ФЛАГМАН ФЛАГМАН».
-    result = result.replace(Regex("""ФЛАГМАН\s+ФЛАГМАН\b""", RegexOption.IGNORE_CASE), "ФЛАГМАН")
-    BuildingType.entries
-        .sortedByDescending { it.name.length }
-        .forEach { type ->
-            if (result.contains(type.name)) {
-                result = result.replace(Regex("\\b${Regex.escape(type.name)}\\b"), type.displayName)
-            }
-        }
-    ShipClass.entries
-        .sortedByDescending { it.name.length }
-        .forEach { hull ->
-            if (result.contains(hull.name)) {
-                result = result.replace(Regex("\\b${Regex.escape(hull.name)}\\b"), hull.displayName)
-            }
-        }
-    TroopType.entries
-        .sortedByDescending { it.name.length }
-        .forEach { troop ->
-            if (result.contains(troop.name)) {
-                result = result.replace(Regex("\\b${Regex.escape(troop.name)}\\b"), troop.displayName)
-            }
-        }
-    return result
-}
-
-private val ZERO_MIN_REGEX = Regex("""\b0\s*МИН\b""", RegexOption.IGNORE_CASE)
-private val NON_ZERO_DIGIT_REGEX = Regex("""[1-9]""")
-private val OFFLINE_REPORT_TITLE_REGEX = Regex("""(ОФ+ЛАЙН|ОНЛАЙН\s*:\s*ОФ+ЛАЙН)""", RegexOption.IGNORE_CASE)
-private val ZERO_BUILDINGS_REGEX = Regex("""ПОСТРОЙКИ\s*:?\s*0\b""", RegexOption.IGNORE_CASE)
-private val ZERO_SHIPS_REGEX = Regex("""КОРАБЛИ\s*:?\s*0\b""", RegexOption.IGNORE_CASE)
-private val ZERO_TROOPS_REGEX = Regex("""ДЕСАНТ\s*:?\s*0\b""", RegexOption.IGNORE_CASE)
-private val ZERO_MISSIONS_REGEX = Regex("""МИССИИ\s*:?\s*0\b""", RegexOption.IGNORE_CASE)
-private val ZERO_RAIDS_REGEX = Regex("""НАЛ[ЕЁ]ТЫ\s*:?\s*0\b""", RegexOption.IGNORE_CASE)
-
-private fun isEmptyOfflineSummaryEvent(event: EmpireEvent): Boolean {
-    val isOfflineReport = event.kind == EmpireEventKind.OFFLINE_SUMMARY ||
-        OFFLINE_REPORT_TITLE_REGEX.containsMatchIn(event.title)
-    if (!isOfflineReport) return false
-    if (event.detail.isBlank()) return true
-    if (!NON_ZERO_DIGIT_REGEX.containsMatchIn(event.detail)) return true
-    val allZeroCounters = ZERO_BUILDINGS_REGEX.containsMatchIn(event.detail) &&
-        ZERO_SHIPS_REGEX.containsMatchIn(event.detail) &&
-        ZERO_TROOPS_REGEX.containsMatchIn(event.detail) &&
-        ZERO_MISSIONS_REGEX.containsMatchIn(event.detail) &&
-        ZERO_RAIDS_REGEX.containsMatchIn(event.detail)
-    if (allZeroCounters) return true
-    return ZERO_MIN_REGEX.containsMatchIn(event.title) &&
-        !NON_ZERO_DIGIT_REGEX.containsMatchIn(event.detail)
-}
-
-private enum class EmpireLogFilter(val label: String) {
-    ALL("ВСЕ"),
-    COMBAT("БОИ"),
-    BUILD("СТРОЙКА"),
-    FLEET("ФЛОТ"),
-}
-
-private fun matchesLogFilter(kind: EmpireEventKind, filter: EmpireLogFilter): Boolean = when (filter) {
-    EmpireLogFilter.ALL -> true
-    EmpireLogFilter.COMBAT -> kind in setOf(
-        EmpireEventKind.BATTLE_WON,
-        EmpireEventKind.BATTLE_LOST,
-        EmpireEventKind.PLANET_CAPTURED,
-        EmpireEventKind.PIRATE_RAID,
-        EmpireEventKind.PIRATE_RAID_WARNING,
-        EmpireEventKind.ANOMALY_RAIDED,
-        EmpireEventKind.ANOMALY_FAILED,
-        EmpireEventKind.ALLIANCE_SUPPORT,
-    )
-    EmpireLogFilter.BUILD -> kind in setOf(
-        EmpireEventKind.BUILDING_COMPLETED,
-        EmpireEventKind.SHIP_BUILT,
-        EmpireEventKind.TROOP_BUILT,
-        EmpireEventKind.ORBITAL_DEFENSE_BUILT,
-        EmpireEventKind.COLONY_REPAIRED,
-    )
-    EmpireLogFilter.FLEET -> kind in setOf(
-        EmpireEventKind.FLEET_LAUNCHED,
-        EmpireEventKind.FLEET_RETURNED,
-        EmpireEventKind.DEPLOY_COMPLETED,
-        EmpireEventKind.TRANSPORT_COMPLETED,
-        EmpireEventKind.COLONIZATION_COMPLETED,
-        EmpireEventKind.SPY_COMPLETED,
-        EmpireEventKind.ANOMALY_SCOUTED,
-        EmpireEventKind.MISSION_CANCELLED,
-    )
-}
-
-private fun empireEventIcon(kind: EmpireEventKind): Int = when (kind) {
-    EmpireEventKind.BUILDING_COMPLETED,
-    EmpireEventKind.COLONY_REPAIRED,
-    EmpireEventKind.ORBITAL_DEFENSE_BUILT,
-    EmpireEventKind.SHIP_BUILT,
-    EmpireEventKind.TROOP_BUILT,
-    -> HudIcons.Wrench
-    EmpireEventKind.FLEET_RETURNED,
-    EmpireEventKind.FLEET_LAUNCHED,
-    EmpireEventKind.DEPLOY_COMPLETED,
-    EmpireEventKind.MISSION_CANCELLED,
-    -> HudIcons.Fleet
-    EmpireEventKind.BATTLE_WON,
-    EmpireEventKind.BATTLE_LOST,
-    EmpireEventKind.PLANET_CAPTURED,
-    EmpireEventKind.PIRATE_RAID,
-    EmpireEventKind.PIRATE_RAID_WARNING,
-    EmpireEventKind.ANOMALY_RAIDED,
-    EmpireEventKind.ANOMALY_FAILED,
-    -> HudIcons.Target
-    EmpireEventKind.ANOMALY_SCOUTED,
-    EmpireEventKind.SPY_COMPLETED,
-    -> HudIcons.Search
-    EmpireEventKind.TRANSPORT_COMPLETED -> HudIcons.Box
-    EmpireEventKind.COLONIZATION_COMPLETED -> HudIcons.NavBase
-    EmpireEventKind.ALLIANCE_MEMBER_JOINED,
-    EmpireEventKind.ALLIANCE_SUPPORT,
-    -> HudIcons.Emblem
-    EmpireEventKind.CONTRACT_COMPLETED,
-    EmpireEventKind.CONTRACT_DECLINED,
-    EmpireEventKind.PROLOGUE_STEP,
-    -> HudIcons.Tasks
-    EmpireEventKind.OFFLINE_SUMMARY -> HudIcons.Codex
-}
-
-/** [V62e-8] Акцентный цвет левой полоски журнала по категории: Стройка/Верфь, Флот, Бой. */
-private fun empireEventAccent(kind: EmpireEventKind): Color = when (kind) {
-    EmpireEventKind.PIRATE_RAID,
-    EmpireEventKind.PIRATE_RAID_WARNING,
-    EmpireEventKind.BATTLE_LOST,
-    EmpireEventKind.ANOMALY_FAILED,
-    -> VisorColors.Danger
-    EmpireEventKind.BATTLE_WON,
-    EmpireEventKind.PLANET_CAPTURED,
-    EmpireEventKind.ANOMALY_RAIDED,
-    -> VisorColors.Warning
-    EmpireEventKind.BUILDING_COMPLETED,
-    EmpireEventKind.SHIP_BUILT,
-    EmpireEventKind.TROOP_BUILT,
-    EmpireEventKind.ORBITAL_DEFENSE_BUILT,
-    EmpireEventKind.COLONY_REPAIRED,
-    -> VisorColors.Gas
-    else -> VisorColors.AccentPrimary
-}
-
-private val LOG_UNITS_REGEX = Regex("""(\d+)\s*ШТ\.""", RegexOption.IGNORE_CASE)
-
-private data class GroupedEmpireEvent(
-    val event: EmpireEvent,
-    val count: Int = 1,
-    val totalUnits: Int? = null,
-)
-
-/** [V63e] Схлопываем подряд идущие одинаковые записи постройки/ускорения кораблей и юнитов (`×N`) с реальной суммой `ШТ.`. */
-private fun groupConsecutiveLogEvents(events: List<EmpireEvent>): List<GroupedEmpireEvent> {
-    if (events.isEmpty()) return emptyList()
-    val groupableKinds = setOf(
-        EmpireEventKind.SHIP_BUILT,
-        EmpireEventKind.TROOP_BUILT,
-        EmpireEventKind.ORBITAL_DEFENSE_BUILT,
-    )
-    val result = mutableListOf<GroupedEmpireEvent>()
-    for (evt in events) {
-        val last = result.lastOrNull()
-        val evtUnits = LOG_UNITS_REGEX.find(evt.detail)?.groupValues?.get(1)?.toIntOrNull()
-        val lastUnits = last?.event?.let { LOG_UNITS_REGEX.find(it.detail)?.groupValues?.get(1)?.toIntOrNull() }
-        val sameDetailOrUnits = last != null && (
-            (evtUnits != null && lastUnits != null) ||
-                last.event.detail == evt.detail
-            )
-        val canMerge = last != null &&
-            evt.kind in groupableKinds &&
-            last.event.kind == evt.kind &&
-            last.event.title == evt.title &&
-            last.event.planetId == evt.planetId &&
-            last.event.battleId == null && evt.battleId == null &&
-            sameDetailOrUnits
-        if (canMerge && last != null) {
-            val mergedUnits = if (evtUnits != null && (last.totalUnits != null || lastUnits != null)) {
-                (last.totalUnits ?: lastUnits ?: 0) + evtUnits
-            } else {
-                last.totalUnits
-            }
-            result[result.lastIndex] = last.copy(count = last.count + 1, totalUnits = mergedUnits)
-        } else {
-            result += GroupedEmpireEvent(evt, 1, evtUnits)
-        }
-    }
-    return result
-}
-
-/**
- * [V27-07] Модальное окно «ЖУРНАЛ СОБЫТИЙ» в едином тёмном скошенном стиле HUD v2.1.
- */
-@Composable
-private fun EmpireLogDialog(
-    events: List<EmpireEvent>,
-    now: Long,
-    onOpenBattleReport: (String) -> Unit,
-    onClose: () -> Unit,
-) {
-    BackHandler(onBack = onClose)
-    var filter by remember { mutableStateOf(EmpireLogFilter.ALL) }
-    val nonEmptyEvents = remember(events) {
-        events.filterNot(::isEmptyOfflineSummaryEvent)
-    }
-    val visibleEvents = remember(nonEmptyEvents, filter) {
-        val filtered = nonEmptyEvents.filter { matchesLogFilter(it.kind, filter) }.reversed()
-        groupConsecutiveLogEvents(filtered).take(24)
-    }
-    VisorModalBackdrop(onDismiss = onClose) {
-        VisorPanel(
-            accent = VisorColors.AccentPrimary,
-            containerAlpha = 0.98f,
-            consumeClicks = true,
-            contentPadding = PaddingValues(12.dp),
-            fillHeight = true,
-            frameRes = R.drawable.hud_modal_frame_large,
-            modifier = Modifier
-                .fillMaxWidth(visorModalWidthFraction())
-                .fillMaxHeight(visorModalHeightFraction()),
-        ) {
-            Column(
-                Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                VisorModalHeader(
-                    title = "ЖУРНАЛ СОБЫТИЙ",
-                    subtitle = "ЗАПИСЕЙ В ЛЕНТЕ: ${visibleEvents.size}",
-                    hudIcon = HudIcons.Codex,
-                    onClose = onClose,
-                    accent = VisorColors.AccentPrimary,
-                )
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    EmpireLogFilter.entries.forEach { option ->
-                        VisorChip(
-                            label = option.label,
-                            selected = filter == option,
-                            accent = VisorColors.AccentPrimary,
-                            onClick = { filter = option },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
-                            modifier = Modifier.heightIn(min = 24.dp),
-                        )
-                    }
-                }
-                LazyColumn(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .scrollEdgeFade(),
-                    contentPadding = PaddingValues(top = 2.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    if (visibleEvents.isEmpty()) {
-                        item(key = "empty-events") {
-                            VisorStatWell(Modifier.fillMaxWidth()) {
-                                HudGlyph(HudIcons.Codex, 15.dp, HudColors.TextSecondary)
-                                VisorText("СОБЫТИЙ ПОКА НЕТ", style = VisorType.micro, color = VisorColors.TextSecondary)
-                            }
-                        }
-                    } else {
-                        items(visibleEvents, key = { it.event.id }) { grouped ->
-                            val event = grouped.event
-                            val isDanger = event.kind == EmpireEventKind.PIRATE_RAID ||
-                                event.kind == EmpireEventKind.PIRATE_RAID_WARNING ||
-                                event.kind == EmpireEventKind.BATTLE_LOST ||
-                                event.kind == EmpireEventKind.ANOMALY_FAILED
-                            val eventColor = empireEventAccent(event.kind)
-                            val rowShape = CutCornerShape(4.dp)
-                            val baseTitle = localizeEmpireEventText(event.title)
-                            val displayMultiplier = if (grouped.count > 1) (grouped.totalUnits ?: grouped.count) else 1
-                            val displayTitle = if (grouped.count > 1) "$baseTitle ×$displayMultiplier" else baseTitle
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(rowShape)
-                                    .background(VisorColors.HudCard.copy(alpha = 0.86f), rowShape)
-                                    .border(1.dp, VisorColors.BorderSubtle.copy(alpha = 0.85f), rowShape)
-                                    .padding(horizontal = 7.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    Modifier
-                                        .width(3.dp)
-                                        .height(26.dp)
-                                        .background(eventColor.copy(alpha = 0.85f), RoundedCornerShape(2.dp)),
-                                )
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                                ) {
-                                    HudGlyph(
-                                        icon = empireEventIcon(event.kind),
-                                        size = 13.dp,
-                                        tint = eventColor,
-                                    )
-                                    VisorText(
-                                        formatEventTime(event.timestamp, now),
-                                        style = VisorType.micro.copy(fontSize = 7.5.sp, lineHeight = 9.sp),
-                                        color = VisorColors.TextSecondary,
-                                        maxLines = 1,
-                                    )
-                                }
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                                ) {
-                                    VisorText(
-                                        displayTitle,
-                                        style = VisorType.label.copy(
-                                            fontSize = 9.5.sp,
-                                            lineHeight = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                        ),
-                                        color = if (isDanger) Color(0xFFFFC2C2) else VisorColors.TextPrimary,
-                                        maxLines = 1,
-                                    )
-                                    val rawDetail = localizeEmpireEventText(event.detail)
-                                    val detail = if (grouped.count > 1 && grouped.totalUnits != null) {
-                                        LOG_UNITS_REGEX.replace(rawDetail) { "${grouped.totalUnits} ШТ." }
-                                    } else {
-                                        rawDetail
-                                    }
-                                    val subtitle = when {
-                                        detail.isNotBlank() && baseTitle.startsWith(event.kind.displayName, ignoreCase = true) -> detail
-                                        detail.isNotBlank() -> "${event.kind.displayName} · $detail"
-                                        else -> event.kind.displayName
-                                    }
-                                    VisorText(
-                                        subtitle,
-                                        style = VisorType.micro.copy(fontSize = 8.sp, lineHeight = 9.5.sp),
-                                        color = VisorColors.TextSecondary,
-                                        maxLines = 1,
-                                    )
-                                }
-                                if (event.battleId != null) {
-                                    VisorSecondaryButton(
-                                        label = "ОТЧЁТ",
-                                        accent = VisorColors.AccentPrimary,
-                                        onClick = { onOpenBattleReport(event.battleId) },
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                        modifier = Modifier.heightIn(min = 22.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Preview(name = "Empire Log 800x360", widthDp = 800, heightDp = 360, showBackground = true)
-@Preview(name = "Empire Log 800x360 (1.3x)", widthDp = 800, heightDp = 360, fontScale = 1.3f, showBackground = true)
-@Composable
-private fun PreviewEmpireLogDialog() {
-    val now = 1_700_000_000_000L
-    Box(Modifier.fillMaxSize().background(VisorColors.BgDeep)) {
-        EmpireLogDialog(
-            events = listOf(
-                EmpireEvent(
-                    id = "e1",
-                    timestamp = now - 45_000L,
-                    kind = EmpireEventKind.BUILDING_COMPLETED,
-                    title = "СТРОЙКА ЗАВЕРШЕНА: ШТАБ УР. 3",
-                    detail = "Колония Гелиос Прайм получила новый уровень управления.",
-                ),
-                EmpireEvent(
-                    id = "e2",
-                    timestamp = now - 180_000L,
-                    kind = EmpireEventKind.BATTLE_WON,
-                    title = "ПОБЕДА У АНОМАЛИИ",
-                    detail = "Добыча: MTL 650 · GAS 300 · CRY 75",
-                    battleId = "b1",
-                ),
-            ),
-            now = now,
-            onOpenBattleReport = {},
-            onClose = {},
-        )
-    }
-}
-
-/**
- * [V9-19] 2D-реестр слотов колонии: у пустых слотов скрывается подпись `УР. 0`.
- */
-@Composable
-private fun ColonySlotsRegistryModal(
-    planet: Planet,
-    accent: Color,
-    now: Long,
-    onClose: () -> Unit,
-    onPickSlot: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    BackHandler(onBack = onClose)
-    VisorModalBackdrop(onDismiss = onClose, modifier = modifier) {
-        VisorPanel(
-            accent = accent,
-            containerAlpha = 0.98f,
-            consumeClicks = true,
-            contentPadding = PaddingValues(10.dp),
-            fillHeight = true,
-            frameRes = R.drawable.hud_modal_frame_compact,
-            modifier = Modifier
-                .fillMaxWidth(visorCompactModalWidthFraction())
-                .widthIn(max = 460.dp)
-                .fillMaxHeight(0.78f),
-        ) {
-            Column(
-                Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                VisorModalHeader(
-                    title = "СЛОТЫ КОЛОНИИ",
-                    subtitle = planet.name.uppercase(java.util.Locale.US),
-                    hudIcon = HudIcons.NavBase,
-                    accent = accent,
-                    onClose = onClose,
-                )
-                val damagedCount = planet.slots.count { it.integrity < 100 || it.damaged }
-                VisorText(
-                    buildString {
-                        append("${planet.slots.size} СЛОТОВ")
-                        if (damagedCount > 0) append(" · ПОВРЕЖДЕНО $damagedCount")
-                    },
-                    style = VisorType.micro,
-                    color = if (damagedCount > 0) VisorColors.Warning else VisorColors.TextDim,
-                )
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .scrollEdgeFade(),
-                    contentPadding = PaddingValues(bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    items(planet.slots, key = { it.slotId }) { slot ->
-                        ColonySlotRegistryItem(
-                            slot = slot,
-                            accent = accent,
-                            now = now,
-                            onClick = { onPickSlot(slot.slotId) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ColonySlotRegistryItem(
-    slot: BuildingSlot,
-    accent: Color,
-    now: Long,
-    onClick: () -> Unit,
-) {
-    val completesAt = slot.upgradeCompletesAt
-    val isEmptySlot = slot.type == null
-    VisorPressableBox(
-        onClick = onClick,
-        accent = accent,
-        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 32.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VisorIcon(
-                imageVector = slot.type?.let { VisorIcons.buildingIcon(it) } ?: VisorIcons.HudBaseSlots,
-                tint = if (isEmptySlot) VisorColors.TextDim else accent,
-                size = 15.dp,
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(1.dp),
-            ) {
-                VisorText(
-                    slot.type?.displayName ?: "Пустой слот",
-                    style = VisorType.micro,
-                    color = if (isEmptySlot) VisorColors.TextSecondary else VisorColors.TextPrimary,
-                    maxLines = 1,
-                )
-                if (!isEmptySlot || slot.damaged || completesAt != null) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (!isEmptySlot) {
-                            VisorText("УР. ${slot.level}", style = VisorType.micro, color = VisorColors.TextDim)
-                        }
-                        if (slot.damaged) {
-                            VisorText("ВПОЛСИЛЫ", style = VisorType.micro, color = VisorColors.ProgressAttack)
-                        }
-                        if (completesAt != null) {
-                            VisorText(
-                                "↻ ${formatDuration(completesAt - now)}",
-                                style = VisorType.micro,
-                                color = VisorColors.VesperaAccent,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
-            if (slot.integrity < 100) {
-                VisorBadge(
-                    text = "${slot.integrity}%",
-                    color = if (slot.integrity < BuildingSlot.DAMAGED_INTEGRITY_THRESHOLD) {
-                        VisorColors.Danger
-                    } else {
-                        VisorColors.Warning
-                    },
-                )
-            }
-        }
-    }
-}
-
-/**
- * [V10-01] Подтверждение выхода из приложения: системная кнопка «Назад» на
- * корневом уровне не закрывает игру без предупреждения.
- */
-private val ExitDoorIcon: ImageVector by lazy {
-    ImageVector.Builder(
-        name = "ExitDoor",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
-    ).apply {
-        path(
-            stroke = SolidColor(Color.White),
-            strokeLineWidth = 1.9f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-        ) {
-            moveTo(13f, 4f)
-            lineTo(6f, 4f)
-            lineTo(6f, 20f)
-            lineTo(13f, 20f)
-            moveTo(10f, 12f)
-            lineTo(20f, 12f)
-            moveTo(16.5f, 8.5f)
-            lineTo(20f, 12f)
-            lineTo(16.5f, 15.5f)
-        }
-    }.build()
-}
-
-@Composable
-private fun ExitConfirmDialog(
-    accent: Color,
-    onDismiss: () -> Unit,
-    onExit: () -> Unit,
-) {
-    BackHandler(onBack = onDismiss)
-    VisorModalBackdrop(onDismiss = onDismiss, compact = true) {
-        VisorPanel(
-            accent = accent,
-            containerAlpha = 0.98f,
-            consumeClicks = true,
-            contentPadding = PaddingValues(12.dp),
-            frameRes = R.drawable.hud_modal_frame_compact,
-            modifier = Modifier
-                .fillMaxWidth(visorCompactModalWidthFraction())
-                .wrapContentHeight()
-                .heightIn(max = (maxHeight * 0.72f).coerceAtLeast(180.dp)),
-        ) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                VisorModalHeader(
-                    title = "ВЫХОД ИЗ ПРИЛОЖЕНИЯ",
-                    leading = {
-                        VisorIcon(
-                            imageVector = ExitDoorIcon,
-                            tint = VisorColors.TextPrimary,
-                            size = 15.dp,
-                        )
-                    },
-                    accent = accent,
-                    onClose = onDismiss,
-                )
-                VisorText(
-                    "Текущая сессия будет закрыта. Прогресс колоний и флотов сохранён.",
-                    style = VisorType.micro,
-                    color = VisorColors.TextSecondary,
-                    maxLines = 4,
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    VisorPrimaryButton(
-                        label = "ОСТАТЬСЯ",
-                        accent = accent,
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f).heightIn(min = 34.dp),
-                    )
-                    VisorSecondaryButton(
-                        label = "ВЫЙТИ",
-                        accent = accent,
-                        labelColor = Color(0xFFFFA2A2),
-                        onClick = onExit,
-                        modifier = Modifier.weight(1f).heightIn(min = 34.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Preview(name = "Exit confirm 800x360", widthDp = 800, heightDp = 360, showBackground = true)
-@Preview(name = "Exit confirm 800x360 (1.3x)", widthDp = 800, heightDp = 360, fontScale = 1.3f, showBackground = true)
-@Composable
-private fun PreviewExitConfirmDialog() {
-    Box(Modifier.fillMaxSize().background(VisorColors.BgDeep)) {
-        ExitConfirmDialog(accent = VisorColors.AccentPrimary, onDismiss = {}, onExit = {})
-    }
-}
-
-/**
- * [V41a] Единый верхний бар V41 для трёх режимов (`СИСТЕМА`, `БАЗА`, `ГАЛАКТИКА`).
- *
- * Раньше полный вызов `SciFiTopBar` дублировался в каждой V41-ветке, и общие
- * размеры приходилось править трижды. Теперь ветки передают только данные.
- */
-@Composable
-private fun V41HudTopBar(
-    contextLabel: String,
-    playerTitle: String,
-    resources: List<HudChromeResource>,
-    actions: List<HudChromeAction>,
-    profileAlert: Boolean,
-    onProfileClick: () -> Unit,
-    onSigmaClick: (() -> Unit)? = null,
-    showSigma: Boolean = (onSigmaClick != null),
-    productionTooltipText: String? = null,
-    onPrevContext: (() -> Unit)? = null,
-    onNextContext: (() -> Unit)? = null,
-) {
-    // [V43] Строго по концептам: на `СИСТЕМЕ` и `БАЗЕ` — 4 кнопки
-    // (Контракты, Технологии, Журнал событий, Настройки), на `ГАЛАКТИКЕ` — 6
-    // (плюс Поиск и Закладки). Скорости `1x` в баре больше нет.
-    val galaxyScreen = contextLabel.startsWith("ГАЛАКТИКА")
-    val visibleActions = if (galaxyScreen) {
-        actions.take(6)
-    } else {
-        actions.filterNot { it.icon == HudAssets.TopSearch || it.icon == HudAssets.TopBookmark }
-            .take(4)
-    }
-    SciFiTopBar(
-        contextLabel = contextLabel,
-        playerTitle = playerTitle,
-        resources = resources,
-        actions = visibleActions,
-        profileAlert = profileAlert,
-        onProfileClick = onProfileClick,
-        onSigmaClick = onSigmaClick,
-        showSigma = showSigma,
-        productionTooltipText = productionTooltipText,
-        onPrevContext = onPrevContext,
-        onNextContext = onNextContext,
-        maxActions = if (galaxyScreen) 6 else 4,
-    )
-}
-
-/**
- * [A1-fix] Бейдж `ПРОТЕКТОРАТ` в правом верхнем углу `СИСТЕМЫ`.
- *
- * На фоне космоса тонкий контур и текст терялись. Здесь добавлены плотная
- * тёмная подложка и более яркая внешняя обводка: бейдж читается на звёздах.
- */
-@Composable
-private fun SystemProtectorateBadge() {
-    Box(
-        Modifier
-            .background(Color(0xE6080D16), RoundedCornerShape(3.dp))
-            .border(
-                1.4.dp,
-                VisorColors.AccentPrimary.copy(alpha = 0.92f),
-                RoundedCornerShape(3.dp),
-            )
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-    ) {
-        ProtectorateBadge()
-    }
-}
-
-/**
- * [A1-fix] Компактная полупрозрачная легенда вкладок карты `ГАЛАКТИКИ`.
- *
- * Стоит внизу слева над `КОЛОНИИ` / `ИМПЕРИЯ`. На вкладке `АЛЬЯНСЫ` объясняет
- * цвета зон влияния, на вкладке `АКТИВНОСТЬ` даёт короткую сводку перелётов и
- * угроз; при нуле — строку «Активных угроз и перелётов нет».
- */
-@Composable
-private fun GalaxyMapLegend(
-    showAlliances: Boolean,
-    showActivity: Boolean,
-    flightCount: Int,
-    threatCount: Int,
-) {
-    if (!showAlliances && !showActivity) return
-    Column(
-        Modifier
-            .background(Color(0xD907131E), RoundedCornerShape(6.dp))
-            .border(
-                1.dp,
-                VisorColors.HudSteel.copy(alpha = 0.50f),
-                RoundedCornerShape(6.dp),
-            )
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        if (showAlliances) {
-            // [V47] Легенда альянсов — только на вкладке `АЛЬЯНСЫ`.
-            GalaxyLegendRow(VisorColors.AccentPrimary, "МОЙ АЛЬЯНС")
-            GalaxyLegendRow(VisorColors.VesperaAccent, "СОЮЗНИКИ")
-            GalaxyLegendRow(VisorColors.PirateRaid, "КОНФЛИКТ")
-        } else {
-            if (flightCount + threatCount == 0) {
-                VisorText(
-                    "Активных угроз и перелётов нет",
-                    style = VisorType.micro.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
-                    color = VisorColors.HudTextSoft,
-                    maxLines = 1,
-                )
-            } else {
-                if (flightCount > 0) GalaxyLegendRow(VisorColors.Warning, "ПЕРЕЛЁТЫ · $flightCount")
-                if (threatCount > 0) GalaxyLegendRow(VisorColors.PirateRaid, "УГРОЗЫ · $threatCount")
-            }
-        }
-    }
-}
-
-/** Одна строка легенды: цветной маркер и подпись. */
-@Composable
-private fun GalaxyLegendRow(color: Color, label: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(Modifier.size(7.dp).background(color, CircleShape))
-        VisorText(
-            label,
-            style = VisorType.micro.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
-            color = Color(0xFFE6F1FC),
-            maxLines = 1,
-        )
-    }
-}
-
-/**
- * [V48] Тактические голографические маркеры аномалий на карте СИСТЕМЫ.
- *
- * Заменяют прежние кислотно-жёлтые 3D-квадраты: мирный сигнал — циан, боевой
- * контакт — янтарный/алый. Подпись выбранного объекта — широкая пилюля
- * (`220 dp`), поэтому «Брошенный крейсер» и «Астероидный тайник» не режутся
- * многоточием.
- */
-@Composable
-private fun SystemAnomalyHoloLayer(
-    state: com.voidalliances.core.model.GameState,
-    systemId: String?,
-    projection: ScreenProjection?,
-    now: Long = System.currentTimeMillis(),
-    selectedAnomalyId: String? = null,
-    hideSelectedLabel: Boolean = false,
-    onAnomaly: (SpaceAnomaly) -> Unit = {},
-    modifier: Modifier = Modifier,
-) {
-    val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
-    val activeSystemId = systemId ?: ownPlanet?.systemId
-    val density = LocalDensity.current
-    val frame = rememberProjectionFrame(projection)
-    Box(modifier.fillMaxSize()) {
-        val planets = state.planets.filter { it.systemId == activeSystemId }
-        val anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
-        anomalies.forEachIndexed { index, anomaly ->
-            val projectionIndex = planets.size + index
-            val hasProjection = projection != null && frame.size >= projectionIndex * 3 + 3
-            if (hasProjection && frame[projectionIndex * 3 + 2] <= 0.5f) return@forEachIndexed
-            val posX = if (hasProjection) {
-                with(density) { frame[projectionIndex * 3].toDp() }
-            } else {
-                0.dp
-            }
-            val posY = if (hasProjection) {
-                with(density) { frame[projectionIndex * 3 + 1].toDp() }
-            } else {
-                0.dp
-            }
-            val selected = selectedAnomalyId == anomaly.id
-            val anomalyColor = if (anomaly.isPeaceful) VisorColors.XylarAccent else VisorColors.VesperaAccent
-            val alertColor = if (anomaly.isPeaceful) VisorColors.XylarAccent else VisorColors.ProgressAttack
-            val currentAnomaly by rememberUpdatedState(anomaly)
-            val currentOnAnomaly by rememberUpdatedState(onAnomaly)
-            val coreTapDp = SystemTapResolver.ANOMALY_HOLO_CORE_TAP_DP.dp
-            Box(
-                modifier = Modifier
-                    .offset(x = posX - 110.dp, y = posY - coreTapDp / 2)
-                    .width(220.dp),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .wrapContentSize(Alignment.TopCenter, unbounded = true)
-                        .pointerInput(anomaly.id) {
-                            detectTapGestures { currentOnAnomaly(currentAnomaly) }
-                        },
-                ) {
-                    // [V50/V63g] Визуальный ромб остаётся компактным (16 dp),
-                    // но центрирован в комфортном мобильном тач-хитбоксе 36×36 dp
-                    // поверх слоя бейджей (`zIndex 2.2f`); внешний радиус 34 dp
-                    // добирается умным 3D-хит-тестом `StarSystemRenderer.findTapTarget`.
-                    Box(
-                        modifier = Modifier.size(coreTapDp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Canvas(Modifier.size(16.dp)) {
-                            val c = Offset(size.width / 2f, size.height / 2f)
-                            val half = size.width / 2f
-                            val diamond = Path().apply {
-                                moveTo(c.x, 0f)
-                                lineTo(size.width, c.y)
-                                lineTo(c.x, size.height)
-                                lineTo(0f, c.y)
-                                close()
-                            }
-                            drawPath(diamond, color = anomalyColor.copy(alpha = 0.14f))
-                            drawPath(diamond, color = anomalyColor, style = Stroke(1.4.dp.toPx()))
-                            val inner = half * 0.46f
-                            drawLine(anomalyColor.copy(alpha = 0.55f), Offset(c.x - inner, c.y), Offset(c.x + inner, c.y), 1.dp.toPx())
-                            drawLine(anomalyColor.copy(alpha = 0.55f), Offset(c.x, c.y - inner), Offset(c.x, c.y + inner), 1.dp.toPx())
-                            drawCircle(alertColor, radius = 2.4.dp.toPx(), center = c)
-                            if (!anomaly.isPeaceful) {
-                                drawCircle(
-                                    color = alertColor,
-                                    radius = 1.8.dp.toPx(),
-                                    center = Offset(size.width * 0.76f, size.height * 0.24f),
-                                )
-                            }
-                        }
-                    }
-                    if (selected && !hideSelectedLabel) {
-                        Box(
-                            Modifier
-                                .padding(top = 0.dp)
-                                .widthIn(max = 220.dp)
-                                .background(VisorColors.Panel.copy(alpha = 0.90f), RoundedCornerShape(2.dp))
-                                .border(1.dp, anomalyColor.copy(alpha = 0.70f), RoundedCornerShape(2.dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        ) {
-                            VisorText(
-                                anomaly.type.displayName,
-                                style = VisorType.micro,
-                                color = anomalyColor,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }
