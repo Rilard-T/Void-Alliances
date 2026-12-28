@@ -2071,26 +2071,31 @@ fun PlanetBaseSplitPanel(
                                             Modifier
                                                 .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
-                                                .height(28.dp)
+                                                .height(14.dp)
                                                 .background(
                                                     Brush.verticalGradient(
                                                         colors = listOf(
                                                             Color.Transparent,
-                                                            Color(0xFF0B1825).copy(alpha = 0.86f),
-                                                            Color(0xFF0A1622).copy(alpha = 0.96f),
+                                                            Color(0xFF0A1622).copy(alpha = 0.85f),
                                                         ),
                                                     ),
                                                 ),
-                                            contentAlignment = Alignment.BottomCenter,
-                                        ) {
-                                            VisorText(
-                                                "▾ ПРОКРУТКА",
-                                                style = VisorType.micro.copy(fontSize = 8.5.sp, lineHeight = 10.sp),
-                                                color = VisorColors.AccentPrimary.copy(alpha = 0.86f),
-                                                maxLines = 1,
-                                                modifier = Modifier.padding(bottom = 3.dp),
-                                            )
-                                        }
+                                        )
+                                    }
+                                }
+                                if (slotDetailScroll.canScrollForward) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 2.dp, bottom = 2.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        VisorText(
+                                            "▾ ПРОКРУТКА",
+                                            style = VisorType.micro.copy(fontSize = 8.5.sp, lineHeight = 10.sp),
+                                            color = VisorColors.AccentPrimary.copy(alpha = 0.86f),
+                                            maxLines = 1,
+                                        )
                                     }
                                 }
                             }
@@ -2804,25 +2809,6 @@ private fun SlotStickyUpgrade(
         slot.damaged -> "СНАЧАЛА РЕМОНТ"
         blockedByHq -> "НУЖЕН ШТАБ УР. $targetLevel"
         else -> "УЛУЧШИТЬ · УР. $targetLevel"
-    }
-    if (type == BuildingType.HQ && rookieShieldLiftsOnHqUpgrade) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(VisorColors.Warning.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
-                .border(1.dp, VisorColors.Warning.copy(alpha = 0.72f), RoundedCornerShape(4.dp))
-                .padding(horizontal = 7.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VisorIcon(VisorIcons.ShieldDefense, tint = VisorColors.Warning, size = 12.dp)
-            VisorText(
-                "ЗАЩИТА НОВИЧКА СНИМЕТСЯ НА ШТАБЕ УР. $targetLevel",
-                style = VisorType.micro,
-                color = VisorColors.Warning,
-                maxLines = 2,
-            )
-        }
     }
     // [V60a] Кнопка на готовом PNG `hud_btn_action_*`, одна строка, без обрезки.
     HudPressSurface(
