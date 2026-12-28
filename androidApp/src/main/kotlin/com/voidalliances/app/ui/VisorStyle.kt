@@ -386,6 +386,35 @@ fun formatDuration(ms: Long): String {
     }
 }
 
+/**
+ * [V64a-01] Локальное время завершения операции по текущему часовому поясу.
+ * Возвращает пустую строку при `remainingMs <= 0L`.
+ */
+fun formatCompletionClock(remainingMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+    if (remainingMs <= 0L) return ""
+    val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = nowMs }
+    val targetCal = java.util.Calendar.getInstance().apply { timeInMillis = nowMs + remainingMs }
+    val hh = targetCal.get(java.util.Calendar.HOUR_OF_DAY)
+    val mm = targetCal.get(java.util.Calendar.MINUTE)
+    val sameYear = nowCal.get(java.util.Calendar.YEAR) == targetCal.get(java.util.Calendar.YEAR)
+    val nowDay = nowCal.get(java.util.Calendar.DAY_OF_YEAR)
+    val targetDay = targetCal.get(java.util.Calendar.DAY_OF_YEAR)
+    val nextDayCal = (nowCal.clone() as java.util.Calendar).apply {
+        add(java.util.Calendar.DAY_OF_YEAR, 1)
+    }
+    val isTomorrow = nextDayCal.get(java.util.Calendar.YEAR) == targetCal.get(java.util.Calendar.YEAR) &&
+        nextDayCal.get(java.util.Calendar.DAY_OF_YEAR) == targetDay
+    return when {
+        sameYear && nowDay == targetDay -> String.format(Locale.US, "Готово в %02d:%02d", hh, mm)
+        isTomorrow -> String.format(Locale.US, "Завтра в %02d:%02d", hh, mm)
+        else -> {
+            val dd = targetCal.get(java.util.Calendar.DAY_OF_MONTH)
+            val mo = targetCal.get(java.util.Calendar.MONTH) + 1
+            String.format(Locale.US, "%02d.%02d в %02d:%02d", dd, mo, hh, mm)
+        }
+    }
+}
+
 /** Целое значение ресурса без дробей для статов и сводок. */
 fun formatWhole(value: Double): String = value.roundToLong().toString()
 

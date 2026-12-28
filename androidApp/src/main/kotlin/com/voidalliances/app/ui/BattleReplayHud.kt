@@ -165,6 +165,7 @@ fun BattleReplayHud(
     modifier: Modifier = Modifier,
     localPlayerId: String = "",
     onSeek: (Long) -> Unit = {},
+    onStepSeek: ((Long) -> Unit)? = null,
     onRecordTabActiveChange: (Boolean) -> Unit = {},
 ) {
     val report = replay.report
@@ -205,6 +206,18 @@ fun BattleReplayHud(
             .groupBy { it.squadId }
             .mapValues { (_, events) -> events.minOf { it.timestampMs } }
     }
+    val totalRounds = (report.spaceRounds + report.groundRounds).coerceAtLeast(1)
+    val roundStartsMs = remember(report, rawDuration, duration, groundStartMs) {
+        buildRoundStartTimestampsMs(
+            report = report,
+            rawDurationMs = rawDuration,
+            visualDurationMs = duration,
+            groundStartRawMs = groundStartMs,
+        )
+    }
+    val currentRound = (roundStartsMs.indexOfLast { it <= playbackMs + 10L } + 1)
+        .coerceIn(1, totalRounds)
+    val stepSeek = onStepSeek ?: onSeek
 
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // Закреплённая шапка: тип операции, цель и итог. Никаких `BATTLE_...` ID.
@@ -258,10 +271,22 @@ fun BattleReplayHud(
                 progress = progress,
                 report = report,
                 groundStartMs = groundStartMs,
+                currentRound = currentRound,
+                totalRounds = totalRounds,
                 accent = accent,
                 paused = paused,
                 speed = speed,
                 onSeekFraction = { fraction -> onSeek((duration * fraction).toLong()) },
+                onFirstRound = { stepSeek(roundStartsMs.firstOrNull() ?: 0L) },
+                onPrevRound = {
+                    val prevIdx = roundStartsMs.indexOfLast { it < playbackMs - 50L }
+                    stepSeek(if (prevIdx >= 0) roundStartsMs[prevIdx] else 0L)
+                },
+                onNextRound = {
+                    val nextIdx = roundStartsMs.indexOfFirst { it > playbackMs + 50L }
+                    stepSeek(if (nextIdx >= 0) roundStartsMs[nextIdx] else duration)
+                },
+                onLastRound = { stepSeek(duration) },
                 onPauseToggle = onPauseToggle,
                 onSpeedChange = onSpeedChange,
                 onShowReport = { selectedTab = ReplayTab.REPORT },
@@ -283,10 +308,16 @@ private fun ReplayTransport(
     progress: Float,
     report: BattleReport,
     groundStartMs: Long?,
+    currentRound: Int,
+    totalRounds: Int,
     accent: Color,
     paused: Boolean,
     speed: Int,
     onSeekFraction: (Float) -> Unit,
+    onFirstRound: () -> Unit,
+    onPrevRound: () -> Unit,
+    onNextRound: () -> Unit,
+    onLastRound: () -> Unit,
     onPauseToggle: () -> Unit,
     onSpeedChange: (Int) -> Unit,
     onShowReport: () -> Unit,
@@ -365,9 +396,23 @@ private fun ReplayTransport(
         }
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            VisorSecondaryButton(
+                label = "|<",
+                onClick = onFirstRound,
+                accent = accent,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.widthIn(min = 28.dp).heightIn(min = 26.dp),
+            )
+            VisorSecondaryButton(
+                label = "<<",
+                onClick = onPrevRound,
+                accent = accent,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.widthIn(min = 28.dp).heightIn(min = 26.dp),
+            )
             VisorBadgeIconButton(
                 icon = if (paused) VisorIcons.ReplayPlay else VisorIcons.ReplayPause,
                 contentDescription = if (paused) "Пуск" else "Пауза",
@@ -375,22 +420,42 @@ private fun ReplayTransport(
                 accent = accent,
                 size = 26.dp,
             )
+            VisorSecondaryButton(
+                label = ">>",
+                onClick = onNextRound,
+                accent = accent,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.widthIn(min = 28.dp).heightIn(min = 26.dp),
+            )
+            VisorSecondaryButton(
+                label = ">|",
+                onClick = onLastRound,
+                accent = accent,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.widthIn(min = 28.dp).heightIn(min = 26.dp),
+            )
             listOf(1, 2, 4).forEach { value ->
                 VisorTab(
                     label = "${value}×",
                     selected = speed == value,
                     onClick = { onSpeedChange(value) },
                     accent = accent,
-                    modifier = Modifier.heightIn(min = 24.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
+                    modifier = Modifier.heightIn(min = 26.dp),
+                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 3.dp),
                 )
             }
-            Box(Modifier.weight(1f))
+            VisorText(
+                "РАУНД $currentRound / $totalRounds",
+                style = VisorType.micro,
+                color = VisorColors.TextPrimary,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
             VisorSecondaryButton(
                 label = "К ОТЧЁТУ",
                 onClick = onShowReport,
                 accent = VisorColors.TextSecondary,
-                modifier = Modifier.heightIn(min = 24.dp),
+                modifier = Modifier.heightIn(min = 26.dp),
             )
         }
     }
@@ -821,6 +886,7 @@ private fun HoloReplayCanvas(
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = android.graphics.Paint.Align.CENTER
             typeface = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.BOLD)
+            fontFeatureSettings = "tnum"
         }
     }
     Canvas(modifier) {
@@ -1049,65 +1115,90 @@ private fun DrawScope.drawOrbitalHolo(
         )
     }
 
-    // [V63e] Компактные полоски прочности (HP) и живые счётчики `×N` у групп.
+    // [V64a-05] Компактные полоски прочности (HP) и живые дроби `живых / всего` у каждой эскадрильи (включая `0/N`).
     countPaint.textSize = 8.2.dp.toPx()
     formation.forEach { group ->
         val aliveInstances = group.instances.filter { inst ->
             val d = inst.destroyAtVisualMs
             d == null || visualPlaybackMs < d
         }
-        if (aliveInstances.isEmpty()) return@forEach
         val aliveRatio = aliveInstances.size.toFloat() / group.instances.size.toFloat().coerceAtLeast(1f)
-        val hpFraction = if (group.survivingCount == 0 && orbitalProgress >= 0.90f) {
-            0f
-        } else {
-            val targetFinal = group.survivingCount.toFloat() / group.initialCount.toFloat().coerceAtLeast(1f)
-            (aliveRatio * (1f - orbitalProgress * 0.15f) + targetFinal * (orbitalProgress * 0.15f))
-                .coerceIn(0f, 1f)
+        val hpFraction = when {
+            aliveInstances.isEmpty() -> 0f
+            group.survivingCount == 0 && orbitalProgress >= 0.90f -> 0f
+            else -> {
+                val targetFinal = group.survivingCount.toFloat() / group.initialCount.toFloat().coerceAtLeast(1f)
+                (aliveRatio * (1f - orbitalProgress * 0.15f) + targetFinal * (orbitalProgress * 0.15f))
+                    .coerceIn(0f, 1f)
+            }
         }
-        if (hpFraction <= 0.01f) return@forEach
-        var sumX = 0f
-        var maxY = 0f
-        aliveInstances.forEach { inst ->
-            val p = shipPositions[inst.id] ?: return@forEach
-            sumX += p.x
-            if (p.y > maxY) maxY = p.y
+        val liveCount = when {
+            aliveInstances.isEmpty() || hpFraction <= 0.01f -> 0
+            orbitalProgress >= 0.99f -> group.survivingCount.coerceIn(0, group.initialCount)
+            aliveInstances.size == group.instances.size -> group.initialCount
+            else -> kotlin.math.ceil(group.initialCount * aliveRatio.toDouble()).toInt()
+                .coerceIn(group.survivingCount.coerceAtLeast(1), group.initialCount)
         }
-        val cx = sumX / aliveInstances.size
-        val barW = (if (group.flagship) 30.dp else 24.dp).toPx()
-        val barH = 3.dp.toPx()
-        val barLeft = cx - barW / 2f
-        val barTop = (maxY + (if (group.flagship) 13.dp else 9.dp).toPx()).coerceAtMost(fieldBottom - 10.dp.toPx())
         val sideColor = if (group.side == BattleSide.ATTACKER) VisorColors.AccentHighlight else HoloDefender
-        drawRect(
-            color = Color(0xFF030B14).copy(alpha = 0.88f),
-            topLeft = Offset(barLeft, barTop),
-            size = Size(barW, barH),
-        )
-        drawRect(
-            color = sideColor.copy(alpha = 0.92f),
-            topLeft = Offset(barLeft, barTop),
-            size = Size(barW * hpFraction, barH),
-        )
-        drawRect(
-            color = VisorColors.BorderSubtle.copy(alpha = 0.70f),
-            topLeft = Offset(barLeft, barTop),
-            size = Size(barW, barH),
-            style = Stroke(0.6.dp.toPx()),
-        )
-        if (group.initialCount > 1) {
-            val liveCount = kotlin.math.ceil(group.initialCount * hpFraction.toDouble()).toInt()
-                .coerceIn(if (group.survivingCount > 0) group.survivingCount else 1, group.initialCount)
+        if (aliveInstances.isNotEmpty() && hpFraction > 0.01f) {
+            var sumX = 0f
+            var maxY = 0f
+            aliveInstances.forEach { inst ->
+                val p = shipPositions[inst.id] ?: return@forEach
+                sumX += p.x
+                if (p.y > maxY) maxY = p.y
+            }
+            val cx = sumX / aliveInstances.size
+            val barW = (if (group.flagship) 30.dp else 24.dp).toPx()
+            val barH = 3.dp.toPx()
+            val barLeft = cx - barW / 2f
+            val barTop = (maxY + (if (group.flagship) 13.dp else 9.dp).toPx()).coerceAtMost(fieldBottom - 14.dp.toPx())
+            drawRect(
+                color = Color(0xFF030B14).copy(alpha = 0.88f),
+                topLeft = Offset(barLeft, barTop),
+                size = Size(barW, barH),
+            )
+            drawRect(
+                color = sideColor.copy(alpha = 0.92f),
+                topLeft = Offset(barLeft, barTop),
+                size = Size(barW * hpFraction, barH),
+            )
+            drawRect(
+                color = VisorColors.BorderSubtle.copy(alpha = 0.70f),
+                topLeft = Offset(barLeft, barTop),
+                size = Size(barW, barH),
+                style = Stroke(0.6.dp.toPx()),
+            )
             countPaint.color = android.graphics.Color.argb(
                 235,
                 (sideColor.red * 255).toInt(),
                 (sideColor.green * 255).toInt(),
                 (sideColor.blue * 255).toInt(),
             )
+            val labelY = (barTop + barH + 8.5.dp.toPx()).coerceAtMost(fieldBottom - 3.dp.toPx())
             drawContext.canvas.nativeCanvas.drawText(
-                "×$liveCount",
+                "$liveCount/${group.initialCount}",
                 cx,
-                barTop + barH + 8.dp.toPx(),
+                labelY,
+                countPaint,
+            )
+        } else {
+            // Уничтоженная эскадрилья: компактная приглушённая метка `0/N` в точке строя.
+            val cx = (fieldLeft + fieldW * group.baseFracX)
+                .coerceIn(fieldLeft + 16.dp.toPx(), fieldRight - 16.dp.toPx())
+            val cy = (fieldTop + fieldH * group.baseFracY)
+                .coerceIn(fieldTop + 14.dp.toPx(), fieldBottom - 6.dp.toPx())
+            val deadColor = VisorColors.Danger
+            countPaint.color = android.graphics.Color.argb(
+                185,
+                (deadColor.red * 255).toInt(),
+                (deadColor.green * 255).toInt(),
+                (deadColor.blue * 255).toInt(),
+            )
+            drawContext.canvas.nativeCanvas.drawText(
+                "0/${group.initialCount}",
+                cx,
+                cy,
                 countPaint,
             )
         }
@@ -1937,6 +2028,61 @@ private fun DrawScope.drawGroundHolo(
     )
 }
 
+/** [V64a-05] Границы раундов (мс) на визуальном таймлайне реплея для пошаговой навигации. */
+private fun buildRoundStartTimestampsMs(
+    report: BattleReport,
+    rawDurationMs: Long,
+    visualDurationMs: Long,
+    groundStartRawMs: Long?,
+): List<Long> {
+    val spaceRounds = report.spaceRounds.coerceAtLeast(0)
+    val groundRounds = report.groundRounds.coerceAtLeast(0)
+    val totalRounds = (spaceRounds + groundRounds).coerceAtLeast(1)
+    if (spaceRounds == 0 && groundRounds == 0) return listOf(0L)
+
+    val scale = visualDurationMs.toDouble() / rawDurationMs.coerceAtLeast(1L).toDouble()
+    fun toVisual(rawMs: Long): Long =
+        (rawMs.toDouble() * scale).toLong().coerceIn(0L, visualDurationMs)
+
+    val starts = mutableListOf<Long>()
+    val orbitalLimitRaw = groundStartRawMs ?: Long.MAX_VALUE
+    val firstSpaceFireRaw = report.events
+        .filterIsInstance<WeaponFire>()
+        .firstOrNull { it.timestampMs < orbitalLimitRaw }
+        ?.timestampMs
+    if (spaceRounds > 0) {
+        starts += 0L
+        val baseSpaceRaw = firstSpaceFireRaw ?: 0L
+        for (r in 1 until spaceRounds) {
+            val rawMs = if (firstSpaceFireRaw != null) {
+                baseSpaceRaw + r * com.voidalliances.core.combat.CombatRules.ROUND_DURATION_MS
+            } else {
+                ((groundStartRawMs ?: rawDurationMs) * r) / spaceRounds
+            }
+            starts += toVisual(rawMs)
+        }
+    }
+    if (groundRounds > 0) {
+        val gStartRaw = groundStartRawMs ?: (rawDurationMs / 2L)
+        for (g in 0 until groundRounds) {
+            val rawMs = gStartRaw + if (g == 0) 0L else 200L + g * com.voidalliances.core.combat.CombatRules.ROUND_DURATION_MS
+            val vMs = if (starts.isEmpty() && g == 0) 0L else toVisual(rawMs)
+            starts += vMs
+        }
+    }
+    val normalized = starts.take(totalRounds).toMutableList()
+    while (normalized.size < totalRounds) {
+        val idx = normalized.size
+        normalized += ((visualDurationMs * idx) / totalRounds).coerceIn(0L, visualDurationMs)
+    }
+    for (i in 1 until normalized.size) {
+        if (normalized[i] <= normalized[i - 1]) {
+            normalized[i] = (normalized[i - 1] + 1L).coerceAtMost(visualDurationMs)
+        }
+    }
+    return normalized
+}
+
 /** Момент перехода к наземному штурму из событий или отчёта; `null` — наземной фазы не было. */
 private fun groundAssaultStartMs(report: BattleReport): Long? {
     // Чисто космический бой (пиратский рейд/цитадель, разбитый атакующий, 0 наземных
@@ -2085,6 +2231,10 @@ fun BattleReplayScreen(
                 onSeek = { target ->
                     playbackMs = target.coerceIn(0L, duration)
                     if (playbackMs < duration) paused = false
+                },
+                onStepSeek = { target ->
+                    paused = true
+                    playbackMs = target.coerceIn(0L, duration)
                 },
                 onRecordTabActiveChange = { active -> recordTabActive = active },
                 modifier = Modifier.fillMaxSize().widthIn(max = 760.dp),

@@ -40,6 +40,7 @@ import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FlagshipConditions
 import com.voidalliances.core.model.FlagshipNames
 import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.Resources
@@ -190,11 +191,18 @@ fun EmpireOverviewDialog(
                                 val activeRaid = state.activeRaids
                                     .filter { it.targetPlanetId == planet.id && it.arrivesAt > now }
                                     .minByOrNull { it.arrivesAt }
+                                val hasReadyMission = state.fleets.any { mission ->
+                                    mission.ownerId == state.player.id &&
+                                        (mission.originPlanetId == planet.id || mission.targetPlanetId == planet.id) &&
+                                        mission.status == MissionStatus.ARRIVED &&
+                                        mission.orbitEndsAt <= now
+                                }
                                 EmpireColonyRow(
                                     planet = planet,
                                     player = state.player,
                                     selected = planet.id == selectedPlanetId,
                                     incomingRaid = activeRaid,
+                                    hasReadyMission = hasReadyMission,
                                     accent = VisorColors.AccentPrimary,
                                     now = now,
                                     balanceConfig = state.balanceConfig,
@@ -210,24 +218,13 @@ fun EmpireOverviewDialog(
     }
 }
 
-/**
- * [A5] Добыча в час с десятичной долей для малых значений: `GAS 12.4/ч`
- * вместо округлённого до нуля `0`.
- */
-private fun formatRatePerHour(perHour: Double): String = when {
-    perHour >= 10_000.0 -> String.format(Locale.US, "%.1fK", perHour / 1000.0)
-    perHour >= 1_000.0 -> String.format(Locale.US, "%.2fK", perHour / 1000.0)
-    perHour >= 100.0 -> String.format(Locale.US, "%.0f", perHour)
-    perHour >= 10.0 -> String.format(Locale.US, "%.1f", perHour)
-    else -> String.format(Locale.US, "%.2f", perHour)
-}
-
 @Composable
 private fun EmpireColonyRow(
     planet: Planet,
     player: PlayerProfile,
     selected: Boolean,
     incomingRaid: ActiveRaid?,
+    hasReadyMission: Boolean = false,
     accent: Color,
     now: Long,
     /** [A5] Баланс и техи для расчёта добычи в час. */
@@ -299,6 +296,14 @@ private fun EmpireColonyRow(
                 } else if (storageNearFull) {
                     HudGlyph(icon = HudIcons.Box, size = 13.dp, tint = VisorColors.Warning)
                 }
+                val hasDamagedFlagship = carriers.any { carrier ->
+                    FlagshipConditions.of(player, planet.id, carrier).damaged
+                }
+                if (hasReadyMission) {
+                    VisorBadge(text = "ГОТОВО", color = VisorColors.Gas)
+                } else if (activeSlot == null && !hasDamaged && !hasDamagedFlagship && incomingRaid == null) {
+                    VisorBadge(text = "СВОБОДНА", color = VisorColors.Gas)
+                }
                 VisorBadge(
                     text = "ШТАБ ${planet.hqLevel}",
                     color = if (selected) VisorColors.AccentHighlight else VisorColors.AccentPrimary,
@@ -320,8 +325,7 @@ private fun EmpireColonyRow(
                 HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(planet.resources.crystals)}", textColor = HudColors.TextPrimary)
             }
 
-            // [A5] Строка добычи в час: `GAS` и `CRY` больше не показываются
-            // как `0` из-за округления до целого.
+            // [V64a-03] Компактный прирост в час `+N/ч` вторичным цветом (`tnum`).
             val production = Economy.productionPerSecond(planet, player.faction, balanceConfig, techTree)
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -330,18 +334,18 @@ private fun EmpireColonyRow(
             ) {
                 HudStatTag(
                     HudIcons.Metal,
-                    "+${formatRatePerHour(production.metal * Economy.SECONDS_PER_HOUR)}/ч",
-                    textColor = HudColors.TextPrimary,
+                    "+${formatAmount(production.metal * Economy.SECONDS_PER_HOUR)}/ч",
+                    textColor = VisorColors.TextSecondary,
                 )
                 HudStatTag(
                     HudIcons.Fuel,
-                    "+${formatRatePerHour(production.gas * Economy.SECONDS_PER_HOUR)}/ч",
-                    textColor = HudColors.TextPrimary,
+                    "+${formatAmount(production.gas * Economy.SECONDS_PER_HOUR)}/ч",
+                    textColor = VisorColors.TextSecondary,
                 )
                 HudStatTag(
                     HudIcons.Crystal,
-                    "+${formatRatePerHour(production.crystals * Economy.SECONDS_PER_HOUR)}/ч",
-                    textColor = HudColors.TextPrimary,
+                    "+${formatAmount(production.crystals * Economy.SECONDS_PER_HOUR)}/ч",
+                    textColor = VisorColors.TextSecondary,
                 )
             }
 

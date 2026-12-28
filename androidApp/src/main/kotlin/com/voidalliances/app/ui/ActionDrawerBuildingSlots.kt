@@ -123,6 +123,8 @@ fun SlotActionContent(
     showUpgradeButton: Boolean = true,
     /** [V63k] Истина, если улучшение ШТАБА (`3 → 4`) снимет активную защиту новичка. */
     rookieShieldLiftsOnHqUpgrade: Boolean = false,
+    /** [V64a-02] Фракция владельца колонии для точного расчёта добычи `Economy.productionPerSecond`. */
+    faction: Faction = Faction.AEGIS,
 ) {
     // [V11-07] Заголовок слота (с номером) и `[ X ]` закреплены в шапке
     // `ActionDrawer` снаружи прокрутки, а склад планеты виден в верхнем HUD.
@@ -133,6 +135,7 @@ fun SlotActionContent(
     val slotTechLabLevel = planet.slots
         .filter { it.type == BuildingType.TECH_LAB }
         .maxOfOrNull { it.effectiveLevel } ?: 0
+    val planetProduction = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
     if (slot.isUpgrading) {
         val upgradeTargetLevel = slot.level + 1
         val upgradeTotalMs = Economy.upgradeDurationSeconds(
@@ -146,12 +149,21 @@ fun SlotActionContent(
             val remaining = (complete - now).coerceAtLeast(0L)
             val progress = (1f - remaining.toFloat() / upgradeTotalMs.toFloat()).coerceIn(0f, 1f)
             val cost = balanceConfig.speedup.costForMs(remaining, SpeedupKind.STANDARD)
+            val etaClock = formatCompletionClock(remaining, now)
             VisorText(
                 "СТРОЙКА УР. $upgradeTargetLevel · ОСТАЛОСЬ ${formatDuration(remaining)}",
                 style = VisorType.label,
                 color = VisorColors.VesperaAccent,
                 maxLines = 2,
             )
+            if (etaClock.isNotEmpty()) {
+                VisorText(
+                    etaClock,
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 1,
+                )
+            }
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -329,11 +341,25 @@ fun SlotActionContent(
                 maxLines = 2,
             )
             if (!hasRes) {
-                VisorText(
-                    "Не хватает ресурсов на складе планеты. Перевези их флотом.",
-                    style = VisorType.micro,
-                    color = VisorColors.ProgressAttack,
-                )
+                val waitHint = if (!blockedByHq) {
+                    computeResourceWaitHint(cost, localResources, planetProduction, now)
+                } else {
+                    null
+                }
+                if (waitHint != null) {
+                    VisorText(
+                        waitHint.text,
+                        style = VisorType.micro,
+                        color = if (waitHint.isWarning) VisorColors.Warning else VisorColors.TextSecondary,
+                        maxLines = 2,
+                    )
+                } else {
+                    VisorText(
+                        "Не хватает ресурсов на складе планеты. Перевези их флотом.",
+                        style = VisorType.micro,
+                        color = VisorColors.ProgressAttack,
+                    )
+                }
             }
             VisorText("Время: ${formatDuration(seconds * 1000L)}", style = VisorType.micro, color = VisorColors.TextDim)
             if (blockedByHq) {
@@ -495,13 +521,21 @@ fun SlotActionContent(
                     maxLines = 3,
                     overflow = TextOverflow.Clip,
                 )
-                if (blockedByHq || !canAfford) {
+                if (blockedByHq) {
                     VisorText(
-                        if (blockedByHq) "СНАЧАЛА ПОСТРОЙТЕ ШТАБ"
-                        else "НЕ ХВАТАЕТ РЕСУРСОВ НА СКЛАДЕ ПЛАНЕТЫ",
+                        "СНАЧАЛА ПОСТРОЙТЕ ШТАБ",
                         style = VisorType.micro,
                         color = VisorColors.ProgressAttack,
-                        maxLines = 3,
+                        maxLines = 2,
+                        overflow = TextOverflow.Clip,
+                    )
+                } else if (!canAfford) {
+                    val waitHint = computeResourceWaitHint(buildCost, localResources, planetProduction, now)
+                    VisorText(
+                        waitHint?.text ?: "НЕ ХВАТАЕТ РЕСУРСОВ НА СКЛАДЕ ПЛАНЕТЫ",
+                        style = VisorType.micro,
+                        color = if (waitHint?.isWarning == true) VisorColors.Warning else VisorColors.TextSecondary,
+                        maxLines = 2,
                         overflow = TextOverflow.Clip,
                     )
                 }
@@ -647,6 +681,21 @@ fun SlotActionContent(
                         modifier = Modifier.widthIn(min = 84.dp).heightIn(min = 22.dp),
                     )
                 }
+                // [V64a-04] Тактическая роль и реальный контрпик из `CombatRules.counterMatrix` (`core`).
+                val tacticalRoleHint = when (hull) {
+                    ShipClass.INTERCEPTOR -> "Быстрый разведчик · ×1.6 по истребителям"
+                    ShipClass.FIGHTER -> "Линейный эскорт · ×1.6 по бомбардировщикам"
+                    ShipClass.BOMBER -> "Тяжёлый удар · ×1.8 по носителям и ПВО"
+                    ShipClass.CARRIER -> "Флагман, ангар и десант · ×1.5 по перехватчикам"
+                    ShipClass.CARGO -> "Перевозка ресурсов · не участвует в бою"
+                }
+                VisorText(
+                    tacticalRoleHint,
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 val shipBlockReason = when {
                     maxYardLevel < reqYardLevel -> "НУЖНА ВЕРФЬ УР. $reqYardLevel (ЕСТЬ $maxYardLevel)"
                     techLabLevel < reqLabLevel -> "НУЖНА ЛАБОРАТОРИЯ УР. $reqLabLevel (ЕСТЬ $techLabLevel)"
@@ -959,5 +1008,66 @@ fun SlotActionContent(
             onClick = onDemolish,
             modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
         )
+    }
+}
+
+private data class ResourceWaitHint(
+    val text: String,
+    val isWarning: Boolean,
+)
+
+/**
+ * [V64a-02] Авто-расчёт ожидания ресурсов для постройки/апгрейда слота
+ * по текущей добыче колонии (`Economy.productionPerSecond`).
+ */
+private fun computeResourceWaitHint(
+    cost: Resources,
+    stock: Resources,
+    productionPerSec: Resources,
+    nowMs: Long,
+): ResourceWaitHint? {
+    val defM = (cost.metal - stock.metal).coerceAtLeast(0.0)
+    val defG = (cost.gas - stock.gas).coerceAtLeast(0.0)
+    val defC = (cost.crystals - stock.crystals).coerceAtLeast(0.0)
+    if (defM <= 0.0 && defG <= 0.0 && defC <= 0.0) return null
+
+    val zeroRateMissing = buildList {
+        if (defM > 0.0 && productionPerSec.metal <= 0.0) add("MTL")
+        if (defG > 0.0 && productionPerSec.gas <= 0.0) add("GAS")
+        if (defC > 0.0 && productionPerSec.crystals <= 0.0) add("CRY")
+    }
+    if (zeroRateMissing.isNotEmpty()) {
+        return ResourceWaitHint(
+            text = "Нет добычи ${zeroRateMissing.joinToString("/")} — постройте добычу или доставьте транспортом",
+            isWarning = true,
+        )
+    }
+
+    var maxSec = 0.0
+    if (defM > 0.0) maxSec = maxOf(maxSec, defM / productionPerSec.metal)
+    if (defG > 0.0) maxSec = maxOf(maxSec, defG / productionPerSec.gas)
+    if (defC > 0.0) maxSec = maxOf(maxSec, defC / productionPerSec.crystals)
+    val waitSec = kotlin.math.ceil(maxSec).toLong().coerceAtLeast(1L)
+    val text = if (waitSec > 86_400L) {
+        val days = waitSec / 86_400L
+        val hours = (waitSec % 86_400L) / 3_600L
+        "Накопится через ~${days}д ${hours}ч"
+    } else {
+        val durationStr = formatWaitDuration(waitSec)
+        val etaClock = formatCompletionClock(waitSec * 1000L, nowMs)
+        if (etaClock.isNotEmpty()) "Накопится через ~$durationStr · $etaClock"
+        else "Накопится через ~$durationStr"
+    }
+    return ResourceWaitHint(text = text, isWarning = false)
+}
+
+private fun formatWaitDuration(totalSec: Long): String {
+    val h = totalSec / 3_600L
+    val m = (totalSec % 3_600L) / 60L
+    val s = totalSec % 60L
+    return when {
+        h > 0L -> "${h}ч ${m}м"
+        m > 0L -> "${m}м"
+        else -> "${s}с"
     }
 }

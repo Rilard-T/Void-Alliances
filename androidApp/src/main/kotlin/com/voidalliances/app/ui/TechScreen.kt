@@ -320,6 +320,7 @@ private fun ActiveResearchCard(
     val totalDuration = (research.completesAt - research.startedAt).coerceAtLeast(1L)
     val progress = (1.0 - remaining.toDouble() / totalDuration.toDouble()).toFloat().coerceIn(0f, 1f)
     val speedupCost = speedupRules.costForMs(remaining, SpeedupKind.STANDARD)
+    val etaClock = formatCompletionClock(remaining, now)
     VisorPanelShell(accent = VisorColors.AccentHighlight) {
         Row(
             Modifier.fillMaxWidth(),
@@ -334,7 +335,17 @@ private fun ActiveResearchCard(
                 maxLines = 2,
                 modifier = Modifier.weight(1f),
             )
-            VisorBadge(text = formatTechDuration(remaining), color = VisorColors.AccentHighlight)
+            Column(horizontalAlignment = Alignment.End) {
+                VisorBadge(text = formatTechDuration(remaining), color = VisorColors.AccentHighlight)
+                if (etaClock.isNotEmpty()) {
+                    VisorText(
+                        etaClock,
+                        style = VisorType.micro,
+                        color = VisorColors.TextSecondary,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
         VisorProgressBar(
             fraction = progress,

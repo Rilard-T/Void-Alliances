@@ -1073,11 +1073,28 @@ private fun FlagshipEntryCard(
                 height = 4.dp,
             )
             if (underRepair) {
-                VisorText(
-                    "ГОТОВ ЧЕРЕЗ ${formatDuration((condition.repairCompletesAt - now).coerceAtLeast(0L))}",
-                    style = VisorType.micro,
-                    color = VisorColors.TextPrimary,
-                )
+                val repairRemaining = (condition.repairCompletesAt - now).coerceAtLeast(0L)
+                val etaClock = formatCompletionClock(repairRemaining, now)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        "ГОТОВ ЧЕРЕЗ ${formatDuration(repairRemaining)}",
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                        maxLines = 1,
+                    )
+                    if (etaClock.isNotEmpty()) {
+                        VisorText(
+                            "· $etaClock",
+                            style = VisorType.micro,
+                            color = VisorColors.TextSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                }
             } else {
                 val affordableRepair = entry.planetResources.covers(repairCost)
                 VisorStatWell(Modifier.fillMaxWidth()) {

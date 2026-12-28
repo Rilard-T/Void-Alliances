@@ -75,6 +75,8 @@ private data class ActiveOperationEntry(
     val icon: ImageVector?,
     val title: String,
     val status: String,
+    /** [V64a-01] Локальное время завершения (`Готово в HH:MM` / `Завтра в HH:MM`). */
+    val etaClock: String? = null,
     /** [V27-06] Состав операции: флагман/корабли/груз или оценка угрозы. */
     val detail: String? = null,
     val progress: Float? = null,
@@ -181,6 +183,7 @@ fun ActiveOperationsHud(
                     icon = VisorIcons.FactionPirates,
                     title = "$planetName · ${intel.powerLabel}",
                     status = arrivalText,
+                    etaClock = intel.etaMs?.let { formatCompletionClock(it, now).ifEmpty { null } },
                     detail = intel.compositionLabel ?: "Оценка угрозы: ${intel.powerLabel}",
                     accent = VisorColors.PirateRaid,
                 ),
@@ -215,6 +218,7 @@ fun ActiveOperationsHud(
                         icon = slot.type?.let { VisorIcons.buildingIcon(it) },
                         title = "${slot.type?.let(::shortName) ?: "УЧАСТОК"} УР.${slot.level + 1} · ${planet.name.uppercase(Locale.US)}",
                         status = formatDuration(rem),
+                        etaClock = formatCompletionClock(rem, now).ifEmpty { null },
                         progress = progress,
                         actionLabel = formatSpeedupLabel(cost, compact = true),
                         actionShowVcIcon = cost > 0L,
@@ -249,6 +253,7 @@ fun ActiveOperationsHud(
                         icon = VisorIcons.shipSilhouette(order.shipType.hull),
                         title = "${order.shipType.hull.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
                         status = formatDuration(rem),
+                        etaClock = formatCompletionClock(rem, now).ifEmpty { null },
                         progress = progress,
                         actionLabel = formatSpeedupLabel(cost, compact = true),
                         actionShowVcIcon = cost > 0L,
@@ -283,6 +288,7 @@ fun ActiveOperationsHud(
                         icon = VisorIcons.troopIcon(order.troopType),
                         title = "${order.troopType.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
                         status = formatDuration(rem),
+                        etaClock = formatCompletionClock(rem, now).ifEmpty { null },
                         progress = progress,
                         actionLabel = formatSpeedupLabel(cost, compact = true),
                         actionShowVcIcon = cost > 0L,
@@ -320,6 +326,7 @@ fun ActiveOperationsHud(
                         icon = VisorIcons.buildingIcon(BuildingType.ORBITAL_DEFENSE),
                         title = "Турели ПВО ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
                         status = formatDuration(rem),
+                        etaClock = formatCompletionClock(rem, now).ifEmpty { null },
                         progress = progress,
                         actionLabel = formatSpeedupLabel(cost, compact = true),
                         actionShowVcIcon = cost > 0L,
@@ -430,6 +437,12 @@ fun ActiveOperationsHud(
                 if (troopTotal > 0) add("ДЕСАНТ $troopTotal")
                 if (cargoUnits > 0L) add("ГРУЗ $cargoUnits")
             }.joinToString(" · ")
+            val etaRemMs = when {
+                showArrived -> orbitRemaining
+                effectiveReturning && !isReturning ->
+                    ceilMs((mission.arrivalTime - mission.departureTime).coerceAtLeast(1_000L))
+                else -> ceilMs(mission.arrivalTime - now)
+            }
             add(
                 ActiveOperationEntry(
                     key = "fleet_${mission.missionId}",
@@ -451,6 +464,7 @@ fun ActiveOperationsHud(
                     } else {
                         formatDuration(ceilMs(mission.arrivalTime - now))
                     },
+                    etaClock = formatCompletionClock(etaRemMs, now).ifEmpty { null },
                     detail = composition.ifEmpty { null },
                     progress = flightProgress,
                     actionLabel = if (isArrived) {
@@ -639,6 +653,7 @@ fun ActiveOperationsHud(
                                         icon = op.icon,
                                         title = op.title,
                                         status = op.status,
+                                        etaClock = op.etaClock,
                                         detail = op.detail,
                                         progress = op.progress,
                                         actionLabel = op.actionLabel,
@@ -675,6 +690,8 @@ private fun OperationRow(
     tagColor: Color,
     title: String,
     status: String,
+    /** [V64a-01] Локальное время завершения (`Готово в HH:MM` / `Завтра в HH:MM`). */
+    etaClock: String? = null,
     /** [V27-06] Краткий состав операции или оценка угрозы. */
     detail: String? = null,
     actionLabel: String?,
@@ -766,21 +783,34 @@ private fun OperationRow(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Крупный читаемый таймер (`MM:SS` / `HH:MM`) вместо мелкой подписи.
-            VisorText(
-                status,
-                style = VisorType.label.copy(
-                    fontSize = 13.sp,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = if (
-                    status.startsWith("ПОДГОТОВКА К БОЮ") ||
-                    status.startsWith("ОРБИТАЛЬНАЯ ПРОЦЕДУРА")
-                ) tagColor else VisorColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            // Крупный читаемый таймер (`MM:SS` / `HH:MM`) и спокойная подпись времени завершения.
+            Column(
                 modifier = Modifier.weight(1f),
-            )
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                VisorText(
+                    status,
+                    style = VisorType.label.copy(
+                        fontSize = 13.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = if (
+                        status.startsWith("ПОДГОТОВКА К БОЮ") ||
+                        status.startsWith("ОРБИТАЛЬНАЯ ПРОЦЕДУРА")
+                    ) tagColor else VisorColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!etaClock.isNullOrEmpty()) {
+                    VisorText(
+                        etaClock,
+                        style = VisorType.micro,
+                        color = VisorColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             if (recallLabel != null) {
                 // Минимум 36–40 dp по высоте: ВЕРНУТЬ легко нажать большим пальцем.
                 VisorSecondaryButton(
@@ -1007,20 +1037,34 @@ private fun OperationHudRow(op: ActiveOperationEntry) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            BasicText(
-                text = op.status,
-                style = TextStyle(
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum",
-                    color = if (
-                        op.status.startsWith("ПОДГОТОВКА К БОЮ") ||
-                        op.status.startsWith("ОРБИТАЛЬНАЯ ПРОЦЕДУРА")
-                    ) op.tagColor else HudTokens.TextPrimary,
-                ),
-                maxLines = 1,
-                softWrap = false,
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                BasicText(
+                    text = op.status,
+                    style = TextStyle(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                        color = if (
+                            op.status.startsWith("ПОДГОТОВКА К БОЮ") ||
+                            op.status.startsWith("ОРБИТАЛЬНАЯ ПРОЦЕДУРА")
+                        ) op.tagColor else HudTokens.TextPrimary,
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                if (!op.etaClock.isNullOrEmpty()) {
+                    BasicText(
+                        text = op.etaClock,
+                        style = TextStyle(
+                            fontSize = 9.5.sp,
+                            fontFeatureSettings = "tnum",
+                            color = HudTokens.TextSecondary,
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
             if (focusAction != null) {
                 val targetShape = remember { RoundedCornerShape(4.dp) }
                 HudPressSurface(

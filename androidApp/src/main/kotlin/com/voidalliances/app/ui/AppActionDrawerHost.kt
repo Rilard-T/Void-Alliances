@@ -339,6 +339,7 @@ internal fun AppActionDrawerHost(
                             disabledManually = state.player.rookieShieldDisabledManually,
                             rules = balanceConfig.rookie,
                         ),
+                        faction = state.player.faction,
                     )
                 }
                 selectedMission != null -> {

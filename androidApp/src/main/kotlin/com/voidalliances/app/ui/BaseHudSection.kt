@@ -879,6 +879,7 @@ internal fun BaseSplitPanelOverlay(
                         // в прокрутке её второй экземпляр не нужен.
                         showUpgradeButton = false,
                         rookieShieldLiftsOnHqUpgrade = rookieShieldLiftsOnHqUpgrade,
+                        faction = state.player.faction,
                     )
                 },
             )
