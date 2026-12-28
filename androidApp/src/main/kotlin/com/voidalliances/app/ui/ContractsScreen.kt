@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -51,7 +52,11 @@ import com.voidalliances.core.contracts.Contracts
 import com.voidalliances.core.contracts.NpcBroker
 import com.voidalliances.core.contracts.NpcContract
 import com.voidalliances.core.contracts.NpcContractBoard
+import com.voidalliances.core.economy.DailyContracts
 import com.voidalliances.core.model.Biome
+import com.voidalliances.core.model.DailyContractBoard
+import com.voidalliances.core.model.DailyTask
+import com.voidalliances.core.model.DailyTaskKind
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.Planet
@@ -78,12 +83,22 @@ fun ContractsScreen(
     onDecline: (contractId: String) -> Unit = {},
     onReplace: (contractId: String) -> Unit = {},
     onSpeedUpRefresh: () -> Unit = {},
+    onClaimDailyTask: (taskId: String, planetId: String) -> Unit = { _, _ -> },
+    onClaimDailySeriesBonus: (planetId: String) -> Unit = {},
+    initialTab: Int? = null,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val board = state.contracts
+    val dailyBoard = state.dailyContractBoard
+    val readyDailyCount = dailyBoard.tasks.count { it.isCompleted && !it.claimed } +
+        if (dailyBoard.canClaimSeriesBonus) 1 else 0
+    val dayDurationMs = state.balanceConfig.dailyContracts.dayDurationMs.coerceAtLeast(1L)
     val ownedPlanets = remember(state.player.id, state.planets) {
         state.planets.filter { it.ownerId == state.player.id }
+    }
+    var sectionTab by remember(initialTab) {
+        mutableStateOf((initialTab ?: 0).coerceIn(0, 1))
     }
     var brokerIndex by remember { mutableStateOf(0) }
     var planetId by remember(ownedPlanets.map { it.id }) {
@@ -141,28 +156,51 @@ fun ContractsScreen(
                 } else {
                     "АКТИВ: НЕТ"
                 }
+                val headerSubtitle = if (sectionTab == 0) {
+                    "СЕРИЯ ${dailyBoard.completedCount}/${dailyBoard.seriesThreshold} · ОБНОВЛЕНИЕ ЧЕРЕЗ " +
+                        dailyResetCountdownLabel(now, state.balanceConfig, dayDurationMs)
+                } else {
+                    "РЕП ${standing.reputation} · ДОВ ${standing.trustTier}/5" +
+                        standingCooldownSuffix(standing, now) + " · $activeSummary"
+                }
                 VisorModalHeader(
                     title = "КОНТРАКТЫ",
-                    subtitle = "РЕП ${standing.reputation} · ДОВ ${standing.trustTier}/5" +
-                        standingCooldownSuffix(standing, now) + " · $activeSummary",
+                    subtitle = headerSubtitle,
                     hudIcon = HudIcons.Tasks,
                     onClose = onClose,
                     accent = VisorColors.AccentPrimary,
                 )
 
+                // Верхний переключатель вкладок: ЕЖЕДНЕВНЫЕ | ФРАКЦИОННЫЕ.
+                val dailyTabLabel = if (readyDailyCount > 0) "ЕЖЕДНЕВНЫЕ · $readyDailyCount" else "ЕЖЕДНЕВНЫЕ"
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorTab(
+                        label = dailyTabLabel,
+                        selected = sectionTab == 0,
+                        onClick = { sectionTab = 0 },
+                        accent = VisorColors.AccentPrimary,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                    )
+                    VisorTab(
+                        label = "ФРАКЦИОННЫЕ",
+                        selected = sectionTab == 1,
+                        onClick = { sectionTab = 1 },
+                        accent = VisorColors.AccentPrimary,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+                    )
+                }
+
                 val targetContracts = expandedId
                     ?.let { id -> offers.firstOrNull { it.id == id }?.let(::listOf) }
                     ?: offers.ifEmpty { listOfNotNull(activeContract) }
 
-                // Вкладки фракций и отдельная строка выбора колонии-склада.
-                VisorTabStrip(
-                    tabs = NpcBroker.ordered().map { brokerTabLabel(it) to brokerColor(it) },
-                    selectedIndex = brokerIndex,
-                    accent = accent,
-                    onSelect = { brokerIndex = it },
-                    height = 22.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                // Закреплённая строка выбора колонии-склада для обеих вкладок.
                 if (ownedPlanets.isNotEmpty()) {
                     Row(
                         Modifier.fillMaxWidth(),
@@ -179,9 +217,13 @@ fun ContractsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             ownedPlanets.forEach { planet ->
-                                val hasEnough = targetContracts.any { contract ->
-                                    contract.remainingAmount > 0 &&
-                                        planet.resources.amountOf(contract.resource) >= contract.remainingAmount
+                                val dotActive = if (sectionTab == 0) {
+                                    planet.id == selectedPlanet?.id
+                                } else {
+                                    targetContracts.any { contract ->
+                                        contract.remainingAmount > 0 &&
+                                            planet.resources.amountOf(contract.resource) >= contract.remainingAmount
+                                    }
                                 }
                                 VisorChip(
                                     label = planet.name.uppercase(Locale.US),
@@ -192,7 +234,7 @@ fun ContractsScreen(
                                             Modifier
                                                 .size(6.dp)
                                                 .background(
-                                                    if (hasEnough) VisorColors.AccentHighlight else VisorColors.TextSecondary.copy(alpha = 0.45f),
+                                                    if (dotActive) VisorColors.AccentHighlight else VisorColors.TextSecondary.copy(alpha = 0.45f),
                                                     CircleShape,
                                                 ),
                                         )
@@ -206,117 +248,174 @@ fun ContractsScreen(
                     }
                 }
 
-                // Строка 2: ресурсы выбранной колонии + таймер и ускорение обновления окна.
-                val refreshRemaining = Contracts.refreshRemainingMs(board, now)
-                val refreshCost = Contracts.refreshCost(board)
-                val anyBrokerFree = Contracts.canSpeedUp(board, now)
-                val windowOpen = refreshRemaining <= 0L
-                VisorStatWell(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
-                ) {
-                    if (selectedPlanet != null) {
-                        HudGlyph(HudIcons.Box, 12.dp, HudColors.Accent)
+                if (sectionTab == 0) {
+                    val sortedDailyTasks = remember(dailyBoard.tasks) {
+                        dailyBoard.tasks.sortedBy { task ->
+                            when {
+                                task.isCompleted && !task.claimed -> 0
+                                !task.isCompleted -> 1
+                                else -> 2
+                            }
+                        }
+                    }
+                    val targetPlanetId = selectedPlanet?.id.orEmpty()
+                    LazyColumn(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .scrollEdgeFade(),
+                        contentPadding = PaddingValues(bottom = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        item(key = "daily_series") {
+                            DailySeriesCard(
+                                board = dailyBoard,
+                                countdownLabel = dailyResetCountdownLabel(now, state.balanceConfig, dayDurationMs),
+                                onClaimBonus = { onClaimDailySeriesBonus(targetPlanetId) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (sortedDailyTasks.isEmpty()) {
+                            item(key = "daily_empty") {
+                                VisorText(
+                                    "ЕЖЕДНЕВНЫЕ ЗАДАЧИ ОБНОВЛЯЮТСЯ...",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextDim,
+                                    maxLines = 2,
+                                )
+                            }
+                        }
+                        items(sortedDailyTasks, key = { it.id }) { task ->
+                            DailyTaskCard(
+                                task = task,
+                                onClaim = { onClaimDailyTask(task.id, targetPlanetId) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                } else {
+                    // Вкладки фракций.
+                    VisorTabStrip(
+                        tabs = NpcBroker.ordered().map { brokerTabLabel(it) to brokerColor(it) },
+                        selectedIndex = brokerIndex,
+                        accent = accent,
+                        onSelect = { brokerIndex = it },
+                        height = 22.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    // Строка 2: ресурсы выбранной колонии + таймер и ускорение обновления окна.
+                    val refreshRemaining = Contracts.refreshRemainingMs(board, now)
+                    val refreshCost = Contracts.refreshCost(board)
+                    val anyBrokerFree = Contracts.canSpeedUp(board, now)
+                    val windowOpen = refreshRemaining <= 0L
+                    VisorStatWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
+                    ) {
+                        if (selectedPlanet != null) {
+                            HudGlyph(HudIcons.Box, 12.dp, HudColors.Accent)
+                            Row(
+                                Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                HudStatTag(HudIcons.Metal, formatAmount(selectedPlanet.resources.metal), textColor = HudColors.TextPrimary)
+                                HudStatTag(HudIcons.Fuel, formatAmount(selectedPlanet.resources.gas), textColor = HudColors.TextPrimary)
+                                HudStatTag(HudIcons.Crystal, formatAmount(selectedPlanet.resources.crystals), textColor = HudColors.TextPrimary)
+                                HudStatTag(HudIcons.Core, "${state.player.voidCores}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
+                            }
+                        } else {
+                            Box(Modifier.weight(1f))
+                        }
                         Row(
-                            Modifier
-                                .weight(1f)
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            HudStatTag(HudIcons.Metal, formatAmount(selectedPlanet.resources.metal), textColor = HudColors.TextPrimary)
-                            HudStatTag(HudIcons.Fuel, formatAmount(selectedPlanet.resources.gas), textColor = HudColors.TextPrimary)
-                            HudStatTag(HudIcons.Crystal, formatAmount(selectedPlanet.resources.crystals), textColor = HudColors.TextPrimary)
-                            HudStatTag(HudIcons.Core, "${state.player.voidCores}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
-                        }
-                    } else {
-                        Box(Modifier.weight(1f))
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        HudGlyph(
-                            icon = HudIcons.Bolt,
-                            size = 12.dp,
-                            tint = if (windowOpen) HudColors.Accent else HudColors.TextSecondary,
-                        )
-                        VisorText(
-                            when {
-                                windowOpen -> "ОБН. ОТКРЫТО"
-                                !anyBrokerFree -> "ОБН. ${durationLabel(refreshRemaining)} · КД"
-                                else -> "ОБН. ${durationLabel(refreshRemaining)}"
-                            },
-                            style = VisorType.micro,
-                            color = if (windowOpen) VisorColors.AccentHighlight else VisorColors.TextSecondary,
-                            maxLines = 1,
-                        )
-                        if (!windowOpen && anyBrokerFree) {
-                            VisorSecondaryButton(
-                                label = "$refreshCost VC",
-                                accent = VisorColors.AccentPrimary,
-                                enabled = state.player.voidCores >= refreshCost,
-                                leading = { HudGlyph(HudIcons.Core, 11.dp, VisorColors.VoidCores) },
-                                onClick = onSpeedUpRefresh,
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                modifier = Modifier.heightIn(min = 22.dp),
+                            HudGlyph(
+                                icon = HudIcons.Bolt,
+                                size = 12.dp,
+                                tint = if (windowOpen) HudColors.Accent else HudColors.TextSecondary,
                             )
-                        }
-                    }
-                }
-
-                LazyColumn(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .scrollEdgeFade(),
-                    contentPadding = PaddingValues(bottom = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    if (offers.isEmpty()) {
-                        item(key = "empty") {
                             VisorText(
                                 when {
-                                    refreshRemaining > 0L ->
-                                        "НОВЫЕ КОНТРАКТЫ ЧЕРЕЗ ${durationLabel(refreshRemaining)} · ИЛИ ОБНОВИТЬ ОКНО ЗА $refreshCost VC"
-                                    standing.cooldownUntil > now ->
-                                        "СЛОТ СВОБОДЕН: СВЯЗНОЙ НА КУЛДАУНЕ ДО ${timeLabel(standing.cooldownUntil, now)}"
-                                    else -> "НЕТ ПРЕДЛОЖЕНИЙ: ОБНОВИТЕ ОКНО ЗА VC"
+                                    windowOpen -> "ОБН. ОТКРЫТО"
+                                    !anyBrokerFree -> "ОБН. ${durationLabel(refreshRemaining)} · КД"
+                                    else -> "ОБН. ${durationLabel(refreshRemaining)}"
                                 },
                                 style = VisorType.micro,
-                                color = VisorColors.TextDim,
-                                maxLines = 3,
+                                color = if (windowOpen) VisorColors.AccentHighlight else VisorColors.TextSecondary,
+                                maxLines = 1,
                             )
+                            if (!windowOpen && anyBrokerFree) {
+                                VisorSecondaryButton(
+                                    label = "$refreshCost VC",
+                                    accent = VisorColors.AccentPrimary,
+                                    enabled = state.player.voidCores >= refreshCost,
+                                    leading = { HudGlyph(HudIcons.Core, 11.dp, VisorColors.VoidCores) },
+                                    onClick = onSpeedUpRefresh,
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier.heightIn(min = 22.dp),
+                                )
+                            }
                         }
                     }
 
-                    items(offers, key = { it.id }) { contract ->
-                        // [V62e-5a] Снят узкий кап 560 dp: карточки равномерно
-                        // заполняют 100% ширины модалки; ограничена только
-                        // ширина блока кнопок действий справа.
-                        ContractCard(
-                            contract = contract,
-                            accent = brokerColor(contract.broker),
-                            now = now,
-                            planet = selectedPlanet,
-                            standing = board.standingFor(contract.broker),
-                            expanded = expandedId == contract.id,
-                            onToggle = {
-                                expandedId = if (expandedId == contract.id) null else contract.id
-                            },
-                            onAccept = {
-                                val planet = selectedPlanet
-                                if (planet != null) onAccept(contract.id, planet.id)
-                            },
-                            onDeliver = {
-                                val planet = selectedPlanet
-                                if (planet != null) onDeliver(contract.id, planet.id)
-                            },
-                            onReplace = { onReplace(contract.id) },
-                            onDeclineRequest = { declineTarget = contract },
-                            onBlockedAction = { reason -> actionNotice = reason },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                    LazyColumn(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .scrollEdgeFade(),
+                        contentPadding = PaddingValues(bottom = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (offers.isEmpty()) {
+                            item(key = "empty") {
+                                VisorText(
+                                    when {
+                                        refreshRemaining > 0L ->
+                                            "НОВЫЕ КОНТРАКТЫ ЧЕРЕЗ ${durationLabel(refreshRemaining)} · ИЛИ ОБНОВИТЬ ОКНО ЗА $refreshCost VC"
+                                        standing.cooldownUntil > now ->
+                                            "СЛОТ СВОБОДЕН: СВЯЗНОЙ НА КУЛДАУНЕ ДО ${timeLabel(standing.cooldownUntil, now)}"
+                                        else -> "НЕТ ПРЕДЛОЖЕНИЙ: ОБНОВИТЕ ОКНО ЗА VC"
+                                    },
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextDim,
+                                    maxLines = 3,
+                                )
+                            }
+                        }
+
+                        items(offers, key = { it.id }) { contract ->
+                            // [V62e-5a] Снят узкий кап 560 dp: карточки равномерно
+                            // заполняют 100% ширины модалки; ограничена только
+                            // ширина блока кнопок действий справа.
+                            ContractCard(
+                                contract = contract,
+                                accent = brokerColor(contract.broker),
+                                now = now,
+                                planet = selectedPlanet,
+                                standing = board.standingFor(contract.broker),
+                                expanded = expandedId == contract.id,
+                                onToggle = {
+                                    expandedId = if (expandedId == contract.id) null else contract.id
+                                },
+                                onAccept = {
+                                    val planet = selectedPlanet
+                                    if (planet != null) onAccept(contract.id, planet.id)
+                                },
+                                onDeliver = {
+                                    val planet = selectedPlanet
+                                    if (planet != null) onDeliver(contract.id, planet.id)
+                                },
+                                onReplace = { onReplace(contract.id) },
+                                onDeclineRequest = { declineTarget = contract },
+                                onBlockedAction = { reason -> actionNotice = reason },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
             }
@@ -384,16 +483,100 @@ private fun previewContractsState(now: Long = 1_700_000_000_000L): GameState {
         planets = listOf(home, outpost),
         serverTimestamp = now,
         contracts = Contracts.initial(seed = 42L, now = now),
+        dailyContractBoard = previewDailyBoard(now),
     )
 }
 
-/** Панель целиком на типичном ландшафтном экране 800×360. */
+private fun previewDailyBoard(now: Long): DailyContractBoard {
+    val dayIndex = DailyContracts.dayIndexFor(now)
+    return DailyContractBoard(
+        dayIndex = dayIndex,
+        tasks = listOf(
+            DailyTask(
+                id = "daily_${dayIndex}_upgrade_building",
+                kind = DailyTaskKind.UPGRADE_BUILDING,
+                title = "Развитие колонии",
+                description = "Начните постройку или улучшение здания.",
+                target = 1,
+                progress = 1,
+                rewardResources = Resources(metal = 1_400.0, gas = 750.0, crystals = 0.0),
+                rewardVoidCores = 1,
+                claimed = false,
+            ),
+            DailyTask(
+                id = "daily_${dayIndex}_build_ships",
+                kind = DailyTaskKind.BUILD_SHIPS,
+                title = "Пополнение флота",
+                description = "Закажите 3 корабля на Верфи.",
+                target = 3,
+                progress = 1,
+                rewardResources = Resources(metal = 1_800.0, gas = 900.0, crystals = 320.0),
+                rewardVoidCores = 1,
+                claimed = false,
+            ),
+            DailyTask(
+                id = "daily_${dayIndex}_dispatch_fleet",
+                kind = DailyTaskKind.DISPATCH_FLEET,
+                title = "Вылет эскадры",
+                description = "Отправьте флот на задания 2 раза.",
+                target = 2,
+                progress = 0,
+                rewardResources = Resources(metal = 1_100.0, gas = 600.0, crystals = 240.0),
+                rewardVoidCores = 0,
+                claimed = false,
+            ),
+            DailyTask(
+                id = "daily_${dayIndex}_complete_operation",
+                kind = DailyTaskKind.COMPLETE_OPERATION,
+                title = "Боевая операция",
+                description = "Завершите операцию у аномалии или бой.",
+                target = 1,
+                progress = 1,
+                rewardResources = Resources(metal = 1_600.0, gas = 820.0, crystals = 280.0),
+                rewardVoidCores = 0,
+                claimed = true,
+            ),
+        ),
+        seriesThreshold = 3,
+        seriesBonusResources = Resources(metal = 4_200.0, gas = 2_100.0, crystals = 850.0),
+        seriesBonusVoidCores = 3,
+        seriesBonusClaimed = false,
+    )
+}
+
+/** Панель ежедневных контрактов на экране 800×360 (1.0× шрифт). */
+@Preview(name = "Daily Contracts 800x360", widthDp = 800, heightDp = 360, showBackground = true)
+@Composable
+private fun PreviewDailyContracts800x360() {
+    val state = remember { previewContractsState() }
+    Box(Modifier.fillMaxSize().background(VisorColors.Void)) {
+        ContractsScreen(state = state, accent = VisorColors.AegisAccent, initialTab = 0, onClose = {})
+    }
+}
+
+/** Панель ежедневных контрактов на экране 800×360 при шрифте 1.3×. */
+@Preview(
+    name = "Daily Contracts 800x360 (1.3x font)",
+    widthDp = 800,
+    heightDp = 360,
+    fontScale = 1.3f,
+    showBackground = true,
+)
+@Composable
+private fun PreviewDailyContractsLargeFont800x360() {
+    val state = remember { previewContractsState() }
+    Box(Modifier.fillMaxSize().background(VisorColors.Void)) {
+        ContractsScreen(state = state, accent = VisorColors.AegisAccent, initialTab = 0, onClose = {})
+    }
+}
+
+/** Панель фракционных контрактов на типичном ландшафтном экране 800×360. */
 @Preview(name = "Contracts 800x360", widthDp = 800, heightDp = 360, showBackground = true)
 @Composable
 private fun PreviewContracts800x360() {
     val state = remember { previewContractsState() }
     Box(Modifier.fillMaxSize().background(VisorColors.Void)) {
-        ContractsScreen(state = state, accent = VisorColors.AegisAccent, onClose = {})
+        ContractsScreen(state = state, accent = VisorColors.AegisAccent, initialTab = 1, onClose = {})
     }
 }
 
@@ -409,7 +592,7 @@ private fun PreviewContracts800x360() {
 private fun PreviewContractsLargeFont800x360() {
     val state = remember { previewContractsState() }
     Box(Modifier.fillMaxSize().background(VisorColors.Void)) {
-        ContractsScreen(state = state, accent = VisorColors.AegisAccent, onClose = {})
+        ContractsScreen(state = state, accent = VisorColors.AegisAccent, initialTab = 1, onClose = {})
     }
 }
 
@@ -915,5 +1098,239 @@ private fun durationLabel(ms: Long): String {
         String.format(Locale.US, "%d:%02d", hours, minutes)
     } else {
         String.format(Locale.US, "%02d:%02d", minutes, seconds)
+    }
+}
+
+/** Обратный отсчёт до сброса UTC-суток ежедневных контрактов (`Xч Yм`). */
+private fun dailyResetCountdownLabel(
+    nowMs: Long,
+    config: com.voidalliances.core.balance.BalanceConfig,
+    dayDurationMs: Long,
+): String {
+    val dayIndex = DailyContracts.dayIndexFor(nowMs, config)
+    val nextResetMs = (dayIndex + 1L) * dayDurationMs
+    val remainingMs = (nextResetMs - nowMs).coerceAtLeast(0L)
+    val totalMinutes = remainingMs / 60_000L
+    val hours = totalMinutes / 60L
+    val minutes = totalMinutes % 60L
+    return "${hours}ч ${minutes}м"
+}
+
+/** Верхний компактный блок «ДНЕВНАЯ СЕРИЯ» на вкладке ежедневных контрактов. */
+@Composable
+private fun DailySeriesCard(
+    board: DailyContractBoard,
+    countdownLabel: String,
+    onClaimBonus: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val threshold = board.seriesThreshold.coerceAtLeast(1)
+    val fraction = (board.completedCount.toFloat() / threshold).coerceIn(0f, 1f)
+    val remaining = (board.seriesThreshold - board.completedCount).coerceAtLeast(0)
+    VisorPanelShell(
+        modifier = modifier,
+        accent = when {
+            board.canClaimSeriesBonus -> VisorColors.AccentHighlight
+            board.seriesBonusClaimed -> VisorColors.BorderSubtle
+            else -> VisorColors.AccentPrimary
+        },
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        "ДНЕВНАЯ СЕРИЯ",
+                        style = VisorType.label,
+                        color = VisorColors.TextPrimary,
+                        maxLines = 1,
+                    )
+                    VisorText(
+                        "${board.completedCount} / ${board.seriesThreshold}",
+                        style = VisorType.micro,
+                        color = if (board.completedCount >= board.seriesThreshold) VisorColors.Gas else VisorColors.AccentHighlight,
+                        maxLines = 1,
+                    )
+                    VisorText(
+                        "· Обновление через $countdownLabel",
+                        style = VisorType.micro,
+                        color = VisorColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                VisorProgressBar(
+                    fraction = fraction,
+                    fillColor = if (board.seriesBonusClaimed) VisorColors.Gas else VisorColors.AccentHighlight,
+                    height = 4.dp,
+                )
+                DailyRewardRow(
+                    resources = board.seriesBonusResources,
+                    voidCores = board.seriesBonusVoidCores,
+                )
+            }
+            when {
+                board.seriesBonusClaimed -> VisorBadge(
+                    text = "ПОЛУЧЕНО",
+                    color = VisorColors.Gas,
+                )
+                board.canClaimSeriesBonus -> VisorPrimaryButton(
+                    label = "ЗАБРАТЬ БОНУС",
+                    onClick = onClaimBonus,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier.heightIn(min = 28.dp),
+                )
+                else -> VisorPrimaryButton(
+                    label = "ЕЩЁ $remaining",
+                    enabled = false,
+                    onClick = {},
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier.heightIn(min = 28.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Стеклянная карточка одной ежедневной задачи. */
+@Composable
+private fun DailyTaskCard(
+    task: DailyTask,
+    onClaim: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val fraction = (task.progress.toFloat() / task.target.coerceAtLeast(1)).coerceIn(0f, 1f)
+    VisorPanelShell(
+        modifier = modifier,
+        accent = when {
+            task.isCompleted && !task.claimed -> VisorColors.AccentHighlight
+            task.claimed -> VisorColors.BorderSubtle
+            else -> VisorColors.AccentPrimary
+        },
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        task.title,
+                        style = VisorType.label,
+                        color = if (task.claimed) VisorColors.TextSecondary else VisorColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    VisorText(
+                        "${task.progress} / ${task.target}",
+                        style = VisorType.micro,
+                        color = when {
+                            task.claimed -> VisorColors.Gas
+                            task.isCompleted -> VisorColors.AccentHighlight
+                            else -> VisorColors.TextSecondary
+                        },
+                        maxLines = 1,
+                    )
+                }
+                VisorText(
+                    task.description,
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                VisorProgressBar(
+                    fraction = fraction,
+                    fillColor = if (task.claimed) VisorColors.Gas else VisorColors.AccentHighlight,
+                    height = 3.dp,
+                )
+                DailyRewardRow(
+                    resources = task.rewardResources,
+                    voidCores = task.rewardVoidCores,
+                )
+            }
+            when {
+                task.claimed -> VisorBadge(
+                    text = "ПОЛУЧЕНО",
+                    color = VisorColors.Gas,
+                )
+                task.isCompleted -> VisorPrimaryButton(
+                    label = "ЗАБРАТЬ",
+                    onClick = onClaim,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier.heightIn(min = 28.dp),
+                )
+                else -> VisorBadge(
+                    text = "В ПРОЦЕССЕ",
+                    color = VisorColors.TextSecondary,
+                )
+            }
+        }
+    }
+}
+
+/** Компактный ряд векторных иконок награды (`MTL / GAS / CRY` без нулей + `VC`). */
+@Composable
+private fun DailyRewardRow(
+    resources: Resources,
+    voidCores: Int,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (resources.metal > 0.5) {
+            HudStatTag(HudIcons.Metal, formatAmount(resources.metal), textColor = HudColors.TextPrimary, iconSize = 12.dp)
+        }
+        if (resources.gas > 0.5) {
+            HudStatTag(HudIcons.Fuel, formatAmount(resources.gas), textColor = HudColors.TextPrimary, iconSize = 12.dp)
+        }
+        if (resources.crystals > 0.5) {
+            HudStatTag(HudIcons.Crystal, formatAmount(resources.crystals), textColor = HudColors.TextPrimary, iconSize = 12.dp)
+        }
+        if (voidCores > 0) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HudGlyph(
+                    imageVector = VisorIcons.ResourceVoidCores,
+                    size = 12.dp,
+                    tint = VisorColors.VoidCores,
+                )
+                VisorText(
+                    "$voidCores VC",
+                    style = VisorType.micro,
+                    color = VisorColors.VoidCores,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }

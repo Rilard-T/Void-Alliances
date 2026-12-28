@@ -309,6 +309,12 @@ internal fun AppModalHost(
                 onDecline = { contractId -> run { game.declineContract(contractId) } },
                 onReplace = { contractId -> run { game.replaceContract(contractId) } },
                 onSpeedUpRefresh = { run { game.speedUpContractRefresh() } },
+                onClaimDailyTask = { taskId, planetId ->
+                    run { game.claimDailyTask(taskId, planetId) }
+                },
+                onClaimDailySeriesBonus = { planetId ->
+                    run { game.claimDailySeriesBonus(planetId) }
+                },
                 onClose = callbacks.onCloseContracts,
             )
         }

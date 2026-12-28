@@ -131,9 +131,14 @@ internal fun computeScaleHeaderLabel(
     MapScale.BASE -> "БАЗА · ${(ownPlanetName ?: "—").uppercase()}"
 }
 
-/** [QA-08] Сколько контрактов можно взять прямо сейчас. */
-internal fun computeAvailableContractsCount(state: GameState): Int =
-    state.contracts.offers.count { it.status == ContractStatus.OFFERED }
+/** [QA-08 / V64b] Сколько контрактов можно взять + готовых ежедневных наград. */
+internal fun computeAvailableContractsCount(state: GameState): Int {
+    val factionOffered = state.contracts.offers.count { it.status == ContractStatus.OFFERED }
+    val dailyBoard = state.dailyContractBoard
+    val readyDailyCount = dailyBoard.tasks.count { it.isCompleted && !it.claimed } +
+        if (dailyBoard.canClaimSeriesBonus) 1 else 0
+    return factionOffered + readyDailyCount
+}
 
 /** [QA-08] Сколько технологий доступно к исследованию прямо сейчас. */
 internal fun computeAvailableTechCount(state: GameState): Int {
