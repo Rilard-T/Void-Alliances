@@ -234,9 +234,11 @@ internal fun GalaxyHudSection(
                             fromSys != null && toSys != null && fromSys != toSys
                         }
                     }
-                    if (!hudState.overlayOpen && (hudState.galaxyShowAlliances || hudState.galaxyShowActivity)) {
-                        // [V47] Легенда компактно под верхними вкладками,
-                        // только на вкладках `АЛЬЯНСЫ` / `АКТИВНОСТЬ`.
+                    val hasControlledTerritories = remember(state.planets, state.player.id) {
+                        state.planets.any { it.ownerId == state.player.id || isRealFactionPlanet(it) }
+                    }
+                    if (!hudState.overlayOpen && (hudState.galaxyShowAlliances || hudState.galaxyShowActivity || hudState.galaxyShowCosmos)) {
+                        // [V64e] Компактная легенда под верхними вкладками.
                         GalaxyMapLegend(
                             showAlliances = hudState.galaxyShowAlliances,
                             showActivity = hudState.galaxyShowActivity,
@@ -245,6 +247,9 @@ internal fun GalaxyHudSection(
                                 state.anomalies.count { it.isActiveAt(now) },
                             citadelCount = discoveredCitadels.size,
                             cargoRouteCount = activeCargoRouteCount,
+                            showCosmos = hudState.galaxyShowCosmos,
+                            hasControlledTerritories = hasControlledTerritories,
+                            allianceCount = state.alliances.size,
                         )
                     }
                     if (!hudState.overlayOpen && (discoveredCitadels.isNotEmpty() || activeCargoRouteCount > 0)) {
@@ -428,6 +433,7 @@ internal fun GalaxyHudSection(
                     opsExpanded = hudState.hudOpsExpanded,
                     onOpsClick = { callbacks.onOpsExpandedChange(!hudState.hudOpsExpanded) },
                     onHomeClick = { hudState.galaxyMapActions.cycleHome() },
+                    homeDirectionDeg = hudState.galaxyMapActions.homeDirectionDeg,
                     onFleetClick = callbacks.onOpenFleetTroops,
                     fleetCount = hudState.hudFleetCount,
                     onEmpireClick = {
@@ -613,10 +619,19 @@ internal fun GalaxyHudSection(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         // [V53] Внизу слева — только `ДОМ`; колонии и империя
                         // живут компактным рядом под верхними вкладками.
+                        val homeDeg = hudState.galaxyMapActions.homeDirectionDeg
                         HudChip(
                             text = "Дом",
                             compact = true,
-                            leading = { HudGlyph(HudIcons.HomeArrow, 16.dp, HudColors.Accent) },
+                            leading = {
+                                Box(
+                                    Modifier.graphicsLayer {
+                                        if (homeDeg != null) rotationZ = homeDeg
+                                    },
+                                ) {
+                                    HudGlyph(HudIcons.HomeArrow, 16.dp, HudColors.Accent)
+                                }
+                            },
                             onClick = { hudState.galaxyMapActions.cycleHome() },
                         )
                     }

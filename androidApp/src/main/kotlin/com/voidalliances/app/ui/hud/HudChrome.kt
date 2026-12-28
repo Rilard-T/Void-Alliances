@@ -1290,6 +1290,8 @@ fun SciFiBottomDock(
     opsExpanded: Boolean = false,
     onOpsClick: (() -> Unit)? = null,
     onHomeClick: (() -> Unit)? = null,
+    /** [V64e] Угол направления (градусы Canvas, 0° = вправо, +90° = вниз) к домашней системе, или null если камера на ней. */
+    homeDirectionDeg: Float? = null,
     baseActionLabel: String? = null,
     onBaseActionClick: (() -> Unit)? = null,
     fleetCount: String? = null,
@@ -1310,6 +1312,7 @@ fun SciFiBottomDock(
         opsExpanded = opsExpanded,
         onOpsClick = onOpsClick,
         onHomeClick = onHomeClick,
+        homeDirectionDeg = homeDirectionDeg,
         baseActionLabel = baseActionLabel,
         onBaseActionClick = onBaseActionClick,
         fleetCount = fleetCount,
@@ -1322,6 +1325,34 @@ fun SciFiBottomDock(
 }
 
 private const val DOCK_WING_CHAMFER_DP = 16f
+
+/**
+ * [V64e] Навигационная стрелка на кнопке `ДОМ`: указывает строго в направлении
+ * домашней системы в координатах Canvas (`0°` = вправо, `+90°` = вниз).
+ */
+@Composable
+private fun HomeDirectionPointer(
+    angleDeg: Float,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    val arrowPath = remember { Path() }
+    Canvas(
+        modifier = modifier.graphicsLayer {
+            rotationZ = angleDeg
+        },
+    ) {
+        val w = size.width
+        val h = size.height
+        arrowPath.reset()
+        arrowPath.moveTo(w * 0.94f, h * 0.50f)
+        arrowPath.lineTo(w * 0.16f, h * 0.12f)
+        arrowPath.lineTo(w * 0.34f, h * 0.50f)
+        arrowPath.lineTo(w * 0.16f, h * 0.88f)
+        arrowPath.close()
+        drawPath(arrowPath, color = tint)
+    }
+}
 private const val DOCK_ORB_GLOW_FACTOR = 1.04f
 private const val DOCK_LABEL_BOTTOM_DP = 5f
 
@@ -1452,6 +1483,7 @@ fun UnifiedBottomDock(
     opsExpanded: Boolean = false,
     onOpsClick: (() -> Unit)? = null,
     onHomeClick: (() -> Unit)? = null,
+    homeDirectionDeg: Float? = null,
     baseActionLabel: String? = null,
     onBaseActionClick: (() -> Unit)? = null,
     fleetCount: String? = null,
@@ -1850,12 +1882,23 @@ fun UnifiedBottomDock(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
-                            VisorIcon(
-                                imageVector = VisorIcons.Home,
-                                tint = HudTokens.TextSecondary,
-                                size = (chipIconDp * 0.72f).coerceAtLeast(14.dp),
-                                modifier = Modifier.offset(x = leftTune.iconOffsetX.dp, y = leftTune.iconOffsetY.dp),
-                            )
+                            val homeIconSize = (chipIconDp * 0.72f).coerceAtLeast(14.dp)
+                            if (homeDirectionDeg != null) {
+                                HomeDirectionPointer(
+                                    angleDeg = homeDirectionDeg,
+                                    tint = HudTokens.BorderActive,
+                                    modifier = Modifier
+                                        .size(homeIconSize)
+                                        .offset(x = leftTune.iconOffsetX.dp, y = leftTune.iconOffsetY.dp),
+                                )
+                            } else {
+                                VisorIcon(
+                                    imageVector = VisorIcons.Home,
+                                    tint = HudTokens.BorderActive,
+                                    size = homeIconSize,
+                                    modifier = Modifier.offset(x = leftTune.iconOffsetX.dp, y = leftTune.iconOffsetY.dp),
+                                )
+                            }
                             ChromeLabel(
                                 "ДОМ",
                                 HudType.Heading,
