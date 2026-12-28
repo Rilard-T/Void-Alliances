@@ -56,7 +56,7 @@
 
 ## core — OTA и тесты (ota, test)
 - `OtaStartup.kt`, `OtaManifest.kt`, `OtaAssetCache.kt`, `Sha256.kt` — обновление, кэш и хеши.
-- Тесты в `src/test/kotlin/com/voidalliances/core/`: `MechanicsTest.kt`, `StarlightMechanicsTest.kt`, `LocalAuthoritativeServerTest.kt`, `LocalGameServerTest.kt`, `FleetLoadoutTest.kt`, `ProfileSessionFixTest.kt`, `CombatEngineTest.kt`, `GalaxyAndBattleTest.kt`, `balance/SpeedupRulesTest.kt`, `tech/TechTreeTest.kt`, `contracts/ContractsTest.kt`, `economy/DailyContractsTest.kt`, `economy/PlanetRatingRulesTest.kt`, `economy/BusyQueueInterceptRulesTest.kt`, `economy/AnomalyKeepOutRingsTest.kt`, `raid/RaidIntelTest.kt`, `offline/OfflineProgressTest.kt` и др.
+- Тесты в `src/test/kotlin/com/voidalliances/core/`: `MechanicsTest.kt`, `StarlightMechanicsTest.kt`, `LocalAuthoritativeServerTest.kt`, `server/BuildingQueueGuardTest.kt`, `LocalGameServerTest.kt`, `FleetLoadoutTest.kt`, `ProfileSessionFixTest.kt`, `CombatEngineTest.kt`, `GalaxyAndBattleTest.kt`, `balance/SpeedupRulesTest.kt`, `tech/TechTreeTest.kt`, `contracts/ContractsTest.kt`, `economy/DailyContractsTest.kt`, `economy/PlanetRatingRulesTest.kt`, `economy/BusyQueueInterceptRulesTest.kt`, `economy/AnomalyKeepOutRingsTest.kt`, `raid/RaidIntelTest.kt`, `offline/OfflineProgressTest.kt` и др.
 
 ## androidApp — UI (ui)
 - `VoidAlliancesApp.kt` — главный экран: навигация по системам и планетам, альянс/чат, журнал событий, окно косметики планет и звёзд (`CosmeticScreen`), HUD, `TopTelemetryBar`.

@@ -51,6 +51,20 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
                 "В слоте $slotId уже идёт стройка до ${slot.upgradeCompletesAt}"
             )
         }
+        // Единая очередь строительства планеты: модификатора числа одновременных
+        // строек в core нет, поэтому в другом слоте уже идущая стройка блокирует
+        // старт новой. Старые сейвы с двумя тикающими стройками не ломаются:
+        // их завершение и ускорение идут прежними путями, блокируется только
+        // запуск новой стройки поверх занятой очереди.
+        val busySlot = planet.slots.firstOrNull { it.slotId != slotId && it.isUpgrading }
+        if (busySlot != null) {
+            val busyName = busySlot.type?.displayName ?: "стройка"
+            throw GameException(
+                GameErrorCode.BUILD_IN_PROGRESS,
+                "На планете ${planet.name} уже идёт стройка в слоте ${busySlot.slotId} ($busyName): " +
+                    "завершите или ускорьте её перед запуском новой"
+            )
+        }
         if (slot.type != null && slot.type != buildingType) {
             throw GameException(
                 GameErrorCode.INVALID_REQUEST,
