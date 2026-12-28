@@ -160,8 +160,8 @@ data class HudTunerConfig(
     val resTrapezoidHeightDp: Float = 64f,
     val resIconSizeDp: Float = 26f,
     val resSigmaSizeDp: Float = 34f,
-    val topButtonsSizeDp: Float = 66f,
-    val topButtonsGapDp: Float = 5f,
+    val topButtonsSizeDp: Float = 48f,
+    val topButtonsGapDp: Float = 7f,
     val profileOffsetX: Float = 0f,
     val profileOffsetY: Float = 0f,
     val resOffsetX: Float = 0f,
@@ -297,8 +297,8 @@ data class HudTunerConfig(
         iconScale = 1.50f, textScale = 1f, useAsset = true,
     ),
     val topRightButtons: HudElementTune = HudElementTune(
-        offsetX = 12f, offsetY = 0f, scale = 1f, alpha = 1f,
-        bgAlpha = 0.92f, borderAlpha = 0.88f, glowAlpha = 0.16f,
+        offsetX = 12f, offsetY = 3f, scale = 1f, alpha = 1f,
+        bgAlpha = 0.92f, borderAlpha = 0.86f, glowAlpha = 0.16f,
         iconScale = 1f, textScale = 1f, gap = 7f, useAsset = true,
     ),
     val dockOrb: HudElementTune = HudElementTune(
@@ -812,11 +812,11 @@ object HudTunerPrefs {
     private const val KEY_DEFAULTS_VERSION = "hud_tuner_defaults_version"
 
     /**
-     * [V64g] Версия дефолтов тюнера. Старые сохранённые значения сбрасываются,
-     * чтобы обновлённые пропорции правого верхнего блока Visor HUD
+     * [V64g-fix] Версия дефолтов тюнера. Старые сохранённые значения сбрасываются,
+     * чтобы скошенные параллелограммы и посадка правого верхнего блока Visor HUD
      * применились без ручной чистки настроек.
      */
-    const val DEFAULTS_VERSION = 14
+    const val DEFAULTS_VERSION = 15
 
     fun load(context: Context): HudTunerConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

@@ -59,12 +59,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -97,6 +100,7 @@ import com.voidalliances.core.model.BuildingType
 import com.voidalliances.app.audio.TacticalAudioEngine
 import com.voidalliances.app.audio.TacticalSound
 import kotlin.math.atan2
+import kotlin.math.sqrt
 
 /**
  * [V41] Новый каркас HUD на готовых PNG-ассетах (`res/drawable-nodpi/`).
@@ -622,23 +626,39 @@ fun SciFiTopBar(
         val shown = actions.take(maxActions)
         val count = shown.size.coerceAtLeast(1)
         val tbGap = (if (tbTune.gap >= 2f) tbTune.gap else tuner.topButtonsGapDp).coerceIn(2f, 12f)
-        // [V64g] Доступная ширина правого крыла между трапецией ресурсов и правым краем:
-        // плитки заполняют высоту крыла, но никогда не наезжают на центральные ресурсы.
+        // [V64g-fix] Адаптивная ширина правого крыла между скосом трапеции ресурсов и правым краем:
+        // горизонтальные параллелограммы (`\`, ~1.18:1, скос ~18.8°) сидят с чистым воздухом
+        // внутри крыла и при 6 кнопках на ГАЛАКТИКЕ не пересекают диагональ трапеции.
+        val tileFaceAspect = 1.18f
+        val tileSlantRatio = 0.34f
         val fixedResWidthDp = if (resTune.width > 0f) resTune.width else tuner.resTrapezoidMinWidthDp
         val resVisualHalfDp = (fixedResWidthDp * resTune.bgScaleX.coerceIn(0.85f, 1.35f)) * 0.5f
-        val rightWingFreeDp = ((maxWDp * 0.5f) - resVisualHalfDp - 14f +
+        val rightWingFreeDp = ((maxWDp * 0.5f) - resVisualHalfDp - 16f +
             (tuner.topButtonsOffsetX + tbTune.offsetX).coerceAtLeast(0f)).coerceAtLeast(140f)
         val maxButtonsW = minOf(maxWDp * 0.38f, rightWingFreeDp).coerceAtLeast(140f)
-        val desiredBtnSize = if (tbTune.width > 0f) {
-            tbTune.width.coerceIn(36f, 66f)
-        } else if (tbTune.height > 0f) {
-            tbTune.height.coerceIn(36f, 66f)
+        val desiredBtnHeightDp = if (tbTune.height > 0f) {
+            tbTune.height.coerceIn(32f, 58f)
         } else {
-            minOf(tuner.topButtonsSizeDp, 60f) * tabsScale
-        }.coerceIn(36f, 66f)
-        val maxSlotBtnSize = ((maxButtonsW - tbGap * (count - 1)) / count).coerceIn(32f, 64f)
-        val btnSizeDp = minOf(desiredBtnSize, maxSlotBtnSize)
-        val buttonsBlockWidthDp = btnSizeDp * count + tbGap * (count - 1)
+            (minOf(tuner.topButtonsSizeDp, 50f) * tabsScale).coerceIn(34f, 54f)
+        }
+        val desiredBtnFaceWidthDp = if (tbTune.width > 0f) {
+            tbTune.width.coerceIn(36f, 72f)
+        } else {
+            desiredBtnHeightDp * tileFaceAspect
+        }
+        val desiredSlantDp = desiredBtnHeightDp * tileSlantRatio
+        val desiredBlockW = desiredBtnFaceWidthDp * count + tbGap * (count - 1) + desiredSlantDp
+        val fitScale = if (desiredBlockW > maxButtonsW) {
+            ((maxButtonsW - tbGap * (count - 1)) /
+                (desiredBtnFaceWidthDp * count + desiredSlantDp).coerceAtLeast(1f)).coerceIn(0.60f, 1f)
+        } else {
+            1f
+        }
+        val btnHeightDp = (desiredBtnHeightDp * fitScale).coerceIn(30f, 56f)
+        val btnFaceWidthDp = (desiredBtnFaceWidthDp * fitScale).coerceIn(34f, 70f)
+        val btnSlantDp = btnHeightDp * tileSlantRatio
+        val btnBoxWidthDp = btnFaceWidthDp + btnSlantDp
+        val buttonsBlockWidthDp = btnFaceWidthDp * count + tbGap * (count - 1) + btnSlantDp
 
         val profilePlaceables = subcompose("profile") {
             HudPressSurface(
@@ -773,27 +793,72 @@ fun SciFiTopBar(
 
         val buttonsPlaceables = subcompose("buttons") {
             // @LOCKED(id=top-right-buttons)
-            // [V64g] Крупные раздельные стеклянные плитки Visor HUD по концепту
-            // `Concept — Visor HUD (Star System)`: квадрат со скруглением,
-            // тёмное полупрозрачное стекло, заметная холодная цианово-стальная
-            // рамка, деликатный верхний блик, единые яркие инструментальные глифы
-            // (#EAF5FF) и необрезаемые светящиеся оранжево-красные точки уведомлений.
-            val tpBtnShape = remember { RoundedCornerShape(8.dp) }
+            // [V64g-fix] Наклонные стеклянные параллелограммы (`\`) со скруглёнными углами
+            // по концептам `Concept — Visor HUD (Star System)` и `(Galaxy Map)`:
+            // пропорция грани ~1.18:1, скос ~18.8° (верх смещён влево, низ вправо),
+            // тёмное полупрозрачное стекло, холодная цианово-стальная рамка, верхний блик,
+            // серебристо-голубой вертикальный градиент глифов (#D8EEFA → #8CBAD4) единого веса
+            // и необрезаемая точка уведомления на скошенном верхнем правом углу.
+            fun fillRoundedParallelogramPath(
+                target: Path,
+                widthPx: Float,
+                heightPx: Float,
+                slantPx: Float,
+                cornerPx: Float,
+            ) {
+                target.reset()
+                val s = slantPx.coerceIn(0f, widthPx * 0.45f)
+                val faceW = (widthPx - s).coerceAtLeast(1f)
+                val diagLen = sqrt(s * s + heightPx * heightPx).coerceAtLeast(1f)
+                val ux = s / diagLen
+                val uy = heightPx / diagLen
+                val cAcute = minOf(cornerPx * 1.22f, faceW * 0.28f, diagLen * 0.28f)
+                val cObtuse = minOf(cornerPx * 0.88f, faceW * 0.28f, diagLen * 0.28f)
+                target.moveTo(cAcute, 0f)
+                target.lineTo(faceW - cObtuse, 0f)
+                target.quadraticTo(faceW, 0f, faceW + ux * cObtuse, uy * cObtuse)
+                target.lineTo(widthPx - ux * cAcute, heightPx - uy * cAcute)
+                target.quadraticTo(widthPx, heightPx, widthPx - cAcute, heightPx)
+                target.lineTo(s + cObtuse, heightPx)
+                target.quadraticTo(s, heightPx, s - ux * cObtuse, heightPx - uy * cObtuse)
+                target.lineTo(ux * cAcute, uy * cAcute)
+                target.quadraticTo(0f, 0f, cAcute, 0f)
+                target.close()
+            }
+            val tpCornerDp = 5.2.dp
+            val tpBtnShape = remember(btnSlantDp) {
+                val slantDpVal = btnSlantDp.dp
+                object : Shape {
+                    override fun createOutline(
+                        size: Size,
+                        layoutDirection: LayoutDirection,
+                        density: Density,
+                    ): Outline {
+                        val sPx = with(density) { slantDpVal.toPx() }
+                        val rPx = with(density) { tpCornerDp.toPx() }
+                        val path = Path()
+                        fillRoundedParallelogramPath(path, size.width, size.height, sPx, rPx)
+                        return Outline.Generic(path)
+                    }
+                }
+            }
             val tpBgA = (0.90f * tbTune.bgAlpha.coerceIn(0f, 1f)).coerceIn(0f, 1f)
-            val tpBorderA = tbTune.borderAlpha.coerceIn(0f, 1f).let { if (it < 0.05f) 0.88f else it }
-            val tpIconTint = Color(0xFFEAF5FF)
-            val tpIconActiveTint = Color(0xFFF5FAFF)
-            val tpGlassTop = Color(0xFF153046)
-            val tpGlassBottom = Color(0xFF0A1928)
+            val tpBorderA = tbTune.borderAlpha.coerceIn(0f, 1f).let { if (it < 0.05f) 0.86f else it }
+            val tpIconTop = Color(0xFFD8EEFA)
+            val tpIconBottom = Color(0xFF8CBAD4)
+            val tpIconActiveTop = Color(0xFFEEF8FF)
+            val tpIconActiveBottom = Color(0xFFB4E2F8)
+            val tpGlassTop = Color(0xFF142E44)
+            val tpGlassBottom = Color(0xFF091826)
             val tpGlassActiveTop = Color(0xFF1B405C)
             val tpGlassActiveBottom = Color(0xFF0E2336)
-            val tpBorderTop = Color(0xFF5CB0D0)
-            val tpBorderBottom = Color(0xFF2D6582)
+            val tpBorderTop = Color(0xFF5AB0D0)
+            val tpBorderBottom = Color(0xFF2E6682)
             val tpBorderActiveTop = Color(0xFF7AE8FF)
             val tpBorderActiveBottom = Color(0xFF38BDF8)
             val tpBadgeCore = Color(0xFFFF5236)
             val tpBadgeGlow = Color(0xFFFF6A3D)
-            val tpBadgeSpec = Color(0xFFFFD8C2)
+            val tpBadgeSpec = Color(0xFFFFDCC8)
             fun topActionVector(@DrawableRes icon: Int): ImageVector? = when (icon) {
                 HudAssets.TopQuest -> VisorIcons.TopContracts
                 HudAssets.TopAtom -> VisorIcons.TopTechAtom
@@ -821,30 +886,51 @@ fun SciFiTopBar(
                     .tunerTarget(TunerTarget.TOP_BUTTONS),
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                val iconSizeDp = ((btnSizeDp * 0.56f).coerceIn(22f, 38f) * tbTune.iconScale).dp
+                val iconSizeDp = ((btnHeightDp * 0.52f).coerceIn(17f, 29f) * tbTune.iconScale).dp
+                // Соседние параллелограммы имеют ширину бокса `faceW + slant`, поэтому шаг Row
+                // равен `tbGap - btnSlantDp`, что даёт ровный параллельный зазор `tbGap` по всей высоте.
+                val rowStepDp = (tbGap - btnSlantDp).dp
                 Row(
                     modifier = Modifier.align(Alignment.CenterEnd).fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(tbGap.dp, Alignment.End),
+                    horizontalArrangement = Arrangement.spacedBy(rowStepDp, Alignment.End),
                 ) {
                     shown.forEach { action ->
-                        HudPressSurface(
-                            onClick = action.onClick,
+                        val glowPath = remember { Path() }
+                        val effGlow = (if (action.active) maxOf(tbTune.glowAlpha, 0.40f) else tbTune.glowAlpha)
+                            .coerceIn(0f, 1f)
+                        Box(
                             modifier = Modifier
-                                .size(btnSizeDp.dp)
-                                .graphicsLayer { clip = false },
+                                .size(width = btnBoxWidthDp.dp, height = btnHeightDp.dp)
+                                .graphicsLayer { clip = false }
+                                .drawBehind {
+                                    if (effGlow > 0.01f) {
+                                        fillRoundedParallelogramPath(
+                                            glowPath,
+                                            size.width,
+                                            size.height,
+                                            btnSlantDp.dp.toPx(),
+                                            tpCornerDp.toPx(),
+                                        )
+                                        val baseSpread = 5.dp.toPx()
+                                        for (i in 3 downTo 1) {
+                                            drawPath(
+                                                path = glowPath,
+                                                color = HudTokens.CyanGlow.copy(
+                                                    alpha = (effGlow * 0.24f / i).coerceIn(0f, 1f),
+                                                ),
+                                                style = Stroke(width = baseSpread * (i / 1.5f)),
+                                            )
+                                        }
+                                    }
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
-                            // Стеклянная подложка плитки: клип только здесь,
-                            // чтобы свечение бейджа на углу рамки не обрезалось.
-                            Box(
-                                Modifier
+                            // Стеклянный параллелограмм с клипом ripple по контуру плитки.
+                            HudPressSurface(
+                                onClick = action.onClick,
+                                modifier = Modifier
                                     .matchParentSize()
-                                    .tunerGlow(
-                                        if (action.active) maxOf(tbTune.glowAlpha, 0.42f) else tbTune.glowAlpha,
-                                        5f,
-                                        8f,
-                                    )
                                     .clip(tpBtnShape)
                                     .background(
                                         Brush.verticalGradient(
@@ -856,50 +942,57 @@ fun SciFiTopBar(
                                         tpBtnShape,
                                     )
                                     .drawBehind {
+                                        val sPx = btnSlantDp.dp.toPx().coerceIn(0f, size.width * 0.45f)
+                                        val facePx = (size.width - sPx).coerceAtLeast(1f)
                                         // Мягкое верхнее внутреннее свечение стекла.
                                         drawRect(
                                             brush = Brush.verticalGradient(
                                                 colors = listOf(
-                                                    (if (action.active) tpBorderActiveTop else tpIconTint)
-                                                        .copy(alpha = if (action.active) 0.24f else 0.14f),
+                                                    (if (action.active) tpBorderActiveTop else tpIconTop)
+                                                        .copy(alpha = if (action.active) 0.22f else 0.12f),
                                                     Color.Transparent,
                                                 ),
                                                 startY = 0f,
-                                                endY = size.height * 0.48f,
+                                                endY = size.height * 0.46f,
                                             ),
                                         )
-                                        // Деликатный верхний блик по кромке плитки.
-                                        val topY = 1.2.dp.toPx()
+                                        // Деликатный верхний блик строго вдоль верхней грани [0 .. faceW].
+                                        val topY = 1.15.dp.toPx()
                                         drawLine(
                                             Brush.horizontalGradient(
-                                                listOf(
+                                                colors = listOf(
                                                     Color.Transparent,
-                                                    tpIconTint.copy(alpha = if (action.active) 0.68f else 0.46f),
+                                                    (if (action.active) tpIconActiveTop else tpIconTop)
+                                                        .copy(alpha = if (action.active) 0.66f else 0.42f),
                                                     Color.Transparent,
                                                 ),
+                                                startX = facePx * 0.10f,
+                                                endX = facePx * 0.90f,
                                             ),
-                                            Offset(size.width * 0.14f, topY),
-                                            Offset(size.width * 0.86f, topY),
-                                            strokeWidth = 1.1.dp.toPx(),
+                                            Offset(facePx * 0.10f, topY),
+                                            Offset(facePx * 0.90f, topY),
+                                            strokeWidth = 1.05.dp.toPx(),
                                         )
-                                        // Тонкий нижний рефлекс; для активной кнопки ярче.
-                                        val botY = size.height - 1.3.dp.toPx()
+                                        // Тонкий нижний рефлекс строго вдоль нижней грани [s .. s + faceW].
+                                        val botY = size.height - 1.25.dp.toPx()
                                         drawLine(
                                             Brush.horizontalGradient(
-                                                listOf(
+                                                colors = listOf(
                                                     Color.Transparent,
                                                     (if (action.active) tpBorderActiveTop else tpBorderTop)
-                                                        .copy(alpha = if (action.active) 0.82f else 0.24f),
+                                                        .copy(alpha = if (action.active) 0.80f else 0.24f),
                                                     Color.Transparent,
                                                 ),
+                                                startX = sPx + facePx * 0.14f,
+                                                endX = sPx + facePx * 0.86f,
                                             ),
-                                            Offset(size.width * 0.18f, botY),
-                                            Offset(size.width * 0.82f, botY),
-                                            strokeWidth = if (action.active) 1.6.dp.toPx() else 1.0.dp.toPx(),
+                                            Offset(sPx + facePx * 0.14f, botY),
+                                            Offset(sPx + facePx * 0.86f, botY),
+                                            strokeWidth = if (action.active) 1.55.dp.toPx() else 1.0.dp.toPx(),
                                         )
                                     }
                                     .border(
-                                        width = if (action.active) 1.6.dp else 1.35.dp,
+                                        width = if (action.active) 1.55.dp else 1.3.dp,
                                         brush = Brush.verticalGradient(
                                             listOf(
                                                 (if (action.active) tpBorderActiveTop else tpBorderTop)
@@ -910,65 +1003,91 @@ fun SciFiTopBar(
                                         ),
                                         shape = tpBtnShape,
                                     ),
-                            )
-                            Row(
-                                Modifier
-                                    .graphicsLayer {
-                                        translationX = tbTune.contentOffsetX.dp.toPx()
-                                        translationY = tbTune.contentOffsetY.dp.toPx()
-                                    }
-                                    .padding(
-                                        horizontal = (3f + tbTune.paddingH).coerceAtLeast(0f).dp,
-                                        vertical = tbTune.paddingV.coerceAtLeast(0f).dp,
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                val iconModifier = Modifier.offset(
-                                    x = tbTune.iconOffsetX.dp,
-                                    y = tbTune.iconOffsetY.dp,
-                                )
-                                val vectorIcon = topActionVector(action.icon)
-                                val glyphColor = if (action.active) tpIconActiveTint else tpIconTint
-                                if (vectorIcon != null) {
-                                    VisorIcon(
-                                        imageVector = vectorIcon,
-                                        tint = glyphColor,
-                                        size = iconSizeDp,
-                                        modifier = iconModifier,
-                                        contentDescription = defaultHudAssetContentDescription(action.icon),
-                                    )
-                                } else if (action.untinted) {
-                                    HudAssetIcon(action.icon, iconSizeDp, iconModifier)
-                                } else {
-                                    HudGlyph(
-                                        action.icon,
-                                        iconSizeDp,
-                                        glyphColor,
-                                        iconModifier,
-                                    )
-                                }
-                                action.label?.let {
-                                    ChromeLabel(
-                                        it,
-                                        HudType.Tab,
-                                        color = glyphColor,
-                                        scale = labelText * tbTune.textScale,
-                                        modifier = Modifier.offset(
-                                            x = tbTune.textOffsetX.dp,
-                                            y = tbTune.textOffsetY.dp,
+                                val glyphTop = if (action.active) tpIconActiveTop else tpIconTop
+                                val glyphBottom = if (action.active) tpIconActiveBottom else tpIconBottom
+                                Row(
+                                    Modifier
+                                        .graphicsLayer {
+                                            translationX = tbTune.contentOffsetX.dp.toPx()
+                                            translationY = tbTune.contentOffsetY.dp.toPx()
+                                        }
+                                        .padding(
+                                            horizontal = (3f + tbTune.paddingH).coerceAtLeast(0f).dp,
+                                            vertical = tbTune.paddingV.coerceAtLeast(0f).dp,
                                         ),
-                                    )
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    val vectorIcon = topActionVector(action.icon)
+                                    val gradientTintMod = Modifier
+                                        .offset(
+                                            x = tbTune.iconOffsetX.dp,
+                                            y = tbTune.iconOffsetY.dp,
+                                        )
+                                        .graphicsLayer {
+                                            compositingStrategy = CompositingStrategy.Offscreen
+                                        }
+                                        .drawWithContent {
+                                            drawContent()
+                                            drawRect(
+                                                brush = Brush.verticalGradient(
+                                                    colors = listOf(glyphTop, glyphBottom),
+                                                ),
+                                                blendMode = BlendMode.SrcIn,
+                                            )
+                                        }
+                                    if (vectorIcon != null) {
+                                        VisorIcon(
+                                            imageVector = vectorIcon,
+                                            tint = Color.White,
+                                            size = iconSizeDp,
+                                            modifier = gradientTintMod,
+                                            contentDescription = defaultHudAssetContentDescription(action.icon),
+                                        )
+                                    } else if (action.untinted) {
+                                        HudAssetIcon(
+                                            action.icon,
+                                            iconSizeDp,
+                                            Modifier.offset(
+                                                x = tbTune.iconOffsetX.dp,
+                                                y = tbTune.iconOffsetY.dp,
+                                            ),
+                                        )
+                                    } else {
+                                        HudGlyph(
+                                            action.icon,
+                                            iconSizeDp,
+                                            Color.White,
+                                            gradientTintMod,
+                                        )
+                                    }
+                                    action.label?.let {
+                                        ChromeLabel(
+                                            it,
+                                            HudType.Tab,
+                                            color = glyphTop,
+                                            scale = labelText * tbTune.textScale,
+                                            modifier = Modifier.offset(
+                                                x = tbTune.textOffsetX.dp,
+                                                y = tbTune.textOffsetY.dp,
+                                            ),
+                                        )
+                                    }
                                 }
                             }
-                            // Выразительный оранжево-красный индикатор с мягким
-                            // свечением на правом верхнем углу рамки без обрезки clip.
+                            // Оранжево-красная точка уведомления (r ~ 3.8 dp + мягкий ореол)
+                            // строго на скошенном верхнем правом углу параллелограмма вне слоя clip.
                             if (action.counter != null || action.alert) {
                                 Canvas(
                                     Modifier
                                         .align(Alignment.TopEnd)
-                                        .offset(x = 2.5.dp, y = (-2.5).dp)
-                                        .size(18.dp)
+                                        .offset(
+                                            x = (4.4f - btnSlantDp).dp,
+                                            y = (-5.4f).dp,
+                                        )
+                                        .size(16.dp)
                                         .graphicsLayer { clip = false },
                                 ) {
                                     val c = Offset(size.width * 0.5f, size.height * 0.5f)
@@ -976,8 +1095,8 @@ fun SciFiTopBar(
                                     drawCircle(
                                         brush = Brush.radialGradient(
                                             colorStops = arrayOf(
-                                                0.0f to tpBadgeGlow.copy(alpha = 0.62f),
-                                                0.55f to tpBadgeGlow.copy(alpha = 0.24f),
+                                                0.0f to tpBadgeGlow.copy(alpha = 0.58f),
+                                                0.55f to tpBadgeGlow.copy(alpha = 0.22f),
                                                 1.0f to Color.Transparent,
                                             ),
                                             center = c,
@@ -986,10 +1105,10 @@ fun SciFiTopBar(
                                         radius = haloR,
                                         center = c,
                                     )
-                                    val dotR = 4.3.dp.toPx()
+                                    val dotR = 3.8.dp.toPx()
                                     drawCircle(
                                         color = tpGlassBottom.copy(alpha = 0.85f),
-                                        radius = dotR + 1.0.dp.toPx(),
+                                        radius = dotR + 0.9.dp.toPx(),
                                         center = c,
                                     )
                                     drawCircle(
@@ -998,9 +1117,9 @@ fun SciFiTopBar(
                                         center = c,
                                     )
                                     drawCircle(
-                                        color = tpBadgeSpec.copy(alpha = 0.78f),
-                                        radius = 1.4.dp.toPx(),
-                                        center = Offset(c.x - 1.2.dp.toPx(), c.y - 1.2.dp.toPx()),
+                                        color = tpBadgeSpec.copy(alpha = 0.72f),
+                                        radius = 1.2.dp.toPx(),
+                                        center = Offset(c.x - 1.05.dp.toPx(), c.y - 1.05.dp.toPx()),
                                     )
                                 }
                             }

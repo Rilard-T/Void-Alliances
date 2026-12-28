@@ -1641,248 +1641,253 @@ object VisorIcons {
         }
     }
 
-    // --- [V64g] Верхние правые инструментальные глифы Visor HUD (24×24, единый визуальный вес) ---
+    // --- [V64g-fix] Верхние правые инструментальные глифы Visor HUD (24×24, единый визуальный вес) ---
 
-    /** Контракты: плотный планшет с верхним зажимом и тремя полосками задач. */
+    /** Контракты: точёный тактический планшет с верхним зажимом и тремя чистыми прорезями задач. */
     val TopContracts: ImageVector by lazy {
         icon("TopContracts") {
             path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
-                // Основной корпус планшета с вырезом под верхний зажим.
-                moveTo(6.4f, 4.4f)
-                lineTo(8.8f, 4.4f)
-                lineTo(8.8f, 6.4f)
-                lineTo(15.2f, 6.4f)
-                lineTo(15.2f, 4.4f)
-                lineTo(17.6f, 4.4f)
-                curveTo(18.9f, 4.4f, 19.8f, 5.3f, 19.8f, 6.6f)
-                lineTo(19.8f, 19.6f)
-                curveTo(19.8f, 20.9f, 18.9f, 21.8f, 17.6f, 21.8f)
-                lineTo(6.4f, 21.8f)
-                curveTo(5.1f, 21.8f, 4.2f, 20.9f, 4.2f, 19.6f)
-                lineTo(4.2f, 6.6f)
-                curveTo(4.2f, 5.3f, 5.1f, 4.4f, 6.4f, 4.4f)
+                // Корпус планшета с аккуратной нишей под верхний зажим.
+                moveTo(6.8f, 4.6f)
+                lineTo(8.5f, 4.6f)
+                lineTo(8.5f, 6.6f)
+                lineTo(15.5f, 6.6f)
+                lineTo(15.5f, 4.6f)
+                lineTo(17.2f, 4.6f)
+                curveTo(18.4f, 4.6f, 19.2f, 5.4f, 19.2f, 6.6f)
+                lineTo(19.2f, 19.2f)
+                curveTo(19.2f, 20.4f, 18.4f, 21.2f, 17.2f, 21.2f)
+                lineTo(6.8f, 21.2f)
+                curveTo(5.6f, 21.2f, 4.8f, 20.4f, 4.8f, 19.2f)
+                lineTo(4.8f, 6.6f)
+                curveTo(4.8f, 5.4f, 5.6f, 4.6f, 6.8f, 4.6f)
                 close()
-                // Строка 1 (чекбокс + полоса)
-                moveTo(6.8f, 9.4f)
-                lineTo(8.6f, 9.4f)
-                lineTo(8.6f, 11.2f)
-                lineTo(6.8f, 11.2f)
+                // Три чистые горизонтальные прорези строк (3-я короче, как на концепте).
+                moveTo(7.4f, 9.5f)
+                lineTo(16.6f, 9.5f)
+                lineTo(16.6f, 11.1f)
+                lineTo(7.4f, 11.1f)
                 close()
-                moveTo(10.0f, 9.6f)
-                lineTo(17.2f, 9.6f)
-                lineTo(17.2f, 11.0f)
-                lineTo(10.0f, 11.0f)
+                moveTo(7.4f, 13.1f)
+                lineTo(16.6f, 13.1f)
+                lineTo(16.6f, 14.7f)
+                lineTo(7.4f, 14.7f)
                 close()
-                // Строка 2
-                moveTo(6.8f, 13.0f)
-                lineTo(8.6f, 13.0f)
-                lineTo(8.6f, 14.8f)
-                lineTo(6.8f, 14.8f)
-                close()
-                moveTo(10.0f, 13.2f)
-                lineTo(17.2f, 13.2f)
-                lineTo(17.2f, 14.6f)
-                lineTo(10.0f, 14.6f)
-                close()
-                // Строка 3 (короче)
-                moveTo(6.8f, 16.6f)
-                lineTo(8.6f, 16.6f)
-                lineTo(8.6f, 18.4f)
-                lineTo(6.8f, 18.4f)
-                close()
-                moveTo(10.0f, 16.8f)
-                lineTo(14.8f, 16.8f)
-                lineTo(14.8f, 18.2f)
-                lineTo(10.0f, 18.2f)
+                moveTo(7.4f, 16.7f)
+                lineTo(13.8f, 16.7f)
+                lineTo(13.8f, 18.3f)
+                lineTo(7.4f, 18.3f)
                 close()
             }
             // Верхний зажим с круглым отверстием.
             path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
-                moveTo(10.3f, 2.2f)
-                lineTo(13.7f, 2.2f)
-                lineTo(14.4f, 3.6f)
-                lineTo(14.4f, 5.4f)
-                lineTo(9.6f, 5.4f)
-                lineTo(9.6f, 3.6f)
+                moveTo(10.3f, 2.3f)
+                lineTo(13.7f, 2.3f)
+                lineTo(14.5f, 3.6f)
+                lineTo(14.5f, 5.5f)
+                lineTo(9.5f, 5.5f)
+                lineTo(9.5f, 3.6f)
                 close()
-                moveTo(12.0f, 3.1f)
-                arcTo(0.8f, 0.8f, 0f, true, true, 11.99f, 3.1f)
+                moveTo(12.85f, 3.85f)
+                arcTo(0.85f, 0.85f, 0f, true, true, 11.15f, 3.85f)
+                arcTo(0.85f, 0.85f, 0f, true, true, 12.85f, 3.85f)
                 close()
             }
         }
     }
 
-    /** Технологии: чёткий 3-орбитный атом с плотными штрихами и ярким ядром. */
+    /** Технологии: изящный 3-орбитный атом со стройными орбитами (1.62f) и точёным ядром (r=2.0f). */
     val TopTechAtom: ImageVector by lazy {
         icon("TopTechAtom") {
             path(
                 stroke = SolidColor(Color.White),
-                strokeLineWidth = 2.15f,
+                strokeLineWidth = 1.62f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,
             ) {
-                // Горизонтальная орбита (0°)
-                moveTo(2.8f, 12.0f)
-                arcTo(9.2f, 3.85f, 0f, true, true, 21.2f, 12.0f)
-                arcTo(9.2f, 3.85f, 0f, true, true, 2.8f, 12.0f)
-                // Наклонная орбита (+60°)
-                moveTo(7.4f, 4.03f)
-                arcTo(9.2f, 3.85f, 60f, true, true, 16.6f, 19.97f)
-                arcTo(9.2f, 3.85f, 60f, true, true, 7.4f, 4.03f)
-                // Наклонная орбита (-60°)
-                moveTo(7.4f, 19.97f)
-                arcTo(9.2f, 3.85f, -60f, true, true, 16.6f, 4.03f)
-                arcTo(9.2f, 3.85f, -60f, true, true, 7.4f, 19.97f)
+                // Вертикальная орбита (90°, как на концептах Visor HUD)
+                moveTo(12.0f, 2.6f)
+                arcTo(3.65f, 9.4f, 0f, true, true, 12.0f, 21.4f)
+                arcTo(3.65f, 9.4f, 0f, true, true, 12.0f, 2.6f)
+                // Наклонная орбита (+30°)
+                moveTo(3.86f, 7.3f)
+                arcTo(9.4f, 3.65f, 30f, true, true, 20.14f, 16.7f)
+                arcTo(9.4f, 3.65f, 30f, true, true, 3.86f, 7.3f)
+                // Наклонная орбита (-30°)
+                moveTo(3.86f, 16.7f)
+                arcTo(9.4f, 3.65f, -30f, true, true, 20.14f, 7.3f)
+                arcTo(9.4f, 3.65f, -30f, true, true, 3.86f, 16.7f)
             }
-            // Плотный центральный нуклон.
+            // Компактное чёткое ядро (r = 2.0f), не сливающееся с пересечением орбит.
             path(fill = SolidColor(Color.White)) {
-                moveTo(14.7f, 12.0f)
-                arcTo(2.7f, 2.7f, 0f, true, true, 9.3f, 12.0f)
-                arcTo(2.7f, 2.7f, 0f, true, true, 14.7f, 12.0f)
+                moveTo(14.0f, 12.0f)
+                arcTo(2.0f, 2.0f, 0f, true, true, 10.0f, 12.0f)
+                arcTo(2.0f, 2.0f, 0f, true, true, 14.0f, 12.0f)
                 close()
             }
         }
     }
 
-    /** Журнал: плотный блокнот с переплётными кольцами и вырезом вкладки. */
+    /** Журнал: облегчённый бортовой блокнот с кольцами переплёта, окошком заголовка и строками. */
     val TopJournal: ImageVector by lazy {
         icon("TopJournal") {
             path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
-                // Основная обложка блокнота.
-                moveTo(7.6f, 3.2f)
-                lineTo(18.6f, 3.2f)
-                curveTo(19.9f, 3.2f, 20.8f, 4.1f, 20.8f, 5.4f)
-                lineTo(20.8f, 17.6f)
-                curveTo(20.8f, 18.8f, 19.9f, 19.6f, 18.6f, 19.6f)
-                lineTo(7.6f, 19.6f)
+                // Стройная обложка блокнота без ощущения тяжёлого кирпича.
+                moveTo(7.8f, 3.4f)
+                lineTo(17.8f, 3.4f)
+                curveTo(18.9f, 3.4f, 19.6f, 4.1f, 19.6f, 5.2f)
+                lineTo(19.6f, 17.2f)
+                curveTo(19.6f, 18.2f, 18.9f, 18.8f, 17.8f, 18.8f)
+                lineTo(7.8f, 18.8f)
                 close()
-                // Светлый вырез-окошко заголовка.
-                moveTo(10.0f, 6.4f)
-                lineTo(18.0f, 6.4f)
-                lineTo(18.0f, 10.2f)
-                lineTo(10.0f, 10.2f)
+                // Окошко-вырез заголовка.
+                moveTo(9.9f, 5.8f)
+                lineTo(17.3f, 5.8f)
+                lineTo(17.3f, 9.4f)
+                lineTo(9.9f, 9.4f)
+                close()
+                // Две деликатные прорези записей для облегчения нижней плашки.
+                moveTo(9.9f, 11.7f)
+                lineTo(17.3f, 11.7f)
+                lineTo(17.3f, 13.1f)
+                lineTo(9.9f, 13.1f)
+                close()
+                moveTo(9.9f, 14.6f)
+                lineTo(15.2f, 14.6f)
+                lineTo(15.2f, 16.0f)
+                lineTo(9.9f, 16.0f)
                 close()
             }
-            // Корешок и нижний срез страниц.
+            // Деликатный корешок, нижний срез страниц и 3 кольца переплёта.
             path(fill = SolidColor(Color.White)) {
-                moveTo(4.6f, 4.6f)
-                curveTo(4.6f, 3.7f, 5.3f, 3.2f, 6.2f, 3.2f)
-                lineTo(6.6f, 3.2f)
-                lineTo(6.6f, 19.6f)
-                lineTo(6.6f, 20.2f)
-                lineTo(19.8f, 20.2f)
-                lineTo(19.8f, 21.6f)
-                lineTo(6.2f, 21.6f)
-                curveTo(5.2f, 21.6f, 4.6f, 20.9f, 4.6f, 19.8f)
+                moveTo(5.1f, 4.8f)
+                curveTo(5.1f, 3.9f, 5.7f, 3.4f, 6.5f, 3.4f)
+                lineTo(6.7f, 3.4f)
+                lineTo(6.7f, 19.9f)
+                lineTo(18.9f, 19.9f)
+                lineTo(18.9f, 21.2f)
+                lineTo(6.5f, 21.2f)
+                curveTo(5.6f, 21.2f, 5.1f, 20.6f, 5.1f, 19.6f)
                 close()
-                // Три кольца переплёта слева.
-                moveTo(2.8f, 6.4f)
-                lineTo(6.2f, 6.4f)
-                lineTo(6.2f, 8.2f)
-                lineTo(2.8f, 8.2f)
+                moveTo(3.4f, 6.3f)
+                lineTo(6.3f, 6.3f)
+                lineTo(6.3f, 7.8f)
+                lineTo(3.4f, 7.8f)
                 close()
-                moveTo(2.8f, 11.1f)
-                lineTo(6.2f, 11.1f)
-                lineTo(6.2f, 12.9f)
-                lineTo(2.8f, 12.9f)
+                moveTo(3.4f, 10.7f)
+                lineTo(6.3f, 10.7f)
+                lineTo(6.3f, 12.2f)
+                lineTo(3.4f, 12.2f)
                 close()
-                moveTo(2.8f, 15.8f)
-                lineTo(6.2f, 15.8f)
-                lineTo(6.2f, 17.6f)
-                lineTo(2.8f, 17.6f)
+                moveTo(3.4f, 15.1f)
+                lineTo(6.3f, 15.1f)
+                lineTo(6.3f, 16.6f)
+                lineTo(3.4f, 16.6f)
                 close()
             }
         }
     }
 
-    /** Настройки: массивная симметричная 8-зубчатая шестерёнка. */
+    /** Настройки: строго центрированная 8-зубчатая шестерня с точёным центральным отверстием. */
     val TopSettingsGear: ImageVector by lazy {
         icon("TopSettingsGear") {
             path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
-                moveTo(10.2f, 2.2f)
-                lineTo(13.8f, 2.2f)
-                lineTo(14.5f, 4.8f)
-                lineTo(16.1f, 5.5f)
-                lineTo(18.4f, 4.1f)
-                lineTo(20.9f, 6.6f)
-                lineTo(19.5f, 8.9f)
-                lineTo(20.2f, 10.5f)
-                lineTo(22.2f, 11.2f)
-                lineTo(22.2f, 13.8f)
-                lineTo(20.2f, 14.5f)
-                lineTo(19.5f, 16.1f)
-                lineTo(20.9f, 18.4f)
-                lineTo(18.4f, 20.9f)
-                lineTo(16.1f, 19.5f)
-                lineTo(14.5f, 20.2f)
-                lineTo(13.8f, 22.2f)
-                lineTo(10.2f, 22.2f)
-                lineTo(9.5f, 20.2f)
-                lineTo(7.9f, 19.5f)
-                lineTo(5.6f, 20.9f)
-                lineTo(3.1f, 18.4f)
-                lineTo(4.5f, 16.1f)
-                lineTo(3.8f, 14.5f)
-                lineTo(1.8f, 13.8f)
-                lineTo(1.8f, 11.2f)
-                lineTo(3.8f, 10.5f)
-                lineTo(4.5f, 8.9f)
-                lineTo(3.1f, 6.6f)
-                lineTo(5.6f, 4.1f)
-                lineTo(7.9f, 5.5f)
-                lineTo(9.5f, 4.8f)
+                moveTo(10.35f, 2.3f)
+                lineTo(13.65f, 2.3f)
+                lineTo(14.3f, 4.7f)
+                lineTo(15.9f, 5.35f)
+                lineTo(18.05f, 4.0f)
+                lineTo(20.0f, 5.95f)
+                lineTo(18.65f, 8.1f)
+                lineTo(19.3f, 9.7f)
+                lineTo(21.7f, 10.35f)
+                lineTo(21.7f, 13.65f)
+                lineTo(19.3f, 14.3f)
+                lineTo(18.65f, 15.9f)
+                lineTo(20.0f, 18.05f)
+                lineTo(18.05f, 20.0f)
+                lineTo(15.9f, 18.65f)
+                lineTo(14.3f, 19.3f)
+                lineTo(13.65f, 21.7f)
+                lineTo(10.35f, 21.7f)
+                lineTo(9.7f, 19.3f)
+                lineTo(8.1f, 18.65f)
+                lineTo(5.95f, 20.0f)
+                lineTo(4.0f, 18.05f)
+                lineTo(5.35f, 15.9f)
+                lineTo(4.7f, 14.3f)
+                lineTo(2.3f, 13.65f)
+                lineTo(2.3f, 10.35f)
+                lineTo(4.7f, 9.7f)
+                lineTo(5.35f, 8.1f)
+                lineTo(4.0f, 5.95f)
+                lineTo(5.95f, 4.0f)
+                lineTo(8.1f, 5.35f)
+                lineTo(9.7f, 4.7f)
                 close()
-                // Крупное чистое круглое отверстие по центру.
-                moveTo(15.7f, 12.2f)
-                arcTo(3.7f, 3.7f, 0f, true, true, 8.3f, 12.2f)
-                arcTo(3.7f, 3.7f, 0f, true, true, 15.7f, 12.2f)
+                // Чистое круглое отверстие строго в центре (12, 12), r = 3.9f.
+                moveTo(15.9f, 12.0f)
+                arcTo(3.9f, 3.9f, 0f, true, true, 8.1f, 12.0f)
+                arcTo(3.9f, 3.9f, 0f, true, true, 15.9f, 12.0f)
                 close()
             }
         }
     }
 
-    /** Поиск (ГАЛАКТИКА): плотная лупа в том же инструментальном весе. */
+    /** Поиск (ГАЛАКТИКА): уплотнённая лупа (кольцо 2.75f, рукоять 3.0f) в вес соседних глифов. */
     val TopSearch: ImageVector by lazy {
         icon("TopSearch") {
             path(
                 stroke = SolidColor(Color.White),
-                strokeLineWidth = 2.4f,
+                strokeLineWidth = 2.75f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,
             ) {
-                moveTo(16.2f, 10.4f)
-                arcTo(5.8f, 5.8f, 0f, true, true, 4.6f, 10.4f)
-                arcTo(5.8f, 5.8f, 0f, true, true, 16.2f, 10.4f)
-                moveTo(14.9f, 14.9f)
-                lineTo(20.4f, 20.4f)
+                moveTo(16.15f, 10.4f)
+                arcTo(5.75f, 5.75f, 0f, true, true, 4.65f, 10.4f)
+                arcTo(5.75f, 5.75f, 0f, true, true, 16.15f, 10.4f)
+            }
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 3.0f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                moveTo(14.75f, 14.75f)
+                lineTo(20.1f, 20.1f)
             }
         }
     }
 
-    /** Закладки (ГАЛАКТИКА): плотный флажок закладки со звездой. */
+    /** Закладки (ГАЛАКТИКА): стройный флажок с верхним шлицем, крупной звездой и глубоким вырезом. */
     val TopBookmark: ImageVector by lazy {
         icon("TopBookmark") {
             path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
-                moveTo(5.4f, 3.0f)
-                lineTo(18.6f, 3.0f)
-                curveTo(19.3f, 3.0f, 19.8f, 3.5f, 19.8f, 4.2f)
-                lineTo(19.8f, 21.4f)
-                lineTo(12.0f, 17.6f)
-                lineTo(4.2f, 21.4f)
-                lineTo(4.2f, 4.2f)
-                curveTo(4.2f, 3.5f, 4.7f, 3.0f, 5.4f, 3.0f)
+                moveTo(6.8f, 3.1f)
+                lineTo(17.2f, 3.1f)
+                curveTo(17.9f, 3.1f, 18.4f, 3.6f, 18.4f, 4.3f)
+                lineTo(18.4f, 21.1f)
+                lineTo(12.0f, 16.5f)
+                lineTo(5.6f, 21.1f)
+                lineTo(5.6f, 4.3f)
+                curveTo(5.6f, 3.6f, 6.1f, 3.1f, 6.8f, 3.1f)
                 close()
-                // Звезда внутри закладки.
-                moveTo(12.0f, 6.2f)
-                lineTo(13.3f, 9.2f)
-                lineTo(16.5f, 9.6f)
-                lineTo(14.1f, 11.7f)
-                lineTo(14.8f, 14.9f)
-                lineTo(12.0f, 13.2f)
-                lineTo(9.2f, 14.9f)
-                lineTo(9.9f, 11.7f)
-                lineTo(7.5f, 9.6f)
-                lineTo(10.7f, 9.2f)
+                // Верхний горизонтальный шлиц облегчает верхнюю плашку закладки.
+                moveTo(8.3f, 4.9f)
+                lineTo(15.7f, 4.9f)
+                lineTo(15.7f, 6.1f)
+                lineTo(8.3f, 6.1f)
+                close()
+                // Укрупнённая 5-лучевая звезда-вырез по центру.
+                moveTo(12.0f, 7.1f)
+                lineTo(13.35f, 9.85f)
+                lineTo(16.35f, 10.3f)
+                lineTo(14.15f, 12.4f)
+                lineTo(14.7f, 15.35f)
+                lineTo(12.0f, 13.9f)
+                lineTo(9.3f, 15.35f)
+                lineTo(9.85f, 12.4f)
+                lineTo(7.65f, 10.3f)
+                lineTo(10.65f, 9.85f)
                 close()
             }
         }

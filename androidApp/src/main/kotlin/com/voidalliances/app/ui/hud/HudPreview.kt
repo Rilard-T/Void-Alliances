@@ -143,26 +143,27 @@ fun HudIconsPreview() {
 
 @Composable
 private fun SciFiTopBarPreviewContent(maxActions: Int = 4) {
+    val galaxy = maxActions > 4
     HudOverlay(
         topCenter = {
             SciFiTopBar(
-                contextLabel = "СИСТЕМА · SOL",
+                contextLabel = if (galaxy) "ГАЛАКТИКА · СЕКТОР ORION" else "СИСТЕМА · SOL",
                 playerTitle = "COMMANDER · Веспера",
                 resources = listOf(
-                    HudChromeResource(HudAssets.ResMetal, "999.9K", "MTL", untinted = true),
-                    HudChromeResource(HudAssets.ResGas, "845.2K", "GAS", untinted = true),
-                    HudChromeResource(HudAssets.ResCrystal, "512.4K", "CRY", untinted = true),
-                    HudChromeResource(HudAssets.ResVc, "9999", "VC", HudTokens.BadgeAmber, untinted = true),
+                    HudChromeResource(HudAssets.ResMetal, "117K", "MTL", untinted = true),
+                    HudChromeResource(HudAssets.ResGas, "43K", "GAS", untinted = true),
+                    HudChromeResource(HudAssets.ResCrystal, "28K", "CRY", untinted = true),
+                    HudChromeResource(HudAssets.ResVc, "319", "VC", HudTokens.BadgeAmber, untinted = true),
                 ),
                 actions = buildList {
-                    add(HudChromeAction(HudAssets.TopQuest, onClick = {}, alert = true, counter = "3", untinted = true))
-                    add(HudChromeAction(HudAssets.TopAtom, onClick = {}, active = false, untinted = true))
+                    add(HudChromeAction(HudAssets.TopQuest, onClick = {}, alert = !galaxy, counter = if (!galaxy) "3" else null, untinted = true))
+                    add(HudChromeAction(HudAssets.TopAtom, onClick = {}, alert = !galaxy, active = false, untinted = true))
                     add(HudChromeAction(HudAssets.TopLog, onClick = {}, alert = true, untinted = true))
-                    if (maxActions > 4) {
+                    if (galaxy) {
                         add(HudChromeAction(HudAssets.TopSearch, onClick = {}, untinted = true))
                         add(HudChromeAction(HudAssets.TopBookmark, onClick = {}, untinted = true))
                     }
-                    add(HudChromeAction(HudAssets.TopSettings, onClick = {}, untinted = true))
+                    add(HudChromeAction(HudAssets.TopSettings, onClick = {}, alert = galaxy, untinted = true))
                 },
                 showSigma = true,
                 maxActions = maxActions,
@@ -172,7 +173,7 @@ private fun SciFiTopBarPreviewContent(maxActions: Int = 4) {
 }
 
 @Preview(
-    name = "V64g SciFiTopBar 800x360 · fontScale 1.0",
+    name = "V64g-fix SciFiTopBar 4-btn 800x360 · fontScale 1.0",
     device = "spec:width=800dp,height=360dp",
     fontScale = 1.0f,
     showBackground = true,
@@ -184,7 +185,7 @@ fun SciFiTopBarPreview100() {
 }
 
 @Preview(
-    name = "V64g SciFiTopBar 800x360 · fontScale 1.3",
+    name = "V64g-fix SciFiTopBar 4-btn 800x360 · fontScale 1.3",
     device = "spec:width=800dp,height=360dp",
     fontScale = 1.3f,
     showBackground = true,
@@ -193,4 +194,28 @@ fun SciFiTopBarPreview100() {
 @Composable
 fun SciFiTopBarPreview130() {
     SciFiTopBarPreviewContent(maxActions = 4)
+}
+
+@Preview(
+    name = "V64g-fix SciFiTopBar 6-btn Galaxy 800x360 · fontScale 1.0",
+    device = "spec:width=800dp,height=360dp",
+    fontScale = 1.0f,
+    showBackground = true,
+    backgroundColor = 0xFF040913,
+)
+@Composable
+fun SciFiTopBarGalaxyPreview100() {
+    SciFiTopBarPreviewContent(maxActions = 6)
+}
+
+@Preview(
+    name = "V64g-fix SciFiTopBar 6-btn Galaxy 800x360 · fontScale 1.3",
+    device = "spec:width=800dp,height=360dp",
+    fontScale = 1.3f,
+    showBackground = true,
+    backgroundColor = 0xFF040913,
+)
+@Composable
+fun SciFiTopBarGalaxyPreview130() {
+    SciFiTopBarPreviewContent(maxActions = 6)
 }

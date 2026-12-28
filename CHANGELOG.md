@@ -2,6 +2,9 @@
 
 Полная хронология проходов и изменений, перенесённая из `PROJECT_STATUS.md`.
 
+## `[V64f]` — QoL колоний (`b4e0b0f`, без `UNLOCK`)
+- `core/economy/BusyQueueInterceptRules.kt` (предвалидация перехвата: цена `SpeedupRules`, проверка `VC` и склада `MTL/GAS/CRY` до ускорения, `<= 60 c` = `0 VC`), `core/economy/PlanetRatingRules.kt` (детерминированные `1..5` звёзд по реальным множителям `MTL/GAS/CRY`, биомная эффективность от `Faction.startBiome` и фактического среднего множителя), `ActionDrawerObjects.kt` (`PlanetRatingBlock` со звёздами на Canvas, тактический диалог `BusyQueueConfirmOverlay` в стиле `VisorModalBackdrop`), `ActionDrawerPlanet.kt` (рейтинг в своей карточке `ИНФО` и в карточке чужой/нейтральной планеты до колонизации), `AppActionDrawerHost.kt` + `BaseHudSection.kt` (перехват старта стройки при занятом слоте: сначала ускорение/завершение текущей, затем запуск новой с одним `VisorToast`; ошибка первого шага отменяет второй), unit-тесты `PlanetRatingRulesTest` и `BusyQueueInterceptRulesTest` (+9). Проверки: `test` (473 PASSED, 0 FAILED), `compileDebugKotlin` (BUILD SUCCESSFUL), `git diff --check` чисто, `check_locks.py` OK.
+
 ## `[V64h]` — Точечный фикс P2 (`qa_8844dc2`, `androidApp/`, без `UNLOCK`)
 - `ActionDrawerPlanet.kt` (убран дублирующий закреплённый баннер `ЗАЩИТА НОВИЧКА СНИМЕТСЯ НА ШТАБЕ УР. $targetLevel` из `SlotStickyUpgrade`, оставлена одна подробная карточка `ЗАЩИТА НОВИЧКА БУДЕТ СНЯТА` в `ActionDrawerBuildingSlots.kt`; индикатор `▾ ПРОКРУТКА` вынесен под прокручиваемый `Box` с уменьшенным fade `14.dp`, чтобы не перекрывать предупреждение/верхнюю карточку до скролла). Проверки: `test --offline --rerun-tasks` (BUILD SUCCESSFUL), `compileDebugKotlin --offline` (BUILD SUCCESSFUL), `git diff --check` чисто, `check_locks.py` OK.
 
