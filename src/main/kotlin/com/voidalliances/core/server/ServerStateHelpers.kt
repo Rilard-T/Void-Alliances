@@ -78,12 +78,12 @@ internal fun buildAnomaly(
 ): SpaceAnomaly {
     val (guard, reward, cores) = when (type) {
         AnomalyType.PIRATE_AMBUSH -> Triple(
-            mapOf(ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 3),
+            SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_GUARD,
             Resources(metal = 1_800.0, gas = 800.0, crystals = 180.0),
             15L
         )
         AnomalyType.DERELICT_CRUISER -> Triple(
-            mapOf(ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 1),
+            SpaceAnomaly.PvEPresets.DERELICT_CRUISER_GUARD,
             Resources(metal = 900.0, gas = 450.0, crystals = 120.0),
             10L
         )
@@ -92,6 +92,11 @@ internal fun buildAnomaly(
             Resources(metal = 2_500.0, gas = 1_200.0, crystals = 400.0),
             8L
         )
+    }
+    val defenseMult = when (type) {
+        AnomalyType.PIRATE_AMBUSH -> SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_DEFENSE_MULT
+        AnomalyType.DERELICT_CRUISER -> SpaceAnomaly.PvEPresets.DERELICT_CRUISER_DEFENSE_MULT
+        AnomalyType.ASTEROID_CACHE -> 1.0
     }
     return SpaceAnomaly(
         id = entityId(idPrefix),
@@ -110,7 +115,8 @@ internal fun buildAnomaly(
         },
         riskLevel = if (type == AnomalyType.PIRATE_AMBUSH) 3 else 1,
         orbit = spot.orbit,
-        angleRad = spot.angleRad
+        angleRad = spot.angleRad,
+        guardDefenseMultiplier = defenseMult
     )
 }
 

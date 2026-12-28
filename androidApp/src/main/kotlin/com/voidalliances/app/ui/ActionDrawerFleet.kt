@@ -716,6 +716,54 @@ fun StationedFleetFocusContent(
                 )
             }
         }
+        // [V63k] Компактная сводка, где в империи лежит свободный десант, и быстрое
+        // перебазирование носителя на тыловую колонию (через стандартный DEPLOY).
+        val otherTroopColonies = relocateTargets
+            .filter { it.id != planet.id && it.garrison.values.sum() > 0 }
+            .sortedWith(compareByDescending<Planet> { it.garrison.values.sum() }.thenBy { it.name })
+        if (otherTroopColonies.isNotEmpty() && garrisonCount < flagship.stats.troopCapacity.toInt()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(VisorColors.Void.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+                    .border(1.dp, VisorColors.Gas.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 7.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorIcon(VisorIcons.Helmet, tint = VisorColors.Gas, size = 11.dp)
+                    VisorText(
+                        "СВОБОДНЫЙ ДЕСАНТ В ИМПЕРИИ: " + otherTroopColonies.joinToString(" · ") {
+                            "${it.name.uppercase(Locale.US)} (${it.garrison.values.sum()})"
+                        },
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                        maxLines = 2,
+                    )
+                }
+                if (showRelocateAction) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        otherTroopColonies.forEach { colony ->
+                            val troopsHere = colony.garrison.values.sum()
+                            VisorSecondaryButton(
+                                label = "К ${shortLabel(colony.name.uppercase(Locale.US), 12)} ($troopsHere)",
+                                accent = VisorColors.Gas,
+                                enabled = !flagshipRepairLock,
+                                onClick = { onRelocateFlagship(colony.id) },
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                                modifier = Modifier.heightIn(min = 24.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
         // [V62e-7a] Переброска на свою колонию прямо с карты системы.
         if (showRelocateAction) {
             val targetChoices = relocateTargets.filter { it.id != planet.id }

@@ -30,6 +30,8 @@ internal fun GalaxyMapLegend(
     showActivity: Boolean,
     flightCount: Int,
     threatCount: Int,
+    citadelCount: Int = 0,
+    cargoRouteCount: Int = 0,
 ) {
     if (!showAlliances && !showActivity) return
     Column(
@@ -49,7 +51,7 @@ internal fun GalaxyMapLegend(
             GalaxyLegendRow(VisorColors.VesperaAccent, "СОЮЗНИКИ")
             GalaxyLegendRow(VisorColors.PirateRaid, "КОНФЛИКТ")
         } else {
-            if (flightCount + threatCount == 0) {
+            if (flightCount + threatCount + citadelCount + cargoRouteCount == 0) {
                 VisorText(
                     "Активных угроз и перелётов нет",
                     style = VisorType.micro.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
@@ -58,6 +60,8 @@ internal fun GalaxyMapLegend(
                 )
             } else {
                 if (flightCount > 0) GalaxyLegendRow(VisorColors.Warning, "ПЕРЕЛЁТЫ · $flightCount")
+                if (cargoRouteCount > 0) GalaxyLegendRow(VisorColors.Gas, "АВТО-СНАБЖ. · $cargoRouteCount")
+                if (citadelCount > 0) GalaxyLegendRow(VisorColors.PirateRaid, "ЦИТАДЕЛИ · $citadelCount")
                 if (threatCount > 0) GalaxyLegendRow(VisorColors.PirateRaid, "УГРОЗЫ · $threatCount")
             }
         }

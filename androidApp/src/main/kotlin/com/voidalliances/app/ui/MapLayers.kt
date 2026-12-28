@@ -1638,6 +1638,13 @@ private data class GalaxyMissionRoute(
     val citadelTarget: Boolean,
 )
 
+/** [V63k] Активный межзвёздный авто-маршрут снабжения (`CargoAutoRoute`). */
+private data class GalaxyCargoRouteEdge(
+    val fromSystem: StarSystem,
+    val toSystem: StarSystem,
+    val routeCount: Int,
+)
+
 /** Подпись фона (сектор, зона альянса): ставится последней и только на свободное место. */
 private data class GalaxyBackdropLabel(
     val text: String,
@@ -2362,6 +2369,27 @@ fun GalaxyMapLayer(
                 citadelTarget = citadel != null || mission.targetCitadelId != null,
             )
         }
+    }
+
+    // [V63k] Активные межзвёздные авто-маршруты снабжения (CargoAutoRoute).
+    val galaxyCargoRoutes = remember(state.player.cargoAutoRoutes, state.planets, systemsById) {
+        val planetsById = state.planets.associateBy { it.id }
+        state.player.cargoAutoRoutes
+            .filter { it.enabled && it.pausedReason == null }
+            .mapNotNull { route ->
+                val fromSysId = planetsById[route.fromPlanetId]?.systemId ?: return@mapNotNull null
+                val toSysId = planetsById[route.toPlanetId]?.systemId ?: return@mapNotNull null
+                if (fromSysId == toSysId) return@mapNotNull null
+                if (fromSysId !in systemsById || toSysId !in systemsById) return@mapNotNull null
+                fromSysId to toSysId
+            }
+            .groupingBy { it }
+            .eachCount()
+            .mapNotNull { (pair, count) ->
+                val fromSys = systemsById[pair.first] ?: return@mapNotNull null
+                val toSys = systemsById[pair.second] ?: return@mapNotNull null
+                GalaxyCargoRouteEdge(fromSys, toSys, count)
+            }
     }
 
     // Результаты поиска: имя, ближайшие к введённым координатам системы.
@@ -3172,6 +3200,71 @@ fun GalaxyMapLayer(
                 }
             }
 
+            // --- 7b. [V63k] Активные авто-маршруты снабжения между системами ---
+            if (galaxyCargoRoutes.isNotEmpty()) {
+                val supplyColor = VisorColors.Gas
+                val cargoAlpha = if (showActivity) 0.92f else 0.62f
+                val dashOn = 7.dp.toPx()
+                val dashOff = 6.dp.toPx()
+                val dashPhase = -((now % 2400L).toFloat() / 2400f) * (dashOn + dashOff)
+                val pulseT = (now % 3200L).toFloat() / 3200f
+                galaxyCargoRoutes.forEach { edge ->
+                    val a = projectSystem(edge.fromSystem, w, h, zoom, pan)
+                    val b = projectSystem(edge.toSystem, w, h, zoom, pan)
+                    if (!a.isOnScreen(w, h, margin) && !b.isOnScreen(w, h, margin)) return@forEach
+                    val dx = b.x - a.x
+                    val dy = b.y - a.y
+                    val len = hypot(dx, dy).coerceAtLeast(1e-3f)
+                    val arcOffset = (14.dp.toPx()).coerceAtMost(len * 0.22f)
+                    val ctrlX = (a.x + b.x) * 0.5f - (dy / len) * arcOffset
+                    val ctrlY = (a.y + b.y) * 0.5f + (dx / len) * arcOffset
+                    val arcPath = Path().apply {
+                        moveTo(a.x, a.y)
+                        quadraticTo(ctrlX, ctrlY, b.x, b.y)
+                    }
+                    drawPath(
+                        path = arcPath,
+                        color = supplyColor.copy(alpha = 0.16f * cargoAlpha),
+                        style = Stroke(width = 3.2.dp.toPx()),
+                    )
+                    drawPath(
+                        path = arcPath,
+                        color = supplyColor.copy(alpha = 0.78f * cargoAlpha),
+                        style = Stroke(
+                            width = 1.4.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashOn, dashOff), dashPhase),
+                        ),
+                    )
+                    // Бегущая точка снабжения по квадратичной кривой Безье (from → to).
+                    val oneMinusT = 1f - pulseT
+                    val dotX = oneMinusT * oneMinusT * a.x + 2f * oneMinusT * pulseT * ctrlX + pulseT * pulseT * b.x
+                    val dotY = oneMinusT * oneMinusT * a.y + 2f * oneMinusT * pulseT * ctrlY + pulseT * pulseT * b.y
+                    drawCircle(
+                        color = supplyColor.copy(alpha = 0.92f * cargoAlpha),
+                        radius = (if (lod == GalaxyLod.FAR) 2.5.dp else 3.2.dp).toPx(),
+                        center = Offset(dotX, dotY),
+                    )
+                    if (showLabels && lod != GalaxyLod.FAR) {
+                        val midX = 0.25f * a.x + 0.5f * ctrlX + 0.25f * b.x
+                        val midY = 0.25f * a.y + 0.5f * ctrlY + 0.25f * b.y
+                        val badgeText = if (edge.routeCount > 1) "АВТО-ГРУЗ ×${edge.routeCount}" else "АВТО-ГРУЗ"
+                        drawLabel(
+                            text = badgeText,
+                            centerX = midX,
+                            topY = midY - 12.dp.toPx(),
+                            style = VisorType.micro.copy(
+                                fontSize = 7.sp,
+                                fontFamily = FontFamily.SansSerif,
+                                letterSpacing = 0.3.sp,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = supplyColor,
+                            attempts = 2,
+                        )
+                    }
+                }
+            }
+
             // --- 8. Спектральные звёзды систем (с отсечением за экраном) ---
             state.systems.forEach { system ->
                 val p = projectSystem(system, w, h, zoom, pan)
@@ -3242,18 +3335,26 @@ fun GalaxyMapLayer(
 
             // --- 10. Пиратские цитадели: крупные цели на любом зуме ---
             // Раскрытая глубоким сканером цель видна всегда, не только на вкладке «АКТИВНОСТЬ».
+            val citadelPulse = ((now % 1800L).toFloat() / 1800f)
             state.pirateCitadels
                 .filter { it.discoveredByPlayer && it.isActiveAt(now) }
                 .forEach { citadel ->
                         val p = projectPoint(citadel.gx, citadel.gy, w, h, zoom, pan)
                         val r = if (lod == GalaxyLod.FAR) 9f else 13f
                         if (!p.isOnScreen(w, h, 40.dp.toPx())) return@forEach
-                        drawCircle(color = VisorColors.PirateRaid.copy(alpha = 0.20f), radius = r, center = p)
+                        // [V63k] Пульсирующее внешнее кольцо угрозы для обнаруженной цитадели.
                         drawCircle(
-                            color = VisorColors.PirateRaid.copy(alpha = 0.85f),
-                            radius = r,
+                            color = VisorColors.PirateRaid.copy(alpha = (0.55f * (1f - citadelPulse)).coerceIn(0f, 1f)),
+                            radius = r + 10.dp.toPx() * citadelPulse,
                             center = p,
                             style = Stroke(1.2.dp.toPx()),
+                        )
+                        drawCircle(color = VisorColors.PirateRaid.copy(alpha = 0.22f), radius = r, center = p)
+                        drawCircle(
+                            color = VisorColors.PirateRaid.copy(alpha = 0.90f),
+                            radius = r,
+                            center = p,
+                            style = Stroke(1.3.dp.toPx()),
                         )
                         val path = Path().apply {
                             moveTo(p.x, p.y - 5f)
@@ -3264,12 +3365,16 @@ fun GalaxyMapLayer(
                         }
                         drawPath(path, color = VisorColors.PirateRaid)
                         if (showLabels) {
-                            val timer = if (lod == GalaxyLod.FAR) "" else " · ${formatDuration((citadel.expiresAtMs - now).coerceAtLeast(0L))}"
+                            val remaining = formatDuration((citadel.expiresAtMs - now).coerceAtLeast(0L))
+                            val label = if (lod == GalaxyLod.FAR) "ЦИТ · $remaining" else "ЦИТАДЕЛЬ · $remaining"
                             drawLabel(
-                                text = "ЦИТ$timer",
+                                text = label,
                                 centerX = p.x,
                                 topY = p.y + r + 2.dp.toPx(),
-                                style = VisorType.micro.copy(fontSize = if (lod == GalaxyLod.NEAR) 9.sp else 7.sp),
+                                style = VisorType.micro.copy(
+                                    fontSize = if (lod == GalaxyLod.NEAR) 9.sp else 7.5.sp,
+                                    fontFeatureSettings = "tnum",
+                                ),
                                 color = VisorColors.PirateRaid,
                                 attempts = 2,
                             )

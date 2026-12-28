@@ -1493,6 +1493,10 @@ fun VoidAlliancesApp(
                         onOpsCountChange = { hudOpsCount = it },
                         onOpenFleetTroops = { showFleetTroops = true },
                         onOpenEmpireOverview = { showEmpireOverview = true },
+                        onOpenCitadel = { citadel ->
+                            clearSelection()
+                            selectedCitadelId = citadel.id
+                        },
                     ),
                 )
             } else {

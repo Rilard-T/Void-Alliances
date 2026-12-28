@@ -39,6 +39,7 @@ import com.voidalliances.app.ui.hud.HudTokens
 import com.voidalliances.app.ui.hud.HudTunerConfig
 import com.voidalliances.app.ui.hud.NavDock
 import com.voidalliances.app.ui.hud.PlayerCard
+import com.voidalliances.app.ui.hud.PrologueHudChip
 import com.voidalliances.app.ui.hud.ResourceBar
 import com.voidalliances.app.ui.hud.ResourceUi
 import com.voidalliances.app.ui.hud.SciFiBottomDock
@@ -46,6 +47,7 @@ import com.voidalliances.app.ui.hud.TunerTarget
 import com.voidalliances.app.ui.hud.tunerTarget
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.PirateCitadel
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.net.GameApiService
 import com.voidalliances.core.raid.RaidIntel
@@ -108,6 +110,7 @@ internal class GalaxyHudCallbacks(
     val onOpsCountChange: (Int) -> Unit,
     val onOpenFleetTroops: () -> Unit,
     val onOpenEmpireOverview: () -> Unit,
+    val onOpenCitadel: (PirateCitadel) -> Unit = {},
 )
 
 @Composable
@@ -216,6 +219,20 @@ internal fun GalaxyHudSection(
                         // [V55] Строго один ряд вкладок под `ECHO` (как на Galaxy Map):
                         // 3-й ряд `КОЛОНИИ · N / ИМПЕРИЯ` убран (Империя по `Σ`, Колонии в Поиске).
                     }
+                    val discoveredCitadels = remember(state.pirateCitadels, now) {
+                        state.pirateCitadels
+                            .filter { it.discoveredByPlayer && it.isActiveAt(now) }
+                            .sortedBy { it.expiresAtMs }
+                    }
+                    val activeCargoRouteCount = remember(state.player.cargoAutoRoutes, state.planets) {
+                        val planetsById = state.planets.associateBy { it.id }
+                        state.player.cargoAutoRoutes.count { route ->
+                            if (!route.enabled || route.pausedReason != null) return@count false
+                            val fromSys = planetsById[route.fromPlanetId]?.systemId
+                            val toSys = planetsById[route.toPlanetId]?.systemId
+                            fromSys != null && toSys != null && fromSys != toSys
+                        }
+                    }
                     if (!hudState.overlayOpen && (hudState.galaxyShowAlliances || hudState.galaxyShowActivity)) {
                         // [V47] Легенда компактно под верхними вкладками,
                         // только на вкладках `АЛЬЯНСЫ` / `АКТИВНОСТЬ`.
@@ -225,7 +242,39 @@ internal fun GalaxyHudSection(
                             flightCount = state.fleets.count { it.ownerId == state.player.id },
                             threatCount = state.activeRaids.count { it.arrivesAt > now } +
                                 state.anomalies.count { it.isActiveAt(now) },
+                            citadelCount = discoveredCitadels.size,
+                            cargoRouteCount = activeCargoRouteCount,
                         )
+                    }
+                    if (!hudState.overlayOpen && (discoveredCitadels.isNotEmpty() || activeCargoRouteCount > 0)) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            discoveredCitadels.firstOrNull()?.let { soonest ->
+                                val rem = formatDuration((soonest.expiresAtMs - now).coerceAtLeast(0L))
+                                val label = if (discoveredCitadels.size > 1) {
+                                    "Цитадели (${discoveredCitadels.size})"
+                                } else {
+                                    "Цитадель"
+                                }
+                                HudChip(
+                                    text = label,
+                                    accent = rem,
+                                    badge = HudTokens.BadgeAlert,
+                                    compact = true,
+                                    onClick = { callbacks.onOpenCitadel(soonest) },
+                                )
+                            }
+                            if (activeCargoRouteCount > 0) {
+                                HudChip(
+                                    text = "Снабжение · $activeCargoRouteCount",
+                                    badge = VisorColors.Gas,
+                                    compact = true,
+                                    onClick = callbacks.onOpenFleetTroops,
+                                )
+                            }
+                        }
                     }
                     val v41Raid = state.activeRaids
                         .filter { it.arrivesAt > now }
@@ -257,12 +306,12 @@ internal fun GalaxyHudSection(
                         hudState.focusedPlanetId == null && hudState.pendingRemoteExitId == null &&
                         !hudState.planetDepartureActive
                     ) {
-                        // [V62a] Чип `ПРОЛОГ` — самостоятельный блок:
-                        // только `prologueChip`, старые `prologueOffsetX/Y` не суммируются.
-                        HudCalmChip(
-                            text = "ПРОЛОГ · ${v41Prologue.claimedCount}/${v41Prologue.total}",
+                        // [V62a/V63k] Чип `ПРОЛОГ` — заметный акцент при доступной награде или активном шаге.
+                        PrologueHudChip(
+                            claimedCount = v41Prologue.claimedCount,
+                            total = v41Prologue.total,
+                            hasClaimable = v41Prologue.hasClaimable,
                             tune = hudState.hudTunerConfig.prologueChip,
-                            badge = if (v41Prologue.hasClaimable) HudTokens.BadgeAmber else null,
                             onClick = callbacks.onOpenPrologue,
                             target = TunerTarget.PROLOGUE_CHIP,
                         )
@@ -486,10 +535,11 @@ internal fun GalaxyHudSection(
                         hudState.focusedPlanetId == null && hudState.pendingRemoteExitId == null &&
                         !hudState.planetDepartureActive
                     ) {
-                        HudCalmChip(
-                            text = "ПРОЛОГ · ${prologueStatus.claimedCount}/${prologueStatus.total}",
+                        PrologueHudChip(
+                            claimedCount = prologueStatus.claimedCount,
+                            total = prologueStatus.total,
+                            hasClaimable = prologueStatus.hasClaimable,
                             tune = hudState.hudTunerConfig.prologueChip,
-                            badge = if (prologueStatus.hasClaimable) HudTokens.BadgeAmber else null,
                             onClick = callbacks.onOpenPrologue,
                             target = TunerTarget.PROLOGUE_CHIP,
                         )

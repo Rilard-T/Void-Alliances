@@ -67,4 +67,35 @@ object RookieShield {
         val age = now - playerCreatedAt
         return age in 0 until rules.durationMs
     }
+
+    /**
+     * Истина, если щит новичка активен сейчас именно за счёт порога уровня ШТАБА
+     * (`maxHqLevel`), а возраст аккаунта его уже не удерживает — то есть
+     * улучшение ШТАБА до [targetHqLevel] (`3 → 4`) снимет защиту новичка.
+     */
+    fun willLiftOnHqUpgrade(
+        playerCreatedAt: Long,
+        now: Long,
+        currentEmpireMaxHq: Int,
+        targetHqLevel: Int,
+        disabledManually: Boolean = false,
+        rules: BalanceConfig.RookieShieldRules = BalanceConfig.RookieShieldRules(),
+    ): Boolean {
+        val activeBefore = isActive(
+            playerCreatedAt = playerCreatedAt,
+            now = now,
+            hqLevel = currentEmpireMaxHq,
+            disabledManually = disabledManually,
+            rules = rules,
+        )
+        if (!activeBefore) return false
+        val activeAfter = isActive(
+            playerCreatedAt = playerCreatedAt,
+            now = now,
+            hqLevel = maxOf(currentEmpireMaxHq, targetHqLevel),
+            disabledManually = disabledManually,
+            rules = rules,
+        )
+        return !activeAfter
+    }
 }

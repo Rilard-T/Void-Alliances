@@ -325,4 +325,120 @@ class RaidResolverTest {
         )
         assertEquals(expectedStock - outcome.looted.totalUnits, outcome.colony.resources.totalUnits, 1e-6)
     }
+
+    @Test
+    fun `automatic raids exclude HQ0 colonies while dev raids still target them`() = runTest {
+        val hq0 = outpost(id = "planet_unbuilt", systemId = "system_vega", hqLevel = 0)
+        val hq1 = outpost(id = "planet_built", systemId = "system_vega", hqLevel = 1)
+
+        // pickTarget пропускает колонии без HQ и возвращает null, если все колонии HQ 0.
+        assertNull(
+            RaidResolver.pickTarget(listOf(hq0), seed = 17L),
+            "Колония с HQ == 0 не должна попадать в пул целей авто-налётов",
+        )
+        repeat(20) { idx ->
+            assertEquals(
+                hq1.id,
+                RaidResolver.pickTarget(listOf(hq0, hq1), seed = 100L + idx)?.id,
+                "Из смешанного пула авто-налёт выбирает только отстроенную колонию",
+            )
+        }
+
+        // Серверное расписание авто-налётов при снятом щите пропускает HQ 0, но DEV-налёт работает.
+        val hour = 3_600_000L
+        var clockNow = now
+        val fastRules = BalanceConfig.default().copy(
+            raids = BalanceConfig.RaidRules(intervalMs = hour, chance = 1.0),
+        )
+        val stateWithHq0Only = GameStateSeed.newGame(now).let { base ->
+            base.copy(
+                planets = base.planets.map { p ->
+                    if (p.ownerId != base.player.id) p
+                    else p.copy(slots = p.slots.map { s -> if (s.type == BuildingType.HQ) s.copy(level = 4) else s })
+                } + hq0,
+                player = base.player.copy(createdAt = now - 48 * hour, rookieShieldDisabledManually = true),
+                serverTimestamp = now,
+            )
+        }
+        val game = LocalAuthoritativeServer(clock = { clockNow }, seed = stateWithHq0Only, balanceConfig = fastRules)
+        clockNow += 6 * hour
+        val afterAutoTick = game.getPlayerState()
+        assertTrue(
+            afterAutoTick.activeRaids.isEmpty() &&
+                afterAutoTick.empireEvents.none { it.kind == com.voidalliances.core.model.EmpireEventKind.PIRATE_RAID },
+            "Автоматические пиратские налёты не должны планироваться по колонии с HQ == 0",
+        )
+
+        // AdminTriggerRaidCommand (DEV-налёт) по-прежнему работает на HQ == 0 штатно.
+        val afterDevTrigger = game.adminTriggerRaid(planetId = hq0.id, arrivalDelayMs = 60_000L)
+        assertEquals(1, afterDevTrigger.activeRaids.size)
+        assertEquals(hq0.id, afterDevTrigger.activeRaids.single().targetPlanetId)
+        clockNow += 120_000L
+        val afterDevArrival = game.getPlayerState()
+        assertTrue(afterDevArrival.activeRaids.isEmpty(), "DEV-налёт по HQ == 0 должен штатно завершиться")
+        assertTrue(
+            afterDevArrival.empireEvents.any {
+                it.kind == com.voidalliances.core.model.EmpireEventKind.PIRATE_RAID && it.planetId == hq0.id
+            },
+            "DEV-налёт должен оставить событие PIRATE_RAID для колонии HQ == 0",
+        )
+    }
+
+    @Test
+    fun `rookie shield lift warning triggers only when HQ threshold is sole active guard`() {
+        val rules = BalanceConfig.RookieShieldRules(maxHqLevel = 3, durationMs = 24 * 3_600_000L)
+        val oldAccount = now - 48 * 3_600_000L
+        val youngAccount = now - 2 * 3_600_000L
+
+        // Старый аккаунт, HQ 3 -> 4: щит держится только по HQ, апгрейд его снимет.
+        assertTrue(
+            RookieShield.willLiftOnHqUpgrade(
+                playerCreatedAt = oldAccount,
+                now = now,
+                currentEmpireMaxHq = 3,
+                targetHqLevel = 4,
+                rules = rules,
+            )
+        )
+        // HQ 2 -> 3: щит остаётся активным.
+        assertFalse(
+            RookieShield.willLiftOnHqUpgrade(
+                playerCreatedAt = oldAccount,
+                now = now,
+                currentEmpireMaxHq = 2,
+                targetHqLevel = 3,
+                rules = rules,
+            )
+        )
+        // Молодой аккаунт (<24ч): щит удержится по возрасту, предупреждать о снятии не нужно.
+        assertFalse(
+            RookieShield.willLiftOnHqUpgrade(
+                playerCreatedAt = youngAccount,
+                now = now,
+                currentEmpireMaxHq = 3,
+                targetHqLevel = 4,
+                rules = rules,
+            )
+        )
+        // Уже снятый вручную или уже HQ >= 4: щита уже нет.
+        assertFalse(
+            RookieShield.willLiftOnHqUpgrade(
+                playerCreatedAt = oldAccount,
+                now = now,
+                currentEmpireMaxHq = 3,
+                targetHqLevel = 4,
+                disabledManually = true,
+                rules = rules,
+            )
+        )
+        assertFalse(
+            RookieShield.willLiftOnHqUpgrade(
+                playerCreatedAt = oldAccount,
+                now = now,
+                currentEmpireMaxHq = 4,
+                targetHqLevel = 5,
+                rules = rules,
+            )
+        )
+    }
 }

@@ -536,6 +536,7 @@ internal class MissionResolutionResolver(
                 defenderPlayerId = SpaceAnomaly.PIRATE_OWNER_ID,
                 defenderFaction = targetAnomaly.guardFaction,
                 seed = seed,
+                defenderDefenseMultiplier = targetAnomaly.guardDefenseMultiplier.coerceAtLeast(0.1),
                 damageRules = balanceConfig.battleDamage,
                 operationKind = if (targetAnomaly.type == AnomalyType.PIRATE_AMBUSH) {
                     BattleOperationKind.PIRATE_RAID

@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import com.voidalliances.app.ui.hud.HudColors
 import com.voidalliances.app.ui.hud.HudGlyph
@@ -343,12 +344,19 @@ fun FleetTroopScreen(
                                             .values.sum()
                                         if (free > 0) colony.name.uppercase(Locale.US) to free else null
                                     }
+                                // [V63k] Колонии империи со свободным десантом —
+                                // для быстрого перебазирования носителя к войскам.
+                                val otherColonyTroops = ownedPlanets
+                                    .filter { it.id != entry.planetId && it.garrison.values.sum() > 0 }
+                                    .map { colony -> colony to colony.garrison.values.sum() }
+                                    .sortedWith(compareByDescending<Pair<Planet, Int>> { it.second }.thenBy { it.first.name })
                                 FlagshipEntryCard(
                                     entry = entry,
                                     name = FlagshipNames.nameOf(state.player, entry.planetId, entry.ship),
                                     accent = accent,
                                     now = now,
                                     otherColonyEscorts = otherColonyEscorts,
+                                    otherColonyTroops = otherColonyTroops,
                                     condition = com.voidalliances.core.model.FlagshipConditions.of(
                                         state.player,
                                         entry.planetId,
@@ -849,6 +857,8 @@ private fun FlagshipEntryCard(
     onDeliverFromDonor: ((Planet) -> Unit)? = null,
     /** [V62e-4c] Другие колонии со свободными боевыми кораблями (имя → число). */
     otherColonyEscorts: List<Pair<String, Int>> = emptyList(),
+    /** [V63k] Другие колонии со свободным десантом (планета → число войск). */
+    otherColonyTroops: List<Pair<Planet, Int>> = emptyList(),
 ) {
     var moving by remember(entry.planetId, entry.ship.id) { mutableStateOf(false) }
     var targetId by remember(entry.planetId, entry.ship.id) { mutableStateOf<String?>(null) }
@@ -1166,6 +1176,55 @@ private fun FlagshipEntryCard(
                 contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
                 modifier = Modifier.heightIn(min = 26.dp),
             )
+        }
+
+        // [V63k] Если на планете носителя не хватает десанта под шаблон или вылет,
+        // показываем тыловые колонии со свободными войсками и быстрый вылет DEPLOY.
+        val localGarrisonTotal = entry.garrison.values.sum()
+        val templateMissingTroops = templates.any { tpl ->
+            tpl.troops.any { (troop, needed) -> needed > (entry.garrison[troop] ?: 0) }
+        }
+        val showEmpireTroopSummary = otherColonyTroops.isNotEmpty() &&
+            (localGarrisonTotal == 0 || templateMissingTroops || localGarrisonTotal < entry.troopCapacity.toInt())
+        if (showEmpireTroopSummary) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(VisorColors.BgDeep.copy(alpha = 0.72f), RoundedCornerShape(4.dp))
+                    .border(1.dp, VisorColors.Gas.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorIcon(VisorIcons.Helmet, tint = VisorColors.Gas, size = 12.dp)
+                    VisorText(
+                        "СВОБОДНЫЙ ДЕСАНТ В ИМПЕРИИ: " + otherColonyTroops.joinToString(" · ") { (colony, count) ->
+                            "${colony.name.uppercase(Locale.US)} ($count)"
+                        },
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                        maxLines = 2,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    otherColonyTroops.forEach { (colony, count) ->
+                        VisorSecondaryButton(
+                            label = "ПЕРЕБАЗИРОВАТЬ → ${shortLabel(colony.name.uppercase(Locale.US), 14)} ($count)",
+                            accent = VisorColors.Gas,
+                            enabled = !flagshipRepairLock,
+                            onClick = { onRelocate(colony.id) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.heightIn(min = 26.dp),
+                        )
+                    }
+                }
+            }
         }
 
         // [FL-02] Апгрейд тира: цена — разница тиров, склад планеты остановки.

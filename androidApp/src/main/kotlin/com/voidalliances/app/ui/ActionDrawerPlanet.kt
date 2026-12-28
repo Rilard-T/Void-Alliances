@@ -602,6 +602,8 @@ fun RemotePlanetActionContent(
     initialTabIndex: Int = 0,
     onOpenShipyard: ((planetId: String) -> Unit)? = null,
     onOpenFleet: (() -> Unit)? = null,
+    /** [V63k] Быстрое перебазирование носителя на тыловую колонию с десантом (через DEPLOY). */
+    onRelocateCarrier: ((originPlanetId: String, targetPlanetId: String, flagship: ShipType) -> Unit)? = null,
 ) {
     // [DR-04] Одна колонка с вкладками вместо тесной двухколоночной сетки:
     // чипы колоний, кнопки MAX и правый край больше не обрезаются.
@@ -981,6 +983,52 @@ fun RemotePlanetActionContent(
                             contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
                             modifier = Modifier.heightIn(min = 22.dp),
                         )
+                    }
+                }
+                // [V63k] Если на колонии вылета не хватает десанта под шаблон или вместимость,
+                // показываем колонии империи со свободным десантом и быструю переброску носителя (DEPLOY).
+                val otherTroopColonies = originOptions
+                    .filter { it.id != selectedOrigin.id && it.garrison.values.sum() > 0 }
+                    .sortedWith(compareByDescending<Planet> { it.garrison.values.sum() }.thenBy { it.name })
+                val templateMissingTroops = templates.any { tpl ->
+                    tpl.troops.any { (troop, needed) -> needed > (selectedOrigin.garrison[troop] ?: 0) }
+                }
+                if (otherTroopColonies.isNotEmpty() &&
+                    (totalGarrison == 0 || freeOnPlanet == 0 || templateMissingTroops || totalGarrison < capacityUnits)
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(VisorColors.Void.copy(alpha = 0.60f), RoundedCornerShape(4.dp))
+                            .border(1.dp, VisorColors.Gas.copy(alpha = 0.40f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        VisorText(
+                            "СВОБОДНЫЙ ДЕСАНТ В ИМПЕРИИ: " + otherTroopColonies.joinToString(" · ") {
+                                "${it.name.uppercase(Locale.US)} (${it.garrison.values.sum()})"
+                            },
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                            maxLines = 2,
+                        )
+                        if (selectedFlagship != null && onRelocateCarrier != null) {
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                otherTroopColonies.forEach { colony ->
+                                    val count = colony.garrison.values.sum()
+                                    VisorSecondaryButton(
+                                        label = "НОСИТЕЛЬ → ${shortLabel(colony.name.uppercase(Locale.US), 12)} ($count)",
+                                        accent = VisorColors.Gas,
+                                        onClick = { onRelocateCarrier(selectedOrigin.id, colony.id, selectedFlagship) },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                        modifier = Modifier.heightIn(min = 22.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 if (totalOnboard == 0 && totalGarrison == 0) {
@@ -1592,6 +1640,8 @@ fun PlanetBaseSplitPanel(
     onOpenEmpire: (() -> Unit)? = null,
     /** [V62e-7b] Кнопка «✕» в шапке сразу закрывает планету и возвращает в СИСТЕМУ. */
     onClosePanel: (() -> Unit)? = null,
+    /** [V63k] Истина, если апгрейд ШТАБА (`3 → 4`) снимет активный щит новичка. */
+    rookieShieldLiftsOnHqUpgrade: Boolean = false,
 ) {
     val selectedSlot = selectedSlotId?.let { planet.slot(it) }
     val v41 = LocalHudChromeV41.current
@@ -2053,6 +2103,7 @@ fun PlanetBaseSplitPanel(
                                     accent = accent,
                                     balanceConfig = balanceConfig,
                                     onStartUpgrade = onStartUpgrade,
+                                    rookieShieldLiftsOnHqUpgrade = rookieShieldLiftsOnHqUpgrade,
                                 )
                             }
                         } else {
@@ -2091,7 +2142,16 @@ fun PlanetBaseSplitPanel(
                                         narrowDrawer = narrowDrawer,
                                         onClick = { onSlotSelect(slot.slotId) },
                                         onSpeedUp = { onSpeedUpSlot(slot) },
-                                        onUpgrade = { onUpgradeSlot(slot) },
+                                        onUpgrade = {
+                                            // [V63k] При апгрейде ШТАБА 3 → 4, снимающем щит новичка,
+                                            // открываем карточку слота с предупреждением до старта.
+                                            if (slot.type == BuildingType.HQ && rookieShieldLiftsOnHqUpgrade) {
+                                                onSlotSelect(slot.slotId)
+                                            } else {
+                                                onUpgradeSlot(slot)
+                                            }
+                                        },
+                                        rookieShieldLiftsOnHqUpgrade = rookieShieldLiftsOnHqUpgrade,
                                     )
                                 }
                                 if (planet.shipBuildQueue.isNotEmpty() || planet.troopBuildQueue.isNotEmpty()) {
@@ -2276,6 +2336,7 @@ private fun BaseSlotRow(
     narrowDrawer: Boolean = false,
     onSpeedUp: () -> Unit = {},
     onUpgrade: () -> Unit = {},
+    rookieShieldLiftsOnHqUpgrade: Boolean = false,
 ) {
     val type = slot.type
     val rowShape = remember { CutCornerShape(topStart = 6.dp, topEnd = 2.dp, bottomEnd = 4.dp, bottomStart = 2.dp) }
@@ -2445,7 +2506,11 @@ private fun BaseSlotRow(
         } else {
             "УСКОРИТЬ"
         }
-        canUpgrade -> "УЛУЧШИТЬ"
+        canUpgrade -> if (type == BuildingType.HQ && rookieShieldLiftsOnHqUpgrade) {
+            "УЛУЧШИТЬ · ⚠ ЩИТ"
+        } else {
+            "УЛУЧШИТЬ"
+        }
         else -> null
     }
     val hqStatusLabel = if (type == BuildingType.HQ && actionLabel == null) {
@@ -2714,6 +2779,7 @@ private fun SlotStickyUpgrade(
     accent: Color,
     balanceConfig: BalanceConfig,
     onStartUpgrade: (BuildingSlot, BuildingType) -> Unit,
+    rookieShieldLiftsOnHqUpgrade: Boolean = false,
 ) {
     val type = slot.type ?: return
     if (slot.isUpgrading) return
@@ -2738,6 +2804,25 @@ private fun SlotStickyUpgrade(
         slot.damaged -> "СНАЧАЛА РЕМОНТ"
         blockedByHq -> "НУЖЕН ШТАБ УР. $targetLevel"
         else -> "УЛУЧШИТЬ · УР. $targetLevel"
+    }
+    if (type == BuildingType.HQ && rookieShieldLiftsOnHqUpgrade) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(VisorColors.Warning.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                .border(1.dp, VisorColors.Warning.copy(alpha = 0.72f), RoundedCornerShape(4.dp))
+                .padding(horizontal = 7.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorIcon(VisorIcons.ShieldDefense, tint = VisorColors.Warning, size = 12.dp)
+            VisorText(
+                "ЗАЩИТА НОВИЧКА СНИМЕТСЯ НА ШТАБЕ УР. $targetLevel",
+                style = VisorType.micro,
+                color = VisorColors.Warning,
+                maxLines = 2,
+            )
+        }
     }
     // [V60a] Кнопка на готовом PNG `hud_btn_action_*`, одна строка, без обрезки.
     HudPressSurface(

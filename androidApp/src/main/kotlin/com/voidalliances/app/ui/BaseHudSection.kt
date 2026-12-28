@@ -54,12 +54,15 @@ import com.voidalliances.core.model.FlagshipConditions
 import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.FlagshipNames
 import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.net.GameApiService
+import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.raid.RaidIntel
+import com.voidalliances.core.raid.RookieShield
 import java.util.Locale
 
 internal data class BaseHudState(
@@ -491,6 +494,17 @@ internal fun BaseSplitPanelOverlay(
                 animationSpec = tween(durationMillis = if (panelState.basePanelVisible) 300 else 200),
                 label = "baseSplitPanelShift",
             )
+            val empireMaxHq = state.planets
+                .filter { it.ownerId == state.player.id }
+                .maxOfOrNull { it.hqLevel } ?: 0
+            val rookieShieldLiftsOnHqUpgrade = RookieShield.willLiftOnHqUpgrade(
+                playerCreatedAt = state.player.createdAt,
+                now = now,
+                currentEmpireMaxHq = empireMaxHq,
+                targetHqLevel = ownPlanet.hqLevel + 1,
+                disabledManually = state.player.rookieShieldDisabledManually,
+                rules = balanceConfig.rookie,
+            )
             PlanetBaseSplitPanel(
                 planet = ownPlanet,
                 faction = state.player.faction,
@@ -502,6 +516,7 @@ internal fun BaseSplitPanelOverlay(
                 onSlotSelect = callbacks.onSlotSelect,
                 techTree = state.techTree,
                 balanceConfig = balanceConfig,
+                rookieShieldLiftsOnHqUpgrade = rookieShieldLiftsOnHqUpgrade,
                 // [V27-07] Компактные действия в строке слота идут в те же
                 // существующие обработчики, что и карточка слота.
                 onSpeedUpSlot = { slot ->
@@ -633,6 +648,35 @@ internal fun BaseSplitPanelOverlay(
                         onUnloadEscortAll = {
                             splitFlagship?.let { carrier ->
                                 callbacks.runAction(null) { game.unloadFlagship(ownPlanet.id, carrier) }
+                            }
+                        },
+                        showRelocateAction = true,
+                        relocateTargets = panelState.ownedPlanets,
+                        onRelocateFlagship = { targetId ->
+                            if (splitFlagship != null) {
+                                val load = state.flagshipLoads.firstOrNull {
+                                    it.planetId == ownPlanet.id && it.flagship.id == splitFlagship.id
+                                }
+                                callbacks.runAction(TacticalSound.WARP_ENGAGE) {
+                                    val relocateName = FlagshipNames.nameOf(
+                                        state.player,
+                                        ownPlanet.id,
+                                        splitFlagship,
+                                    )
+                                    game.launchFleet(
+                                        LaunchFleetRequest(
+                                            originPlanetId = ownPlanet.id,
+                                            targetPlanetId = targetId,
+                                            missionType = MissionType.DEPLOY,
+                                            ships = mapOf(splitFlagship to 1),
+                                            troops = load?.troops.orEmpty(),
+                                        ),
+                                    )
+                                    game.renameFlagship(
+                                        FlagshipNames.key(targetId, splitFlagship),
+                                        relocateName,
+                                    )
+                                }
                             }
                         },
                     )
@@ -834,6 +878,7 @@ internal fun BaseSplitPanelOverlay(
                         // [V43] Кнопка `УЛУЧШИТЬ` уже закреплена внизу панели:
                         // в прокрутке её второй экземпляр не нужен.
                         showUpgradeButton = false,
+                        rookieShieldLiftsOnHqUpgrade = rookieShieldLiftsOnHqUpgrade,
                     )
                 },
             )

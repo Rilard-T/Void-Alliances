@@ -319,10 +319,11 @@ internal class CombatAndRaidHandler(private val ctx: ServerContext) {
         if (raids < rules.maxPerOfflineSession) {
             val homeSystemId = state.homeSystemIdOf(state.player.id)
             val pendingTargets = pending.mapTo(HashSet()) { it.targetPlanetId }
-            val colonies = planets.values
-                .filter { it.ownerId == state.player.id && (homeSystemId == null || it.systemId != homeSystemId) }
-                .filter { !RaidShield.isActive(it, now) && it.id !in pendingTargets }
-                .sortedBy { it.id }
+            val colonies = RaidResolver.eligibleAutoRaidTargets(
+                planets.values
+                    .filter { it.ownerId == state.player.id && (homeSystemId == null || it.systemId != homeSystemId) }
+                    .filter { !RaidShield.isActive(it, now) && it.id !in pendingTargets }
+            ).sortedBy { it.id }
             var interval = RaidResolver.nextInterval(last, now, rules)
             while (interval != null && raids < rules.maxPerOfflineSession) {
                 val eligible = colonies.filter { it.id !in pendingTargets }

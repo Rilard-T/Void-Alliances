@@ -277,4 +277,76 @@ class ContractsTest {
         assertEquals(0, refreshed.contracts.speedUpCount)
         assertTrue(refreshed.contracts.offers.isNotEmpty())
     }
+
+    @Test
+    fun `contract volumes and rewards scale with empire HQ level and broker trust tier`() {
+        val hq1 = Contracts.initial(seed = 77L, now = now, hqLevel = 1)
+        val hq4 = Contracts.initial(seed = 77L, now = now, hqLevel = 4)
+        val hq6 = Contracts.initial(seed = 77L, now = now, hqLevel = 6)
+
+        // Полный детерминизм на одном и том же seed + HQ.
+        assertEquals(hq4, Contracts.initial(seed = 77L, now = now, hqLevel = 4))
+
+        val aegis1 = hq1.offerFor(NpcBroker.AEGIS_UNION)!!
+        val aegis4 = hq4.offerFor(NpcBroker.AEGIS_UNION)!!
+        val aegis6 = hq6.offerFor(NpcBroker.AEGIS_UNION)!!
+
+        // На HQ 4 объёмы и ресурсные награды заметно выше HQ 1 (сотни/тысячи вместо ~42 MTL).
+        assertTrue(aegis1.requiredAmount in 40..120, "HQ1 объём должен быть стартовым: ${aegis1.requiredAmount}")
+        assertTrue(aegis4.requiredAmount >= 500, "HQ4 объём должен соответствовать экономике: ${aegis4.requiredAmount}")
+        assertTrue(aegis6.requiredAmount > aegis4.requiredAmount, "HQ6 > HQ4: ${aegis6.requiredAmount} vs ${aegis4.requiredAmount}")
+        assertTrue(aegis4.reward.totalUnits > aegis1.reward.totalUnits * 5.0, "ресурсная награда масштабируется с HQ")
+
+        // Награда в VC сбалансирована: без копеечного фарма на HQ1 и без инфляции выше цены ускорения.
+        assertTrue(hq1.offers.all { it.rewardVoidCores in 2L..4L }, "HQ1 VC: ${hq1.offers.map { it.rewardVoidCores }}")
+        assertTrue(hq4.offers.all { it.rewardVoidCores in 5L..9L }, "HQ4 VC: ${hq4.offers.map { it.rewardVoidCores }}")
+        assertTrue(hq6.offers.all { it.rewardVoidCores in 6L..12L }, "HQ6 VC: ${hq6.offers.map { it.rewardVoidCores }}")
+
+        // Уровень доверия связного (0/5 vs 5/5) дополнительно растит объём и награду.
+        val lowTrustBoard = NpcContractBoard(
+            seed = 77L,
+            standings = NpcBroker.ordered().map { BrokerStanding(broker = it, reputation = 0) },
+        )
+        val highTrustBoard = NpcContractBoard(
+            seed = 77L,
+            standings = NpcBroker.ordered().map { BrokerStanding(broker = it, reputation = 100) }, // trustTier == 5
+        )
+        val lowOffer = Contracts.normalize(lowTrustBoard, 77L, now, hqLevel = 4).offerFor(NpcBroker.AEGIS_UNION)!!
+        val highOffer = Contracts.normalize(highTrustBoard, 77L, now, hqLevel = 4).offerFor(NpcBroker.AEGIS_UNION)!!
+        assertTrue(highOffer.requiredAmount > lowOffer.requiredAmount, "доверие 5/5 растит объём контракта")
+        assertTrue(highOffer.reward.totalUnits > lowOffer.reward.totalUnits, "доверие 5/5 растит ресурсную награду")
+        assertTrue(highOffer.rewardVoidCores >= lowOffer.rewardVoidCores, "доверие 5/5 не снижает VC")
+        assertTrue(highOffer.rewardVoidCores <= Contracts.SPEED_UP_BASE_COST, "VC не превышает цену ускорения окна")
+    }
+
+    @Test
+    fun `server contract refresh scales new offers with empire HQ level`() = runTest {
+        val base = seedWithCores(100L)
+        val hq4State = base.copy(
+            planets = base.planets.map { planet ->
+                if (planet.ownerId != base.player.id) {
+                    planet
+                } else {
+                    planet.copy(
+                        slots = planet.slots.map { slot ->
+                            if (slot.type == com.voidalliances.core.model.BuildingType.HQ) {
+                                slot.copy(level = 4)
+                            } else {
+                                slot
+                            }
+                        }
+                    )
+                }
+            },
+            contracts = base.contracts.copy(refreshAt = now - 1_000L),
+        )
+        val game = server(hq4State)
+        now += 1_000L
+        val refreshed = game.getPlayerState()
+        val aegis = refreshed.contracts.offerFor(NpcBroker.AEGIS_UNION)!!
+        assertTrue(
+            aegis.requiredAmount >= 500,
+            "После обновления доски при HQ 4 заказ Aegis должен масштабироваться: ${aegis.requiredAmount}",
+        )
+    }
 }

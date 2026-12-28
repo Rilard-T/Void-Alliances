@@ -2,8 +2,12 @@ package com.voidalliances.app.ui.hud
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -2851,4 +2855,66 @@ fun HudCalmChip(
             }
         }
     }
+}
+
+/**
+ * [V63k] Заметный чип `ПРОЛОГ` в едином стиле Starlight HUD (вне `@LOCKED`).
+ *
+ * - Когда есть доступная к получению награда (`hasClaimable`): янтарный контур,
+ *   мягкое пульсирующее свечение и короткий суффикс `· НАГРАДА`.
+ * - Когда открыт активный шаг без готовой награды: чистый циановый акцент
+ *   `BorderActive` и индикаторная точка, чтобы чип не терялся на тёмном фоне.
+ */
+@Composable
+fun PrologueHudChip(
+    claimedCount: Int,
+    total: Int,
+    hasClaimable: Boolean,
+    tune: HudElementTune,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    target: TunerTarget? = TunerTarget.PROLOGUE_CHIP,
+) {
+    val pulse = if (hasClaimable) {
+        val transition = rememberInfiniteTransition(label = "prologueClaimPulse")
+        val value by transition.animateFloat(
+            initialValue = 0.58f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "prologuePulseAlpha",
+        )
+        value
+    } else {
+        1f
+    }
+    val effectiveTune = if (hasClaimable) {
+        tune.copy(glowAlpha = maxOf(tune.glowAlpha, 0.45f * pulse))
+    } else {
+        tune.copy(glowAlpha = maxOf(tune.glowAlpha, 0.20f))
+    }
+    HudCalmChip(
+        text = if (hasClaimable) {
+            "ПРОЛОГ · $claimedCount/$total · НАГРАДА"
+        } else {
+            "ПРОЛОГ · $claimedCount/$total"
+        },
+        tune = effectiveTune,
+        modifier = modifier,
+        badge = if (hasClaimable) HudTokens.BadgeAmber else null,
+        indicatorColor = if (hasClaimable) {
+            HudTokens.BadgeAmber.copy(alpha = pulse)
+        } else {
+            HudTokens.BorderActive
+        },
+        forceBorderColor = if (hasClaimable) {
+            HudTokens.BadgeAmber.copy(alpha = pulse)
+        } else {
+            HudTokens.BorderActive
+        },
+        onClick = onClick,
+        target = target,
+    )
 }

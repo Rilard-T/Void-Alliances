@@ -307,9 +307,19 @@ object RaidResolver {
             raidPower = raidPowerFor(colony, seed),
         )
 
-    /** Выбирает цель налёта детерминированно по `seed` из внешних колоний. */
-    fun pickTarget(colonies: List<Planet>, seed: Long): Planet? =
-        if (colonies.isEmpty()) null else colonies[Random(seed).nextInt(colonies.size)]
+    /**
+     * Внешние колонии, пригодные для автоматических пиратских налётов:
+     * совсем не отстроенные форпосты без ШТАБА (`hqLevel == 0`) исключаются,
+     * чтобы переход на `HQ 4` не бил по пустым только что основанным колониям.
+     */
+    fun eligibleAutoRaidTargets(colonies: List<Planet>): List<Planet> =
+        colonies.filter { it.hqLevel >= 1 }
+
+    /** Выбирает цель авто-налёта детерминированно по `seed` из отстроенных внешних колоний (`hqLevel >= 1`). */
+    fun pickTarget(colonies: List<Planet>, seed: Long): Planet? {
+        val eligible = eligibleAutoRaidTargets(colonies)
+        return if (eligible.isEmpty()) null else eligible[Random(seed).nextInt(eligible.size)]
+    }
 
     /**
      * Следующий интервал налёта строго после [lastRaidAt], но не позже [now].

@@ -166,7 +166,12 @@ internal class ServerTickResolver(
             activeRaids = activeRaids,
             // Контракты NPC-связных: истечение сроков, кулдауны и окно
             // обновления догоняются здесь же — без задних начислений.
-            contracts = Contracts.advance(state.contracts, now, state.worldSeed),
+            contracts = Contracts.advance(
+                state.contracts,
+                now,
+                state.worldSeed,
+                Contracts.empireHqLevel(planets.values.toList(), player.id),
+            ),
             // Дерево технологий: завершение текущего исследования при догоне.
             techTree = TechTree.advance(state.techTree, now, state.worldSeed),
             // Зачищенные цитадели уходят из мира и больше не спавнятся (история ограничена 64 ID).

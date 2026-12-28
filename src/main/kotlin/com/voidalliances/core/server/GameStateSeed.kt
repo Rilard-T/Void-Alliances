@@ -220,45 +220,48 @@ object GameStateSeed {
             worldSeed = AllianceAi.DEFAULT_SEED,
             // Первая тройка контрактов от трёх NPC-связных; дальше окно
             // обновления и кулдауны ведёт сервер детерминированно от seed.
-            contracts = Contracts.initial(AllianceAi.DEFAULT_SEED, now),
+            contracts = Contracts.initial(AllianceAi.DEFAULT_SEED, now, hqLevel = home.hqLevel),
             prologue = PrologueProgress(startedAt = now),
             // Новый мир создаётся без имени/расы: клиент показывает стартовый экран.
             profileInitialized = false,
             anomalies = listOf(
-                // Стартовая PvE-аномалия в домашней системе Sol: можно сразу вылететь в бой.
+                // Стартовая PvE-аномалия в домашней системе Sol: 3–4 тактических раунда.
                 SpaceAnomaly(
                     id = "anomaly_sol_patrol",
                     systemId = "system_sol",
                     type = AnomalyType.DERELICT_CRUISER,
                     expiresAt = now + 8 * HOUR_MS,
-                    guardFleet = mapOf(ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 1),
+                    guardFleet = SpaceAnomaly.PvEPresets.DERELICT_SOL_GUARD,
                     guardFaction = Faction.XYLAR,
                     rewardResources = Resources(metal = 650.0, gas = 300.0, crystals = 75.0),
-                    guaranteedVoidCores = 5L
+                    guaranteedVoidCores = 5L,
+                    guardDefenseMultiplier = SpaceAnomaly.PvEPresets.DERELICT_SOL_DEFENSE_MULT
                 ),
-                // Сильная охрана: без боевого флота сюда лучше не лететь.
+                // Сильная охрана: смешанный строй (перехватчики + истребители + бомбардировщик).
                 SpaceAnomaly(
                     id = "anomaly_pirates",
                     systemId = "system_kepler",
                     type = AnomalyType.PIRATE_AMBUSH,
                     expiresAt = now + 6 * HOUR_MS,
-                    guardFleet = mapOf(ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 3),
+                    guardFleet = SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_GUARD,
                     guardFaction = Faction.XYLAR,
                     rewardResources = Resources(metal = 1_800.0, gas = 800.0, crystals = 180.0),
-                    guaranteedVoidCores = 15L
+                    guaranteedVoidCores = 15L,
+                    guardDefenseMultiplier = SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_DEFENSE_MULT
                 ),
-                // Слабый дрон-охранник и шанс косметики: рейд выгоден новичку.
+                // Дроны-охранники и шанс косметики: рейд выгоден на раннем этапе (3–5 раундов).
                 SpaceAnomaly(
                     id = "anomaly_derelict",
                     systemId = "system_kepler",
                     type = AnomalyType.DERELICT_CRUISER,
                     expiresAt = now + 4 * HOUR_MS,
-                    guardFleet = mapOf(ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 1),
+                    guardFleet = SpaceAnomaly.PvEPresets.DERELICT_CRUISER_GUARD,
                     guardFaction = Faction.AEGIS,
                     rewardResources = Resources(metal = 900.0, gas = 450.0, crystals = 120.0),
                     guaranteedVoidCores = 10L,
                     cosmeticDropChance = 0.4,
-                    cosmeticDropPool = listOf("skin_concordat_pearl", "trail_void_ribbon")
+                    cosmeticDropPool = listOf("skin_concordat_pearl", "trail_void_ribbon"),
+                    guardDefenseMultiplier = SpaceAnomaly.PvEPresets.DERELICT_CRUISER_DEFENSE_MULT
                 ),
                 // Без охраны: чистая награда за то, что игрок успел прилететь до таймера.
                 SpaceAnomaly(

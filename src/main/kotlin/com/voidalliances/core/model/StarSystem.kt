@@ -68,7 +68,14 @@ data class SpaceAnomaly(
      */
     val orbit: Int = 2,
     /** Угол на орбите, радианы. */
-    val angleRad: Double = 0.0
+    val angleRad: Double = 0.0,
+    /**
+     * Множитель живучести (HP/щитов) охраны аномалии в PvE-бою.
+     * Дефолт `1.0` сохраняет обратную совместимость со старыми сейвами;
+     * значения `> 1.0` удлиняют ранние/средние PvE-бои до 3–5 тактических
+     * раундов без раздувания разового залпа пиратов.
+     */
+    val guardDefenseMultiplier: Double = 1.0
 ) {
     /** Активна ли точка на момент [now]. */
     fun isActiveAt(now: Long): Boolean = expiresAt > now
@@ -93,6 +100,31 @@ data class SpaceAnomaly(
         garrison = emptyMap(),
         stationedFleet = guardFleet
     )
+
+    /** Канонические пресеты охраны PvE-аномалий (ранний/средний этап: 3–5 раундов). */
+    object PvEPresets {
+        /** Стартовый брошенный крейсер в Sol: доступная победа для стартового флота за 3–4 раунда. */
+        val DERELICT_SOL_GUARD: Map<ShipType, Int> = mapOf(
+            ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 1,
+            ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 1
+        )
+        const val DERELICT_SOL_DEFENSE_MULT: Double = 2.4
+
+        /** Типовой брошенный крейсер: смешанный строй (перехватчики + истребитель), 3–5 раундов. */
+        val DERELICT_CRUISER_GUARD: Map<ShipType, Int> = mapOf(
+            ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 2,
+            ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 1
+        )
+        const val DERELICT_CRUISER_DEFENSE_MULT: Double = 2.0
+
+        /** Средняя пиратская засада: полная связка INTERCEPTOR / FIGHTER / BOMBER, 3–5 раундов. */
+        val PIRATE_AMBUSH_GUARD: Map<ShipType, Int> = mapOf(
+            ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 1,
+            ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 3,
+            ShipType(ShipClass.BOMBER, ShipTier.MK1) to 1
+        )
+        const val PIRATE_AMBUSH_DEFENSE_MULT: Double = 2.0
+    }
 
     companion object {
         /** Владелец-заглушка для пиратской охраны: у него нет профиля игрока. */

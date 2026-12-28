@@ -121,6 +121,8 @@ fun SlotActionContent(
     revealedCitadelCount: Int = 0,
     /** [V43] Скрывает кнопку `УЛУЧШИТЬ` в прокрутке: её место занимает закреплённая внизу панели. */
     showUpgradeButton: Boolean = true,
+    /** [V63k] Истина, если улучшение ШТАБА (`3 → 4`) снимет активную защиту новичка. */
+    rookieShieldLiftsOnHqUpgrade: Boolean = false,
 ) {
     // [V11-07] Заголовок слота (с номером) и `[ X ]` закреплены в шапке
     // `ActionDrawer` снаружи прокрутки, а склад планеты виден в верхнем HUD.
@@ -336,6 +338,35 @@ fun SlotActionContent(
             VisorText("Время: ${formatDuration(seconds * 1000L)}", style = VisorType.micro, color = VisorColors.TextDim)
             if (blockedByHq) {
                 VisorText("ТРЕБУЕТСЯ ШТАБ УР. $targetLevel", style = VisorType.micro, color = VisorColors.VesperaAccent)
+            }
+            if (slot.type == BuildingType.HQ && rookieShieldLiftsOnHqUpgrade) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(VisorColors.Warning.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                        .border(1.dp, VisorColors.Warning.copy(alpha = 0.72f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(VisorIcons.ShieldDefense, tint = VisorColors.Warning, size = 12.dp)
+                        VisorText(
+                            "ЗАЩИТА НОВИЧКА БУДЕТ СНЯТА",
+                            style = VisorType.micro,
+                            color = VisorColors.Warning,
+                            maxLines = 1,
+                        )
+                    }
+                    VisorText(
+                        "После улучшения ШТАБА до ур. $targetLevel на внешние колонии смогут совершать налёты пираты (родная система под защитой).",
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                        maxLines = 3,
+                    )
+                }
             }
             if (showUpgradeButton) {
                 VisorButton(

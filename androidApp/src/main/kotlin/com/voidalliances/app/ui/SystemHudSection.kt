@@ -43,6 +43,7 @@ import com.voidalliances.app.ui.hud.HudTokens
 import com.voidalliances.app.ui.hud.HudTunerConfig
 import com.voidalliances.app.ui.hud.NavDock
 import com.voidalliances.app.ui.hud.PlayerCard
+import com.voidalliances.app.ui.hud.PrologueHudChip
 import com.voidalliances.app.ui.hud.ResourceBar
 import com.voidalliances.app.ui.hud.ResourceUi
 import com.voidalliances.app.ui.hud.SciFiBottomDock
@@ -218,12 +219,12 @@ internal fun SystemHudSection(
                         hudState.focusedPlanetId == null && hudState.pendingRemoteExitId == null &&
                         !hudState.planetDepartureActive
                     ) {
-                        // [V62a] Чип `ПРОЛОГ` — самостоятельный блок:
-                        // только `prologueChip`, старые `prologueOffsetX/Y` не суммируются.
-                        HudCalmChip(
-                            text = "ПРОЛОГ · ${v41Prologue.claimedCount}/${v41Prologue.total}",
+                        // [V62a/V63k] Чип `ПРОЛОГ` — заметный акцент при доступной награде или активном шаге.
+                        PrologueHudChip(
+                            claimedCount = v41Prologue.claimedCount,
+                            total = v41Prologue.total,
+                            hasClaimable = v41Prologue.hasClaimable,
                             tune = hudState.hudTunerConfig.prologueChip,
-                            badge = if (v41Prologue.hasClaimable) HudTokens.BadgeAmber else null,
                             onClick = callbacks.onOpenPrologue,
                             target = TunerTarget.PROLOGUE_CHIP,
                         )
@@ -525,21 +526,27 @@ internal fun SystemHudSection(
                         !hudState.planetDepartureActive
                     ) {
                         VisorChip(
-                            label = "ПРОЛОГ · ${prologueStatus.claimedCount}/${prologueStatus.total}",
-                            selected = hudState.showPrologue,
-                            onClick = callbacks.onOpenPrologue,
-                            accent = accent,
-                            leading = if (prologueStatus.hasClaimable) {
-                                {
-                                    Box(
-                                        Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(VisorColors.AccentHighlight),
-                                    )
-                                }
+                            label = if (prologueStatus.hasClaimable) {
+                                "ПРОЛОГ · ${prologueStatus.claimedCount}/${prologueStatus.total} · НАГРАДА"
                             } else {
-                                null
+                                "ПРОЛОГ · ${prologueStatus.claimedCount}/${prologueStatus.total}"
+                            },
+                            selected = hudState.showPrologue || prologueStatus.hasClaimable,
+                            onClick = callbacks.onOpenPrologue,
+                            accent = if (prologueStatus.hasClaimable) VisorColors.Warning else accent,
+                            leading = {
+                                Box(
+                                    Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (prologueStatus.hasClaimable) {
+                                                VisorColors.Warning
+                                            } else {
+                                                VisorColors.AccentHighlight
+                                            },
+                                        ),
+                                )
                             },
                         )
                     }

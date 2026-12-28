@@ -1,5 +1,6 @@
 package com.voidalliances.core.combat
 
+import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
@@ -10,6 +11,7 @@ import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopType
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -250,6 +252,90 @@ class CombatEngineTest {
         assertTrue(
             phaseTransitions.any { it.newPhase == BattlePhase.GROUND_ASSAULT },
             "Реплей должен содержать фазу GROUND ASSAULT"
+        )
+    }
+
+    @Test
+    fun `early and mid PvE anomaly battles last at least 3 tactical rounds and stay deterministic`() {
+        val earlyFleet = BattleForce(
+            playerId = "player_local",
+            faction = Faction.AEGIS,
+            ships = mapOf(
+                ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 4,
+                ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 2,
+                ShipType(ShipClass.CARRIER, ShipTier.MK1) to 1,
+            ),
+        )
+        val derelict = SpaceAnomaly(
+            id = "anomaly_derelict_test",
+            systemId = "system_kepler",
+            type = AnomalyType.DERELICT_CRUISER,
+            expiresAt = 1_700_000_000_000L,
+            guardFleet = SpaceAnomaly.PvEPresets.DERELICT_CRUISER_GUARD,
+            guardFaction = Faction.XYLAR,
+            guardDefenseMultiplier = SpaceAnomaly.PvEPresets.DERELICT_CRUISER_DEFENSE_MULT,
+        )
+        val derelictSetup = BattleSetup(
+            planet = derelict.asBattlePlanet(),
+            attacker = earlyFleet,
+            defenderPlayerId = SpaceAnomaly.PIRATE_OWNER_ID,
+            defenderFaction = derelict.guardFaction,
+            seed = 777L,
+            defenderDefenseMultiplier = derelict.guardDefenseMultiplier,
+            operationKind = BattleOperationKind.ANOMALY_BATTLE,
+        )
+        val derelictA = engine.resolve(derelictSetup)
+        val derelictB = engine.resolve(derelictSetup)
+        assertEquals(derelictA.report, derelictB.report, "PvE-бой у аномалии обязан быть детерминированным от seed")
+        assertEquals("player_local", derelictA.report.winnerId, "Стартовый флот должен побеждать брошенный крейсер")
+        assertTrue(
+            derelictA.report.spaceRounds in 3..6,
+            "Ранний PvE-бой должен идти 3–5+ тактических раундов, получено: ${derelictA.report.spaceRounds}",
+        )
+        val shieldHits = derelictA.report.events.filterIsInstance<ShieldImpact>()
+        assertTrue(shieldHits.size >= 4, "В бою должна быть видна работа щитов по раундам")
+
+        val midFleet = BattleForce(
+            playerId = "player_local",
+            faction = Faction.XYLAR,
+            ships = mapOf(
+                ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 6,
+                ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 4,
+                ShipType(ShipClass.BOMBER, ShipTier.MK1) to 2,
+                ShipType(ShipClass.CARRIER, ShipTier.MK1) to 1,
+            ),
+        )
+        val ambush = SpaceAnomaly(
+            id = "anomaly_pirates_test",
+            systemId = "system_kepler",
+            type = AnomalyType.PIRATE_AMBUSH,
+            expiresAt = 1_700_000_000_000L,
+            guardFleet = SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_GUARD,
+            guardFaction = Faction.XYLAR,
+            guardDefenseMultiplier = SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_DEFENSE_MULT,
+        )
+        val ambushSetup = BattleSetup(
+            planet = ambush.asBattlePlanet(),
+            attacker = midFleet,
+            defenderPlayerId = SpaceAnomaly.PIRATE_OWNER_ID,
+            defenderFaction = ambush.guardFaction,
+            seed = 1337L,
+            defenderDefenseMultiplier = ambush.guardDefenseMultiplier,
+            operationKind = BattleOperationKind.PIRATE_RAID,
+        )
+        val ambushA = engine.resolve(ambushSetup)
+        val ambushB = engine.resolve(ambushSetup)
+        assertEquals(ambushA.report, ambushB.report, "Средний PvE-бой обязан быть детерминированным от seed")
+        assertEquals("player_local", ambushA.report.winnerId, "Средний флот должен побеждать пиратскую засаду")
+        assertTrue(
+            ambushA.report.spaceRounds in 3..6,
+            "Средний PvE-бой должен идти 3–5+ тактических раундов, получено: ${ambushA.report.spaceRounds}",
+        )
+        // Все три боевых класса участвуют в охране и в атаке -> видна контр-игра.
+        assertTrue(
+            ambush.guardFleet.keys.map { it.hull }.toSet() ==
+                setOf(ShipClass.INTERCEPTOR, ShipClass.FIGHTER, ShipClass.BOMBER),
+            "Охрана средней аномалии должна включать INTERCEPTOR, FIGHTER и BOMBER",
         )
     }
 }

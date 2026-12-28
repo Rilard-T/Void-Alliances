@@ -43,6 +43,7 @@ import com.voidalliances.core.net.GameApiService
 import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.net.RaidAnomalyRequest
 import com.voidalliances.core.raid.RaidIntel
+import com.voidalliances.core.raid.RookieShield
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -328,6 +329,16 @@ internal fun AppActionDrawerHost(
                         revealedCitadelCount = state.pirateCitadels.count {
                             it.discoveredByPlayer && it.isActiveAt(now)
                         },
+                        rookieShieldLiftsOnHqUpgrade = RookieShield.willLiftOnHqUpgrade(
+                            playerCreatedAt = state.player.createdAt,
+                            now = now,
+                            currentEmpireMaxHq = state.planets
+                                .filter { it.ownerId == state.player.id }
+                                .maxOfOrNull { it.hqLevel } ?: 0,
+                            targetHqLevel = slot.level + 1,
+                            disabledManually = state.player.rookieShieldDisabledManually,
+                            rules = balanceConfig.rookie,
+                        ),
                     )
                 }
                 selectedMission != null -> {
@@ -570,6 +581,31 @@ internal fun AppActionDrawerHost(
                         initialTabIndex = drawerState.remoteStartTab,
                         onOpenShipyard = callbacks.onOpenShipyardFor,
                         onOpenFleet = callbacks.onOpenFleetTroops,
+                        onRelocateCarrier = { originId, targetId, carrier ->
+                            val load = state.flagshipLoads.firstOrNull {
+                                it.planetId == originId && it.flagship.id == carrier.id
+                            }
+                            callbacks.runAction(TacticalSound.WARP_ENGAGE) {
+                                val relocateName = FlagshipNames.nameOf(
+                                    state.player,
+                                    originId,
+                                    carrier,
+                                )
+                                game.launchFleet(
+                                    LaunchFleetRequest(
+                                        originPlanetId = originId,
+                                        targetPlanetId = targetId,
+                                        missionType = MissionType.DEPLOY,
+                                        ships = mapOf(carrier to 1),
+                                        troops = load?.troops.orEmpty(),
+                                    ),
+                                )
+                                game.renameFlagship(
+                                    FlagshipNames.key(targetId, carrier),
+                                    relocateName,
+                                )
+                            }
+                        },
                     )
                 }
                 selectedAnomaly != null -> {

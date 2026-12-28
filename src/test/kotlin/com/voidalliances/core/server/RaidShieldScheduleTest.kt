@@ -45,6 +45,7 @@ class RaidShieldScheduleTest {
             crystals = 2_000.0,
             serverTimestamp = t0,
         ),
+        slots = listOf(BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 1)),
         garrison = mapOf(TroopType.INFANTRY to 4),
     )
 
