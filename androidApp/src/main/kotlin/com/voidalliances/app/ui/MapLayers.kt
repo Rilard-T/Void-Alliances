@@ -29,6 +29,7 @@ import com.voidalliances.core.model.WarpBeaconState
 import com.voidalliances.core.model.WarpJumpWindow
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.render.SystemTapResolver
+import com.voidalliances.core.tutorial.PrologueTracker
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
@@ -106,6 +107,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -2006,6 +2008,10 @@ class GalaxyMapActions {
     internal var openColoniesAction: (() -> Unit)? = null
     /** [V64e] Направление от центра вьюпорта к домашней системе в градусах Canvas (`null`, когда камера на ней). */
     internal var homeDirectionDeg: Float? by mutableStateOf(null)
+    /** [V64i] Измеренный экранный прямоугольник верхнего левого стека HUD на Галактике (root px). */
+    internal var topStartHudBoundsPx: Rect? by mutableStateOf(null)
+    /** [V64i] Измеренный экранный прямоугольник баннера `ПРОЛОГ · X/7` на Галактике (root px, `null` когда скрыт). */
+    internal var prologueChipBoundsPx: Rect? by mutableStateOf(null)
 
     /** Перебор домашней системы и своих колоний, как у прежней кнопки `ДОМ`. */
     fun cycleHome() {
@@ -2056,6 +2062,64 @@ private fun galaxyPanLimits(
     val maxX = (w * 0.36f + halfClusterW * 0.68f).coerceAtLeast(w * 0.30f)
     val maxY = (h * 0.36f + halfClusterH * 0.68f).coerceAtLeast(h * 0.30f)
     return maxX to maxY
+}
+
+/**
+ * [V64i] Безопасный расчёт экранного центра краевого указателя домашней системы (`XX.X св.г`)
+ * на карте Галактики.
+ *
+ * Пересекает луч от центра безопасного вьюпорта к дому с рамкой `[minX..maxX] × [minY..maxY]`
+ * и мягко отводит пилюлю по `Y` ниже верхнего левого стека HUD (вкладки, легенда и активный
+ * баннер `ПРОЛОГ · X/7 · НАГРАДА`), не затрагивая `galaxySafeRect`, сетку `A1..P24`,
+ * дуги `CargoAutoRoute` и стрелку на кнопке `ДОМ`.
+ */
+internal fun resolveGalaxyCompassCenterPx(
+    centerX: Float,
+    centerY: Float,
+    dx: Float,
+    dy: Float,
+    minX: Float,
+    maxX: Float,
+    minY: Float,
+    maxY: Float,
+    halfPillWPx: Float,
+    halfPillHPx: Float,
+    clearancePx: Float,
+    rampPx: Float,
+    topLeftObstacle: Rect?,
+): Offset {
+    val safeMinX = minX.coerceAtMost(maxX)
+    val safeMaxX = maxX.coerceAtLeast(safeMinX)
+    val safeMinY = minY.coerceAtMost(maxY)
+    val safeMaxY = maxY.coerceAtLeast(safeMinY)
+
+    val tx = when {
+        dx > 0.01f -> ((safeMaxX - centerX).coerceAtLeast(0f)) / dx
+        dx < -0.01f -> ((centerX - safeMinX).coerceAtLeast(0f)) / -dx
+        else -> Float.MAX_VALUE
+    }
+    val ty = when {
+        dy > 0.01f -> ((safeMaxY - centerY).coerceAtLeast(0f)) / dy
+        dy < -0.01f -> ((centerY - safeMinY).coerceAtLeast(0f)) / -dy
+        else -> Float.MAX_VALUE
+    }
+    val t = minOf(tx, ty, 1f)
+    val rawX = (centerX + dx * t).coerceIn(safeMinX, safeMaxX)
+    var resolvedY = (centerY + dy * t).coerceIn(safeMinY, safeMaxY)
+
+    if (topLeftObstacle != null && topLeftObstacle.width > 0f && topLeftObstacle.height > 0f) {
+        val cutRight = topLeftObstacle.right + clearancePx + halfPillWPx
+        val cutBottom = (topLeftObstacle.bottom + clearancePx + halfPillHPx)
+            .coerceIn(safeMinY, safeMaxY)
+        if (rawX <= cutRight) {
+            resolvedY = maxOf(resolvedY, cutBottom)
+        } else if (rampPx > 0.01f && rawX < cutRight + rampPx) {
+            val tRamp = ((rawX - cutRight) / rampPx).coerceIn(0f, 1f)
+            val minAllowedY = cutBottom + (safeMinY - cutBottom) * tRamp
+            resolvedY = maxOf(resolvedY, minAllowedY)
+        }
+    }
+    return Offset(rawX, resolvedY.coerceIn(safeMinY, safeMaxY))
 }
 
 @Composable
@@ -2722,7 +2786,17 @@ fun GalaxyMapLayer(
     val tapCitadels by rememberUpdatedState(state.pirateCitadels.filter { it.discoveredByPlayer && it.isActiveAt(now) })
     val tapBookmarks by rememberUpdatedState(bookmarks)
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    var mapRootOffsetPx by remember { mutableStateOf(Offset.Zero) }
+    val prologueStatus = remember(state) { PrologueTracker.status(state) }
+    val prologueBannerVisible = showLabels && state.profileInitialized && prologueStatus.visible
+
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                mapRootOffsetPx = coords.positionInRoot()
+            },
+    ) {
         val maxWPx = with(density) { maxWidth.toPx() }
         val maxHPx = with(density) { maxHeight.toPx() }
 
@@ -4058,22 +4132,115 @@ fun GalaxyMapLayer(
             val homeScreen = projectSystem(homeSystem, maxWPx, maxHPx, compassZoom, compassPan)
             val onScreen = homeScreen.x in 0f..maxWPx && homeScreen.y in 0f..maxHPx
             if (!onScreen) {
+                val viewRect = galaxySafeRect(maxWPx, maxHPx)
                 val safeCenterPoint = safeCenter(maxWPx, maxHPx)
                 val centerX = safeCenterPoint.x
                 val centerY = safeCenterPoint.y
                 val dx = homeScreen.x - centerX
                 val dy = homeScreen.y - centerY
-                val angleDeg = galaxyHomeDirectionDeg(dx, dy, centerTolerancePx = 0f) ?: 0f
-                val insetX = (maxWPx * 0.5f - with(density) { 52.dp.toPx() }).coerceAtLeast(1f)
-                val insetY = (maxHPx * 0.5f - with(density) { 26.dp.toPx() }).coerceAtLeast(1f)
-                val tx = if (kotlin.math.abs(dx) > 0.01f) insetX / kotlin.math.abs(dx) else Float.MAX_VALUE
-                val ty = if (kotlin.math.abs(dy) > 0.01f) insetY / kotlin.math.abs(dy) else Float.MAX_VALUE
-                val t = minOf(tx, ty, 1f)
-                val edgeX = with(density) { (centerX + dx * t).toDp() }
-                val edgeY = with(density) { (centerY + dy * t).toDp() }
+
+                val halfPillWPx = with(density) { 42.dp.toPx() }
+                val halfPillHPx = with(density) { 12.dp.toPx() }
+                val clearancePx = with(density) { 6.dp.toPx() }
+                val rampPx = with(density) { 28.dp.toPx() }
+                val hudPx = (maxHPx / 640f) * safeHudScale
+                val topBarBottomPx = ((tuner.topMarginDp +
+                    maxOf(tuner.topBarHeightDp, tuner.resTrapezoidHeightDp, tuner.topButtonsSizeDp) + 8f) * hudPx)
+                    .coerceIn(0f, viewRect.top)
+                val minEdgeX = maxOf(viewRect.left + halfPillWPx + with(density) { 2.dp.toPx() }, with(density) { 52.dp.toPx() })
+                val maxEdgeX = minOf(viewRect.right - halfPillWPx - with(density) { 2.dp.toPx() }, maxWPx - with(density) { 52.dp.toPx() })
+                val minEdgeY = maxOf(topBarBottomPx + halfPillHPx + with(density) { 4.dp.toPx() }, with(density) { 26.dp.toPx() })
+                val maxEdgeY = minOf(viewRect.bottom - halfPillHPx - with(density) { 4.dp.toPx() }, maxHPx - with(density) { 26.dp.toPx() })
+
+                val measuredTopStart = actions?.topStartHudBoundsPx
+                    ?.takeIf { it.width > 1f && it.height > 1f }
+                    ?.translate(-mapRootOffsetPx.x, -mapRootOffsetPx.y)
+                val measuredPrologue = actions?.prologueChipBoundsPx
+                    ?.takeIf { it.width > 1f && it.height > 1f }
+                    ?.translate(-mapRootOffsetPx.x, -mapRootOffsetPx.y)
+
+                val estimatedObstacle: Rect? = if (showLabels) {
+                    var stackBottomHudDp = (tuner.topMarginDp +
+                        maxOf(tuner.topBarHeightDp, tuner.resTrapezoidHeightDp, tuner.topButtonsSizeDp) + 8f) +
+                        30f + (tuner.galaxyTabsTopOffsetDp + tuner.galaxyTabsOffsetY).coerceAtLeast(0f)
+                    val hasControlled = state.planets.any { it.ownerId == state.player.id || isRealFactionPlanet(it) }
+                    if (showAlliances || showActivity) {
+                        stackBottomHudDp += 48f
+                    } else if (showCosmos && hasControlled) {
+                        stackBottomHudDp += 32f
+                    }
+                    val hasCitadelOrCargoChip = galaxyCargoRoutes.isNotEmpty() ||
+                        state.pirateCitadels.any { it.discoveredByPlayer && it.isActiveAt(now) }
+                    if (hasCitadelOrCargoChip) stackBottomHudDp += 34f
+                    if (state.activeRaids.any { it.arrivesAt > now }) stackBottomHudDp += 34f
+                    if (prologueBannerVisible) {
+                        val prologueTune = tuner.prologueChip
+                        val chipH = maxOf(prologueTune.height, 36f) * prologueTune.scale.coerceIn(0.40f, 2.00f)
+                        stackBottomHudDp += 6f + chipH + prologueTune.offsetY.coerceAtLeast(0f)
+                    }
+                    val estRightHudDp = 24f + (if (prologueBannerVisible) 268f else 236f) +
+                        (if (prologueBannerVisible) tuner.prologueChip.offsetX.coerceAtLeast(0f) else 0f)
+                    Rect(
+                        left = 0f,
+                        top = 0f,
+                        right = (estRightHudDp * hudPx).coerceAtMost(maxWPx * 0.46f),
+                        bottom = (stackBottomHudDp * hudPx).coerceAtMost(maxEdgeY - halfPillHPx),
+                    )
+                } else {
+                    null
+                }
+
+                val topLeftObstacle: Rect? = when {
+                    measuredTopStart != null || measuredPrologue != null -> {
+                        val fallbackRight = if (prologueBannerVisible && measuredPrologue == null) {
+                            estimatedObstacle?.right ?: 0f
+                        } else {
+                            0f
+                        }
+                        val fallbackBottom = if (prologueBannerVisible && measuredPrologue == null) {
+                            estimatedObstacle?.bottom ?: 0f
+                        } else {
+                            0f
+                        }
+                        val right = maxOf(
+                            measuredTopStart?.right ?: 0f,
+                            measuredPrologue?.right ?: 0f,
+                            fallbackRight,
+                        ).coerceAtMost(maxWPx * 0.46f)
+                        val bottom = maxOf(
+                            measuredTopStart?.bottom ?: 0f,
+                            measuredPrologue?.bottom ?: 0f,
+                            fallbackBottom,
+                        ).coerceAtMost((maxEdgeY - halfPillHPx).coerceAtLeast(minEdgeY))
+                        if (right > 1f && bottom > 1f) Rect(0f, 0f, right, bottom) else null
+                    }
+                    else -> estimatedObstacle
+                }
+
+                val compassCenterPx = resolveGalaxyCompassCenterPx(
+                    centerX = centerX,
+                    centerY = centerY,
+                    dx = dx,
+                    dy = dy,
+                    minX = minEdgeX,
+                    maxX = maxEdgeX,
+                    minY = minEdgeY,
+                    maxY = maxEdgeY,
+                    halfPillWPx = halfPillWPx,
+                    halfPillHPx = halfPillHPx,
+                    clearancePx = clearancePx,
+                    rampPx = rampPx,
+                    topLeftObstacle = topLeftObstacle,
+                )
+                val angleDeg = galaxyHomeDirectionDeg(
+                    dx = homeScreen.x - compassCenterPx.x,
+                    dy = homeScreen.y - compassCenterPx.y,
+                    centerTolerancePx = 0f,
+                ) ?: galaxyHomeDirectionDeg(dx, dy, centerTolerancePx = 0f) ?: 0f
+                val edgeX = with(density) { compassCenterPx.x.toDp() }
+                val edgeY = with(density) { compassCenterPx.y.toDp() }
 
                 // Дистанция от центра обзора до дома в координатах галактики.
-                val viewRect = galaxySafeRect(maxWPx, maxHPx)
                 val viewBaseX = centerX - compassPan.x / compassZoom
                 val viewBaseY = centerY - compassPan.y / compassZoom
                 val padX = viewRect.width * GALAXY_CLUSTER_PAD
@@ -4088,8 +4255,8 @@ fun GalaxyMapLayer(
 
                 Box(
                     modifier = Modifier
-                        .offset(x = edgeX - 38.dp, y = edgeY - 10.dp)
-                        .width(76.dp),
+                        .offset(x = edgeX - 42.dp, y = edgeY - 11.dp)
+                        .width(84.dp),
                 ) {
                     VisorPressableBox(
                         onClick = { centerOnSystem(homeSystem, 1.35f) },
@@ -4117,6 +4284,8 @@ fun GalaxyMapLayer(
                                 " ${String.format(Locale.US, "%.1f", distance)} св.г",
                                 style = VisorType.micro,
                                 color = VisorColors.TextPrimary,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }

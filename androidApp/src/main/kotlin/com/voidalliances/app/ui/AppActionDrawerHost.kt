@@ -128,7 +128,8 @@ internal fun AppActionDrawerHost(
             newType = type,
             voidCores = state.player.voidCores,
             now = now,
-            config = balanceConfig
+            config = balanceConfig,
+            expectedOwnerId = state.player.id,
         )
         if (intercept == null) {
             callbacks.runAction(TacticalSound.BUILD_START) { game.startUpgrade(planet.id, slotId, type) }
@@ -144,21 +145,51 @@ internal fun AppActionDrawerHost(
                 newType = intercept.newType,
                 voidCores = state.player.voidCores,
                 now = now,
-                config = balanceConfig
+                config = balanceConfig,
+                expectedOwnerId = state.player.id,
             )
         }
-        pendingBusyStart = null
         when {
-            fresh == null -> callbacks.runAction(TacticalSound.BUILD_START) {
-                game.startUpgrade(intercept.planetId, intercept.newSlotId, intercept.newType)
+            fresh == null -> {
+                pendingBusyStart = null
+                callbacks.runAction(TacticalSound.BUILD_START) {
+                    game.startUpgrade(intercept.planetId, intercept.newSlotId, intercept.newType)
+                }
             }
-            !fresh.canConfirm -> (fresh.blockReason ?: "НЕДОСТАТОЧНО РЕСУРСОВ")
-                .let { busyQueueNotice = it }
-            else -> callbacks.runAction(TacticalSound.BUILD_START) {
-                // Сначала завершаем текущую стройку, затем сразу запускаем новую.
-                game.speedUpWithCores(fresh.planetId, fresh.busySlotId)
-                game.startUpgrade(fresh.planetId, fresh.newSlotId, fresh.newType)
-                busyQueueNotice = fresh.resultNotice
+            !fresh.canConfirm -> {
+                // Повторная проверка заблокировала запуск (лимит Штаба, потолок уровня, VC или ресурсы):
+                // оставляем диалог открытым с актуальной причиной и не списываем VC.
+                pendingBusyStart = PendingBusyStart(intercept.planetId, intercept.newSlotId, intercept.newType)
+            }
+            else -> {
+                pendingBusyStart = null
+                callbacks.runAction(TacticalSound.BUILD_START) {
+                    val liveState = game.state.value
+                    val liveNow = maxOf(now, liveState.serverTimestamp)
+                    val live = liveState.planet(intercept.planetId)?.let { livePlanet ->
+                        BusyQueueInterceptRules.evaluate(
+                            planet = livePlanet,
+                            newSlotId = intercept.newSlotId,
+                            newType = intercept.newType,
+                            voidCores = liveState.player.voidCores,
+                            now = liveNow,
+                            config = balanceConfig,
+                            expectedOwnerId = liveState.player.id,
+                        )
+                    }
+                    when {
+                        live == null -> game.startUpgrade(intercept.planetId, intercept.newSlotId, intercept.newType)
+                        !live.canConfirm -> {
+                            pendingBusyStart = PendingBusyStart(intercept.planetId, intercept.newSlotId, intercept.newType)
+                        }
+                        else -> {
+                            // Сначала завершаем текущую стройку, затем сразу запускаем новую.
+                            game.speedUpWithCores(live.planetId, live.busySlotId)
+                            game.startUpgrade(live.planetId, live.newSlotId, live.newType)
+                            busyQueueNotice = live.resultNotice
+                        }
+                    }
+                }
             }
         }
     }

@@ -144,4 +144,170 @@ class BusyQueueInterceptRulesTest {
             )
         )
     }
+
+    @Test
+    fun `confirm is blocked when non-hq upgrade exceeds current hq level while non-hq build is running`() {
+        val heliosPrime = Planet(
+            id = "planet_helios",
+            systemId = "system_sol",
+            ownerId = "player_local",
+            name = "Helios Prime",
+            biome = Biome.TERRAN,
+            resources = Resources(metal = 20_000.0, gas = 20_000.0, crystals = 20_000.0),
+            slots = listOf(
+                BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 2),
+                BuildingSlot(slotId = 1, type = BuildingType.METAL_MINE, level = 2),
+                BuildingSlot(
+                    slotId = 2,
+                    type = BuildingType.GAS_EXTRACTOR,
+                    level = 1,
+                    upgradeCompletesAt = now + 240_000L
+                )
+            )
+        )
+        val intercept = BusyQueueInterceptRules.evaluate(
+            planet = heliosPrime,
+            newSlotId = 1,
+            newType = BuildingType.METAL_MINE,
+            voidCores = 100L,
+            now = now,
+            config = BalanceConfig.default()
+        )
+        assertNotNull(intercept)
+        assertEquals(2, intercept.effectiveHqLevel)
+        assertTrue(intercept.hasEnoughVc)
+        assertTrue(intercept.hasEnoughResources)
+        assertFalse(intercept.canStartNewBuild)
+        assertFalse(intercept.canConfirm)
+        assertTrue(intercept.blockReason.orEmpty().contains("Штаб ур. 3"))
+    }
+
+    @Test
+    fun `confirm is allowed when active busy build is hq upgrading to required level`() {
+        val heliosPrime = Planet(
+            id = "planet_helios",
+            systemId = "system_sol",
+            ownerId = "player_local",
+            name = "Helios Prime",
+            biome = Biome.TERRAN,
+            resources = Resources(metal = 20_000.0, gas = 20_000.0, crystals = 20_000.0),
+            slots = listOf(
+                BuildingSlot(
+                    slotId = 0,
+                    type = BuildingType.HQ,
+                    level = 2,
+                    upgradeCompletesAt = now + 240_000L
+                ),
+                BuildingSlot(slotId = 1, type = BuildingType.METAL_MINE, level = 2),
+                BuildingSlot(slotId = 2, type = BuildingType.GAS_EXTRACTOR, level = 1)
+            )
+        )
+        val intercept = BusyQueueInterceptRules.evaluate(
+            planet = heliosPrime,
+            newSlotId = 1,
+            newType = BuildingType.METAL_MINE,
+            voidCores = 100L,
+            now = now,
+            config = BalanceConfig.default()
+        )
+        assertNotNull(intercept)
+        assertEquals(3, intercept.effectiveHqLevel)
+        assertTrue(intercept.canStartNewBuild)
+        assertTrue(intercept.canConfirm)
+        assertNull(intercept.blockReason)
+    }
+
+    @Test
+    fun `confirm is blocked when target building is already at max level`() {
+        val config = BalanceConfig.default()
+        val maxBuildingLevel = config.levels.maxLevelFor(BuildingType.METAL_MINE)
+        val planet = Planet(
+            id = "planet_maxed",
+            systemId = "system_sol",
+            ownerId = "player_local",
+            name = "Maxed Colony",
+            biome = Biome.TERRAN,
+            resources = Resources(metal = 5_000_000.0, gas = 5_000_000.0, crystals = 5_000_000.0),
+            slots = listOf(
+                BuildingSlot(slotId = 0, type = BuildingType.HQ, level = maxBuildingLevel),
+                BuildingSlot(slotId = 1, type = BuildingType.METAL_MINE, level = maxBuildingLevel),
+                BuildingSlot(
+                    slotId = 2,
+                    type = BuildingType.GAS_EXTRACTOR,
+                    level = 1,
+                    upgradeCompletesAt = now + 180_000L
+                )
+            )
+        )
+        val intercept = BusyQueueInterceptRules.evaluate(
+            planet = planet,
+            newSlotId = 1,
+            newType = BuildingType.METAL_MINE,
+            voidCores = 500L,
+            now = now,
+            config = config
+        )
+        assertNotNull(intercept)
+        assertFalse(intercept.canStartNewBuild)
+        assertFalse(intercept.canConfirm)
+        assertTrue(intercept.blockReason.orEmpty().contains("максимальный уровень"))
+    }
+
+    @Test
+    fun `confirm is blocked for damaged slot or duplicate hq or mismatched slot type`() {
+        val planet = Planet(
+            id = "planet_rules",
+            systemId = "system_sol",
+            ownerId = "player_local",
+            name = "Rules Colony",
+            biome = Biome.TERRAN,
+            resources = Resources(metal = 50_000.0, gas = 50_000.0, crystals = 50_000.0),
+            slots = listOf(
+                BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 4),
+                BuildingSlot(slotId = 1, type = BuildingType.METAL_MINE, level = 2, damaged = true, integrity = 45),
+                BuildingSlot(
+                    slotId = 2,
+                    type = BuildingType.GAS_EXTRACTOR,
+                    level = 1,
+                    upgradeCompletesAt = now + 180_000L
+                ),
+                BuildingSlot(slotId = 3)
+            )
+        )
+        val damagedIntercept = BusyQueueInterceptRules.evaluate(
+            planet = planet,
+            newSlotId = 1,
+            newType = BuildingType.METAL_MINE,
+            voidCores = 50L,
+            now = now
+        )
+        assertNotNull(damagedIntercept)
+        assertFalse(damagedIntercept.canConfirm)
+        assertTrue(damagedIntercept.blockReason.orEmpty().contains("ремонт"))
+
+        val duplicateHqIntercept = BusyQueueInterceptRules.evaluate(
+            planet = planet,
+            newSlotId = 3,
+            newType = BuildingType.HQ,
+            voidCores = 50L,
+            now = now
+        )
+        assertNotNull(duplicateHqIntercept)
+        assertFalse(duplicateHqIntercept.canConfirm)
+        assertTrue(duplicateHqIntercept.blockReason.orEmpty().contains("Штаб"))
+
+        val repairedPlanet = planet.copy(
+            slots = planet.slots.map { if (it.slotId == 1) it.copy(damaged = false, integrity = 100) else it }
+        )
+        val wrongTypeIntercept = BusyQueueInterceptRules.evaluate(
+            planet = repairedPlanet,
+            newSlotId = 1,
+            newType = BuildingType.SCANNER,
+            voidCores = 50L,
+            now = now
+        )
+        assertNotNull(wrongTypeIntercept)
+        assertFalse(wrongTypeIntercept.canConfirm)
+        assertTrue(wrongTypeIntercept.blockReason.orEmpty().contains("занят"))
+    }
 }

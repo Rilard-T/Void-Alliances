@@ -11,12 +11,16 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -175,8 +179,15 @@ internal fun GalaxyHudSection(
             modifier = Modifier.fillMaxSize().zIndex(10f),
             userScale = HudScalePrefs.factor(hudState.hudScalePercent),
             topStart = {
+                DisposableEffect(Unit) {
+                    onDispose { hudState.galaxyMapActions.topStartHudBoundsPx = null }
+                }
                 Column(
-                    Modifier.padding(top = hudState.hudTopInsetBelowBar),
+                    Modifier
+                        .padding(top = hudState.hudTopInsetBelowBar)
+                        .onGloballyPositioned { coords ->
+                            hudState.galaxyMapActions.topStartHudBoundsPx = coords.boundsInRoot()
+                        },
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (!hudState.overlayOpen) {
@@ -312,13 +323,24 @@ internal fun GalaxyHudSection(
                         hudState.focusedPlanetId == null && hudState.pendingRemoteExitId == null &&
                         !hudState.planetDepartureActive
                     ) {
+                        val hudDensity = LocalDensity.current
+                        val prologueTune = hudState.hudTunerConfig.prologueChip
+                        DisposableEffect(Unit) {
+                            onDispose { hudState.galaxyMapActions.prologueChipBoundsPx = null }
+                        }
                         // [V62a/V63k] Чип `ПРОЛОГ` — заметный акцент при доступной награде или активном шаге.
                         PrologueHudChip(
                             claimedCount = v41Prologue.claimedCount,
                             total = v41Prologue.total,
                             hasClaimable = v41Prologue.hasClaimable,
-                            tune = hudState.hudTunerConfig.prologueChip,
+                            tune = prologueTune,
                             onClick = callbacks.onOpenPrologue,
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                val ox = with(hudDensity) { prologueTune.offsetX.dp.toPx() }
+                                val oy = with(hudDensity) { prologueTune.offsetY.dp.toPx() }
+                                hudState.galaxyMapActions.prologueChipBoundsPx =
+                                    coords.boundsInRoot().translate(ox, oy)
+                            },
                             target = TunerTarget.PROLOGUE_CHIP,
                         )
                     }
@@ -451,7 +473,15 @@ internal fun GalaxyHudSection(
             modifier = Modifier.fillMaxSize().zIndex(10f),
             userScale = HudScalePrefs.factor(hudState.hudScalePercent),
             topStart = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DisposableEffect(Unit) {
+                    onDispose { hudState.galaxyMapActions.topStartHudBoundsPx = null }
+                }
+                Column(
+                    Modifier.onGloballyPositioned { coords ->
+                        hudState.galaxyMapActions.topStartHudBoundsPx = coords.boundsInRoot()
+                    },
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     PlayerCard(
                         title = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
                         subtitle = hudState.scaleHeaderLabel,
@@ -542,12 +572,23 @@ internal fun GalaxyHudSection(
                         hudState.focusedPlanetId == null && hudState.pendingRemoteExitId == null &&
                         !hudState.planetDepartureActive
                     ) {
+                        val hudDensity = LocalDensity.current
+                        val prologueTune = hudState.hudTunerConfig.prologueChip
+                        DisposableEffect(Unit) {
+                            onDispose { hudState.galaxyMapActions.prologueChipBoundsPx = null }
+                        }
                         PrologueHudChip(
                             claimedCount = prologueStatus.claimedCount,
                             total = prologueStatus.total,
                             hasClaimable = prologueStatus.hasClaimable,
-                            tune = hudState.hudTunerConfig.prologueChip,
+                            tune = prologueTune,
                             onClick = callbacks.onOpenPrologue,
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                val ox = with(hudDensity) { prologueTune.offsetX.dp.toPx() }
+                                val oy = with(hudDensity) { prologueTune.offsetY.dp.toPx() }
+                                hudState.galaxyMapActions.prologueChipBoundsPx =
+                                    coords.boundsInRoot().translate(ox, oy)
+                            },
                             target = TunerTarget.PROLOGUE_CHIP,
                         )
                     }

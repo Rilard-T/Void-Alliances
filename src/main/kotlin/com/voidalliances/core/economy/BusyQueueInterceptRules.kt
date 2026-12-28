@@ -32,7 +32,9 @@ data class BusyQueueIntercept(
     val blockReason: String?,
     val prompt: String,
     val confirmLabel: String,
-    val resultNotice: String
+    val resultNotice: String,
+    val effectiveHqLevel: Int = 0,
+    val canStartNewBuild: Boolean = true
 )
 
 /**
@@ -42,8 +44,14 @@ data class BusyQueueIntercept(
  *  - перехват срабатывает только если на планете уже идёт стройка в ДРУГОМ слоте;
  *  - цена ускорения считается строго по единой формуле [BalanceConfig.SpeedupRules]
  *    (`<= 60 c` => `0 VC`);
- *  - подтверждение запрещено, если не хватает `VC` на ускорение ИЛИ ресурсов
- *    склада на новую постройку — это защищает от списания `VC` без запуска новой стройки.
+ *  - зеркалит серверные предусловия `BuildingAndQueueHandler.startUpgrade`
+ *    (принадлежность планеты, повреждения, занятость слота другим типом,
+ *    дубликат `Штаба`/`Орбитальной обороны`, потолок уровней [BalanceConfig.LevelRules]
+ *    и требование `nextLevel <= effectiveHqLevel` с учётом `effectiveHqLevel = currentHqLevel + 1`,
+ *    если активная ускоряемая стройка — сам `HQ`);
+ *  - подтверждение запрещено при нарушении любого правила старта, нехватке `VC`
+ *    на ускорение ИЛИ ресурсов склада на новую постройку — это защищает от списания `VC`
+ *    без запуска новой стройки.
  */
 object BusyQueueInterceptRules {
 
@@ -53,20 +61,59 @@ object BusyQueueInterceptRules {
         newType: BuildingType,
         voidCores: Long,
         now: Long,
-        config: BalanceConfig = BalanceConfig.default()
+        config: BalanceConfig = BalanceConfig.default(),
+        expectedOwnerId: String? = planet.ownerId
     ): BusyQueueIntercept? {
-        val busySlot = planet.slots.firstOrNull { it.slotId != newSlotId && it.isUpgrading } ?: return null
-        val completesAt = busySlot.upgradeCompletesAt ?: return null
         val targetSlot = planet.slot(newSlotId) ?: return null
+        if (targetSlot.isUpgrading) return null
+        val otherBusySlots = planet.slots.filter { it.slotId != newSlotId && it.isUpgrading }
+        val busySlot = otherBusySlots.firstOrNull() ?: return null
+        val completesAt = busySlot.upgradeCompletesAt ?: return null
 
         val remainingMs = (completesAt - now).coerceAtLeast(0L)
         val speedupCost = config.speedup.costForMs(remainingMs, SpeedupKind.STANDARD)
         val currentLevel = if (targetSlot.type == null) 0 else targetSlot.level
+        val nextLevel = currentLevel + 1
+        val levelCap = config.levels.maxLevelFor(newType)
+        val currentHqLevel = planet.hqLevel
+        val effectiveHqLevel = if (busySlot.type == BuildingType.HQ) {
+            maxOf(currentHqLevel + 1, busySlot.level + 1)
+        } else {
+            currentHqLevel
+        }
         val newCost = Economy.upgradeCost(newType, currentLevel)
 
+        val ruleBlockReason = when {
+            planet.ownerId == null || (expectedOwnerId != null && planet.ownerId != expectedOwnerId) ->
+                "Планета не принадлежит вашей империи"
+            targetSlot.damaged ->
+                "Здание повреждено: сначала выполните ремонт"
+            otherBusySlots.size > 1 ->
+                "На планете активно несколько строек: сначала завершите текущие постройки"
+            targetSlot.type != null && targetSlot.type != newType ->
+                "Слот уже занят зданием «${targetSlot.type.displayName}»"
+            currentLevel >= levelCap ->
+                "Достигнут максимальный уровень здания ($levelCap)"
+            newType == BuildingType.HQ && targetSlot.type == null &&
+                (effectiveHqLevel > 0 || planet.slots.any { it.type == BuildingType.HQ }) ->
+                "На планете уже есть Штаб"
+            newType == BuildingType.ORBITAL_DEFENSE && targetSlot.type == null &&
+                planet.slots.any { it.type == BuildingType.ORBITAL_DEFENSE } ->
+                "На планете уже есть Орбитальная оборона"
+            newType != BuildingType.HQ && nextLevel > effectiveHqLevel ->
+                if (effectiveHqLevel <= 0) {
+                    "Требуется Штаб ур. $nextLevel (сначала постройте Штаб)"
+                } else {
+                    "Требуется Штаб ур. $nextLevel (сейчас Штаб ур. $effectiveHqLevel)"
+                }
+            else -> null
+        }
+
+        val canStartNewBuild = ruleBlockReason == null
         val hasEnoughVc = voidCores >= speedupCost
         val hasEnoughResources = planet.resources.covers(newCost)
         val blockReason = when {
+            ruleBlockReason != null -> ruleBlockReason
             !hasEnoughVc && !hasEnoughResources ->
                 "Не хватает $speedupCost VC на ускорение и ресурсов на складе планеты для новой постройки"
             !hasEnoughVc -> "Не хватает $speedupCost VC на ускорение текущей постройки"
@@ -96,11 +143,13 @@ object BusyQueueInterceptRules {
             newCost = newCost,
             hasEnoughVc = hasEnoughVc,
             hasEnoughResources = hasEnoughResources,
-            canConfirm = hasEnoughVc && hasEnoughResources,
+            canConfirm = canStartNewBuild && hasEnoughVc && hasEnoughResources,
             blockReason = blockReason,
             prompt = prompt,
             confirmLabel = confirmLabel,
-            resultNotice = "$busyName завершена · ${newType.displayName} запущена"
+            resultNotice = "$busyName завершена · ${newType.displayName} запущена",
+            effectiveHqLevel = effectiveHqLevel,
+            canStartNewBuild = canStartNewBuild
         )
     }
 }
