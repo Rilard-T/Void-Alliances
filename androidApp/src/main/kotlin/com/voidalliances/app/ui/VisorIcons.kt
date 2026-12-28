@@ -1641,6 +1641,253 @@ object VisorIcons {
         }
     }
 
+    // --- [V64g] Верхние правые инструментальные глифы Visor HUD (24×24, единый визуальный вес) ---
+
+    /** Контракты: плотный планшет с верхним зажимом и тремя полосками задач. */
+    val TopContracts: ImageVector by lazy {
+        icon("TopContracts") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                // Основной корпус планшета с вырезом под верхний зажим.
+                moveTo(6.4f, 4.4f)
+                lineTo(8.8f, 4.4f)
+                lineTo(8.8f, 6.4f)
+                lineTo(15.2f, 6.4f)
+                lineTo(15.2f, 4.4f)
+                lineTo(17.6f, 4.4f)
+                curveTo(18.9f, 4.4f, 19.8f, 5.3f, 19.8f, 6.6f)
+                lineTo(19.8f, 19.6f)
+                curveTo(19.8f, 20.9f, 18.9f, 21.8f, 17.6f, 21.8f)
+                lineTo(6.4f, 21.8f)
+                curveTo(5.1f, 21.8f, 4.2f, 20.9f, 4.2f, 19.6f)
+                lineTo(4.2f, 6.6f)
+                curveTo(4.2f, 5.3f, 5.1f, 4.4f, 6.4f, 4.4f)
+                close()
+                // Строка 1 (чекбокс + полоса)
+                moveTo(6.8f, 9.4f)
+                lineTo(8.6f, 9.4f)
+                lineTo(8.6f, 11.2f)
+                lineTo(6.8f, 11.2f)
+                close()
+                moveTo(10.0f, 9.6f)
+                lineTo(17.2f, 9.6f)
+                lineTo(17.2f, 11.0f)
+                lineTo(10.0f, 11.0f)
+                close()
+                // Строка 2
+                moveTo(6.8f, 13.0f)
+                lineTo(8.6f, 13.0f)
+                lineTo(8.6f, 14.8f)
+                lineTo(6.8f, 14.8f)
+                close()
+                moveTo(10.0f, 13.2f)
+                lineTo(17.2f, 13.2f)
+                lineTo(17.2f, 14.6f)
+                lineTo(10.0f, 14.6f)
+                close()
+                // Строка 3 (короче)
+                moveTo(6.8f, 16.6f)
+                lineTo(8.6f, 16.6f)
+                lineTo(8.6f, 18.4f)
+                lineTo(6.8f, 18.4f)
+                close()
+                moveTo(10.0f, 16.8f)
+                lineTo(14.8f, 16.8f)
+                lineTo(14.8f, 18.2f)
+                lineTo(10.0f, 18.2f)
+                close()
+            }
+            // Верхний зажим с круглым отверстием.
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(10.3f, 2.2f)
+                lineTo(13.7f, 2.2f)
+                lineTo(14.4f, 3.6f)
+                lineTo(14.4f, 5.4f)
+                lineTo(9.6f, 5.4f)
+                lineTo(9.6f, 3.6f)
+                close()
+                moveTo(12.0f, 3.1f)
+                arcTo(0.8f, 0.8f, 0f, true, true, 11.99f, 3.1f)
+                close()
+            }
+        }
+    }
+
+    /** Технологии: чёткий 3-орбитный атом с плотными штрихами и ярким ядром. */
+    val TopTechAtom: ImageVector by lazy {
+        icon("TopTechAtom") {
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 2.15f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                // Горизонтальная орбита (0°)
+                moveTo(2.8f, 12.0f)
+                arcTo(9.2f, 3.85f, 0f, true, true, 21.2f, 12.0f)
+                arcTo(9.2f, 3.85f, 0f, true, true, 2.8f, 12.0f)
+                // Наклонная орбита (+60°)
+                moveTo(7.4f, 4.03f)
+                arcTo(9.2f, 3.85f, 60f, true, true, 16.6f, 19.97f)
+                arcTo(9.2f, 3.85f, 60f, true, true, 7.4f, 4.03f)
+                // Наклонная орбита (-60°)
+                moveTo(7.4f, 19.97f)
+                arcTo(9.2f, 3.85f, -60f, true, true, 16.6f, 4.03f)
+                arcTo(9.2f, 3.85f, -60f, true, true, 7.4f, 19.97f)
+            }
+            // Плотный центральный нуклон.
+            path(fill = SolidColor(Color.White)) {
+                moveTo(14.7f, 12.0f)
+                arcTo(2.7f, 2.7f, 0f, true, true, 9.3f, 12.0f)
+                arcTo(2.7f, 2.7f, 0f, true, true, 14.7f, 12.0f)
+                close()
+            }
+        }
+    }
+
+    /** Журнал: плотный блокнот с переплётными кольцами и вырезом вкладки. */
+    val TopJournal: ImageVector by lazy {
+        icon("TopJournal") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                // Основная обложка блокнота.
+                moveTo(7.6f, 3.2f)
+                lineTo(18.6f, 3.2f)
+                curveTo(19.9f, 3.2f, 20.8f, 4.1f, 20.8f, 5.4f)
+                lineTo(20.8f, 17.6f)
+                curveTo(20.8f, 18.8f, 19.9f, 19.6f, 18.6f, 19.6f)
+                lineTo(7.6f, 19.6f)
+                close()
+                // Светлый вырез-окошко заголовка.
+                moveTo(10.0f, 6.4f)
+                lineTo(18.0f, 6.4f)
+                lineTo(18.0f, 10.2f)
+                lineTo(10.0f, 10.2f)
+                close()
+            }
+            // Корешок и нижний срез страниц.
+            path(fill = SolidColor(Color.White)) {
+                moveTo(4.6f, 4.6f)
+                curveTo(4.6f, 3.7f, 5.3f, 3.2f, 6.2f, 3.2f)
+                lineTo(6.6f, 3.2f)
+                lineTo(6.6f, 19.6f)
+                lineTo(6.6f, 20.2f)
+                lineTo(19.8f, 20.2f)
+                lineTo(19.8f, 21.6f)
+                lineTo(6.2f, 21.6f)
+                curveTo(5.2f, 21.6f, 4.6f, 20.9f, 4.6f, 19.8f)
+                close()
+                // Три кольца переплёта слева.
+                moveTo(2.8f, 6.4f)
+                lineTo(6.2f, 6.4f)
+                lineTo(6.2f, 8.2f)
+                lineTo(2.8f, 8.2f)
+                close()
+                moveTo(2.8f, 11.1f)
+                lineTo(6.2f, 11.1f)
+                lineTo(6.2f, 12.9f)
+                lineTo(2.8f, 12.9f)
+                close()
+                moveTo(2.8f, 15.8f)
+                lineTo(6.2f, 15.8f)
+                lineTo(6.2f, 17.6f)
+                lineTo(2.8f, 17.6f)
+                close()
+            }
+        }
+    }
+
+    /** Настройки: массивная симметричная 8-зубчатая шестерёнка. */
+    val TopSettingsGear: ImageVector by lazy {
+        icon("TopSettingsGear") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(10.2f, 2.2f)
+                lineTo(13.8f, 2.2f)
+                lineTo(14.5f, 4.8f)
+                lineTo(16.1f, 5.5f)
+                lineTo(18.4f, 4.1f)
+                lineTo(20.9f, 6.6f)
+                lineTo(19.5f, 8.9f)
+                lineTo(20.2f, 10.5f)
+                lineTo(22.2f, 11.2f)
+                lineTo(22.2f, 13.8f)
+                lineTo(20.2f, 14.5f)
+                lineTo(19.5f, 16.1f)
+                lineTo(20.9f, 18.4f)
+                lineTo(18.4f, 20.9f)
+                lineTo(16.1f, 19.5f)
+                lineTo(14.5f, 20.2f)
+                lineTo(13.8f, 22.2f)
+                lineTo(10.2f, 22.2f)
+                lineTo(9.5f, 20.2f)
+                lineTo(7.9f, 19.5f)
+                lineTo(5.6f, 20.9f)
+                lineTo(3.1f, 18.4f)
+                lineTo(4.5f, 16.1f)
+                lineTo(3.8f, 14.5f)
+                lineTo(1.8f, 13.8f)
+                lineTo(1.8f, 11.2f)
+                lineTo(3.8f, 10.5f)
+                lineTo(4.5f, 8.9f)
+                lineTo(3.1f, 6.6f)
+                lineTo(5.6f, 4.1f)
+                lineTo(7.9f, 5.5f)
+                lineTo(9.5f, 4.8f)
+                close()
+                // Крупное чистое круглое отверстие по центру.
+                moveTo(15.7f, 12.2f)
+                arcTo(3.7f, 3.7f, 0f, true, true, 8.3f, 12.2f)
+                arcTo(3.7f, 3.7f, 0f, true, true, 15.7f, 12.2f)
+                close()
+            }
+        }
+    }
+
+    /** Поиск (ГАЛАКТИКА): плотная лупа в том же инструментальном весе. */
+    val TopSearch: ImageVector by lazy {
+        icon("TopSearch") {
+            path(
+                stroke = SolidColor(Color.White),
+                strokeLineWidth = 2.4f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(16.2f, 10.4f)
+                arcTo(5.8f, 5.8f, 0f, true, true, 4.6f, 10.4f)
+                arcTo(5.8f, 5.8f, 0f, true, true, 16.2f, 10.4f)
+                moveTo(14.9f, 14.9f)
+                lineTo(20.4f, 20.4f)
+            }
+        }
+    }
+
+    /** Закладки (ГАЛАКТИКА): плотный флажок закладки со звездой. */
+    val TopBookmark: ImageVector by lazy {
+        icon("TopBookmark") {
+            path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+                moveTo(5.4f, 3.0f)
+                lineTo(18.6f, 3.0f)
+                curveTo(19.3f, 3.0f, 19.8f, 3.5f, 19.8f, 4.2f)
+                lineTo(19.8f, 21.4f)
+                lineTo(12.0f, 17.6f)
+                lineTo(4.2f, 21.4f)
+                lineTo(4.2f, 4.2f)
+                curveTo(4.2f, 3.5f, 4.7f, 3.0f, 5.4f, 3.0f)
+                close()
+                // Звезда внутри закладки.
+                moveTo(12.0f, 6.2f)
+                lineTo(13.3f, 9.2f)
+                lineTo(16.5f, 9.6f)
+                lineTo(14.1f, 11.7f)
+                lineTo(14.8f, 14.9f)
+                lineTo(12.0f, 13.2f)
+                lineTo(9.2f, 14.9f)
+                lineTo(9.9f, 11.7f)
+                lineTo(7.5f, 9.6f)
+                lineTo(10.7f, 9.2f)
+                close()
+            }
+        }
+    }
+
     /** Контурная обводка иконки: 1.6dp в системе координат 24x24. */
     private fun ImageVector.Builder.strokePath(
         block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit,

@@ -622,16 +622,21 @@ fun SciFiTopBar(
         val shown = actions.take(maxActions)
         val count = shown.size.coerceAtLeast(1)
         val tbGap = (if (tbTune.gap >= 2f) tbTune.gap else tuner.topButtonsGapDp).coerceIn(2f, 12f)
-        // [V62e-7b] Компактнее по концептам: 6 кнопок ГАЛАКТИКИ не упираются в трапецию.
-        val maxButtonsW = (maxWDp * 0.38f).coerceAtLeast(140f)
+        // [V64g] Доступная ширина правого крыла между трапецией ресурсов и правым краем:
+        // плитки заполняют высоту крыла, но никогда не наезжают на центральные ресурсы.
+        val fixedResWidthDp = if (resTune.width > 0f) resTune.width else tuner.resTrapezoidMinWidthDp
+        val resVisualHalfDp = (fixedResWidthDp * resTune.bgScaleX.coerceIn(0.85f, 1.35f)) * 0.5f
+        val rightWingFreeDp = ((maxWDp * 0.5f) - resVisualHalfDp - 14f +
+            (tuner.topButtonsOffsetX + tbTune.offsetX).coerceAtLeast(0f)).coerceAtLeast(140f)
+        val maxButtonsW = minOf(maxWDp * 0.38f, rightWingFreeDp).coerceAtLeast(140f)
         val desiredBtnSize = if (tbTune.width > 0f) {
-            tbTune.width.coerceIn(32f, 56f)
+            tbTune.width.coerceIn(36f, 66f)
         } else if (tbTune.height > 0f) {
-            tbTune.height.coerceIn(32f, 56f)
+            tbTune.height.coerceIn(36f, 66f)
         } else {
-            minOf(tuner.topButtonsSizeDp, 52f) * tabsScale
-        }.coerceIn(32f, 56f)
-        val maxSlotBtnSize = ((maxButtonsW - tbGap * (count - 1)) / count).coerceIn(26f, 52f)
+            minOf(tuner.topButtonsSizeDp, 60f) * tabsScale
+        }.coerceIn(36f, 66f)
+        val maxSlotBtnSize = ((maxButtonsW - tbGap * (count - 1)) / count).coerceIn(32f, 64f)
         val btnSizeDp = minOf(desiredBtnSize, maxSlotBtnSize)
         val buttonsBlockWidthDp = btnSizeDp * count + tbGap * (count - 1)
 
@@ -768,37 +773,36 @@ fun SciFiTopBar(
 
         val buttonsPlaceables = subcompose("buttons") {
             // @LOCKED(id=top-right-buttons)
-            // [V62e-6b] Наклонные параллелограммы по концептам 140462 / 140463:
-            // скос ~17° влево (`\` слева и справа) в угол трапеции ресурсов,
-            // тёмно-синее стекло #142C40 -> #0A1826, рамка #346280, светлые
-            // иконки #DFF2FC и компактный коралловый индикатор #FF4D4F.
-            val tpBtnShape = remember(btnSizeDp) {
-                val slantDp = (btnSizeDp * 0.30f).dp
-                object : Shape {
-                    override fun createOutline(
-                        size: Size,
-                        layoutDirection: LayoutDirection,
-                        density: Density,
-                    ): Outline {
-                        val s = with(density) { slantDp.toPx() }.coerceAtMost(size.width * 0.38f)
-                        val path = Path().apply {
-                            moveTo(0f, 0f)
-                            lineTo(size.width - s, 0f)
-                            lineTo(size.width, size.height)
-                            lineTo(s, size.height)
-                            close()
-                        }
-                        return Outline.Generic(path)
-                    }
-                }
+            // [V64g] Крупные раздельные стеклянные плитки Visor HUD по концепту
+            // `Concept — Visor HUD (Star System)`: квадрат со скруглением,
+            // тёмное полупрозрачное стекло, заметная холодная цианово-стальная
+            // рамка, деликатный верхний блик, единые яркие инструментальные глифы
+            // (#EAF5FF) и необрезаемые светящиеся оранжево-красные точки уведомлений.
+            val tpBtnShape = remember { RoundedCornerShape(8.dp) }
+            val tpBgA = (0.90f * tbTune.bgAlpha.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+            val tpBorderA = tbTune.borderAlpha.coerceIn(0f, 1f).let { if (it < 0.05f) 0.88f else it }
+            val tpIconTint = Color(0xFFEAF5FF)
+            val tpIconActiveTint = Color(0xFFF5FAFF)
+            val tpGlassTop = Color(0xFF153046)
+            val tpGlassBottom = Color(0xFF0A1928)
+            val tpGlassActiveTop = Color(0xFF1B405C)
+            val tpGlassActiveBottom = Color(0xFF0E2336)
+            val tpBorderTop = Color(0xFF5CB0D0)
+            val tpBorderBottom = Color(0xFF2D6582)
+            val tpBorderActiveTop = Color(0xFF7AE8FF)
+            val tpBorderActiveBottom = Color(0xFF38BDF8)
+            val tpBadgeCore = Color(0xFFFF5236)
+            val tpBadgeGlow = Color(0xFFFF6A3D)
+            val tpBadgeSpec = Color(0xFFFFD8C2)
+            fun topActionVector(@DrawableRes icon: Int): ImageVector? = when (icon) {
+                HudAssets.TopQuest -> VisorIcons.TopContracts
+                HudAssets.TopAtom -> VisorIcons.TopTechAtom
+                HudAssets.TopLog -> VisorIcons.TopJournal
+                HudAssets.TopSettings -> VisorIcons.TopSettingsGear
+                HudAssets.TopSearch -> VisorIcons.TopSearch
+                HudAssets.TopBookmark -> VisorIcons.TopBookmark
+                else -> null
             }
-            val tpBgA = (0.88f * tbTune.bgAlpha.coerceIn(0f, 1f)).coerceIn(0f, 1f)
-            val tpBorderA = tbTune.borderAlpha.coerceIn(0f, 1f).let { if (it < 0.05f) 0.90f else it }
-            val tpIconTint = Color(0xFFDFF2FC)
-            val tpGlassTop = Color(0xFF142C40)
-            val tpGlassBottom = Color(0xFF0A1826)
-            val tpBorder = Color(0xFF346280)
-            val tpCoral = Color(0xFFFF4D4F)
             Box(
                 Modifier
                     .width(buttonsBlockWidthDp.dp)
@@ -808,6 +812,7 @@ fun SciFiTopBar(
                         y = (tuner.topButtonsOffsetY + tbTune.offsetY).dp,
                     )
                     .graphicsLayer {
+                        clip = false
                         alpha = tbTune.alpha
                         val s = tbTune.effScale(tuner)
                         scaleX = s
@@ -816,10 +821,10 @@ fun SciFiTopBar(
                     .tunerTarget(TunerTarget.TOP_BUTTONS),
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                val iconSizeDp = ((btnSizeDp * 0.44f).coerceIn(16f, 32f) * tbTune.iconScale).dp
+                val iconSizeDp = ((btnSizeDp * 0.56f).coerceIn(22f, 38f) * tbTune.iconScale).dp
                 Row(
-                    modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(tbGap.dp, Alignment.End),
                 ) {
                     shown.forEach { action ->
@@ -827,48 +832,85 @@ fun SciFiTopBar(
                             onClick = action.onClick,
                             modifier = Modifier
                                 .size(btnSizeDp.dp)
-                                .tunerGlow(
-                                    if (action.active) maxOf(tbTune.glowAlpha, 0.35f) else tbTune.glowAlpha,
-                                    4f,
-                                    6f,
-                                )
-                                .clip(tpBtnShape)
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            tpGlassTop.copy(alpha = tpBgA),
-                                            tpGlassBottom.copy(alpha = tpBgA),
-                                        ),
-                                    ),
-                                    tpBtnShape,
-                                )
-                                .border(1.dp, tpBorder.copy(alpha = tpBorderA), tpBtnShape)
-                                .drawBehind {
-                                    // Лёгкий светлый блик по верхней кромке.
-                                    val y = 1.2.dp.toPx()
-                                    drawLine(
-                                        Brush.horizontalGradient(
-                                            listOf(
-                                                Color.Transparent,
-                                                tpIconTint.copy(alpha = 0.42f),
-                                                Color.Transparent,
-                                            ),
-                                        ),
-                                        Offset(size.width * 0.14f, y),
-                                        Offset(size.width * 0.74f, y),
-                                        strokeWidth = 1.dp.toPx(),
-                                    )
-                                    if (action.active) {
-                                        drawLine(
-                                            tpIconTint.copy(alpha = 0.75f),
-                                            Offset(size.width * 0.30f, size.height - 1.5.dp.toPx()),
-                                            Offset(size.width * 0.92f, size.height - 1.5.dp.toPx()),
-                                            strokeWidth = 1.5.dp.toPx(),
-                                        )
-                                    }
-                                },
+                                .graphicsLayer { clip = false },
                             contentAlignment = Alignment.Center,
                         ) {
+                            // Стеклянная подложка плитки: клип только здесь,
+                            // чтобы свечение бейджа на углу рамки не обрезалось.
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .tunerGlow(
+                                        if (action.active) maxOf(tbTune.glowAlpha, 0.42f) else tbTune.glowAlpha,
+                                        5f,
+                                        8f,
+                                    )
+                                    .clip(tpBtnShape)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                (if (action.active) tpGlassActiveTop else tpGlassTop).copy(alpha = tpBgA),
+                                                (if (action.active) tpGlassActiveBottom else tpGlassBottom).copy(alpha = tpBgA),
+                                            ),
+                                        ),
+                                        tpBtnShape,
+                                    )
+                                    .drawBehind {
+                                        // Мягкое верхнее внутреннее свечение стекла.
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                colors = listOf(
+                                                    (if (action.active) tpBorderActiveTop else tpIconTint)
+                                                        .copy(alpha = if (action.active) 0.24f else 0.14f),
+                                                    Color.Transparent,
+                                                ),
+                                                startY = 0f,
+                                                endY = size.height * 0.48f,
+                                            ),
+                                        )
+                                        // Деликатный верхний блик по кромке плитки.
+                                        val topY = 1.2.dp.toPx()
+                                        drawLine(
+                                            Brush.horizontalGradient(
+                                                listOf(
+                                                    Color.Transparent,
+                                                    tpIconTint.copy(alpha = if (action.active) 0.68f else 0.46f),
+                                                    Color.Transparent,
+                                                ),
+                                            ),
+                                            Offset(size.width * 0.14f, topY),
+                                            Offset(size.width * 0.86f, topY),
+                                            strokeWidth = 1.1.dp.toPx(),
+                                        )
+                                        // Тонкий нижний рефлекс; для активной кнопки ярче.
+                                        val botY = size.height - 1.3.dp.toPx()
+                                        drawLine(
+                                            Brush.horizontalGradient(
+                                                listOf(
+                                                    Color.Transparent,
+                                                    (if (action.active) tpBorderActiveTop else tpBorderTop)
+                                                        .copy(alpha = if (action.active) 0.82f else 0.24f),
+                                                    Color.Transparent,
+                                                ),
+                                            ),
+                                            Offset(size.width * 0.18f, botY),
+                                            Offset(size.width * 0.82f, botY),
+                                            strokeWidth = if (action.active) 1.6.dp.toPx() else 1.0.dp.toPx(),
+                                        )
+                                    }
+                                    .border(
+                                        width = if (action.active) 1.6.dp else 1.35.dp,
+                                        brush = Brush.verticalGradient(
+                                            listOf(
+                                                (if (action.active) tpBorderActiveTop else tpBorderTop)
+                                                    .copy(alpha = tpBorderA),
+                                                (if (action.active) tpBorderActiveBottom else tpBorderBottom)
+                                                    .copy(alpha = tpBorderA),
+                                            ),
+                                        ),
+                                        shape = tpBtnShape,
+                                    ),
+                            )
                             Row(
                                 Modifier
                                     .graphicsLayer {
@@ -876,7 +918,7 @@ fun SciFiTopBar(
                                         translationY = tbTune.contentOffsetY.dp.toPx()
                                     }
                                     .padding(
-                                        horizontal = (4f + tbTune.paddingH).coerceAtLeast(0f).dp,
+                                        horizontal = (3f + tbTune.paddingH).coerceAtLeast(0f).dp,
                                         vertical = tbTune.paddingV.coerceAtLeast(0f).dp,
                                     ),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -886,13 +928,23 @@ fun SciFiTopBar(
                                     x = tbTune.iconOffsetX.dp,
                                     y = tbTune.iconOffsetY.dp,
                                 )
-                                if (action.untinted) {
+                                val vectorIcon = topActionVector(action.icon)
+                                val glyphColor = if (action.active) tpIconActiveTint else tpIconTint
+                                if (vectorIcon != null) {
+                                    VisorIcon(
+                                        imageVector = vectorIcon,
+                                        tint = glyphColor,
+                                        size = iconSizeDp,
+                                        modifier = iconModifier,
+                                        contentDescription = defaultHudAssetContentDescription(action.icon),
+                                    )
+                                } else if (action.untinted) {
                                     HudAssetIcon(action.icon, iconSizeDp, iconModifier)
                                 } else {
                                     HudGlyph(
                                         action.icon,
                                         iconSizeDp,
-                                        if (action.active) HudTokens.BorderActive else tpIconTint,
+                                        glyphColor,
                                         iconModifier,
                                     )
                                 }
@@ -900,7 +952,7 @@ fun SciFiTopBar(
                                     ChromeLabel(
                                         it,
                                         HudType.Tab,
-                                        color = tpIconTint,
+                                        color = glyphColor,
                                         scale = labelText * tbTune.textScale,
                                         modifier = Modifier.offset(
                                             x = tbTune.textOffsetX.dp,
@@ -909,25 +961,46 @@ fun SciFiTopBar(
                                     )
                                 }
                             }
-                            // Компактный коралловый индикатор с мягким ореолом
-                            // вместо крупного красного кружка с цифрой.
+                            // Выразительный оранжево-красный индикатор с мягким
+                            // свечением на правом верхнем углу рамки без обрезки clip.
                             if (action.counter != null || action.alert) {
-                                Box(
+                                Canvas(
                                     Modifier
                                         .align(Alignment.TopEnd)
-                                        .padding(top = 3.dp, end = 7.dp)
-                                        .size(14.dp),
-                                    contentAlignment = Alignment.Center,
+                                        .offset(x = 2.5.dp, y = (-2.5).dp)
+                                        .size(18.dp)
+                                        .graphicsLayer { clip = false },
                                 ) {
-                                    Box(
-                                        Modifier
-                                            .size(14.dp)
-                                            .background(tpCoral.copy(alpha = 0.28f), CircleShape),
+                                    val c = Offset(size.width * 0.5f, size.height * 0.5f)
+                                    val haloR = size.minDimension * 0.50f
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            colorStops = arrayOf(
+                                                0.0f to tpBadgeGlow.copy(alpha = 0.62f),
+                                                0.55f to tpBadgeGlow.copy(alpha = 0.24f),
+                                                1.0f to Color.Transparent,
+                                            ),
+                                            center = c,
+                                            radius = haloR,
+                                        ),
+                                        radius = haloR,
+                                        center = c,
                                     )
-                                    Box(
-                                        Modifier
-                                            .size(7.dp)
-                                            .background(tpCoral, CircleShape),
+                                    val dotR = 4.3.dp.toPx()
+                                    drawCircle(
+                                        color = tpGlassBottom.copy(alpha = 0.85f),
+                                        radius = dotR + 1.0.dp.toPx(),
+                                        center = c,
+                                    )
+                                    drawCircle(
+                                        color = tpBadgeCore,
+                                        radius = dotR,
+                                        center = c,
+                                    )
+                                    drawCircle(
+                                        color = tpBadgeSpec.copy(alpha = 0.78f),
+                                        radius = 1.4.dp.toPx(),
+                                        center = Offset(c.x - 1.2.dp.toPx(), c.y - 1.2.dp.toPx()),
                                     )
                                 }
                             }
@@ -940,7 +1013,6 @@ fun SciFiTopBar(
 
         // [V62e-1] Полоса ресурсов неподвижна: фиксированная ширина в dp и
         // привязка к верху общего Box. Ширина правого блока кнопок на неё не влияет.
-        val fixedResWidthDp = if (resTune.width > 0f) resTune.width else tuner.resTrapezoidMinWidthDp
         val actualResPx = fixedResWidthDp.dp.roundToPx().coerceAtLeast(1)
         val actualResDp = fixedResWidthDp.dp
         val compactScale = 1f

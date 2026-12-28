@@ -297,9 +297,9 @@ data class HudTunerConfig(
         iconScale = 1.50f, textScale = 1f, useAsset = true,
     ),
     val topRightButtons: HudElementTune = HudElementTune(
-        offsetX = 33f, offsetY = 5f, scale = 0.86f, alpha = 1f,
-        bgAlpha = 1f, borderAlpha = 0f, glowAlpha = 0f,
-        iconScale = 1f, textScale = 1f, gap = 5f, useAsset = true,
+        offsetX = 12f, offsetY = 0f, scale = 1f, alpha = 1f,
+        bgAlpha = 0.92f, borderAlpha = 0.88f, glowAlpha = 0.16f,
+        iconScale = 1f, textScale = 1f, gap = 7f, useAsset = true,
     ),
     val dockOrb: HudElementTune = HudElementTune(
         offsetX = 0f, offsetY = 45f, width = 0f, height = 0f, scale = 1f,
@@ -812,11 +812,11 @@ object HudTunerPrefs {
     private const val KEY_DEFAULTS_VERSION = "hud_tuner_defaults_version"
 
     /**
-     * [V59a] Версия дефолтов тюнера. Старые сохранённые значения сбрасываются,
-     * чтобы реальные пропорции Planet Base в сетке `referenceHeight = 640f`
+     * [V64g] Версия дефолтов тюнера. Старые сохранённые значения сбрасываются,
+     * чтобы обновлённые пропорции правого верхнего блока Visor HUD
      * применились без ручной чистки настроек.
      */
-    const val DEFAULTS_VERSION = 13
+    const val DEFAULTS_VERSION = 14
 
     fun load(context: Context): HudTunerConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

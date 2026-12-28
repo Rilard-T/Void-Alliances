@@ -140,3 +140,57 @@ fun HudIconsPreview() {
         }
     }
 }
+
+@Composable
+private fun SciFiTopBarPreviewContent(maxActions: Int = 4) {
+    HudOverlay(
+        topCenter = {
+            SciFiTopBar(
+                contextLabel = "СИСТЕМА · SOL",
+                playerTitle = "COMMANDER · Веспера",
+                resources = listOf(
+                    HudChromeResource(HudAssets.ResMetal, "999.9K", "MTL", untinted = true),
+                    HudChromeResource(HudAssets.ResGas, "845.2K", "GAS", untinted = true),
+                    HudChromeResource(HudAssets.ResCrystal, "512.4K", "CRY", untinted = true),
+                    HudChromeResource(HudAssets.ResVc, "9999", "VC", HudTokens.BadgeAmber, untinted = true),
+                ),
+                actions = buildList {
+                    add(HudChromeAction(HudAssets.TopQuest, onClick = {}, alert = true, counter = "3", untinted = true))
+                    add(HudChromeAction(HudAssets.TopAtom, onClick = {}, active = false, untinted = true))
+                    add(HudChromeAction(HudAssets.TopLog, onClick = {}, alert = true, untinted = true))
+                    if (maxActions > 4) {
+                        add(HudChromeAction(HudAssets.TopSearch, onClick = {}, untinted = true))
+                        add(HudChromeAction(HudAssets.TopBookmark, onClick = {}, untinted = true))
+                    }
+                    add(HudChromeAction(HudAssets.TopSettings, onClick = {}, untinted = true))
+                },
+                showSigma = true,
+                maxActions = maxActions,
+            )
+        },
+    )
+}
+
+@Preview(
+    name = "V64g SciFiTopBar 800x360 · fontScale 1.0",
+    device = "spec:width=800dp,height=360dp",
+    fontScale = 1.0f,
+    showBackground = true,
+    backgroundColor = 0xFF040913,
+)
+@Composable
+fun SciFiTopBarPreview100() {
+    SciFiTopBarPreviewContent(maxActions = 4)
+}
+
+@Preview(
+    name = "V64g SciFiTopBar 800x360 · fontScale 1.3",
+    device = "spec:width=800dp,height=360dp",
+    fontScale = 1.3f,
+    showBackground = true,
+    backgroundColor = 0xFF040913,
+)
+@Composable
+fun SciFiTopBarPreview130() {
+    SciFiTopBarPreviewContent(maxActions = 4)
+}
