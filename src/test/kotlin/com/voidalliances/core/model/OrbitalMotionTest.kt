@@ -1,8 +1,17 @@
 package com.voidalliances.core.model
 
+import com.voidalliances.core.economy.EventSpawnRules
+import com.voidalliances.core.server.GameStateSeed
+import com.voidalliances.core.server.LocalAuthoritativeServer
+import kotlinx.serialization.encodeToString
+import java.io.File
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class OrbitalMotionTest {
 
@@ -110,5 +119,112 @@ class OrbitalMotionTest {
         assertEquals(expected, delta, 1e-4)
         // Припаркованный флот не должен обгонять планету на её орбите.
         assertEquals(true, OrbitalMotion.PATROL_ANGULAR_SPEED <= OrbitalMotion.ANGULAR_SPEED)
+    }
+
+    @Test
+    fun `vega drift planets are spread across distinct orbital sectors without collinear parade`() {
+        val now = 1_700_000_000_000L
+        val state = GameStateSeed.newGame(now)
+        val vegaPlanets = state.planets.filter { it.systemId == "system_vega" }
+        assertEquals(4, vegaPlanets.size)
+
+        val anglesA = vegaPlanets.map { OrbitalMotion.systemPlanetPhaseRad(it, vegaPlanets) }
+        val anglesB = vegaPlanets.map { OrbitalMotion.systemPlanetPhaseRad(it, vegaPlanets) }
+        assertEquals(anglesA, anglesB)
+
+        val quadrants = anglesA.map { (Math.toDegrees(it) / 90.0).toInt() % 4 }.toSet()
+        assertEquals(4, quadrants.size, "Все 4 планеты VEGA DRIFT должны занимать 4 разных квадранта: $anglesA")
+
+        for (i in anglesA.indices) {
+            for (j in i + 1 until anglesA.size) {
+                val sepDeg = Math.toDegrees(OrbitalMotion.angularDistanceRad(anglesA[i], anglesA[j]))
+                assertTrue(sepDeg >= 60.0, "Угловой разнос между ${vegaPlanets[i].id} и ${vegaPlanets[j].id} слишком мал: $sepDeg°")
+            }
+        }
+
+        // Проверяем, что внутренние орбиты (rank 0 и rank 1) не выстраиваются в коллинеарную линию 180°.
+        val sorted = vegaPlanets.sortedWith(compareBy<Planet> { it.orbit }.thenBy { it.id })
+        val innerSepDeg = Math.toDegrees(
+            OrbitalMotion.angularDistanceRad(
+                OrbitalMotion.systemPlanetPhaseRad(sorted[0], vegaPlanets),
+                OrbitalMotion.systemPlanetPhaseRad(sorted[1], vegaPlanets),
+            )
+        )
+        assertTrue(
+            abs(innerSepDeg - 180.0) >= 15.0,
+            "Внутренние планеты VEGA DRIFT не должны образовывать линию 180° через звезду (получено $innerSepDeg°)",
+        )
+    }
+
+    @Test
+    fun `sol preserves 180-degree separation between vesta outpost and umbra reach`() {
+        val now = 1_700_000_000_000L
+        val state = GameStateSeed.newGame(now)
+        val solPlanets = state.planets.filter { it.systemId == "system_sol" }
+        val vesta = solPlanets.first { it.id == "planet_vesta" }
+        val umbra = solPlanets.first { it.id == "planet_sol_umbra" }
+
+        val sepDeg = Math.toDegrees(
+            OrbitalMotion.angularDistanceRad(
+                OrbitalMotion.systemPlanetPhaseRad(vesta, solPlanets),
+                OrbitalMotion.systemPlanetPhaseRad(umbra, solPlanets),
+            )
+        )
+        assertTrue(sepDeg >= 165.0, "Орбиты VESTA OUTPOST и UMBRA REACH должны оставаться разведены ~180° (получено $sepDeg°)")
+    }
+
+    @Test
+    fun `seed has no legacy Krios planet names and legacy JSON save migrates Krios 1 to Xylar 1`() {
+        val now = 1_700_000_000_000L
+        val seeded = GameStateSeed.newGame(now)
+        assertTrue(
+            seeded.planets.none {
+                it.name.contains("krios", ignoreCase = true) || it.name.contains("kryos", ignoreCase = true)
+            },
+            "Актуальный сид не должен содержать рудиментарных имён планет Krios/Kryos",
+        )
+
+        val json = LocalAuthoritativeServer.DEFAULT_JSON
+        val legacyPlanets = seeded.planets.mapIndexed { idx, planet ->
+            when (idx) {
+                0 -> planet.copy(name = "Krios 1")
+                1 -> planet.copy(name = "KRIOS 1")
+                else -> planet
+            }
+        }
+        val legacyState = seeded.copy(planets = legacyPlanets)
+        val tmpFile = File.createTempFile("void_alliances_legacy_krios_", ".json")
+        try {
+            tmpFile.writeText(json.encodeToString(legacyState))
+            val firstServer = LocalAuthoritativeServer(storageFile = tmpFile, clock = { now })
+            val firstState = firstServer.state.value
+            assertEquals("Xylar 1", firstState.planets[0].name)
+            assertEquals("XYLAR 1", firstState.planets[1].name)
+            assertFalse(firstState.planets.any { it.name.contains("krios", ignoreCase = true) })
+
+            val secondServer = LocalAuthoritativeServer(storageFile = tmpFile, clock = { now })
+            assertEquals(firstState.planets.map { it.name }, secondServer.state.value.planets.map { it.name })
+        } finally {
+            tmpFile.delete()
+        }
+    }
+
+    @Test
+    fun `anomaly angle generator never returns exact zero reserved for legacy seeds`() {
+        val now = 1_700_000_000_000L
+        val seeded = GameStateSeed.newGame(now)
+        val planets = seeded.planets.filter { it.systemId == "system_sol" }
+        for (seed in 0L until 50L) {
+            val spot = EventSpawnRules.pickSpot(
+                systemId = "system_sol",
+                planets = planets,
+                anomalies = emptyList(),
+                now = now,
+                seed = seed,
+            )
+            assertNotNull(spot)
+            assertNotEquals(0.0, spot.angleRad, "Угол аномалии не должен быть ровно 0.0 (зарезервировано под legacy-сиды)")
+            assertEquals(spot.angleRad, OrbitalMotion.staticAnomalyAngleRad(0, "a", spot.angleRad))
+        }
     }
 }

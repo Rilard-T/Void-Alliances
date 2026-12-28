@@ -1079,41 +1079,43 @@ fun VoidAlliancesApp(
                             selectedSlotId == null && selectedAnomalyId == null
                         val mapLabelsAlpha by animateFloatAsState(
                             targetValue = if (showMapLabels) 1f else 0f,
-                            animationSpec = tween(durationMillis = if (showMapLabels) 140 else 180),
+                            animationSpec = tween(durationMillis = if (showMapLabels) 110 else 150),
                             label = "systemMapLabelsAlpha",
                         )
-                        if (mapLabelsAlpha > 0.01f) {
-                            SystemMapLayer(
-                                state = uiState,
-                                accent = accent,
-                                systemId = activeSystemId,
-                                onPlanet = { planet -> onPlanetFromMap(planet) },
-                                onAnomaly = { anomaly ->
-                                    clearSelection()
-                                    selectedAnomalyId = anomaly.id
-                                },
-                                onMission = { mission ->
-                                    clearSelection()
-                                    selectedMissionId = mission.missionId
-                                },
-                                onStationedFleet = { planet ->
-                                    clearSelection()
-                                    selectedStationedFleetPlanetId = planet.id
-                                },
-                                projection = labelProjection,
-                                backdrop = false,
-                                selectedAnomalyId = selectedAnomalyId,
-                                selectedMissionId = selectedMissionId,
-                                selectedStationedFleetPlanetId = selectedStationedFleetPlanetId,
-                                showLabels = true,
-                                labelInsets = safeInsets,
-                                now = now,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer { alpha = mapLabelsAlpha }
-                                    .zIndex(2.1f),
-                            )
-                        }
+                        // [V63c-02] Держим SystemMapLayer смонтированным на всём протяжении
+                        // `MapScale.SYSTEM`, чтобы `rememberProjectionFrame(labelProjection)`
+                        // оставался тёплым при выходе из `БАЗЫ` без пропадания пинов на 1–2 кадра.
+                        val effectiveLabelsAlpha = if (showMapLabels) maxOf(mapLabelsAlpha, 0.25f) else mapLabelsAlpha
+                        SystemMapLayer(
+                            state = uiState,
+                            accent = accent,
+                            systemId = activeSystemId,
+                            onPlanet = { planet -> onPlanetFromMap(planet) },
+                            onAnomaly = { anomaly ->
+                                clearSelection()
+                                selectedAnomalyId = anomaly.id
+                            },
+                            onMission = { mission ->
+                                clearSelection()
+                                selectedMissionId = mission.missionId
+                            },
+                            onStationedFleet = { planet ->
+                                clearSelection()
+                                selectedStationedFleetPlanetId = planet.id
+                            },
+                            projection = labelProjection,
+                            backdrop = false,
+                            selectedAnomalyId = selectedAnomalyId,
+                            selectedMissionId = selectedMissionId,
+                            selectedStationedFleetPlanetId = selectedStationedFleetPlanetId,
+                            showLabels = showMapLabels || mapLabelsAlpha > 0.01f,
+                            labelInsets = safeInsets,
+                            now = now,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = effectiveLabelsAlpha }
+                                .zIndex(2.1f),
+                        )
                         if (visorVisible && approachPlanetId == null && !planetDepartureActive &&
                             pendingRemoteExitId == null && (!overlayOpen || selectedAnomalyId != null)
                         ) {

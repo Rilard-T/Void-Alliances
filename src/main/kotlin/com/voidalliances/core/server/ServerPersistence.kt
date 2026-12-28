@@ -13,6 +13,23 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 
+private val LEGACY_KRIOS_PREFIX = Regex("^(?:krios|kryos)\\b", RegexOption.IGNORE_CASE)
+
+/**
+ * [V63c-02] Мягкая идемпотентная миграция устаревшего имени планет `Krios`/`Kryos`
+ * (рудимент до рефакторинга Kryos → Xylar Hive) с сохранением регистра и суффикса.
+ */
+internal fun sanitizeLegacyPlanetName(name: String): String {
+    val match = LEGACY_KRIOS_PREFIX.find(name) ?: return name
+    val token = match.value
+    val replacement = when {
+        token.all { !it.isLetter() || it.isUpperCase() } -> "XYLAR"
+        token.first().isUpperCase() -> "Xylar"
+        else -> "xylar"
+    }
+    return replacement + name.substring(match.range.last + 1)
+}
+
 internal fun loadOrSeed(
     storageFile: File?,
     json: Json,
@@ -66,13 +83,16 @@ internal fun loadOrSeed(
         }
     }
     // Гарантируем наличие выделенного орбитального слота обороны на базах игрока даже в старых сейвах.
+    // [V63c-02] Попутно мягко мигрируем устаревшие имена планет `Krios 1` / `Kryos 1` → `Xylar 1`.
     val updatedPlanets = loaded.planets.map { planet ->
-        if (planet.ownerId == loaded.player.id) {
+        val migratedName = sanitizeLegacyPlanetName(planet.name)
+        val renamed = if (migratedName != planet.name) planet.copy(name = migratedName) else planet
+        if (renamed.ownerId == loaded.player.id) {
             // Собственные планеты всегда должны иметь полную сетку застройки:
             // без этого на захваченной или старой колонии нельзя ничего построить.
-            planet.ensureBuildingSlots()
+            renamed.ensureBuildingSlots()
         } else {
-            planet
+            renamed
         }
     }
     // Миграция старых сейвов: раньше разведка летала обычным маршрутом

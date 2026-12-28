@@ -1,6 +1,9 @@
 package com.voidalliances.core.model
 
+import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
@@ -34,6 +37,55 @@ object OrbitalMotion {
      */
     fun staticAngleRad(index: Int, planetId: String): Double =
         index * 1.37 + planetId.hashCode() * 0.013
+
+    /** Приводит угол в радианах к диапазону `[0, 2*PI)`. */
+    fun normalizeAngleRad(angle: Double): Double {
+        val twoPi = 2.0 * PI
+        var value = angle % twoPi
+        if (value < 0.0) value += twoPi
+        return value
+    }
+
+    /** Кратчайшее угловое расстояние между двумя углами в радианах `[0, PI]`. */
+    fun angularDistanceRad(a: Double, b: Double): Double {
+        val twoPi = 2.0 * PI
+        val diff = abs(normalizeAngleRad(a) - normalizeAngleRad(b))
+        return min(diff, twoPi - diff)
+    }
+
+    /**
+     * [V63c-02] Детерминированный фазовый угол планеты на 3D-орбите системы:
+     * единый источник правды для `core/` и `StarSystemRenderer.kt`.
+     *
+     * - Для 4 планет (`SOL`, `VEGA DRIFT`) ломает коллинеарный «парад планет»
+     *   на паре `rank 0 / rank 1` (`0°` и `158°`), но сохраняет строгий разнос
+     *   **180°** между `rank 2` и `rank 3` (`VESTA OUTPOST` ↔ `UMBRA REACH`, `58ee3cc`).
+     * - Для 5+ планет (`ORION SPUR`) чередует противоположные сектора.
+     */
+    fun systemPlanetPhaseRad(planet: Planet, systemPlanets: List<Planet>): Double {
+        val sorted = systemPlanets.sortedWith(compareBy<Planet> { it.orbit }.thenBy { it.id })
+        val count = sorted.size.coerceAtLeast(1)
+        val rank = sorted.indexOfFirst { it.id == planet.id }.takeIf { it >= 0 } ?: 0
+        val sysHash = (planet.systemId.hashCode() and 0x7fffffff) % 100
+        val baseOffset = 0.34 + (sysHash / 100.0) * 0.38
+        val sectorAngle = when {
+            count <= 1 -> 0.0
+            count == 2 -> PI * rank
+            count == 3 -> (2.0 * PI / 3.0) * rank
+            count == 4 -> when (rank) {
+                0 -> 0.0
+                1 -> Math.toRadians(158.0)
+                2 -> Math.toRadians(92.0)
+                else -> Math.toRadians(272.0)
+            }
+            else -> {
+                val slot = (rank / 2) + if (rank % 2 == 0) 0 else (count + 1) / 2
+                slot * (2.0 * PI / count)
+            }
+        }
+        val jitter = (((planet.id.hashCode() and 0x7fffffff) % 17) - 8) * 0.01
+        return normalizeAngleRad(baseOffset + sectorAngle + jitter)
+    }
 
     /**
      * Неподвижный угол сигнала/аномалии на карте системы (без орбитального

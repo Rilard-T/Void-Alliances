@@ -809,6 +809,11 @@ fun SystemMapLayer(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val maxW = maxWidth
         val maxH = maxHeight
+        // [V63c-02] Безопасная нижняя зона над фиксированным доком `ГАЛАКТИКА | СИСТЕМА | ИМПЕРИЯ`,
+        // чтобы подписи нижних орбит (напр. `BELLONA 5` / `ORION 5`) не уходили под док.
+        val hudRefScale = (maxH.value / 640f).coerceIn(0.55f, 1.25f)
+        val dockSafeBottomDp = (128f * hudRefScale).dp.coerceIn(76.dp, 134.dp)
+        val safeLabelMaxTop = (maxH - dockSafeBottomDp - 26.dp).coerceAtLeast(58.dp)
 
         if (backdrop) {
             Canvas(Modifier.fillMaxSize()) {
@@ -862,7 +867,7 @@ fun SystemMapLayer(
 
             /** Ставит метку в свободное место: исходная точка, выше или ниже подписи. */
             fun freeMarkerTop(desiredTop: Dp, left: Dp, width: Dp, height: Dp): Dp {
-                val maxTop = (maxH - height - 3.dp).coerceAtLeast(3.dp)
+                val maxTop = (maxH - dockSafeBottomDp - height).coerceAtLeast(3.dp)
                 fun fits(top: Dp): Boolean =
                     planetLabelRects.none { it.overlaps(markerRect(top, left, width, height)) }
                 var top = desiredTop.coerceIn(3.dp, maxTop)
@@ -945,7 +950,7 @@ fun SystemMapLayer(
                 } else {
                     rightStartX
                 }
-                val baseLabelTop = posY - 12.dp
+                val baseLabelTop = (posY - 12.dp).coerceIn(58.dp, safeLabelMaxTop)
                 var labelTop = baseLabelTop
                 var labelAttempts = 0
                 while (
@@ -960,12 +965,18 @@ fun SystemMapLayer(
                             }
                         )
                 ) {
-                    val step = if (labelAttempts % 2 == 0) -1 else 1
+                    val preferredStep = if (labelAttempts % 2 == 0) -1 else 1
                     val mag = (labelAttempts / 2 + 1) * 22f
-                    labelTop = baseLabelTop + (step * mag).dp
+                    val rawCandidate = baseLabelTop + (preferredStep * mag).dp
+                    val candidateTop = if (rawCandidate > safeLabelMaxTop) {
+                        baseLabelTop - mag.dp
+                    } else {
+                        rawCandidate
+                    }
+                    labelTop = candidateTop.coerceIn(58.dp, safeLabelMaxTop)
                     labelAttempts++
                 }
-                val clampedTop = labelTop.coerceIn(58.dp, (maxH - 68.dp).coerceAtLeast(58.dp))
+                val clampedTop = labelTop.coerceIn(58.dp, safeLabelMaxTop)
                 placedLabelSpots += anchorX to clampedTop
                 planetLabelRects += markerRect(clampedTop, occupiedLeft, 110.dp, 24.dp)
                 // [V63d] Резервируем экранный диск самой планеты, чтобы бейдж
@@ -1323,7 +1334,7 @@ fun SystemMapLayer(
                 }
                 val fleetMarkerY = freeMarkerTop(
                     desiredTop = (desiredCenterY - 18.dp)
-                        .coerceIn(48.dp, (maxH - 82.dp).coerceAtLeast(48.dp)),
+                        .coerceIn(48.dp, (maxH - dockSafeBottomDp - 36.dp).coerceAtLeast(48.dp)),
                     left = fleetMarkerX - 32.dp,
                     width = 64.dp,
                     height = 36.dp,
@@ -3952,7 +3963,7 @@ private fun PreviewGalaxyMap800x360() {
     val systems = listOf(
         StarSystem("s1", "Helios", -24.0, -8.0),
         StarSystem("s2", "Vega Port", -18.0, 4.0),
-        StarSystem("s3", "Krios", -10.0, -14.0),
+        StarSystem("s3", "Xylar", -10.0, -14.0),
         StarSystem("s4", "Tarsis", -4.0, 2.0),
         StarSystem("s5", "Nyx Gate", 6.0, -10.0),
         StarSystem("s6", "Orion Spur", 12.0, 6.0),
