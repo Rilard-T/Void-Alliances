@@ -157,6 +157,9 @@ object OtaAssets : OtaAssetSource {
 
     /** Fire-and-forget background check used at startup and by the settings button. */
     fun checkForUpdates(scope: CoroutineScope) {
+        if (_state.value.cacheEmpty) {
+            AssetDataCache.setInitialOtaSyncActive(true)
+        }
         scope.launch { syncNow() }
     }
 
@@ -165,8 +168,15 @@ object OtaAssets : OtaAssetSource {
         val context = appContext
         val cache = cache
         if (context == null || cache == null) {
+            AssetDataCache.setInitialOtaSyncActive(false)
             return OtaSyncResult.Failed("OTA-кэш не инициализирован")
         }
+        val initialSync = _state.value.cacheEmpty ||
+            (runCatching { cache.stats().storedAssets }.getOrDefault(0) == 0)
+        if (initialSync) {
+            AssetDataCache.setInitialOtaSyncActive(true)
+        }
+        try {
         val url = manifestUrl(context)
         _state.update {
             it.copy(
@@ -243,6 +253,9 @@ object OtaAssets : OtaAssetSource {
         }
         refreshStats(url)
         result
+        } finally {
+            AssetDataCache.setInitialOtaSyncActive(false)
+        }
     }
 
     /** Drops every downloaded asset and goes back to the bundled APK set. */

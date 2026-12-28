@@ -209,8 +209,8 @@ fun BattleReplayHud(
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // Закреплённая шапка: тип операции, цель и итог. Никаких `BATTLE_...` ID.
         VisorModalHeader(
-            title = reportHeaderTitle(report),
-            subtitle = "${report.operationKind.title} · $outcome",
+            title = report.operationKind.title,
+            subtitle = reportHeaderSubtitle(report, outcome),
             hudIcon = HudIcons.Target,
             onClose = onSkip,
             accent = headlineColor,
@@ -418,7 +418,7 @@ private fun ReportTab(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    VisorText(report.operationKind.title, style = VisorType.label, color = accent)
+                    VisorText("СВОДКА ОПЕРАЦИИ", style = VisorType.label, color = accent)
                     VisorText(
                         report.targetName.ifBlank { "СЕКТОР" }.uppercase(),
                         style = VisorType.micro,
@@ -510,7 +510,7 @@ private fun ReportTab(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 VisorText("ОРБИТАЛЬНАЯ ФАЗА", style = VisorType.label, color = VisorColors.AccentHighlight)
-                VisorBadge(text = "${report.spaceRounds} РАУНДОВ", color = accent)
+                VisorBadge(text = formatRoundsLabel(report.spaceRounds), color = accent)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 EchelonWell(
@@ -2162,8 +2162,8 @@ fun BattleSummaryDialog(
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 VisorModalHeader(
-                    title = reportHeaderTitle(report),
-                    subtitle = "${report.operationKind.title} · $outcome",
+                    title = report.operationKind.title,
+                    subtitle = reportHeaderSubtitle(report, outcome),
                     hudIcon = HudIcons.Target,
                     onClose = onDismiss,
                     accent = headlineColor,
@@ -2293,10 +2293,28 @@ fun BattleSummaryDialog(
 // Данные и форматирование
 // ---------------------------------------------------------------------------------------------
 
-/** Понятный заголовок: тип операции + человекочитаемая цель, без `BATTLE_...` ID. */
-private fun reportHeaderTitle(report: BattleReport): String {
-    val target = report.targetName.ifBlank { report.operationKind.title }
-    return "${report.operationKind.title} · ${target.uppercase()}"
+/** Подзаголовок шапки отчёта: цель операции (без дубля заголовка) и итог боя. */
+private fun reportHeaderSubtitle(report: BattleReport, outcome: String): String {
+    val target = report.targetName.trim()
+    return if (target.isBlank() || target.equals(report.operationKind.title, ignoreCase = true)) {
+        outcome
+    } else {
+        "${target.uppercase(Locale.US)} · $outcome"
+    }
+}
+
+/** Корректная русская плюрализация числа раундов: 1 РАУНД, 2–4 РАУНДА, 5+ РАУНДОВ. */
+private fun formatRoundsLabel(rounds: Int): String {
+    val n = kotlin.math.abs(rounds)
+    val mod100 = n % 100
+    val mod10 = n % 10
+    val word = when {
+        mod100 in 11..14 -> "РАУНДОВ"
+        mod10 == 1 -> "РАУНД"
+        mod10 in 2..4 -> "РАУНДА"
+        else -> "РАУНДОВ"
+    }
+    return "$rounds $word"
 }
 
 /** Часы реплея `м:сс` без сырых значений таймлайна. */

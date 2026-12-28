@@ -1917,11 +1917,11 @@ fun PlanetBaseSplitPanel(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 HudGlyph(HudIcons.Metal, 8.dp, VisorColors.Metal)
-                                VisorText("+${formatCompactAmount(production.metal * hour)}", style = metricStyle, color = VisorColors.Metal, maxLines = 1, softWrap = false)
+                                VisorText("+${formatAmount(production.metal * hour)}", style = metricStyle, color = VisorColors.Metal, maxLines = 1, softWrap = false)
                                 HudGlyph(HudIcons.Fuel, 8.dp, VisorColors.Gas)
-                                VisorText("+${formatCompactAmount(production.gas * hour)}", style = metricStyle, color = VisorColors.Gas, maxLines = 1, softWrap = false)
+                                VisorText("+${formatAmount(production.gas * hour)}", style = metricStyle, color = VisorColors.Gas, maxLines = 1, softWrap = false)
                                 HudGlyph(HudIcons.Crystal, 8.dp, VisorColors.Crystals)
-                                VisorText("+${formatCompactAmount(production.crystals * hour)}", style = metricStyle, color = VisorColors.Crystals, maxLines = 1, softWrap = false)
+                                VisorText("+${formatAmount(production.crystals * hour)}", style = metricStyle, color = VisorColors.Crystals, maxLines = 1, softWrap = false)
                             }
                         }
                         Row(
@@ -1937,11 +1937,11 @@ fun PlanetBaseSplitPanel(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 HudGlyph(HudIcons.Metal, 8.dp, VisorColors.Metal)
-                                VisorText(formatCompactAmount(planet.resources.metal), style = metricStyle, color = Color(0xFFEAF2F8), maxLines = 1, softWrap = false)
+                                VisorText(formatAmount(planet.resources.metal), style = metricStyle, color = Color(0xFFEAF2F8), maxLines = 1, softWrap = false)
                                 HudGlyph(HudIcons.Fuel, 8.dp, VisorColors.Gas)
-                                VisorText(formatCompactAmount(planet.resources.gas), style = metricStyle, color = Color(0xFFEAF2F8), maxLines = 1, softWrap = false)
+                                VisorText(formatAmount(planet.resources.gas), style = metricStyle, color = Color(0xFFEAF2F8), maxLines = 1, softWrap = false)
                                 HudGlyph(HudIcons.Crystal, 8.dp, VisorColors.Crystals)
-                                VisorText(formatCompactAmount(planet.resources.crystals), style = metricStyle, color = Color(0xFFEAF2F8), maxLines = 1, softWrap = false)
+                                VisorText(formatAmount(planet.resources.crystals), style = metricStyle, color = Color(0xFFEAF2F8), maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -2120,15 +2120,45 @@ fun PlanetBaseSplitPanel(
                         }
                     }
                     BasePlanetTab.FLEET -> {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .verticalScroll(rememberScrollState())
-                                .padding(bottom = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            fleetContent()
+                        val fleetScroll = rememberScrollState()
+                        Box(Modifier.fillMaxWidth().weight(1f)) {
+                            Column(
+                                Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(fleetScroll)
+                                    .padding(bottom = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                fleetContent()
+                            }
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = fleetScroll.canScrollForward,
+                                enter = androidx.compose.animation.fadeIn(tween(150)),
+                                exit = androidx.compose.animation.fadeOut(tween(150)),
+                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(22.dp)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(
+                                                    Color.Transparent,
+                                                    VisorColors.PanelGlassBottom.copy(alpha = 0.94f),
+                                                ),
+                                            ),
+                                        ),
+                                    contentAlignment = Alignment.BottomCenter,
+                                ) {
+                                    VisorText(
+                                        "▾",
+                                        style = VisorType.micro,
+                                        color = VisorColors.AccentPrimary.copy(alpha = 0.80f),
+                                        modifier = Modifier.padding(bottom = 1.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                     BasePlanetTab.INFO -> {

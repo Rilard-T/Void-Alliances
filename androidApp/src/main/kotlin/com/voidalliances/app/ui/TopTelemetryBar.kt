@@ -452,22 +452,12 @@ fun HudResourceReadout(
     ) {
         VisorIcon(imageVector = icon, tint = color, size = iconSize)
         VisorText(
-            resourceWhole(value),
+            formatAmount(value),
             style = VisorType.micro.copy(fontFeatureSettings = "tnum"),
             color = VisorColors.TextPrimary,
             // Минимальная ширина слота: при тике добычи иконки соседей не дрожат.
             modifier = Modifier.widthIn(min = if (iconSize >= 12.dp) 26.dp else 24.dp),
         )
-    }
-}
-
-/** Целое число ресурса без дробей: тысячи и миллионы — компактно. */
-private fun resourceWhole(value: Double): String {
-    val whole = value.coerceAtLeast(0.0).toLong()
-    return when {
-        whole >= 1_000_000L -> "${whole / 1_000_000L}М"
-        whole >= 10_000L -> "${whole / 1000L}К"
-        else -> whole.toString()
     }
 }
 
@@ -1174,9 +1164,8 @@ fun SettingsDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val shaLabel = if (BuildConfig.GIT_SHA == "local") "ЛОКАЛЬНАЯ" else BuildConfig.GIT_SHA.take(7)
                 VisorText(
-                    "СБОРКА ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · $shaLabel · ВЫПУСК ${BuildConfig.BUILD_RUN}",
+                    "СБОРКА ${BuildConfig.VERSION_NAME}",
                     style = VisorType.micro,
                     color = VisorColors.TextSecondary.copy(alpha = 0.75f),
                     maxLines = 2,

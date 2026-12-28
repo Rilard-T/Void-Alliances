@@ -65,6 +65,19 @@ object AssetDataCache {
     var isPreloaded: Boolean = false
         private set
 
+    /**
+     * True while the initial OTA sync is populating an empty cache.
+     * Suppresses expected [java.io.FileNotFoundException] warnings for OTA-only
+     * textures until the sync completes.
+     */
+    @Volatile
+    var isInitialOtaSyncActive: Boolean = false
+        private set
+
+    fun setInitialOtaSyncActive(active: Boolean) {
+        isInitialOtaSyncActive = active
+    }
+
     /** Installs the OTA lookup; pass null to disable it and use APK assets only. */
     fun installOtaSource(source: OtaAssetSource?) {
         otaSource = source
@@ -169,7 +182,10 @@ object AssetDataCache {
                 }
             }.onFailure { error ->
                 missingAssets[assetPath] = true
-                Log.w(TAG, "Bitmap $assetPath unavailable ($error)")
+                val suppressOtaNoise = isInitialOtaSyncActive && error is java.io.FileNotFoundException
+                if (!suppressOtaNoise) {
+                    Log.w(TAG, "Bitmap $assetPath unavailable ($error)")
+                }
             }.getOrNull()
         }
     }

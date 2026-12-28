@@ -876,6 +876,17 @@ fun SystemMapLayer(
                 }
                 return top
             }
+            val anomalyExclusionRects = anomalyCandidates.map { cand ->
+                val ax = with(density) { cand.x.toDp() }
+                val ay = with(density) { cand.y.toDp() }
+                val pad = 14.dp
+                markerRect(
+                    top = ay - pad,
+                    left = ax - pad,
+                    width = pad * 2f,
+                    height = pad * 2f,
+                )
+            }
             val minCaptureHq = state.balanceConfig.capture.minimumHqLevel
             val ownMaxHq = state.planets
                 .filter { it.ownerId == state.player.id }
@@ -929,28 +940,33 @@ fun SystemMapLayer(
                 } else {
                     rightStartX + 54.dp
                 }
-                val baseLabelTop = posY - 12.dp
-                var labelTop = baseLabelTop
-                var labelAttempts = 0
-                while (
-                    labelAttempts < 8 &&
-                    placedLabelSpots.any { (spotX, spotY) ->
-                        kotlin.math.abs((spotX - anchorX).value) < 126f &&
-                            kotlin.math.abs((spotY - labelTop).value) < 22f
-                    }
-                ) {
-                    val step = if (labelAttempts % 2 == 0) -1 else 1
-                    val mag = (labelAttempts / 2 + 1) * 20f
-                    labelTop = baseLabelTop + (step * mag).dp
-                    labelAttempts++
-                }
-                val clampedTop = labelTop.coerceIn(58.dp, (maxH - 68.dp).coerceAtLeast(58.dp))
-                placedLabelSpots += anchorX to clampedTop
                 val occupiedLeft = if (placeLeft) {
                     (posX - planetRadiusDp - 8.dp - 110.dp).coerceAtLeast(8.dp)
                 } else {
                     rightStartX
                 }
+                val baseLabelTop = posY - 12.dp
+                var labelTop = baseLabelTop
+                var labelAttempts = 0
+                while (
+                    labelAttempts < 10 &&
+                    (
+                        placedLabelSpots.any { (spotX, spotY) ->
+                            kotlin.math.abs((spotX - anchorX).value) < 126f &&
+                                kotlin.math.abs((spotY - labelTop).value) < 22f
+                        } ||
+                            anomalyExclusionRects.any { rect ->
+                                rect.overlaps(markerRect(labelTop, occupiedLeft, 114.dp, 24.dp))
+                            }
+                        )
+                ) {
+                    val step = if (labelAttempts % 2 == 0) -1 else 1
+                    val mag = (labelAttempts / 2 + 1) * 22f
+                    labelTop = baseLabelTop + (step * mag).dp
+                    labelAttempts++
+                }
+                val clampedTop = labelTop.coerceIn(58.dp, (maxH - 68.dp).coerceAtLeast(58.dp))
+                placedLabelSpots += anchorX to clampedTop
                 planetLabelRects += markerRect(clampedTop, occupiedLeft, 110.dp, 24.dp)
                 // [V63d] Резервируем экранный диск самой планеты, чтобы бейдж
                 // чужого или своего флота никогда не ложился поверх соседней сферы.
@@ -3539,14 +3555,17 @@ fun GalaxyMapLayer(
 
         // --- Панель навигации: поиск по системам/координатам и закладки ---
         if (navOpen) {
+            // [V63j] Сдвигаем панель правее левого HUD-визора (~42–51 dp) и даём
+            // запасной горизонтальный padding, чтобы вкладки и поле ввода не прижимались к краю.
+            val navStartPad = with(density) { (maxHPx * 0.135f).toDp() }.coerceIn(56.dp, 68.dp)
             VisorPanel(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 12.dp, top = 128.dp)
-                    .width(276.dp),
+                    .padding(start = navStartPad, top = 128.dp)
+                    .width(284.dp),
                 accent = accent,
                 consumeClicks = true,
-                contentPadding = PaddingValues(10.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 frameRes = R.drawable.hud_modal_frame_compact,
             ) {
                 VisorModalHeader(
@@ -3600,7 +3619,7 @@ fun GalaxyMapLayer(
                             .padding(top = 6.dp)
                             .background(VisorColors.BgDeep, RoundedCornerShape(2.dp))
                             .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
                     ) {
                         if (query.isEmpty()) {
                             VisorText(
@@ -3704,6 +3723,7 @@ fun GalaxyMapLayer(
                                 },
                                 style = VisorType.micro,
                                 color = VisorColors.TextSecondary,
+                                modifier = Modifier.padding(horizontal = 2.dp),
                             )
                         }
                     }

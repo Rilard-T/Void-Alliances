@@ -202,6 +202,7 @@ private fun empireEventAccent(kind: EmpireEventKind): Color = when (kind) {
 }
 
 private val LOG_UNITS_REGEX = Regex("""(\d+)\s*ШТ\.""", RegexOption.IGNORE_CASE)
+private val RAID_THREAT_DUPLICATE_PREFIX_REGEX = Regex("""^УГРОЗА\s+ОБНАРУЖЕНА\s*·\s*""", RegexOption.IGNORE_CASE)
 
 private data class GroupedEmpireEvent(
     val event: EmpireEvent,
@@ -381,10 +382,15 @@ internal fun EmpireLogDialog(
                                         maxLines = 1,
                                     )
                                     val rawDetail = localizeEmpireEventText(event.detail)
-                                    val detail = if (grouped.count > 1 && grouped.totalUnits != null) {
+                                    val mergedDetail = if (grouped.count > 1 && grouped.totalUnits != null) {
                                         LOG_UNITS_REGEX.replace(rawDetail) { "${grouped.totalUnits} ШТ." }
                                     } else {
                                         rawDetail
+                                    }
+                                    val detail = if (event.kind == EmpireEventKind.PIRATE_RAID_WARNING) {
+                                        mergedDetail.replace(RAID_THREAT_DUPLICATE_PREFIX_REGEX, "")
+                                    } else {
+                                        mergedDetail
                                     }
                                     val subtitle = when {
                                         detail.isNotBlank() && baseTitle.startsWith(event.kind.displayName, ignoreCase = true) -> detail
