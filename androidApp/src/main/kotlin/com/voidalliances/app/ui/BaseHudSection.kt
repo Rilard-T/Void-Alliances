@@ -17,7 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,8 +52,11 @@ import com.voidalliances.app.ui.hud.ResourceUi
 import com.voidalliances.app.ui.hud.SciFiBottomDock
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.combat.BattleReport
+import com.voidalliances.core.economy.BusyQueueIntercept
+import com.voidalliances.core.economy.BusyQueueInterceptRules
 import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.fleet.FleetLoadout
+import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.FlagshipConditions
 import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.FlagshipNames
@@ -63,6 +70,7 @@ import com.voidalliances.core.net.GameApiService
 import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RookieShield
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 internal data class BaseHudState(
@@ -443,6 +451,55 @@ internal fun BaseSplitPanelOverlay(
     val accent = panelState.accent
     val now = panelState.now
     val balanceConfig = panelState.balanceConfig
+    var pendingBusyStart by remember { mutableStateOf<PendingBusyStart?>(null) }
+    var busyQueueNotice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(busyQueueNotice) {
+        if (busyQueueNotice != null) {
+            delay(2_500L)
+            busyQueueNotice = null
+        }
+    }
+    fun requestStartUpgrade(planet: Planet, slotId: Int, type: BuildingType) {
+        val intercept = BusyQueueInterceptRules.evaluate(
+            planet = planet,
+            newSlotId = slotId,
+            newType = type,
+            voidCores = state.player.voidCores,
+            now = now,
+            config = balanceConfig
+        )
+        if (intercept == null) {
+            callbacks.runAction(TacticalSound.BUILD_START) { game.startUpgrade(planet.id, slotId, type) }
+        } else {
+            pendingBusyStart = PendingBusyStart(planet.id, slotId, type)
+        }
+    }
+    fun confirmBusyStart(intercept: BusyQueueIntercept) {
+        val fresh = state.planet(intercept.planetId)?.let { planet ->
+            BusyQueueInterceptRules.evaluate(
+                planet = planet,
+                newSlotId = intercept.newSlotId,
+                newType = intercept.newType,
+                voidCores = state.player.voidCores,
+                now = now,
+                config = balanceConfig
+            )
+        }
+        pendingBusyStart = null
+        when {
+            fresh == null -> callbacks.runAction(TacticalSound.BUILD_START) {
+                game.startUpgrade(intercept.planetId, intercept.newSlotId, intercept.newType)
+            }
+            !fresh.canConfirm -> (fresh.blockReason ?: "НЕДОСТАТОЧНО РЕСУРСОВ")
+                .let { busyQueueNotice = it }
+            else -> callbacks.runAction(TacticalSound.BUILD_START) {
+                // Сначала завершаем текущую стройку, затем сразу запускаем новую.
+                game.speedUpWithCores(fresh.planetId, fresh.busySlotId)
+                game.startUpgrade(fresh.planetId, fresh.newSlotId, fresh.newType)
+                busyQueueNotice = fresh.resultNotice
+            }
+        }
+    }
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
@@ -524,7 +581,7 @@ internal fun BaseSplitPanelOverlay(
                 },
                 onUpgradeSlot = { slot ->
                     slot.type?.let { type ->
-                        callbacks.runAction(null) { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
+                        requestStartUpgrade(ownPlanet, slot.slotId, type)
                     }
                 },
                 onPrevColony = if (panelState.ownedPlanets.size >= 2) {
@@ -823,7 +880,7 @@ internal fun BaseSplitPanelOverlay(
                 },
                 // [V43] Кнопка `УЛУЧШИТЬ` закреплена внизу панели слота.
                 onStartUpgrade = { slot, type ->
-                    callbacks.runAction(TacticalSound.BUILD_START) { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
+                    requestStartUpgrade(ownPlanet, slot.slotId, type)
                 },
                 slotDetailContent = { slot ->
                     SlotActionContent(
@@ -833,7 +890,7 @@ internal fun BaseSplitPanelOverlay(
                         voidCores = state.player.voidCores,
                         accent = accent,
                         onStartUpgrade = { type ->
-                            callbacks.runAction(TacticalSound.BUILD_START) { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
+                            requestStartUpgrade(ownPlanet, slot.slotId, type)
                         },
                         onSpeedUp = {
                             callbacks.runAction(null) { game.speedUpWithCores(ownPlanet.id, slot.slotId) }
@@ -884,5 +941,14 @@ internal fun BaseSplitPanelOverlay(
                 },
             )
         }
+        BusyQueueConfirmOverlay(
+            pending = pendingBusyStart,
+            state = state,
+            now = now,
+            balanceConfig = balanceConfig,
+            onDismiss = { pendingBusyStart = null },
+            onConfirm = { confirmBusyStart(it) },
+            notice = busyQueueNotice,
+        )
     }
 }

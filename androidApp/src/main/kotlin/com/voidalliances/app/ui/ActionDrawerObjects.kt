@@ -2,13 +2,17 @@ package com.voidalliances.app.ui
 
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.balance.SpeedupKind
+import com.voidalliances.core.economy.BiomeEfficiencyTier
 import com.voidalliances.core.economy.BuildingEffects
+import com.voidalliances.core.economy.BusyQueueIntercept
+import com.voidalliances.core.economy.BusyQueueInterceptRules
 import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.fleet.FlagshipVeterancy
 import com.voidalliances.core.fleet.WarpBeaconOps
 import com.voidalliances.core.economy.DropStepper
 import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.economy.PlanetRatingRules
 import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
@@ -44,6 +48,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -78,13 +83,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun AnomalyActionContent(
@@ -1084,6 +1097,235 @@ fun CitadelActionContent(
                 onClick = onClose,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
             )
+        }
+    }
+}
+
+/** [V64f] Запрос на старт стройки при занятой очереди планеты. */
+data class PendingBusyStart(
+    val planetId: String,
+    val slotId: Int,
+    val type: BuildingType
+)
+
+/**
+ * [V64f] Компактный блок 5-звёздочной оценки богатства планеты (`MTL/GAS/CRY`)
+ * и биомной эффективности для фракции игрока.
+ */
+@Composable
+fun PlanetRatingBlock(
+    planet: Planet,
+    faction: Faction,
+    config: BalanceConfig = BalanceConfig.default(),
+    modifier: Modifier = Modifier
+) {
+    val rating = remember(planet.biome, planet.resourceBonus, faction, config) {
+        PlanetRatingRules.evaluate(planet, faction, config)
+    }
+    val biomeColor = when (rating.biome.tier) {
+        BiomeEfficiencyTier.OPTIMAL -> VisorColors.Gas
+        BiomeEfficiencyTier.NEUTRAL -> VisorColors.TextSecondary
+        BiomeEfficiencyTier.COMPLEX -> VisorColors.Warning
+    }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RatingStarGroup("MTL", VisorColors.Metal, rating.stars.metal)
+            RatingStarGroup("GAS", VisorColors.Gas, rating.stars.gas)
+            RatingStarGroup("CRY", VisorColors.Crystals, rating.stars.crystals)
+        }
+        VisorText(
+            rating.biome.statusLabel,
+            style = VisorType.micro.copy(fontSize = 8.5.sp, lineHeight = 10.sp),
+            color = biomeColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun RatingStarGroup(label: String, color: Color, stars: Int) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        VisorText(
+            label,
+            style = VisorType.micro.copy(fontSize = 8.sp, lineHeight = 9.sp),
+            color = color,
+            maxLines = 1,
+            softWrap = false
+        )
+        StarRow(stars = stars, color = color)
+    }
+}
+
+@Composable
+private fun StarRow(stars: Int, color: Color) {
+    val count = PlanetRatingRules.MAX_STARS
+    Canvas(modifier = Modifier.width((count * 8).dp).height(9.dp)) {
+        val cell = size.width / count
+        val outer = minOf(cell * 0.46f, size.height * 0.48f)
+        val inner = outer * 0.42f
+        for (index in 0 until count) {
+            val cx = cell * (index + 0.5f)
+            val cy = size.height / 2f
+            val path = Path()
+            for (point in 0 until 10) {
+                val angle = -PI / 2.0 + point * PI / 5.0
+                val radius = if (point % 2 == 0) outer else inner
+                val x = cx + (cos(angle) * radius).toFloat()
+                val y = cy + (sin(angle) * radius).toFloat()
+                if (point == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+            if (index < stars) {
+                drawPath(path, color)
+            } else {
+                drawPath(path, color.copy(alpha = 0.55f), style = Stroke(width = 1.dp.toPx()))
+            }
+        }
+    }
+}
+
+/**
+ * [V64f] Тактический диалог перехвата занятой очереди строительства.
+ * Цена ускорения и проверка ресурсов пересчитываются на лету по актуальному
+ * состоянию планеты; при нехватке VC или ресурсов кнопка подтверждения
+ * заблокирована с понятной причиной.
+ */
+@Composable
+fun BusyQueueConfirmOverlay(
+    pending: PendingBusyStart?,
+    state: GameState,
+    now: Long,
+    balanceConfig: BalanceConfig,
+    onDismiss: () -> Unit,
+    onConfirm: (BusyQueueIntercept) -> Unit,
+    notice: String? = null,
+) {
+    if (notice != null) {
+        Box(
+            modifier = Modifier.fillMaxSize().zIndex(41f),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            VisorToast(
+                message = notice,
+                tone = VisorColors.AccentHighlight,
+                prefix = "ГОТОВО",
+                modifier = Modifier.padding(bottom = 54.dp)
+            )
+        }
+    }
+    if (pending == null) return
+    val planet = state.planet(pending.planetId)
+    val intercept = planet?.let {
+        BusyQueueInterceptRules.evaluate(
+            planet = it,
+            newSlotId = pending.slotId,
+            newType = pending.type,
+            voidCores = state.player.voidCores,
+            now = now,
+            config = balanceConfig
+        )
+    }
+    if (intercept == null) {
+        LaunchedEffect(pending) { onDismiss() }
+        return
+    }
+    VisorModalBackdrop(
+        onDismiss = onDismiss,
+        modifier = Modifier.zIndex(41f),
+        compact = true
+    ) {
+        VisorModalSurface(
+            modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 380.dp),
+            compact = true,
+            accent = if (intercept.speedupCost > 0L) VisorColors.VoidCores else VisorColors.AccentPrimary,
+            contentPadding = PaddingValues(8.dp)
+        ) {
+            VisorModalHeader(
+                title = "ОЧЕРЕДЬ СТРОИТЕЛЬСТВА ЗАНЯТА",
+                subtitle = planet?.name?.uppercase(Locale.US),
+                onClose = onDismiss,
+                accent = if (intercept.speedupCost > 0L) VisorColors.VoidCores else VisorColors.AccentPrimary
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                VisorPanelShell(modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        VisorText(
+                            "СЕЙЧАС: ${intercept.busyType?.displayName?.uppercase(Locale.US) ?: "СТРОЙКА"}",
+                            style = VisorType.micro,
+                            color = VisorColors.VesperaAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        VisorText(
+                            "ОСТАЛОСЬ ${formatDuration(intercept.busyRemainingMs)}",
+                            style = VisorType.micro,
+                            color = VisorColors.TextSecondary,
+                            maxLines = 1
+                        )
+                        VisorText(
+                            "НОВАЯ: ${intercept.newType.displayName.uppercase(Locale.US)}",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        VisorText(
+                            "${formatAmount(intercept.newCost.metal)} MTL · " +
+                                "${formatAmount(intercept.newCost.gas)} GAS · " +
+                                "${formatAmount(intercept.newCost.crystals)} CRY",
+                            style = VisorType.micro,
+                            color = if (intercept.hasEnoughResources) VisorColors.TextDim else VisorColors.ProgressAttack,
+                            maxLines = 2
+                        )
+                    }
+                }
+                VisorText(
+                    intercept.prompt,
+                    style = VisorType.body,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 3
+                )
+                intercept.blockReason?.let { reason ->
+                    VisorText(
+                        reason,
+                        style = VisorType.micro,
+                        color = VisorColors.Danger,
+                        maxLines = 3
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    VisorSecondaryButton(
+                        label = "ОТМЕНА",
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f).heightIn(min = 30.dp)
+                    )
+                    VisorPrimaryButton(
+                        label = intercept.confirmLabel,
+                        accent = if (intercept.speedupCost > 0L) VisorColors.VoidCores else VisorColors.AccentPrimary,
+                        enabled = intercept.canConfirm,
+                        onClick = { onConfirm(intercept) },
+                        modifier = Modifier.weight(2f).heightIn(min = 30.dp)
+                    )
+                }
+            }
         }
     }
 }

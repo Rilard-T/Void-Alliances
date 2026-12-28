@@ -47,7 +47,7 @@
 
 ## core — боевая механика, экономика, налёты и офлайн (combat, economy, fleet, raid, offline)
 - `CombatEngine.kt`, `CombatTypes.kt`, `BattleModels.kt`, `BattleVisualEvent.kt` — детерминированный от `seed` расчёт боя, фаз, флагманов, порядок и просмотр тактического 2D/голографического реплея из отчёта (`report.toReplay()`).
-- `Economy.kt`, `DailyContracts.kt`, `BuildingEffects.kt`, `CommanderProfile.kt`, `DropStepper.kt`, `EventSpawnRules.kt`, `fleet/FleetLoadout.kt` — экономика локальных складов планет (строго `MTL`, `GAS`, `CRY` и премиум-валюта `VC`; без `PWR` и без условий победы), детерминированные ежедневные контракты (`DailyContracts`), дистанции и стратегические тайминги полётов/миссий, эффекты построек и порогов сканера, профиль, пошаговый набор/нормализация состава и десанта (`FleetLoadout.normalize`, `FleetLoadout.planForMission`, `TransportRunTimings`), спавн и Keep-Out Rings санитизация событий (`AnomalyKeepOutRings`).
+- `Economy.kt`, `DailyContracts.kt`, `BuildingEffects.kt`, `CommanderProfile.kt`, `DropStepper.kt`, `EventSpawnRules.kt`, `PlanetRatingRules.kt` (5-звёздочная оценка богатства `MTL/GAS/CRY` и биомной эффективности фракции), `BusyQueueInterceptRules.kt` (предвалидация перехвата занятой очереди строительства с ценой `SpeedupRules` и защитой `VC`), `fleet/FleetLoadout.kt` — экономика локальных складов планет (строго `MTL`, `GAS`, `CRY` и премиум-валюта `VC`; без `PWR` и без условий победы), детерминированные ежедневные контракты (`DailyContracts`), дистанции и стратегические тайминги полётов/миссий, эффекты построек и порогов сканера, профиль, пошаговый набор/нормализация состава и десанта (`FleetLoadout.normalize`, `FleetLoadout.planForMission`, `TransportRunTimings`), спавн и Keep-Out Rings санитизация событий (`AnomalyKeepOutRings`).
 - `raid/ActiveRaid.kt`, `raid/RaidIntel.kt`, `raid/RaidResolver.kt`, `raid/RookieShield.kt`, `offline/OfflineProgress.kt` — детерминированные пиратские налёты, ступенчатая разведка (`RaidIntelTier`), щит новичка (`RookieShield`) и офлайн-прогресс по чанкам.
 
 ## core — пролог (tutorial)
@@ -56,7 +56,7 @@
 
 ## core — OTA и тесты (ota, test)
 - `OtaStartup.kt`, `OtaManifest.kt`, `OtaAssetCache.kt`, `Sha256.kt` — обновление, кэш и хеши.
-- Тесты в `src/test/kotlin/com/voidalliances/core/`: `MechanicsTest.kt`, `StarlightMechanicsTest.kt`, `LocalAuthoritativeServerTest.kt`, `LocalGameServerTest.kt`, `FleetLoadoutTest.kt`, `ProfileSessionFixTest.kt`, `CombatEngineTest.kt`, `GalaxyAndBattleTest.kt`, `balance/SpeedupRulesTest.kt`, `tech/TechTreeTest.kt`, `contracts/ContractsTest.kt`, `economy/DailyContractsTest.kt`, `economy/AnomalyKeepOutRingsTest.kt`, `raid/RaidIntelTest.kt`, `offline/OfflineProgressTest.kt` и др.
+- Тесты в `src/test/kotlin/com/voidalliances/core/`: `MechanicsTest.kt`, `StarlightMechanicsTest.kt`, `LocalAuthoritativeServerTest.kt`, `LocalGameServerTest.kt`, `FleetLoadoutTest.kt`, `ProfileSessionFixTest.kt`, `CombatEngineTest.kt`, `GalaxyAndBattleTest.kt`, `balance/SpeedupRulesTest.kt`, `tech/TechTreeTest.kt`, `contracts/ContractsTest.kt`, `economy/DailyContractsTest.kt`, `economy/PlanetRatingRulesTest.kt`, `economy/BusyQueueInterceptRulesTest.kt`, `economy/AnomalyKeepOutRingsTest.kt`, `raid/RaidIntelTest.kt`, `offline/OfflineProgressTest.kt` и др.
 
 ## androidApp — UI (ui)
 - `VoidAlliancesApp.kt` — главный экран: навигация по системам и планетам, альянс/чат, журнал событий, окно косметики планет и звёзд (`CosmeticScreen`), HUD, `TopTelemetryBar`.
@@ -64,7 +64,7 @@
 - `ActionDrawerBuildingSlots.kt` — слот базы: пустой слот, постройки, апгрейд, верфь, казарма, орбитальная оборона, ремонт и снос (`SlotActionContent`).
 - `ActionDrawerPlanet.kt` — карточка своей колонии `ИНФО` (`PlanetActionContent`), закреплённая панель Split-экрана `БАЗА` (`PlanetBaseSplitPanel` + `BasePlanetTab`: `ПОСТРОЙКИ` / `ФЛОТ` / `ИНФО`, `BaseSlotRow`) и чужой/нейтральной планеты (`RemotePlanetActionContent`: сборка вылета, переброска, транспорт, десант).
 - `ActionDrawerFleet.kt` — орбитальный флот и вылет: `StationedFleetFocusContent`, `MissionFocusContent`, выбор кораблей (`FleetShipSelectorRow`, `shipStatReadouts`) и шаг груза (`CargoStepperRow`).
-- `ActionDrawerObjects.kt` — объекты межзвёздья: аномалии (`AnomalyActionContent`) и пиратские цитадели (`CitadelActionContent`).
+- `ActionDrawerObjects.kt` — объекты межзвёздья: аномалии (`AnomalyActionContent`) и пиратские цитадели (`CitadelActionContent`), а также `PlanetRatingBlock` (звёзды `MTL/GAS/CRY` + биомная эффективность) и `BusyQueueConfirmOverlay` (диалог перехвата занятой очереди стройки).
 - `ActionDrawerComponents.kt` — общие мелкие части панели: `PlanetStock` и `shortName`.
 - `FleetTroopScreen.kt` — экран «Флот и десант» (план загрузки кораблей и десанта для планеты).
 - `TechScreen.kt` — панель «ТЕХНОЛОГИИ» (исследования из `com.voidalliances.core.tech.TechTree.kt`, требования, стоимость, прогресс).

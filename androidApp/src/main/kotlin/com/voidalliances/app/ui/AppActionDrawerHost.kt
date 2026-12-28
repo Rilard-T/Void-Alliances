@@ -27,8 +27,11 @@ import com.voidalliances.app.audio.TacticalSound
 import com.voidalliances.app.ui.hud.HudTunerConfig
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.combat.BattleReport
+import com.voidalliances.core.economy.BusyQueueIntercept
+import com.voidalliances.core.economy.BusyQueueInterceptRules
 import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.fleet.FleetLoadout
+import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.FlagshipConditions
 import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.FlagshipNames
@@ -110,6 +113,55 @@ internal fun AppActionDrawerHost(
     val accent = drawerState.accent
     val now = drawerState.now
     val balanceConfig = drawerState.balanceConfig
+    var pendingBusyStart by remember { mutableStateOf<PendingBusyStart?>(null) }
+    var busyQueueNotice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(busyQueueNotice) {
+        if (busyQueueNotice != null) {
+            delay(2_500L)
+            busyQueueNotice = null
+        }
+    }
+    fun requestStartUpgrade(planet: Planet, slotId: Int, type: BuildingType) {
+        val intercept = BusyQueueInterceptRules.evaluate(
+            planet = planet,
+            newSlotId = slotId,
+            newType = type,
+            voidCores = state.player.voidCores,
+            now = now,
+            config = balanceConfig
+        )
+        if (intercept == null) {
+            callbacks.runAction(TacticalSound.BUILD_START) { game.startUpgrade(planet.id, slotId, type) }
+        } else {
+            pendingBusyStart = PendingBusyStart(planet.id, slotId, type)
+        }
+    }
+    fun confirmBusyStart(intercept: BusyQueueIntercept) {
+        val fresh = state.planet(intercept.planetId)?.let { planet ->
+            BusyQueueInterceptRules.evaluate(
+                planet = planet,
+                newSlotId = intercept.newSlotId,
+                newType = intercept.newType,
+                voidCores = state.player.voidCores,
+                now = now,
+                config = balanceConfig
+            )
+        }
+        pendingBusyStart = null
+        when {
+            fresh == null -> callbacks.runAction(TacticalSound.BUILD_START) {
+                game.startUpgrade(intercept.planetId, intercept.newSlotId, intercept.newType)
+            }
+            !fresh.canConfirm -> (fresh.blockReason ?: "НЕДОСТАТОЧНО РЕСУРСОВ")
+                .let { busyQueueNotice = it }
+            else -> callbacks.runAction(TacticalSound.BUILD_START) {
+                // Сначала завершаем текущую стройку, затем сразу запускаем новую.
+                game.speedUpWithCores(fresh.planetId, fresh.busySlotId)
+                game.startUpgrade(fresh.planetId, fresh.newSlotId, fresh.newType)
+                busyQueueNotice = fresh.resultNotice
+            }
+        }
+    }
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
@@ -287,7 +339,7 @@ internal fun AppActionDrawerHost(
                         voidCores = state.player.voidCores,
                         accent = accent,
                         onStartUpgrade = { type ->
-                            callbacks.runAction(null) { game.startUpgrade(ownPlanet.id, slot.slotId, type) }
+                            requestStartUpgrade(ownPlanet, slot.slotId, type)
                         },
                         onSpeedUp = {
                             callbacks.runAction(null) { game.speedUpWithCores(ownPlanet.id, slot.slotId) }
@@ -741,5 +793,14 @@ internal fun AppActionDrawerHost(
                 }
             }
         }
+        BusyQueueConfirmOverlay(
+            pending = pendingBusyStart,
+            state = state,
+            now = now,
+            balanceConfig = balanceConfig,
+            onDismiss = { pendingBusyStart = null },
+            onConfirm = { confirmBusyStart(it) },
+            notice = busyQueueNotice,
+        )
     }
 }

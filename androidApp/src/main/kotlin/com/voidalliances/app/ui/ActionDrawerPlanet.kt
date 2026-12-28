@@ -280,6 +280,12 @@ fun PlanetActionContent(
                 VisorText("+${formatAmount(production.crystals * Economy.SECONDS_PER_HOUR)}/ч", style = VisorType.micro, color = VisorColors.TextPrimary)
             }
         }
+        PlanetRatingBlock(
+            planet = planet,
+            faction = faction,
+            config = balanceConfig,
+            modifier = Modifier.fillMaxWidth()
+        )
         VisorStatWell(modifier = Modifier.fillMaxWidth()) {
             VisorIcon(VisorIcons.BuildingOrbitalDefense, tint = accent, size = 12.dp)
             VisorText(
@@ -1500,6 +1506,21 @@ fun RemotePlanetActionContent(
                     VisorBadge(text = "ЩИТ НОВИЧКА", color = VisorColors.VesperaSecondary)
                 }
             }
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(VisorColors.Void.copy(alpha = 0.65f), RoundedCornerShape(drawerCardRadius()))
+                .border(1.dp, VisorColors.Hairline, RoundedCornerShape(drawerCardRadius()))
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            PlanetRatingBlock(
+                planet = liveTargetPlanet,
+                faction = state.player.faction,
+                config = state.balanceConfig,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         VisorTabStrip(
             tabs = if (isOwnTarget) {
