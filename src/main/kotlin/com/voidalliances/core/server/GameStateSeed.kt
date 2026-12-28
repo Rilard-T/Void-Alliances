@@ -2,6 +2,7 @@ package com.voidalliances.core.server
 
 import com.voidalliances.core.alliance.AllianceAi
 import com.voidalliances.core.contracts.Contracts
+import com.voidalliances.core.economy.DailyContracts
 import com.voidalliances.core.model.Alliance
 import com.voidalliances.core.model.AllianceMember
 import com.voidalliances.core.model.AllianceRole
@@ -273,7 +274,9 @@ object GameStateSeed {
                     guaranteedVoidCores = 8L
                 )
             )
-        )
+        ).let { seeded ->
+            seeded.copy(dailyContractBoard = DailyContracts.ensureCurrentDay(seeded, now))
+        }
     }
 
     /** Детерминированный ИИ-альянс: лидер и участники из пула [AllianceAi.PERSONAS]. */

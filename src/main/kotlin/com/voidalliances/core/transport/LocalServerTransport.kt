@@ -184,6 +184,12 @@ class LocalServerTransport(
     override suspend fun speedUpContractRefresh(): GameState =
         server.speedUpContractRefresh()
 
+    override suspend fun claimDailyTask(taskId: String, targetPlanetId: String): GameState =
+        server.claimDailyTask(taskId, targetPlanetId)
+
+    override suspend fun claimDailySeriesBonus(targetPlanetId: String): GameState =
+        server.claimDailySeriesBonus(targetPlanetId)
+
     override suspend fun startResearch(techId: String, planetId: String?): GameState =
         server.startResearch(techId, planetId)
 

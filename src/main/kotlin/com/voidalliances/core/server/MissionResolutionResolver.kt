@@ -57,6 +57,7 @@ internal class MissionTickScratch(
     val spyReportsToAdd: MutableMap<String, SpyReport>,
     val empireEventsToAdd: MutableList<EmpireEvent>,
     val clearedCitadels: MutableSet<String>,
+    var completedOperations: Int = 0,
 )
 
 /**
@@ -400,6 +401,7 @@ internal class MissionResolutionResolver(
                 rules = balanceConfig.flagshipVeteran
             ).player
             scratch.clearedCitadels += citadel.id
+            scratch.completedOperations++
             scratch.empireEventsToAdd += EmpireEvent(
                 id = eventId(),
                 timestamp = now,
@@ -501,6 +503,7 @@ internal class MissionResolutionResolver(
                 voidCores = scratch.player.voidCores + targetAnomaly.guaranteedVoidCores
             )
             anomalies.remove(targetAnomaly.id)
+            scratch.completedOperations++
             scratch.empireEventsToAdd += EmpireEvent(
                 id = eventId(),
                 timestamp = now,
@@ -622,6 +625,7 @@ internal class MissionResolutionResolver(
             ).player
             // Успешный рейд «закрывает» точку: она одноразовая.
             anomalies.remove(targetAnomaly.id)
+            scratch.completedOperations++
             rollCosmeticDrop(targetAnomaly, seed)?.let { scratch.ownedCosmetics += it }
             val lootDetailParts = buildList {
                 add("ПОБЕДА")
@@ -1019,6 +1023,7 @@ internal class MissionResolutionResolver(
         scratch.reports += report
         // Опыт флагмана: захват планеты весит больше простой победы.
         if (report.winnerId == state.player.id) {
+            scratch.completedOperations++
             scratch.player = FlagshipVeterancy.award(
                 state = state.copy(player = scratch.player),
                 planetId = orbitMission.originPlanetId,

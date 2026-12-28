@@ -262,6 +262,12 @@ interface GameApiService {
     /** Ускорить окно обновления контрактов за voidCores (VC). */
     suspend fun speedUpContractRefresh(): GameState = getPlayerState()
 
+    /** Забрать награду за выполненную ежедневную задачу на склад выбранной колонии. */
+    suspend fun claimDailyTask(taskId: String, targetPlanetId: String = ""): GameState = getPlayerState()
+
+    /** Забрать главный дневной бонус серии (за выполнение порога ежедневных задач). */
+    suspend fun claimDailySeriesBonus(targetPlanetId: String = ""): GameState = getPlayerState()
+
     /** Начать исследование технологии со склада выбранной планеты игрока. */
     suspend fun startResearch(techId: String, planetId: String? = null): GameState = getPlayerState()
 

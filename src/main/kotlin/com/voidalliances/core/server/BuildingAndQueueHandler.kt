@@ -5,6 +5,7 @@ import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.DailyTaskKind
 import com.voidalliances.core.model.EmpireEvent
 import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.GameErrorCode
@@ -112,7 +113,9 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
                 }
             }
         )
-        current.replacePlanet(updated).payPlanetCost(planet.id, cost)
+        current.replacePlanet(updated)
+            .payPlanetCost(planet.id, cost)
+            .recordDailyProgress(DailyTaskKind.UPGRADE_BUILDING, 1, now, ctx.balance())
     }
 
     suspend fun demolishBuilding(planetId: String, slotId: Int): GameState = ctx.mutate { current, _ ->
@@ -322,6 +325,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
                 shipBuildQueue = planet.shipBuildQueue + order
             )
         ).payPlanetCost(planet.id, cost)
+            .recordDailyProgress(DailyTaskKind.BUILD_SHIPS, count, now, ctx.balance())
     }
 
     suspend fun buildTroops(
@@ -374,6 +378,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
                 troopBuildQueue = planet.troopBuildQueue + order
             )
         ).payPlanetCost(planet.id, cost)
+            .recordDailyProgress(DailyTaskKind.TRAIN_TROOPS, count, now, ctx.balance())
     }
 
     suspend fun buildOrbitalDefense(

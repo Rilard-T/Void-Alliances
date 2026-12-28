@@ -4,6 +4,7 @@ import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.fleet.FlagshipOps
 import com.voidalliances.core.fleet.FlagshipVeterancy
 import com.voidalliances.core.fleet.WarpBeaconOps
+import com.voidalliances.core.model.DailyTaskKind
 import com.voidalliances.core.model.EmpireEvent
 import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.FlagshipConditions
@@ -129,6 +130,7 @@ internal class CombatAndRaidHandler(private val ctx: ServerContext) {
         troops: Map<TroopType, Int>
     ): GameState = ctx.mutate { current, now ->
         launchCitadelAssaultLocked(current, now, originPlanetId, citadelId, ships, troops)
+            .recordDailyProgress(DailyTaskKind.DISPATCH_FLEET, 1, now, ctx.balance())
     }
 
     /**

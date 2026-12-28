@@ -24,7 +24,7 @@
 - `Resources.kt` — строго `MTL`, `GAS`, `CRY` (`Resources()` с безопасными дефолтами; без `PWR`). Премиум-валюта — `VC` (в `GameState` / `PlayerProfile`).
 - `Ship.kt` — типы кораблей, статы, классы корпуса (`ShipClass.CARRIER`, `ShipClass.CARGO` исключён из боевого строя), ангары, грузоподъёмность, численность.
 - `Troop.kt` — типы десанта, веса, загрузка (перевозка только на `ShipClass.CARRIER`).
-- `Building.kt`, `Cosmetic.kt`, `Alliance.kt`, `Faction.kt`, `SpyReport.kt`, `Production.kt`, `PlayerProfile.kt` — модели построек, косметики **только планет и звёзд** (без косметики кораблей), альянсов, фракций, разведки, производства и профиля.
+- `Building.kt`, `Cosmetic.kt`, `Alliance.kt`, `Faction.kt`, `SpyReport.kt`, `Production.kt`, `PlayerProfile.kt`, `DailyContracts.kt` — модели построек, косметики **только планет и звёзд** (без косметики кораблей), альянсов, фракций, разведки, производства, профиля и ежедневных контрактов (`DailyTaskKind`, `DailyTask`, `DailyContractBoard`).
 - `OrbitalMotion.kt`, `StarSystem.kt`, `OrbitalDefenseNetwork.kt`, `WarpJumpWindow.kt` — системы, статичные орбиты, расстояния, сеть орбитальных платформ (`MAX_PLATFORMS = 6`), единая константа варп-окна (`WarpJumpWindow.LEG_FRACTION`).
 - `GameException.kt` — доменные исключения.
 - `balance/BalanceConfig.kt`, `server/ServerRuntimeConfig.kt`, `server/GameStateSeed.kt` — баланс (потолки уровней `LevelRules`, лимиты `FlagshipRules`, стратегические тайминги перелётов и процедур 120–300 с), настройки и детерминированный `seed`.
@@ -47,7 +47,7 @@
 
 ## core — боевая механика, экономика, налёты и офлайн (combat, economy, fleet, raid, offline)
 - `CombatEngine.kt`, `CombatTypes.kt`, `BattleModels.kt`, `BattleVisualEvent.kt` — детерминированный от `seed` расчёт боя, фаз, флагманов, порядок и просмотр тактического 2D/голографического реплея из отчёта (`report.toReplay()`).
-- `Economy.kt`, `BuildingEffects.kt`, `CommanderProfile.kt`, `DropStepper.kt`, `EventSpawnRules.kt`, `fleet/FleetLoadout.kt` — экономика локальных складов планет (строго `MTL`, `GAS`, `CRY` и премиум-валюта `VC`; без `PWR` и без условий победы), дистанции и стратегические тайминги полётов/миссий, эффекты построек и порогов сканера, профиль, пошаговый набор/нормализация состава и десанта (`FleetLoadout.normalize`, `FleetLoadout.planForMission`, `TransportRunTimings`), спавн событий.
+- `Economy.kt`, `DailyContracts.kt`, `BuildingEffects.kt`, `CommanderProfile.kt`, `DropStepper.kt`, `EventSpawnRules.kt`, `fleet/FleetLoadout.kt` — экономика локальных складов планет (строго `MTL`, `GAS`, `CRY` и премиум-валюта `VC`; без `PWR` и без условий победы), детерминированные ежедневные контракты (`DailyContracts`), дистанции и стратегические тайминги полётов/миссий, эффекты построек и порогов сканера, профиль, пошаговый набор/нормализация состава и десанта (`FleetLoadout.normalize`, `FleetLoadout.planForMission`, `TransportRunTimings`), спавн событий.
 - `raid/ActiveRaid.kt`, `raid/RaidIntel.kt`, `raid/RaidResolver.kt`, `raid/RookieShield.kt`, `offline/OfflineProgress.kt` — детерминированные пиратские налёты, ступенчатая разведка (`RaidIntelTier`), щит новичка (`RookieShield`) и офлайн-прогресс по чанкам.
 
 ## core — пролог (tutorial)
@@ -56,7 +56,7 @@
 
 ## core — OTA и тесты (ota, test)
 - `OtaStartup.kt`, `OtaManifest.kt`, `OtaAssetCache.kt`, `Sha256.kt` — обновление, кэш и хеши.
-- Тесты в `src/test/kotlin/com/voidalliances/core/`: `MechanicsTest.kt`, `StarlightMechanicsTest.kt`, `LocalAuthoritativeServerTest.kt`, `LocalGameServerTest.kt`, `FleetLoadoutTest.kt`, `ProfileSessionFixTest.kt`, `CombatEngineTest.kt`, `GalaxyAndBattleTest.kt`, `balance/SpeedupRulesTest.kt`, `tech/TechTreeTest.kt`, `contracts/ContractsTest.kt`, `raid/RaidIntelTest.kt`, `offline/OfflineProgressTest.kt` и др.
+- Тесты в `src/test/kotlin/com/voidalliances/core/`: `MechanicsTest.kt`, `StarlightMechanicsTest.kt`, `LocalAuthoritativeServerTest.kt`, `LocalGameServerTest.kt`, `FleetLoadoutTest.kt`, `ProfileSessionFixTest.kt`, `CombatEngineTest.kt`, `GalaxyAndBattleTest.kt`, `balance/SpeedupRulesTest.kt`, `tech/TechTreeTest.kt`, `contracts/ContractsTest.kt`, `economy/DailyContractsTest.kt`, `raid/RaidIntelTest.kt`, `offline/OfflineProgressTest.kt` и др.
 
 ## androidApp — UI (ui)
 - `VoidAlliancesApp.kt` — главный экран: навигация по системам и планетам, альянс/чат, журнал событий, окно косметики планет и звёзд (`CosmeticScreen`), HUD, `TopTelemetryBar`.

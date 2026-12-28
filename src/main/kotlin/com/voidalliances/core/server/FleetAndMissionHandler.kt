@@ -7,6 +7,7 @@ import com.voidalliances.core.fleet.FlagshipTemplateOps
 import com.voidalliances.core.fleet.FlagshipVeterancy
 import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.fleet.WarpBeaconOps
+import com.voidalliances.core.model.DailyTaskKind
 import com.voidalliances.core.model.EmpireEvent
 import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.FlagshipConditions
@@ -41,7 +42,10 @@ import com.voidalliances.core.net.RaidAnomalyRequest
 internal class FleetAndMissionHandler(private val ctx: ServerContext) {
 
     suspend fun launchFleet(request: LaunchFleetRequest): GameState =
-        ctx.mutate { current, now -> launchFleetLocked(current, now, request) }
+        ctx.mutate { current, now ->
+            launchFleetLocked(current, now, request)
+                .recordDailyProgress(DailyTaskKind.DISPATCH_FLEET, 1, now, ctx.balance())
+        }
 
     /**
      * Досрочно завершить процедуру на орбите.
@@ -232,7 +236,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                     troops = request.troops,
                     cargo = request.cargo
                 )
-            )
+            ).recordDailyProgress(DailyTaskKind.DISPATCH_FLEET, 1, now, ctx.balance())
         }
 
     /**
@@ -625,7 +629,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                     troops = preset.troops,
                     cargo = preset.cargo
                 )
-            )
+            ).recordDailyProgress(DailyTaskKind.DISPATCH_FLEET, 1, now, ctx.balance())
         }
         state
     }

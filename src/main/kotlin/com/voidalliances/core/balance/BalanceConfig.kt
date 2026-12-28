@@ -71,7 +71,8 @@ data class BalanceConfig(
     val cargoRoutes: CargoRouteRules = CargoRouteRules(),
     val warpBeacons: WarpBeaconRules = WarpBeaconRules(),
     val pirateCitadels: PirateCitadelRules = PirateCitadelRules(),
-    val prologue: PrologueRules = PrologueRules()
+    val prologue: PrologueRules = PrologueRules(),
+    val dailyContracts: DailyContractRules = DailyContractRules()
 ) {
     @Serializable
     data class ResourceCaps(
@@ -641,6 +642,29 @@ data class BalanceConfig(
         val crystalsMultiplier: Double = 1.0
     )
 
+    /**
+     * Правила ежедневных контрактов (Daily Contracts): 3–5 коротких задач
+     * в UTC-сутки и главный дневной бонус серии за выполнение порога (3 из 4).
+     *
+     * Суммарный суточный приток бесплатных `VC` (~5 VC/день) остаётся в рамках
+     * общего суточного потолка вместе с фракционными контрактами (~22–25 VC).
+     */
+    @Serializable
+    data class DailyContractRules(
+        val dayDurationMs: Long = 86_400_000L,
+        val tasksPerDay: Int = 4,
+        val seriesThreshold: Int = 3,
+        val taskBaseMetal: Double = 45.0,
+        val taskBaseGas: Double = 30.0,
+        val taskBaseCrystals: Double = 15.0,
+        val vcTaskCount: Int = 2,
+        val taskVoidCores: Int = 1,
+        val seriesBonusMetal: Double = 140.0,
+        val seriesBonusGas: Double = 95.0,
+        val seriesBonusCrystals: Double = 50.0,
+        val seriesBonusVoidCores: Int = 3
+    )
+
     /** Нормализованная копия: отрицательные/нулевые значения заменяются дефолтом. */
     fun sanitized(): BalanceConfig {
         val d = BalanceConfig()
@@ -816,7 +840,24 @@ data class BalanceConfig(
                     homeDefense.raidShieldRepeatWindowMs,
                     d.homeDefense.raidShieldRepeatWindowMs
                 )
-            )
+            ),
+            dailyContracts = run {
+                val safeTasks = dailyContracts.tasksPerDay.coerceIn(1, 7)
+                dailyContracts.copy(
+                    dayDurationMs = positive(dailyContracts.dayDurationMs, d.dailyContracts.dayDurationMs),
+                    tasksPerDay = safeTasks,
+                    seriesThreshold = dailyContracts.seriesThreshold.coerceIn(1, safeTasks),
+                    taskBaseMetal = dailyContracts.taskBaseMetal.coerceAtLeast(0.0),
+                    taskBaseGas = dailyContracts.taskBaseGas.coerceAtLeast(0.0),
+                    taskBaseCrystals = dailyContracts.taskBaseCrystals.coerceAtLeast(0.0),
+                    vcTaskCount = dailyContracts.vcTaskCount.coerceIn(0, safeTasks),
+                    taskVoidCores = dailyContracts.taskVoidCores.coerceIn(0, 10),
+                    seriesBonusMetal = dailyContracts.seriesBonusMetal.coerceAtLeast(0.0),
+                    seriesBonusGas = dailyContracts.seriesBonusGas.coerceAtLeast(0.0),
+                    seriesBonusCrystals = dailyContracts.seriesBonusCrystals.coerceAtLeast(0.0),
+                    seriesBonusVoidCores = dailyContracts.seriesBonusVoidCores.coerceIn(0, 20)
+                )
+            }
         )
     }
 

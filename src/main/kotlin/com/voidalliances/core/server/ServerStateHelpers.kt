@@ -4,6 +4,7 @@ import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.balance.SpeedupKind
 import com.voidalliances.core.contracts.ContractResource
 import com.voidalliances.core.economy.CaptureDamage
+import com.voidalliances.core.economy.DailyContracts
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.fleet.WarpBeaconOps
 import com.voidalliances.core.model.Alliance
@@ -11,6 +12,7 @@ import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.CosmeticCatalog
+import com.voidalliances.core.model.DailyTaskKind
 import com.voidalliances.core.model.EmpireEvent
 import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.Faction
@@ -65,6 +67,18 @@ internal fun GameState.withContractEvent(
         planetId = planetId,
     )).takeLast(80)
 )
+
+/** Учитывает прогресс по ежедневным контрактам текущих суток. */
+internal fun GameState.recordDailyProgress(
+    kind: DailyTaskKind,
+    delta: Int = 1,
+    now: Long = serverTimestamp,
+    config: BalanceConfig = balanceConfig,
+): GameState {
+    val ensured = DailyContracts.ensureCurrentDay(this, now, config)
+    val updated = DailyContracts.recordProgress(ensured, kind, delta)
+    return if (updated === dailyContractBoard) this else copy(dailyContractBoard = updated)
+}
 
 /** Фабрика события: охрана/награда/косметика по типу, место — из [spot]. */
 internal fun buildAnomaly(

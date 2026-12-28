@@ -2,6 +2,7 @@ package com.voidalliances.core.server
 
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.combat.CombatEngine
+import com.voidalliances.core.economy.DailyContracts
 import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.DiplomaticStatus
@@ -199,6 +200,10 @@ class LocalAuthoritativeServer(
         var fresh = initial
         chunks.forEach { chunk -> fresh = advance(fresh, chunk.toMs) }
         if (chunks.isEmpty()) fresh = advance(initial, start)
+        val ensuredDaily = DailyContracts.ensureCurrentDay(fresh, fresh.serverTimestamp, this.balanceConfig)
+        if (ensuredDaily !== fresh.dailyContractBoard) {
+            fresh = fresh.copy(dailyContractBoard = ensuredDaily)
+        }
         lastRealNow = start
         offlineElapsedMs = offlineElapsed
         val caughtUpMs = (catchUpEnd - initial.serverTimestamp).coerceAtLeast(0L)
@@ -229,7 +234,10 @@ class LocalAuthoritativeServer(
         val now = clock()
         val seed = GameStateSeed.newGame(now)
         seedIdSequences(seed)
-        val fresh = advance(seed, now)
+        val advanced = advance(seed, now)
+        val fresh = advanced.copy(
+            dailyContractBoard = DailyContracts.ensureCurrentDay(advanced, advanced.serverTimestamp, balanceConfig)
+        )
         lastRealNow = now
         offlineElapsedMs = 0L
         timeScale = 1.0
@@ -496,6 +504,12 @@ class LocalAuthoritativeServer(
     override suspend fun speedUpContractRefresh(): GameState =
         economyAndLogisticsHandler.speedUpContractRefresh()
 
+    override suspend fun claimDailyTask(taskId: String, targetPlanetId: String): GameState =
+        economyAndLogisticsHandler.claimDailyTask(taskId, targetPlanetId)
+
+    override suspend fun claimDailySeriesBonus(targetPlanetId: String): GameState =
+        economyAndLogisticsHandler.claimDailySeriesBonus(targetPlanetId)
+
     override suspend fun startResearch(techId: String, planetId: String?): GameState =
         economyAndLogisticsHandler.startResearch(techId, planetId)
 
@@ -591,7 +605,9 @@ class LocalAuthoritativeServer(
         // Завершённые ремонты флагманов снимаются лениво и детерминированно:
         // отметка повреждения не остаётся висеть после окончания таймера.
         val sweptPlayer = FlagshipConditions.swept(advanced.player, advanced.serverTimestamp)
-        val current = if (sweptPlayer === advanced.player) advanced else advanced.copy(player = sweptPlayer)
+        val swept = if (sweptPlayer === advanced.player) advanced else advanced.copy(player = sweptPlayer)
+        val ensuredDaily = DailyContracts.ensureCurrentDay(swept, swept.serverTimestamp, balanceConfig)
+        val current = if (ensuredDaily === swept.dailyContractBoard) swept else swept.copy(dailyContractBoard = ensuredDaily)
         // Команды получают уже «догнанное» (и, при ускорении, масштабированное)
         // время, чтобы таймеры/прибытие считались в том же масштабе, что и тики.
         val now = current.serverTimestamp

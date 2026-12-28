@@ -4,12 +4,14 @@ import com.voidalliances.core.alliance.AllianceAi
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.combat.CombatEngine
 import com.voidalliances.core.contracts.Contracts
+import com.voidalliances.core.economy.DailyContracts
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.economy.EventSpawnRules
 import com.voidalliances.core.fleet.CargoRouteOps
 import com.voidalliances.core.fleet.WarpBeaconOps
 import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.DailyTaskKind
 import com.voidalliances.core.model.EmpireEvent
 import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.Faction
@@ -146,9 +148,25 @@ internal class ServerTickResolver(
             .toSet()
         val activeScanCooldowns = state.deepScanCooldowns.filterValues { it > now }
 
+        val updatedPlanetsList = planets.values.toList()
+        val ensuredDailyBoard = DailyContracts.ensureCurrentDay(
+            state.copy(planets = updatedPlanetsList, player = player),
+            now,
+            balanceConfig
+        )
+        val updatedDailyBoard = if (scratch.completedOperations > 0) {
+            DailyContracts.recordProgress(
+                ensuredDailyBoard,
+                DailyTaskKind.COMPLETE_OPERATION,
+                scratch.completedOperations
+            )
+        } else {
+            ensuredDailyBoard
+        }
+
         val advanced = state.copy(
             player = player,
-            planets = planets.values.toList(),
+            planets = updatedPlanetsList,
             flagshipLoads = scratch.flagshipLoads.toList(),
             fleets = scratch.resolvedFleets,
             anomalies = anomalies.values.toList(),
@@ -170,8 +188,9 @@ internal class ServerTickResolver(
                 state.contracts,
                 now,
                 state.worldSeed,
-                Contracts.empireHqLevel(planets.values.toList(), player.id),
+                Contracts.empireHqLevel(updatedPlanetsList, player.id),
             ),
+            dailyContractBoard = updatedDailyBoard,
             // Дерево технологий: завершение текущего исследования при догоне.
             techTree = TechTree.advance(state.techTree, now, state.worldSeed),
             // Зачищенные цитадели уходят из мира и больше не спавнятся (история ограничена 64 ID).

@@ -2,11 +2,13 @@ package com.voidalliances.core.server
 
 import com.voidalliances.core.balance.SpeedupKind
 import com.voidalliances.core.contracts.Contracts
+import com.voidalliances.core.economy.DailyContracts
 import com.voidalliances.core.economy.EventSpawnRules
 import com.voidalliances.core.fleet.CargoRouteOps
 import com.voidalliances.core.fleet.WarpBeaconOps
 import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.CosmeticCatalog
+import com.voidalliances.core.model.DailyTaskKind
 import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
@@ -192,6 +194,7 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
         var next = current.replacePlanet(updatedPlanet).copy(contracts = delivery.board)
         if (delivery.completed) {
             next = next.copy(player = next.player.copy(voidCores = next.player.voidCores + delivery.rewardVoidCores))
+            next = next.recordDailyProgress(DailyTaskKind.COMPLETE_FACTION_CONTRACT, 1, now, ctx.balance())
             next = next.withContractEvent(
                 kind = EmpireEventKind.CONTRACT_COMPLETED,
                 now = now,
@@ -326,7 +329,7 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
                 current.player.faction,
                 sourcePlanetId = target.id
             )
-        )
+        ).recordDailyProgress(DailyTaskKind.START_RESEARCH, 1, now, ctx.balance())
     }
 
     suspend fun cancelResearch(): GameState = ctx.mutate { current, now ->
@@ -344,5 +347,83 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
                 research = null
             )
         )
+    }
+
+    // ---------------------------------------------------------------------
+    // Ежедневные контракты (Daily Contracts)
+    // ---------------------------------------------------------------------
+
+    suspend fun claimDailyTask(taskId: String, targetPlanetId: String): GameState = ctx.mutate { current, now ->
+        val planet = resolveDailyRewardPlanet(current, targetPlanetId)
+        val board = DailyContracts.ensureCurrentDay(current, now, ctx.balance())
+        val claim = DailyContracts.claimTask(board, taskId)
+        applyDailyClaim(
+            state = current,
+            planet = planet,
+            claim = claim,
+            now = now,
+            eventTitle = "ЕЖЕДНЕВНЫЙ КОНТРАКТ: ${claim.title.uppercase()}"
+        )
+    }
+
+    suspend fun claimDailySeriesBonus(targetPlanetId: String): GameState = ctx.mutate { current, now ->
+        val planet = resolveDailyRewardPlanet(current, targetPlanetId)
+        val board = DailyContracts.ensureCurrentDay(current, now, ctx.balance())
+        val claim = DailyContracts.claimSeriesBonus(board)
+        applyDailyClaim(
+            state = current,
+            planet = planet,
+            claim = claim,
+            now = now,
+            eventTitle = "ДНЕВНОЙ БОНУС СЕРИИ"
+        )
+    }
+
+    private fun resolveDailyRewardPlanet(
+        state: GameState,
+        targetPlanetId: String
+    ): com.voidalliances.core.model.Planet =
+        if (targetPlanetId.isNotBlank()) {
+            state.requireOwnedPlanet(targetPlanetId)
+        } else {
+            state.ownedPlanets().firstOrNull()
+                ?: throw GameException(
+                    GameErrorCode.NOT_FOUND,
+                    "Нет подконтрольной колонии для получения награды"
+                )
+        }
+
+    private fun applyDailyClaim(
+        state: GameState,
+        planet: com.voidalliances.core.model.Planet,
+        claim: com.voidalliances.core.economy.DailyClaimResult,
+        now: Long,
+        eventTitle: String
+    ): GameState {
+        val updatedPlanet = planet.copy(resources = planet.resources + claim.rewardResources)
+        val updatedPlayer = state.player.copy(
+            voidCores = state.player.voidCores + claim.rewardVoidCores.toLong()
+        )
+        val detailParts = buildList {
+            if (claim.rewardResources.metal > 0.5) add("+${claim.rewardResources.metal.toLong()} MTL")
+            if (claim.rewardResources.gas > 0.5) add("+${claim.rewardResources.gas.toLong()} GAS")
+            if (claim.rewardResources.crystals > 0.5) add("+${claim.rewardResources.crystals.toLong()} CRY")
+            if (claim.rewardVoidCores > 0) add("+${claim.rewardVoidCores} VC")
+            add(planet.name.uppercase())
+        }
+        return state
+            .replacePlanet(updatedPlanet)
+            .copy(
+                player = updatedPlayer,
+                dailyContractBoard = claim.board
+            )
+            .withContractEvent(
+                kind = EmpireEventKind.CONTRACT_COMPLETED,
+                now = now,
+                title = eventTitle,
+                detail = detailParts.joinToString(" · "),
+                planetId = planet.id,
+                eventId = ctx.eventId
+            )
     }
 }
