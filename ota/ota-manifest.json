@@ -1,357 +1,557 @@
 {
-  "version": 2,
-  "revision": "2026-12-13",
+  "version": 3,
+  "revision": "2026-12-28",
   "archives": [
     {
       "url": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "sha256": "a1854003cedf23e8642a7f5e0030498ec18c2ada633fb9684e4e4ef5c2792d22",
-      "size": 15869293
+      "sha256": "4d240f8a62de385452867a723fe3dccb2e4ea598673a601d6277e521cecb0663",
+      "size": 12757999
     }
   ],
   "assets": [
     {
-      "path": "textures/planets/planet_aegis_emissive.png",
+      "path": "textures/planets/clouds_dense.webp",
       "url": "",
-      "size": 63877,
-      "sha256": "53844ddf802d21ab6d0ab19e3044d9c3443a0ffa53a7bb25d055835e8b60586a",
+      "size": 1174784,
+      "sha256": "0be970564872baf5f37decdf53e266827c275d6ccef40fac8776ddc77c4f706b",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_aegis_emissive.png"
+      "archivePath": "textures/planets/clouds_dense.webp"
     },
     {
-      "path": "textures/planets/planet_aegis_homeworld.png",
+      "path": "textures/planets/clouds_earthlike.webp",
       "url": "",
-      "size": 709667,
-      "sha256": "7b681a7fcace526cbb9b74459c7dd8dc0c34e6a5b60fadd6cb85b537d5281834",
+      "size": 862356,
+      "sha256": "eff79d8dd9efc268bbeaa8c7469cabe829b22772faf07a6832b14ed1e73d083e",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_aegis_homeworld.png"
+      "archivePath": "textures/planets/clouds_earthlike.webp"
     },
     {
-      "path": "textures/planets/planet_aegis_specular.png",
+      "path": "textures/planets/planet_barren_iron_graphite_02_albedo.webp",
       "url": "",
-      "size": 46513,
-      "sha256": "44f1e18fbeeb4ea6f8d7ec29a17f4e9dec986cf127c813fd3fdf513cbca4d358",
+      "size": 484994,
+      "sha256": "75cd5617657226a3885081da9952fde3fcf78bd8dbbcc1ed4d1456b210258cc6",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_aegis_specular.png"
+      "archivePath": "textures/planets/planet_barren_iron_graphite_02_albedo.webp"
     },
     {
-      "path": "textures/planets/planet_barren_iron_graphite_02.png",
+      "path": "textures/planets/planet_barren_iron_graphite_02_mask.webp",
       "url": "",
-      "size": 832712,
-      "sha256": "1b886ed426d0dc969299c974b0730f9ab3c24864b3d09352b6aba5be819b125d",
+      "size": 3814,
+      "sha256": "35d8e2f3ee4c38cc2259c2b1c38ebf88a1a7ce3666c23a9b4e5a9b9956621f3b",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_barren_iron_graphite_02.png"
+      "archivePath": "textures/planets/planet_barren_iron_graphite_02_mask.webp"
     },
     {
-      "path": "textures/planets/planet_barren_iron_graphite_02_colonized_emissive.png",
+      "path": "textures/planets/planet_barren_iron_graphite_02_normal.webp",
       "url": "",
-      "size": 19528,
-      "sha256": "f6548fab539515e6fd742ee881a917255e2617872f63e6c3f282fa704d551032",
+      "size": 173342,
+      "sha256": "ba334de2ac9a412d4eaa04c75527bda1d64c6fb1ba86e8c593d8b76995622249",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_barren_iron_graphite_02_colonized_emissive.png"
+      "archivePath": "textures/planets/planet_barren_iron_graphite_02_normal.webp"
     },
     {
-      "path": "textures/planets/planet_barren_iron_rust_01.png",
+      "path": "textures/planets/planet_barren_iron_rust_01_albedo.webp",
       "url": "",
-      "size": 855395,
-      "sha256": "1f84f4825fcfb490aadcd3d3c88a32af983f3f269f03df6c538b3870aecc2cae",
+      "size": 450772,
+      "sha256": "919834420d0f1fa65f6aecf74d2316120e95145f1cb23a1fc7da77b8e2b1ffd6",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_barren_iron_rust_01.png"
+      "archivePath": "textures/planets/planet_barren_iron_rust_01_albedo.webp"
     },
     {
-      "path": "textures/planets/planet_barren_iron_rust_01_colonized_emissive.png",
+      "path": "textures/planets/planet_barren_iron_rust_01_mask.webp",
       "url": "",
-      "size": 20479,
-      "sha256": "9ca77f1f9878074562693ed91ba473714ae472104ab62e98aa3831adde8ab0ac",
+      "size": 2674,
+      "sha256": "b0253add28bddd9846081ac0319f80bae622327ea9a28a310e9ab7d9667b5fc0",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_barren_iron_rust_01_colonized_emissive.png"
+      "archivePath": "textures/planets/planet_barren_iron_rust_01_mask.webp"
     },
     {
-      "path": "textures/planets/planet_barren_lunar_01.png",
+      "path": "textures/planets/planet_barren_iron_rust_01_normal.webp",
       "url": "",
-      "size": 643268,
-      "sha256": "e76fbf8caed22a9773e880f8130d6d0e2b83c482a5813d26445d2857a49b14b1",
+      "size": 166016,
+      "sha256": "23e6a231079865d3f850d3041900578dcc7b96202708edfbccedd201fcf1ff0c",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_barren_lunar_01.png"
+      "archivePath": "textures/planets/planet_barren_iron_rust_01_normal.webp"
     },
     {
-      "path": "textures/planets/planet_barren_lunar_01_colonized_emissive.png",
+      "path": "textures/planets/planet_barren_lunar_01_albedo.webp",
       "url": "",
-      "size": 22976,
-      "sha256": "919c1470201d6379b9391a013d8b87c0641eea9d306db1193ccc1ca6093e5a8b",
+      "size": 390800,
+      "sha256": "9be74c729b7830f91ac62dea8eb7a295971b399d96c3a764ad008c598b5499ac",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_barren_lunar_01_colonized_emissive.png"
+      "archivePath": "textures/planets/planet_barren_lunar_01_albedo.webp"
     },
     {
-      "path": "textures/planets/planet_barren_lunar_02.png",
+      "path": "textures/planets/planet_barren_lunar_01_mask.webp",
       "url": "",
-      "size": 647303,
-      "sha256": "ce0b74a9485f9d764abcfed90673b768bcbdcba8581b0781aadaaa5f13c16e2a",
+      "size": 2754,
+      "sha256": "fdbb5654ee845269eec1adbd6bb182d210ef51744df528b95ed70e40dc061f02",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_barren_lunar_02.png"
+      "archivePath": "textures/planets/planet_barren_lunar_01_mask.webp"
     },
     {
-      "path": "textures/planets/planet_barren_lunar_02_colonized_emissive.png",
+      "path": "textures/planets/planet_barren_lunar_01_normal.webp",
       "url": "",
-      "size": 19414,
-      "sha256": "87fb7893f9274505e12425c41d72e25d604908b8eb5e0eacc86777b9c03797d7",
+      "size": 202766,
+      "sha256": "f58f8a12f52f5d98d7f8a5d6a300300e535b3b0b3114f52c714ade6ffd97b607",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_barren_lunar_02_colonized_emissive.png"
+      "archivePath": "textures/planets/planet_barren_lunar_01_normal.webp"
     },
     {
-      "path": "textures/planets/planet_gas_giant.png",
+      "path": "textures/planets/planet_barren_lunar_02_albedo.webp",
       "url": "",
-      "size": 1032156,
-      "sha256": "a89ce8a4c392e893d37ede99b2719be6a5842011638a6c085b3ad844d62651bb",
+      "size": 391154,
+      "sha256": "e634ba70b9ff15b9cfeffa48c3951686b0c8194f50510e721240e2d16feb616e",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_gas_giant.png"
+      "archivePath": "textures/planets/planet_barren_lunar_02_albedo.webp"
     },
     {
-      "path": "textures/planets/planet_ice_crystal_01.png",
+      "path": "textures/planets/planet_barren_lunar_02_mask.webp",
       "url": "",
-      "size": 814086,
-      "sha256": "5e2c30ec87ed74019714361bd5a940c504cf6bdacb96d17628b2ab539414baa0",
+      "size": 3700,
+      "sha256": "f2a33abd4770a4f03c7653e85284504d2250f91541ab3359a44273c3f6e7bacd",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_ice_crystal_01.png"
+      "archivePath": "textures/planets/planet_barren_lunar_02_mask.webp"
     },
     {
-      "path": "textures/planets/planet_ice_crystal_01_emissive.png",
+      "path": "textures/planets/planet_barren_lunar_02_normal.webp",
       "url": "",
-      "size": 121828,
-      "sha256": "a78826f6d288d2625ee4976ea3efd69517647bb535bcc4a5668c5299d400da8e",
+      "size": 202942,
+      "sha256": "5e85dfe120995d472a90612bca9d2cd053c822da48d35bb9acdd37fd466ed078",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_ice_crystal_01_emissive.png"
+      "archivePath": "textures/planets/planet_barren_lunar_02_normal.webp"
     },
     {
-      "path": "textures/planets/planet_ice_crystal_01_specular.png",
+      "path": "textures/planets/planet_desert_canyon_01_albedo.webp",
       "url": "",
-      "size": 142322,
-      "sha256": "ab7a7a4f3c48deb2f7f5157f96d5e0cbc936f095e3915e962db37aaa3d6847ff",
+      "size": 426818,
+      "sha256": "29c07789211610cf35de19567af33be9e26e44982485e7f52a5a973e466b1d1a",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_ice_crystal_01_specular.png"
+      "archivePath": "textures/planets/planet_desert_canyon_01_albedo.webp"
     },
     {
-      "path": "textures/planets/planet_ice_crystal_02.png",
+      "path": "textures/planets/planet_desert_canyon_01_mask.webp",
       "url": "",
-      "size": 799082,
-      "sha256": "4d866404acaf020002da28a34814797e0a4490314a98e090d9d04f889a4a5729",
+      "size": 3482,
+      "sha256": "8c8d268ab880d4485f2c616000daaae381469344f68ccea1aecf61d05eb4c3fb",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_ice_crystal_02.png"
+      "archivePath": "textures/planets/planet_desert_canyon_01_mask.webp"
     },
     {
-      "path": "textures/planets/planet_ice_crystal_02_emissive.png",
+      "path": "textures/planets/planet_desert_canyon_01_normal.webp",
       "url": "",
-      "size": 96362,
-      "sha256": "90efe2d3730647e1abeb9356c94681fa13868bd334d1360ddb533a02dc83b1dd",
+      "size": 156960,
+      "sha256": "389a72289724de92796240b6d03e1151a5a7fb9c6c8a6c4be52e88daadc87b3c",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_ice_crystal_02_emissive.png"
+      "archivePath": "textures/planets/planet_desert_canyon_01_normal.webp"
     },
     {
-      "path": "textures/planets/planet_ice_crystal_02_specular.png",
+      "path": "textures/planets/planet_gas_giant_01_albedo.webp",
       "url": "",
-      "size": 131817,
-      "sha256": "602719efbca1720ae5718959d387e73471d048b7818bc239425e19c72beda561",
+      "size": 512218,
+      "sha256": "e82cde43006f9424e88e68fbc7389b3f22ee50fe8ff4b33731dd726efe9a5dff",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_ice_crystal_02_specular.png"
+      "archivePath": "textures/planets/planet_gas_giant_01_albedo.webp"
     },
     {
-      "path": "textures/planets/planet_oceanic_01.png",
+      "path": "textures/planets/planet_gas_giant_01_mask.webp",
       "url": "",
-      "size": 748030,
-      "sha256": "9f3a3245cbc3beade518ca19eff2a3d240e8541c075b906130b85beaa61c0391",
+      "size": 64,
+      "sha256": "467aae128eb8207172b8ba8be8f841ab8d16007e3670b0fe3dc01b5592c00171",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_oceanic_01.png"
+      "archivePath": "textures/planets/planet_gas_giant_01_mask.webp"
     },
     {
-      "path": "textures/planets/planet_oceanic_01_colonized_emissive.png",
+      "path": "textures/planets/planet_gas_giant_01_normal.webp",
       "url": "",
-      "size": 16128,
-      "sha256": "23e34a4fe58a66ad3a7a8213ae8d6622bc1eeec88e929c40c9c165409613c0dd",
+      "size": 1014,
+      "sha256": "789dd3589a3040e3597ed22306c905059d48272e5870450cc98d2a61136ebc4e",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_oceanic_01_colonized_emissive.png"
+      "archivePath": "textures/planets/planet_gas_giant_01_normal.webp"
     },
     {
-      "path": "textures/planets/planet_oceanic_01_specular.png",
+      "path": "textures/planets/planet_gas_giant_02_albedo.webp",
       "url": "",
-      "size": 88612,
-      "sha256": "1af9d2c8cd88798fb609ee7876ea10598e7b528ec43594000bb6b53b3f6e9771",
+      "size": 199988,
+      "sha256": "d2cd7a2fd3e88f5f688df3458af793abc9a2e008e7a4dc1c2acd2cb2deeaac8d",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_oceanic_01_specular.png"
+      "archivePath": "textures/planets/planet_gas_giant_02_albedo.webp"
     },
     {
-      "path": "textures/planets/planet_oceanic_02.png",
+      "path": "textures/planets/planet_gas_giant_02_mask.webp",
       "url": "",
-      "size": 820667,
-      "sha256": "cf485daa045bd1c3b769c2041db5d1766e3697bef8b2eb3d17398652302a7415",
+      "size": 64,
+      "sha256": "467aae128eb8207172b8ba8be8f841ab8d16007e3670b0fe3dc01b5592c00171",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_oceanic_02.png"
+      "archivePath": "textures/planets/planet_gas_giant_02_mask.webp"
     },
     {
-      "path": "textures/planets/planet_oceanic_02_colonized_emissive.png",
+      "path": "textures/planets/planet_gas_giant_02_normal.webp",
       "url": "",
-      "size": 10031,
-      "sha256": "ab53b8080a9066c1d82ff44c8017a8fd59ddc83047397c864066bd3edd30b8af",
+      "size": 1014,
+      "sha256": "789dd3589a3040e3597ed22306c905059d48272e5870450cc98d2a61136ebc4e",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_oceanic_02_colonized_emissive.png"
+      "archivePath": "textures/planets/planet_gas_giant_02_normal.webp"
     },
     {
-      "path": "textures/planets/planet_oceanic_02_specular.png",
+      "path": "textures/planets/planet_gas_giant_03_albedo.webp",
       "url": "",
-      "size": 45017,
-      "sha256": "96b77139c424896947cfb9c19f1c50b6da3c8e1c8ab65263a5dc586108e55187",
+      "size": 79076,
+      "sha256": "8391db883b07a23fac15ef38412fedb28e8e9c41e60fb131f61bef38f3273651",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_oceanic_02_specular.png"
+      "archivePath": "textures/planets/planet_gas_giant_03_albedo.webp"
     },
     {
-      "path": "textures/planets/planet_rocky_mineral_01.png",
+      "path": "textures/planets/planet_gas_giant_03_mask.webp",
       "url": "",
-      "size": 750562,
-      "sha256": "cf87c4fa913a9b3c1891b42f237440cfc7651bbbdbb43790cdfec630e3f83f31",
+      "size": 64,
+      "sha256": "467aae128eb8207172b8ba8be8f841ab8d16007e3670b0fe3dc01b5592c00171",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_rocky_mineral_01.png"
+      "archivePath": "textures/planets/planet_gas_giant_03_mask.webp"
     },
     {
-      "path": "textures/planets/planet_rocky_mineral_01_colonized_emissive.png",
+      "path": "textures/planets/planet_gas_giant_03_normal.webp",
       "url": "",
-      "size": 20359,
-      "sha256": "1432921a2df4acf234c0c2a67f02ec8b379bb6a2b2e3f1a518b6a99ff104dfee",
+      "size": 1014,
+      "sha256": "789dd3589a3040e3597ed22306c905059d48272e5870450cc98d2a61136ebc4e",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_rocky_mineral_01_colonized_emissive.png"
+      "archivePath": "textures/planets/planet_gas_giant_03_normal.webp"
     },
     {
-      "path": "textures/planets/planet_rocky_mineral_01_specular.png",
+      "path": "textures/planets/planet_home_aegis_albedo.webp",
       "url": "",
-      "size": 58751,
-      "sha256": "e8c1f2cb7fb1c78194b6e801011c07502d5b6d1927292b6d521f3b15be2743bc",
+      "size": 255592,
+      "sha256": "c07152051a09ea1200971eb67c62905a2a42e7b5593cf8fdf803ee65bc01d440",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_rocky_mineral_01_specular.png"
+      "archivePath": "textures/planets/planet_home_aegis_albedo.webp"
     },
     {
-      "path": "textures/planets/planet_rocky_mineral_02.png",
+      "path": "textures/planets/planet_home_aegis_mask.webp",
       "url": "",
-      "size": 665765,
-      "sha256": "70dff3b15f1afcaa5497b1708e3b3e9e40bccbf3a38aaf36849a8c932acf9bda",
+      "size": 51626,
+      "sha256": "4efed05b4a7753300c616ac66d733dbdf2815706b70dbeb2f0d7374bd2bc7849",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_rocky_mineral_02.png"
+      "archivePath": "textures/planets/planet_home_aegis_mask.webp"
     },
     {
-      "path": "textures/planets/planet_rocky_mineral_02_colonized_emissive.png",
+      "path": "textures/planets/planet_home_aegis_normal.webp",
       "url": "",
-      "size": 19735,
-      "sha256": "7c76355e3d92e39a3398bda62488dabcb1a44d3e30c609b28ba6c3076a424c0d",
+      "size": 45954,
+      "sha256": "89a24ef671cb64308751f6c3cae047798f7ba7fcc8962eff8bc992554ac02800",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_rocky_mineral_02_colonized_emissive.png"
+      "archivePath": "textures/planets/planet_home_aegis_normal.webp"
     },
     {
-      "path": "textures/planets/planet_rocky_mineral_02_specular.png",
+      "path": "textures/planets/planet_home_vespera_albedo.webp",
       "url": "",
-      "size": 47445,
-      "sha256": "8c8c0b36b15e31afafaf6e63ebde589f4825e412757b9115d59448f0c449b6fd",
+      "size": 237760,
+      "sha256": "ce1aa39645ac8449dfa145a1e27ecdf94ec478f0734f05e3ca29521b336fdfbc",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_rocky_mineral_02_specular.png"
+      "archivePath": "textures/planets/planet_home_vespera_albedo.webp"
     },
     {
-      "path": "textures/planets/planet_toxic.png",
+      "path": "textures/planets/planet_home_vespera_mask.webp",
       "url": "",
-      "size": 945147,
-      "sha256": "15de35ebc30561cd209237a985e08acc2e56780cae9eb09dabec545c023e1e3c",
+      "size": 72372,
+      "sha256": "831269b88b51e60ad8c8662caa5b46e7220c3ea50de0ca4efaff5a047e27b0d4",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_toxic.png"
+      "archivePath": "textures/planets/planet_home_vespera_mask.webp"
     },
     {
-      "path": "textures/planets/planet_toxic_colonized_emissive.png",
+      "path": "textures/planets/planet_home_vespera_normal.webp",
       "url": "",
-      "size": 103351,
-      "sha256": "78f3d073685614ad4601a0aac53cefaeea368122a58183b92414ebf0e3db3fa4",
+      "size": 26134,
+      "sha256": "394973f68a9f8102e2de2a9b08cbc2e7ebdd24482d23eb2a2b7b879c4230f911",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_toxic_colonized_emissive.png"
+      "archivePath": "textures/planets/planet_home_vespera_normal.webp"
     },
     {
-      "path": "textures/planets/planet_vespera_emissive.png",
+      "path": "textures/planets/planet_home_xylar_albedo.webp",
       "url": "",
-      "size": 46544,
-      "sha256": "ec5a7a98b908f58c35b44640172ca1965d9aa6e0ebf086f5a9ff0c5312dc8c15",
+      "size": 347514,
+      "sha256": "eea0481e83a17b74223b107fa96c9578ad0529d6369f5388a0d9eb9791c9507c",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_vespera_emissive.png"
+      "archivePath": "textures/planets/planet_home_xylar_albedo.webp"
     },
     {
-      "path": "textures/planets/planet_vespera_homeworld.png",
+      "path": "textures/planets/planet_home_xylar_mask.webp",
       "url": "",
-      "size": 695042,
-      "sha256": "a957134bceab2d5023b0032bd23ba6aae0b87026df7fee777a60b03baceb880f",
+      "size": 161890,
+      "sha256": "757674e952a64e64c56b7bb670e084ff20920bb4e8b5485121971e380e1bf5b8",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_vespera_homeworld.png"
+      "archivePath": "textures/planets/planet_home_xylar_mask.webp"
     },
     {
-      "path": "textures/planets/planet_vespera_specular.png",
+      "path": "textures/planets/planet_home_xylar_normal.webp",
       "url": "",
-      "size": 66713,
-      "sha256": "ce63e955b0a8b781d86e8391fbd7b931557b225dc8a2808d7923a8fc9b579e4c",
+      "size": 52492,
+      "sha256": "cefda73ed782cade9fc3823372825c1b009df4aeadb870ae5ce20327daca8321",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_vespera_specular.png"
+      "archivePath": "textures/planets/planet_home_xylar_normal.webp"
     },
     {
-      "path": "textures/planets/planet_volcanic_01.png",
+      "path": "textures/planets/planet_ice_crystal_01_albedo.webp",
       "url": "",
-      "size": 732139,
-      "sha256": "10851a36e33e9cbe6134c9ab651b23617dc1700c69b014540dc1502fca234236",
+      "size": 363450,
+      "sha256": "6953181842a4c2d6853f1276c65107e61b9899045a14b291cef6030e36fd7ca0",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_volcanic_01.png"
+      "archivePath": "textures/planets/planet_ice_crystal_01_albedo.webp"
     },
     {
-      "path": "textures/planets/planet_volcanic_01_emissive.png",
+      "path": "textures/planets/planet_ice_crystal_01_mask.webp",
       "url": "",
-      "size": 67902,
-      "sha256": "43f7dae413e11f654a6232cd874cbb5129d0f4fce6d3c7b5cb8cdc0efe72e163",
+      "size": 173046,
+      "sha256": "cb0e27e6bcd99d2789459eba185fcbae9406e3a2332d874c70994f4426f73f58",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_volcanic_01_emissive.png"
+      "archivePath": "textures/planets/planet_ice_crystal_01_mask.webp"
     },
     {
-      "path": "textures/planets/planet_volcanic_02.png",
+      "path": "textures/planets/planet_ice_crystal_01_normal.webp",
       "url": "",
-      "size": 888579,
-      "sha256": "8cd7b6b1cfd55eb13cef4cb110e3251d5b3c1e1a21cb598dde6489fa8ef50be7",
+      "size": 110552,
+      "sha256": "a327846680d0594a8cc700b7732a23293f7264611bab64baf0d4594f392c0b3a",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_volcanic_02.png"
+      "archivePath": "textures/planets/planet_ice_crystal_01_normal.webp"
     },
     {
-      "path": "textures/planets/planet_volcanic_02_emissive.png",
+      "path": "textures/planets/planet_ice_crystal_02_albedo.webp",
       "url": "",
-      "size": 128367,
-      "sha256": "5217b90fff760cf218946ae17c2fb72b9d69cd460bc30251e96c322c2f106108",
+      "size": 332118,
+      "sha256": "19b796a855301410c6c27be856c33f9a2b71c798dada4e4309aab6a41e3bb465",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_volcanic_02_emissive.png"
+      "archivePath": "textures/planets/planet_ice_crystal_02_albedo.webp"
     },
     {
-      "path": "textures/planets/planet_volcanic_03.png",
+      "path": "textures/planets/planet_ice_crystal_02_mask.webp",
       "url": "",
-      "size": 821878,
-      "sha256": "1395894a3599817f5d7f70c5c3fe83f98080e136b336ac501101491c4353d374",
+      "size": 152248,
+      "sha256": "9c776772372a9788bab83bed36f0c406e3b9727aa91011264f69856c66a66c2a",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_volcanic_03.png"
+      "archivePath": "textures/planets/planet_ice_crystal_02_mask.webp"
     },
     {
-      "path": "textures/planets/planet_volcanic_03_emissive.png",
+      "path": "textures/planets/planet_ice_crystal_02_normal.webp",
       "url": "",
-      "size": 152037,
-      "sha256": "c706242587533a817152b96b75d8aa343d910e29c4037b77c79a03fb4ade0470",
+      "size": 121814,
+      "sha256": "5750ab2d46a248ddf210950fe5553017dd979db0bafd421cdc6bcaa0bc62a534",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_volcanic_03_emissive.png"
+      "archivePath": "textures/planets/planet_ice_crystal_02_normal.webp"
     },
     {
-      "path": "textures/planets/planet_xylar_emissive.png",
+      "path": "textures/planets/planet_oceanic_01_albedo.webp",
       "url": "",
-      "size": 54035,
-      "sha256": "4116706386b073ce02111124ea91d241299fdff7e7e83f57c1485c55ee737eaf",
+      "size": 249316,
+      "sha256": "ef79e279af8a6c2eaa77c3ac14c9e096097c126c43728935f54622e5abe116e2",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_xylar_emissive.png"
+      "archivePath": "textures/planets/planet_oceanic_01_albedo.webp"
     },
     {
-      "path": "textures/planets/planet_xylar_homeworld.png",
+      "path": "textures/planets/planet_oceanic_01_mask.webp",
       "url": "",
-      "size": 868383,
-      "sha256": "0408c49f323b474944d6a7f01d69d11151b2dde8112c5afa966e12775d4293b5",
+      "size": 69206,
+      "sha256": "e270a77097f73908bf8704e2a2a547dbd938b08364953625c2916b461ef2a3e9",
       "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
-      "archivePath": "textures/planets/planet_xylar_homeworld.png"
+      "archivePath": "textures/planets/planet_oceanic_01_mask.webp"
+    },
+    {
+      "path": "textures/planets/planet_oceanic_01_normal.webp",
+      "url": "",
+      "size": 33920,
+      "sha256": "6cb81396405adfa55ba4ce1a7c570a0534f9aa72085fd9069371160acbc604b8",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_oceanic_01_normal.webp"
+    },
+    {
+      "path": "textures/planets/planet_oceanic_02_albedo.webp",
+      "url": "",
+      "size": 271368,
+      "sha256": "f5f40d88f02fc2ad5e1a8ee5bae18b00dcbd3b5f6d9512abecff5dd334af9375",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_oceanic_02_albedo.webp"
+    },
+    {
+      "path": "textures/planets/planet_oceanic_02_mask.webp",
+      "url": "",
+      "size": 48544,
+      "sha256": "12d9b33fd04cb9d5722ffc0bf6072ca20402f3e484345a0eb8bc87d1fb8f651e",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_oceanic_02_mask.webp"
+    },
+    {
+      "path": "textures/planets/planet_oceanic_02_normal.webp",
+      "url": "",
+      "size": 21034,
+      "sha256": "31554aca9e11a05f477a0d48626d062f6887686805c6a2cb67cd0582f70ee82a",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_oceanic_02_normal.webp"
+    },
+    {
+      "path": "textures/planets/planet_rocky_mineral_01_albedo.webp",
+      "url": "",
+      "size": 333138,
+      "sha256": "855ac04f5f195f49152cf828df7da660d4b3bfdcfdaf17ddae3a3f237f652a01",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_rocky_mineral_01_albedo.webp"
+    },
+    {
+      "path": "textures/planets/planet_rocky_mineral_01_mask.webp",
+      "url": "",
+      "size": 34228,
+      "sha256": "9c39eba2ec04b21112dd3d03267b36a0baf502f3bf3d74a7e22552e3ab48c350",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_rocky_mineral_01_mask.webp"
+    },
+    {
+      "path": "textures/planets/planet_rocky_mineral_01_normal.webp",
+      "url": "",
+      "size": 72412,
+      "sha256": "0e01e8e23cd6656876568588c5debe967bf6c1550bf20e495853d909f017ce97",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_rocky_mineral_01_normal.webp"
+    },
+    {
+      "path": "textures/planets/planet_rocky_mineral_02_albedo.webp",
+      "url": "",
+      "size": 242940,
+      "sha256": "f8136df321a551f8199941a15a52e3ef04d8a6d9b4754b7798d3ca3dd62f0d65",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_rocky_mineral_02_albedo.webp"
+    },
+    {
+      "path": "textures/planets/planet_rocky_mineral_02_mask.webp",
+      "url": "",
+      "size": 38938,
+      "sha256": "2c77a50d3041fecb3c99f3fa5a8d12c9c3ce8ba5f26dd6928e6598d79e2a9c4a",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_rocky_mineral_02_mask.webp"
+    },
+    {
+      "path": "textures/planets/planet_rocky_mineral_02_normal.webp",
+      "url": "",
+      "size": 51494,
+      "sha256": "b94f2c88a98f0fb2545805b7c1125ff279478ff3bdc25e144818e4204a072687",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_rocky_mineral_02_normal.webp"
+    },
+    {
+      "path": "textures/planets/planet_toxic_01_albedo.webp",
+      "url": "",
+      "size": 495808,
+      "sha256": "e070f1a2359bbe0e7438bd7fd9bc30f519d61f5645ccdda2056c71b15a685e8c",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_toxic_01_albedo.webp"
+    },
+    {
+      "path": "textures/planets/planet_toxic_01_mask.webp",
+      "url": "",
+      "size": 53230,
+      "sha256": "b4588a91468fa409f232d96eecd2db2933c6bac200f0e0a94aabe814ac4eda09",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_toxic_01_mask.webp"
+    },
+    {
+      "path": "textures/planets/planet_toxic_01_normal.webp",
+      "url": "",
+      "size": 133320,
+      "sha256": "d6251b1161176f26a4b4bdc2eb4b38fb11c25cf3aa0c986b8c8b35b0a3f16af8",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_toxic_01_normal.webp"
+    },
+    {
+      "path": "textures/planets/planet_toxic_02_albedo.webp",
+      "url": "",
+      "size": 529970,
+      "sha256": "ab7c0bd9ef22fe43e1a44bb10189257fbc0f990098380787959dc09d10d390c9",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_toxic_02_albedo.webp"
+    },
+    {
+      "path": "textures/planets/planet_toxic_02_mask.webp",
+      "url": "",
+      "size": 38962,
+      "sha256": "4e3ddc525854f39ba32a35193a3e6a7dea0ed6d0bc583c7191993f5137145e6e",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_toxic_02_mask.webp"
+    },
+    {
+      "path": "textures/planets/planet_toxic_02_normal.webp",
+      "url": "",
+      "size": 168758,
+      "sha256": "3243319a7459501f3272e51a951042e8a1a82fdec99e11359dac3bbe2d43a57f",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_toxic_02_normal.webp"
+    },
+    {
+      "path": "textures/planets/planet_volcanic_01_albedo.webp",
+      "url": "",
+      "size": 301268,
+      "sha256": "81d5a3806b313ec580eee8d38cfafdc36832398c963561ac22ed838dc93f6116",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_volcanic_01_albedo.webp"
+    },
+    {
+      "path": "textures/planets/planet_volcanic_01_mask.webp",
+      "url": "",
+      "size": 6628,
+      "sha256": "307be5fd01c25d6c7798341f323ab17154a449c906c7216f47eb203583d6493e",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_volcanic_01_mask.webp"
+    },
+    {
+      "path": "textures/planets/planet_volcanic_01_normal.webp",
+      "url": "",
+      "size": 112212,
+      "sha256": "7973d4a15f0a63b1fe13b1aa21ad40c69b76370bb5401525411c747b8b83d2d4",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_volcanic_01_normal.webp"
+    },
+    {
+      "path": "textures/planets/planet_volcanic_02_albedo.webp",
+      "url": "",
+      "size": 420954,
+      "sha256": "9cbdce887faf173b4e5c09133fb82637d43001e82a89a6701366900f663bbfa9",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_volcanic_02_albedo.webp"
+    },
+    {
+      "path": "textures/planets/planet_volcanic_02_mask.webp",
+      "url": "",
+      "size": 25592,
+      "sha256": "8bb867ae69308a030808b9ba7c8dfce5cf65a50063bef26e120d6b4cb42b6891",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_volcanic_02_mask.webp"
+    },
+    {
+      "path": "textures/planets/planet_volcanic_02_normal.webp",
+      "url": "",
+      "size": 123134,
+      "sha256": "5b03727809be0e286ccb9a3517008057dfba52062a1b27d97c2087adf90a9a70",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_volcanic_02_normal.webp"
+    },
+    {
+      "path": "textures/planets/planet_volcanic_03_albedo.webp",
+      "url": "",
+      "size": 323664,
+      "sha256": "ded9463bbd5a8935b189e8364e3114ba0435dc80471251048172e0f50c887e7e",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_volcanic_03_albedo.webp"
+    },
+    {
+      "path": "textures/planets/planet_volcanic_03_mask.webp",
+      "url": "",
+      "size": 37916,
+      "sha256": "0c0f8cb5618e9948eef019adfa07745652c391417129f7549e0eef41c35d4b44",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_volcanic_03_mask.webp"
+    },
+    {
+      "path": "textures/planets/planet_volcanic_03_normal.webp",
+      "url": "",
+      "size": 111848,
+      "sha256": "d084ef7bb4fa07bef0dc7829945f88b31b77965ba102a63e99a6ce8024a6e8de",
+      "archive": "https://github.com/Rilard-T/Void-Alliances/releases/download/latest/ota-pack.zip",
+      "archivePath": "textures/planets/planet_volcanic_03_normal.webp"
     }
   ]
 }
