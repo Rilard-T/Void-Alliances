@@ -381,8 +381,21 @@ fun HudChip(
         }
     }
     val base = if (compact) HudText.Caption else HudText.Label
-    val pad = if (compact) PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-    else PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+    val pad = if (compact) {
+        PaddingValues(
+            start = 10.dp,
+            top = 4.dp,
+            end = if (badge != null) 15.dp else 10.dp,
+            bottom = 4.dp,
+        )
+    } else {
+        PaddingValues(
+            start = 16.dp,
+            top = 9.dp,
+            end = if (badge != null) 20.dp else 16.dp,
+            bottom = 9.dp,
+        )
+    }
     HudPressSurface(
         onClick = onClick,
         modifier = modifier.hudPanel(cut = 7.dp, glow = active, active = active),
@@ -402,7 +415,13 @@ fun HudChip(
             )
         }
         if (badge != null) {
-            Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(badge, CircleShape))
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 3.dp, end = 5.dp)
+                    .size(7.dp)
+                    .background(badge, CircleShape),
+            )
         }
     }
 }

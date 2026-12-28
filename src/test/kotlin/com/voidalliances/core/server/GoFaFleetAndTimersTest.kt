@@ -2,6 +2,7 @@ package com.voidalliances.core.server
 
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.combat.BattleForce
+import com.voidalliances.core.combat.BattleOperationKind
 import com.voidalliances.core.combat.BattleSetup
 import com.voidalliances.core.combat.CombatEngine
 import com.voidalliances.core.combat.CombatantType
@@ -354,5 +355,52 @@ class GoFaFleetAndTimersTest {
         val onOrbit = game.getPlayerState().mission(fastMission.missionId)!!
         assertEquals(MissionStatus.ARRIVED, onOrbit.status)
         assertEquals(5_000L, onOrbit.orbitEndsAt - onOrbit.orbitStartedAt)
+    }
+
+    @Test
+    fun `V63l-02 pirate ambush defeat battle report uses ANOMALY_BATTLE operation kind`() = runTest {
+        val base = LocalAuthoritativeServer(clock = { now }).getPlayerState()
+        val strongAmbush = SpaceAnomaly(
+            id = "anom_v63l_defeat",
+            systemId = "system_sol",
+            type = AnomalyType.PIRATE_AMBUSH,
+            guardFleet = mapOf(
+                ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 6,
+                ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 8,
+                ShipType(ShipClass.BOMBER, ShipTier.MK1) to 4,
+            ),
+            guardFaction = Faction.XYLAR,
+            guardDefenseMultiplier = 2.5,
+            rewardResources = Resources(metal = 300.0),
+            guaranteedVoidCores = 5,
+            orbit = 3,
+            expiresAt = now + 3_600_000L,
+        )
+        val game = LocalAuthoritativeServer(
+            clock = { now },
+            seed = base.copy(anomalies = base.anomalies + strongAmbush),
+        )
+        val launched = game.raidAnomaly(
+            RaidAnomalyRequest(
+                originPlanetId = "planet_helios",
+                anomalyId = strongAmbush.id,
+                ships = mapOf(carrier to 1, interceptor to 1),
+            )
+        )
+        val mission = launched.fleets.single()
+        now = mission.arrivalTime
+        val arrived = game.getPlayerState().mission(mission.missionId)!!
+        assertEquals(MissionStatus.ARRIVED, arrived.status)
+        now = arrived.orbitEndsAt + 1_000L
+        val resolved = game.getPlayerState()
+        val report = resolved.battleReports.lastOrNull { it.planetId == strongAmbush.id }
+            ?: fail("Ожидали BattleReport для поражения у PIRATE_AMBUSH")
+        assertEquals(SpaceAnomaly.PIRATE_OWNER_ID, report.winnerId, "Слабый флот должен проиграть усиленной засаде")
+        assertEquals(
+            BattleOperationKind.ANOMALY_BATTLE,
+            report.operationKind,
+            "Бой у аномалии PIRATE_AMBUSH при поражении обязан иметь тип ANOMALY_BATTLE (БОЙ У АНОМАЛИИ)",
+        )
+        assertEquals("БОЙ У АНОМАЛИИ", report.operationKind.title)
     }
 }

@@ -109,6 +109,7 @@ internal class GalaxyHudCallbacks(
     val onOpsExpandedChange: (Boolean) -> Unit,
     val onOpsCountChange: (Int) -> Unit,
     val onOpenFleetTroops: () -> Unit,
+    val onOpenSupplyRoutes: () -> Unit = onOpenFleetTroops,
     val onOpenEmpireOverview: () -> Unit,
     val onOpenCitadel: (PirateCitadel) -> Unit = {},
 )
@@ -271,7 +272,7 @@ internal fun GalaxyHudSection(
                                     text = "Снабжение · $activeCargoRouteCount",
                                     badge = VisorColors.Gas,
                                     compact = true,
-                                    onClick = callbacks.onOpenFleetTroops,
+                                    onClick = callbacks.onOpenSupplyRoutes,
                                 )
                             }
                         }

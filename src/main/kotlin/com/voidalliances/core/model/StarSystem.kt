@@ -119,11 +119,11 @@ data class SpaceAnomaly(
 
         /** Средняя пиратская засада: полная связка INTERCEPTOR / FIGHTER / BOMBER, 3–5 раундов. */
         val PIRATE_AMBUSH_GUARD: Map<ShipType, Int> = mapOf(
-            ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 1,
-            ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 3,
+            ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 2,
+            ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 1,
             ShipType(ShipClass.BOMBER, ShipTier.MK1) to 1
         )
-        const val PIRATE_AMBUSH_DEFENSE_MULT: Double = 2.0
+        const val PIRATE_AMBUSH_DEFENSE_MULT: Double = 1.45
     }
 
     companion object {

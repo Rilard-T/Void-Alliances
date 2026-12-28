@@ -299,9 +299,8 @@ class CombatEngineTest {
             playerId = "player_local",
             faction = Faction.XYLAR,
             ships = mapOf(
-                ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 6,
-                ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 4,
-                ShipType(ShipClass.BOMBER, ShipTier.MK1) to 2,
+                ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 3,
+                ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 2,
                 ShipType(ShipClass.CARRIER, ShipTier.MK1) to 1,
             ),
         )
@@ -321,7 +320,7 @@ class CombatEngineTest {
             defenderFaction = ambush.guardFaction,
             seed = 1337L,
             defenderDefenseMultiplier = ambush.guardDefenseMultiplier,
-            operationKind = BattleOperationKind.PIRATE_RAID,
+            operationKind = BattleOperationKind.ANOMALY_BATTLE,
         )
         val ambushA = engine.resolve(ambushSetup)
         val ambushB = engine.resolve(ambushSetup)
@@ -337,5 +336,55 @@ class CombatEngineTest {
                 setOf(ShipClass.INTERCEPTOR, ShipClass.FIGHTER, ShipClass.BOMBER),
             "Охрана средней аномалии должна включать INTERCEPTOR, FIGHTER и BOMBER",
         )
+    }
+
+    @Test
+    fun `V63l-01 typical mid fleet MK1 carrier plus 3 INT plus 2 FTR defeats PIRATE_AMBUSH in 3 to 5 rounds without emergency warp`() {
+        val typicalMidFleet = BattleForce(
+            playerId = "player_local",
+            faction = Faction.AEGIS,
+            ships = mapOf(
+                ShipType(ShipClass.CARRIER, ShipTier.MK1) to 1,
+                ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 3,
+                ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 2,
+            ),
+        )
+        val ambush = SpaceAnomaly(
+            id = "anomaly_pirates_v63l",
+            systemId = "system_sol",
+            type = AnomalyType.PIRATE_AMBUSH,
+            expiresAt = 1_700_000_000_000L,
+            guardFleet = SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_GUARD,
+            guardFaction = Faction.XYLAR,
+            guardDefenseMultiplier = SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_DEFENSE_MULT,
+        )
+        val setup = BattleSetup(
+            planet = ambush.asBattlePlanet(),
+            attacker = typicalMidFleet,
+            defenderPlayerId = SpaceAnomaly.PIRATE_OWNER_ID,
+            defenderFaction = ambush.guardFaction,
+            seed = 2026L,
+            defenderDefenseMultiplier = ambush.guardDefenseMultiplier,
+            operationKind = BattleOperationKind.ANOMALY_BATTLE,
+        )
+        val resA = engine.resolve(setup)
+        val resB = engine.resolve(setup)
+        assertEquals(resA.report, resB.report, "Бой у PIRATE_AMBUSH обязан быть детерминированным от seed")
+        assertEquals("player_local", resA.report.winnerId, "Типовой средний флот (MK1 + 3 INT + 2 FTR) должен побеждать PIRATE_AMBUSH")
+        assertTrue(
+            resA.report.spaceRounds in 3..5,
+            "Бой с PIRATE_AMBUSH должен длиться 3–5 раундов, получено: ${resA.report.spaceRounds}",
+        )
+        val survivingCarriers = resA.report.survivingAttackerShips
+            .filterKeys { it.hull == ShipClass.CARRIER }
+            .values
+            .sum()
+        val survivingEscorts = resA.report.survivingAttackerShips
+            .filterKeys { it.hull != ShipClass.CARRIER }
+            .values
+            .sum()
+        assertEquals(1, survivingCarriers, "Флагман MK1 должен выжить без аварийного варпа")
+        assertTrue(survivingEscorts in 1..4, "Ожидаются умеренные потери эскорта (выжило: $survivingEscorts из 5)")
+        assertEquals(BattleOperationKind.ANOMALY_BATTLE, resA.report.operationKind)
     }
 }

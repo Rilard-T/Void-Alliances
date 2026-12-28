@@ -1492,6 +1492,10 @@ fun VoidAlliancesApp(
                         onOpsExpandedChange = { hudOpsExpanded = it },
                         onOpsCountChange = { hudOpsCount = it },
                         onOpenFleetTroops = { showFleetTroops = true },
+                        onOpenSupplyRoutes = {
+                            fleetTabRequest = 1
+                            showFleetTroops = true
+                        },
                         onOpenEmpireOverview = { showEmpireOverview = true },
                         onOpenCitadel = { citadel ->
                             clearSelection()

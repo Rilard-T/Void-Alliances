@@ -538,11 +538,7 @@ internal class MissionResolutionResolver(
                 seed = seed,
                 defenderDefenseMultiplier = targetAnomaly.guardDefenseMultiplier.coerceAtLeast(0.1),
                 damageRules = balanceConfig.battleDamage,
-                operationKind = if (targetAnomaly.type == AnomalyType.PIRATE_AMBUSH) {
-                    BattleOperationKind.PIRATE_RAID
-                } else {
-                    BattleOperationKind.ANOMALY_BATTLE
-                }
+                operationKind = BattleOperationKind.ANOMALY_BATTLE
             )
         )
         val rawReport = resolution.report

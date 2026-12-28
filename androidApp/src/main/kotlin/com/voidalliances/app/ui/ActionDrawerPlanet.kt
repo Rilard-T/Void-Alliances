@@ -2214,7 +2214,7 @@ fun PlanetBaseSplitPanel(
                                     VisorText(
                                         "▾",
                                         style = VisorType.micro,
-                                        color = VisorColors.AccentPrimary.copy(alpha = 0.80f),
+                                        color = VisorColors.AccentHighlight.copy(alpha = 0.96f),
                                         modifier = Modifier.padding(bottom = 1.dp),
                                     )
                                 }
