@@ -130,6 +130,7 @@ internal fun buildAnomaly(
         riskLevel = if (type == AnomalyType.PIRATE_AMBUSH) 3 else 1,
         orbit = spot.orbit,
         angleRad = spot.angleRad,
+        orbitRadius = spot.orbitRadius,
         guardDefenseMultiplier = defenseMult
     )
 }

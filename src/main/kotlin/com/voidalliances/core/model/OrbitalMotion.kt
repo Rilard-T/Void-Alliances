@@ -45,8 +45,16 @@ object OrbitalMotion {
         if (angleRad != 0.0) angleRad else staticAngleRad(index, anomalyId) + 0.85
 
     /** Статичный радиус сигнала/аномалии в единицах 3D-сцены системы. */
-    fun staticAnomalyRadius(index: Int, orbit: Int, angleRad: Double = 0.0): Float =
-        if (angleRad != 0.0) radius(orbit) else 2.6f + index * 0.45f
+    fun staticAnomalyRadius(
+        index: Int,
+        orbit: Int,
+        angleRad: Double = 0.0,
+        orbitRadius: Double = 0.0,
+    ): Float = when {
+        orbitRadius > 0.0 -> orbitRadius.toFloat()
+        angleRad != 0.0 -> radius(orbit)
+        else -> 2.6f + index * 0.45f
+    }
 
     /** Радиус условной границы звёздной системы для входа/выхода из варпа. */
     const val SYSTEM_EXIT_RADIUS_UNITS = 7.5
@@ -60,7 +68,7 @@ object OrbitalMotion {
 
     /** Детерминированные 2D-координаты `(x, y)` сигнала/аномалии в системе. */
     fun anomalyLocalCoords(index: Int, anomaly: SpaceAnomaly): Pair<Double, Double> {
-        val r = staticAnomalyRadius(index, anomaly.orbit, anomaly.angleRad).toDouble()
+        val r = staticAnomalyRadius(index, anomaly.orbit, anomaly.angleRad, anomaly.orbitRadius).toDouble()
         val angle = staticAnomalyAngleRad(index, anomaly.id, anomaly.angleRad)
         return (cos(angle) * r) to (sin(angle) * r)
     }
@@ -101,7 +109,7 @@ object OrbitalMotion {
 
     /** Статичная 3D-позиция сигнала/аномалии на карте системы `(x, y, z)`. */
     fun staticAnomalyPosition(index: Int, anomaly: SpaceAnomaly): Triple<Float, Float, Float> {
-        val r = staticAnomalyRadius(index, anomaly.orbit, anomaly.angleRad)
+        val r = staticAnomalyRadius(index, anomaly.orbit, anomaly.angleRad, anomaly.orbitRadius)
         val angle = staticAnomalyAngleRad(index, anomaly.id, anomaly.angleRad)
         return Triple(
             (cos(angle) * r).toFloat(),

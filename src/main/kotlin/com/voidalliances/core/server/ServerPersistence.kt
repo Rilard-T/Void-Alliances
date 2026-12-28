@@ -2,6 +2,7 @@ package com.voidalliances.core.server
 
 import com.voidalliances.core.alliance.AllianceAi
 import com.voidalliances.core.balance.BalanceConfig
+import com.voidalliances.core.economy.AnomalyKeepOutRings
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.GameState
@@ -87,11 +88,15 @@ internal fun loadOrSeed(
             mission
         }
     }
+    // [V64c-01] Санитизация позиций аномалий: мягко выталкиваем аномалии из старых сейвов
+    // и стартового сида, попавшие в корону звезды или запретные орбиты планет; валидные не двигаем.
+    val sanitizedAnomalies = AnomalyKeepOutRings.sanitizeAnomalies(updatedPlanets, loaded.anomalies)
     return loaded.copy(
         planets = updatedPlanets,
         fleets = updatedFleets,
         alliances = migratedAlliances,
         empireEvents = cleanedEvents,
+        anomalies = sanitizedAnomalies,
     )
 }
 internal fun persist(storageFile: File?, json: Json, state: GameState) {
