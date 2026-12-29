@@ -12,6 +12,7 @@ import com.voidalliances.core.fleet.WarpBeaconOps
 import com.voidalliances.core.economy.DropStepper
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.economy.PlanetBuildingRules
+import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
@@ -27,7 +28,9 @@ import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.PirateCitadel
 import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.PlanetIntelView
 import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ScoutFreshness
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipyardRules
@@ -35,8 +38,10 @@ import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.model.TroopCatalog
+import com.voidalliances.core.model.resolvePlanetIntelView
 import com.voidalliances.core.model.summarizeBarracksQueue
 import com.voidalliances.core.model.WarpBeaconState
+import com.voidalliances.core.progression.CommanderProgression
 import com.voidalliances.app.ui.hud.HudChip
 import com.voidalliances.app.ui.hud.HudColors
 import com.voidalliances.app.ui.hud.HudGlyph
@@ -635,6 +640,14 @@ fun RemotePlanetActionContent(
     onRelocateCarrier: ((originPlanetId: String, targetPlanetId: String, flagship: ShipType) -> Unit)? = null,
     /** [V65d-1] Перелистывание планет текущей системы стрелками `<` / `>` в шапке. */
     onSwitchTarget: ((Planet) -> Unit)? = null,
+    /** [V66b-2] Текущее игровое время для расчёта свежести разведки и активных аномалий. */
+    now: Long = state.serverTimestamp,
+    /** [V66b-2] 1-тап отправка разведчика без закрытия карточки и без смены вкладки. */
+    onQuickScout: ((Planet, Map<ShipType, Int>) -> Unit)? = null,
+    /** [V66b-2] Короткое уведомление `VisorToast` после 1-тап разведки. */
+    onReconNotice: ((String) -> Unit)? = null,
+    /** [V66b-2] Переход фокуса с газового гиганта на активную газовую аномалию в системе. */
+    onFocusAnomaly: ((SpaceAnomaly) -> Unit)? = null,
 ) {
     // [DR-04] Одна колонка с вкладками вместо тесной двухколоночной сетки:
     // чипы колоний, кнопки MAX и правый край больше не обрезаются.
@@ -643,14 +656,130 @@ fun RemotePlanetActionContent(
     }
     val liveTargetPlanet = state.planet(targetPlanet.id) ?: targetPlanet
     val isOwnTarget = liveTargetPlanet.id in ownedPlanetIds || liveTargetPlanet.ownerId == state.player.id
-    val isGasGiantTarget = PlanetBuildingRules.isGasGiant(liveTargetPlanet)
+    val isGasGiantTarget = liveTargetPlanet.biome == Biome.GAS_GIANT || PlanetBuildingRules.isGasGiant(liveTargetPlanet)
     val isColonizeTarget = !isOwnTarget && liveTargetPlanet.ownerId == null && !isGasGiantTarget
     val owner = liveTargetPlanet.ownerId?.let { state.playerById(it) }
+    val intelView: PlanetIntelView? = remember(state, liveTargetPlanet.id, now) {
+        resolvePlanetIntelView(state, liveTargetPlanet.id, now)
+    }
+    val isFriendlyTarget = isOwnTarget || (intelView?.friendly == true)
+    val isHostileTarget = !isFriendlyTarget && liveTargetPlanet.ownerId != null && !isGasGiantTarget
+    val commanderLevel = CommanderProgression.level(state)
+    val colonyLimit = CommanderProgression.maxColoniesForLevel(commanderLevel)
+    val ownedColoniesCount = state.planets.count { it.ownerId == state.player.id }
+    val colonyLimitReached = isColonizeTarget && ownedColoniesCount >= colonyLimit
     val minCaptureHq = state.balanceConfig.capture.minimumHqLevel
     // Протекторат ограничивает игрока, а не цель: пока ШТАБ игрока ниже порога,
     // PvP-атаки недоступны. NPC-планеты и свои планеты не блокируются.
     val ownHq = state.planets.filter { it.ownerId == state.player.id }.maxOfOrNull { it.hqLevel } ?: 0
     val underProtectorate = owner != null && !isOwnTarget && ownHq < minCaptureHq
+
+    // [V66b-2] GOFA-модель: газовый гигант — чистая компактная инфо-карточка без штурма, колонизации и слотов.
+    if (isGasGiantTarget) {
+        val systemPlanets = remember(state.planets, liveTargetPlanet.systemId) {
+            state.planets.filter { it.systemId == liveTargetPlanet.systemId }.sortedBy { it.orbit }
+        }
+        val targetIndex = systemPlanets.indexOfFirst { it.id == liveTargetPlanet.id }
+        val prevTarget = if (systemPlanets.size > 1 && targetIndex >= 0) {
+            systemPlanets[(targetIndex - 1 + systemPlanets.size) % systemPlanets.size]
+        } else null
+        val nextTarget = if (systemPlanets.size > 1 && targetIndex >= 0) {
+            systemPlanets[(targetIndex + 1) % systemPlanets.size]
+        } else null
+        val activeGasAnomaly = remember(state.anomalies, liveTargetPlanet.systemId, now) {
+            state.anomalies.firstOrNull {
+                it.systemId == liveTargetPlanet.systemId &&
+                    it.type == AnomalyType.GAS_ANOMALY &&
+                    it.isActiveAt(now)
+            }
+        }
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onSwitchTarget != null && prevTarget != null) {
+                    VisorPressableBox(
+                        onClick = { onSwitchTarget(prevTarget) },
+                        accent = VisorColors.ActionBorder,
+                        shape = CutCornerShape(4.dp),
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.width(22.dp).height(26.dp),
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            VisorText("<", style = VisorType.label, color = VisorColors.TextPrimary)
+                        }
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    VisorText(
+                        "Газовый гигант · Колонизация невозможна",
+                        style = VisorType.label,
+                        color = VisorColors.Gas,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    VisorText(
+                        "ОРБИТА ${liveTargetPlanet.orbit}",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                        maxLines = 1,
+                    )
+                }
+                if (onSwitchTarget != null && nextTarget != null) {
+                    VisorPressableBox(
+                        onClick = { onSwitchTarget(nextTarget) },
+                        accent = VisorColors.ActionBorder,
+                        shape = CutCornerShape(4.dp),
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.width(22.dp).height(26.dp),
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            VisorText(">", style = VisorType.label, color = VisorColors.TextPrimary)
+                        }
+                    }
+                }
+            }
+            VisorPanelShell(
+                accent = VisorColors.Gas,
+                containerAlpha = 0.86f,
+                contentPadding = PaddingValues(9.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                VisorText(
+                    "Орбитальный ориентир · Повышенная активность газовых аномалий",
+                    style = VisorType.body,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 3,
+                )
+                Spacer(Modifier.height(4.dp))
+                VisorText(
+                    if (activeGasAnomaly != null) {
+                        "В системе обнаружена активная газовая аномалия — отправьте флот на сбор GAS."
+                    } else {
+                        "В системе сейчас нет активных газовых аномалий. Проверьте позже или просканируйте сектор."
+                    },
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 3,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            if (activeGasAnomaly != null && onFocusAnomaly != null) {
+                VisorPrimaryButton(
+                    label = "К ГАЗОВОЙ АНОМАЛИИ",
+                    accent = VisorColors.Gas,
+                    onClick = { onFocusAnomaly(activeGasAnomaly) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                )
+            }
+        }
+        return
+    }
 
     // При переброске на свою планету исключаем саму цель из источников вылета.
     val selectableOrigins = if (isOwnTarget) {
@@ -802,22 +931,10 @@ fun RemotePlanetActionContent(
         .sumOf { mission -> FleetLoadout.transportShips(mission.ships).values.sum() }
     val combatSelectedFleet = FleetLoadout.combatShips(selectedFleet)
     val transportSelectedFleet = FleetLoadout.transportShips(selectedFleet)
-    // [V65d-1] Живая оценка шансов боя (`V65e CombatOddsRules`): пересчёт на лету.
+    // [V65d-1 / V66b-2] Живая оценка шансов боя (`CombatOddsRules`) с учётом свежести разведки GOFA.
     val defenderFaction = owner?.faction ?: Faction.PIRATES
-    val defenderTurretLevel = liveTargetPlanet.slots
-        .filter { it.type == BuildingType.ORBITAL_DEFENSE }
-        .maxOfOrNull { it.level } ?: 0
     val planetCombatOdds: CombatOddsEstimate? = when {
         isOwnTarget || isColonizeTarget || combatSelectedFleet.isEmpty() -> null
-        isGasGiantTarget -> CombatOddsRules.estimateSpaceBattle(
-            attackerShips = combatSelectedFleet,
-            defenderShips = liveTargetPlanet.stationedFleet,
-            attackerFaction = state.player.faction,
-            defenderFaction = defenderFaction,
-            defenderTurretLevel = defenderTurretLevel,
-            attackerTech = state.techTree,
-            orbitalCapture = true,
-        )
         else -> CombatOddsRules.estimatePlanetAssault(
             planet = liveTargetPlanet,
             attackerShips = combatSelectedFleet,
@@ -825,6 +942,7 @@ fun RemotePlanetActionContent(
             attackerFaction = state.player.faction,
             defenderFaction = defenderFaction,
             attackerTech = state.techTree,
+            scoutFreshness = if (isFriendlyTarget) ScoutFreshness.FRESH else (intelView?.freshness ?: ScoutFreshness.NONE),
         )
     }
     // [QA-02] Носитель не участвует в выборе счётчиков `− / + / MAX` ни в одном
@@ -1197,47 +1315,152 @@ fun RemotePlanetActionContent(
         }
     }
 
+    // [V66b-2] Тактическая разведка (GOFA) и 1-тап кнопка `РАЗВЕДАТЬ` для вражеских/пиратских планет.
+    val triggerQuickScout: () -> Unit = {
+        val candidateOrigins = listOf(selectedOrigin) + selectableOrigins.filter { it.id != selectedOrigin.id }
+        val match = candidateOrigins.firstNotNullOfOrNull { origin ->
+            val scouts = FleetLoadout.combatShips(origin.stationedFleet)
+                .filterKeys { it.hull != ShipClass.CARRIER }
+                .filterValues { it > 0 }
+            val fastest = scouts.entries
+                .sortedWith(compareByDescending<Map.Entry<ShipType, Int>> { it.key.stats.speed }.thenBy { it.key.id })
+                .firstOrNull()?.key
+            fastest?.let { origin to it }
+        }
+        if (match != null) {
+            val (scoutOrigin, scoutShip) = match
+            val shipsMap = mapOf(scoutShip to 1)
+            if (onQuickScout != null) {
+                onQuickScout(scoutOrigin, shipsMap)
+            } else {
+                onLaunchMission(scoutOrigin, MissionType.SPY, shipsMap, emptyMap(), Resources())
+            }
+            onReconNotice?.invoke("Разведчик вылетел с ${scoutOrigin.name} на ${liveTargetPlanet.name}")
+        } else {
+            tabIndex = 1
+            onReconNotice?.invoke("Нет свободного корабля для разведки — выберите колонию или закажите на верфи")
+        }
+    }
+
+    val tacticalIntelCard: @Composable () -> Unit = {
+        if (!isOwnTarget && !isColonizeTarget && intelView != null) {
+            if (isHostileTarget) {
+                val (freshLabel, freshColor) = when (intelView.freshness) {
+                    ScoutFreshness.FRESH -> intelView.badgeText to VisorColors.Gas
+                    ScoutFreshness.AGING -> "${intelView.ageHours}ч назад" to VisorColors.Warning
+                    ScoutFreshness.STALE -> "Данные устарели" to VisorColors.TextSecondary
+                    ScoutFreshness.NONE -> "Нет разведданных" to VisorColors.Warning
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(VisorColors.Void.copy(alpha = 0.72f), RoundedCornerShape(drawerCardRadius()))
+                        .border(1.dp, freshColor.copy(alpha = 0.50f), RoundedCornerShape(drawerCardRadius()))
+                        .padding(horizontal = 7.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorBadge(text = freshLabel, color = freshColor)
+                        Spacer(Modifier.weight(1f))
+                        VisorSecondaryButton(
+                            label = "РАЗВЕДАТЬ",
+                            accent = VisorColors.AccentHighlight,
+                            onClick = triggerQuickScout,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.heightIn(min = 24.dp),
+                        )
+                    }
+                    if (!intelView.exactDefenseVisible && !intelView.telemetryStale) {
+                        VisorText(
+                            "Скрыто — отправьте разведчика",
+                            style = VisorType.micro,
+                            color = VisorColors.Warning,
+                            maxLines = 2,
+                        )
+                    } else {
+                        val fleetSum = intelView.visibleFleet?.values?.sum() ?: 0
+                        val turretLvl = intelView.visibleTurretLevel ?: 0
+                        val garrisonSum = intelView.visibleGarrison?.values?.sum() ?: 0
+                        VisorText(
+                            "Флот: $fleetSum · Турели: ур. $turretLvl · Гарнизон: $garrisonSum",
+                            style = VisorType.micro,
+                            color = if (intelView.telemetryStale) VisorColors.TextSecondary else VisorColors.TextPrimary,
+                            maxLines = 2,
+                        )
+                        if (intelView.telemetryStale) {
+                            VisorText(
+                                "Данные могли устареть — обновите разведку",
+                                style = VisorType.micro,
+                                color = VisorColors.Warning,
+                                maxLines = 2,
+                            )
+                        }
+                    }
+                }
+            } else if (isFriendlyTarget) {
+                val fleetSum = intelView.visibleFleet?.values?.sum() ?: 0
+                val turretLvl = intelView.visibleTurretLevel ?: 0
+                val garrisonSum = intelView.visibleGarrison?.values?.sum() ?: 0
+                VisorStatWell(Modifier.fillMaxWidth()) {
+                    VisorBadge(text = "СОЮЗНИК", color = VisorColors.Gas)
+                    VisorText(
+                        "Флот: $fleetSum · Турели: ур. $turretLvl · Гарнизон: $garrisonSum",
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+
     val strikeSection: @Composable () -> Unit = {
         VisorText(
-            when {
-                isGasGiantTarget -> "ОРБИТАЛЬНЫЙ ЗАХВАТ · ПЛАТФОРМА"
-                isColonizeTarget -> "ЭКСПЕДИЦИЯ · КОЛОНИЗАЦИЯ"
-                else -> "БОЕВОЙ СТРОЙ · ШТУРМ"
-            },
+            if (isColonizeTarget) "ЭКСПЕДИЦИЯ · КОЛОНИЗАЦИЯ" else "БОЕВОЙ СТРОЙ · ШТУРМ",
             style = VisorType.label,
             color = accent,
         )
+        tacticalIntelCard()
         // [QA-10] Страховка перед необратимым штурмом или подсказка для колонизации.
         VisorText(
-            when {
-                isGasGiantTarget ->
-                    "Газовый гигант: контроль берётся космическим боем на орбите. Десант не высаживается."
-                isColonizeTarget ->
-                    "Колонизация: нужен носитель или транспорт"
-                else -> "ⓘ Поражение: флагман уходит в аварийный варп на ремонт"
-            },
+            if (isColonizeTarget) "Колонизация: нужен носитель или транспорт"
+            else "ⓘ Поражение: флагман уходит в аварийный варп на ремонт",
             style = VisorType.micro,
             color = VisorColors.TextSecondary,
             maxLines = 2,
             overflow = TextOverflow.Clip,
         )
         if (isColonizeTarget) {
-            val ownedColonies = state.planets.count { it.ownerId == state.player.id }
             VisorStatWell(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     VisorText(
-                        "Без затрат ресурсов · Колоний в империи: $ownedColonies",
+                        "Без затрат ресурсов · Колоний: $ownedColoniesCount / $colonyLimit",
                         style = VisorType.micro,
-                        color = VisorColors.TextPrimary,
+                        color = if (colonyLimitReached) VisorColors.Warning else VisorColors.TextPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Clip,
                     )
-                    VisorText(
-                        "Время полёта: ${formatDuration(eta)}",
-                        style = VisorType.micro,
-                        color = VisorColors.TextDim,
-                        maxLines = 1,
-                    )
+                    if (colonyLimitReached) {
+                        VisorText(
+                            "Достигнут лимит колоний — повысьте Уровень Командира (ур. $commanderLevel)",
+                            style = VisorType.micro,
+                            color = VisorColors.Warning,
+                            maxLines = 2,
+                            overflow = TextOverflow.Clip,
+                        )
+                    } else {
+                        VisorText(
+                            "Время полёта: ${formatDuration(eta)}",
+                            style = VisorType.micro,
+                            color = VisorColors.TextDim,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -1361,24 +1584,37 @@ fun RemotePlanetActionContent(
             }
         }
         VisorText("ВРЕМЯ РАЗВЕДКИ: ${formatDuration(spyEta)}", style = VisorType.micro, color = VisorColors.TextDim)
-        val spyReport = state.spyReports[targetPlanet.id]
-        if (spyReport != null) {
-            val ageMinutes = spyReport.ageMs(state.serverTimestamp) / 60_000L
+        val intelReport = intelView?.report
+        if (intelView != null && intelReport != null) {
             VisorText(
-                "ПОСЛЕДНИЕ ДАННЫЕ: ШТАБ ${spyReport.hqLevel} · ГАРНИЗОН ${spyReport.garrison.values.sum()} · " +
-                    "ФЛОТ ${spyReport.stationedFleet.values.sum()} · ${ageMinutes} МИН НАЗАД",
+                "${intelView.badgeText.uppercase(Locale.US)} · ШТАБ ${intelView.hqLevel} · " +
+                    "ТУРЕЛИ УР. ${intelView.visibleTurretLevel ?: 0} · " +
+                    "ГАРНИЗОН ${intelView.visibleGarrison?.values?.sum() ?: 0} · " +
+                    "ФЛОТ ${intelView.visibleFleet?.values?.sum() ?: 0}",
                 style = VisorType.micro,
-                color = VisorColors.TextDim,
+                color = if (intelView.telemetryStale) VisorColors.Warning else VisorColors.TextDim,
                 maxLines = 3,
             )
         } else {
-            VisorText(
-                "ДАННЫХ РАЗВЕДКИ НЕТ",
-                style = VisorType.micro,
-                color = VisorColors.TextDim,
-                maxLines = 2,
-                modifier = Modifier.padding(bottom = 6.dp),
-            )
+            val spyReport = state.spyReports[targetPlanet.id]
+            if (spyReport != null) {
+                val ageMinutes = spyReport.ageMs(now) / 60_000L
+                VisorText(
+                    "ПОСЛЕДНИЕ ДАННЫЕ: ШТАБ ${spyReport.hqLevel} · ГАРНИЗОН ${spyReport.garrison.values.sum()} · " +
+                        "ФЛОТ ${spyReport.stationedFleet.values.sum()} · ${ageMinutes} МИН НАЗАД",
+                    style = VisorType.micro,
+                    color = VisorColors.TextDim,
+                    maxLines = 3,
+                )
+            } else {
+                VisorText(
+                    "Нет разведданных — отправьте разведчика",
+                    style = VisorType.micro,
+                    color = VisorColors.TextDim,
+                    maxLines = 2,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
         }
     }
 
@@ -1546,6 +1782,8 @@ fun RemotePlanetActionContent(
             else -> null
         }
         targetPlanet.ownerId == null && !isGasGiantTarget -> when {
+            colonyLimitReached ->
+                "ДОСТИГНУТ ЛИМИТ КОЛОНИЙ ($ownedColoniesCount / $colonyLimit) · ПОВЫСЬТЕ УРОВЕНЬ КОМАНДИРА"
             selectedFleet.isEmpty() -> "ВЫБЕРИТЕ КОРАБЛИ ДЛЯ КОЛОНИЗАЦИИ"
             !hasColonizeHull -> "ДЛЯ КОЛОНИЗАЦИИ НУЖЕН НОСИТЕЛЬ ИЛИ ТРАНСПОРТ"
             needsCarrierForColonize && !hasFlagship -> "ДЛЯ МЕЖСИСТЕМНОЙ КОЛОНИЗАЦИИ И ДЕСАНТА НУЖЕН НОСИТЕЛЬ"
@@ -1695,27 +1933,49 @@ fun RemotePlanetActionContent(
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-            // [V65d-1] Живой вердикт боя над кнопкой отправки (пересчёт при + / −).
+            // [V65d-1 / V66b-2] Живой вердикт боя над кнопкой отправки с защитой от утечки без разведки.
             if (!isOwnTarget && tabIndex == 0 && planetCombatOdds != null) {
-                val verdictColor = combatVerdictColor(planetCombatOdds.verdict)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(verdictColor.copy(alpha = 0.10f), RoundedCornerShape(4.dp))
-                        .border(0.8.dp, verdictColor.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorBadge(text = planetCombatOdds.verdict.label, color = verdictColor)
-                    VisorText(
-                        planetCombatOdds.advice,
-                        style = VisorType.micro,
-                        color = VisorColors.TextPrimary,
-                        maxLines = 3,
-                        overflow = TextOverflow.Clip,
-                        modifier = Modifier.weight(1f),
-                    )
+                if (planetCombatOdds.requiresRecon) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(VisorColors.Warning.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+                            .border(0.8.dp, VisorColors.Warning.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorBadge(text = "РАЗВЕДКА", color = VisorColors.Warning)
+                        VisorText(
+                            "Прогноз недоступен без разведки",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
+                    val verdictColor = combatVerdictColor(planetCombatOdds.verdict)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(verdictColor.copy(alpha = 0.10f), RoundedCornerShape(4.dp))
+                            .border(0.8.dp, verdictColor.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorBadge(text = planetCombatOdds.verdict.label, color = verdictColor)
+                        VisorText(
+                            planetCombatOdds.advice,
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                            maxLines = 3,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
             if (blockReason != null) {

@@ -15,6 +15,7 @@ import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.economy.CommanderProfile
 import com.voidalliances.core.fleet.CargoRouteOps
+import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.model.FlagshipNames
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionType
@@ -208,6 +209,8 @@ internal fun AppModalHost(
                 themeAccent = accent,
                 activeRaids = state.activeRaids,
                 now = now,
+                flagshipCount = FleetLoadout.empireFlagshipCount(state),
+                autoRouteCount = state.player.cargoAutoRoutes.size,
                 onSelectPlanet = callbacks.onSelectPlanetFromProfile,
                 onDismiss = callbacks.onDismissProfile,
             )
@@ -421,7 +424,7 @@ internal fun AppModalHost(
                 cargoRouteLimit = CargoRouteOps.limitFor(state),
                 onCreateCargoRoute = { route ->
                     run {
-                        game.createCargoAutoRoute(
+                        game.createBidirectionalCargoAutoRoute(
                             fromPlanetId = route.fromPlanetId,
                             toPlanetId = route.toPlanetId,
                             metalAmount = route.metalAmount,
@@ -430,6 +433,10 @@ internal fun AppModalHost(
                             keepReserveMetal = route.keepReserveMetal,
                             keepReserveGas = route.keepReserveGas,
                             keepReserveCrystals = route.keepReserveCrystal,
+                            returnMetalAmount = route.returnMetalAmount,
+                            returnGasAmount = route.returnGasAmount,
+                            returnCrystalAmount = route.returnCrystalAmount,
+                            reservePercent = route.reservePercent,
                         )
                     }
                 },

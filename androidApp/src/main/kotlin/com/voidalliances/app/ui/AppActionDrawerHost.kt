@@ -103,6 +103,8 @@ internal class AppActionDrawerCallbacks(
     val onOpenBaseFor: (String) -> Unit,
     /** [V65h-2] Открыть ФЛОТ → ФЛАГМАНЫ на выбранном флагмане (возврат к карточке вылета). */
     val onOpenFleetFlagship: ((String, ShipType) -> Unit)? = null,
+    /** [V66b-2] Перевести фокус на активную газовую аномалию из карточки газового гиганта. */
+    val onFocusAnomaly: ((String) -> Unit)? = null,
 )
 
 @Composable
@@ -123,6 +125,8 @@ internal fun AppActionDrawerHost(
     var shipyardToast by remember { mutableStateOf<String?>(null) }
     // [V65h-2] Мгновенный VisorToast после найма десанта в казармах.
     var troopToast by remember { mutableStateOf<String?>(null) }
+    // [V66b-2] Мгновенный VisorToast после 1-тап разведки вражеской планеты.
+    var reconToast by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(busyQueueNotice) {
         if (busyQueueNotice != null) {
             delay(2_500L)
@@ -139,6 +143,12 @@ internal fun AppActionDrawerHost(
         if (troopToast != null) {
             delay(2_200L)
             troopToast = null
+        }
+    }
+    LaunchedEffect(reconToast) {
+        if (reconToast != null) {
+            delay(2_400L)
+            reconToast = null
         }
     }
     fun requestStartUpgrade(planet: Planet, slotId: Int, type: BuildingType) {
@@ -689,6 +699,25 @@ internal fun AppActionDrawerHost(
                         onOpenShipyard = callbacks.onOpenShipyardFor,
                         onOpenFleet = callbacks.onOpenFleetTroops,
                         onSwitchTarget = callbacks.onSwitchPlanet,
+                        now = now,
+                        onQuickScout = { origin, scoutShips ->
+                            callbacks.runAction(TacticalSound.WARP_ENGAGE) {
+                                game.launchFleet(
+                                    LaunchFleetRequest(
+                                        originPlanetId = origin.id,
+                                        targetPlanetId = remotePlanet.id,
+                                        missionType = MissionType.SPY,
+                                        ships = scoutShips,
+                                        troops = emptyMap(),
+                                        cargo = Resources(),
+                                    ),
+                                )
+                            }
+                        },
+                        onReconNotice = { message -> reconToast = message },
+                        onFocusAnomaly = callbacks.onFocusAnomaly?.let { focus ->
+                            { anomaly -> focus(anomaly.id) }
+                        },
                         onRelocateCarrier = { originId, targetId, carrier ->
                             val load = state.flagshipLoads.firstOrNull {
                                 it.planetId == originId && it.flagship.id == carrier.id
@@ -877,6 +906,17 @@ internal fun AppActionDrawerHost(
                 message = message,
                 tone = VisorColors.AccentHighlight,
                 prefix = "КАЗАРМЫ",
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 72.dp)
+                    .zIndex(22f),
+            )
+        }
+        reconToast?.let { message ->
+            VisorToast(
+                message = message,
+                tone = VisorColors.AccentHighlight,
+                prefix = "РАЗВЕДКА",
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 72.dp)

@@ -1691,6 +1691,10 @@ fun VoidAlliancesApp(
                             cargoRunTargetId = null
                             showFleetTroops = true
                         },
+                        onFocusAnomaly = { anomalyId ->
+                            clearSelection()
+                            selectedAnomalyId = anomalyId
+                        },
                     ),
                 )
             }

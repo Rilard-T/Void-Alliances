@@ -55,6 +55,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voidalliances.core.balance.BalanceConfig
+import com.voidalliances.core.fleet.CargoRouteOps
 import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.fleet.FleetTroopOverview
 import com.voidalliances.core.fleet.FleetTroopSummary
@@ -80,6 +81,7 @@ import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
+import com.voidalliances.core.progression.CommanderProgression
 import java.util.Locale
 
 /** Вкладки единого меню флота. */
@@ -1762,16 +1764,17 @@ private fun CargoAutoRoutesBlock(
     onToggle: (routeId: String, enabled: Boolean) -> Unit,
     onDelete: (routeId: String) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(routes.any { it.paused }) }
     val active = routes.count { route ->
         route.activeMissionId?.let { id -> state.fleets.any { it.missionId == id } } == true
     }
+    val pausedCount = routes.count { it.paused }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         VisorPressableBox(
             onClick = { expanded = !expanded },
-            accent = accent,
+            accent = if (pausedCount > 0) VisorColors.Warning else accent,
             fill = VisorColors.HudGlass.copy(alpha = 0.86f),
-            border = VisorColors.HudSteel.copy(alpha = 0.36f),
+            border = if (pausedCount > 0) VisorColors.Warning.copy(alpha = 0.55f) else VisorColors.HudSteel.copy(alpha = 0.36f),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
             modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
         ) {
@@ -1782,13 +1785,16 @@ private fun CargoAutoRoutesBlock(
             ) {
                 HudGlyph(icon = HudIcons.Box, size = 13.dp, tint = HudColors.Accent)
                 VisorText(
-                    "АВТО-МАРШРУТЫ · ${routes.size} / $limit" +
-                        if (active > 0) " · В ПУТИ $active" else "",
+                    "Автомаршруты: ${routes.size} / $limit" +
+                        if (active > 0) " · В пути $active" else "",
                     style = VisorType.micro,
                     color = VisorColors.TextPrimary,
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
+                if (pausedCount > 0) {
+                    VisorBadge(text = "ПАУЗА $pausedCount", color = VisorColors.Warning)
+                }
                 VisorIcon(
                     imageVector = if (expanded) VisorIcons.ChevronUp else VisorIcons.ChevronDown,
                     tint = VisorColors.TextSecondary,
@@ -1815,46 +1821,80 @@ private fun CargoAutoRoutesBlock(
                         val inFlight = route.activeMissionId?.let { id ->
                             state.fleets.any { it.missionId == id }
                         } == true
-                        val status = when {
+                        val bidirectional = route.returnCargo.totalUnits > Resources.EPSILON
+                        val directionArrow = if (bidirectional) "↔" else "→"
+                        val targetCaptured = route.pausedReason == CargoRouteOps.PAUSE_TARGET_CAPTURED
+                        val statusBadge = when {
+                            route.paused && targetCaptured -> "ПАУЗА · ЦЕЛЬ ПОТЕРЯНА"
+                            route.paused -> "ПАУЗА" + (route.pausedReason?.let { " · $it" } ?: "")
                             inFlight -> "В ПУТИ"
-                            !route.enabled -> "ПАУЗА" + (route.pausedReason?.let { " · $it" } ?: "")
-                            route.pausedReason != null -> "ПАУЗА · ${route.pausedReason}"
                             else -> "АКТИВЕН"
                         }
                         val statusColor = when {
+                            route.paused && targetCaptured -> VisorColors.Danger
+                            route.paused -> VisorColors.Warning
                             inFlight -> accent
-                            route.pausedReason != null || !route.enabled -> VisorColors.Warning
-                            else -> VisorColors.TextSecondary
+                            else -> VisorColors.Gas
                         }
                         Column(
-                            Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    VisorColors.BgDeep.copy(alpha = 0.65f),
+                                    RoundedCornerShape(4.dp),
+                                )
+                                .border(
+                                    1.dp,
+                                    if (route.paused) statusColor.copy(alpha = 0.55f) else VisorColors.BorderSubtle,
+                                    RoundedCornerShape(4.dp),
+                                )
+                                .padding(horizontal = 7.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VisorText(
+                                    "${fromName.uppercase(Locale.US)} $directionArrow ${toName.uppercase(Locale.US)}",
+                                    style = VisorType.label,
+                                    color = VisorColors.TextPrimary,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (route.reservePercent > 0) {
+                                    VisorBadge(
+                                        text = "Резерв ${route.reservePercent}%",
+                                        color = VisorColors.AccentHighlight,
+                                    )
+                                }
+                            }
                             VisorText(
-                                "${fromName.uppercase(Locale.US)} → ${toName.uppercase(Locale.US)}",
-                                style = VisorType.label,
-                                color = VisorColors.TextPrimary,
-                                maxLines = 1,
-                            )
-                            VisorText(
-                                cargoRouteLine(route),
+                                "Туда: ${cargoResourcesLine(route.requestedCargo)}",
                                 style = VisorType.micro,
                                 color = VisorColors.TextSecondary,
                                 maxLines = 1,
                             )
-                            VisorText(
-                                status,
-                                style = VisorType.micro,
+                            if (bidirectional) {
+                                VisorText(
+                                    "Обратно: ${cargoResourcesLine(route.returnCargo)}",
+                                    style = VisorType.micro,
+                                    color = VisorColors.AccentHighlight,
+                                    maxLines = 1,
+                                )
+                            }
+                            VisorBadge(
+                                text = statusBadge,
                                 color = statusColor,
-                                maxLines = 2,
                             )
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 VisorSecondaryButton(
-                                    label = if (route.enabled) "ПАУЗА" else "ПУСК",
-                                    onClick = { onToggle(route.id, !route.enabled) },
+                                    label = if (route.paused) "ВОЗОБНОВИТЬ" else "ПАУЗА",
+                                    onClick = { onToggle(route.id, route.paused) },
                                     accent = accent,
                                     modifier = Modifier.heightIn(min = 24.dp),
                                 )
@@ -1873,11 +1913,11 @@ private fun CargoAutoRoutesBlock(
 }
 
 /** Состав груза авто-маршрута: только ненулевые ресурсы MTL / GAS / CRY. */
-private fun cargoRouteLine(route: CargoAutoRoute): String {
+private fun cargoResourcesLine(resources: Resources): String {
     val parts = buildList {
-        if (route.metalAmount > 0.0) add("MTL ${wholeAmount(route.metalAmount)}")
-        if (route.gasAmount > 0.0) add("GAS ${wholeAmount(route.gasAmount)}")
-        if (route.crystalAmount > 0.0) add("CRY ${wholeAmount(route.crystalAmount)}")
+        if (resources.metal > 0.0) add("MTL ${wholeAmount(resources.metal)}")
+        if (resources.gas > 0.0) add("GAS ${wholeAmount(resources.gas)}")
+        if (resources.crystals > 0.0) add("CRY ${wholeAmount(resources.crystals)}")
     }
     return if (parts.isEmpty()) "ГРУЗ ПУСТОЙ" else parts.joinToString(" · ")
 }
@@ -1974,6 +2014,16 @@ private fun TransportTabWorkspace(
     var metal by remember(originId) { mutableStateOf(0.0) }
     var gas by remember(originId) { mutableStateOf(0.0) }
     var crystals by remember(originId) { mutableStateOf(0.0) }
+    // [V66b-2] Двусторонний автомаршрут A <-> B: обратный груз B -> A и резерв склада (0..50%).
+    var returnCargoEnabled by remember(originId, targetId) { mutableStateOf(false) }
+    var returnMetal by remember(originId, targetId) { mutableStateOf(0.0) }
+    var returnGas by remember(originId, targetId) { mutableStateOf(0.0) }
+    var returnCrystals by remember(originId, targetId) { mutableStateOf(0.0) }
+    var reservePercent by remember(originId) { mutableStateOf(0) }
+    val effectiveRouteLimit = maxOf(
+        cargoRouteLimit,
+        CommanderProgression.maxAutoRoutesForLevel(CommanderProgression.level(state)),
+    )
 
     // Держим черновик груза в пределах реального склада и суммарного трюма доступных транспортов базы.
     val baseClampedCargo = FleetLoadout.clampCargo(
@@ -2020,16 +2070,33 @@ private fun TransportTabWorkspace(
         metal = 0.0
         gas = 0.0
         crystals = 0.0
+        returnCargoEnabled = false
+        returnMetal = 0.0
+        returnGas = 0.0
+        returnCrystals = 0.0
+        reservePercent = 0
     }
 
     val selectedTarget = targetId?.takeIf { id -> targets.any { it.id == id } }
+    val targetResources = selectedTarget?.let { state.planet(it)?.resources } ?: Resources.ZERO
+    val returnCapacity = if (selectedCapacity > 0.0) selectedCapacity else totalHold
+    val clampedReturnCargo = FleetLoadout.clampCargo(
+        Resources(metal = returnMetal, gas = returnGas, crystals = returnCrystals),
+        Resources(
+            metal = maxOf(targetResources.metal, returnCapacity),
+            gas = maxOf(targetResources.gas, returnCapacity),
+            crystals = maxOf(targetResources.crystals, returnCapacity),
+        ),
+        returnCapacity,
+    )
     val timings = if (originId != null && selectedTarget != null && sendCount > 0) {
         FleetLoadout.transportRunTimings(state, originId, selectedTarget, sendShips)
     } else {
         null
     }
     val canLaunch = originId != null && selectedTarget != null && sendCount > 0 && selectedCapacity > 0.0
-    val canCreateRoute = canLaunch && !emptyRun
+    val routeLimitReached = cargoRoutes.size >= effectiveRouteLimit
+    val canCreateRoute = canLaunch && !emptyRun && !routeLimitReached
 
     Column(
         modifier = modifier,
@@ -2054,7 +2121,7 @@ private fun TransportTabWorkspace(
                             Box(Modifier.weight(1f)) {
                                 CargoAutoRoutesBlock(
                                     routes = cargoRoutes,
-                                    limit = cargoRouteLimit,
+                                    limit = effectiveRouteLimit,
                                     state = state,
                                     accent = accent,
                                     onToggle = onToggleCargoRoute,
@@ -2074,7 +2141,7 @@ private fun TransportTabWorkspace(
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             CargoAutoRoutesBlock(
                                 routes = cargoRoutes,
-                                limit = cargoRouteLimit,
+                                limit = effectiveRouteLimit,
                                 state = state,
                                 accent = accent,
                                 onToggle = onToggleCargoRoute,
@@ -2350,6 +2417,12 @@ private fun TransportTabWorkspace(
                         val maxGas = minOf(resources.gas, (totalHold - cargo.metal - cargo.crystals).coerceAtLeast(0.0))
                         val maxCrystals = minOf(resources.crystals, (totalHold - cargo.metal - cargo.gas).coerceAtLeast(0.0))
 
+                        VisorText(
+                            "ТУДА (A → B)",
+                            style = VisorType.micro,
+                            color = VisorColors.AccentHighlight,
+                            maxLines = 1,
+                        )
                         TransportCargoRow(
                             icon = HudIcons.Metal,
                             label = "MTL",
@@ -2380,6 +2453,129 @@ private fun TransportTabWorkspace(
                             step = 50.0,
                             onAmountChange = { updateCargo(Resources(metal = cargo.metal, gas = cargo.gas, crystals = it)) },
                         )
+
+                        // [V66b-2] Опциональный обратный груз (B -> A) для двустороннего автомаршрута A <-> B.
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorChip(
+                                label = if (returnCargoEnabled) {
+                                    "Обратный груз (B → A): ВКЛ"
+                                } else {
+                                    "Обратный груз (B → A): ПОРОЖНЯКОМ"
+                                },
+                                selected = returnCargoEnabled,
+                                accent = VisorColors.AccentHighlight,
+                                onClick = {
+                                    returnCargoEnabled = !returnCargoEnabled
+                                    if (!returnCargoEnabled) {
+                                        returnMetal = 0.0
+                                        returnGas = 0.0
+                                        returnCrystals = 0.0
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                                modifier = Modifier.heightIn(min = 24.dp),
+                            )
+                        }
+                        if (returnCargoEnabled) {
+                            val maxRetMetal = (returnCapacity - clampedReturnCargo.gas - clampedReturnCargo.crystals).coerceAtLeast(0.0)
+                            val maxRetGas = (returnCapacity - clampedReturnCargo.metal - clampedReturnCargo.crystals).coerceAtLeast(0.0)
+                            val maxRetCrystals = (returnCapacity - clampedReturnCargo.metal - clampedReturnCargo.gas).coerceAtLeast(0.0)
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .background(VisorColors.BgDeep.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                                    .border(1.dp, VisorColors.AccentHighlight.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                VisorText(
+                                    "ОБРАТНЫЙ ГРУЗ (B → A) · ТРЮМ ${wholeAmount(clampedReturnCargo.totalUnits)} / ${wholeAmount(returnCapacity)}",
+                                    style = VisorType.micro,
+                                    color = VisorColors.AccentHighlight,
+                                    maxLines = 1,
+                                )
+                                TransportCargoRow(
+                                    icon = HudIcons.Metal,
+                                    label = "MTL",
+                                    barColor = VisorColors.Metal,
+                                    amount = clampedReturnCargo.metal,
+                                    stock = targetResources.metal,
+                                    maxLoadable = maxRetMetal,
+                                    step = 100.0,
+                                    onAmountChange = { returnMetal = it.coerceIn(0.0, maxRetMetal) },
+                                )
+                                TransportCargoRow(
+                                    icon = HudIcons.Fuel,
+                                    label = "GAS",
+                                    barColor = VisorColors.Gas,
+                                    amount = clampedReturnCargo.gas,
+                                    stock = targetResources.gas,
+                                    maxLoadable = maxRetGas,
+                                    step = 100.0,
+                                    onAmountChange = { returnGas = it.coerceIn(0.0, maxRetGas) },
+                                )
+                                TransportCargoRow(
+                                    icon = HudIcons.Crystal,
+                                    label = "CRY",
+                                    barColor = VisorColors.Crystals,
+                                    amount = clampedReturnCargo.crystals,
+                                    stock = targetResources.crystals,
+                                    maxLoadable = maxRetCrystals,
+                                    step = 50.0,
+                                    onAmountChange = { returnCrystals = it.coerceIn(0.0, maxRetCrystals) },
+                                )
+                            }
+                        }
+
+                        // [V66b-2] Неприкосновенный резерв склада для автомаршрута (0..50%).
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VisorText(
+                                    "Оставлять резерв на складе:",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextPrimary,
+                                    maxLines = 1,
+                                )
+                                Row(
+                                    Modifier
+                                        .weight(1f)
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    listOf(0, 10, 20, 30, 50).forEach { pct ->
+                                        VisorChip(
+                                            label = "$pct%",
+                                            selected = reservePercent == pct,
+                                            accent = VisorColors.AccentPrimary,
+                                            onClick = { reservePercent = pct },
+                                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                                            modifier = Modifier.heightIn(min = 24.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            VisorText(
+                                "Не опускать склад ниже резерва",
+                                style = VisorType.micro,
+                                color = VisorColors.TextSecondary,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -2421,7 +2617,7 @@ private fun TransportTabWorkspace(
                 )
             }
             VisorSecondaryButton(
-                label = "СОЗДАТЬ АВТОМАРШРУТ",
+                label = if (routeLimitReached) "ЛИМИТ ${cargoRoutes.size}/$effectiveRouteLimit" else "СОЗДАТЬ АВТОМАРШРУТ",
                 accent = accent,
                 enabled = canCreateRoute,
                 onClick = {
@@ -2433,6 +2629,10 @@ private fun TransportTabWorkspace(
                                 metalAmount = cargo.metal,
                                 gasAmount = cargo.gas,
                                 crystalAmount = cargo.crystals,
+                                returnMetalAmount = if (returnCargoEnabled) clampedReturnCargo.metal else 0.0,
+                                returnGasAmount = if (returnCargoEnabled) clampedReturnCargo.gas else 0.0,
+                                returnCrystalAmount = if (returnCargoEnabled) clampedReturnCargo.crystals else 0.0,
+                                reservePercent = reservePercent,
                             ),
                         )
                         resetDraft()
