@@ -122,4 +122,48 @@ class PulsarRaidZoneTest {
             "Неожиданное сообщение ATTACK: ${attackError.message}"
         )
     }
+
+    @Test
+    fun `Vela X-1 and Cygni-PSR starting anomalies remain visible in clientState on new game`() = runBlocking {
+        val server = LocalAuthoritativeServer(clock = { now }, seed = GameStateSeed.newGame(now))
+        val client = server.getPlayerState()
+        val vela = client.systems.first { it.name == "Vela X-1" }
+        val cygni = client.systems.first { it.name == "Cygni-PSR" }
+
+        val velaAnomalies = client.anomalies.filter { it.systemId == vela.id && it.isActiveAt(now) }
+        val cygniAnomalies = client.anomalies.filter { it.systemId == cygni.id && it.isActiveAt(now) }
+        assertTrue(velaAnomalies.isNotEmpty(), "Vela X-1 должна иметь видимую стартовую аномалию в clientState")
+        assertTrue(cygniAnomalies.isNotEmpty(), "Cygni-PSR должна иметь видимую стартовую аномалию в clientState")
+    }
+
+    @Test
+    fun `recon launch error uses Russian ship displayName instead of raw enum id`() = runBlocking {
+        val base = GameStateSeed.newGame(now)
+        val home = base.planets.first { it.ownerId == base.player.id }
+        val enemy = base.planets.first { it.ownerId != null && it.ownerId != base.player.id }
+        val interceptor = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
+        val carrier = ShipType(ShipClass.CARRIER, ShipTier.MK1)
+        val preparedHome = home.copy(
+            stationedFleet = mapOf(carrier to 1, interceptor to 2)
+        )
+        val seeded = base.copy(planets = base.planets.map { if (it.id == home.id) preparedHome else it })
+        val server = LocalAuthoritativeServer(clock = { now }, seed = seeded)
+        // Погружаем все перехватчики в ангар Флагмана: на орбите остаётся 0 свободных.
+        server.loadFlagship(home.id, carrier, mapOf(interceptor to 2))
+
+        val reconError = assertFailsWith<GameException> {
+            server.launchFleet(
+                LaunchFleetRequest(
+                    originPlanetId = home.id,
+                    targetPlanetId = enemy.id,
+                    missionType = MissionType.SPY,
+                    ships = mapOf(interceptor to 2)
+                )
+            )
+        }
+        assertEquals(GameErrorCode.FLEET_UNAVAILABLE, reconError.code)
+        val msg = reconError.message.orEmpty()
+        assertFalse(msg.contains("INTERCEPTOR_MK1"), "Ошибка не должна содержать сырой enum: $msg")
+        assertTrue(msg.contains("Перехватчик MK1"), "Ошибка должна содержать русское название корабля: $msg")
+    }
 }

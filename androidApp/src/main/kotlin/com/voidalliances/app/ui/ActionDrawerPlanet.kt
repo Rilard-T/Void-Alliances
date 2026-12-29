@@ -114,6 +114,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
@@ -649,6 +650,8 @@ fun RemotePlanetActionContent(
     onReconNotice: ((String) -> Unit)? = null,
     /** [V66b-2] Переход фокуса с газового гиганта на активную газовую аномалию в системе. */
     onFocusAnomaly: ((SpaceAnomaly) -> Unit)? = null,
+    /** [V67b] 1-тап выгрузка 1 лёгкого корабля из ангара флагмана на орбиту этой колонии. */
+    onUnloadOneFromFlagship: ((planetId: String, flagship: ShipType, ship: ShipType) -> Unit)? = null,
 ) {
     // [DR-04] Одна колонка с вкладками вместо тесной двухколоночной сетки:
     // чипы колоний, кнопки MAX и правый край больше не обрезаются.
@@ -764,7 +767,7 @@ fun RemotePlanetActionContent(
                     if (activeGasAnomaly != null) {
                         "В системе обнаружена активная газовая аномалия — отправьте флот на сбор GAS."
                     } else {
-                        "В системе сейчас нет активных газовых аномалий. Проверьте позже или просканируйте сектор."
+                        "Новые аномалии периодически появляются в секторе."
                     },
                     style = VisorType.micro,
                     color = VisorColors.TextSecondary,
@@ -869,7 +872,7 @@ fun RemotePlanetActionContent(
                     if (activePulsarAnomaly != null) {
                         "В секторе активна аномалия «${activePulsarAnomaly.type.displayName}» — можно сразу отправить рейд."
                     } else {
-                        "В секторе сейчас нет активных аномалий. Просканируйте систему или вернитесь позже."
+                        "Новые аномалии периодически появляются в секторе."
                     },
                     style = VisorType.micro,
                     color = VisorColors.TextSecondary,
@@ -1062,8 +1065,54 @@ fun RemotePlanetActionContent(
                 if (ship.hull != ShipClass.CARRIER) put(ship, (get(ship) ?: 0) + count)
             }
         }
-    // Разведка летит без носителя: он не подставляется как `1/1` и не учитывается.
-    val spyFleet = combatSelectedFleet.filterKeys { it.hull != ShipClass.CARRIER }
+    // [V67b] Разведка летит без носителя, поэтому считает СТРОГО свободные корабли
+    // на орбите (`stationedFleet`), не смешивая с эскортом внутри `flagshipLoads`.
+    val freeScoutAvailable = combatAvailable.filterKeys { it.hull != ShipClass.CARRIER }
+    var selectedSpyShips by remember(targetPlanet.id, selectedOrigin.id) {
+        val fastest = freeScoutAvailable.keys
+            .sortedWith(compareByDescending<ShipType> { it.stats.speed }.thenBy { it.id })
+            .firstOrNull()
+        mutableStateOf<Map<ShipType, Int>>(if (fastest != null) mapOf(fastest to 1) else emptyMap())
+    }
+    LaunchedEffect(selectedOrigin.id, freeScoutAvailable) {
+        val clamped = selectedSpyShips
+            .mapNotNull { (ship, count) ->
+                val max = freeScoutAvailable[ship] ?: 0
+                val kept = count.coerceIn(0, max)
+                if (kept > 0) ship to kept else null
+            }
+            .toMap()
+        val next = if (clamped.isEmpty() && freeScoutAvailable.isNotEmpty()) {
+            val fastest = freeScoutAvailable.keys
+                .sortedWith(compareByDescending<ShipType> { it.stats.speed }.thenBy { it.id })
+                .first()
+            mapOf(fastest to 1)
+        } else {
+            clamped
+        }
+        if (next != selectedSpyShips) selectedSpyShips = next
+    }
+    // [V67b] Кандидат на 1-тап выгрузку из ангара Флагмана на орбите выбранной колонии.
+    val hangarScoutCandidate: Pair<ShipType, ShipType>? = remember(state.flagshipLoads, selectedOrigin.id) {
+        state.flagshipLoads
+            .filter { it.planetId == selectedOrigin.id }
+            .flatMap { load ->
+                load.escorts.entries
+                    .filter { (ship, count) ->
+                        count > 0 && (ship.hull == ShipClass.INTERCEPTOR || ship.hull == ShipClass.FIGHTER)
+                    }
+                    .map { (ship, _) -> load.flagship to ship }
+            }
+            .sortedWith(
+                compareBy<Pair<ShipType, ShipType>> { it.second.hull != ShipClass.INTERCEPTOR }
+                    .thenByDescending { it.second.stats.speed }
+                    .thenBy { it.second.id }
+            )
+            .firstOrNull()
+    }
+    val spyFleet = selectedSpyShips
+        .filterValues { it > 0 }
+        .filterKeys { (freeScoutAvailable[it] ?: 0) > 0 }
     val samePlanetBlocked = isOwnTarget && selectedOrigin.id == targetPlanet.id
     val canLaunch = !samePlanetBlocked && availableShips.isNotEmpty() && selectedFleet.isNotEmpty()
     val hasFlagship = MissionRules.hasFlagship(combatSelectedFleet)
@@ -1668,25 +1717,35 @@ fun RemotePlanetActionContent(
             color = VisorColors.XylarAccent,
             maxLines = 2,
         )
-        if (escortAvailable.isEmpty()) {
+        if (freeScoutAvailable.isEmpty()) {
             VisorText(
-                "НЕТ КОРАБЛЕЙ ДЛЯ РАЗВЕДКИ НА ${selectedOrigin.name.uppercase(Locale.US)}",
+                "НЕТ СВОБОДНЫХ КОРАБЛЕЙ ДЛЯ РАЗВЕДКИ НА ${selectedOrigin.name.uppercase(Locale.US)}",
                 style = VisorType.micro,
                 color = VisorColors.VesperaSecondary,
                 maxLines = 2,
             )
+            if (hangarScoutCandidate != null && onUnloadOneFromFlagship != null) {
+                val (carrierShip, scoutShip) = hangarScoutCandidate
+                VisorSecondaryButton(
+                    label = "ВЫГРУЗИТЬ 1 ИЗ ФЛАГМАНА",
+                    accent = VisorColors.AccentHighlight,
+                    onClick = { onUnloadOneFromFlagship(selectedOrigin.id, carrierShip, scoutShip) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                )
+            }
             deadEndActions()
         } else {
-            escortAvailable.forEach { (ship, maxCount) ->
+            freeScoutAvailable.forEach { (ship, maxCount) ->
                 FleetShipSelectorRow(
                     ship = ship,
-                    selectedCount = selectedShips[ship] ?: 0,
+                    selectedCount = selectedSpyShips[ship] ?: 0,
                     maxCount = maxCount,
                     isFlagship = false,
                     accent = accent,
                     stats = listOf(VisorIcons.StatSpeed to ship.stats.speed),
                     onUpdateCount = { next ->
-                        selectedShips = if (next == 0) selectedShips - ship else selectedShips + (ship to next)
+                        selectedSpyShips = if (next == 0) selectedSpyShips - ship else selectedSpyShips + (ship to next)
                     },
                 )
             }
@@ -2100,7 +2159,11 @@ fun RemotePlanetActionContent(
             VisorPrimaryButton(
                 label = launchLabel,
                 accent = accent,
-                enabled = blockReason == null && canLaunch,
+                enabled = blockReason == null && if (!isOwnTarget && tabIndex == 1) {
+                    !samePlanetBlocked && spyFleet.isNotEmpty()
+                } else {
+                    canLaunch
+                },
                 onClick = {
                     when {
                         isOwnTarget && tabIndex == 0 -> onLaunchMission(
@@ -2470,7 +2533,8 @@ fun PlanetBaseSplitPanel(
                     textScale = tuner.panelTitleTextScale.coerceIn(0.85f, 1.12f),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (!compact || v41) {
+                val hideProductionForSlotDetail = selectedTab == BasePlanetTab.BUILDINGS && selectedSlot != null
+                if ((!compact || v41) && !hideProductionForSlotDetail) {
                     val production = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
                     val hour = Economy.SECONDS_PER_HOUR
                     // [V62e-6b] ОДНА горизонтальная строка из двух компактных
@@ -2582,7 +2646,8 @@ fun PlanetBaseSplitPanel(
                                     Box(
                                         Modifier
                                             .fillMaxWidth()
-                                            .weight(1f),
+                                            .weight(1f)
+                                            .clipToBounds(),
                                     ) {
                                         Column(
                                             Modifier
@@ -2710,7 +2775,7 @@ fun PlanetBaseSplitPanel(
                     }
                     BasePlanetTab.FLEET -> {
                         val fleetScroll = rememberScrollState()
-                        Box(Modifier.fillMaxWidth().weight(1f)) {
+                        Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                             Column(
                                 Modifier
                                     .fillMaxSize()

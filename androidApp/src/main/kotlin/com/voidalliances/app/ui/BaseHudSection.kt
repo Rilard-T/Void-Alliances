@@ -839,7 +839,11 @@ internal fun BaseSplitPanelOverlay(
                     )
                     if (!canRelocate) {
                         VisorText(
-                            "НЕТ ДОСТУПНОГО ФЛАГМАНА НА ОРБИТЕ",
+                            if (splitFlagship != null) {
+                                "НУЖНА ВТОРАЯ КОЛОНИЯ ДЛЯ ПЕРЕБРОСКИ"
+                            } else {
+                                "НЕТ ДОСТУПНОГО ФЛАГМАНА НА ОРБИТЕ"
+                            },
                             style = VisorType.micro,
                             color = VisorColors.TextDim,
                             maxLines = 1,
@@ -854,7 +858,11 @@ internal fun BaseSplitPanelOverlay(
                     )
                     if (!canTransport) {
                         VisorText(
-                            "НЕТ ТРАНСПОРТОВ НА ОРБИТЕ — ЗАКАЖИТЕ НА ВЕРФИ",
+                            if (transports.isNotEmpty()) {
+                                "НУЖНА ВТОРАЯ КОЛОНИЯ ДЛЯ РЕЙСА"
+                            } else {
+                                "НЕТ ТРАНСПОРТОВ НА ОРБИТЕ — ЗАКАЖИТЕ НА ВЕРФИ"
+                            },
                             style = VisorType.micro,
                             color = VisorColors.TextDim,
                             maxLines = 2,

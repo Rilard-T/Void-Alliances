@@ -1351,7 +1351,7 @@ private fun CommanderMilestoneRow(
         }
         VisorText(
             if (isNext) {
-                "Ещё $remainingXp XP до «${milestone.title}» · ${commanderMilestoneSummary(milestone)}"
+                "Ещё $remainingXp XP до Ур. ${milestone.level} «${milestone.title}» · ${commanderMilestoneSummary(milestone)}"
             } else {
                 commanderMilestoneSummary(milestone)
             },
@@ -1958,7 +1958,7 @@ fun StartProfileDialog(
                                 maxLines = 2,
                             )
                             VisorText(
-                                "ВВЕДИТЕ ИМЯ И ВЫБЕРИТЕ СОЮЗ",
+                                "ВВЕДИТЕ ИМЯ И ВЫБЕРИТЕ ВИД / ПРОИСХОЖДЕНИЕ",
                                 style = VisorType.micro.copy(
                                     fontSize = 10.sp * bodyScale,
                                     lineHeight = 12.sp * bodyScale,
@@ -1990,7 +1990,7 @@ fun StartProfileDialog(
                         VisorText("ИМЯ КОМАНДИРА", style = VisorType.micro, color = VisorColors.TextDim)
                     }
                 }
-                VisorText("СОЮЗ", style = VisorType.micro, color = VisorColors.TextDim)
+                VisorText("ВИД / ПРОИСХОЖДЕНИЕ", style = VisorType.micro, color = VisorColors.TextDim)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(Faction.AEGIS, Faction.XYLAR, Faction.VESPERA).forEach { option ->
                         VisorChip(
@@ -2030,8 +2030,23 @@ fun BonusRow(bonus: CommanderBonus, accent: Color) {
                 VisorText(bonus.detail, style = VisorType.micro, color = VisorColors.TextDim, maxLines = 2)
             }
         }
-        VisorText(bonus.value, style = VisorType.telemetry, color = VisorColors.HudTextSoft)
+        val displayValue = formatCommanderBonusValue(bonus.value)
+        VisorText(displayValue, style = VisorType.telemetry, color = VisorColors.HudTextSoft)
     }
+}
+
+/** [V67b] Приводит сырые множители (`×1.00`, `×1.15`, `+1.07`) к чистому `%`-формату (`+0%`, `+15%`, `+7%`). */
+private fun formatCommanderBonusValue(raw: String): String {
+    val trimmed = raw.trim()
+    val multStr = when {
+        trimmed.startsWith("×") -> trimmed.removePrefix("×")
+        trimmed.startsWith("+") && trimmed.contains('.') && !trimmed.endsWith("%") && !trimmed.contains(' ') ->
+            trimmed.removePrefix("+")
+        else -> return raw
+    }
+    val mult = multStr.toDoubleOrNull() ?: return raw
+    val pct = kotlin.math.round((mult - 1.0) * 100.0).toInt()
+    return if (pct >= 0) "+$pct%" else "$pct%"
 }
 
 @Composable
@@ -3145,7 +3160,7 @@ fun VisorTabStrip(
                             }
                         },
                     )
-                    .padding(horizontal = resolvedPadding),
+                    .padding(horizontal = 2.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 // [V62e-5a] Активная вкладка: градиент #163B50 и тонкая
@@ -3182,6 +3197,7 @@ fun VisorTabStrip(
                         pressed -> VisorColors.ActionText
                         else -> VisorColors.TextSecondary
                     },
+                    modifier = Modifier.padding(horizontal = resolvedPadding.coerceAtLeast(6.dp)),
                 )
             }
         }

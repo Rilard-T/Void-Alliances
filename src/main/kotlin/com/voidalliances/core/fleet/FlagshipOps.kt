@@ -450,7 +450,7 @@ object FlagshipOps {
         if ((planet.stationedFleet[ship] ?: 0) <= 0) {
             throw GameException(
                 GameErrorCode.FLEET_UNAVAILABLE,
-                "На планете ${planet.name} нет флагмана ${ship.id}"
+                "На планете ${planet.name} нет флагмана ${ship.displayName}"
             )
         }
         val key = FlagshipNames.key(planetId, ship)

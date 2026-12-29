@@ -2512,6 +2512,23 @@ private fun forceBalanceAt(report: BattleReport, playbackMs: Long): ForceBalance
             }
         }
     }
+    val finalAttackerLeft = report.survivingAttackerShips.values.sum() +
+        report.survivingAttackerTroops.values.sum()
+    val finalDefenderLeft = report.survivingDefenderShips.values.sum() +
+        report.survivingDefenderTroops.values.sum() +
+        report.survivingDefenderTurrets
+    val lastEventMs = report.events.maxOfOrNull { it.timestampMs } ?: 0L
+    val atEnd = lastEventMs == 0L || playbackMs >= lastEventMs
+    if (atEnd) {
+        return ForceBalance(
+            attackerStart = attackerStart,
+            defenderStart = defenderStart,
+            attackerLeft = finalAttackerLeft.coerceAtLeast(0),
+            defenderLeft = finalDefenderLeft.coerceAtLeast(0),
+            attackerLost = (attackerStart - finalAttackerLeft).coerceAtLeast(0),
+            defenderLost = (defenderStart - finalDefenderLeft).coerceAtLeast(0),
+        )
+    }
     return ForceBalance(
         attackerStart = attackerStart,
         defenderStart = defenderStart,

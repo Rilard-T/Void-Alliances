@@ -831,24 +831,8 @@ private fun ShipyardProductionContent(
     var batchCount by remember { mutableStateOf(1) }
     val queuedCount = planet.shipBuildQueue.sumOf { it.remainingCount.coerceAtLeast(0) }
 
-    Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        VisorText(
-            "Верфь · заказ кораблей",
-            style = VisorType.label,
-            color = accent,
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
-        )
-        if (queuedCount > 0) {
-            VisorBadge(text = "ОЧЕРЕДЬ ×$queuedCount", color = VisorColors.VesperaAccent)
-        }
-    }
-
+    // [V67b] Заголовок слота уже показывает «ВЕРФЬ» — убираем дублирующую
+    // шапку и лишний разделитель, чтобы увеличить полезную высоту списка кораблей.
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         ShipTier.entries.forEach { tier ->
             val active = tier == selectedTier
@@ -889,6 +873,9 @@ private fun ShipyardProductionContent(
                 contentPadding = PaddingValues(horizontal = 7.dp, vertical = 1.dp),
                 modifier = Modifier.weight(1f).heightIn(min = 22.dp),
             )
+        }
+        if (queuedCount > 0) {
+            VisorBadge(text = "×$queuedCount", color = VisorColors.VesperaAccent)
         }
     }
 

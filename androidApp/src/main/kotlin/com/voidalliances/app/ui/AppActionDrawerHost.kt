@@ -266,15 +266,13 @@ internal fun AppActionDrawerHost(
         val remoteDrawerHudScale = (maxHeight / 640.dp).coerceIn(0.5f, 1.25f)
         val safeBottomInset = drawerState.safeInsets.asPaddingValues().calculateBottomPadding()
         val remoteDrawerTop = (drawerState.safeTopBelowBar + drawerState.hudTunerConfig.planetDrawerTopOffsetDp.dp) * remoteDrawerHudScale
-        // [V62e-5a] Нижний зазор шторки — 8–10 dp от края экрана.
-        // [V65h-1] Оставляем зазор снизу над нижним доком (ИМПЕРИЯ), чтобы правая
-        // шторка карточки планеты не перекрывала кнопку ИМПЕРИЯ.
-        val remoteDrawerBottom = maxOf(
-            ((drawerState.hudTunerConfig.bottomMarginDp.dp + drawerState.hudTunerConfig.planetDrawerBottomOffsetDp.dp) *
-                remoteDrawerHudScale).coerceIn(8.dp, 10.dp),
-            (56.dp * remoteDrawerHudScale).coerceAtLeast(38.dp),
-        ) + safeBottomInset
-        val remoteDrawerEnd = drawerState.hudTunerConfig.safeRightDp.dp * remoteDrawerHudScale
+        // [V67b] Возвращаем стабильную высоту и нормальный правый отступ шторкам
+        // чужих/нейтральных/газовых/пульсарных планет (без лишнего зазора справа на 20:9
+        // и поджатости над доком, из-за которой обрезался текст над кнопкой АТАКА).
+        val remoteDrawerBottom = ((drawerState.hudTunerConfig.bottomMarginDp.dp +
+            drawerState.hudTunerConfig.planetDrawerBottomOffsetDp.dp) * remoteDrawerHudScale)
+            .coerceIn(8.dp, 12.dp) + safeBottomInset
+        val remoteDrawerEnd = 8.dp
         val isCompactSystemFocusDrawer = drawerState.scale == MapScale.SYSTEM &&
             (drawerState.planetPanelOpen || selectedMission != null || selectedStationedPlanet != null) &&
             slot == null &&
@@ -718,6 +716,11 @@ internal fun AppActionDrawerHost(
                         onFocusAnomaly = callbacks.onFocusAnomaly?.let { focus ->
                             { anomaly -> focus(anomaly.id) }
                         },
+                        onUnloadOneFromFlagship = { planetId, carrier, ship ->
+                            callbacks.runAction(null) {
+                                game.transferFlagshipEscort(planetId, carrier, ship, delta = -1)
+                            }
+                        },
                         onRelocateCarrier = { originId, targetId, carrier ->
                             val load = state.flagshipLoads.firstOrNull {
                                 it.planetId == originId && it.flagship.id == carrier.id
@@ -809,6 +812,11 @@ internal fun AppActionDrawerHost(
                                 }
                             if (toLoad.isNotEmpty()) {
                                 callbacks.runAction(null) { game.loadFlagship(originId, carrier, toLoad) }
+                            }
+                        },
+                        onUnloadOneFromFlagship = { planetId, carrier, ship ->
+                            callbacks.runAction(null) {
+                                game.transferFlagshipEscort(planetId, carrier, ship, delta = -1)
                             }
                         },
                     )

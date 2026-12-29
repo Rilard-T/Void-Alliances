@@ -96,6 +96,7 @@ internal data class SystemHudState(
     val drawerOpen: Boolean,
     val basePanelVisible: Boolean,
     val showPrologue: Boolean,
+    val prologueStatus: com.voidalliances.core.tutorial.PrologueTrackerStatus = PrologueTracker.status(state),
 )
 
 internal class SystemHudCallbacks(
@@ -213,7 +214,7 @@ internal fun SystemHudSection(
                             },
                         )
                     }
-                    val v41Prologue = remember(state) { PrologueTracker.status(state) }
+                    val v41Prologue = hudState.prologueStatus
                     // [V50] ПРОЛОГ не возвращается, пока камера отлетает с планеты.
                     if (state.profileInitialized && v41Prologue.visible &&
                         hudState.focusedPlanetId == null && hudState.pendingRemoteExitId == null &&
@@ -530,7 +531,7 @@ internal fun SystemHudSection(
                             }
                         }
                     }
-                    val prologueStatus = remember(state) { PrologueTracker.status(state) }
+                    val prologueStatus = hudState.prologueStatus
                     // [V50] ПРОЛОГ не возвращается, пока камера отлетает с планеты.
                     if (state.profileInitialized && prologueStatus.visible &&
                         hudState.focusedPlanetId == null && hudState.pendingRemoteExitId == null &&

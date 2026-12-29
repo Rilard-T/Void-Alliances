@@ -323,6 +323,7 @@ internal fun GalaxyNavSearchPanel(
                     .fillMaxWidth()
                     .padding(top = 4.dp)
                     .heightIn(max = 124.dp),
+                contentPadding = PaddingValues(bottom = 12.dp),
             ) {
                 if (filteredColonies.isEmpty()) {
                     item {
@@ -378,6 +379,7 @@ internal fun GalaxyNavSearchPanel(
                     .fillMaxWidth()
                     .padding(top = 4.dp)
                     .heightIn(max = 124.dp),
+                contentPadding = PaddingValues(bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 if (rows.isEmpty()) {

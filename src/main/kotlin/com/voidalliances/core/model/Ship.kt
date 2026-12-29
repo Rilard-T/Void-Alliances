@@ -81,6 +81,10 @@ data class ShipType(
     val id: String
         get() = "${hull.name}_${tier.name}"
 
+    /** Человекочитаемое русское название для сообщений игроку, например `Перехватчик MK1`. */
+    val displayName: String
+        get() = "${hull.displayName} ${tier.name}"
+
     val stats: ShipStats
         get() = ShipCatalog.stats(hull, tier)
 

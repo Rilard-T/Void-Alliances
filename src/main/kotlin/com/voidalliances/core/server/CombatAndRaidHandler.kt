@@ -162,7 +162,7 @@ internal class CombatAndRaidHandler(private val ctx: ServerContext) {
             if (available < count) {
                 throw GameException(
                     GameErrorCode.FLEET_UNAVAILABLE,
-                    "На планете только $available ${ship.id}, запрошено $count"
+                    "На планете только $available ${ship.displayName}, запрошено $count"
                 )
             }
         }
@@ -186,7 +186,7 @@ internal class CombatAndRaidHandler(private val ctx: ServerContext) {
             if (available < count) {
                 throw GameException(
                     GameErrorCode.FLEET_UNAVAILABLE,
-                    "В гарнизоне только $available ${troop.name}, запрошено $count"
+                    "В гарнизоне только $available ${troop.displayName}, запрошено $count"
                 )
             }
         }

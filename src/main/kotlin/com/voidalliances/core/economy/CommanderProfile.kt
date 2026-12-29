@@ -87,28 +87,28 @@ fun GameState.commanderProfile(config: BalanceConfig = balanceConfig): Commander
         add(
             CommanderBonus(
                 label = "ФРАКЦИЯ · ДОБЫЧА",
-                value = "×${formatMultiplier(FactionBonus.productionMultiplier(player.faction))}",
+                value = formatMultiplierPercent(FactionBonus.productionMultiplier(player.faction)),
                 detail = player.faction.displayNameRu
             )
         )
         add(
             CommanderBonus(
                 label = "ФРАКЦИЯ · ПОЛЁТ",
-                value = "×${formatMultiplier(FactionBonus.speedMultiplier(player.faction))}",
+                value = formatMultiplierPercent(FactionBonus.speedMultiplier(player.faction)),
                 detail = "влияет на время миссий"
             )
         )
         add(
             CommanderBonus(
                 label = "ФРАКЦИЯ · ЩИТ / БРОНЯ",
-                value = "×${formatMultiplier(FactionBonus.shieldMultiplier(player.faction))}",
+                value = formatMultiplierPercent(FactionBonus.shieldMultiplier(player.faction)),
                 detail = "модификатор обороны в бою"
             )
         )
         add(
             CommanderBonus(
                 label = "ФРАКЦИЯ · УРОН",
-                value = "×${formatMultiplier(FactionBonus.damageMultiplier(player.faction))}",
+                value = formatMultiplierPercent(FactionBonus.damageMultiplier(player.faction)),
                 detail = "модификатор оружия в бою"
             )
         )
@@ -238,3 +238,9 @@ private fun percent(value: Double): String = "${(value * 100.0).roundToLong()}%"
 private fun formatUnits(value: Double): String = String.format(Locale.US, "%.1f", value)
 
 private fun formatMultiplier(value: Double): String = String.format(Locale.US, "%.2f", value)
+
+/** [V67b] Форматирует множитель фракции (`1.0`, `1.15`, `1.07`) как чистый процент (`+0%`, `+15%`, `+7%`). */
+private fun formatMultiplierPercent(multiplier: Double): String {
+    val pct = ((multiplier - 1.0) * 100.0).roundToLong()
+    return if (pct >= 0L) "+$pct%" else "$pct%"
+}

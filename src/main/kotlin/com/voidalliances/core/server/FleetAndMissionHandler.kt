@@ -274,7 +274,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
         cleanEscorts.forEach { (ship, count) ->
             if (count <= 0) return@forEach
             if (!FlagshipHangar.isHangarCapable(ship)) {
-                throw GameException(GameErrorCode.INVALID_REQUEST, "Этот корабль не грузится в ангар: ${ship.id}")
+                throw GameException(GameErrorCode.INVALID_REQUEST, "Этот корабль не грузится в ангар: ${ship.displayName}")
             }
         }
         // Затем проверяем вместимость ангара (до проверки наличия на планете),
@@ -287,7 +287,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
             if (count <= 0) return@forEach
             val available = ownFleet[ship.blueprint] ?: 0
             if (available < count) {
-                throw GameException(GameErrorCode.FLEET_UNAVAILABLE, "На планете только $available ${ship.id}")
+                throw GameException(GameErrorCode.FLEET_UNAVAILABLE, "На планете только $available ${ship.displayName}")
             }
         }
         val updatedFleet = ownFleet.mapValues { (ship, total) -> total - (cleanEscorts[ship] ?: 0) }
@@ -327,7 +327,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Флагманом может быть только авианосец")
         }
         if (!FlagshipHangar.isHangarCapable(ship)) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Этот корабль не грузится в ангар: ${ship.id}")
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Этот корабль не грузится в ангар: ${ship.displayName}")
         }
         if (delta == 0) return@mutate current
         val ownFleet = normalizeFleet(planet.stationedFleet)
@@ -358,7 +358,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                     "Ангар полон: занято ${FlagshipHangar.usedSlots(escorts)} из " +
                         "${FlagshipHangar.capacitySlots(flagship.tier)} слотов"
                 } else {
-                    "На орбите нет свободных кораблей: ${ship.id}"
+                    "На орбите нет свободных кораблей: ${ship.displayName}"
                 }
                 throw GameException(GameErrorCode.CARGO_CAPACITY_EXCEEDED, reason)
             }
@@ -368,7 +368,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
         } else {
             val take = minOf(-delta, onboard)
             if (take <= 0) {
-                throw GameException(GameErrorCode.NOT_FOUND, "В ангаре нет кораблей: ${ship.id}")
+                throw GameException(GameErrorCode.NOT_FOUND, "В ангаре нет кораблей: ${ship.displayName}")
             }
             val left = onboard - take
             if (left > 0) escorts[ship.blueprint] = left else escorts.remove(ship.blueprint)
@@ -764,7 +764,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
             if (available < count) {
                 throw GameException(
                     GameErrorCode.FLEET_UNAVAILABLE,
-                    "На планете только $available ${ship.id}, запрошено $count"
+                    "На планете только $available ${ship.displayName}, запрошено $count"
                 )
             }
         }
@@ -805,7 +805,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
             if (available < count) {
                 throw GameException(
                     GameErrorCode.FLEET_UNAVAILABLE,
-                    "На планете только $available ${troop.name}, запрошено $count"
+                    "На планете только $available ${troop.displayName}, запрошено $count"
                 )
             }
         }

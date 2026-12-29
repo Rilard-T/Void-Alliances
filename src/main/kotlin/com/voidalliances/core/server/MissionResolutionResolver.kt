@@ -563,12 +563,18 @@ internal class MissionResolutionResolver(
                 if (targetAnomaly.type == AnomalyType.GAS_ANOMALY) CommanderXpSource.GAS_ANOMALY else CommanderXpSource.BATTLE_VICTORY,
                 now
             )
+            val peacefulDetail = buildList {
+                if (peacefulLoot.metal > 0.5) add("+${peacefulLoot.metal.toLong()} MTL")
+                if (peacefulLoot.gas > 0.5) add("+${peacefulLoot.gas.toLong()} GAS")
+                if (peacefulLoot.crystals > 0.5) add("+${peacefulLoot.crystals.toLong()} CRY")
+                if (targetAnomaly.guaranteedVoidCores > 0L) add("+${targetAnomaly.guaranteedVoidCores} VC")
+            }.joinToString(" · ")
             scratch.empireEventsToAdd += EmpireEvent(
                 id = eventId(),
                 timestamp = now,
                 kind = EmpireEventKind.ANOMALY_SCOUTED,
                 title = "РАЗВЕДКА: ${targetAnomaly.type.displayName.uppercase()}",
-                detail = "+${peacefulLoot.metal.toInt()} MTL · +${peacefulLoot.gas.toInt()} GAS · +${peacefulLoot.crystals.toInt()} CRY · +${targetAnomaly.guaranteedVoidCores} VC",
+                detail = peacefulDetail,
                 planetId = orbitMission.originPlanetId,
                 anomalyId = targetAnomaly.id
             )

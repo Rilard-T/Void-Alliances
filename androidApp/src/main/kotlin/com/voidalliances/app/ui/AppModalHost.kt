@@ -63,6 +63,8 @@ internal data class AppModalHostState(
     val orbitFlagshipRenameTarget: Pair<String, String>?,
     val showEmpireOverview: Boolean,
     val showPrologue: Boolean,
+    val prologueStatus: com.voidalliances.core.tutorial.PrologueTrackerStatus =
+        com.voidalliances.core.tutorial.PrologueTracker.status(state),
     val showTech: Boolean,
     val showFleetTroops: Boolean,
     val troopPlans: Map<String, Map<TroopType, Int>>,
@@ -363,6 +365,7 @@ internal fun AppModalHost(
             PrologueDialog(
                 state = state,
                 accent = accent,
+                status = hostState.prologueStatus,
                 onClaim = { stepId -> run { game.claimPrologueReward(stepId) } },
                 onDismiss = callbacks.onDismissPrologue,
                 onClose = callbacks.onClosePrologue,

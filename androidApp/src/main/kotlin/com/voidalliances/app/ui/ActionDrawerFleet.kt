@@ -188,6 +188,10 @@ fun MissionFocusContent(
                 if (anomalyVc > 0L) add("+$anomalyVc VC")
             }.joinToString(" · ")
         effectiveReturning && mission.targetAnomalyId != null &&
+            anomalyEvent?.kind == EmpireEventKind.ANOMALY_SCOUTED &&
+            anomalyEvent.detail.isNotBlank() ->
+            "ТРОФЕИ ЗАЧИСЛЕНЫ: ${anomalyEvent.detail}"
+        effectiveReturning && mission.targetAnomalyId != null &&
             (anomalyReport != null || anomalyEvent?.kind == EmpireEventKind.ANOMALY_FAILED) ->
             "ТРОФЕИ ЗАЧИСЛЕНЫ: НЕТ"
         effectiveReturning && mission.targetAnomalyId != null -> "ТРОФЕИ ЗАЧИСЛЕНЫ НА СКЛАД"

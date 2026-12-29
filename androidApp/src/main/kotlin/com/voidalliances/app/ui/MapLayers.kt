@@ -2451,7 +2451,7 @@ fun GalaxyMapLayer(
                 } else if (isPirate && isEmpty()) {
                     append("ПИРАТЫ")
                 }
-            }
+            }.trimEnd(' ', '·')
             val subNear = buildString {
                 if (s.gridCode.isNotBlank()) {
                     append(s.gridCode)
@@ -2475,7 +2475,7 @@ fun GalaxyMapLayer(
                     append(activeAnomalies)
                     append(" анм")
                 }
-            }
+            }.trimEnd(' ', '·')
             s.id to GalaxySystemTelemetry(
                 totalPlanets = sysPlanets.size,
                 ownPlanets = ownCount,
@@ -2981,7 +2981,8 @@ fun GalaxyMapLayer(
             val backdropLabels = reusableBackdropLabels
             backdropLabels.clear()
 
-            val labelPad = 3.dp.toPx()
+            val labelPad = 4.5.dp.toPx()
+            val labelPadY = 1.5.dp.toPx()
             val screenPad = 4.dp.toPx()
             // [V25-03 / V51] Единая безопасная область карты между верхним баром/вкладками и нижним доком.
             val viewRect = galaxySafeRect(w, h)
@@ -3024,6 +3025,7 @@ fun GalaxyMapLayer(
                 color: Color,
                 pill: Boolean = false,
                 attempts: Int = 1,
+                altTopY: Float = Float.NaN,
             ): Float {
                 if (text.isEmpty()) return Float.NaN
                 val layout = textMeasurer.measure(
@@ -3045,13 +3047,25 @@ fun GalaxyMapLayer(
                 val candL = left - labelPad
                 val candR = left + tw + labelPad
                 for (attempt in 0 until maxAttempts) {
-                    val candT = top + attempt * th
+                    val candT = top + attempt * (th + labelPadY)
                     val candB = candT + th
                     if (candB > safeBottom || candR > safeRight) break
-                    if (!labelCollider.overlaps(candL, candT, candR, candB)) {
+                    if (!labelCollider.overlaps(candL, candT - labelPadY, candR, candB + labelPadY)) {
                         placedTop = candT
-                        labelCollider.add(candL, candT, candR, candB)
+                        labelCollider.add(candL, candT - labelPadY, candR, candB + labelPadY)
                         break
+                    }
+                }
+                // [V67b] Запасная позиция (над звездой): если подпись под соседней звездой
+                // пересекается в коллайдере, пробуем разместить её сверху без наезда.
+                if (!placedTop.isFinite() && altTopY.isFinite()) {
+                    val altT = (altTopY - th).coerceIn(safeTop, (safeBottom - th).coerceAtLeast(safeTop))
+                    val altB = altT + th
+                    if (altB <= safeBottom && candR <= safeRight &&
+                        !labelCollider.overlaps(candL, altT - labelPadY, candR, altB + labelPadY)
+                    ) {
+                        placedTop = altT
+                        labelCollider.add(candL, altT - labelPadY, candR, altB + labelPadY)
                     }
                 }
                 if (!placedTop.isFinite()) return Float.NaN
@@ -3071,7 +3085,7 @@ fun GalaxyMapLayer(
                 return placedTop + th
             }
 
-            /** Подпись фона: без плашки и без сдвига, только на свободное место (0 аллокаций). */
+            /** Подпись фона: без плашки, с мягким 3-шаговым подбором свободной строки (0 аллокаций). */
             fun drawBackdropLabel(label: GalaxyBackdropLabel) {
                 val layout = textMeasurer.measure(
                     text = label.text,
@@ -3084,16 +3098,29 @@ fun GalaxyMapLayer(
                 val left = (label.x - tw / 2f)
                     .coerceAtLeast(safeLeft + screenPad)
                     .coerceAtMost((safeRight - tw - screenPad).coerceAtLeast(safeLeft + screenPad))
-                val top = label.y.coerceIn(safeTop, (safeBottom - th).coerceAtLeast(safeTop))
+                val baseTop = label.y.coerceIn(safeTop, (safeBottom - th).coerceAtLeast(safeTop))
                 val candL = left - labelPad
                 val candR = left + tw + labelPad
-                val candB = top + th
-                if (labelCollider.overlaps(candL, top, candR, candB)) return
-                labelCollider.add(candL, top, candR, candB)
+                var placedTop = Float.NaN
+                for (attempt in 0 until 3) {
+                    val deltaY = when (attempt) {
+                        0 -> 0f
+                        1 -> -(th + 3.dp.toPx())
+                        else -> th + 3.dp.toPx()
+                    }
+                    val candT = (baseTop + deltaY).coerceIn(safeTop, (safeBottom - th).coerceAtLeast(safeTop))
+                    val candB = candT + th
+                    if (!labelCollider.overlaps(candL, candT, candR, candB)) {
+                        placedTop = candT
+                        labelCollider.add(candL, candT, candR, candB)
+                        break
+                    }
+                }
+                if (!placedTop.isFinite()) return
                 drawText(
                     textLayoutResult = layout,
                     color = label.color,
-                    topLeft = Offset(left, top),
+                    topLeft = Offset(left, placedTop),
                 )
             }
 
@@ -3347,8 +3374,8 @@ fun GalaxyMapLayer(
             // В MACRO-режиме на плотной карте (300 систем) отключаются — остаются только крупные
             // мембраны альянсов/империи. Пираты строго без мембран.
             val borderAlphaGlobal = tuner.galaxyBorderAlpha.coerceIn(0f, 1f)
-            val zoneStrokeAlpha = if (showAlliances) 0.58f else 0.42f
-            val zoneFillAlpha = if (showAlliances) 1.15f else 0.88f
+            val zoneStrokeAlpha = if (showAlliances) 0.44f else 0.28f
+            val zoneFillAlpha = if (showAlliances) 0.68f else 0.36f
             val clusterDensityScale = 1f / (1f + 0.0046f * (state.systems.size - 12).coerceAtLeast(0))
             val minMembraneR = (36.dp.toPx() * clusterDensityScale).coerceAtLeast(16.dp.toPx())
             val maxMembraneR = 184.dp.toPx() * clusterDensityScale.coerceAtLeast(0.55f)
@@ -3389,8 +3416,25 @@ fun GalaxyMapLayer(
                         aiSlot in atmosphereCache.membraneFillAi.indices -> atmosphereCache.membraneFillAi[aiSlot]
                         else -> atmosphereCache.membraneFillRival
                     }
+                    // [V67b] В режиме КОСМОС (без слоя АЛЬЯНСЫ) убираем плотные 4-слойные
+                    // цветные круги ИИ-альянсов — оставляем только лёгкий ненавязчивый ореол владения.
+                    if (!showAlliances && lod != GalaxyZoomLod.MACRO) {
+                        val subtleHaloR = membraneR * 0.56f
+                        withTransform({
+                            translate(left = px, top = py)
+                            scale(scaleX = subtleHaloR, scaleY = subtleHaloR * 0.94f, pivot = Offset.Zero)
+                        }) {
+                            drawCircle(
+                                brush = outerGlowBrush,
+                                radius = 1f,
+                                center = Offset.Zero,
+                                alpha = if (own) 0.42f else 0.26f,
+                            )
+                        }
+                        continue
+                    }
                     // 1) Очень мягкое внешнее свечение территории.
-                    val haloR = membraneR * 1.30f
+                    val haloR = membraneR * 1.24f
                     withTransform({
                         translate(left = px, top = py)
                         scale(scaleX = haloR, scaleY = haloR * 0.94f, pivot = Offset.Zero)
@@ -3399,7 +3443,7 @@ fun GalaxyMapLayer(
                             brush = outerGlowBrush,
                             radius = 1f,
                             center = Offset.Zero,
-                            alpha = if (showAlliances) 1.0f else 0.80f,
+                            alpha = 0.64f,
                         )
                     }
                     // 2) Мягкая градиентная заливка к центру/краю точно по форме органического сплайна.
@@ -3418,22 +3462,22 @@ fun GalaxyMapLayer(
                         val membrane = shape.buildScreenPath(p, membraneR, reusableZonePath)
                         drawPath(
                             path = membrane,
-                            color = color.copy(alpha = (zoneStrokeAlpha * 0.14f * borderAlphaGlobal).coerceAtMost(0.11f)),
+                            color = color.copy(alpha = (zoneStrokeAlpha * 0.14f * borderAlphaGlobal).coerceAtMost(0.09f)),
                             style = atmosphereCache.membraneOuterGlowStroke,
                         )
                         drawPath(
                             path = membrane,
-                            color = color.copy(alpha = (zoneStrokeAlpha * 0.28f * borderAlphaGlobal).coerceAtMost(0.20f)),
+                            color = color.copy(alpha = (zoneStrokeAlpha * 0.28f * borderAlphaGlobal).coerceAtMost(0.16f)),
                             style = atmosphereCache.membraneMidGlowStroke,
                         )
                         drawPath(
                             path = membrane,
-                            color = color.copy(alpha = (zoneStrokeAlpha * borderAlphaGlobal).coerceAtMost(0.66f)),
+                            color = color.copy(alpha = (zoneStrokeAlpha * borderAlphaGlobal).coerceAtMost(0.50f)),
                             style = atmosphereCache.membraneRimStroke,
                         )
                         drawPath(
                             path = membrane,
-                            color = Color.White.copy(alpha = (zoneStrokeAlpha * 0.30f * borderAlphaGlobal).coerceAtMost(0.24f)),
+                            color = Color.White.copy(alpha = (zoneStrokeAlpha * 0.24f * borderAlphaGlobal).coerceAtMost(0.18f)),
                             style = atmosphereCache.membraneCoreStroke,
                         )
                     }
@@ -3443,7 +3487,7 @@ fun GalaxyMapLayer(
             // --- 5. Органические мембраны 3 смешанных ИИ-альянсов и альянса игрока ---
             if (showAlliances || lod == GalaxyZoomLod.MACRO) {
                 val borderAlpha = borderAlphaGlobal
-                val allianceModeBoost = if (showAlliances) 1.0f else 0.72f
+                val allianceModeBoost = if (showAlliances) 0.66f else 0.56f
                 val spanX = (0.60f * w) / (bounds[1] - bounds[0]).toFloat().coerceAtLeast(1e-3f)
                 val spanY = (0.50f * h) / (bounds[3] - bounds[2]).toFloat().coerceAtLeast(1e-3f)
                 for (i in allianceZones.indices) {
@@ -3468,7 +3512,7 @@ fun GalaxyMapLayer(
                     }
                     withTransform({
                         translate(left = p.x, top = p.y)
-                        scale(scaleX = r * 1.32f, scaleY = r * 1.22f, pivot = Offset.Zero)
+                        scale(scaleX = r * 1.24f, scaleY = r * 1.16f, pivot = Offset.Zero)
                     }) {
                         drawCircle(brush = outerGlowBrush, radius = 1f, center = Offset.Zero, alpha = allianceModeBoost)
                     }
@@ -3476,37 +3520,45 @@ fun GalaxyMapLayer(
                         translate(left = p.x, top = p.y)
                         scale(scaleX = r, scaleY = r, pivot = Offset.Zero)
                     }) {
-                        drawPath(path = shape.unitPath, brush = fillBrush, alpha = 1.12f * allianceModeBoost)
+                        drawPath(path = shape.unitPath, brush = fillBrush, alpha = 0.82f * allianceModeBoost)
                     }
                     if (borderAlpha > 0.02f) {
                         val organic = shape.buildScreenPath(p, r, reusableZonePath)
                         drawPath(
                             path = organic,
-                            color = color.copy(alpha = 0.085f * borderAlpha * allianceModeBoost),
+                            color = color.copy(alpha = 0.07f * borderAlpha * allianceModeBoost),
                             style = atmosphereCache.membraneOuterGlowStroke,
                         )
                         drawPath(
                             path = organic,
-                            color = color.copy(alpha = 0.18f * borderAlpha * allianceModeBoost),
+                            color = color.copy(alpha = 0.14f * borderAlpha * allianceModeBoost),
                             style = atmosphereCache.membraneMidGlowStroke,
                         )
                         drawPath(
                             path = organic,
-                            color = color.copy(alpha = 0.58f * borderAlpha * allianceModeBoost),
+                            color = color.copy(alpha = 0.46f * borderAlpha * allianceModeBoost),
                             style = atmosphereCache.membraneRimStroke,
                         )
                         drawPath(
                             path = organic,
-                            color = Color.White.copy(alpha = 0.20f * borderAlpha * allianceModeBoost),
+                            color = Color.White.copy(alpha = 0.16f * borderAlpha * allianceModeBoost),
                             style = atmosphereCache.membraneCoreStroke,
                         )
                     }
                     if (showLabels && lod != GalaxyZoomLod.TACTICAL) {
+                        // [V67b] Подпись альянса (`◆ AEGS`, `◆ VESP`, `◆ XYLR`): если низ зоны
+                        // упирается в нижнюю кромку safeBottom, поднимаем подпись внутрь/выше зоны.
+                        val belowY = p.y + r * 0.64f + 4.dp.toPx()
+                        val safeAllianceY = if (belowY + 18.dp.toPx() > safeBottom) {
+                            (p.y - r * 0.48f).coerceIn(safeTop + 8.dp.toPx(), safeBottom - 16.dp.toPx())
+                        } else {
+                            belowY.coerceIn(safeTop + 8.dp.toPx(), safeBottom - 16.dp.toPx())
+                        }
                         backdropLabels.add(
                             GalaxyBackdropLabel(
                                 text = "◆ ${zone.tag.uppercase(Locale.US)}",
-                                x = p.x,
-                                y = p.y + r * 0.72f + 4.dp.toPx(),
+                                x = p.x.coerceIn(safeLeft + 28.dp.toPx(), safeRight - 28.dp.toPx()),
+                                y = safeAllianceY,
                                 style = atmosphereCache.allianceBackdropStyle,
                                 color = color.copy(alpha = 0.92f),
                             ),
@@ -4007,8 +4059,10 @@ fun GalaxyMapLayer(
                         if (lodProfile.showOnlyKeyLabels && !isKeyNode) continue
                         if (labelsPlaced >= labelBudget && !isKeyNode) break
 
-                        val labelTop = py + (visual.haloRadiusDp.coerceIn(10f, 16f) *
-                            (if (lod == GalaxyZoomLod.TACTICAL) 1.18f else 0.92f)).dp.toPx() + 4.dp.toPx()
+                        val starHaloPx = (visual.haloRadiusDp.coerceIn(10f, 16f) *
+                            (if (lod == GalaxyZoomLod.TACTICAL) 1.18f else 0.92f)).dp.toPx()
+                        val labelTop = py + starHaloPx + 4.dp.toPx()
+                        val altAboveY = py - starHaloPx - 4.dp.toPx()
                         val nameBottom = drawLabel(
                             text = tel?.upperName ?: system.name.uppercase(Locale.US),
                             centerX = px,
@@ -4022,6 +4076,7 @@ fun GalaxyMapLayer(
                                 else -> VisorColors.TextPrimary
                             },
                             attempts = if (isKeyNode) lodProfile.maxLabelAttempts else 1,
+                            altTopY = altAboveY,
                         )
                         if (!nameBottom.isFinite()) continue
                         labelsPlaced++
@@ -4333,7 +4388,7 @@ fun GalaxyMapLayer(
                 accent = accent,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = navStartPad, top = 112.dp),
+                    .padding(start = navStartPad, top = 112.dp, bottom = 74.dp),
             )
         }
 

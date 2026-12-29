@@ -3144,6 +3144,7 @@ fun PrologueHudChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     target: TunerTarget? = TunerTarget.PROLOGUE_CHIP,
+    compact: Boolean = false,
 ) {
     val pulse = if (hasClaimable) {
         val transition = rememberInfiniteTransition(label = "prologueClaimPulse")
@@ -3160,16 +3161,27 @@ fun PrologueHudChip(
     } else {
         1f
     }
-    val effectiveTune = if (hasClaimable) {
-        tune.copy(glowAlpha = maxOf(tune.glowAlpha, 0.45f * pulse))
+    val baseTune = if (compact) {
+        tune.copy(
+            height = if (tune.height > 0f) minOf(tune.height, 26f) else 26f,
+            paddingH = minOf(tune.paddingH, -4f),
+            paddingV = minOf(tune.paddingV, -3f),
+            scale = minOf(tune.scale, 0.88f),
+        )
     } else {
-        tune.copy(glowAlpha = maxOf(tune.glowAlpha, 0.20f))
+        tune
+    }
+    val effectiveTune = if (hasClaimable) {
+        baseTune.copy(glowAlpha = maxOf(baseTune.glowAlpha, 0.45f * pulse))
+    } else {
+        baseTune.copy(glowAlpha = maxOf(baseTune.glowAlpha, 0.20f))
     }
     HudCalmChip(
-        text = if (hasClaimable) {
-            "ПРОЛОГ · $claimedCount/$total · НАГРАДА"
-        } else {
-            "ПРОЛОГ · $claimedCount/$total"
+        text = when {
+            compact && hasClaimable -> "ПРОЛОГ $claimedCount/$total · ★"
+            compact -> "ПРОЛОГ $claimedCount/$total"
+            hasClaimable -> "ПРОЛОГ · $claimedCount/$total · НАГРАДА"
+            else -> "ПРОЛОГ · $claimedCount/$total"
         },
         tune = effectiveTune,
         modifier = modifier,

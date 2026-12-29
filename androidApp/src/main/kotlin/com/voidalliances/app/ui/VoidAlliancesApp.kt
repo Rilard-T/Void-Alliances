@@ -328,13 +328,24 @@ fun VoidAlliancesApp(
     }
 
     val loggedEventIds = remember { mutableSetOf<String>() }
+    var eventToastPrimed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         DevLog.info("App", "Void Alliances started: planets=${state.planets.size}, systems=${state.systems.size}")
     }
     LaunchedEffect(state.empireEvents) {
-        state.empireEvents.filterNot(::isEmptyOfflineSummaryEvent).forEach { evt ->
+        val visibleEvents = state.empireEvents.filterNot(::isEmptyOfflineSummaryEvent)
+        if (!eventToastPrimed) {
+            visibleEvents.forEach { loggedEventIds.add(it.id) }
+            eventToastPrimed = true
+            return@LaunchedEffect
+        }
+        visibleEvents.forEach { evt ->
             if (loggedEventIds.add(evt.id)) {
                 DevLog.info("Empire", "${evt.kind.name}: ${evt.title}${if (evt.detail.isNotBlank()) " — ${evt.detail}" else ""}")
+                // [V67b] Точный фактический тост награды мирной/газовой аномалии без битых дельт.
+                if (evt.kind == EmpireEventKind.ANOMALY_SCOUTED && evt.detail.isNotBlank()) {
+                    notice = "${evt.title} · ${evt.detail}"
+                }
             }
         }
     }
@@ -1223,6 +1234,8 @@ fun VoidAlliancesApp(
             )
 
             val pendingAllianceApps = state.playerAlliance()?.pendingApplications?.size ?: 0
+            // [V67b] Единый источник истины для счётчика Пролога на HUD и в модалке.
+            val prologueStatus = PrologueTracker.status(state)
             // [QA-08] Бейджи разделов верхнего HUD: сколько контрактов можно взять
             // и сколько технологий доступно к исследованию прямо сейчас.
             val availableContracts = computeAvailableContractsCount(state)
@@ -1292,6 +1305,7 @@ fun VoidAlliancesApp(
                         drawerOpen = drawerOpen,
                         basePanelVisible = basePanelVisible,
                         showPrologue = showPrologue,
+                        prologueStatus = prologueStatus,
                     ),
                     callbacks = SystemHudCallbacks(
                         runAction = { sound, block -> run(sound, block) },
@@ -1453,6 +1467,7 @@ fun VoidAlliancesApp(
                         overlayOpen = overlayOpen,
                         drawerOpen = drawerOpen,
                         basePanelVisible = basePanelVisible,
+                        prologueStatus = prologueStatus,
                     ),
                     callbacks = GalaxyHudCallbacks(
                         runAction = { sound, block -> run(sound, block) },
@@ -1581,7 +1596,7 @@ fun VoidAlliancesApp(
             val hideBaseResourceToast = scale == MapScale.BASE &&
                 error.orEmpty().contains("Не хватает ресурс", ignoreCase = true)
             AnimatedVisibility(
-                visible = error != null && !hideBaseResourceToast,
+                visible = (error != null && !hideBaseResourceToast) || notice != null,
                 enter = fadeIn(tween(140)),
                 exit = fadeOut(tween(200)),
                 modifier = Modifier
@@ -1833,6 +1848,7 @@ fun VoidAlliancesApp(
                             orbitFlagshipRenameTarget = orbitFlagshipRenameTarget,
                             showEmpireOverview = showEmpireOverview,
                             showPrologue = showPrologue,
+                            prologueStatus = prologueStatus,
                             showTech = showTech,
                             showFleetTroops = showFleetTroops,
                             troopPlans = troopPlans,

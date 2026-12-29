@@ -154,7 +154,10 @@ internal fun clientState(
         // Своя система видна целиком (радиус сканера — для чужих систем),
         // иначе только что заспавненное событие за пределами 5 ед. пропадало
         // с карты и выглядело как «событие не создалось».
-        if (anomaly.systemId in ownedSystems || ownedPlanets.any { planet ->
+        // [V67b] Рейдовые зоны пульсаров (`Vela X-1`, `Cygni-PSR`) неколонизируемы
+        // и открыты на галактическом обзоре — их аномалии всегда видимы игроку.
+        val isPulsarRaidZone = state.system(anomaly.systemId)?.starClass == com.voidalliances.core.model.StarClass.PULSAR
+        if (anomaly.systemId in ownedSystems || isPulsarRaidZone || ownedPlanets.any { planet ->
                 val from = state.system(planet.systemId)
                 val to = state.system(anomaly.systemId)
                 if (from == null || to == null) return@any false

@@ -117,6 +117,8 @@ fun AnomalyActionContent(
     /** [V65h-2] Вариант B: открыть ФЛОТ → ФЛАГМАНЫ на выбранном флагмане с возвратом к карточке. */
     onOpenFlagshipComposition: ((Planet, ShipType) -> Unit)? = null,
     onAutoLoadFlagshipEscort: ((planetId: String, flagship: ShipType) -> Unit)? = null,
+    /** [V67b] 1-тап выгрузка 1 лёгкого корабля из ангара флагмана на орбиту этой колонии. */
+    onUnloadOneFromFlagship: ((planetId: String, flagship: ShipType, ship: ShipType) -> Unit)? = null,
 ) {
     val peaceful = anomaly.isPeaceful
     val peacefulTextColor = Color(0xFFB8D0E4)
@@ -199,6 +201,25 @@ fun AnomalyActionContent(
         FleetLoadout.combatShips(availableShips)
     }
     val peacefulWithoutFlagship = peaceful && !peacefulCombatFleet
+    // [V67b] После 1-тап выгрузки перехватчика из ангара сразу подставляем 1 корабль в черновик.
+    LaunchedEffect(peacefulWithoutFlagship, selectedOrigin.id, peacefulInterceptorShips) {
+        if (peacefulWithoutFlagship && selectedShips.values.none { it > 0 } && peacefulInterceptorShips.isNotEmpty()) {
+            val preferred = FleetLoadout.preferredPeacefulAnomalyShip(availableShips, anomaly.requiredShipClasses)
+                ?: peacefulInterceptorShips.keys.first()
+            selectedShips = mapOf(preferred to 1)
+        }
+    }
+    val hangarPeacefulCandidate: Pair<ShipType, ShipType>? = remember(state.flagshipLoads, selectedOrigin.id) {
+        state.flagshipLoads
+            .filter { it.planetId == selectedOrigin.id }
+            .flatMap { load ->
+                load.escorts.entries
+                    .filter { (ship, count) -> count > 0 && FleetLoadout.isPeacefulSignalHull(ship.hull) }
+                    .map { (ship, _) -> load.flagship to ship }
+            }
+            .sortedWith(compareByDescending<Pair<ShipType, ShipType>> { it.second.stats.speed }.thenBy { it.second.id })
+            .firstOrNull()
+    }
     val flagship = if (peacefulWithoutFlagship) {
         null
     } else {
@@ -717,6 +738,16 @@ fun AnomalyActionContent(
                 }
             } else {
                 VisorText("НЕТ СВОБОДНОГО ФЛОТА НА ${selectedOrigin.name.uppercase(Locale.US)}", style = VisorType.micro, color = VisorColors.ProgressAttack)
+                if (peacefulWithoutFlagship && hangarPeacefulCandidate != null && onUnloadOneFromFlagship != null) {
+                    val (carrierShip, scoutShip) = hangarPeacefulCandidate
+                    VisorSecondaryButton(
+                        label = "ВЫГРУЗИТЬ 1 ИЗ ФЛАГМАНА",
+                        accent = VisorColors.AccentHighlight,
+                        onClick = { onUnloadOneFromFlagship(selectedOrigin.id, carrierShip, scoutShip) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
+                    )
+                }
             }
             if ((displayShips.isEmpty() || (!peacefulWithoutFlagship && flagship == null)) &&
                 (onOpenShipyard != null || onOpenFleet != null)

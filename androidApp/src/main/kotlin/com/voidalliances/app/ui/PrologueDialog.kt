@@ -52,8 +52,8 @@ fun PrologueDialog(
     onDismiss: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    status: com.voidalliances.core.tutorial.PrologueTrackerStatus = PrologueTracker.status(state),
 ) {
-    val status = remember(state) { PrologueTracker.status(state) }
     var toast by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(toast) {
         if (toast != null) {
