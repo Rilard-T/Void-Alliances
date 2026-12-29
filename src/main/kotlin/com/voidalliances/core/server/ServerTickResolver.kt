@@ -149,8 +149,10 @@ internal class ServerTickResolver(
         val activeScanCooldowns = state.deepScanCooldowns.filterValues { it > now }
 
         val updatedPlanetsList = planets.values.toList()
+        val tickState = state.copy(planets = updatedPlanetsList, player = player)
+        val contractHourlyIncome = DailyContracts.empireHourlyIncome(tickState, balanceConfig)
         val ensuredDailyBoard = DailyContracts.ensureCurrentDay(
-            state.copy(planets = updatedPlanetsList, player = player),
+            tickState,
             now,
             balanceConfig
         )
@@ -189,6 +191,7 @@ internal class ServerTickResolver(
                 now,
                 state.worldSeed,
                 Contracts.empireHqLevel(updatedPlanetsList, player.id),
+                hourlyIncome = contractHourlyIncome,
             ),
             dailyContractBoard = updatedDailyBoard,
             // Дерево технологий: завершение текущего исследования при догоне.
@@ -217,6 +220,41 @@ internal class ServerTickResolver(
             withAlliances,
             Prologue.detect(state, advanced) + Prologue.detect(withCitadels, withAlliances),
             now
+        )
+    }
+
+    /**
+     * [V65g] Выравнивает часы состояния по реальному `nowMs` после офлайн-догона.
+     *
+     * Необработанный хвост реального времени (сверх суточного капа) не должен
+     * оставаться в прошлом: иначе сессия жила бы на устаревшем `lastTickMs`, а
+     * повторный запуск снова запускал 24-часовой догон и повторял награды.
+     * Добыча за хвост не начисляется; просроченные таймеры строек и очередей
+     * фиксируются по актуальному `nowMs`, а метки ресурсов/журнала — по нему же.
+     */
+    fun alignClockAfterOffline(state: GameState, nowMs: Long): GameState {
+        val target = maxOf(nowMs, state.serverTimestamp)
+        val planets = state.planets.map { planet ->
+            val clockAligned = planet.copy(
+                resources = planet.resources.copy(
+                    serverTimestamp = maxOf(planet.resources.serverTimestamp, target)
+                )
+            )
+            val produced = completeProduction(clockAligned, target)
+            produced.copy(
+                slots = produced.slots.map { slot ->
+                    val completesAt = slot.upgradeCompletesAt
+                    if (completesAt != null && completesAt <= target) {
+                        slot.copy(level = slot.level + 1, upgradeCompletesAt = null)
+                    } else {
+                        slot
+                    }
+                }
+            )
+        }
+        val aligned = state.copy(serverTimestamp = target, planets = planets)
+        return aligned.copy(
+            techTree = TechTree.advance(aligned.techTree, target, aligned.worldSeed)
         )
     }
 

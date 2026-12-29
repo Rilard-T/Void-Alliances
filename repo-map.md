@@ -24,22 +24,22 @@
 - `Resources.kt` — строго `MTL`, `GAS`, `CRY` (`Resources()` с безопасными дефолтами; без `PWR`). Премиум-валюта — `VC` (в `GameState` / `PlayerProfile`).
 - `Ship.kt` — типы кораблей, статы, классы корпуса (`ShipClass.CARRIER`, `ShipClass.CARGO` исключён из боевого строя), ангары, грузоподъёмность, численность.
 - `Troop.kt` — типы десанта, веса, загрузка (перевозка только на `ShipClass.CARRIER`).
-- `Building.kt`, `Cosmetic.kt`, `Alliance.kt`, `Faction.kt`, `SpyReport.kt`, `Production.kt`, `PlayerProfile.kt`, `DailyContracts.kt` — модели построек, косметики **только планет и звёзд** (без косметики кораблей), альянсов, фракций, разведки, производства, профиля и ежедневных контрактов (`DailyTaskKind`, `DailyTask`, `DailyContractBoard`).
+- `Building.kt`, `Cosmetic.kt`, `Alliance.kt`, `Faction.kt`, `SpyReport.kt`, `Production.kt`, `PlayerProfile.kt`, `DailyContracts.kt` — модели построек, косметики **только планет и звёзд** (без косметики кораблей), альянсов, фракций, разведки, производства (`summarizeShipyardQueue`, `summarizeBarracksQueue` / `BarracksQueueGroup`), профиля и ежедневных контрактов (`DailyTaskKind`, `DailyTask`, `DailyContractBoard`).
 - `OrbitalMotion.kt`, `StarSystem.kt`, `OrbitalDefenseNetwork.kt`, `WarpJumpWindow.kt` — системы, статичные орбиты, расстояния, сеть орбитальных платформ (`MAX_PLATFORMS = 6`), единая константа варп-окна (`WarpJumpWindow.LEG_FRACTION`).
 - `GameException.kt` — доменные исключения.
 - `balance/BalanceConfig.kt`, `server/ServerRuntimeConfig.kt`, `server/GameStateSeed.kt` — баланс (потолки уровней `LevelRules`, лимиты `FlagshipRules`, стратегические тайминги перелётов и процедур 120–300 с), настройки и детерминированный `seed`.
 
 ## core — технологии и контракты (tech, contracts)
 - `com.voidalliances.core.tech.TechTree.kt` (`src/main/kotlin/com/voidalliances/core/tech/TechTree.kt`) — дерево технологий: `Technology`, `TechTreeState`, `TechEffect`, требования/стоимость/пререквизиты, исследование, завершение, эффекты, совместимость старых сейвов.
-- `com.voidalliances.core.contracts` (`src/main/kotlin/com/voidalliances/core/contracts/Contracts.kt`) — детерминированные от `seed` NPC-контракты: генерация/обновление доски, принятие, прогресс, завершение и награды (`MTL`, `GAS`, `CRY`, `VC`), без условий победы, с безопасными `@Serializable`-дефолтами.
+- `com.voidalliances.core.contracts` (`src/main/kotlin/com/voidalliances/core/contracts/Contracts.kt`) — детерминированные от `seed` NPC-контракты: генерация/обновление доски, принятие, прогресс, завершение и награды (`MTL`, `GAS`, `CRY`, `VC`), масштабируемые от часового дохода империи (`hourlyIncome`) с инвариантом `NpcContract.isEconomicallyProfitable()`; без условий победы, с безопасными `@Serializable`-дефолтами.
 
 ## core — сервер (server)
 - `GameServer.kt` — контракт сервера; `GameStateSeed.kt`, `ServerRuntimeConfig.kt` — стартовый сид и конфиг рантайма.
 - `LocalGameServer.kt` — протокольная обёртка (`GameProtocol.kt`: команды запуска/возврата флотов, постройки, найм, разведка, захват, отмена миссий, скины планет/звёзд, `pirateRaid`).
 - `LocalAuthoritativeServer.kt` — тонкий фасад `GameApiService` (~600 строк): владеет `Mutex`, `StateFlow`, `lastRealNow`, `timeScale`, `mutate(...)` и делегирует команды доменным обработчикам.
-- `ServerContext.kt`, `ServerStateHelpers.kt`, `ServerPersistence.kt` — тонкий мост в доменные обработчики, чистые state-хелперы (`chargeCores`, `payPlanetCost`, `ownedBerth`, `battleSeed`, `rookieShieldActive`, `buildAnomaly`) и JSON-персистентность/миграции (`loadOrSeed`, `persist`, `clientState`).
+- `ServerContext.kt`, `ServerStateHelpers.kt`, `ServerPersistence.kt` — тонкий мост в доменные обработчики, чистые state-хелперы (`chargeCores`, `payPlanetCost`, `ownedBerth`, `battleSeed`, `rookieShieldActive`, `buildAnomaly`, `transportCompletedDetail`) и JSON-персистентность/миграции (`loadOrSeed`, `persist`, `clientState`).
 - Доменные обработчики (`core/server/`): `AdminQaHandler.kt`, `ProfileAndAllianceHandler.kt`, `BuildingAndQueueHandler.kt`, `EconomyAndLogisticsHandler.kt`, `FleetAndMissionHandler.kt`, `CombatAndRaidHandler.kt`.
-- Детерминированный движок тика (`core/server/`): `ServerTickResolver.kt` (`advance`, `advancePlanet`, `completeProduction`, пассивные события, `applyOfflineSummary`) и `MissionResolutionResolver.kt` (фазы `IN_TRANSIT`/`ARRIVED`/`RETURNING`, `DEPLOY`, `COLONIZE`, `SPY`, `TRANSPORT`, аномалии, цитадели и PvP-штурм).
+- Детерминированный движок тика (`core/server/`): `ServerTickResolver.kt` (`advance`, `advancePlanet`, `completeProduction`, пассивные события, `applyOfflineSummary`, `alignClockAfterOffline` после 24ч-капа оффлайна) и `MissionResolutionResolver.kt` (фазы `IN_TRANSIT`/`ARRIVED`/`RETURNING`, `DEPLOY`, `COLONIZE`, `SPY`, `TRANSPORT`, аномалии, цитадели и PvP-штурм).
 
 ## core — транспорт и сеть (transport, net)
 - `ServerTransport.kt`, `LocalServerTransport.kt`, `RemoteServerTransport.kt` — транспортный слой (`initializeProfile`, `resetSession` с сохранением `seed`, `pirateRaid` и др.).

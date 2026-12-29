@@ -101,9 +101,11 @@ class ContractsTest {
         assertTrue(standing.reputation >= offer.reputationGain)
         assertEquals(coresBefore + offer.rewardVoidCores, state.player.voidCores)
         // Ресурс контракта списан со склада планеты, награда — туда же.
-        assertTrue(
-            planetAfter.resources.metal < planetBefore.resources.metal,
-            "металл контракта списан со склада колонии",
+        assertEquals(
+            planetBefore.resources.metal - offer.requiredAmount + offer.reward.metal,
+            planetAfter.resources.metal,
+            0.001,
+            "взнос контракта списан со склада колонии, награда зачислена туда же",
         )
         assertTrue(planetAfter.resources.gas > planetBefore.resources.gas)
         assertTrue(state.empireEvents.any { it.kind == com.voidalliances.core.model.EmpireEventKind.CONTRACT_COMPLETED })
@@ -276,6 +278,45 @@ class ContractsTest {
         assertEquals(100L, refreshed.player.voidCores, "истёкшее окно не должно списывать VC")
         assertEquals(0, refreshed.contracts.speedUpCount)
         assertTrue(refreshed.contracts.offers.isNotEmpty())
+    }
+
+    @Test
+    fun `faction contracts are always profitable and scale with empire hourly income`() {
+        val hugeIncome = Resources(metal = 25_000.0, gas = 14_000.0, crystals = 9_000.0)
+        for (hq in 1..8) {
+            for (seed in listOf(1L, 7L, 77L)) {
+                val board = Contracts.initial(seed, now, hqLevel = hq, hourlyIncome = hugeIncome)
+                board.offers.forEach { offer ->
+                    assertTrue(
+                        offer.isEconomicallyProfitable(),
+                        "HQ$hq seed$seed ${offer.broker}: ${offer.requiredAmount} -> ${offer.reward}"
+                    )
+                    assertTrue(offer.rewardAmountFor(offer.resource) > offer.requiredAmount.toDouble())
+                    assertTrue(offer.reward.totalUnits > offer.requiredAmount.toDouble())
+                }
+            }
+        }
+
+        // Доход империи масштабирует награду, но не объём взноса; детерминизм сохранён.
+        val richA = Contracts.initial(77L, now, hqLevel = 4, hourlyIncome = hugeIncome)
+        val richB = Contracts.initial(77L, now, hqLevel = 4, hourlyIncome = hugeIncome)
+        val baseline = Contracts.initial(77L, now, hqLevel = 4)
+        assertEquals(richA, richB)
+        richA.offers.zip(baseline.offers).forEach { (rich, base) ->
+            assertEquals(base.requiredAmount, rich.requiredAmount)
+            assertTrue(rich.reward.totalUnits > base.reward.totalUnits, "Доход масштабирует награду")
+        }
+
+        // Старый убыточный оффер выравнивается normalize без смены id.
+        val badOffer = baseline.offerFor(NpcBroker.AEGIS_UNION)!!.copy(
+            requiredAmount = 1_274,
+            reward = Resources(metal = 803.0, gas = 267.0, crystals = 134.0)
+        )
+        val legacyBoard = baseline.copy(offers = listOf(badOffer))
+        val fixed = Contracts.normalize(legacyBoard, 77L, now, hqLevel = 4).offer(badOffer.id)!!
+        assertEquals(badOffer.id, fixed.id)
+        assertTrue(fixed.isEconomicallyProfitable(), "Старый минусовой обмен исправлен: ${fixed.reward}")
+        assertTrue(fixed.reward.metal > 1_274.0, "Награда MTL строго выше взноса")
     }
 
     @Test

@@ -908,7 +908,7 @@ internal class MissionResolutionResolver(
                 timestamp = now,
                 kind = EmpireEventKind.TRANSPORT_COMPLETED,
                 title = "ТРАНСПОРТ: ${targetPlanet.name.uppercase()}",
-                detail = "+${80L + 40L * tradeHubLevel} SC",
+                detail = transportCompletedDetail(orbitMission.cargo, tradeHubLevel),
                 planetId = targetPlanet.id
             )
             if (autoRoute) {

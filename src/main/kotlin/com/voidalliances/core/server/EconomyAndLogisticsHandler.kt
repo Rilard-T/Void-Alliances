@@ -153,7 +153,13 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
     suspend fun acceptContract(contractId: String, planetId: String): GameState = ctx.mutate { current, now ->
         current.requireOwnedPlanet(planetId)
         val hqLevel = Contracts.empireHqLevel(current.planets, current.player.id)
-        val board = Contracts.normalize(current.contracts, current.worldSeed, now, hqLevel)
+        val board = Contracts.normalize(
+            current.contracts,
+            current.worldSeed,
+            now,
+            hqLevel,
+            hourlyIncome = current.contractHourlyIncome(ctx.balance())
+        )
         val offer = board.offer(contractId)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
         if (offer.status != com.voidalliances.core.contracts.ContractStatus.OFFERED) {
@@ -177,7 +183,13 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
     suspend fun deliverContract(contractId: String, planetId: String): GameState = ctx.mutate { current, now ->
         val planet = current.requireOwnedPlanet(planetId)
         val hqLevel = Contracts.empireHqLevel(current.planets, current.player.id)
-        val board = Contracts.advance(current.contracts, now, current.worldSeed, hqLevel)
+        val board = Contracts.advance(
+            current.contracts,
+            now,
+            current.worldSeed,
+            hqLevel,
+            hourlyIncome = current.contractHourlyIncome(ctx.balance())
+        )
         val contract = board.offer(contractId)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
         if (contract.status != com.voidalliances.core.contracts.ContractStatus.ACTIVE) {
@@ -210,7 +222,13 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
 
     suspend fun declineContract(contractId: String): GameState = ctx.mutate { current, now ->
         val hqLevel = Contracts.empireHqLevel(current.planets, current.player.id)
-        val board = Contracts.normalize(current.contracts, current.worldSeed, now, hqLevel)
+        val board = Contracts.normalize(
+            current.contracts,
+            current.worldSeed,
+            now,
+            hqLevel,
+            hourlyIncome = current.contractHourlyIncome(ctx.balance())
+        )
         val offer = board.offer(contractId)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
         val updated = Contracts.decline(board, contractId, now)
@@ -229,13 +247,20 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
 
     suspend fun replaceContract(contractId: String): GameState = ctx.mutate { current, now ->
         val hqLevel = Contracts.empireHqLevel(current.planets, current.player.id)
-        val board = Contracts.normalize(current.contracts, current.worldSeed, now, hqLevel)
+        val hourlyIncome = current.contractHourlyIncome(ctx.balance())
+        val board = Contracts.normalize(
+            current.contracts,
+            current.worldSeed,
+            now,
+            hqLevel,
+            hourlyIncome = hourlyIncome
+        )
         val offer = board.offer(contractId)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
         if (offer.status != com.voidalliances.core.contracts.ContractStatus.OFFERED) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Заменить можно только предложенный контракт")
         }
-        val updated = Contracts.replace(board, contractId, now, hqLevel)
+        val updated = Contracts.replace(board, contractId, now, hqLevel, hourlyIncome)
             ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Замена недоступна")
         current.copy(contracts = updated)
     }
@@ -245,7 +270,14 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
         return ctx.mutate(onPreAdvance = { pre -> preAdvanceBoard = pre.contracts }) { current, now ->
             val raw = preAdvanceBoard ?: current.contracts
             val hqLevel = Contracts.empireHqLevel(current.planets, current.player.id)
-            val board = Contracts.advance(current.contracts, now, current.worldSeed, hqLevel)
+            val hourlyIncome = current.contractHourlyIncome(ctx.balance())
+            val board = Contracts.advance(
+                current.contracts,
+                now,
+                current.worldSeed,
+                hqLevel,
+                hourlyIncome = hourlyIncome
+            )
             // [V63i] Если доска до тика была пустой или окно обновления уже наступило,
             // `Contracts.advance` уже бесплатно обновил предложения — не списываем VC зря.
             val wasEmpty = raw.offers.isEmpty() || current.contracts.offers.isEmpty()
@@ -265,7 +297,7 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
                     "Все связные на кулдауне или заняты активными контрактами: ускорять обновление некому"
                 )
             }
-            val updatedBoard = Contracts.speedUp(board, now, hqLevel)
+            val updatedBoard = Contracts.speedUp(board, now, hqLevel, hourlyIncome)
             // [V63i] Жёсткий пост-гард: если ускорение не породило новых предложений, VC не списываем.
             if (updatedBoard.offers.isEmpty() || updatedBoard.offers == board.offers) {
                 throw GameException(

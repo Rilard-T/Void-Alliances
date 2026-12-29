@@ -254,7 +254,24 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
         val completesAt = slot.upgradeCompletesAt
             ?: throw GameException(GameErrorCode.NO_BUILD_IN_PROGRESS, "В слоте $slotId нет стройки")
 
-        val coreCost = current.chargeCores(completesAt = completesAt, now = now, balanceConfig = ctx.balance())
+        val techLabLevel = planet.slots
+            .filter { it.type == BuildingType.TECH_LAB }
+            .maxOfOrNull { it.level } ?: 0
+        val totalDurationMs = slot.type?.let { type ->
+            Economy.upgradeDurationSeconds(
+                type = type,
+                currentLevel = slot.level,
+                hqLevel = planet.hqLevel,
+                techLabLevel = techLabLevel,
+                techTree = current.techTree
+            ) * 1000L
+        }
+        val coreCost = current.chargeCores(
+            completesAt = completesAt,
+            now = now,
+            balanceConfig = ctx.balance(),
+            totalDurationMs = totalDurationMs
+        )
         val updatedPlanet = planet.copy(
             slots = planet.slots.map { existing ->
                 if (existing.slotId == slotId) {
@@ -445,7 +462,19 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
             val order = planet.orbitalDefenseBuildQueue.firstOrNull { it.orderId == orderId }
                 ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ $orderId не найден в очереди орбитальной обороны")
 
-            val coreCost = current.chargeCores(completesAt = order.completesAt, now = now, balanceConfig = ctx.balance())
+            val orbitalSlot = planet.slots.firstOrNull { it.type == BuildingType.ORBITAL_DEFENSE }
+            val orbitalLevel = (orbitalSlot?.level ?: 1).coerceAtLeast(1)
+            val totalDurationMs = Economy.orbitalDefenseBuildSeconds(
+                orbitalLevel,
+                order.remainingCount,
+                current.techTree
+            ) * 1000L
+            val coreCost = current.chargeCores(
+                completesAt = order.completesAt,
+                now = now,
+                balanceConfig = ctx.balance(),
+                totalDurationMs = totalDurationMs
+            )
 
             val updatedPlanet = planet.copy(
                 orbitalDefenseBuildQueue = planet.orbitalDefenseBuildQueue - order
@@ -467,7 +496,17 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
             val order = planet.shipBuildQueue.firstOrNull { it.orderId == orderId }
                 ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ $orderId не найден в очереди верфи")
 
-            val coreCost = current.chargeCores(completesAt = order.completesAt, now = now, balanceConfig = ctx.balance())
+            val techLabLevel = planet.slots
+                .filter { it.type == BuildingType.TECH_LAB }
+                .maxOfOrNull { it.level } ?: 0
+            val totalDurationMs = Economy.shipBuildSeconds(order.shipType, techLabLevel) *
+                order.remainingCount.toLong() * 1000L
+            val coreCost = current.chargeCores(
+                completesAt = order.completesAt,
+                now = now,
+                balanceConfig = ctx.balance(),
+                totalDurationMs = totalDurationMs
+            )
             current
                 .replacePlanet(
                     planet.copy(
@@ -495,7 +534,18 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
             val order = planet.troopBuildQueue.firstOrNull { it.orderId == orderId }
                 ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ $orderId не найден в очереди казармы")
 
-            val coreCost = current.chargeCores(completesAt = order.completesAt, now = now, balanceConfig = ctx.balance())
+            val techLabLevel = planet.slots
+                .filter { it.type == BuildingType.TECH_LAB }
+                .maxOfOrNull { it.level } ?: 0
+            val perUnitSeconds = (com.voidalliances.core.model.TroopCatalog.buildSeconds(order.troopType).toDouble() /
+                (1.0 + 0.1 * techLabLevel)).toLong().coerceAtLeast(1L)
+            val totalDurationMs = perUnitSeconds * order.remainingCount.toLong() * 1000L
+            val coreCost = current.chargeCores(
+                completesAt = order.completesAt,
+                now = now,
+                balanceConfig = ctx.balance(),
+                totalDurationMs = totalDurationMs
+            )
             current
                 .replacePlanet(
                     planet.copy(

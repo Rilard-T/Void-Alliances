@@ -40,7 +40,7 @@ class BusyQueueInterceptRulesTest {
     )
 
     @Test
-    fun `free intercept under sixty seconds asks to finish for zero vc`() {
+    fun `free intercept under sixty seconds asks to finish for zero vc only for long builds`() {
         val planet = busyPlanet(remainingMs = 45_000L)
         val intercept = BusyQueueInterceptRules.evaluate(
             planet = planet,
@@ -48,7 +48,8 @@ class BusyQueueInterceptRulesTest {
             newType = BuildingType.GAS_EXTRACTOR,
             voidCores = 0L,
             now = now,
-            config = BalanceConfig.default()
+            config = BalanceConfig.default(),
+            busyTotalDurationMs = 180_000L
         )
         assertNotNull(intercept)
         assertEquals(1, intercept.busySlotId)
@@ -57,6 +58,36 @@ class BusyQueueInterceptRulesTest {
         assertNull(intercept.blockReason)
         assertTrue(intercept.prompt.contains("бесплатно (0 VC)"))
         assertEquals("ЗАВЕРШИТЬ (0 VC) И ЗАПУСТИТЬ", intercept.confirmLabel)
+    }
+
+    @Test
+    fun `short build under two minutes never gets free rush even with fifty seconds left`() {
+        val planet = busyPlanet(remainingMs = 50_000L)
+        val intercept = BusyQueueInterceptRules.evaluate(
+            planet = planet,
+            newSlotId = 2,
+            newType = BuildingType.GAS_EXTRACTOR,
+            voidCores = 5L,
+            now = now,
+            config = BalanceConfig.default(),
+            busyTotalDurationMs = 67_000L
+        )
+        assertNotNull(intercept)
+        assertEquals(1L, intercept.speedupCost)
+        assertTrue(intercept.canConfirm)
+        assertTrue(intercept.prompt.contains("за 1 VC"))
+        assertEquals("УСКОРИТЬ (1 VC) И ЗАПУСТИТЬ", intercept.confirmLabel)
+        // Без явной длительности короткая шахта (53с на HQ2) тоже не бесплатна.
+        val auto = BusyQueueInterceptRules.evaluate(
+            planet = planet,
+            newSlotId = 2,
+            newType = BuildingType.GAS_EXTRACTOR,
+            voidCores = 5L,
+            now = now,
+            config = BalanceConfig.default()
+        )
+        assertNotNull(auto)
+        assertEquals(1L, auto.speedupCost)
     }
 
     @Test

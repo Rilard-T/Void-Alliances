@@ -107,6 +107,23 @@ data class NpcContract(
     val isComplete: Boolean get() = requiredAmount > 0 && deliveredAmount >= requiredAmount
     val progressFraction: Double
         get() = if (requiredAmount <= 0) 1.0 else (deliveredAmount.toDouble() / requiredAmount).coerceIn(0.0, 1.0)
+
+    /** Количество награды по конкретному ресурсу. */
+    fun rewardAmountFor(resource: ContractResource): Double = when (resource) {
+        ContractResource.METAL -> reward.metal
+        ContractResource.GAS -> reward.gas
+        ContractResource.CRYSTALS -> reward.crystals
+    }
+
+    /**
+     * [V65g] Экономический инвариант: поставочный контракт всегда выгоден.
+     * Профильный ресурс возвращается с прибылью, а суммарная награда строго
+     * выше взноса (без «отдать 1274 MTL → получить 803 MTL»).
+     */
+    fun isEconomicallyProfitable(): Boolean =
+        requiredAmount > 0 &&
+            rewardAmountFor(resource) > requiredAmount.toDouble() &&
+            reward.totalUnits > requiredAmount.toDouble()
 }
 
 /** Репутация и кулдаун отказа у конкретного связного. */
@@ -189,6 +206,16 @@ object Contracts {
 
     private const val MAX_REPUTATION = 200
 
+    /** [V65g] Профильная награда ≈ 45 минут дохода империи (согласовано с V65e). */
+    private const val PRIMARY_INCOME_HOURS = 0.75
+    private const val SECONDARY_INCOME_HOURS = 0.35
+    private const val TERTIARY_INCOME_HOURS = 0.20
+    /** Потолок дохода-масштаба относительно гарантированной прибыльной базы. */
+    private const val MAX_INCOME_REWARD_MULTIPLIER = 20.0
+    private const val PROFIT_PRIMARY_SHARE = 0.25
+    private const val SECONDARY_REWARD_SHARE = 0.35
+    private const val TERTIARY_REWARD_SHARE = 0.20
+
     private val AEGIS_TITLES = listOf("ЩИТ ДЛЯ АВАНПОСТА", "УКРЕПЛЕНИЕ СЕКТОРА", "ПАРТИЯ БРОНИ")
     private val VESPERA_TITLES = listOf("ПЕЛЕНГ ТИШИНЫ", "СКАНИРОВАНИЕ РАЗЛОМА", "КРИСТАЛЛЫ ДЛЯ РЕЗОНАТОРА")
     private val XYLAR_TITLES = listOf("ГАЗОВЫЙ КОНВОЙ", "ЛОГИСТИЧЕСКОЕ ПЛЕЧО", "ПОДАВЛЕНИЕ ПИРАТОВ")
@@ -228,14 +255,19 @@ object Contracts {
             ?: DEFAULT_SEED
 
     /** Новая доска: три предложения и нулевая репутация у всех связных. */
-    fun initial(seed: Long, now: Long, hqLevel: Int = 1): NpcContractBoard {
+    fun initial(
+        seed: Long,
+        now: Long,
+        hqLevel: Int = 1,
+        hourlyIncome: Resources? = null,
+    ): NpcContractBoard {
         val base = NpcContractBoard(
             seed = seed.takeIf { it != 0L } ?: DEFAULT_SEED,
             standings = NpcBroker.ordered().map { BrokerStanding(broker = it) },
             refreshAt = now + REFRESH_WINDOW_MS,
             lastRefreshAt = now,
         )
-        return generateOffers(base, now, hqLevel = hqLevel)
+        return generateOffers(base, now, hqLevel = hqLevel, hourlyIncome = hourlyIncome)
     }
 
     /**
@@ -247,6 +279,7 @@ object Contracts {
         worldSeed: Long,
         now: Long,
         hqLevel: Int = 1,
+        hourlyIncome: Resources? = null,
     ): NpcContractBoard {
         var next = board
         val seed = boardSeed(next, worldSeed)
@@ -254,8 +287,12 @@ object Contracts {
         val known = next.standings.map { it.broker }.toSet()
         val missing = NpcBroker.ordered().filter { it !in known }.map { BrokerStanding(broker = it) }
         if (missing.isNotEmpty()) next = next.copy(standings = next.standings + missing)
+        // [V65g] Старые сейвы с убыточными офферами выравниваются без смены id.
+        val safeOffers = next.offers.map { ensureProfitableContract(it) }
+        if (safeOffers != next.offers) next = next.copy(offers = safeOffers)
         if (next.offers.isEmpty() && next.issuedCounter == 0L) {
-            next = next.copy(refreshAt = 0L).let { generateOffers(it, now, hqLevel = hqLevel) }
+            next = next.copy(refreshAt = 0L)
+                .let { generateOffers(it, now, hqLevel = hqLevel, hourlyIncome = hourlyIncome) }
         }
         if (next.refreshAt <= 0L) next = next.copy(refreshAt = now + REFRESH_WINDOW_MS, lastRefreshAt = now)
         return next
@@ -273,8 +310,9 @@ object Contracts {
         now: Long,
         worldSeed: Long,
         hqLevel: Int = 1,
+        hourlyIncome: Resources? = null,
     ): NpcContractBoard {
-        var next = normalize(board, worldSeed, now, hqLevel)
+        var next = normalize(board, worldSeed, now, hqLevel, hourlyIncome)
         val expired = next.offers.filter { it.expiresAt in 1..now }.map { it.id }.toSet()
         if (expired.isNotEmpty()) next = next.copy(offers = next.offers.filterNot { it.id in expired })
         // Кулдаун истёк — связной сразу возвращает одно предложение, не дожидаясь
@@ -289,7 +327,14 @@ object Contracts {
             cooledDown.forEach { broker ->
                 if (next.offerFor(broker) == null) {
                     val counter = next.issuedCounter + 1
-                    val contract = generate(next.copy(issuedCounter = counter), broker, now, counter, hqLevel)
+                    val contract = generate(
+                        next.copy(issuedCounter = counter),
+                        broker,
+                        now,
+                        counter,
+                        hqLevel,
+                        hourlyIncome
+                    )
                     next = next.copy(
                         offers = (next.offers + contract).sortedBy { it.broker.ordinal },
                         issuedCounter = counter,
@@ -297,7 +342,9 @@ object Contracts {
                 }
             }
         }
-        if (now >= next.refreshAt || next.offers.isEmpty()) next = refreshOffers(next, now, hqLevel = hqLevel)
+        if (now >= next.refreshAt || next.offers.isEmpty()) {
+            next = refreshOffers(next, now, hqLevel = hqLevel, hourlyIncome = hourlyIncome)
+        }
         return next
     }
 
@@ -395,11 +442,19 @@ object Contracts {
         contractId: String,
         now: Long,
         hqLevel: Int = 1,
+        hourlyIncome: Resources? = null,
     ): NpcContractBoard? {
         val offer = board.offer(contractId) ?: return null
         if (offer.status != ContractStatus.OFFERED) return null
         val counter = board.issuedCounter + 1
-        val replacement = generate(board.copy(issuedCounter = counter), offer.broker, now, counter, hqLevel)
+        val replacement = generate(
+            board.copy(issuedCounter = counter),
+            offer.broker,
+            now,
+            counter,
+            hqLevel,
+            hourlyIncome
+        )
         return board.copy(
             offers = board.offers.map { if (it.id == contractId) replacement else it },
             issuedCounter = counter,
@@ -426,12 +481,18 @@ object Contracts {
      * Ускорение окна: окно сдвигается на текущий момент, предложения
      * пересобираются детерминированно, счётчик ускорений увеличивает цену.
      */
-    fun speedUp(board: NpcContractBoard, now: Long, hqLevel: Int = 1): NpcContractBoard =
+    fun speedUp(
+        board: NpcContractBoard,
+        now: Long,
+        hqLevel: Int = 1,
+        hourlyIncome: Resources? = null,
+    ): NpcContractBoard =
         refreshOffers(
             board.copy(speedUpCount = board.speedUpCount + 1, seed = board.seed.takeIf { it != 0L } ?: DEFAULT_SEED),
             now,
             force = true,
             hqLevel = hqLevel,
+            hourlyIncome = hourlyIncome,
         )
 
     /** Кулдаун отказа: репутация сокращает его до безопасного минимума. */
@@ -453,9 +514,48 @@ object Contracts {
         now: Long,
         force: Boolean = true,
         hqLevel: Int = 1,
+        hourlyIncome: Resources? = null,
     ): NpcContractBoard {
         val withWindow = board.copy(refreshAt = now + REFRESH_WINDOW_MS, lastRefreshAt = now)
-        return generateOffers(withWindow, now, force, hqLevel)
+        return generateOffers(withWindow, now, force, hqLevel, hourlyIncome)
+    }
+
+    private fun incomeAmount(income: Resources?, resource: ContractResource): Double =
+        when (resource) {
+            ContractResource.METAL -> income?.metal ?: 0.0
+            ContractResource.GAS -> income?.gas ?: 0.0
+            ContractResource.CRYSTALS -> income?.crystals ?: 0.0
+        }
+
+    private fun scaledContractReward(minimum: Double, incomeRate: Double, hours: Double): Double {
+        val safeMinimum = minimum.coerceAtLeast(1.0)
+        val target = incomeRate.coerceAtLeast(0.0) * hours
+        val capped = target.coerceAtMost(safeMinimum * MAX_INCOME_REWARD_MULTIPLIER)
+        return maxOf(safeMinimum, capped).roundToInt().coerceAtLeast(1).toDouble()
+    }
+
+    private fun rewardFor(
+        resource: ContractResource,
+        primary: Double,
+        secondary: Double,
+        tertiary: Double,
+    ): Resources = when (resource) {
+        ContractResource.METAL -> Resources(metal = primary, gas = secondary, crystals = tertiary)
+        ContractResource.GAS -> Resources(metal = secondary, gas = primary, crystals = tertiary)
+        ContractResource.CRYSTALS -> Resources(metal = secondary, gas = tertiary, crystals = primary)
+    }
+
+    /** Поднимает старый убыточный контракт до гарантированно прибыльной награды. */
+    private fun ensureProfitableContract(contract: NpcContract): NpcContract {
+        if (contract.requiredAmount <= 0 || contract.isEconomicallyProfitable()) return contract
+        val required = contract.requiredAmount.toDouble()
+        val fee = rewardFor(
+            resource = contract.resource,
+            primary = required * (1.0 + PROFIT_PRIMARY_SHARE),
+            secondary = required * SECONDARY_REWARD_SHARE,
+            tertiary = required * TERTIARY_REWARD_SHARE
+        )
+        return contract.copy(reward = fee)
     }
 
     private fun generateOffers(
@@ -463,6 +563,7 @@ object Contracts {
         now: Long,
         force: Boolean = false,
         hqLevel: Int = 1,
+        hourlyIncome: Resources? = null,
     ): NpcContractBoard {
         var next = board
         NpcBroker.ordered().forEach { broker ->
@@ -480,7 +581,14 @@ object Contracts {
                     existing.expiresAt > now && !force -> Unit
                 else -> {
                     val counter = next.issuedCounter + 1
-                    val contract = generate(next.copy(issuedCounter = counter), broker, now, counter, hqLevel)
+                    val contract = generate(
+                        next.copy(issuedCounter = counter),
+                        broker,
+                        now,
+                        counter,
+                        hqLevel,
+                        hourlyIncome
+                    )
                     next = next.copy(
                         offers = next.offers.filterNot { it.broker == broker } + contract,
                         issuedCounter = counter,
@@ -498,6 +606,7 @@ object Contracts {
         now: Long,
         counter: Long,
         hqLevel: Int = 1,
+        hourlyIncome: Resources? = null,
     ): NpcContract {
         val standing = board.standingFor(broker)
         val hq = hqLevel.coerceAtLeast(1)
@@ -523,15 +632,37 @@ object Contracts {
             NpcBroker.XYLAR_HIVE -> XYLAR_TITLES
         }
         val title = titles[rng.nextInt(titles.size)]
-        // Доля возврата растёт с уровнем доверия (+3% за тир), но всегда ниже 100%.
-        val rewardRatio = (0.45 + rng.nextInt(0, 21) / 100.0 + trust * 0.03).coerceAtMost(0.85)
-        val rewardAmount = (required * rewardRatio).roundToInt().coerceAtLeast(1)
-        val bonus = (rewardAmount / 3).coerceAtLeast(1)
-        val reward = when (broker.resource) {
-            ContractResource.METAL -> Resources(metal = rewardAmount.toDouble(), gas = bonus.toDouble(), crystals = bonus / 2.0)
-            ContractResource.GAS -> Resources(metal = bonus.toDouble(), gas = rewardAmount.toDouble(), crystals = bonus / 2.0)
-            ContractResource.CRYSTALS -> Resources(metal = bonus.toDouble(), gas = bonus / 2.0, crystals = rewardAmount.toDouble())
+        // [V65g] Профильная награда всегда выше взноса (×1.25..1.56+ с доверием),
+        // а при известном доходе империи масштабируется согласованно с V65e.
+        val rewardRatio = (1.0 + PROFIT_PRIMARY_SHARE + rng.nextInt(0, 26) / 100.0 + trust * 0.04)
+            .coerceAtMost(1.62)
+        val primaryMin = required * rewardRatio
+        val secondaryResource = when (broker.resource) {
+            ContractResource.METAL -> ContractResource.GAS
+            ContractResource.GAS -> ContractResource.METAL
+            ContractResource.CRYSTALS -> ContractResource.METAL
         }
+        val tertiaryResource = when (broker.resource) {
+            ContractResource.METAL -> ContractResource.CRYSTALS
+            ContractResource.GAS -> ContractResource.CRYSTALS
+            ContractResource.CRYSTALS -> ContractResource.GAS
+        }
+        val rewardAmount = scaledContractReward(
+            minimum = primaryMin,
+            incomeRate = incomeAmount(hourlyIncome, broker.resource),
+            hours = PRIMARY_INCOME_HOURS
+        )
+        val secondary = scaledContractReward(
+            minimum = required * SECONDARY_REWARD_SHARE,
+            incomeRate = incomeAmount(hourlyIncome, secondaryResource),
+            hours = SECONDARY_INCOME_HOURS
+        )
+        val tertiary = scaledContractReward(
+            minimum = required * TERTIARY_REWARD_SHARE,
+            incomeRate = incomeAmount(hourlyIncome, tertiaryResource),
+            hours = TERTIARY_INCOME_HOURS
+        )
+        val reward = rewardFor(broker.resource, rewardAmount, secondary, tertiary)
         // Награда в VC скейлится плавно с HQ и доверием, но не выше цены ускорения (12 VC).
         val hqVcBase = when (hq) {
             1 -> 2L

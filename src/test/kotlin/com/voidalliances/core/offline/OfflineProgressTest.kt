@@ -175,6 +175,99 @@ class OfflineProgressTest {
     }
 
     @Test
+    fun `55h30 offline catches exactly 24h aligns clock and never dupes vc or timers`() = runTest {
+        val file = File.createTempFile("offline-v65g", ".json")
+        file.delete()
+
+        val t0 = now
+        val base = GameStateSeed.newGame(t0)
+        val anomalyId = "anomaly_test_derelict_v65g"
+        val anomaly = com.voidalliances.core.model.SpaceAnomaly(
+            id = anomalyId,
+            systemId = "system_kepler",
+            type = com.voidalliances.core.model.AnomalyType.DERELICT_CRUISER,
+            expiresAt = t0 + 6 * 3_600_000L,
+            guardFleet = emptyMap(),
+            rewardResources = com.voidalliances.core.model.Resources(metal = 900.0, gas = 450.0, crystals = 120.0),
+            guaranteedVoidCores = 10L
+        )
+        val mission = com.voidalliances.core.model.FleetMission(
+            missionId = "mission_test_derelict_v65g",
+            ownerId = base.player.id,
+            originPlanetId = "planet_helios",
+            missionType = com.voidalliances.core.model.MissionType.ATTACK,
+            ships = mapOf(
+                com.voidalliances.core.model.ShipType(
+                    com.voidalliances.core.model.ShipClass.INTERCEPTOR,
+                    com.voidalliances.core.model.ShipTier.MK1
+                ) to 1
+            ),
+            departureTime = t0,
+            arrivalTime = t0 + 60_000L,
+            targetAnomalyId = anomalyId,
+            targetSystemId = "system_kepler",
+            targetName = anomaly.type.displayName
+        )
+        val seeded = base.copy(
+            anomalies = base.anomalies + anomaly,
+            fleets = base.fleets + mission
+        )
+        val vcBefore = seeded.player.voidCores
+
+        // Первый запуск создаёт сейв в t0.
+        val first = LocalAuthoritativeServer(clock = { now }, storageFile = file, seed = seeded)
+        first.getPlayerState()
+
+        // Возврат через 55ч 30м: догоняется ровно 24ч, хвост не остаётся в прошлом.
+        now = t0 + 55 * 3_600_000L + 30 * 60_000L
+        val resumed = LocalAuthoritativeServer(clock = { now }, storageFile = file)
+        val state = resumed.getPlayerState()
+
+        val summary = assertNotNull(state.lastOfflineSummary)
+        assertEquals(55 * 3_600_000L + 30 * 60_000L, summary.elapsedMs)
+        assertEquals(24 * 3_600_000L, summary.caughtUpMs, "Суточный кап догона ровно 24ч")
+        assertEquals((24 * 3_600_000L / BalanceConfig.OfflineRules().chunkMs).toInt(), summary.chunks)
+        assertEquals(10L, summary.voidCoresGained, "+10 VC — разовая награда рейда на брошенный крейсер")
+        assertEquals(vcBefore + 10L, state.player.voidCores)
+        assertEquals(now, state.serverTimestamp, "Часы состояния выровнены по реальному nowMs")
+        val home = state.planet("planet_helios")!!
+        assertEquals(now, home.resources.serverTimestamp, "Метка склада выровнена по nowMs")
+
+        // Повторный вход через 5 секунд не повторяет 24ч-догон и не дублирует VC.
+        now += 5_000L
+        val resumedAgain = LocalAuthoritativeServer(clock = { now }, storageFile = file)
+        val stateAgain = resumedAgain.getPlayerState()
+        assertEquals(now, stateAgain.serverTimestamp)
+        assertEquals(vcBefore + 10L, stateAgain.player.voidCores, "VC не дублируется повторным входом")
+        val againSummary = stateAgain.lastOfflineSummary
+        assertTrue((againSummary?.caughtUpMs ?: 0L) < 60_000L, "Нет повторного 24ч-догона")
+        assertEquals(0L, againSummary?.voidCoresGained ?: 0L, "Повторный вход не даёт VC")
+        assertTrue(
+            stateAgain.empireEvents.none { it.title.contains("ПРОПУЩЕНО 21") || it.title.contains("ПРОПУЩЕНО 24") },
+            "В журнале нет повторной суточной сводки"
+        )
+
+        // Новая постройка после догона получает таймер от актуального nowMs.
+        val started = resumedAgain.startUpgrade(
+            "planet_helios",
+            slotId = 7,
+            buildingType = com.voidalliances.core.model.BuildingType.METAL_MINE
+        )
+        val slot = started.planet("planet_helios")!!.slot(7)!!
+        val expectedDurationSec = com.voidalliances.core.economy.Economy.upgradeDurationSeconds(
+            com.voidalliances.core.model.BuildingType.METAL_MINE,
+            currentLevel = 0,
+            hqLevel = started.planet("planet_helios")!!.hqLevel,
+            techLabLevel = started.planet("planet_helios")!!.techLabLevel,
+            techTree = started.techTree
+        )
+        assertEquals(now + expectedDurationSec * 1000L, slot.upgradeCompletesAt)
+        assertTrue(slot.upgradeCompletesAt!! > now, "Таймер новой постройки привязан к реальному nowMs")
+
+        file.delete()
+    }
+
+    @Test
     fun `old offline summary json keeps safe defaults`() {
         // Сводка из сохранения до этого прохода: новых полей в JSON нет.
         val legacy = """

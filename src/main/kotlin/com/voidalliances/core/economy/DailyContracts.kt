@@ -206,7 +206,7 @@ object DailyContracts {
      * Считается тем же [Economy.productionPerSecond], что и тик сервера, поэтому
      * масштаб наград детерминирован и совпадает с фактическим доходом колоний.
      */
-    private fun empireHourlyIncome(state: GameState, config: BalanceConfig): Resources {
+    fun empireHourlyIncome(state: GameState, config: BalanceConfig = state.balanceConfig): Resources {
         var metal = 0.0
         var gas = 0.0
         var crystals = 0.0

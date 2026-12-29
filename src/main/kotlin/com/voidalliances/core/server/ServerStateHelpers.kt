@@ -328,13 +328,14 @@ internal fun rollCosmeticDrop(anomaly: SpaceAnomaly, seed: Long): String? {
  * Единая точка, чтобы все ускорения стоили одинаково и не уходили в минус.
  */
 internal fun GameState.chargeCores(
-        balanceConfig: BalanceConfig,
+    balanceConfig: BalanceConfig,
     completesAt: Long,
     now: Long,
     kind: SpeedupKind = SpeedupKind.STANDARD,
+    totalDurationMs: Long? = null,
 ): Long {
     val remainingMs = (completesAt - now).coerceAtLeast(0L)
-    val coreCost = balanceConfig.speedup.costForMs(remainingMs, kind)
+    val coreCost = balanceConfig.speedup.costForMs(remainingMs, kind, totalDurationMs)
     if (coreCost > 0L && player.voidCores < coreCost) {
         throw GameException(
             GameErrorCode.INSUFFICIENT_CORES,
@@ -385,6 +386,24 @@ internal fun GameState.ownedBerth(originPlanetId: String): Planet? {
         .sortedWith(compareBy({ it.orbit }, { it.id }))
     return sameSystem.firstOrNull()
         ?: planets.filter { it.ownerId == player.id }.minByOrNull { it.id }
+}
+
+/** [V65g] Часовая добыча империи для масштабирования фракционных контрактов. */
+internal fun GameState.contractHourlyIncome(config: BalanceConfig = balanceConfig): Resources =
+    DailyContracts.empireHourlyIncome(this, config)
+
+/**
+ * [V65g] Чистый текст записи Журнала о выполненном транспортном рейсе:
+ * чёткий состав доставленного груза `MTL / GAS / CRY` и награда звёздами.
+ */
+internal fun transportCompletedDetail(cargo: Resources, tradeHubLevel: Int = 0): String {
+    val cargoParts = buildList {
+        if (cargo.metal > 0.5) add("${cargo.metal.toLong()} MTL")
+        if (cargo.gas > 0.5) add("${cargo.gas.toLong()} GAS")
+        if (cargo.crystals > 0.5) add("${cargo.crystals.toLong()} CRY")
+    }
+    val cargoText = if (cargoParts.isEmpty()) "ГРУЗ ПУСТОЙ" else cargoParts.joinToString(" · ")
+    return "ДОСТАВЛЕНО: $cargoText · +${80L + 40L * tradeHubLevel} SC"
 }
 
 internal fun GameState.replacePlanet(planet: Planet): GameState =

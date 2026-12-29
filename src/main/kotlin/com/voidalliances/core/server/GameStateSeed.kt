@@ -279,7 +279,15 @@ object GameStateSeed {
                 )
             )
         ).let { seeded ->
-            seeded.copy(dailyContractBoard = DailyContracts.ensureCurrentDay(seeded, now))
+            seeded.copy(
+                dailyContractBoard = DailyContracts.ensureCurrentDay(seeded, now),
+                contracts = Contracts.initial(
+                    seed = AllianceAi.DEFAULT_SEED,
+                    now = now,
+                    hqLevel = home.hqLevel,
+                    hourlyIncome = DailyContracts.empireHourlyIncome(seeded, seeded.balanceConfig)
+                )
+            )
         }
     }
 

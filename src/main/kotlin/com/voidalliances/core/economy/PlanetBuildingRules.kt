@@ -63,6 +63,54 @@ object PlanetBuildingRules {
     fun slotLimit(planet: Planet): Int =
         if (isGasGiant(planet)) GAS_GIANT_SLOTS else effectiveSize(planet).groundSlots
 
+    /** [V65g] Максимум наземных слотов планеты (0 для газового гиганта). */
+    fun maxGroundSlots(planet: Planet): Int =
+        if (isGasGiant(planet)) 0 else slotLimit(planet)
+
+    /**
+     * [V65g] Видимые UI индексы наземных слотов: строго лимит планеты
+     * (`5 / 6 / 8`), плюс уже построенные/строящиеся слоты старых сейвов
+     * сверх лимита — пустые фантомные слоты №7–9 скрываются.
+     */
+    fun visibleGroundSlotIndices(planet: Planet): List<Int> {
+        if (isGasGiant(planet)) return emptyList()
+        val limit = maxGroundSlots(planet)
+        val base = (0 until limit).toList()
+        val preserved = planet.slots
+            .filter { !it.isOrbitalSlot && it.slotId !in 0 until limit && (it.type != null || it.isUpgrading) }
+            .map { it.slotId }
+            .sorted()
+        return (base + preserved).distinct().sorted()
+    }
+
+    /** [V65g] Видимые наземные слоты планеты без фантомных пустых сверх лимита. */
+    fun visibleGroundSlots(planet: Planet): List<BuildingSlot> {
+        val ids = visibleGroundSlotIndices(planet).toSet()
+        return planet.slots.filter { !it.isOrbitalSlot && it.slotId in ids }
+    }
+
+    /** [V65g] Полный список видимых slotId (наземные + орбитальный/платформа). */
+    fun visibleSlotIds(planet: Planet): List<Int> =
+        if (isGasGiant(planet)) {
+            slotIds(planet)
+        } else {
+            visibleGroundSlotIndices(planet) + BuildingSlot.ORBITAL_SLOT_ID
+        }
+
+    /** [V65g] Корректное склонение: `1 слот`, `2–4 слота`, `5–20 слотов`. */
+    fun slotCountLabel(count: Int): String {
+        val n = count.coerceAtLeast(0)
+        val mod100 = n % 100
+        val mod10 = n % 10
+        val word = when {
+            mod100 in 11..14 -> "слотов"
+            mod10 == 1 -> "слот"
+            mod10 in 2..4 -> "слота"
+            else -> "слотов"
+        }
+        return "$n $word"
+    }
+
     /** Полная сетка slotId, которую планета получает при колонизации/захвате. */
     fun slotIds(planet: Planet): List<Int> =
         if (isGasGiant(planet)) {
@@ -129,9 +177,9 @@ object PlanetBuildingRules {
     fun slotBlockReason(planet: Planet, slotId: Int): String? {
         if (isSlotAllowedForNewBuild(planet, slotId)) return null
         return if (isGasGiant(planet)) {
-            "Газовый гигант имеет только $GAS_GIANT_SLOTS орбитальных слотов платформы"
+            "Газовый гигант имеет только $GAS_GIANT_SLOTS орбитальных слота платформы"
         } else {
-            "Слот ${slotId + 1} закрыт: лимит планеты ${slotLimit(planet)} слота"
+            "Слот ${slotId + 1} закрыт: лимит планеты ${slotCountLabel(slotLimit(planet))}"
         }
     }
 

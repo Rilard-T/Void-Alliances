@@ -51,6 +51,12 @@ class SpeedupRulesTest {
         assertEquals(9L, rules.costForSeconds(7_200L))
         // потолок 25 VC
         assertEquals(25L, rules.costForSeconds(36_000L))
+
+        // [V65g] 0 VC только для строек длиннее 2 минут.
+        assertEquals(1L, rules.costForMs(50_000L, totalDurationMs = 67_000L), "67с-стройка не бесплатна")
+        assertEquals(0L, rules.costForMs(50_000L, totalDurationMs = 180_000L), "180с-стройка бесплатна <= 60с")
+        assertEquals(0L, rules.costForMs(50_000L, totalDurationMs = 120_000L + 1L))
+        assertEquals(1L, rules.costForMs(50_000L, totalDurationMs = 120_000L), "ровно 2 мин — не бесплатно")
     }
 
     @Test

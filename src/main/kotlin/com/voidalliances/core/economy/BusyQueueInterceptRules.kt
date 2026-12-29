@@ -5,6 +5,7 @@ import com.voidalliances.core.balance.SpeedupKind
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
+import com.voidalliances.core.tech.TechTreeState
 
 /**
  * Результат предвалидации перехвата занятой очереди строительства планеты.
@@ -62,7 +63,9 @@ object BusyQueueInterceptRules {
         voidCores: Long,
         now: Long,
         config: BalanceConfig = BalanceConfig.default(),
-        expectedOwnerId: String? = planet.ownerId
+        expectedOwnerId: String? = planet.ownerId,
+        techTree: TechTreeState = TechTreeState(),
+        busyTotalDurationMs: Long? = null
     ): BusyQueueIntercept? {
         val targetSlot = planet.slot(newSlotId) ?: return null
         if (targetSlot.isUpgrading) return null
@@ -71,7 +74,25 @@ object BusyQueueInterceptRules {
         val completesAt = busySlot.upgradeCompletesAt ?: return null
 
         val remainingMs = (completesAt - now).coerceAtLeast(0L)
-        val speedupCost = config.speedup.costForMs(remainingMs, SpeedupKind.STANDARD)
+        // [V65g] Полная длительность текущей стройки нужна для правила `0 VC`:
+        // бесплатный дожим доступен только стройкам длиннее 2 минут.
+        val techLabLevel = planet.slots
+            .filter { it.type == BuildingType.TECH_LAB }
+            .maxOfOrNull { it.level } ?: 0
+        val totalDurationMs = busyTotalDurationMs ?: busySlot.type?.let { type ->
+            Economy.upgradeDurationSeconds(
+                type = type,
+                currentLevel = busySlot.level,
+                hqLevel = planet.hqLevel,
+                techLabLevel = techLabLevel,
+                techTree = techTree
+            ) * 1000L
+        }
+        val speedupCost = config.speedup.costForMs(
+            remainingMs = remainingMs,
+            kind = SpeedupKind.STANDARD,
+            totalDurationMs = totalDurationMs
+        )
         val currentLevel = if (targetSlot.type == null) 0 else targetSlot.level
         val nextLevel = currentLevel + 1
         val levelCap = PlanetBuildingRules.levelCap(planet, newType, config)

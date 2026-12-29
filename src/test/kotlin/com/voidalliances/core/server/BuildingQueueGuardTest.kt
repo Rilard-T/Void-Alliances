@@ -12,6 +12,10 @@ import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.ShipyardQueueGroup
+import com.voidalliances.core.model.TroopBuildOrder
+import com.voidalliances.core.model.TroopType
+import com.voidalliances.core.model.BarracksQueueGroup
+import com.voidalliances.core.model.summarizeBarracksQueue
 import com.voidalliances.core.model.summarizeShipyardQueue
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -193,6 +197,72 @@ class BuildingQueueGuardTest {
             ),
             summary
         )
+    }
+
+    @Test
+    fun `67s build at 50s remaining charges vc while 180s build stays free`() = runTest {
+        // Короткая стройка: GAS_EXTRACTOR ур.1 -> 2 на Helios (HQ2) = 67с.
+        val shortGame = server()
+        val shortStart = shortGame.startUpgrade("planet_helios", slotId = 2, buildingType = BuildingType.GAS_EXTRACTOR)
+        val shortSlot = shortStart.planet("planet_helios")!!.slot(2)!!
+        val shortTotalMs = shortSlot.upgradeCompletesAt!! - now
+        assertEquals(67_000L, shortTotalMs)
+        now = shortSlot.upgradeCompletesAt!! - 50_000L
+        val vcBeforeShort = shortGame.getPlayerState().player.voidCores
+        val shortAfter = shortGame.speedUpWithCores("planet_helios", slotId = 2)
+        assertEquals(vcBeforeShort - 1L, shortAfter.player.voidCores, "67с-стройка не бесплатна")
+        assertEquals(2, shortAfter.planet("planet_helios")!!.slot(2)!!.level)
+
+        // Длинная стройка: Лаборатория ур.1 -> 2 (> 2 мин).
+        val base = GameStateSeed.newGame(now)
+        val home = base.planet("planet_helios")!!
+        val labSeed = base.copy(
+            planets = base.planets.map { planet ->
+                if (planet.id == home.id) {
+                    planet.copy(
+                        slots = planet.slots.map { slot ->
+                            if (slot.slotId == 7) slot.copy(type = BuildingType.TECH_LAB, level = 1) else slot
+                        }
+                    )
+                } else planet
+            }
+        )
+        val longGame = server(labSeed)
+        val longStart = longGame.startUpgrade("planet_helios", slotId = 7, buildingType = BuildingType.TECH_LAB)
+        val longSlot = longStart.planet("planet_helios")!!.slot(7)!!
+        val longTotalMs = longSlot.upgradeCompletesAt!! - now
+        assertTrue(longTotalMs > 120_000L, "Лаборатория длится больше 2 минут: $longTotalMs")
+        now = longSlot.upgradeCompletesAt!! - 50_000L
+        val vcBeforeLong = longGame.getPlayerState().player.voidCores
+        val longAfter = longGame.speedUpWithCores("planet_helios", slotId = 7)
+        assertEquals(vcBeforeLong, longAfter.player.voidCores, "Длинная стройка <= 60с завершается за 0 VC")
+        assertEquals(2, longAfter.planet("planet_helios")!!.slot(7)!!.level)
+    }
+
+    @Test
+    fun `barracks queue summary collapses consecutive equal orders and transport log is clear`() {
+        val orders = listOf(
+            TroopBuildOrder("t1", TroopType.INFANTRY, 5, now + 20_000L),
+            TroopBuildOrder("t2", TroopType.INFANTRY, 5, now + 40_000L),
+            TroopBuildOrder("t3", TroopType.INFANTRY, 5, now + 60_000L),
+            TroopBuildOrder("t4", TroopType.INFANTRY, 5, now + 80_000L),
+            TroopBuildOrder("t5", TroopType.MECH, 2, now + 120_000L)
+        )
+        val summary = summarizeBarracksQueue(orders, now)
+        assertEquals(
+            listOf(
+                BarracksQueueGroup(TroopType.INFANTRY, 20, 20, 80),
+                BarracksQueueGroup(TroopType.MECH, 2, 120, 120)
+            ),
+            summary
+        )
+
+        val cargo = Resources(metal = 600.0, gas = 300.0, crystals = 150.0)
+        val detail = transportCompletedDetail(cargo, tradeHubLevel = 0)
+        assertEquals("ДОСТАВЛЕНО: 600 MTL · 300 GAS · 150 CRY · +80 SC", detail)
+        assertTrue(detail.contains("MTL") && detail.contains("GAS") && detail.contains("CRY"))
+        assertFalse(detail.contains("завоз"))
+        assertEquals("ДОСТАВЛЕНО: ГРУЗ ПУСТОЙ · +120 SC", transportCompletedDetail(Resources(), 1))
     }
 
     @Test

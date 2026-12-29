@@ -240,6 +240,64 @@ class PlanetBuildingRulesTest {
     }
 
     @Test
+    fun `slot limit pluralization and visible slot helper hide phantom empty slots`() {
+        assertEquals("1 слот", PlanetBuildingRules.slotCountLabel(1))
+        assertEquals("2 слота", PlanetBuildingRules.slotCountLabel(2))
+        assertEquals("3 слота", PlanetBuildingRules.slotCountLabel(3))
+        assertEquals("4 слота", PlanetBuildingRules.slotCountLabel(4))
+        assertEquals("5 слотов", PlanetBuildingRules.slotCountLabel(5))
+        assertEquals("6 слотов", PlanetBuildingRules.slotCountLabel(6))
+        assertEquals("8 слотов", PlanetBuildingRules.slotCountLabel(8))
+        assertEquals("11 слотов", PlanetBuildingRules.slotCountLabel(11))
+        assertEquals("21 слот", PlanetBuildingRules.slotCountLabel(21))
+
+        val medium = Planet(
+            id = "planet_medium_old",
+            systemId = "system_sol",
+            ownerId = "player_local",
+            name = "Medium Old",
+            biome = Biome.TERRAN,
+            planetSize = PlanetSize.MEDIUM,
+            slots = listOf(
+                BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 1),
+                BuildingSlot(slotId = 1, type = BuildingType.METAL_MINE, level = 1),
+                BuildingSlot(slotId = 2),
+                BuildingSlot(slotId = 3),
+                BuildingSlot(slotId = 4),
+                BuildingSlot(slotId = 5),
+                BuildingSlot(slotId = 6), // фантомный пустой сверх лимита
+                BuildingSlot(slotId = 7), // фантомный пустой сверх лимита
+                BuildingSlot(slotId = 8, type = BuildingType.BARRACKS, level = 1), // старое здание
+                BuildingSlot(slotId = BuildingSlot.ORBITAL_SLOT_ID)
+            )
+        )
+        assertEquals(6, PlanetBuildingRules.maxGroundSlots(medium))
+        assertEquals(listOf(0, 1, 2, 3, 4, 5, 8), PlanetBuildingRules.visibleGroundSlotIndices(medium))
+        assertEquals(
+            listOf(0, 1, 2, 3, 4, 5, 8),
+            PlanetBuildingRules.visibleGroundSlots(medium).map { it.slotId }
+        )
+        assertEquals(
+            listOf(0, 1, 2, 3, 4, 5, 8, BuildingSlot.ORBITAL_SLOT_ID),
+            PlanetBuildingRules.visibleSlotIds(medium)
+        )
+        assertTrue(PlanetBuildingRules.visibleGroundSlotIndices(medium).none { it in 6..7 })
+        val reason = PlanetBuildingRules.slotBlockReason(medium, 7)!!
+        assertTrue(reason.contains("6 слотов"), "Правильное склонение: $reason")
+        assertFalse(reason.contains("6 слота"))
+
+        val small = medium.copy(planetSize = PlanetSize.SMALL)
+        val large = medium.copy(planetSize = PlanetSize.LARGE)
+        assertEquals(5, PlanetBuildingRules.maxGroundSlots(small))
+        assertEquals(8, PlanetBuildingRules.maxGroundSlots(large))
+        assertTrue(PlanetBuildingRules.slotBlockReason(medium, 9)!!.contains("6 слотов"))
+        assertTrue(PlanetBuildingRules.slotBlockReason(small, 9)!!.contains("5 слотов"))
+        assertTrue(PlanetBuildingRules.slotBlockReason(large, 9)!!.contains("8 слотов"))
+        assertEquals(0, PlanetBuildingRules.maxGroundSlots(gasGiant()))
+        assertTrue(PlanetBuildingRules.visibleGroundSlotIndices(gasGiant()).isEmpty())
+    }
+
+    @Test
     fun `unique buildings and mine limits are enforced on solid planets and mirrored in busy intercept`() = runTest {
         val base = GameStateSeed.newGame(now)
         val home = base.planet("planet_helios")!!

@@ -200,7 +200,11 @@ class LocalAuthoritativeServer(
         var fresh = initial
         chunks.forEach { chunk -> fresh = advance(fresh, chunk.toMs) }
         if (chunks.isEmpty()) fresh = advance(initial, start)
-        val ensuredDaily = DailyContracts.ensureCurrentDay(fresh, fresh.serverTimestamp, this.balanceConfig)
+        // [V65g] После суточного офлайн-капа всегда синхронизируем часы состояния
+        // с реальным `start` (`nowMs`): хвост 31.5 ч не остаётся в прошлом, и
+        // повторный вход не запускает ещё один 24-часовой догон/дюп наград.
+        fresh = tickResolver.alignClockAfterOffline(fresh, start)
+        val ensuredDaily = DailyContracts.ensureCurrentDay(fresh, start, this.balanceConfig)
         if (ensuredDaily !== fresh.dailyContractBoard) {
             fresh = fresh.copy(dailyContractBoard = ensuredDaily)
         }

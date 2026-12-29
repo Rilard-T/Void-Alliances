@@ -82,6 +82,53 @@ data class TroopBuildOrder(
     val completesAt: Long
 )
 
+/** Компактная группа одинаковых заказов казармы для сводки очереди. */
+data class BarracksQueueGroup(
+    val troopType: TroopType,
+    val count: Int,
+    /** Секунды до выхода следующего отряда группы (минимум 0). */
+    val nextRemainingSec: Long,
+    /** Секунды до выхода последнего отряда группы (минимум 0). */
+    val totalRemainingSec: Long
+)
+
+/**
+ * Схлопывает подряд идущие заказы казармы одного типа десанта в группы.
+ *
+ * Чистая функция без побочных эффектов: порядок — по времени завершения.
+ * Аналогично [summarizeShipyardQueue]: `Пехота ×5` × 4 -> `Пехота ×20`.
+ */
+fun summarizeBarracksQueue(orders: List<TroopBuildOrder>, nowMs: Long): List<BarracksQueueGroup> {
+    if (orders.isEmpty()) return emptyList()
+    fun remainingSec(completesAt: Long): Long =
+        ((completesAt - nowMs).coerceAtLeast(0L) + 999L) / 1000L
+
+    val groups = mutableListOf<BarracksQueueGroup>()
+    var index = 0
+    val sorted = orders.sortedBy { it.completesAt }
+    while (index < sorted.size) {
+        val first = sorted[index]
+        var count = 0
+        var lastCompletesAt = first.completesAt
+        var next = index
+        while (next < sorted.size && sorted[next].troopType == first.troopType) {
+            count += sorted[next].remainingCount.coerceAtLeast(0)
+            lastCompletesAt = sorted[next].completesAt
+            next++
+        }
+        if (count > 0) {
+            groups += BarracksQueueGroup(
+                troopType = first.troopType,
+                count = count,
+                nextRemainingSec = remainingSec(first.completesAt),
+                totalRemainingSec = remainingSec(lastCompletesAt)
+            )
+        }
+        index = next
+    }
+    return groups
+}
+
 /**
  * Заказ на постройку орбитальных турелей обороны.
  * По завершению увеличивает уровень здания ORBITAL_DEFENSE на [remainingCount].

@@ -345,7 +345,7 @@ data class BalanceConfig(
 
     /**
      * Единая динамическая формула расчёта стоимости ускорения в `VC` по остатку времени:
-     *  - `<= 60 с` -> `0 VC` (бесплатный порог дожима «ЗАВЕРШИТЬ»);
+     *  - `<= 60 с` и полная длительность `> 2 мин` -> `0 VC` (бесплатный дожим);
      *  - `61..300 с` (1–5 мин) -> `1 VC`;
      *  - `301..900 с` (5–15 мин) -> `2 VC`;
      *  - свыше 15 мин -> `ceil(remainingSec / 900.0)` (+4 VC/час с округлением вверх), потолок `25 VC`;
@@ -362,7 +362,9 @@ data class BalanceConfig(
         val flagshipRepairMultiplier: Double = 1.5,
         val maxFlagshipRepairCost: Long = 35L,
         val minMissionCost: Long = 2L,
-        val maxMissionCost: Long = 25L
+        val maxMissionCost: Long = 25L,
+        /** [V65g] Бесплатный дожим `0 VC` только для строек длиннее 2 минут. */
+        val freeMinTotalDurationMs: Long = 120_000L
     ) {
         fun baseUncappedCostSeconds(remainingSec: Long): Long {
             if (remainingSec <= freeThresholdSeconds) return 0L
@@ -372,9 +374,29 @@ data class BalanceConfig(
             return 2L + ceil((remainingSec - tier2MaxSeconds).toDouble() / step.toDouble()).toLong()
         }
 
-        fun costForSeconds(remainingSec: Long, kind: SpeedupKind = SpeedupKind.STANDARD): Long {
-            if (remainingSec <= freeThresholdSeconds) return 0L
-            val base = baseUncappedCostSeconds(remainingSec)
+        fun costForSeconds(remainingSec: Long, kind: SpeedupKind = SpeedupKind.STANDARD): Long =
+            costForSeconds(remainingSec, kind, totalDurationMs = null)
+
+        /**
+         * [V65g] Бесплатное завершение за последние `freeThresholdSeconds`
+         * разрешено только стройкам/апгрейдам с исходной длительностью строго
+         * больше [freeMinTotalDurationMs] (2 минуты). Короткие стройки `<= 2 мин`
+         * всегда стоят минимум `1 VC`. `totalDurationMs == null` сохраняет
+         * прежнее поведение для старых/UI-вызовов без знания длительности.
+         */
+        fun costForSeconds(
+            remainingSec: Long,
+            kind: SpeedupKind,
+            totalDurationMs: Long?
+        ): Long {
+            val freeAllowed = totalDurationMs == null || totalDurationMs > freeMinTotalDurationMs
+            if (remainingSec <= freeThresholdSeconds && freeAllowed) return 0L
+            val effectiveSec = if (remainingSec <= freeThresholdSeconds) {
+                freeThresholdSeconds + 1L
+            } else {
+                remainingSec
+            }
+            val base = baseUncappedCostSeconds(effectiveSec)
             return when (kind) {
                 SpeedupKind.STANDARD -> base.coerceAtMost(maxStandardCost)
                 SpeedupKind.FLAGSHIP_REPAIR -> ceil(base.toDouble() * flagshipRepairMultiplier)
@@ -384,13 +406,17 @@ data class BalanceConfig(
             }
         }
 
-        fun costForMs(remainingMs: Long, kind: SpeedupKind = SpeedupKind.STANDARD): Long {
+        fun costForMs(
+            remainingMs: Long,
+            kind: SpeedupKind = SpeedupKind.STANDARD,
+            totalDurationMs: Long? = null
+        ): Long {
             if (remainingMs <= 0L) return 0L
             // [V11-06] Таймер в HUD показывает целые секунды с отбрасыванием
             // дробной части, поэтому цена считается от того же числа: иначе
             // «01:00» на экране стоила 1 VC (округление вверх до 61 с).
             val remainingSec = remainingMs / 1000L
-            return costForSeconds(remainingSec, kind)
+            return costForSeconds(remainingSec, kind, totalDurationMs)
         }
     }
 
