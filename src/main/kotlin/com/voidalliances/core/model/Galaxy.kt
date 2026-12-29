@@ -84,9 +84,9 @@ object GalaxyRules {
             Biome.TOXIC to 5, Biome.GAS_GIANT to 3
         )
         StarClass.PULSAR -> mapOf(
-            Biome.CRYSTAL to 30, Biome.ICE to 20, Biome.BARREN to 16,
-            Biome.TOXIC to 14, Biome.DESERT to 8, Biome.VOLCANIC to 6,
-            Biome.TERRAN to 4, Biome.GAS_GIANT to 2
+            Biome.CRYSTAL to 42,
+            Biome.VOLCANIC to 32,
+            Biome.BARREN to 26
         )
         StarClass.BINARY -> mapOf(
             Biome.CRYSTAL to 22, Biome.VOLCANIC to 18, Biome.DESERT to 16,
@@ -116,6 +116,16 @@ object GalaxyRules {
      */
     fun anomalyWeights(starClass: StarClass, gasGiantsInSystem: Int): Map<AnomalyType, Int> {
         val gasBonus = gasGiantsInSystem.coerceAtLeast(0) * 14
+        // [V66c] Пульсарные системы — честные рейдовые зоны без колонизации:
+        // усиленный шанс боевых и кристаллических аномалий без скрытых штрафов для флота.
+        if (starClass == StarClass.PULSAR) {
+            return mapOf(
+                AnomalyType.PIRATE_AMBUSH to 40,
+                AnomalyType.DERELICT_CRUISER to 46,
+                AnomalyType.ASTEROID_CACHE to 34,
+                AnomalyType.GAS_ANOMALY to 4 + gasBonus
+            )
+        }
         val rareBonus = when (starClass) {
             StarClass.PULSAR -> 18
             StarClass.BINARY -> 12

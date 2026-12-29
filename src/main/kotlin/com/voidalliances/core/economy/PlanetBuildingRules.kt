@@ -43,7 +43,14 @@ object PlanetBuildingRules {
         BuildingType.CRYSTAL_SYNTHESIZER
     )
 
+    const val PULSAR_COLONIZE_BLOCK_REASON =
+        "Смертельный радиационный фон пульсара — колонизация невозможна"
+
     fun isGasGiant(planet: Planet): Boolean = planet.biome == Biome.GAS_GIANT
+
+    fun isPulsarDebris(planet: Planet): Boolean = planet.isPulsarDebris
+
+    fun isUninhabitable(planet: Planet): Boolean = isGasGiant(planet) || isPulsarDebris(planet)
 
     fun effectiveSize(planet: Planet): PlanetSize =
         if (planet.capitalFaction != null || planet.id == "planet_helios") {
@@ -55,16 +62,16 @@ object PlanetBuildingRules {
     /** Число наземных слотов твёрдой планеты (5/6/8 по размеру). */
     fun slotLimit(planet: Planet): Int = effectiveSize(planet).groundSlots
 
-    /** Максимум наземных слотов: у газового гиганта сетки застройки нет. */
+    /** Максимум наземных слотов: у газового гиганта и пульсарного обломка сетки застройки нет. */
     fun maxGroundSlots(planet: Planet): Int =
-        if (isGasGiant(planet)) 0 else slotLimit(planet)
+        if (isUninhabitable(planet)) 0 else slotLimit(planet)
 
     /**
      * Видимые UI индексы наземных слотов: строго лимит планеты (`5 / 6 / 8`),
      * плюс уже построенные/строящиеся слоты старых сейвов сверх лимита.
      */
     fun visibleGroundSlotIndices(planet: Planet): List<Int> {
-        if (isGasGiant(planet)) return emptyList()
+        if (isUninhabitable(planet)) return emptyList()
         val limit = maxGroundSlots(planet)
         val base = (0 until limit).toList()
         val preserved = planet.slots
@@ -80,9 +87,9 @@ object PlanetBuildingRules {
         return planet.slots.filter { !it.isOrbitalSlot && it.slotId in ids }
     }
 
-    /** Полный список видимых slotId (наземные + орбитальный; у газового гиганта пусто). */
+    /** Полный список видимых slotId (наземные + орбитальный; у газового гиганта и обломка пульсара пусто). */
     fun visibleSlotIds(planet: Planet): List<Int> =
-        if (isGasGiant(planet)) {
+        if (isUninhabitable(planet)) {
             emptyList()
         } else {
             visibleGroundSlotIndices(planet) + BuildingSlot.ORBITAL_SLOT_ID
@@ -102,9 +109,9 @@ object PlanetBuildingRules {
         return "$n $word"
     }
 
-    /** Полная сетка slotId твёрдой планеты; у газового гиганта (GOFA) — пусто. */
+    /** Полная сетка slotId твёрдой планеты; у газового гиганта и обломка пульсара — пусто. */
     fun slotIds(planet: Planet): List<Int> =
-        if (isGasGiant(planet)) {
+        if (isUninhabitable(planet)) {
             emptyList()
         } else {
             (0 until slotLimit(planet)).toList() + BuildingSlot.ORBITAL_SLOT_ID
@@ -112,7 +119,7 @@ object PlanetBuildingRules {
 
     /** Разрешён ли слот для НОВОГО строительства (занятые слоты старых сейвов не трогаем). */
     fun isSlotAllowedForNewBuild(planet: Planet, slotId: Int): Boolean =
-        if (isGasGiant(planet)) {
+        if (isUninhabitable(planet)) {
             false
         } else {
             slotId in 0 until slotLimit(planet) || slotId == BuildingSlot.ORBITAL_SLOT_ID
@@ -129,9 +136,9 @@ object PlanetBuildingRules {
     fun requiresHqLevel(planet: Planet, type: BuildingType): Boolean =
         type != BuildingType.HQ
 
-    /** На газовом гиганте (GOFA) нельзя построить ничего. */
+    /** На газовом гиганте и обломке пульсара нельзя построить ничего. */
     fun isAllowedOnPlanet(planet: Planet, type: BuildingType): Boolean =
-        !isGasGiant(planet)
+        !isUninhabitable(planet)
 
     /** Понятная русская причина запрета НОВОГО здания (null — можно строить). */
     fun newBuildingBlockReason(
@@ -139,6 +146,9 @@ object PlanetBuildingRules {
         type: BuildingType,
         config: BalanceConfig = BalanceConfig.default()
     ): String? {
+        if (isPulsarDebris(planet)) {
+            return PULSAR_COLONIZE_BLOCK_REASON
+        }
         if (isGasGiant(planet)) {
             return "Газовый гигант неколонизируем (GOFA-модель): на газовом гиганте нельзя " +
                 "построить «${type.displayName}» — это ориентир системы, а не колония"
@@ -160,13 +170,15 @@ object PlanetBuildingRules {
         return null
     }
 
-    /** Слоты доступны для нового строительства: лимит слотов и запрет газового гиганта. */
+    /** Слоты доступны для нового строительства: лимит слотов и запрет газового гиганта/пульсара. */
     fun slotBlockReason(planet: Planet, slotId: Int): String? {
         if (isSlotAllowedForNewBuild(planet, slotId)) return null
-        return if (isGasGiant(planet)) {
-            "Газовый гигант неколонизируем (GOFA-модель): строительство на газовом гиганте запрещено"
-        } else {
-            "Слот ${slotId + 1} закрыт: лимит планеты ${slotCountLabel(slotLimit(planet))}"
+        return when {
+            isPulsarDebris(planet) -> PULSAR_COLONIZE_BLOCK_REASON
+            isGasGiant(planet) ->
+                "Газовый гигант неколонизируем (GOFA-модель): строительство на газовом гиганте запрещено"
+            else ->
+                "Слот ${slotId + 1} закрыт: лимит планеты ${slotCountLabel(slotLimit(planet))}"
         }
     }
 
@@ -174,7 +186,7 @@ object PlanetBuildingRules {
     fun allowedBuildTypes(
         planet: Planet,
         config: BalanceConfig = BalanceConfig.default()
-    ): List<BuildingType> = if (isGasGiant(planet)) {
+    ): List<BuildingType> = if (isUninhabitable(planet)) {
         emptyList()
     } else {
         BuildingType.entries.filter { type ->

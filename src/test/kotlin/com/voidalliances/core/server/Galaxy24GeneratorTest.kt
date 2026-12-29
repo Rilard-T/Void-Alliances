@@ -85,11 +85,15 @@ class Galaxy24GeneratorTest {
     }
 
     @Test
-    fun `every system has 3 to 5 planets and value grows toward the frontier`() {
+    fun `every system has valid planet count and value grows toward the frontier`() {
         val state = GameStateSeed.newGame(now)
         state.systems.forEach { system ->
             val planets = state.planets.filter { it.systemId == system.id }
-            assertTrue(planets.size in 3..5, "${system.id}: ${planets.size} планет")
+            if (system.starClass == StarClass.PULSAR) {
+                assertTrue(planets.size in 2..3, "${system.id} (PULSAR): ${planets.size} обломков")
+            } else {
+                assertTrue(planets.size in 3..5, "${system.id}: ${planets.size} планет")
+            }
             assertEquals(planets.size, planets.map { it.orbit }.distinct().size, "Орбиты ${system.id} пересекаются")
         }
         assertTrue(state.planets.any { it.biome == Biome.GAS_GIANT })

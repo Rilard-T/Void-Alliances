@@ -154,14 +154,19 @@ fun StarSystem3DView(
         scene.simTimeMs = state.serverTimestamp
         scene.timeScale = state.timeScale
         scene.snapshotRealtimeMs = android.os.SystemClock.elapsedRealtime()
-        // [V65f] Синхронизируем цвет 3D-звезды и ключевого света планет с картой Галактики.
+        // [V65f/V66c] Синхронизируем 3D-звезду и ключевой свет планет со StarClass системы.
+        val activeSystem = activeSystemId?.let { state.system(it) }
         val isHomeSystem = activeSystemId != null &&
             (activeSystemId == ownPlanet?.systemId || activeSystemId == "system_sol")
-        scene.starVisualProfile = StarVisualProfile.forSystem(
-            systemId = activeSystemId,
-            worldSeed = state.worldSeed,
-            isHome = isHomeSystem,
-        )
+        scene.starVisualProfile = if (activeSystem != null) {
+            StarVisualProfile.forStarClass(activeSystem.starClass)
+        } else {
+            StarVisualProfile.forSystem(
+                systemId = activeSystemId,
+                worldSeed = state.worldSeed,
+                isHome = isHomeSystem,
+            )
+        }
         renderer.accent = accent.toRgba()
         renderer.playerFaction = state.player.faction
         // [V24-01] Смена системы создаёт новый буфер проекции: рендерер

@@ -38,11 +38,19 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
         buildingType: BuildingType
     ): GameState = ctx.mutate { current, now ->
         val planet = current.requireOwnedPlanet(planetId)
-        // [V66a-1] GOFA-модель: газовый гигант не застраивается вообще.
-        if (com.voidalliances.core.economy.PlanetBuildingRules.isGasGiant(planet)) {
-            val reason = com.voidalliances.core.economy.PlanetBuildingRules
-                .newBuildingBlockReason(planet, buildingType, ctx.balance())
-                ?: "Газовый гигант неколонизируем (GOFA-модель): строительство запрещено"
+        // [V66a-1/V66c] Газовый гигант и пульсарные обломки не застраиваются вообще.
+        if (com.voidalliances.core.economy.PlanetBuildingRules.isUninhabitable(planet) ||
+            current.system(planet.systemId)?.starClass == com.voidalliances.core.model.StarClass.PULSAR
+        ) {
+            val reason = if (planet.isPulsarDebris ||
+                current.system(planet.systemId)?.starClass == com.voidalliances.core.model.StarClass.PULSAR
+            ) {
+                com.voidalliances.core.economy.PlanetBuildingRules.PULSAR_COLONIZE_BLOCK_REASON
+            } else {
+                com.voidalliances.core.economy.PlanetBuildingRules
+                    .newBuildingBlockReason(planet, buildingType, ctx.balance())
+                    ?: "Газовый гигант неколонизируем (GOFA-модель): строительство запрещено"
+            }
             throw GameException(GameErrorCode.INVALID_REQUEST, reason)
         }
         val slot = planet.slot(slotId)

@@ -36,6 +36,7 @@ import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipyardRules
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
+import com.voidalliances.core.model.StarClass
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.model.TroopCatalog
 import com.voidalliances.core.model.resolvePlanetIntelView
@@ -657,13 +658,15 @@ fun RemotePlanetActionContent(
     val liveTargetPlanet = state.planet(targetPlanet.id) ?: targetPlanet
     val isOwnTarget = liveTargetPlanet.id in ownedPlanetIds || liveTargetPlanet.ownerId == state.player.id
     val isGasGiantTarget = liveTargetPlanet.biome == Biome.GAS_GIANT || PlanetBuildingRules.isGasGiant(liveTargetPlanet)
-    val isColonizeTarget = !isOwnTarget && liveTargetPlanet.ownerId == null && !isGasGiantTarget
+    val isPulsarDebrisTarget = liveTargetPlanet.isPulsarDebris ||
+        state.system(liveTargetPlanet.systemId)?.starClass == StarClass.PULSAR
+    val isColonizeTarget = !isOwnTarget && liveTargetPlanet.ownerId == null && !isGasGiantTarget && !isPulsarDebrisTarget
     val owner = liveTargetPlanet.ownerId?.let { state.playerById(it) }
     val intelView: PlanetIntelView? = remember(state, liveTargetPlanet.id, now) {
         resolvePlanetIntelView(state, liveTargetPlanet.id, now)
     }
     val isFriendlyTarget = isOwnTarget || (intelView?.friendly == true)
-    val isHostileTarget = !isFriendlyTarget && liveTargetPlanet.ownerId != null && !isGasGiantTarget
+    val isHostileTarget = !isFriendlyTarget && liveTargetPlanet.ownerId != null && !isGasGiantTarget && !isPulsarDebrisTarget
     val commanderLevel = CommanderProgression.level(state)
     val colonyLimit = CommanderProgression.maxColoniesForLevel(commanderLevel)
     val ownedColoniesCount = state.planets.count { it.ownerId == state.player.id }
@@ -774,6 +777,111 @@ fun RemotePlanetActionContent(
                     label = "К ГАЗОВОЙ АНОМАЛИИ",
                     accent = VisorColors.Gas,
                     onClick = { onFocusAnomaly(activeGasAnomaly) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                )
+            }
+        }
+        return
+    }
+
+    // [V66c] Пульсарные системы — честные рейдовые зоны без колонизации, штурма и застройки.
+    if (isPulsarDebrisTarget) {
+        val systemPlanets = remember(state.planets, liveTargetPlanet.systemId) {
+            state.planets.filter { it.systemId == liveTargetPlanet.systemId }.sortedBy { it.orbit }
+        }
+        val targetIndex = systemPlanets.indexOfFirst { it.id == liveTargetPlanet.id }
+        val prevTarget = if (systemPlanets.size > 1 && targetIndex >= 0) {
+            systemPlanets[(targetIndex - 1 + systemPlanets.size) % systemPlanets.size]
+        } else null
+        val nextTarget = if (systemPlanets.size > 1 && targetIndex >= 0) {
+            systemPlanets[(targetIndex + 1) % systemPlanets.size]
+        } else null
+        val activePulsarAnomaly = remember(state.anomalies, liveTargetPlanet.systemId, now) {
+            state.anomalies.firstOrNull {
+                it.systemId == liveTargetPlanet.systemId && it.isActiveAt(now)
+            }
+        }
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onSwitchTarget != null && prevTarget != null) {
+                    VisorPressableBox(
+                        onClick = { onSwitchTarget(prevTarget) },
+                        accent = VisorColors.ActionBorder,
+                        shape = CutCornerShape(4.dp),
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.width(22.dp).height(26.dp),
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            VisorText("<", style = VisorType.label, color = VisorColors.TextPrimary)
+                        }
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    VisorText(
+                        "Пульсарный обломок · Колонизация невозможна",
+                        style = VisorType.label,
+                        color = VisorColors.AccentHighlight,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    VisorText(
+                        "ОРБИТА ${liveTargetPlanet.orbit} · ${liveTargetPlanet.biome.displayName.uppercase(Locale.US)}",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                        maxLines = 1,
+                    )
+                }
+                if (onSwitchTarget != null && nextTarget != null) {
+                    VisorPressableBox(
+                        onClick = { onSwitchTarget(nextTarget) },
+                        accent = VisorColors.ActionBorder,
+                        shape = CutCornerShape(4.dp),
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.width(22.dp).height(26.dp),
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            VisorText(">", style = VisorType.label, color = VisorColors.TextPrimary)
+                        }
+                    }
+                }
+            }
+            VisorPanelShell(
+                accent = VisorColors.AccentHighlight,
+                containerAlpha = 0.86f,
+                contentPadding = PaddingValues(9.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                VisorText(
+                    "Смертельный радиационный фон пульсара · Рейдовая зона с повышенной активностью аномалий",
+                    style = VisorType.body,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 3,
+                )
+                Spacer(Modifier.height(4.dp))
+                VisorText(
+                    if (activePulsarAnomaly != null) {
+                        "В секторе активна аномалия «${activePulsarAnomaly.type.displayName}» — можно сразу отправить рейд."
+                    } else {
+                        "В секторе сейчас нет активных аномалий. Просканируйте систему или вернитесь позже."
+                    },
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 3,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            if (activePulsarAnomaly != null && onFocusAnomaly != null) {
+                VisorPrimaryButton(
+                    label = "К АНОМАЛИИ СЕКТОРА",
+                    accent = VisorColors.AccentHighlight,
+                    onClick = { onFocusAnomaly(activePulsarAnomaly) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
                 )
             }

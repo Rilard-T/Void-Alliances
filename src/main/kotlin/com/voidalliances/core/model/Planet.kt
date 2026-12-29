@@ -123,15 +123,17 @@ data class Planet(
     /** Время последнего завершённого налёта (UTC-мс); `0` — налётов не было. */
     val lastRaidAtMs: Long = 0L,
     /** Число налётов подряд в окне [`BalanceConfig.HomeDefenseRules`]. */
-    val raidsInWindow: Int = 0
+    val raidsInWindow: Int = 0,
+    /** [V66c] Выжженный обломок в системе пульсара: неколонизируем и незахватываем. */
+    val isPulsarDebris: Boolean = false
 ) {
-    /** [V66a-1] GOFA-модель: газовый гигант не колонизируется и не застраивается. */
+    /** [V66a-1/V66c] Газовые гиганты и пульсарные обломки не колонизируются и не застраиваются. */
     val isColonizable: Boolean
-        get() = biome != Biome.GAS_GIANT
+        get() = biome != Biome.GAS_GIANT && !isPulsarDebris
 
-    /** [V66a-1] GOFA-модель: газовый гигант нельзя захватить. */
+    /** [V66a-1/V66c] Газовые гиганты и пульсарные обломки нельзя захватить. */
     val isCapturable: Boolean
-        get() = biome != Biome.GAS_GIANT
+        get() = biome != Biome.GAS_GIANT && !isPulsarDebris
 
     /** Уровень HQ на планете; 0, если HQ ещё не построен. */
     val hqLevel: Int

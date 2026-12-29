@@ -35,6 +35,7 @@ import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.SpyReport
+import com.voidalliances.core.model.StarClass
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.progression.CommanderProgression
 import com.voidalliances.core.progression.CommanderXpSource
@@ -849,7 +850,8 @@ internal class MissionResolutionResolver(
             CommanderProgression.levelForXp(scratch.player.commanderXp)
         )
         val colonyCount = scratch.planets.values.count { it.ownerId == state.player.id }
-        if (targetPlanet.ownerId == null && targetPlanet.isColonizable && colonyCount < colonyLimit) {
+        val inPulsarSystem = state.system(targetPlanet.systemId)?.starClass == StarClass.PULSAR
+        if (targetPlanet.ownerId == null && targetPlanet.isColonizable && !inPulsarSystem && colonyCount < colonyLimit) {
             // На новой колонии остаются только высаженные войска и
             // груз: корабли (и транспорты, и боевой эскорт) не
             // пропадают, а возвращаются на базу своим ходом.

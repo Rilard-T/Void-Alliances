@@ -14,6 +14,7 @@ import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GalaxyRules
 import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.HyperCheckpoint
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.PlanetSize
 import com.voidalliances.core.model.PlayerProfile
@@ -227,7 +228,7 @@ object GameStateSeed {
             ensureGasGiant = true
         )
 
-        // Фронтир: 20 детерминированных систем по 3–5 планет.
+        // Фронтир: 20 детерминированных систем (обычные по 3–5 планет, пульсары — 2–3 выжженных обломка).
         val coreSystemIds = setOf("system_sol", "system_kepler", "system_vega", "system_orion")
         val frontierSystems = galaxy.systems.filter { it.id !in coreSystemIds }
         val frontierPlanets = frontierSystems.flatMapIndexed { index, system ->
@@ -237,7 +238,13 @@ object GameStateSeed {
                 distance <= 48.0 -> 1.35
                 else -> 1.6
             }
-            val count = 3 + ((index * 7 + 3) % 3)
+            val isPulsar = system.starClass == StarClass.PULSAR
+            val count = if (isPulsar) 2 + (index % 2) else 3 + ((index * 7 + 3) % 3)
+            val orbits = if (isPulsar) {
+                if (count == 2) listOf(3, 6) else listOf(2, 4, 6)
+            } else {
+                null
+            }
             generateSystemPlanets(
                 systemId = system.id,
                 systemName = system.name,
@@ -246,7 +253,8 @@ object GameStateSeed {
                 seed = 11_000 + index * 97,
                 now = now,
                 valueTier = tier,
-                ensureGasGiant = index % 2 == 0 || GalaxyGenerator.isPirateFrontier(system.id)
+                ensureGasGiant = !isPulsar && (index % 2 == 0 || GalaxyGenerator.isPirateFrontier(system.id)),
+                orbits = orbits
             )
         }
 
@@ -289,6 +297,8 @@ object GameStateSeed {
 
         // Газовые аномалии рядом с газовыми гигантами (GOFA-модель).
         val gasAnomalies = buildGasAnomalies(systemsById, planetList, now)
+        // [V66c] Рейдовые боевые и кристаллические аномалии в системах пульсаров.
+        val pulsarAnomalies = buildPulsarRaidAnomalies(galaxy.systems, planetList, now)
 
         val baseAnomalies = listOf(
             SpaceAnomaly(
@@ -350,7 +360,7 @@ object GameStateSeed {
             contracts = Contracts.initial(AllianceAi.DEFAULT_SEED, now, hqLevel = home.hqLevel),
             prologue = PrologueProgress(startedAt = now),
             profileInitialized = false,
-            anomalies = baseAnomalies + gasAnomalies,
+            anomalies = baseAnomalies + gasAnomalies + pulsarAnomalies,
             saveSchemaVersion = GameState.CURRENT_SAVE_SCHEMA_VERSION,
             lastAiEmpireTickAt = now
         ).let { seeded ->
@@ -488,6 +498,55 @@ object GameStateSeed {
         }
     }
 
+    /** [V66c] Детерминированные ценные боевые/кристаллические аномалии в рейдовых зонах пульсаров. */
+    private fun buildPulsarRaidAnomalies(
+        systems: List<StarSystem>,
+        planets: List<Planet>,
+        now: Long
+    ): List<SpaceAnomaly> {
+        val pulsarSystems = systems.filter { it.starClass == StarClass.PULSAR }.sortedBy { it.id }
+        return pulsarSystems.mapIndexed { index, system ->
+            val spot = EventSpawnRules.pickSpot(
+                systemId = system.id,
+                planets = planets,
+                anomalies = emptyList(),
+                now = now,
+                seed = 88_000L + index * 173L
+            )
+            val isCitadel = system.checkpoint == HyperCheckpoint.PIRATE_CITADEL
+            val type = if (isCitadel) AnomalyType.PIRATE_AMBUSH else AnomalyType.DERELICT_CRUISER
+            SpaceAnomaly(
+                id = "anomaly_pulsar_${system.id.removePrefix("system_")}",
+                systemId = system.id,
+                type = type,
+                expiresAt = now + 12 * HOUR_MS,
+                guardFleet = if (isCitadel) {
+                    SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_GUARD
+                } else {
+                    SpaceAnomaly.PvEPresets.DERELICT_CRUISER_GUARD
+                },
+                guardFaction = Faction.XYLAR,
+                rewardResources = Resources(
+                    metal = if (isCitadel) 2_600.0 else 1_900.0,
+                    gas = if (isCitadel) 1_100.0 else 850.0,
+                    crystals = if (isCitadel) 650.0 else 520.0
+                ),
+                guaranteedVoidCores = if (isCitadel) 22L else 16L,
+                cosmeticDropChance = 0.45,
+                cosmeticDropPool = listOf("skin_concordat_pearl", "trail_void_ribbon"),
+                riskLevel = if (isCitadel) 3 else 2,
+                orbit = spot?.orbit ?: 3,
+                angleRad = spot?.angleRad ?: 0.9,
+                orbitRadius = spot?.orbitRadius ?: 0.0,
+                guardDefenseMultiplier = if (isCitadel) {
+                    SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_DEFENSE_MULT
+                } else {
+                    SpaceAnomaly.PvEPresets.DERELICT_CRUISER_DEFENSE_MULT
+                }
+            )
+        }
+    }
+
     /** Детерминированный ИИ-альянс: лидер и участники из пула [AllianceAi.PERSONAS]. */
     private fun seedAiAlliance(
         id: String,
@@ -550,32 +609,35 @@ object GameStateSeed {
         val rng = Random(seed)
         val short = systemId.removePrefix("system_")
         val baseName = planetBaseName(systemId, systemName)
-        val gasIndex = if (ensureGasGiant) orbitList.indices.firstOrNull { it == orbitList.size / 2 } else null
+        val isPulsarSystem = starClass == StarClass.PULSAR
+        val gasIndex = if (ensureGasGiant && !isPulsarSystem) orbitList.indices.firstOrNull { it == orbitList.size / 2 } else null
         val totalBiomeWeight = GalaxyRules.biomeTotalWeight(starClass)
         return orbitList.mapIndexed { index, orbit ->
             val rolledBiome = GalaxyRules.pickBiome(starClass, rng.nextInt(totalBiomeWeight))
             val biome = if (index == gasIndex) Biome.GAS_GIANT else rolledBiome
             val isGasGiant = biome == Biome.GAS_GIANT
-            val guarded = !isGasGiant && rng.nextFloat() < 0.5f
+            val uninhabitable = isGasGiant || isPulsarSystem
+            val guarded = !uninhabitable && rng.nextFloat() < 0.5f
             val bonusScale = 0.8 + 0.35 * valueTier
             Planet(
                 id = "planet_${short}_$orbit",
                 systemId = systemId,
-                ownerId = if (isGasGiant) null else if (guarded) "npc_${short}_$orbit" else null,
+                ownerId = if (uninhabitable) null else if (guarded) "npc_${short}_$orbit" else null,
                 name = "$baseName $orbit",
                 biome = biome,
                 orbit = orbit,
                 planetSize = when {
+                    isPulsarSystem -> PlanetSize.SMALL
                     index <= 1 -> PlanetSize.SMALL
                     index <= 3 -> PlanetSize.MEDIUM
                     else -> PlanetSize.LARGE
                 },
-                resourceBonus = if (isGasGiant) ResourceBonus() else ResourceBonus(
+                resourceBonus = if (uninhabitable) ResourceBonus() else ResourceBonus(
                     metalPercent = (rng.nextInt(0, 16) / 100.0) * bonusScale,
                     gasPercent = (rng.nextInt(0, 16) / 100.0) * bonusScale,
                     crystalsPercent = (rng.nextInt(0, 16) / 100.0) * bonusScale
                 ),
-                resources = if (isGasGiant) {
+                resources = if (uninhabitable) {
                     Resources(serverTimestamp = now)
                 } else Resources(
                     metal = (300.0 + rng.nextInt(0, 500)) * valueTier,
@@ -596,7 +658,8 @@ object GameStateSeed {
                     mapOf(ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 1)
                 } else {
                     emptyMap()
-                }
+                },
+                isPulsarDebris = isPulsarSystem
             )
         }
     }

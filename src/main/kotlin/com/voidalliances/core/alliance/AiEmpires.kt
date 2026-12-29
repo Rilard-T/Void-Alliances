@@ -130,7 +130,8 @@ object AiEmpireExpansion {
                     planet.systemId == systemId &&
                         planet.ownerId == null &&
                         planet.isColonizable &&
-                        planet.biome != com.voidalliances.core.model.Biome.GAS_GIANT
+                        planet.biome != com.voidalliances.core.model.Biome.GAS_GIANT &&
+                        state.system(planet.systemId)?.starClass != com.voidalliances.core.model.StarClass.PULSAR
                 }
                 .sortedBy { it.id }
         }

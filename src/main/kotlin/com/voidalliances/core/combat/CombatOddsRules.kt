@@ -141,7 +141,11 @@ object CombatOddsRules {
                 defenderPower = 0.0,
                 ratio = 0.0,
                 verdict = CombatOddsVerdict.CRITICAL,
-                advice = "Газовый гигант нельзя захватить (GOFA-модель): это ориентир системы и источник газовых аномалий."
+                advice = if (planet.isPulsarDebris) {
+                    com.voidalliances.core.economy.PlanetBuildingRules.PULSAR_COLONIZE_BLOCK_REASON
+                } else {
+                    "Газовый гигант нельзя захватить (GOFA-модель): это ориентир системы и источник газовых аномалий."
+                }
             )
         }
         val attackerOrbital = shipPower(attackerShips, attackerFaction, attackerTech, 1.0)

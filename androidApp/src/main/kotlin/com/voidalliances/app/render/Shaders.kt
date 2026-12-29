@@ -550,6 +550,9 @@ uniform float uAlpha;
 uniform vec3 uCoreColor;
 uniform vec3 uPlasmaColor;
 uniform vec3 uCoronaColor;
+// [V66c] Контрастность грануляции/пятен (M > 1.0, F < 1.0) и частота пульсации (PULSAR).
+uniform float uGranulation;
+uniform float uPulseSpeed;
 
 out vec4 fragColor;
 
@@ -574,19 +577,25 @@ float noise3(vec3 x) {
 void main() {
     float nLen = length(vNormal);
     vec3 n = nLen > 1e-5 ? vNormal / nLen : vec3(0.0, 1.0, 0.0);
-    vec3 viewDir = normalize(uCameraPos - vWorldPos);
-    float ndv = max(dot(n, viewDir), 0.0);
+    vec3 toCam = uCameraPos - vWorldPos;
+    float camLen = length(toCam);
+    vec3 viewDir = camLen > 1e-5 ? toCam / camLen : vec3(0.0, 0.0, 1.0);
+    float ndv = clamp(dot(n, viewDir), 0.0, 1.0);
+    float gran = uGranulation > 0.05 ? uGranulation : 1.0;
+    float pSpeed = uPulseSpeed > 0.05 ? uPulseSpeed : 1.7;
     float turbulence = noise3(n * 7.0 + uTime * 0.35) * 0.5
         + noise3(n * 15.0 - uTime * 0.22) * 0.3;
-    float pulse = 0.92 + 0.08 * sin(uTime * 1.7);
+    // [V66c] Контраст грануляции/пятен: для M усиливаем тёмные пятна, для F сглаживаем фотосферу.
+    float spotNoise = clamp((turbulence - 0.38) * gran + 0.38, 0.04, 0.98);
+    float pulse = 0.92 + 0.08 * sin(uTime * pSpeed);
     // [V65f] Плавный центрированный переход от раскалённого ядра к спектральной кромке.
     float centerGlow = smoothstep(0.10, 0.92, ndv);
-    float corona = pow(1.0 - ndv, 2.4);
+    float corona = pow(max(1.0 - ndv, 0.0001), 2.4);
     vec3 plasmaTint = length(uPlasmaColor) > 0.01 ? uPlasmaColor : vec3(1.0, 0.54, 0.14);
     vec3 coreTint   = length(uCoreColor)   > 0.01 ? uCoreColor   : vec3(1.0, 0.96, 0.84);
     vec3 rimTint    = length(uCoronaColor) > 0.01 ? uCoronaColor : vec3(1.0, 0.72, 0.26);
-    vec3 plasma = mix(plasmaTint, coreTint, clamp(centerGlow * 0.56 + turbulence * 0.44, 0.0, 1.0));
-    vec3 color = plasma * (0.84 + turbulence * 0.52) * pulse;
+    vec3 plasma = mix(plasmaTint, coreTint, clamp(centerGlow * 0.56 + spotNoise * 0.44, 0.0, 1.0));
+    vec3 color = plasma * (0.84 + spotNoise * 0.52) * pulse;
     color += rimTint * corona * 0.72;
     // [V65h-1] Мягкий shoulder-rolloff: при близком зуме плазма и спектральный
     // класс звезды сохраняют фактуру и не выгорают в плоский белый диск.
@@ -642,6 +651,45 @@ void main() {
     float alpha = expGlow * uIntensity * edge;
     vec3 color = mix(uColor, vec3(1.0), core * 0.24) * (0.80 + core * 0.45);
     fragColor = vec4(color * expGlow * edge, alpha * edge);
+}
+"""
+
+    // --------------------------------------------------- pulsar polar jets (V66c)
+
+    /**
+     * [V66c] Мягкие полупрозрачные конусы полярных джетов нейтронной звезды (PULSAR).
+     * Рендерится с `WARP_VERT` вдоль полярной оси (перпендикулярно плоскости орбит,
+     * наклон <= 6°), аддитивный блендинг, FP16-безопасный для Adreno / Galaxy S23.
+     */
+    const val PULSAR_JET_FRAG = """#version 300 es
+precision highp float;
+
+in vec2 vLocal;
+
+uniform vec3 uCoreColor;
+uniform vec3 uOuterColor;
+uniform float uAlpha;
+uniform float uTime;
+
+out vec4 fragColor;
+
+void main() {
+    float along = abs(vLocal.y);
+    if (along >= 0.99) discard;
+    float coneW = mix(0.07, 0.88, along);
+    float u = abs(vLocal.x) / max(coneW, 0.02);
+    if (u >= 1.0) discard;
+    float radialSoft = exp(-u * u * 3.2) * (1.0 - smoothstep(0.62, 1.0, u));
+    float coreBeam = exp(-u * u * 12.0) * (1.0 - smoothstep(0.45, 0.92, u));
+    float startFade = smoothstep(0.04, 0.16, along);
+    float tipFade = exp(-along * 1.85) * (1.0 - smoothstep(0.68, 0.99, along));
+    float stream = 0.88 + 0.12 * sin(along * 14.0 - uTime * 7.5);
+    float pulse = 0.90 + 0.10 * sin(uTime * 5.8);
+    float beamMask = (radialSoft * 0.56 + coreBeam * 0.84) * startFade * tipFade * stream * pulse;
+    float alpha = clamp(beamMask * uAlpha, 0.0, 0.85);
+    if (alpha < 0.004) discard;
+    vec3 col = mix(uOuterColor, uCoreColor, clamp(coreBeam * 0.85 + (1.0 - along) * 0.25, 0.0, 1.0));
+    fragColor = vec4(col * alpha * 1.35, alpha);
 }
 """
 

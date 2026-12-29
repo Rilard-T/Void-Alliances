@@ -64,7 +64,11 @@ class MechanicsTest {
 
         state.systems.forEach { system ->
             val planets = state.planets.filter { it.systemId == system.id }
-            assertTrue(planets.size in 3..5, "${system.id} должен иметь 3–5 планет, было ${planets.size}")
+            if (system.starClass == com.voidalliances.core.model.StarClass.PULSAR) {
+                assertTrue(planets.size in 2..3, "${system.id} (PULSAR) должен иметь 2–3 обломка, было ${planets.size}")
+            } else {
+                assertTrue(planets.size in 3..5, "${system.id} должен иметь 3–5 планет, было ${planets.size}")
+            }
             // Орбиты не пересекаются.
             assertEquals(planets.size, planets.map { it.orbit }.distinct().size)
             planets.forEach { planet ->

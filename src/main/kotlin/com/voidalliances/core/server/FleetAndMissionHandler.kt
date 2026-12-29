@@ -28,6 +28,7 @@ import com.voidalliances.core.progression.CommanderProgression
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.StarClass
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.net.LaunchFleetsRequest
@@ -651,8 +652,17 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                 if (origin.id == targetPlanet.id) {
                     throw GameException(GameErrorCode.INVALID_REQUEST, "Флот не может лететь на свою же планету")
                 }
+                val isPulsarTarget = targetPlanet.isPulsarDebris ||
+                    current.system(targetPlanet.systemId)?.starClass == StarClass.PULSAR
                 when (request.missionType) {
                     MissionType.COLONIZE -> {
+                        // [V66c] Пульсарные системы — рейдовые зоны без колонизации.
+                        if (isPulsarTarget) {
+                            throw GameException(
+                                GameErrorCode.INVALID_REQUEST,
+                                com.voidalliances.core.economy.PlanetBuildingRules.PULSAR_COLONIZE_BLOCK_REASON
+                            )
+                        }
                         // [V66a-1] GOFA-модель: газовый гигант не колонизируется.
                         if (!targetPlanet.isColonizable) {
                             throw GameException(
@@ -683,6 +693,13 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                     MissionType.ATTACK -> {
                         if (targetPlanet.ownerId == current.player.id) {
                             throw GameException(GameErrorCode.INVALID_REQUEST, "Нельзя атаковать собственную колонию")
+                        }
+                        // [V66c] Пульсарные обломки нельзя захватывать и колонизировать.
+                        if (isPulsarTarget) {
+                            throw GameException(
+                                GameErrorCode.INVALID_REQUEST,
+                                com.voidalliances.core.economy.PlanetBuildingRules.PULSAR_COLONIZE_BLOCK_REASON
+                            )
                         }
                         // [V66a-1] GOFA-модель: газовый гигант нельзя захватить.
                         if (!targetPlanet.isCapturable) {

@@ -33,8 +33,8 @@ object GalaxyGenerator {
 
     /** Системы фронтира, которые держат пираты (стихийная враждебная сила). */
     val PIRATE_FRONTIER_SYSTEM_IDS: Set<String> = setOf(
-        "system_deneb",
-        "system_betelgeuse",
+        "system_vela_x1",
+        "system_cygni_psr",
         "system_regulus",
         "system_fomalhaut",
         "system_tarazed",
@@ -60,7 +60,7 @@ object GalaxyGenerator {
     private val FRONTIER_SYSTEMS: List<SeedSystem> = listOf(
         SeedSystem("system_altair", "Altair Gate", 34.0, 2.0, StarClass.M),
         SeedSystem("system_rigel", "Rigel Crossing", 28.0, 24.0, StarClass.BINARY),
-        SeedSystem("system_deneb", "Deneb Expanse", -8.0, 34.0, StarClass.PULSAR, HyperCheckpoint.PIRATE_CITADEL),
+        SeedSystem("system_vela_x1", "Vela X-1", -8.0, 34.0, StarClass.PULSAR, HyperCheckpoint.PIRATE_CITADEL),
         SeedSystem("system_antares", "Antares Verge", 42.0, -20.0, StarClass.M),
         SeedSystem("system_procyon", "Procyon Loop", -32.0, 28.0, StarClass.A),
         SeedSystem("system_capella", "Capella Drift", -38.0, -12.0, StarClass.G),
@@ -69,7 +69,7 @@ object GalaxyGenerator {
         SeedSystem("system_sirius", "Sirius Bastion", 30.0, -42.0, StarClass.A),
         SeedSystem("system_canopus", "Canopus March", -46.0, 10.0, StarClass.M),
         SeedSystem("system_achernar", "Achernar Rift", -44.0, -34.0, StarClass.BINARY),
-        SeedSystem("system_betelgeuse", "Betelgeuse Deep", 18.0, 42.0, StarClass.PULSAR),
+        SeedSystem("system_cygni_psr", "Cygni-PSR", 18.0, 42.0, StarClass.PULSAR),
         SeedSystem("system_aldebaran", "Aldebaran Hold", 48.0, 14.0, StarClass.K),
         SeedSystem("system_spica", "Spica Threshold", 52.0, -6.0, StarClass.G),
         SeedSystem("system_regulus", "Regulus Spur", -58.0, 26.0, StarClass.A),

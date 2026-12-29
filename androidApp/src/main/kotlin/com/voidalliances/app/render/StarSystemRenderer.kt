@@ -15,6 +15,7 @@ import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
+import com.voidalliances.core.model.StarClass
 import com.voidalliances.core.model.WarpJumpWindow
 import com.voidalliances.core.render.CameraGoal
 import com.voidalliances.core.render.CameraScene
@@ -72,6 +73,14 @@ data class StarVisualProfile(
     val outerCoronaColor: Rgba,
     val keyLightColor: Rgba,
     val coronaScale: Float = 1.0f,
+    /** [V66c] Спектральный класс звезды для 3D-геометрии и шейдера. */
+    val starClass: StarClass = StarClass.G,
+    /** [V66c] Множитель радиуса сферы звезды (M чуть меньше, PULSAR компактный). */
+    val radiusScale: Float = 1.0f,
+    /** [V66c] Контрастность грануляции/пятен (M > 1.0, F < 1.0). */
+    val granulation: Float = 1.0f,
+    /** [V66c] Скорость пульсации фотосферы/короны (PULSAR быстрее). */
+    val pulseSpeed: Float = 1.7f,
 ) {
     companion object {
         /** Класс G (Sol): тёплый золотисто-белый диск и чистая янтарно-золотая корона. */
@@ -83,6 +92,10 @@ data class StarVisualProfile(
             outerCoronaColor = Rgba(1.00f, 0.64f, 0.22f),
             keyLightColor = Rgba(1.00f, 0.97f, 0.91f),
             coronaScale = 1.0f,
+            starClass = StarClass.G,
+            radiusScale = 1.0f,
+            granulation = 1.0f,
+            pulseSpeed = 1.7f,
         )
 
         /** Класс A/B/O (голубой гигант — VEGA DRIFT и др.). */
@@ -94,17 +107,25 @@ data class StarVisualProfile(
             outerCoronaColor = Rgba(0.18f, 0.52f, 0.96f),
             keyLightColor = Rgba(0.86f, 0.94f, 1.00f),
             coronaScale = 1.06f,
+            starClass = StarClass.A,
+            radiusScale = 1.05f,
+            granulation = 1.0f,
+            pulseSpeed = 1.7f,
         )
 
-        /** Класс F (бело-голубая звезда — задел V66). */
+        /** Класс F (жёлто-белая звезда): яркая бело-кремовая фотосфера с аккуратной короной. */
         val CLASS_F_WHITE = StarVisualProfile(
-            coreColor = Rgba(0.98f, 0.99f, 1.00f),
-            plasmaColor = Rgba(0.76f, 0.88f, 1.00f),
-            innerCoronaColor = Rgba(0.92f, 0.96f, 1.00f),
-            midCoronaColor = Rgba(0.72f, 0.86f, 1.00f),
-            outerCoronaColor = Rgba(0.48f, 0.70f, 0.96f),
-            keyLightColor = Rgba(0.95f, 0.98f, 1.00f),
-            coronaScale = 1.02f,
+            coreColor = Rgba(1.00f, 0.99f, 0.95f),
+            plasmaColor = Rgba(0.96f, 0.89f, 0.74f),
+            innerCoronaColor = Rgba(1.00f, 0.97f, 0.88f),
+            midCoronaColor = Rgba(0.94f, 0.88f, 0.74f),
+            outerCoronaColor = Rgba(0.80f, 0.85f, 0.94f),
+            keyLightColor = Rgba(0.99f, 0.98f, 0.94f),
+            coronaScale = 1.00f,
+            starClass = StarClass.F,
+            radiusScale = 1.02f,
+            granulation = 0.78f,
+            pulseSpeed = 1.6f,
         )
 
         /** Класс K (оранжевый/янтарный карлик — KEPLER REACH, ORION SPUR). */
@@ -116,42 +137,73 @@ data class StarVisualProfile(
             outerCoronaColor = Rgba(0.92f, 0.42f, 0.14f),
             keyLightColor = Rgba(1.00f, 0.91f, 0.80f),
             coronaScale = 0.96f,
+            starClass = StarClass.K,
+            radiusScale = 0.96f,
+            granulation = 1.0f,
+            pulseSpeed = 1.7f,
         )
 
-        /** Класс M (красный карлик — задел V66). */
+        /** Класс M (красный карлик): чуть меньше радиус, глубокий багрово-оранжевый градиент и пятна. */
         val CLASS_M_RED = StarVisualProfile(
-            coreColor = Rgba(1.00f, 0.76f, 0.58f),
-            plasmaColor = Rgba(0.90f, 0.24f, 0.12f),
-            innerCoronaColor = Rgba(1.00f, 0.58f, 0.34f),
-            midCoronaColor = Rgba(0.92f, 0.32f, 0.16f),
-            outerCoronaColor = Rgba(0.76f, 0.20f, 0.12f),
-            keyLightColor = Rgba(1.00f, 0.84f, 0.76f),
+            coreColor = Rgba(1.00f, 0.72f, 0.44f),
+            plasmaColor = Rgba(0.84f, 0.18f, 0.08f),
+            innerCoronaColor = Rgba(0.98f, 0.50f, 0.24f),
+            midCoronaColor = Rgba(0.88f, 0.26f, 0.12f),
+            outerCoronaColor = Rgba(0.70f, 0.15f, 0.09f),
+            keyLightColor = Rgba(1.00f, 0.84f, 0.74f),
             coronaScale = 0.90f,
+            starClass = StarClass.M,
+            radiusScale = 0.84f,
+            granulation = 1.55f,
+            pulseSpeed = 1.5f,
         )
 
-        /** Пульсар (нейтронная звезда — задел V66). */
+        /** Пульсар (нейтронная звезда): компактное сверхъяркое цианово-белое ядро + полярные джеты. */
         val CLASS_PULSAR = StarVisualProfile(
-            coreColor = Rgba(0.92f, 1.00f, 1.00f),
-            plasmaColor = Rgba(0.20f, 0.86f, 0.96f),
-            innerCoronaColor = Rgba(0.70f, 0.98f, 1.00f),
-            midCoronaColor = Rgba(0.16f, 0.82f, 0.94f),
-            outerCoronaColor = Rgba(0.10f, 0.54f, 0.88f),
+            coreColor = Rgba(0.95f, 1.00f, 1.00f),
+            plasmaColor = Rgba(0.24f, 0.88f, 0.98f),
+            innerCoronaColor = Rgba(0.76f, 0.98f, 1.00f),
+            midCoronaColor = Rgba(0.18f, 0.84f, 0.96f),
+            outerCoronaColor = Rgba(0.10f, 0.54f, 0.90f),
             keyLightColor = Rgba(0.84f, 0.97f, 1.00f),
-            coronaScale = 1.10f,
+            coronaScale = 0.96f,
+            starClass = StarClass.PULSAR,
+            radiusScale = 0.62f,
+            granulation = 1.25f,
+            pulseSpeed = 5.8f,
         )
 
-        /** Двойная система (сиренево-белый акцент — задел V66). */
+        /** Двойная система: тёплый оранжево-жёлтый основной компонент + меньший бело-голубой компаньон. */
         val CLASS_BINARY = StarVisualProfile(
-            coreColor = Rgba(0.97f, 0.95f, 1.00f),
-            plasmaColor = Rgba(0.70f, 0.64f, 1.00f),
-            innerCoronaColor = Rgba(0.88f, 0.84f, 1.00f),
-            midCoronaColor = Rgba(0.62f, 0.56f, 0.98f),
-            outerCoronaColor = Rgba(0.42f, 0.38f, 0.86f),
-            keyLightColor = Rgba(0.93f, 0.92f, 1.00f),
-            coronaScale = 1.05f,
+            coreColor = Rgba(1.00f, 0.92f, 0.72f),
+            plasmaColor = Rgba(0.98f, 0.50f, 0.15f),
+            innerCoronaColor = Rgba(1.00f, 0.84f, 0.54f),
+            midCoronaColor = Rgba(0.96f, 0.60f, 0.22f),
+            outerCoronaColor = Rgba(0.84f, 0.44f, 0.16f),
+            keyLightColor = Rgba(0.97f, 0.95f, 0.92f),
+            coronaScale = 0.82f,
+            starClass = StarClass.BINARY,
+            radiusScale = 0.66f,
+            granulation = 1.05f,
+            pulseSpeed = 1.7f,
         )
 
-        /** Чёрная дыра / индиго-аккреционный ореол (задел V66). */
+        /** Компаньон двойной системы: меньший яркий бело-голубой компонент. */
+        val CLASS_BINARY_COMPANION = StarVisualProfile(
+            coreColor = Rgba(0.94f, 0.98f, 1.00f),
+            plasmaColor = Rgba(0.46f, 0.78f, 1.00f),
+            innerCoronaColor = Rgba(0.84f, 0.95f, 1.00f),
+            midCoronaColor = Rgba(0.40f, 0.76f, 1.00f),
+            outerCoronaColor = Rgba(0.22f, 0.56f, 0.96f),
+            keyLightColor = Rgba(0.88f, 0.95f, 1.00f),
+            coronaScale = 0.86f,
+            starClass = StarClass.A,
+            radiusScale = 0.44f,
+            granulation = 0.85f,
+            pulseSpeed = 1.9f,
+        )
+
+        /** Чёрная дыра / индиго-аккреционный ореол (задел). */
         val CLASS_BLACK_HOLE = StarVisualProfile(
             coreColor = Rgba(0.68f, 0.74f, 1.00f),
             plasmaColor = Rgba(0.32f, 0.36f, 0.86f),
@@ -160,7 +212,22 @@ data class StarVisualProfile(
             outerCoronaColor = Rgba(0.24f, 0.28f, 0.74f),
             keyLightColor = Rgba(0.84f, 0.88f, 1.00f),
             coronaScale = 1.02f,
+            starClass = StarClass.PULSAR,
+            radiusScale = 0.88f,
+            granulation = 1.0f,
+            pulseSpeed = 1.7f,
         )
+
+        /** [V66c] Прямой маппинг спектрального класса [StarClass] в 3D-профиль звезды. */
+        fun forStarClass(starClass: StarClass): StarVisualProfile = when (starClass) {
+            StarClass.G -> CLASS_G_SOL
+            StarClass.A -> CLASS_A_BLUE
+            StarClass.F -> CLASS_F_WHITE
+            StarClass.K -> CLASS_K_ORANGE
+            StarClass.M -> CLASS_M_RED
+            StarClass.PULSAR -> CLASS_PULSAR
+            StarClass.BINARY -> CLASS_BINARY
+        }
 
         /**
          * [V65f] Единый детерминированный маппинг цвета 3D-звезды, синхронизированный
@@ -263,6 +330,7 @@ class StarSystemRenderer(
         val ship = GlProgram(Shaders.SHIP_VERT, Shaders.SHIP_FRAG)
         val warp = GlProgram(Shaders.WARP_VERT, Shaders.WARP_FRAG)
         val holo = GlProgram(Shaders.GLOW_VERT, Shaders.HOLO_FRAG)
+        val pulsarJet = GlProgram(Shaders.WARP_VERT, Shaders.PULSAR_JET_FRAG)
 
         fun release() {
             spaceBg.delete()
@@ -276,6 +344,7 @@ class StarSystemRenderer(
             ship.delete()
             warp.delete()
             holo.delete()
+            pulsarJet.delete()
         }
     }
 
@@ -1652,81 +1721,165 @@ class StarSystemRenderer(
         }
         val starVisibility = maxOf(baseStarVis, baseSwitchArc * 0.45f)
         if (starVisibility > 0.01f) {
-            // Star.
-            Matrix.setIdentityM(modelMatrix, 0)
-            val starRadius = STAR_RENDER_RADIUS * tuner.systemStarScale.coerceIn(0.4f, 2.5f)
-            Matrix.scaleM(modelMatrix, 0, starRadius, starRadius, starRadius)
-            Matrix.multiplyMM(starMvp, 0, vpMatrix, 0, modelMatrix, 0)
-            starProgram.use()
-            starProgram.setMat4("uMvp", starMvp)
-            starProgram.setMat4("uModel", modelMatrix)
-            starProgram.setFloat("uTime", (now % 100000) / 1000f)
-            starProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
-            starProgram.setFloat("uAlpha", starVisibility)
-            starProgram.setVec3("uCoreColor", starProfile.coreColor.r, starProfile.coreColor.g, starProfile.coreColor.b)
-            starProgram.setVec3("uPlasmaColor", starProfile.plasmaColor.r, starProfile.plasmaColor.g, starProfile.plasmaColor.b)
-            starProgram.setVec3("uCoronaColor", starProfile.midCoronaColor.r, starProfile.midCoronaColor.g, starProfile.midCoronaColor.b)
-            meshCache.get(MeshKeys.STAR).draw()
-
-            // [V65b/V65f/V65h-1] Параметрическая 4-слойная корона с адаптацией к
-            // дистанции камеры: на близком зуме (фокус на флоте / внутренней орбите)
-            // ограничиваем экранный размер и яркость билбордов, чтобы звезда сохраняла
-            // фактуру плазмы и цвет спектрального класса без белого «блина» под карточкой.
-            GLES30.glEnable(GLES30.GL_BLEND)
-            GLES30.glDisable(GLES30.GL_DEPTH_TEST)
-            GLES30.glDepthMask(false)
-            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            val baseStarRadius = STAR_RENDER_RADIUS * tuner.systemStarScale.coerceIn(0.4f, 2.5f)
+            val starTimeSec = ((now % 60_000L) / 1000.0).toFloat()
             val starCamDist = sqrt(eyeX * eyeX + eyeY * eyeY + eyeZ * eyeZ).coerceAtLeast(1.0f)
             val closeZoomFactor = smoothstep01((starCamDist - 2.2f) / 6.0f)
             val coronaZoomAtten = 0.32f + 0.68f * closeZoomFactor
             val maxAngularCoronaRadius = starCamDist * 0.32f
             val coronaOuterCap = minOf(STAR_CORONA_OUTER_MAX_RADIUS, maxAngularCoronaRadius)
-            val coronaPulse = 0.96f + 0.04f * sin((now % 60_000L) / 1000.0 * 1.1).toFloat()
-            val cScale = starProfile.coronaScale.coerceIn(0.7f, 1.5f)
-            val starCenter = floatArrayOf(0f, 0f, 0f)
-            // 1. Широкий мягкий внешний ореол (экспоненциально растворяется в космосе).
-            drawGlowBillboard(
-                center = starCenter,
-                size = (starRadius * 5.60f * cScale).coerceAtMost(coronaOuterCap),
-                color = starProfile.outerCoronaColor,
-                intensity = 0.24f * starVisibility * coronaPulse * coronaZoomAtten,
-                falloff = 0.36f,
-                viewProj = vpMatrix,
-                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-            )
-            // 2. Средняя спектральная корона.
-            drawGlowBillboard(
-                center = starCenter,
-                size = (starRadius * 3.70f * cScale).coerceAtMost(coronaOuterCap * 0.65f),
-                color = starProfile.midCoronaColor,
-                intensity = 0.44f * starVisibility * coronaPulse * coronaZoomAtten,
-                falloff = 0.72f,
-                viewProj = vpMatrix,
-                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-            )
-            // 3. Внутренний фотосферный блум.
-            drawGlowBillboard(
-                center = starCenter,
-                size = (starRadius * 2.25f * cScale).coerceAtMost(coronaOuterCap * 0.44f),
-                color = starProfile.innerCoronaColor,
-                intensity = 0.42f * starVisibility * coronaZoomAtten,
-                falloff = 1.15f,
-                viewProj = vpMatrix,
-                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-            )
-            // 4. Мягкое ядро-ореол у кромки диска (не выбеливает фактуру плазмы).
-            drawGlowBillboard(
-                center = starCenter,
-                size = (starRadius * 1.48f * cScale).coerceAtMost(coronaOuterCap * 0.30f),
-                color = starProfile.coreColor,
-                intensity = 0.26f * starVisibility * coronaZoomAtten,
-                falloff = 1.55f,
-                viewProj = vpMatrix,
-                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-            )
-            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
-            GLES30.glDepthMask(true)
-            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+            fun drawStarSphere(cx: Float, cy: Float, cz: Float, radius: Float, profile: StarVisualProfile) {
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.translateM(modelMatrix, 0, cx, cy, cz)
+                Matrix.scaleM(modelMatrix, 0, radius, radius, radius)
+                Matrix.multiplyMM(starMvp, 0, vpMatrix, 0, modelMatrix, 0)
+                starProgram.use()
+                starProgram.setMat4("uMvp", starMvp)
+                starProgram.setMat4("uModel", modelMatrix)
+                starProgram.setFloat("uTime", starTimeSec)
+                starProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
+                starProgram.setFloat("uAlpha", starVisibility)
+                starProgram.setVec3("uCoreColor", profile.coreColor.r, profile.coreColor.g, profile.coreColor.b)
+                starProgram.setVec3("uPlasmaColor", profile.plasmaColor.r, profile.plasmaColor.g, profile.plasmaColor.b)
+                starProgram.setVec3("uCoronaColor", profile.midCoronaColor.r, profile.midCoronaColor.g, profile.midCoronaColor.b)
+                starProgram.setFloat("uGranulation", profile.granulation)
+                starProgram.setFloat("uPulseSpeed", profile.pulseSpeed)
+                meshCache.get(MeshKeys.STAR).draw()
+            }
+
+            fun drawStarCorona(center: FloatArray, radius: Float, profile: StarVisualProfile, capScale: Float = 1.0f) {
+                val pulseFreq = if (profile.starClass == StarClass.PULSAR) 5.8 else 1.1
+                val pulseAmp = if (profile.starClass == StarClass.PULSAR) 0.08f else 0.04f
+                val coronaPulse = (1f - pulseAmp) + pulseAmp * sin(starTimeSec * pulseFreq).toFloat()
+                val cScale = profile.coronaScale.coerceIn(0.65f, 1.5f)
+                val outerCap = coronaOuterCap * capScale
+                // 1. Широкий мягкий внешний ореол (экспоненциально растворяется в космосе).
+                drawGlowBillboard(
+                    center = center,
+                    size = (radius * 5.60f * cScale).coerceAtMost(outerCap),
+                    color = profile.outerCoronaColor,
+                    intensity = 0.24f * starVisibility * coronaPulse * coronaZoomAtten,
+                    falloff = 0.36f,
+                    viewProj = vpMatrix,
+                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                )
+                // 2. Средняя спектральная корона.
+                drawGlowBillboard(
+                    center = center,
+                    size = (radius * 3.70f * cScale).coerceAtMost(outerCap * 0.65f),
+                    color = profile.midCoronaColor,
+                    intensity = 0.44f * starVisibility * coronaPulse * coronaZoomAtten,
+                    falloff = 0.72f,
+                    viewProj = vpMatrix,
+                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                )
+                // 3. Внутренний фотосферный блум.
+                drawGlowBillboard(
+                    center = center,
+                    size = (radius * 2.25f * cScale).coerceAtMost(outerCap * 0.44f),
+                    color = profile.innerCoronaColor,
+                    intensity = 0.42f * starVisibility * coronaZoomAtten,
+                    falloff = 1.15f,
+                    viewProj = vpMatrix,
+                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                )
+                // 4. Мягкое ядро-ореол у кромки диска (не выбеливает фактуру плазмы).
+                drawGlowBillboard(
+                    center = center,
+                    size = (radius * 1.48f * cScale).coerceAtMost(outerCap * 0.30f),
+                    color = profile.coreColor,
+                    intensity = 0.26f * starVisibility * coronaZoomAtten,
+                    falloff = 1.55f,
+                    viewProj = vpMatrix,
+                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                )
+            }
+
+            if (starProfile.starClass == StarClass.BINARY) {
+                // [V66c] Двойная звезда: пара контрастных компонентов вокруг общего барицентра (0, 0, 0),
+                // строго внутри самой внутренней орбиты планеты (r = 1.4) с большим запасом.
+                val companionProfile = StarVisualProfile.CLASS_BINARY_COMPANION
+                val primaryR = baseStarRadius * starProfile.radiusScale
+                val companionR = baseStarRadius * companionProfile.radiusScale
+                val primaryDist = baseStarRadius * 0.48f
+                val companionDist = baseStarRadius * 0.74f
+                val binaryAngle = ((now % 48_000L) / 48_000.0 * Math.PI * 2.0).toFloat()
+                val cosA = cos(binaryAngle)
+                val sinA = sin(binaryAngle)
+                val p1x = cosA * primaryDist
+                val p1z = sinA * primaryDist
+                val p2x = -cosA * companionDist
+                val p2z = -sinA * companionDist
+
+                drawStarSphere(p1x, 0f, p1z, primaryR, starProfile)
+                drawStarSphere(p2x, 0f, p2z, companionR, companionProfile)
+
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+                GLES30.glDepthMask(false)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+                drawStarCorona(floatArrayOf(p1x, 0f, p1z), primaryR, starProfile, capScale = 0.68f)
+                drawStarCorona(floatArrayOf(p2x, 0f, p2z), companionR, companionProfile, capScale = 0.52f)
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+                GLES30.glDepthMask(true)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            } else {
+                val starRadius = baseStarRadius * starProfile.radiusScale
+                drawStarSphere(0f, 0f, 0f, starRadius, starProfile)
+
+                // [V66c] Полярные джеты пульсара: два мягких конуса строго вдоль полярной оси
+                // (перпендикулярно плоскости орбит, наклон 6° <= 8°), чтобы никогда не перекрывать
+                // орбиты, 3D-корабли и 2D-пины.
+                if (starProfile.starClass == StarClass.PULSAR) {
+                    val tiltRad = 0.1047f // 6°
+                    val precess = ((now % 90_000L) / 90_000.0 * Math.PI * 2.0).toFloat()
+                    val sinT = sin(tiltRad)
+                    val ax = sinT * cos(precess)
+                    val ay = cos(tiltRad)
+                    val az = sinT * sin(precess)
+                    // Боковая ось перпендикулярна оси джета и вектору на камеру (осевой билборд).
+                    var sx = ay * eyeZ - az * eyeY
+                    var sy = az * eyeX - ax * eyeZ
+                    var sz = ax * eyeY - ay * eyeX
+                    val sLen = sqrt(sx * sx + sy * sy + sz * sz)
+                    if (sLen > 1e-4f) {
+                        sx /= sLen; sy /= sLen; sz /= sLen
+                    } else {
+                        sx = 1f; sy = 0f; sz = 0f
+                    }
+                    val jetHalfLen = (starRadius * 5.6f).coerceAtMost(2.35f)
+                    val jetMaxHalfWidth = (starRadius * 0.92f).coerceAtMost(0.42f)
+                    GLES30.glEnable(GLES30.GL_BLEND)
+                    GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+                    GLES30.glDepthMask(false)
+                    GLES30.glDisable(GLES30.GL_CULL_FACE)
+                    GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+                    progs.pulsarJet.use()
+                    progs.pulsarJet.setMat4("uViewProj", vpMatrix)
+                    progs.pulsarJet.setVec3("uCenter", 0f, 0f, 0f)
+                    progs.pulsarJet.setVec3("uAxisX", sx, sy, sz)
+                    progs.pulsarJet.setVec3("uAxisY", ax, ay, az)
+                    progs.pulsarJet.setFloat("uSizeX", jetMaxHalfWidth)
+                    progs.pulsarJet.setFloat("uSizeY", jetHalfLen)
+                    progs.pulsarJet.setVec3("uCoreColor", starProfile.coreColor.r, starProfile.coreColor.g, starProfile.coreColor.b)
+                    progs.pulsarJet.setVec3("uOuterColor", starProfile.midCoronaColor.r, starProfile.midCoronaColor.g, starProfile.midCoronaColor.b)
+                    progs.pulsarJet.setFloat("uAlpha", 0.62f * starVisibility * (0.45f + 0.55f * closeZoomFactor))
+                    progs.pulsarJet.setFloat("uTime", starTimeSec)
+                    meshCache.get(MeshKeys.QUAD).draw()
+                    GLES30.glEnable(GLES30.GL_CULL_FACE)
+                }
+
+                // [V65b/V65f/V65h-1] Параметрическая 4-слойная корона с адаптацией к дистанции камеры.
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+                GLES30.glDepthMask(false)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+                drawStarCorona(floatArrayOf(0f, 0f, 0f), starRadius, starProfile)
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+                GLES30.glDepthMask(true)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            }
         }
 
         // --- Непрозрачные сферы планет ---------------------------------------
