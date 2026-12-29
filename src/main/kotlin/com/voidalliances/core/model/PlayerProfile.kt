@@ -106,5 +106,9 @@ data class PlayerProfile(
      */
     val hasDispatchedFleet: Boolean = false,
     /** [V66a-1] Профиль управляется лёгким ИИ-тиком (бот-командующий). */
-    val isAi: Boolean = false
+    val isAi: Boolean = false,
+    /** [V66a-2] Накопленный опыт Уровня Командира; `0` — уровень 1 у старых сейвов. */
+    val commanderXp: Long = 0L,
+    /** [V66a-2] Уже выданные вехи Уровня Командира (номера уровней). */
+    val claimedCommanderMilestones: Set<Int> = emptySet()
 )

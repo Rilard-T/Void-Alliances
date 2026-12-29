@@ -71,6 +71,48 @@ class SerializationRoundTripTest {
     }
 
     @Test
+    fun `V66a-2 commander intel and bidirectional route fields survive JSON round trip`() {
+        val now = 1_700_000_000_000L
+        val base = GameStateSeed.newGame(now)
+        val planet = base.planets.first()
+        val route = com.voidalliances.core.model.CargoAutoRoute(
+            id = "cargo_test",
+            fromPlanetId = "a",
+            toPlanetId = "b",
+            metalAmount = 120.0,
+            returnMetalAmount = 60.0,
+            returnGasAmount = 30.0,
+            returnCrystalAmount = 15.0,
+            reservePercent = 25
+        )
+        val intel = com.voidalliances.core.model.PlanetIntelReport(
+            planetId = planet.id,
+            systemId = planet.systemId,
+            scoutedAtMs = now,
+            ownerId = planet.ownerId,
+            hqLevel = planet.hqLevel,
+            turretLevel = 2,
+            garrison = planet.garrison,
+            stationedFleet = planet.stationedFleet
+        )
+        val state = base.copy(
+            player = base.player.copy(
+                commanderXp = 740L,
+                claimedCommanderMilestones = setOf(2, 3),
+                cargoAutoRoutes = listOf(route)
+            ),
+            planetIntel = mapOf(planet.id to intel)
+        )
+        val encoded = json.encodeToString(GameState.serializer(), state)
+        val decoded = json.decodeFromString(GameState.serializer(), encoded)
+        assertEquals(state, decoded)
+        assertEquals(740L, decoded.player.commanderXp)
+        assertEquals(setOf(2, 3), decoded.player.claimedCommanderMilestones)
+        assertEquals(route, decoded.player.cargoAutoRoutes.single())
+        assertEquals(intel, decoded.planetIntel[planet.id])
+    }
+
+    @Test
     fun `LocalAuthoritativeServer restores state after restart`() = runTest {
         val directory = Files.createTempDirectory("void-alliances-serialization").toFile()
         val file = File(directory, "state.json")

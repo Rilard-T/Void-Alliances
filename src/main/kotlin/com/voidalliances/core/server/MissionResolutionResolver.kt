@@ -7,6 +7,7 @@ import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.combat.BattleSetup
 import com.voidalliances.core.combat.CombatEngine
 import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.fleet.CargoRouteOps
 import com.voidalliances.core.fleet.FlagshipOps
 import com.voidalliances.core.fleet.FlagshipVeterancy
 import com.voidalliances.core.model.AnomalyType
@@ -27,6 +28,7 @@ import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.OrbitalMotion
 import com.voidalliances.core.model.PirateCitadel
 import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.PlanetIntelReport
 import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
@@ -34,6 +36,8 @@ import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.SpyReport
 import com.voidalliances.core.model.TroopType
+import com.voidalliances.core.progression.CommanderProgression
+import com.voidalliances.core.progression.CommanderXpSource
 import com.voidalliances.core.raid.PirateCitadelOps
 import com.voidalliances.core.tech.TechTree
 
@@ -55,6 +59,7 @@ internal class MissionTickScratch(
     val resolvedFleets: MutableList<FleetMission>,
     val flagshipLoads: MutableList<FlagshipLoad>,
     val spyReportsToAdd: MutableMap<String, SpyReport>,
+    val planetIntelToAdd: MutableMap<String, PlanetIntelReport>,
     val empireEventsToAdd: MutableList<EmpireEvent>,
     val clearedCitadels: MutableSet<String>,
     var completedOperations: Int = 0,
@@ -71,6 +76,29 @@ internal class MissionResolutionResolver(
     private val combatEngine: CombatEngine,
     private val eventId: () -> String,
 ) {
+
+    /** [V66a-2] Начисляет XP Командира и переносит вехи/события в общее состояние тика. */
+    private fun awardCommanderXp(
+        scratch: MissionTickScratch,
+        source: CommanderXpSource,
+        now: Long
+    ) {
+        val snapshot = scratch.state.copy(
+            player = scratch.player,
+            planets = scratch.planets.values.toList()
+        )
+        val beforeIds = snapshot.empireEvents.mapTo(HashSet()) { it.id }
+        val awarded = CommanderProgression.addXp(
+            snapshot,
+            CommanderProgression.xpFor(source),
+            source,
+            now,
+            eventId
+        )
+        scratch.player = awarded.player
+        awarded.planets.forEach { scratch.planets[it.id] = it }
+        scratch.empireEventsToAdd += awarded.empireEvents.filter { it.id !in beforeIds }
+    }
 
     fun resolveMissions(scratch: MissionTickScratch) {
         val state = scratch.state
@@ -248,6 +276,28 @@ internal class MissionResolutionResolver(
             )
             return
         }
+        if (home != null && !homeIsOurs) {
+            // [V66a-2] Домашняя точка A потеряна на обратном плече: груз
+            // сохраняется, маршрут уходит в мягкую паузу с понятной записью.
+            val autoRoute = scratch.player.cargoAutoRoutes.firstOrNull {
+                it.activeMissionId == mission.missionId
+            }
+            if (autoRoute != null && autoRoute.pausedReason != CargoRouteOps.PAUSE_TARGET_CAPTURED) {
+                scratch.player = CargoRouteOps.pauseRoute(
+                    scratch.player,
+                    autoRoute.id,
+                    CargoRouteOps.PAUSE_TARGET_CAPTURED
+                )
+                scratch.empireEventsToAdd += EmpireEvent(
+                    id = eventId(),
+                    timestamp = now,
+                    kind = EmpireEventKind.TRANSPORT_COMPLETED,
+                    title = "АВТОРАЗВОРОТ: ${home.name.uppercase()}",
+                    detail = "Точка A потеряна · груз сохранён · маршрут приостановлен",
+                    planetId = (berth ?: home).id
+                )
+            }
+        }
         val landing = if (homeIsOurs) home else berth
         if (landing != null) {
             val returningCarrier = FlagshipOps.carrierOf(mission.ships)
@@ -402,6 +452,8 @@ internal class MissionResolutionResolver(
             ).player
             scratch.clearedCitadels += citadel.id
             scratch.completedOperations++
+            awardCommanderXp(scratch, CommanderXpSource.BATTLE_PARTICIPATION, now)
+            awardCommanderXp(scratch, CommanderXpSource.BATTLE_VICTORY, now)
             scratch.empireEventsToAdd += EmpireEvent(
                 id = eventId(),
                 timestamp = now,
@@ -412,6 +464,7 @@ internal class MissionResolutionResolver(
                 battleId = report.battleId
             )
         } else {
+            awardCommanderXp(scratch, CommanderXpSource.BATTLE_PARTICIPATION, now)
             // Поражение: флагман уходит аварийным варпом, цитадель остаётся.
             val battleSnapshot = state.copy(planets = planets.values.toList(), player = scratch.player)
             val warp = FlagshipOps.applyEmergencyWarp(
@@ -504,6 +557,11 @@ internal class MissionResolutionResolver(
             )
             anomalies.remove(targetAnomaly.id)
             scratch.completedOperations++
+            awardCommanderXp(
+                scratch,
+                if (targetAnomaly.type == AnomalyType.GAS_ANOMALY) CommanderXpSource.GAS_ANOMALY else CommanderXpSource.BATTLE_VICTORY,
+                now
+            )
             scratch.empireEventsToAdd += EmpireEvent(
                 id = eventId(),
                 timestamp = now,
@@ -626,6 +684,8 @@ internal class MissionResolutionResolver(
             // Успешный рейд «закрывает» точку: она одноразовая.
             anomalies.remove(targetAnomaly.id)
             scratch.completedOperations++
+            awardCommanderXp(scratch, CommanderXpSource.BATTLE_PARTICIPATION, now)
+            awardCommanderXp(scratch, CommanderXpSource.BATTLE_VICTORY, now)
             rollCosmeticDrop(targetAnomaly, seed)?.let { scratch.ownedCosmetics += it }
             val lootDetailParts = buildList {
                 add("ПОБЕДА")
@@ -645,6 +705,7 @@ internal class MissionResolutionResolver(
                 anomalyId = targetAnomaly.id
             )
         } else {
+            awardCommanderXp(scratch, CommanderXpSource.BATTLE_PARTICIPATION, now)
             scratch.empireEventsToAdd += EmpireEvent(
                 id = eventId(),
                 timestamp = now,
@@ -784,7 +845,11 @@ internal class MissionResolutionResolver(
         val now = scratch.now
         val planets = scratch.planets
 
-        if (targetPlanet.ownerId == null && targetPlanet.isColonizable) {
+        val colonyLimit = CommanderProgression.maxColoniesForLevel(
+            CommanderProgression.levelForXp(scratch.player.commanderXp)
+        )
+        val colonyCount = scratch.planets.values.count { it.ownerId == state.player.id }
+        if (targetPlanet.ownerId == null && targetPlanet.isColonizable && colonyCount < colonyLimit) {
             // На новой колонии остаются только высаженные войска и
             // груз: корабли (и транспорты, и боевой эскорт) не
             // пропадают, а возвращаются на базу своим ходом.
@@ -839,6 +904,9 @@ internal class MissionResolutionResolver(
         val originScannerLevel = originPlanet?.slots
             ?.filter { it.type == BuildingType.SCANNER }
             ?.maxOfOrNull { it.level } ?: 0
+        val orbitalDefenseLevel = targetPlanet.slots
+            .filter { it.type == BuildingType.ORBITAL_DEFENSE }
+            .maxOfOrNull { it.level } ?: 0
         scratch.spyReportsToAdd[targetPlanet.id] = SpyReport(
             planetId = targetPlanet.id,
             systemId = targetPlanet.systemId,
@@ -847,12 +915,26 @@ internal class MissionResolutionResolver(
             hqLevel = targetPlanet.hqLevel,
             garrison = targetPlanet.garrison,
             stationedFleet = targetPlanet.stationedFleet,
-            orbitalDefenseLevel = targetPlanet.slots
-                .firstOrNull { it.type == BuildingType.ORBITAL_DEFENSE }?.level ?: 0,
+            orbitalDefenseLevel = orbitalDefenseLevel,
+            resources = targetPlanet.resources,
+            scannerLevel = originScannerLevel
+        )
+        // [V66a-2] Тактический снимок для GOFA-модели разведки.
+        scratch.planetIntelToAdd[targetPlanet.id] = PlanetIntelReport(
+            planetId = targetPlanet.id,
+            systemId = targetPlanet.systemId,
+            scoutedAtMs = now,
+            ownerId = targetPlanet.ownerId,
+            hqLevel = targetPlanet.hqLevel,
+            turretLevel = orbitalDefenseLevel,
+            orbitalDefenseLevel = orbitalDefenseLevel,
+            garrison = targetPlanet.garrison,
+            stationedFleet = targetPlanet.stationedFleet,
             resources = targetPlanet.resources,
             scannerLevel = originScannerLevel
         )
         scratch.player = scratch.player.copy(stellarCredits = scratch.player.stellarCredits + 50L)
+        awardCommanderXp(scratch, CommanderXpSource.RECON, now)
         scratch.empireEventsToAdd += EmpireEvent(
             id = eventId(),
             timestamp = now,
@@ -884,11 +966,11 @@ internal class MissionResolutionResolver(
             // Авто-маршрут работает челноком: груз выгружается, а
             // транспорты сразу идут порожняком домой. Ручной рейс
             // по-прежнему остаётся на планете назначения.
-            val autoRoute = scratch.player.cargoAutoRoutes.any {
+            val autoRoute = scratch.player.cargoAutoRoutes.firstOrNull {
                 it.activeMissionId == orbitMission.missionId
             }
-            val delivered = targetPlanet.copy(
-                stationedFleet = if (autoRoute) {
+            var delivered = targetPlanet.copy(
+                stationedFleet = if (autoRoute != null) {
                     targetPlanet.stationedFleet
                 } else {
                     mergeShips(targetPlanet.stationedFleet, orbitMission.ships)
@@ -896,6 +978,23 @@ internal class MissionResolutionResolver(
                 garrison = mergeTroops(targetPlanet.garrison, orbitMission.troops),
                 resources = targetPlanet.resources + orbitMission.cargo
             )
+            // [V66a-2] Обратный груз B -> A: сначала выгрузка A -> B, затем
+            // погрузка обратного груза с B с тем же резервом склада.
+            var returnLoad = Resources.ZERO
+            if (autoRoute != null && autoRoute.returnRequestedCargo.totalUnits > Resources.EPSILON) {
+                val capacity = orbitMission.ships.entries.sumOf { (ship, count) ->
+                    ship.stats.cargoCapacity * count
+                }
+                returnLoad = CargoRouteOps.loadReturnFor(
+                    route = autoRoute,
+                    stock = delivered.resources,
+                    capacity = capacity,
+                    storageCapacity = Economy.storageCapacity(targetPlanet)
+                )
+                if (returnLoad.totalUnits > Resources.EPSILON) {
+                    delivered = delivered.copy(resources = delivered.resources - returnLoad)
+                }
+            }
             planets[targetPlanet.id] = delivered
             val tradeHubLevel = targetPlanet.slots
                 .filter { it.type == BuildingType.TRADE_HUB }
@@ -911,7 +1010,7 @@ internal class MissionResolutionResolver(
                 detail = transportCompletedDetail(orbitMission.cargo, tradeHubLevel),
                 planetId = targetPlanet.id
             )
-            if (autoRoute) {
+            if (autoRoute != null) {
                 scheduleReturn(
                     scratch,
                     orbitMission,
@@ -919,10 +1018,30 @@ internal class MissionResolutionResolver(
                     emptyMap(),
                     targetPlanet.systemId,
                     targetPlanet.orbit,
-                    cargoReturn = Resources.ZERO
+                    cargoReturn = returnLoad
                 )
             }
         } else {
+            // [V66a-2] Безопасный авторазворот: цель в пути сменила владельца.
+            // Груз не отдаётся врагу, маршрут уходит в паузу с причиной.
+            val autoRoute = scratch.player.cargoAutoRoutes.firstOrNull {
+                it.activeMissionId == orbitMission.missionId
+            }
+            if (autoRoute != null) {
+                scratch.player = CargoRouteOps.pauseRoute(
+                    scratch.player,
+                    autoRoute.id,
+                    CargoRouteOps.PAUSE_TARGET_CAPTURED
+                )
+                scratch.empireEventsToAdd += EmpireEvent(
+                    id = eventId(),
+                    timestamp = now,
+                    kind = EmpireEventKind.TRANSPORT_COMPLETED,
+                    title = "АВТОРАЗВОРОТ: ${targetPlanet.name.uppercase()}",
+                    detail = "Цель потеряна · груз сохранён · маршрут приостановлен",
+                    planetId = orbitMission.originPlanetId
+                )
+            }
             scheduleReturn(
                 scratch,
                 orbitMission,
@@ -1021,6 +1140,11 @@ internal class MissionResolutionResolver(
             }
         }
         scratch.reports += report
+        // [V66a-2] Опыт Командира: участие в бою и победа.
+        awardCommanderXp(scratch, CommanderXpSource.BATTLE_PARTICIPATION, now)
+        if (report.winnerId == state.player.id) {
+            awardCommanderXp(scratch, CommanderXpSource.BATTLE_VICTORY, now)
+        }
         // Опыт флагмана: захват планеты весит больше простой победы.
         if (report.winnerId == state.player.id) {
             scratch.completedOperations++

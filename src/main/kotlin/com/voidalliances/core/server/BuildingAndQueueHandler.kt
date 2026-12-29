@@ -8,6 +8,8 @@ import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.DailyTaskKind
 import com.voidalliances.core.model.EmpireEvent
 import com.voidalliances.core.model.EmpireEventKind
+import com.voidalliances.core.progression.CommanderProgression
+import com.voidalliances.core.progression.CommanderXpSource
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
 import com.voidalliances.core.model.GameState
@@ -176,7 +178,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
      * Стоимость — половина стоимости текущего уровня здания со склада
      * планеты; после ремонта здание снова работает в полную силу и апгрейдится.
      */
-    suspend fun repairBuilding(planetId: String, slotId: Int): GameState = ctx.mutate { current, _ ->
+    suspend fun repairBuilding(planetId: String, slotId: Int): GameState = ctx.mutate { current, now ->
         val planet = current.requireOwnedPlanet(planetId)
         val slot = planet.slot(slotId)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует на планете $planetId")
@@ -205,7 +207,14 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
                 }
             }
         )
-        current.replacePlanet(updated)
+        // [V66a-2] Базовый XP за ремонт повреждённого трофейного здания.
+        CommanderProgression.addXp(
+            current.replacePlanet(updated),
+            CommanderProgression.xpFor(CommanderXpSource.BUILDING_REPAIR),
+            CommanderXpSource.BUILDING_REPAIR,
+            now,
+            ctx.eventId
+        )
     }
 
     /**
@@ -242,7 +251,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
                 }
             }
         )
-        current.replacePlanet(updated).copy(
+        val repaired = current.replacePlanet(updated).copy(
             empireEvents = current.empireEvents + EmpireEvent(
                 id = ctx.eventId(),
                 timestamp = now,
@@ -251,6 +260,14 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
                 detail = "ЗДАНИЙ ВОССТАНОВЛЕНО: $damagedCount",
                 planetId = planet.id
             )
+        )
+        // [V66a-2] XP за ремонт трофейных зданий (по одной награде на здание).
+        CommanderProgression.addXp(
+            repaired,
+            CommanderProgression.xpFor(CommanderXpSource.BUILDING_REPAIR) * damagedCount.coerceAtLeast(1),
+            CommanderXpSource.BUILDING_REPAIR,
+            now,
+            ctx.eventId
         )
     }
 
@@ -289,7 +306,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
             }
         )
         val slotType = planet.slot(slotId)?.type
-        current
+        val completed = current
             .replacePlanet(updatedPlanet)
             .copy(player = current.player.copy(voidCores = current.player.voidCores - coreCost))
             .copy(empireEvents = current.empireEvents + EmpireEvent(
@@ -300,6 +317,14 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
                 detail = "УР.${(planet.slot(slotId)?.level ?: 0) + 1}",
                 planetId = planetId
             ))
+        // [V66a-2] Ровно базовый XP события; ускорение за VC бонуса не даёт.
+        CommanderProgression.addXp(
+            completed,
+            CommanderProgression.xpFor(CommanderXpSource.BUILDING_COMPLETE, speedupWithVc = true),
+            CommanderXpSource.BUILDING_COMPLETE,
+            now,
+            ctx.eventId
+        )
     }
 
     suspend fun buildShips(

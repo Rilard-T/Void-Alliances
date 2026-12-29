@@ -4,6 +4,7 @@ import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.ScoutFreshness
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
@@ -34,8 +35,14 @@ data class CombatOddsEstimate(
     val defenderPower: Double,
     val ratio: Double,
     val verdict: CombatOddsVerdict,
-    val advice: String
-)
+    val advice: String,
+    /** [V66a-2] Свежесть разведданных, на которых построен прогноз. */
+    val intelFreshness: ScoutFreshness = ScoutFreshness.FRESH
+) {
+    /** [V66a-2] Прогноз без разведки: нужна тактическая разведка. */
+    val requiresRecon: Boolean
+        get() = intelFreshness == ScoutFreshness.NONE
+}
 
 /**
  * Чистый калькулятор шансов боя до вылета.
@@ -125,7 +132,8 @@ object CombatOddsRules {
         defenderFaction: Faction,
         attackerTech: TechTreeState = TechTreeState(),
         defenderTech: TechTreeState = TechTreeState(),
-        defenderDefenseMultiplier: Double = 1.0
+        defenderDefenseMultiplier: Double = 1.0,
+        scoutFreshness: ScoutFreshness = ScoutFreshness.FRESH
     ): CombatOddsEstimate {
         if (!planet.isCapturable) {
             return CombatOddsEstimate(
@@ -158,13 +166,39 @@ object CombatOddsRules {
                 "Не хватает десанта против гарнизона защитника."
             else -> adviceFor(verdict)
         }
-        return CombatOddsEstimate(
+        val estimate = CombatOddsEstimate(
             attackerPower = attackerPower,
             defenderPower = defenderPower,
             ratio = ratio,
             verdict = verdict,
             advice = advice
         )
+        return applyScoutIntel(estimate, scoutFreshness)
+    }
+
+    /**
+     * [V66a-2] Учитывает свежесть разведки в готовом прогнозе боя.
+     *
+     * При [ScoutFreshness.NONE] прогноз явно требует разведку, при устаревших
+     * данных добавляет предупреждение. Существующие вызовы не меняются.
+     */
+    fun applyScoutIntel(
+        estimate: CombatOddsEstimate,
+        freshness: ScoutFreshness
+    ): CombatOddsEstimate = when (freshness) {
+        ScoutFreshness.NONE -> estimate.copy(
+            intelFreshness = ScoutFreshness.NONE,
+            advice = "Нужна разведка: точный состав обороны неизвестен. Отправьте разведку на планету."
+        )
+        ScoutFreshness.STALE -> estimate.copy(
+            intelFreshness = ScoutFreshness.STALE,
+            advice = estimate.advice + " Данные разведки устарели: обновите разведку."
+        )
+        ScoutFreshness.AGING -> estimate.copy(
+            intelFreshness = ScoutFreshness.AGING,
+            advice = estimate.advice + " Данные разведки устаревают: обновите разведку."
+        )
+        ScoutFreshness.FRESH -> estimate.copy(intelFreshness = ScoutFreshness.FRESH)
     }
 
     private fun ratioOf(attackerPower: Double, defenderPower: Double): Double {

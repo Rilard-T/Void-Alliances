@@ -249,6 +249,19 @@ data class BalanceConfig(
             val bonus = if (hasCommandTech) commandTechBonus.coerceAtLeast(0) else 0
             return (base + bonus).coerceAtMost(absoluteMax.coerceAtLeast(base))
         }
+
+        /** [V66a-2] Лимит от Уровня Командира: плавный рост 1..[absoluteMax]. */
+        fun commanderLimitFor(commanderLevel: Int): Int = when {
+            commanderLevel >= 12 -> absoluteMax.coerceAtLeast(1)
+            commanderLevel >= 8 -> 4
+            commanderLevel >= 5 -> 3
+            commanderLevel >= 3 -> 2
+            else -> 1
+        }.coerceIn(1, absoluteMax.coerceAtLeast(1))
+
+        /** [V66a-2] Итоговый лимит: лучшее из правил ШТАБА и Уровня Командира. */
+        fun combinedLimitFor(maxHqLevel: Int, hasCommandTech: Boolean, commanderLevel: Int): Int =
+            maxOf(limitFor(maxHqLevel, hasCommandTech), commanderLimitFor(commanderLevel))
     }
 
     /**

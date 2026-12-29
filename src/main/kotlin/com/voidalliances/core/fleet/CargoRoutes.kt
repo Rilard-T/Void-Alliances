@@ -1,15 +1,18 @@
 package com.voidalliances.core.fleet
 
+import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.CargoAutoRoute
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.net.LaunchFleetRequest
+import com.voidalliances.core.progression.CommanderProgression
 
 /**
  * Авто-маршруты грузовых транспортов между своими колониями.
@@ -28,6 +31,8 @@ object CargoRouteOps {
     const val PAUSE_LOW_STOCK: String = "Недостаточно ресурсов на складе"
     const val PAUSE_COLONY_LOST: String = "Колония потеряна"
     const val PAUSE_MANUAL: String = "Приостановлен вручную"
+    const val PAUSE_TARGET_CAPTURED: String = "Цель потеряна — маршрут приостановлен, груз возвращён"
+    const val MAX_RESERVE_PERCENT: Int = 50
 
     /** Максимальный ШТАБ среди колоний игрока. */
     fun maxHqLevel(state: GameState): Int =
@@ -39,14 +44,65 @@ object CargoRouteOps {
         return state.techTree.completed.any { it in ids }
     }
 
-    /** Текущий лимит авто-маршрутов профиля. */
-    fun limitFor(state: GameState): Int =
-        state.balanceConfig.cargoRoutes.limitFor(maxHqLevel(state), hasLogisticsTech(state))
+    /**
+     * Текущий лимит авто-маршрутов профиля.
+     *
+     * [V66a-2] Учитывает и старые правила ШТАБА/технологии, и рост от Уровня
+     * Командира: берётся лучший из двух лимитов.
+     */
+    fun limitFor(state: GameState): Int {
+        val base = state.balanceConfig.cargoRoutes.limitFor(maxHqLevel(state), hasLogisticsTech(state))
+        val byLevel = CommanderProgression.maxAutoRoutesForLevel(CommanderProgression.level(state))
+        return maxOf(base, byLevel)
+    }
+
+    /**
+     * [V66a-2] Резерв от вместимости склада по [CargoAutoRoute.reservePercent].
+     *
+     * Формула детерминирована: `ёмкость склада * reservePercent / 100`.
+     * Итоговый резерв по каждому ресурсу — максимум из явного `keepReserve*` и
+     * доли от ёмкости. Поэтому колония-донор никогда не осушается ниже резерва.
+     */
+    fun capacityReserve(route: CargoAutoRoute, storageCapacity: Double): Resources {
+        val percent = route.reservePercent.coerceIn(0, MAX_RESERVE_PERCENT)
+        val share = storageCapacity.coerceAtLeast(0.0) * percent / 100.0
+        val explicit = route.reserveCargo
+        return Resources(
+            metal = maxOf(explicit.metal, share),
+            gas = maxOf(explicit.gas, share),
+            crystals = maxOf(explicit.crystals, share)
+        )
+    }
+
+    private fun loadCargo(
+        wanted: Resources,
+        reserve: Resources,
+        stock: Resources,
+        capacity: Double
+    ): Resources {
+        val available = Resources(
+            metal = (minOf(wanted.metal, stock.metal - reserve.metal)).coerceAtLeast(0.0),
+            gas = (minOf(wanted.gas, stock.gas - reserve.gas)).coerceAtLeast(0.0),
+            crystals = (minOf(wanted.crystals, stock.crystals - reserve.crystals)).coerceAtLeast(0.0)
+        )
+        val total = available.totalUnits
+        if (total <= Resources.EPSILON || capacity <= Resources.EPSILON) return Resources.ZERO
+        val factor = if (total > capacity) capacity / total else 1.0
+        return Resources(
+            metal = available.metal * factor,
+            gas = available.gas * factor,
+            crystals = available.crystals * factor
+        )
+    }
 
     /** Сколько ресурсов склад может отдать сверх резерва маршрута. */
-    fun availableCargo(route: CargoAutoRoute, stock: Resources): Resources {
+    fun availableCargo(
+        route: CargoAutoRoute,
+        stock: Resources,
+        storageCapacity: Double = 0.0
+    ): Resources {
         val wanted = route.requestedCargo
-        val reserve = route.reserveCargo
+        val reserve = capacityReserve(route, storageCapacity)
         return Resources(
             metal = (minOf(wanted.metal, stock.metal - reserve.metal)).coerceAtLeast(0.0),
             gas = (minOf(wanted.gas, stock.gas - reserve.gas)).coerceAtLeast(0.0),
@@ -59,17 +115,33 @@ object CargoRouteOps {
      * Если груз не влезает целиком, все ресурсы уменьшаются пропорционально —
      * так ни один ресурс не вытесняет остальные при постоянном порядке.
      */
-    fun loadFor(route: CargoAutoRoute, stock: Resources, capacity: Double): Resources {
-        val available = availableCargo(route, stock)
-        val total = available.totalUnits
-        if (total <= Resources.EPSILON || capacity <= Resources.EPSILON) return Resources.ZERO
-        val factor = if (total > capacity) capacity / total else 1.0
-        return Resources(
-            metal = available.metal * factor,
-            gas = available.gas * factor,
-            crystals = available.crystals * factor
-        )
+    fun loadFor(
+        route: CargoAutoRoute,
+        stock: Resources,
+        capacity: Double,
+        storageCapacity: Double = 0.0
+    ): Resources {
+        val reserve = capacityReserve(route, storageCapacity)
+        return loadCargoFor(route.requestedCargo, reserve, stock, capacity)
     }
+
+    /** [V66a-2] Загрузка обратного груза B -> A с тем же резервом. */
+    fun loadReturnFor(
+        route: CargoAutoRoute,
+        stock: Resources,
+        capacity: Double,
+        storageCapacity: Double = 0.0
+    ): Resources {
+        val reserve = capacityReserve(route, storageCapacity)
+        return loadCargoFor(route.returnRequestedCargo, reserve, stock, capacity)
+    }
+
+    private fun loadCargoFor(
+        wanted: Resources,
+        reserve: Resources,
+        stock: Resources,
+        capacity: Double
+    ): Resources = loadCargo(wanted, reserve, stock, capacity)
 
     /**
      * Создание маршрута: обе колонии свои и различаются, лимит соблюдён,
@@ -85,8 +157,18 @@ object CargoRouteOps {
         keepReserveMetal: Double = 0.0,
         keepReserveGas: Double = 0.0,
         keepReserveCrystals: Double = 0.0,
+        returnMetalAmount: Double = 0.0,
+        returnGasAmount: Double = 0.0,
+        returnCrystalAmount: Double = 0.0,
+        reservePercent: Int = 0,
         now: Long = state.serverTimestamp
     ): GameState {
+        if (reservePercent !in 0..MAX_RESERVE_PERCENT) {
+            throw GameException(
+                GameErrorCode.INVALID_REQUEST,
+                "Резерв маршрута должен быть от 0 до $MAX_RESERVE_PERCENT% от вместимости склада"
+            )
+        }
         val from = state.planets.firstOrNull { it.id == fromPlanetId }
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Планета отправления не найдена")
         val to = state.planets.firstOrNull { it.id == toPlanetId }
@@ -118,7 +200,11 @@ object CargoRouteOps {
             enabled = true,
             pausedReason = null,
             lastRunAtMs = 0L,
-            activeMissionId = null
+            activeMissionId = null,
+            returnMetalAmount = returnMetalAmount.coerceAtLeast(0.0),
+            returnGasAmount = returnGasAmount.coerceAtLeast(0.0),
+            returnCrystalAmount = returnCrystalAmount.coerceAtLeast(0.0),
+            reservePercent = reservePercent.coerceIn(0, MAX_RESERVE_PERCENT)
         )
         if (!route.hasCargoRequest) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Задайте ненулевой груз для авто-маршрута")
@@ -251,7 +337,7 @@ object CargoRouteOps {
                 continue
             }
             val capacity = FleetLoadout.cargoCapacity(cargoShips)
-            val load = loadFor(fresh, from.resources, capacity)
+            val load = loadFor(fresh, from.resources, capacity, Economy.storageCapacity(from))
             if (load.totalUnits <= Resources.EPSILON) {
                 current = replaceRoute(current, fresh.copy(pausedReason = PAUSE_LOW_STOCK))
                 continue
@@ -289,6 +375,14 @@ object CargoRouteOps {
         }
         return current
     }
+
+    /** [V66a-2] Мягкая пауза маршрута (без выброса исключения). */
+    fun pauseRoute(player: PlayerProfile, routeId: String, reason: String): PlayerProfile =
+        player.copy(
+            cargoAutoRoutes = player.cargoAutoRoutes.map { route ->
+                if (route.id == routeId) route.copy(enabled = false, pausedReason = reason) else route
+            }
+        )
 
     private fun replaceRoute(state: GameState, route: CargoAutoRoute): GameState =
         state.copy(

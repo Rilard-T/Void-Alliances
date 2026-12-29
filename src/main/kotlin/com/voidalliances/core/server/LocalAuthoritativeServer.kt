@@ -475,6 +475,34 @@ class LocalAuthoritativeServer(
         keepReserveCrystals
     )
 
+    override suspend fun createBidirectionalCargoAutoRoute(
+        fromPlanetId: String,
+        toPlanetId: String,
+        metalAmount: Double,
+        gasAmount: Double,
+        crystalsAmount: Double,
+        keepReserveMetal: Double,
+        keepReserveGas: Double,
+        keepReserveCrystals: Double,
+        returnMetalAmount: Double,
+        returnGasAmount: Double,
+        returnCrystalAmount: Double,
+        reservePercent: Int
+    ): GameState = economyAndLogisticsHandler.createBidirectionalCargoAutoRoute(
+        fromPlanetId = fromPlanetId,
+        toPlanetId = toPlanetId,
+        metalAmount = metalAmount,
+        gasAmount = gasAmount,
+        crystalsAmount = crystalsAmount,
+        keepReserveMetal = keepReserveMetal,
+        keepReserveGas = keepReserveGas,
+        keepReserveCrystals = keepReserveCrystals,
+        returnMetalAmount = returnMetalAmount,
+        returnGasAmount = returnGasAmount,
+        returnCrystalAmount = returnCrystalAmount,
+        reservePercent = reservePercent
+    )
+
     override suspend fun toggleCargoAutoRoute(routeId: String, enabled: Boolean): GameState =
         economyAndLogisticsHandler.toggleCargoAutoRoute(routeId, enabled)
 

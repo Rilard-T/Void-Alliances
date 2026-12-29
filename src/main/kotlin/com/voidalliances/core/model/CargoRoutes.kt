@@ -17,6 +17,8 @@ import kotlinx.serialization.Serializable
  * @property pausedReason понятная русская причина мягкой паузы; `null` — паузы нет.
  * @property lastRunAtMs игровое время последнего запуска рейса.
  * @property activeMissionId id незавершённой транспортной миссии этого маршрута.
+ * @property returnMetalAmount [V66a-2] обратный груз B -> A (0 — порожняком).
+ * @property reservePercent [V66a-2] неприкосновенный резерв в % от вместимости склада (0..50).
  */
 @Serializable
 data class CargoAutoRoute(
@@ -32,7 +34,15 @@ data class CargoAutoRoute(
     val enabled: Boolean = true,
     val pausedReason: String? = null,
     val lastRunAtMs: Long = 0L,
-    val activeMissionId: String? = null
+    val activeMissionId: String? = null,
+    /** [V66a-2] Обратный груз B -> A: металл. */
+    val returnMetalAmount: Double = 0.0,
+    /** [V66a-2] Обратный груз B -> A: газ. */
+    val returnGasAmount: Double = 0.0,
+    /** [V66a-2] Обратный груз B -> A: кристаллы. */
+    val returnCrystalAmount: Double = 0.0,
+    /** [V66a-2] Оставлять резерв, % от вместимости склада (0..50). */
+    val reservePercent: Int = 0
 ) {
     /** Запрошенный за рейс груз. */
     val requestedCargo: Resources
@@ -49,6 +59,22 @@ data class CargoAutoRoute(
             gas = keepReserveGas.coerceAtLeast(0.0),
             crystals = keepReserveCrystal.coerceAtLeast(0.0)
         )
+
+    /** [V66a-2] Запрошенный обратный груз B -> A. */
+    val returnRequestedCargo: Resources
+        get() = Resources(
+            metal = returnMetalAmount.coerceAtLeast(0.0),
+            gas = returnGasAmount.coerceAtLeast(0.0),
+            crystals = returnCrystalAmount.coerceAtLeast(0.0)
+        )
+
+    /** [V66a-2] Альбом обратного груза B -> A. */
+    val returnCargo: Resources
+        get() = returnRequestedCargo
+
+    /** Маршрут на мягкой паузе (вручную или сервером). */
+    val paused: Boolean
+        get() = !enabled || pausedReason != null
 
     /** У маршрута есть что вывозить. */
     val hasCargoRequest: Boolean

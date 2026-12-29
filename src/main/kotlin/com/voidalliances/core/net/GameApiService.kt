@@ -218,6 +218,34 @@ interface GameApiService {
         keepReserveCrystals: Double = 0.0
     ): GameState = getPlayerState()
 
+    /**
+     * [V66a-2] Создать двусторонний авто-маршрут A <-> B с обратным грузом
+     * и резервом склада. Базовая реализация безопасна для старых транспортов.
+     */
+    suspend fun createBidirectionalCargoAutoRoute(
+        fromPlanetId: String,
+        toPlanetId: String,
+        metalAmount: Double,
+        gasAmount: Double,
+        crystalsAmount: Double,
+        keepReserveMetal: Double = 0.0,
+        keepReserveGas: Double = 0.0,
+        keepReserveCrystals: Double = 0.0,
+        returnMetalAmount: Double = 0.0,
+        returnGasAmount: Double = 0.0,
+        returnCrystalAmount: Double = 0.0,
+        reservePercent: Int = 0
+    ): GameState = createCargoAutoRoute(
+        fromPlanetId = fromPlanetId,
+        toPlanetId = toPlanetId,
+        metalAmount = metalAmount,
+        gasAmount = gasAmount,
+        crystalsAmount = crystalsAmount,
+        keepReserveMetal = keepReserveMetal,
+        keepReserveGas = keepReserveGas,
+        keepReserveCrystals = keepReserveCrystals
+    )
+
     /** Включить или приостановить авто-маршрут грузового транспорта. */
     suspend fun toggleCargoAutoRoute(routeId: String, enabled: Boolean): GameState = getPlayerState()
 

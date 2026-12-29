@@ -24,6 +24,7 @@ import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.progression.CommanderProgression
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
@@ -662,6 +663,16 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                         }
                         if (targetPlanet.ownerId != null) {
                             throw GameException(GameErrorCode.INVALID_REQUEST, "Колонизировать можно только нейтральную планету")
+                        }
+                        // [V66a-2] Бесплатная колонизация, но не сверх лимита Уровня Командира.
+                        val level = CommanderProgression.level(current)
+                        val colonyLimit = CommanderProgression.maxColoniesForLevel(level)
+                        val colonyCount = current.ownedPlanets().size
+                        if (colonyCount >= colonyLimit) {
+                            throw GameException(
+                                GameErrorCode.INVALID_REQUEST,
+                                "Достигнут лимит колоний ($colonyCount/$colonyLimit) — повысьте Уровень Командира"
+                            )
                         }
                     }
                     MissionType.DEPLOY -> {

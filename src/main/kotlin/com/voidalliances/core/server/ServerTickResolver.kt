@@ -23,6 +23,8 @@ import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopBuildOrder
 import com.voidalliances.core.net.LaunchFleetRequest
 import com.voidalliances.core.offline.OfflineProgress
+import com.voidalliances.core.progression.CommanderProgression
+import com.voidalliances.core.progression.CommanderXpSource
 import com.voidalliances.core.raid.ActiveRaid
 import com.voidalliances.core.raid.PirateCitadelOps
 import com.voidalliances.core.tech.TechTree
@@ -112,6 +114,7 @@ internal class ServerTickResolver(
             resolvedFleets = mutableListOf(),
             flagshipLoads = state.flagshipLoads.toMutableList(),
             spyReportsToAdd = mutableMapOf(),
+            planetIntelToAdd = mutableMapOf(),
             empireEventsToAdd = mutableListOf(),
             clearedCitadels = mutableSetOf(),
         )
@@ -119,7 +122,7 @@ internal class ServerTickResolver(
         player = scratch.player
 
         // Журнал событий: завершение строек/найма по таймерам.
-        appendCompletionEvents(state, planets, now, scratch.empireEventsToAdd)
+        val completedBuildings = appendCompletionEvents(state, planets, now, scratch.empireEventsToAdd)
 
         // Пассивная генерация: редкий спавн без сканера, с кулдауном,
         // вероятностью и лимитом активных событий на систему.
@@ -166,6 +169,7 @@ internal class ServerTickResolver(
             ensuredDailyBoard
         }
 
+        val advancedTechTree = TechTree.advance(state.techTree, now, state.worldSeed)
         val advanced = state.copy(
             player = player,
             planets = updatedPlanetsList,
@@ -175,6 +179,7 @@ internal class ServerTickResolver(
             ownedCosmetics = ownedCosmetics,
             battleReports = reports.takeLast(LocalAuthoritativeServer.MAX_BATTLE_REPORTS),
             spyReports = state.spyReports + scratch.spyReportsToAdd,
+            planetIntel = state.planetIntel + scratch.planetIntelToAdd,
             empireEvents = (state.empireEvents + uniqueNewEvents).takeLast(80),
             serverTimestamp = now,
             timeScale = scale,
@@ -195,17 +200,38 @@ internal class ServerTickResolver(
             ),
             dailyContractBoard = updatedDailyBoard,
             // Дерево технологий: завершение текущего исследования при догоне.
-            techTree = TechTree.advance(state.techTree, now, state.worldSeed),
+            techTree = advancedTechTree,
             // Зачищенные цитадели уходят из мира и больше не спавнятся (история ограничена 64 ID).
             pirateCitadels = state.pirateCitadels.filterNot { it.id in scratch.clearedCitadels },
             clearedCitadelIds = boundedClearedCitadels,
             deepScanCooldowns = activeScanCooldowns,
             warpBeacons = warpBeacons
         )
+        // [V66a-2] Опыт Командира за естественные завершения строек и исследований.
+        var progressed = advanced
+        if (completedBuildings > 0) {
+            progressed = CommanderProgression.addXp(
+                progressed,
+                CommanderProgression.xpFor(CommanderXpSource.BUILDING_COMPLETE) * completedBuildings,
+                CommanderXpSource.BUILDING_COMPLETE,
+                now,
+                eventId
+            )
+        }
+        val newTechs = advancedTechTree.completed - state.techTree.completed
+        newTechs.sorted().forEach { _ ->
+            progressed = CommanderProgression.addXp(
+                progressed,
+                CommanderProgression.xpFor(CommanderXpSource.TECH_COMPLETE),
+                CommanderXpSource.TECH_COMPLETE,
+                now,
+                eventId
+            )
+        }
         // Авто-маршруты грузовых транспортов: детерминированный тик после
         // обработки миссий, чтобы челнок сначала вернулся домой, а уже потом
         // запускался следующий рейс.
-        val withCargoRoutes = CargoRouteOps.tick(advanced, now) { snapshot, request ->
+        val withCargoRoutes = CargoRouteOps.tick(progressed, now) { snapshot, request ->
             launchFleet(snapshot, now, request)
         }
         // Детерминированный спавн/истечение временных пиратских цитаделей
@@ -327,7 +353,8 @@ internal class ServerTickResolver(
         planets: Map<String, Planet>,
         now: Long,
         empireEventsToAdd: MutableList<EmpireEvent>,
-    ) {
+    ): Int {
+        var buildingsCompleted = 0
         state.planets.forEach { oldPlanet ->
             val newPlanet = planets[oldPlanet.id] ?: return@forEach
             oldPlanet.slots.forEach { oldSlot ->
@@ -335,6 +362,7 @@ internal class ServerTickResolver(
                 if (oldSlot.upgradeCompletesAt != null && oldSlot.upgradeCompletesAt <= now &&
                     newSlot.upgradeCompletesAt == null && newSlot.level > oldSlot.level && oldSlot.type != null
                 ) {
+                    buildingsCompleted++
                     empireEventsToAdd += EmpireEvent(
                         id = eventId(),
                         timestamp = now,
@@ -370,6 +398,7 @@ internal class ServerTickResolver(
                 }
             }
         }
+        return buildingsCompleted
     }
 
     /**

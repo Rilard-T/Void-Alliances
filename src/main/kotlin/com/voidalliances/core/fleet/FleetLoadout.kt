@@ -700,7 +700,8 @@ object FleetLoadout {
         rules: BalanceConfig.FlagshipLimitRules = state.balanceConfig.flagshipLimit
     ): Int {
         val commandTech = TechTree.effectCount(state.techTree, TechEffect.FLIGHT_SPEED) > 0
-        return rules.limitFor(highestHqLevel(state), commandTech)
+        val level = com.voidalliances.core.progression.CommanderProgression.level(state)
+        return rules.combinedLimitFor(highestHqLevel(state), commandTech, level)
     }
 
     /** Сколько ещё флагманов можно построить до достижения лимита. */

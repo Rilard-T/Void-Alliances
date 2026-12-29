@@ -133,6 +133,8 @@ data class GameState(
     val saveSchemaVersion: Int = LEGACY_SAVE_SCHEMA_VERSION,
     /** Момент последнего детерминированного ИИ-тика расширения. */
     val lastAiEmpireTickAt: Long = 0L,
+    /** [V66a-2] Тактические разведданные планет по id; пустая карта у старых сейвов. */
+    val planetIntel: Map<String, PlanetIntelReport> = emptyMap(),
     /**
      * Дерево технологий: завершённые исследования, текущее исследование и seed.
      * Пустое состояние у старых сейвов — сервер достраивает его первым тиком.

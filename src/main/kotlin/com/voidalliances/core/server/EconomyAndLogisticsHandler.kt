@@ -14,6 +14,8 @@ import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.equippedWith
+import com.voidalliances.core.progression.CommanderProgression
+import com.voidalliances.core.progression.CommanderXpSource
 import com.voidalliances.core.tech.TechTree
 import kotlin.random.Random
 
@@ -37,6 +39,31 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
         keepReserveMetal: Double,
         keepReserveGas: Double,
         keepReserveCrystals: Double,
+    ): GameState = createBidirectionalCargoAutoRoute(
+        fromPlanetId = fromPlanetId,
+        toPlanetId = toPlanetId,
+        metalAmount = metalAmount,
+        gasAmount = gasAmount,
+        crystalsAmount = crystalsAmount,
+        keepReserveMetal = keepReserveMetal,
+        keepReserveGas = keepReserveGas,
+        keepReserveCrystals = keepReserveCrystals
+    )
+
+    /** [V66a-2] Создать двусторонний авто-маршрут A <-> B с резервом склада. */
+    suspend fun createBidirectionalCargoAutoRoute(
+        fromPlanetId: String,
+        toPlanetId: String,
+        metalAmount: Double,
+        gasAmount: Double,
+        crystalsAmount: Double,
+        keepReserveMetal: Double = 0.0,
+        keepReserveGas: Double = 0.0,
+        keepReserveCrystals: Double = 0.0,
+        returnMetalAmount: Double = 0.0,
+        returnGasAmount: Double = 0.0,
+        returnCrystalAmount: Double = 0.0,
+        reservePercent: Int = 0,
     ): GameState = ctx.mutate { current, now ->
         CargoRouteOps.create(
             state = current,
@@ -48,6 +75,10 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
             keepReserveMetal = keepReserveMetal,
             keepReserveGas = keepReserveGas,
             keepReserveCrystals = keepReserveCrystals,
+            returnMetalAmount = returnMetalAmount,
+            returnGasAmount = returnGasAmount,
+            returnCrystalAmount = returnCrystalAmount,
+            reservePercent = reservePercent,
             now = now
         )
     }
@@ -224,6 +255,13 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
                 planetId = planet.id,
                 eventId = ctx.eventId,
             )
+            next = CommanderProgression.addXp(
+                next,
+                CommanderProgression.xpFor(CommanderXpSource.FACTION_CONTRACT),
+                CommanderXpSource.FACTION_CONTRACT,
+                now,
+                ctx.eventId
+            )
         }
         next
     }
@@ -380,12 +418,20 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
         val research = current.techTree.research
             ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Нет активного исследования")
         val coreCost = current.chargeCores(completesAt = research.completesAt, now = now, kind = SpeedupKind.STANDARD, balanceConfig = ctx.balance())
-        current.copy(
+        val completed = current.copy(
             player = current.player.copy(voidCores = current.player.voidCores - coreCost),
             techTree = current.techTree.copy(
                 completed = current.techTree.completed + research.techId,
                 research = null
             )
+        )
+        // [V66a-2] Базовый XP за исследование; ускорение за VC бонуса не даёт.
+        CommanderProgression.addXp(
+            completed,
+            CommanderProgression.xpFor(CommanderXpSource.TECH_COMPLETE, speedupWithVc = true),
+            CommanderXpSource.TECH_COMPLETE,
+            now,
+            ctx.eventId
         )
     }
 
@@ -451,7 +497,7 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
             if (claim.rewardVoidCores > 0) add("+${claim.rewardVoidCores} VC")
             add(planet.name.uppercase())
         }
-        return state
+        val rewarded = state
             .replacePlanet(updatedPlanet)
             .copy(
                 player = updatedPlayer,
@@ -465,5 +511,12 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
                 planetId = planet.id,
                 eventId = ctx.eventId
             )
+        return CommanderProgression.addXp(
+            rewarded,
+            CommanderProgression.xpFor(CommanderXpSource.DAILY_CONTRACT),
+            CommanderXpSource.DAILY_CONTRACT,
+            now,
+            ctx.eventId
+        )
     }
 }
