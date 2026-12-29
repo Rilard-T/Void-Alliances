@@ -10,11 +10,11 @@
 - Все поля `@Serializable` моделей обязаны иметь безопасные дефолты для обратной совместимости сейвов.
 
 ## Корневые файлы и сборка
-- `build.gradle.kts` (модули `core` + `androidApp`), `settings.gradle.kts`, `gradle.properties`, `local.properties`, `androidApp/build.gradle.kts`, `androidApp/settings.gradle.kts`, `gradlew` / `gradlew.bat` (Gradle `8.10.2`) — сборка, зависимости и плагины.
+- `build.gradle.kts` (модули `core` + `androidApp`), `settings.gradle.kts`, `androidApp/build.gradle.kts`, `androidApp/gradle.properties`, `androidApp/settings.gradle.kts`, `gradlew` / `gradlew.bat` (Gradle `8.10.2`) — сборка, зависимости и плагины.
 - `PROJECT_STATUS.md` — компактный срез текущего состояния (`<= 75` строк и `<= 10 240` байт); полная история проходов — в `CHANGELOG.md` (ранняя — `docs/HISTORY.md`).
 - `docs/GAME_DESIGN.md` — каноническая сводка реализованных игровых правил из `core/` (экономика, фракции, флагманы, логистика, бой/защита, контракты, технологии, ускорения).
-- `.agents/skills/` — проектные скилы (`starlight-core-rules`, `starlight-compose-hud`, `starlight-verify-and-push`, `starlight-gl-adreno-3d`, `starlight-surgical-edit`, `starlight-repo-hygiene`, `void-alliances-qa`); артефакты QA-прогонов складываются в `qa_runs/` (в `.gitignore`).
-- `OtaManifest.json`, `androidApp/ui/visor/...` — UI-стейл-ресурсы и OTA-манифест.
+- `.agents/skills/` — проектные скилы (`starlight-core-rules`, `starlight-compose-hud`, `starlight-verify-and-push`, `starlight-gl-adreno-3d`, `starlight-surgical-edit`, `starlight-repo-hygiene`, `void-alliances-qa`, `ponytail`); артефакты QA-прогонов складываются в `qa_runs/` (в `.gitignore`).
+- `ota/ota-manifest.json`, `androidApp/src/main/res/drawable-nodpi/`, `androidApp/NINE_SLICE_INSETS.txt` — UI-стейл-ресурсы и OTA-манифест.
 
 ## core — модели (model)
 - `GameState.kt` — корень состояния: планеты, флоты, аномалии, отчёты, события империи, казна (`VC`), дерево технологий, контракты, профиль игрока, кулдауны, временные метки (`lastPassiveEventAt`, `lastPirateRaidAt`), гиперсеть (`hyperlanes`), версия схемы сейва (`saveSchemaVersion`, `CURRENT_SAVE_SCHEMA_VERSION = 2`) и `lastAiEmpireTickAt`.
@@ -64,7 +64,7 @@
 
 ## core — OTA и тесты (ota, test)
 - `OtaStartup.kt`, `OtaManifest.kt`, `OtaAssetCache.kt`, `Sha256.kt` — обновление, кэш и хеши.
-- Тесты в `src/test/kotlin/com/voidalliances/core/`: `progression/CommanderProgressionTest.kt`, `progression/TacticalReconIntelTest.kt`, `progression/BidirectionalAutoRouteTest.kt`, `server/MechanicsTest.kt`, `server/StarlightMechanicsTest.kt`, `server/LocalAuthoritativeServerTest.kt`, `server/BuildingQueueGuardTest.kt`, `server/LocalGameServerTest.kt`, `fleet/FleetLoadoutTest.kt`, `server/ProfileSessionFixTest.kt`, `combat/CombatEngineTest.kt`, `combat/CombatOddsRulesTest.kt`, `server/GalaxyAndBattleTest.kt`, `balance/SpeedupRulesTest.kt`, `tech/TechTreeTest.kt`, `contracts/ContractsTest.kt`, `economy/DailyContractsTest.kt`, `economy/PlanetRatingRulesTest.kt`, `economy/PlanetBuildingRulesTest.kt`, `economy/FlightTimersTest.kt`, `economy/BusyQueueInterceptRulesTest.kt`, `economy/AnomalyKeepOutRingsTest.kt`, `economy/GasGiantGofaRulesTest.kt`, `server/Galaxy24GeneratorTest.kt`, `alliance/AiAlliancesAndPiratesTest.kt`, `serialization/SaveSchemaResetTest.kt`, `raid/RaidIntelTest.kt`, `offline/OfflineProgressTest.kt` и др.
+- Тесты в `src/test/kotlin/com/voidalliances/core/`: `progression/CommanderProgressionTest.kt`, `progression/TacticalReconIntelTest.kt`, `progression/BidirectionalAutoRouteTest.kt`, `server/MechanicsTest.kt`, `server/StarlightMechanicsTest.kt`, `server/LocalAuthoritativeServerTest.kt`, `server/BuildingQueueGuardTest.kt`, `server/LocalGameServerTest.kt`, `fleet/FleetLoadoutTest.kt`, `server/ProfileSessionFixTest.kt`, `combat/CombatEngineTest.kt`, `combat/CombatOddsRulesTest.kt`, `server/GalaxyAndBattleTest.kt`, `balance/SpeedupRulesTest.kt`, `tech/TechTreeTest.kt`, `contracts/ContractsTest.kt`, `economy/DailyContractsTest.kt`, `economy/PlanetRatingRulesTest.kt`, `economy/PlanetBuildingRulesTest.kt`, `economy/FlightTimersTest.kt`, `economy/BusyQueueInterceptRulesTest.kt`, `economy/AnomalyKeepOutRingsTest.kt`, `economy/GasGiantGofaRulesTest.kt`, `server/Galaxy24GeneratorTest.kt`, `server/PulsarRaidZoneTest.kt`, `alliance/AiAlliancesAndPiratesTest.kt`, `serialization/SaveSchemaResetTest.kt`, `raid/RaidIntelTest.kt`, `offline/OfflineProgressTest.kt` и др.
 
 ## androidApp — UI (ui)
 - `VoidAlliancesApp.kt` — главный экран: навигация по системам и планетам, альянс/чат, журнал событий, окно косметики планет и звёзд (`CosmeticScreen`), HUD, `TopTelemetryBar`.
@@ -85,7 +85,7 @@
 - `StarSystemRenderer.kt` (обзор системы + режим камеры `PLANET_BASE` с `baseBlend`, `StarVisualProfile` и публикацией слотов), `PlanetLightSettings.kt`, `PlanetLighting.kt`, `SceneLayout.kt`, `Shaders.kt`, `GlProgram.kt`, `MaterialProvider.kt`, `MeshProvider.kt`, `ObjMesh.kt`, `PlanetTextureCatalog.kt`, `TextureProvider.kt`, `AssetDataCache.kt` — рендеринг планет, звёздных систем, атмосфер/колец/корон и визуальных эффектов.
 - `OtaAssets.kt`, `OtaDownloader.kt` — загрузка и кэширование OTA-ресурсов (быстрый hot-patch).
 - `OtaUpdater.kt` — полное OTA приложения: `version.json` из rolling release, `versionCode`/`SHA-256`, прогресс APK и установка через `FileProvider`.
-- `res/xml/file_paths.xml` — путь `ota_update/` для `FileProvider`.
+- `androidApp/src/main/res/xml/file_paths.xml` — виртуальный путь `ota_update/` для `FileProvider`.
 - `MainActivity.kt`, `AndroidManifest.xml` — точка входа приложения.
 
 ## Инструменты ассетов и OTA (tools, ota-assets)
@@ -94,7 +94,7 @@
 - `ota-assets/textures/planets/` — запечённые карты планет (`1024×512` PNG) для OTA-доставки без раздувания APK.
 
 ## Инструменты окружения и сборка
-- `.tools/jdk-17.0.13+11`, `.tools/gradle-8.10.2`, `.tools/android-sdk`. При запуске проверок задавать `JAVA_HOME`, `ANDROID_HOME` и путь к Gradle.
+- Локальный тулчейн (в `.gitignore`, не хранится в репозитории): `local.properties`, `.tools/jdk-17.0.13+11`, `.tools/gradle-8.10.2`, `.tools/android-sdk`. При запуске проверок задавать `JAVA_HOME`, `ANDROID_HOME` и путь к Gradle.
 - Локально запускаются **только** две обязательные оффлайн-проверки перед коммитом/пушем:
   - `gradle clean test --offline`
   - `gradle -p androidApp compileDebugKotlin --offline`
