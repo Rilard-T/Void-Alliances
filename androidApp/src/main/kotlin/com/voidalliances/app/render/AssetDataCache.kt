@@ -42,8 +42,22 @@ object AssetDataCache {
     private const val MAX_PRELOAD_CONCURRENCY = 3
 
     private val meshes = ConcurrentHashMap<String, MeshData>()
-    private val bitmaps = object : LruCache<String, Bitmap>(64 * 1024 * 1024) {
+    // [V65f] Компактный буфер предзагрузки (16 МБ вместо 64 МБ): хранит только
+    // IO-предзагруженные битмапы кораблей до первой заливки в GPU, после чего
+    // `takeOrDecodeBitmap` забирает владение и немедленно освобождает Bitmap.
+    private val bitmaps = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount.coerceAtLeast(1)
+
+        override fun entryRemoved(
+            evicted: Boolean,
+            key: String,
+            oldValue: Bitmap,
+            newValue: Bitmap?,
+        ) {
+            if (evicted && oldValue !== newValue && !oldValue.isRecycled) {
+                oldValue.recycle()
+            }
+        }
     }
     private val missingAssets = ConcurrentHashMap<String, Boolean>()
     private val locks = ConcurrentHashMap<String, Any>()
@@ -191,11 +205,48 @@ object AssetDataCache {
     }
 
     /**
+     * [V65f] Забирает предзагруженный `Bitmap` из staging-кэша (с передачей
+     * исключительного владения вызывающему) или декодирует его напрямую с диска/OTA
+     * БЕЗ удержания в CPU-кэше. Вызывающий обязан вызвать `bitmap.recycle()`
+     * сразу после `GLUtils.texImage2D`.
+     */
+    fun takeOrDecodeBitmap(
+        assets: AssetManager,
+        assetPath: String,
+        lowRam: Boolean = false,
+    ): Bitmap? {
+        if (missingAssets.containsKey(assetPath)) return null
+        val lock = locks.getOrPut(assetPath) { Any() }
+        return synchronized(lock) {
+            if (missingAssets.containsKey(assetPath)) return@synchronized null
+            val staged = bitmaps.remove(assetPath)
+            if (staged != null && !staged.isRecycled) {
+                return@synchronized staged
+            }
+            runCatching {
+                decodeBitmap(assets, assetPath, lowRam = lowRam)
+            }.onSuccess { bmp ->
+                if (bmp == null) missingAssets[assetPath] = true
+            }.onFailure { error ->
+                missingAssets[assetPath] = true
+                val suppressOtaNoise = isInitialOtaSyncActive && error is java.io.FileNotFoundException
+                if (!suppressOtaNoise) {
+                    Log.w(TAG, "Bitmap $assetPath unavailable ($error)")
+                }
+            }.getOrNull()
+        }
+    }
+
+    /**
      * Decodes an OTA-cached texture when one is present and verified, otherwise
      * the copy bundled in the APK. A broken download (bad PNG, unreadable file)
      * degrades to the bundled asset instead of failing the scene.
      */
-    private fun decodeBitmap(assets: AssetManager, assetPath: String): Bitmap? {
+    private fun decodeBitmap(
+        assets: AssetManager,
+        assetPath: String,
+        lowRam: Boolean = false,
+    ): Bitmap? {
         // Cloud RGBA maps and 8-bit data maps (normals, packed RGB masks) require
         // full ARGB_8888 precision; opaque diffuse maps stay compact in RGB_565.
         val needsFullPrecision = assetPath.contains("clouds_") ||
@@ -205,6 +256,11 @@ object AssetDataCache {
             inPreferredConfig = if (needsFullPrecision) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
             inScaled = false
             inMutable = false
+            // [V65f] На low-RAM устройствах даунсемплим 2K albedo-карты планет в 1K,
+            // не снижая чёткость на флагманах вроде Galaxy S23.
+            if (lowRam && assetPath.startsWith("textures/planets/") && assetPath.endsWith("_albedo.webp")) {
+                inSampleSize = 2
+            }
         }
         val cached = runCatching { otaSource?.open(assetPath) }.getOrNull()
         if (cached != null) {

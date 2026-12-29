@@ -117,18 +117,18 @@ void main() {
     vec3 nebCyan = vec3(0.185, 0.465, 0.610);
     vec3 nebColor = mix(nebDeep, nebTeal, smoothstep(0.32, 0.72, cloudB));
     nebColor = mix(nebColor, nebCyan, smoothstep(0.60, 0.90, cloudA * cloudB * 1.65) * 0.55);
-    color += nebColor * nebulaMask * (0.58 + 0.32 * dustRift);
-    // Мягкий пылевой разлом внутри рукава для ощущения глубины.
-    color *= 1.0 - diagBand * (1.0 - dustRift) * 0.24;
+    color += nebColor * nebulaMask * (0.60 + 0.30 * dustRift);
+    // [V65f] Смягчённый пылевой разлом без мутного затемнения прямо за центральной звездой.
+    color *= 1.0 - diagBand * (1.0 - dustRift) * 0.10;
 
-    // Вторая мягкая туманность поперёк кадра (холодный индиго-бирюзовый шлейф).
+    // Вторая мягкая туманность поперёк кадра (холодный индиго-бирюзовый шлейф, смещён от центра звезды).
     vec2 softCoord = centered * (0.68 + 0.10 * uZoom) + uParallax * 0.025;
     float softAxis = dot(softCoord, vec2(0.55, 0.83));
-    float softBand = exp(-(softAxis + 0.08) * (softAxis + 0.08) * 1.95);
+    float softBand = exp(-(softAxis + 0.18) * (softAxis + 0.18) * 2.15);
     float cloudC = bgFbm2(softCoord * 0.95 + vec2(-6.2, 1.4) + cloudA * 0.28);
-    float softMask = softBand * smoothstep(0.24, 0.84, cloudC) * 0.46;
-    vec3 nebIndigo = vec3(0.075, 0.145, 0.315);
-    color += mix(nebDeep, nebIndigo, 0.48) * softMask;
+    float softMask = softBand * smoothstep(0.26, 0.84, cloudC) * 0.40;
+    vec3 nebIndigo = vec3(0.068, 0.155, 0.325);
+    color += mix(nebDeep, nebIndigo, 0.45) * softMask;
 
     // 3 слоя детерминированных звёзд разной яркости + редкие яркие маяки с мягким ореолом.
     vec2 pFar  = centered * (0.94 + 0.06 * uZoom) + uParallax * 0.05;
@@ -575,16 +575,19 @@ void main() {
     float nLen = length(vNormal);
     vec3 n = nLen > 1e-5 ? vNormal / nLen : vec3(0.0, 1.0, 0.0);
     vec3 viewDir = normalize(uCameraPos - vWorldPos);
+    float ndv = max(dot(n, viewDir), 0.0);
     float turbulence = noise3(n * 7.0 + uTime * 0.35) * 0.5
         + noise3(n * 15.0 - uTime * 0.22) * 0.3;
-    float pulse = 0.88 + 0.12 * sin(uTime * 1.7);
-    float corona = pow(1.0 - max(dot(n, viewDir), 0.0), 2.2);
-    vec3 plasmaTint = length(uPlasmaColor) > 0.01 ? uPlasmaColor : vec3(1.0, 0.46, 0.10);
-    vec3 coreTint   = length(uCoreColor)   > 0.01 ? uCoreColor   : vec3(1.0, 0.94, 0.76);
-    vec3 rimTint    = length(uCoronaColor) > 0.01 ? uCoronaColor : vec3(1.0, 0.58, 0.20);
-    vec3 plasma = mix(plasmaTint, coreTint, clamp(turbulence + 0.38, 0.0, 1.0));
-    vec3 color = plasma * (0.95 + turbulence * 0.82) * pulse;
-    color += rimTint * corona * 1.25;
+    float pulse = 0.92 + 0.08 * sin(uTime * 1.7);
+    // [V65f] Плавный центрированный переход от раскалённого ядра к спектральной кромке.
+    float centerGlow = smoothstep(0.10, 0.92, ndv);
+    float corona = pow(1.0 - ndv, 2.4);
+    vec3 plasmaTint = length(uPlasmaColor) > 0.01 ? uPlasmaColor : vec3(1.0, 0.54, 0.14);
+    vec3 coreTint   = length(uCoreColor)   > 0.01 ? uCoreColor   : vec3(1.0, 0.96, 0.84);
+    vec3 rimTint    = length(uCoronaColor) > 0.01 ? uCoronaColor : vec3(1.0, 0.72, 0.26);
+    vec3 plasma = mix(plasmaTint, coreTint, clamp(centerGlow * 0.65 + turbulence * 0.45, 0.0, 1.0));
+    vec3 color = plasma * (0.92 + turbulence * 0.48) * pulse;
+    color += rimTint * corona * 0.85;
     fragColor = vec4(color, uAlpha);
 }
 """
@@ -626,14 +629,14 @@ uniform float uFalloff;
 out vec4 fragColor;
 
 void main() {
-    // [V65b] Плавное экспоненциальное затухание без жёсткой кромки для широкой короны звезды и свечений.
+    // [V65b/V65f] Плавное центрированное экспоненциальное затухание без резкого диска и жёсткой кромки.
     float r = length(vLocal);
-    if (r >= 0.96) discard;
-    float edge = 1.0 - smoothstep(0.66, 0.96, r);
-    float expGlow = exp(-r * r * (2.2 + uFalloff * 2.8));
-    float core = exp(-r * r * (8.5 + uFalloff * 6.0));
+    if (r >= 0.98) discard;
+    float edge = 1.0 - smoothstep(0.55, 0.98, r);
+    float expGlow = exp(-r * r * (2.4 + uFalloff * 2.6));
+    float core = exp(-r * r * (7.2 + uFalloff * 5.0));
     float alpha = expGlow * uIntensity * edge;
-    vec3 color = mix(uColor, vec3(1.0), core * 0.72) * (0.85 + core * 1.25);
+    vec3 color = mix(uColor, vec3(1.0), core * 0.48) * (0.85 + core * 0.75);
     fragColor = vec4(color * expGlow * edge, alpha * edge);
 }
 """

@@ -2,6 +2,7 @@
 
 Полная хронология проходов и изменений, перенесённая из `PROJECT_STATUS.md`.
 
+- **`[V65d-2]` — Редизайн настроек Visor, умный выбор транспортов, компактные UX техдерева/империи/журнала/операций (`bb0b89e`, `androidApp/`, без `UNLOCK`, `core/` не тронут):** `HudChrome.kt` (`HudCalmChip`, вне `@LOCKED`), `TopTelemetryBar.kt`, `FleetTroopScreen.kt` (подбор транспортов), `TechScreen.kt`, `EmpireOverviewDialog.kt`, `EmpireLogDialog.kt` (группировка событий, убран warning), `ContractsScreen.kt`, `ActiveOperationsHud.kt` (`SafeFleetRecallControl` — двухшаговый отзыв). Проверки поверх `1612c9b`: `test --offline --rerun-tasks` — **498 PASSED, 0 FAILED**; `compileDebugKotlin` — BUILD SUCCESSFUL; `git diff --check` чисто; `check_locks.py` OK.
 - **`[V65c]` — Офлайн-сводка, честные таймеры, газовые гиганты, биомы и лимиты слотов (`core/` + минимальный UI, без `UNLOCK`):**
   - Офлайн: `Resources.accrued` сохраняет склад выше капа без среза вниз (`delta = 0`), `OfflineProgress.summarize` показывает потери только при реальных `PIRATE_RAID`.
   - Таймеры: `MIN_TRAVEL_SECONDS` и `minTravelSeconds` = `12 с`; `Economy.anomalyTravelSeconds` использует ту же честную формулу от дистанции и скорости самого медленного корабля без потолка `90 с`.

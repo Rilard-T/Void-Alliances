@@ -1867,18 +1867,21 @@ fun UnifiedBottomDock(
                                 y = (-(DOCK_CONTENT_LIFT_DP + leftWingTune.textOffsetY + leftWingTune.contentOffsetY)).dp,
                             ),
                         )
-                        if (galaxyActive) {
-                            Box(
-                                Modifier
-                                    .offset(
-                                        x = (leftWingTune.textOffsetX + leftWingTune.contentOffsetX).dp,
-                                        y = (-(DOCK_CONTENT_LIFT_DP + leftWingTune.textOffsetY + leftWingTune.contentOffsetY)).dp,
-                                    )
-                                    .width(26.dp)
-                                    .height(1.5.dp)
-                                    .background(HudTokens.BorderActive.copy(alpha = 0.78f)),
-                            )
-                        }
+                        // [V65f] Фиксированный слот 1.5 dp под индикатором: высота Column
+                        // идентична в активном и неактивном состоянии, текст не прыгает вверх.
+                        Box(
+                            Modifier
+                                .offset(
+                                    x = (leftWingTune.textOffsetX + leftWingTune.contentOffsetX).dp,
+                                    y = (-(DOCK_CONTENT_LIFT_DP + leftWingTune.textOffsetY + leftWingTune.contentOffsetY)).dp,
+                                )
+                                .width(26.dp)
+                                .height(1.5.dp)
+                                .background(
+                                    if (galaxyActive) HudTokens.BorderActive.copy(alpha = 0.78f)
+                                    else Color.Transparent,
+                                ),
+                        )
                     }
                 }
                 if (!dimRightWing) {
@@ -1950,18 +1953,20 @@ fun UnifiedBottomDock(
                                     y = (-(DOCK_CONTENT_LIFT_DP + rightWingTune.textOffsetY + rightWingTune.contentOffsetY)).dp,
                                 ),
                             )
-                            if (empireActive) {
-                                Box(
-                                    Modifier
-                                        .offset(
-                                            x = (rightWingTune.textOffsetX + rightWingTune.contentOffsetX).dp,
-                                            y = (-(DOCK_CONTENT_LIFT_DP + rightWingTune.textOffsetY + rightWingTune.contentOffsetY)).dp,
-                                        )
-                                        .width(26.dp)
-                                        .height(1.5.dp)
-                                        .background(HudTokens.BorderActive.copy(alpha = 0.78f)),
-                                )
-                            }
+                            // [V65f] Тот же фиксированный слот 1.5 dp на правом крыле ИМПЕРИЯ.
+                            Box(
+                                Modifier
+                                    .offset(
+                                        x = (rightWingTune.textOffsetX + rightWingTune.contentOffsetX).dp,
+                                        y = (-(DOCK_CONTENT_LIFT_DP + rightWingTune.textOffsetY + rightWingTune.contentOffsetY)).dp,
+                                    )
+                                    .width(26.dp)
+                                    .height(1.5.dp)
+                                    .background(
+                                        if (empireActive) HudTokens.BorderActive.copy(alpha = 0.78f)
+                                        else Color.Transparent,
+                                    ),
+                            )
                         }
                     }
                 }

@@ -63,16 +63,46 @@ object NoTextureProvider : TextureProvider {
 class AssetTextureProvider(
     private val assets: AssetManager,
     private val anisotropy: Boolean = true,
+    private val lowRam: Boolean = Runtime.getRuntime().maxMemory() <= LOW_RAM_HEAP_THRESHOLD_BYTES,
 ) : TextureProvider {
 
-    private val cache = HashMap<String, GpuTexture?>()
+    /** Статичные текстуры (корабли и 2 общие карты облаков). */
+    private val staticCache = HashMap<String, GpuTexture?>()
 
-    /** OTA generation whose bytes back [cache]; a newer pack evicts it whole. */
+    /**
+     * [V65f] Ограниченный LRU-кэш поверхностных текстур планет (`albedo/normal/mask`),
+     * максимум [MAX_PLANET_TEXTURES] = 30 (~10 полных планет: текущая система + буфер).
+     * При переключении систем старые текстуры выгружаются через `glDeleteTextures`.
+     */
+    private val planetLruCache = LinkedHashMap<String, GpuTexture?>(MAX_PLANET_TEXTURES + 4, 0.75f, true)
+
+    /** OTA generation whose bytes back caches; a newer pack evicts them whole. */
     private var seenGeneration: Long = AssetDataCache.otaGeneration
+
+    private fun isEvictablePlanetMap(assetPath: String): Boolean =
+        assetPath.startsWith(PLANET_TEXTURE_DIRECTORY) && !assetPath.contains("clouds_")
 
     override fun texture(assetPath: String): GpuTexture? {
         evictIfOtaChanged()
-        return cache.getOrPut(assetPath) { load(assetPath) }
+        if (isEvictablePlanetMap(assetPath)) {
+            if (planetLruCache.containsKey(assetPath)) {
+                return planetLruCache[assetPath]
+            }
+            val uploaded = load(assetPath)
+            planetLruCache[assetPath] = uploaded
+            trimPlanetLru()
+            return uploaded
+        }
+        return staticCache.getOrPut(assetPath) { load(assetPath) }
+    }
+
+    private fun trimPlanetLru() {
+        val iterator = planetLruCache.entries.iterator()
+        while (planetLruCache.size > MAX_PLANET_TEXTURES && iterator.hasNext()) {
+            val eldest = iterator.next()
+            eldest.value?.delete()
+            iterator.remove()
+        }
     }
 
     /**
@@ -85,16 +115,22 @@ class AssetTextureProvider(
         val generation = AssetDataCache.otaGeneration
         if (generation == seenGeneration) return
         seenGeneration = generation
-        cache.values.forEach { texture -> texture?.delete() }
-        cache.clear()
+        staticCache.values.forEach { texture -> texture?.delete() }
+        staticCache.clear()
+        planetLruCache.values.forEach { texture -> texture?.delete() }
+        planetLruCache.clear()
     }
 
     private fun load(assetPath: String): GpuTexture? {
-        val bitmap = AssetDataCache.getOrLoadBitmap(assets, assetPath) ?: return null
-        // Do not recycle bitmap: it is shared from the process-wide AssetDataCache.
-        return runCatching { upload(bitmap, assetPath) }.getOrElse { error ->
-            Log.w(TAG, "Texture upload failed for $assetPath ($error)")
-            null
+        val bitmap = AssetDataCache.takeOrDecodeBitmap(assets, assetPath, lowRam = lowRam) ?: return null
+        return try {
+            runCatching { upload(bitmap, assetPath) }.getOrElse { error ->
+                Log.w(TAG, "Texture upload failed for $assetPath ($error)")
+                null
+            }
+        } finally {
+            // [V65f] Немедленно освобождаем CPU-копию Bitmap сразу после GLUtils.texImage2D.
+            if (!bitmap.isRecycled) bitmap.recycle()
         }
     }
 
@@ -151,7 +187,8 @@ class AssetTextureProvider(
 
     override fun clear() {
         // Context loss already invalidated the GL names; just drop references.
-        cache.clear()
+        staticCache.clear()
+        planetLruCache.clear()
         cachedMaxAnisotropy = null
         seenGeneration = AssetDataCache.otaGeneration
     }
@@ -161,12 +198,20 @@ class AssetTextureProvider(
     }
 
     override fun release() {
-        cache.values.forEach { it?.delete() }
-        cache.clear()
+        staticCache.values.forEach { it?.delete() }
+        staticCache.clear()
+        planetLruCache.values.forEach { it?.delete() }
+        planetLruCache.clear()
     }
 
     private companion object {
         const val TAG = "AssetTextureProvider"
+
+        /** Максимум поверхностных GL-текстур планет в LRU (~10 планетных наборов). */
+        const val MAX_PLANET_TEXTURES = 30
+
+        /** Порог heap-памяти low-RAM устройств (192 МБ) для даунсемпла 2K albedo. */
+        const val LOW_RAM_HEAP_THRESHOLD_BYTES = 192L * 1024L * 1024L
 
         /** Каталог печёных атласов корпусов в APK/OTA ассетах. */
         const val HULL_ATLAS_DIRECTORY = "models/"

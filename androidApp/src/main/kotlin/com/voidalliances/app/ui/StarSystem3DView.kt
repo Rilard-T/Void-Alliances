@@ -8,6 +8,7 @@ import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.CrossSystemLeg
 import com.voidalliances.app.render.StarSystemRenderer
 import com.voidalliances.app.render.StarSystemScene
+import com.voidalliances.app.render.StarVisualProfile
 import com.voidalliances.app.render.SystemCameraFocus
 import com.voidalliances.app.render.SystemTapTarget
 import com.voidalliances.app.ui.hud.HudTunerConfig
@@ -30,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -149,6 +151,14 @@ fun StarSystem3DView(
         scene.simTimeMs = state.serverTimestamp
         scene.timeScale = state.timeScale
         scene.snapshotRealtimeMs = android.os.SystemClock.elapsedRealtime()
+        // [V65f] Синхронизируем цвет 3D-звезды и ключевого света планет с картой Галактики.
+        val isHomeSystem = activeSystemId != null &&
+            (activeSystemId == ownPlanet?.systemId || activeSystemId == "system_sol")
+        scene.starVisualProfile = StarVisualProfile.forSystem(
+            systemId = activeSystemId,
+            worldSeed = state.worldSeed,
+            isHome = isHomeSystem,
+        )
         renderer.accent = accent.toRgba()
         renderer.playerFaction = state.player.faction
         // [V24-01] Смена системы создаёт новый буфер проекции: рендерер
@@ -204,11 +214,24 @@ fun StarSystem3DView(
             glView?.wakeRender()
         }
     }
-    // [A4] Вход в `СИСТЕМУ` и закрытие панелей: камера строго в центр звезды.
+    // [A4/V65f] Вход в `СИСТЕМУ` и закрытие панелей: жёсткий сброс камеры
+    // срабатывает ТОЛЬКО на реально новый `systemResetToken` (не на повторное
+    // раскрытие прежнего токена `0 -> N` при закрытии карточки планеты по `[X]`,
+    // которое раньше перебивало плавный отлёт `setBasePlanet(null)` / `beginPullBack`).
+    var lastHandledResetToken by remember(renderer) { mutableIntStateOf(0) }
     LaunchedEffect(renderer, systemResetToken) {
-        if (systemResetToken > 0) {
-            renderer.resetSystemView()
-            glView?.wakeRender()
+        if (systemResetToken == 0) {
+            if (basePlanetId == null && !renderer.isExitingBase()) {
+                lastHandledResetToken = 0
+            }
+            return@LaunchedEffect
+        }
+        if (systemResetToken > lastHandledResetToken) {
+            lastHandledResetToken = systemResetToken
+            if (basePlanetId == null && !renderer.isExitingBase()) {
+                renderer.resetSystemView()
+                glView?.wakeRender()
+            }
         }
     }
     // [V44b] Ползунки тюнера применяются на GL-потоке и сразу просят кадр:
