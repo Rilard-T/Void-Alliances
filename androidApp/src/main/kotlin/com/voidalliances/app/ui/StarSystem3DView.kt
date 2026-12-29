@@ -335,7 +335,11 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
             }
         }
 
-    internal val loop = AdaptiveRenderLoop(this, isActive = { renderer.isCameraActive() })
+    internal val loop = AdaptiveRenderLoop(
+        view = this,
+        isActive = { renderer.isCameraActive() },
+        isIdlePlanetary = { renderer.isIdlePlanetary() },
+    )
 
     /** [V55] Немедленно разбудить GL-цикл и запросить следующий кадр (без задержки отлёта). */
     fun wakeRender() {
@@ -518,6 +522,7 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
 internal class AdaptiveRenderLoop(
     private val view: GLSurfaceView,
     private val isActive: () -> Boolean,
+    private val isIdlePlanetary: () -> Boolean = { false },
 ) {
     private val choreographer = Choreographer.getInstance()
     private var scheduled = false
@@ -544,20 +549,22 @@ internal class AdaptiveRenderLoop(
         val nowMs = frameTimeNanos / 1_000_000L
         val active = isActive()
         val economy = PlanetLightSettings.renderProfile == PlanetLightSettings.RENDER_PROFILE_ECONOMY
-        // [V63d] При активном вращении/переходе на 120 Гц (Galaxy S23) рисуем на
-        // каждом vsync в такт Compose, чтобы 2D-пины не отставали от 3D-сферы.
-        val shouldRender = when {
-            lastRenderMs == 0L -> true
-            active && !economy -> true
-            else -> {
-                val targetFps = if (economy) {
-                    if (active) 30 else 20
-                } else {
-                    30
-                }
-                nowMs - lastRenderMs >= 1000L / targetFps - 4L
+        // [V65b] Frame pacing для 120 Гц экранов (Galaxy S23):
+        // - активные жесты/переходы ограничены 60 FPS (вместо неконтролируемых 120 Гц);
+        // - спокойный обзор системы — 30 FPS (Эконом: 20 FPS);
+        // - статичная планета на БАЗЕ без жестов — 15 FPS (Эконом: 12 FPS).
+        val targetFps = when {
+            economy -> when {
+                active -> 30
+                isIdlePlanetary() -> 12
+                else -> 20
             }
+            active -> 60
+            isIdlePlanetary() -> 15
+            else -> 30
         }
+        val minIntervalMs = if (targetFps >= 60) 15L else (1000L / targetFps - 2L)
+        val shouldRender = lastRenderMs == 0L || (nowMs - lastRenderMs) >= minIntervalMs
         if (shouldRender) {
             lastRenderMs = nowMs
             view.requestRender()

@@ -24,7 +24,7 @@ void main() {
 """
 
     const val SPACE_BG_FRAG = """#version 300 es
-precision highp float;
+precision mediump float;
 
 in vec2 vUv;
 
@@ -57,76 +57,86 @@ float bgNoise2(vec2 p) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-float bgFbm(vec2 p) {
-    float sum = 0.0;
-    float amp = 0.55;
-    for (int i = 0; i < 3; i++) {
-        sum += amp * bgNoise2(p);
-        p = p * 2.03 + vec2(11.7, 5.3);
-        amp *= 0.48;
-    }
-    return sum;
+// [V65b] Лёгкий 2-октавный fbm для мобильного GPU (без тяжёлых циклов).
+float bgFbm2(vec2 p) {
+    return 0.62 * bgNoise2(p) + 0.38 * bgNoise2(p * 2.07 + vec2(11.7, 5.3));
 }
 
 vec3 starTint(float t) {
-    if (t < 0.64) return vec3(0.88, 0.94, 1.00);
-    if (t < 0.90) return vec3(0.56, 0.80, 1.00);
-    return vec3(1.00, 0.88, 0.68);
+    if (t < 0.60) return vec3(0.86, 0.94, 1.00);
+    if (t < 0.86) return vec3(0.54, 0.82, 1.00);
+    if (t < 0.95) return vec3(1.00, 0.90, 0.72);
+    return vec3(1.00, 0.74, 0.46);
 }
 
-vec3 starLayer(vec2 coord, float density, float threshold, float sizeBase, float brightness, float twinkleAmt) {
+vec3 starLayer(vec2 coord, float density, float threshold, float sizeBase, float brightness, float twinkleAmt, float flareBoost) {
     vec2 g = coord * density;
     vec2 id = floor(g);
-    vec2 gv = fract(g);
     float rnd = bgHash21(id + density * 0.13);
     if (rnd < threshold) return vec3(0.0);
 
-    vec2 jitter = 0.18 + 0.64 * bgHash22(id + vec2(13.7, 29.1));
-    float d = length(gv - jitter);
+    vec2 gv = fract(g);
+    vec2 jitter = 0.16 + 0.68 * bgHash22(id + vec2(13.7, 29.1));
+    vec2 delta = gv - jitter;
+    float d2 = dot(delta, delta);
     float size = sizeBase * (0.55 + 0.85 * fract(rnd * 37.3));
-    float core = exp(-d * d / max(size * size * 0.22, 1e-5));
-    float halo = exp(-d / max(size * 0.95, 1e-4)) * 0.28;
-    float tw = 1.0 - twinkleAmt + twinkleAmt * (0.5 + 0.5 * sin(uTime * (0.7 + fract(rnd * 17.0) * 1.1) + rnd * 62.8));
-    float lum = (core + halo) * brightness * (0.55 + 0.45 * fract(rnd * 91.7)) * tw;
+    if (d2 > size * size * 14.0) return vec3(0.0);
+
+    float d = sqrt(d2);
+    float core = exp(-d2 / max(size * size * 0.20, 1e-5));
+    float halo = exp(-d / max(size * 0.92, 1e-4)) * (0.28 + flareBoost * 0.36);
+    float cross = flareBoost > 0.01
+        ? (exp(-abs(delta.x) / max(size * 0.24, 1e-4)) * exp(-abs(delta.y) / max(size * 2.1, 1e-4))
+         + exp(-abs(delta.y) / max(size * 0.24, 1e-4)) * exp(-abs(delta.x) / max(size * 2.1, 1e-4))) * flareBoost * 0.24
+        : 0.0;
+    float tw = 1.0 - twinkleAmt + twinkleAmt * (0.5 + 0.5 * sin(uTime * (0.65 + fract(rnd * 17.0) * 1.05) + rnd * 62.8));
+    float lum = (core + halo + cross) * brightness * (0.52 + 0.48 * fract(rnd * 91.7)) * tw;
     return starTint(fract(rnd * 53.1)) * lum;
 }
 
 void main() {
     vec2 centered = (vUv - 0.5) * vec2(uAspect, 1.0);
 
-    // Глубокий космический градиент (#030812 -> #081628) с мягкой виньеткой.
-    vec3 deepDark = vec3(0.0118, 0.0314, 0.0706);
-    vec3 deepMid  = vec3(0.0314, 0.0863, 0.1569);
-    float diagGrad = clamp(vUv.x * 0.55 + (1.0 - vUv.y) * 0.45, 0.0, 1.0);
-    float radialVig = 1.0 - smoothstep(0.25, 1.15, length(vUv - vec2(0.52, 0.48)) * 1.35);
-    vec3 color = mix(deepDark, deepMid, diagGrad * 0.65 + radialVig * 0.35);
+    // [V65b] Глубокий космос в духе Visor HUD Concept: насыщенный тёмно-синий градиент + мягкая виньетка.
+    vec3 deepDark = vec3(0.008, 0.020, 0.048);
+    vec3 deepMid  = vec3(0.022, 0.062, 0.122);
+    float diagGrad = clamp(vUv.x * 0.58 + (1.0 - vUv.y) * 0.42, 0.0, 1.0);
+    float radialVig = 1.0 - smoothstep(0.22, 1.18, length(vUv - vec2(0.50, 0.48)) * 1.30);
+    vec3 color = mix(deepDark, deepMid, diagGrad * 0.58 + radialVig * 0.42);
 
-    // Мягкая диагональная холодная туманность (#102B48 / #183D5E), без шума.
-    vec2 nebCoord = centered * (0.85 + 0.15 * uZoom) + uParallax * 0.04;
-    float diagAxis = dot(nebCoord, vec2(0.56, -0.83));
-    float diagBand = exp(-diagAxis * diagAxis * 3.4);
-    float cloudA = bgFbm(nebCoord * 1.45 + vec2(2.3, -1.7));
-    float cloudB = bgFbm(nebCoord * 2.65 - vec2(4.1, 3.2) + cloudA * 0.45);
-    float nebulaMask = diagBand * smoothstep(0.26, 0.84, cloudA * 0.65 + cloudB * 0.35);
-    vec3 nebDeep = vec3(0.0627, 0.1686, 0.2824);   // #102B48
-    vec3 nebSoft = vec3(0.0941, 0.2392, 0.3686);   // #183D5E
-    color += mix(nebDeep, nebSoft, smoothstep(0.35, 0.78, cloudB)) * nebulaMask * 0.60;
-    // [V50] Вторая мягкая туманность поперёк полосы: глубина фона без шума.
-    vec2 softCoord = centered * (0.72 + 0.12 * uZoom) + uParallax * 0.025;
-    float softAxis = dot(softCoord, vec2(-0.38, 0.92));
-    float softBand = exp(-(softAxis - 0.10) * (softAxis - 0.10) * 2.2);
-    float cloudC = bgFbm(softCoord * 0.85 + vec2(-6.2, 1.4) + cloudA * 0.25);
-    float softMask = softBand * smoothstep(0.24, 0.84, cloudC) * 0.42;
-    vec3 nebViolet = vec3(0.105, 0.145, 0.310);
-    color += mix(nebDeep, nebViolet, 0.55) * softMask;
+    // Главный объёмный диагональный рукав сине-бирюзовой туманности (снизу-слева -> вверх-вправо).
+    vec2 nebCoord = centered * (0.82 + 0.14 * uZoom) + uParallax * 0.04;
+    float diagAxis = dot(nebCoord, vec2(-0.46, 0.89));
+    float diagBand = exp(-diagAxis * diagAxis * 2.55);
+    float cloudA = bgFbm2(nebCoord * 1.35 + vec2(2.3, -1.7));
+    float cloudB = bgFbm2(nebCoord * 2.50 - vec2(4.1, 3.2) + cloudA * 0.55);
+    float dustRift = smoothstep(0.32, 0.72, bgNoise2(nebCoord * 3.1 + vec2(-1.8, 4.4)));
+    float nebulaMask = diagBand * smoothstep(0.24, 0.84, cloudA * 0.62 + cloudB * 0.38);
+    vec3 nebDeep = vec3(0.048, 0.165, 0.295);
+    vec3 nebTeal = vec3(0.115, 0.345, 0.495);
+    vec3 nebCyan = vec3(0.185, 0.465, 0.610);
+    vec3 nebColor = mix(nebDeep, nebTeal, smoothstep(0.32, 0.72, cloudB));
+    nebColor = mix(nebColor, nebCyan, smoothstep(0.60, 0.90, cloudA * cloudB * 1.65) * 0.55);
+    color += nebColor * nebulaMask * (0.58 + 0.32 * dustRift);
+    // Мягкий пылевой разлом внутри рукава для ощущения глубины.
+    color *= 1.0 - diagBand * (1.0 - dustRift) * 0.24;
 
-    // 3 слоя детерминированных звёзд разного размера и глубины параллакса.
+    // Вторая мягкая туманность поперёк кадра (холодный индиго-бирюзовый шлейф).
+    vec2 softCoord = centered * (0.68 + 0.10 * uZoom) + uParallax * 0.025;
+    float softAxis = dot(softCoord, vec2(0.55, 0.83));
+    float softBand = exp(-(softAxis + 0.08) * (softAxis + 0.08) * 1.95);
+    float cloudC = bgFbm2(softCoord * 0.95 + vec2(-6.2, 1.4) + cloudA * 0.28);
+    float softMask = softBand * smoothstep(0.24, 0.84, cloudC) * 0.46;
+    vec3 nebIndigo = vec3(0.075, 0.145, 0.315);
+    color += mix(nebDeep, nebIndigo, 0.48) * softMask;
+
+    // 3 слоя детерминированных звёзд разной яркости + редкие яркие маяки с мягким ореолом.
     vec2 pFar  = centered * (0.94 + 0.06 * uZoom) + uParallax * 0.05;
     vec2 pMid  = centered * (0.88 + 0.12 * uZoom) + uParallax * 0.11;
     vec2 pNear = centered * (0.82 + 0.18 * uZoom) + uParallax * 0.18;
-    color += starLayer(pFar,  28.0, 0.78, 0.055, 0.34, 0.06);
-    color += starLayer(pMid,  15.5, 0.85, 0.060, 0.62, 0.12);
-    color += starLayer(pNear,  7.5, 0.91, 0.072, 0.95, 0.20);
+    color += starLayer(pFar,  30.0, 0.74, 0.050, 0.36, 0.05, 0.0);
+    color += starLayer(pMid,  16.0, 0.83, 0.058, 0.66, 0.10, 0.18);
+    color += starLayer(pNear,  6.8, 0.92, 0.074, 1.08, 0.16, 0.85);
 
     fragColor = vec4(color, 1.0);
 }
@@ -198,6 +208,7 @@ uniform float     uEmissiveStrength;
 uniform float     uNormalStrength;
 uniform vec3      uColonyLightColor;
 uniform vec3      uNaturalGlowColor;
+uniform vec3      uKeyLightColor;
 
 out vec4 fragColor;
 
@@ -252,7 +263,38 @@ void main() {
     float specular = 0.0;
     float roughness = 0.7;
 
-    if (uBiome == 0) {
+    // Baked maps override the procedural albedo; UV is flipped because the
+    // sphere mesh uses +v at the north pole while bitmap row 0 is the north.
+    vec2 texUv = vec2(vUv.x, 1.0 - vUv.y);
+    vec3 geomN = n;
+    vec3 packedMask = vec3(0.0);
+    // [V65b] Не вычисляем тяжёлый 5-октавный 3D-шум `fbm3`, если планета использует
+    // запечённую WebP-карту (`uHasTexture == 1`): экономим ~90% ALU на пиксель GPU.
+    if (uHasTexture == 1) {
+        albedo = texture(uDayMap, texUv).rgb;
+        if (uHasNormal == 1 && uNormalStrength > 0.001) {
+            vec3 T = normalize(vWorldTangent - geomN * dot(geomN, vWorldTangent));
+            vec3 B = normalize(cross(T, geomN));
+            vec3 nMap = texture(uNormalMap, texUv).rgb * 2.0 - 1.0;
+            nMap.xy *= uNormalStrength;
+            n = normalize(T * nMap.x + B * nMap.y + geomN * max(nMap.z, 0.001));
+        }
+        vec3 H = normalize(L + viewDir);
+        float ndh = max(dot(n, H), 0.0);
+        float specNdl = smoothstep(-0.04, 0.30, max(dot(geomN, L), 0.0));
+        if (uHasMask == 1) {
+            packedMask = texture(uMaskMap, texUv).rgb;
+            float specMask = packedMask.r;
+            // [V65b] Широкий мягкий шероховатый блик океанов без жёсткого точечного пятна в центре.
+            float specTight = pow(ndh, 18.0) * 0.34;
+            float specBroad = pow(ndh, 6.0) * 0.11;
+            specular = specMask * (specTight + specBroad) * specNdl;
+            roughness = mix(0.88, 0.34, specMask);
+        } else {
+            specular = 0.04 * pow(ndh, 10.0) * specNdl;
+            roughness = 0.85;
+        }
+    } else if (uBiome == 0) {
         // ---- TERRAN: continents, oceans, polar caps -------------------------
         float h = fbm3(p * 3.1 + uSeed);
         float hi = fbm3(p * 9.0 + uSeed * 2.0);
@@ -263,8 +305,8 @@ void main() {
         albedo = mix(ocean, ground, land);
         float ice = smoothstep(0.78, 0.92, abs(p.y) + hi * 0.05);
         albedo = mix(albedo, vec3(0.88, 0.93, 1.0), ice);
-        specular = (1.0 - land) * pow(max(dot(reflect(-L, n), viewDir), 0.0), 48.0);
-        roughness = mix(0.25, 0.9, land);
+        specular = (1.0 - land) * pow(max(dot(reflect(-L, n), viewDir), 0.0), 18.0) * 0.42;
+        roughness = mix(0.34, 0.9, land);
     } else if (uBiome == 1) {
         // ---- VOLCANIC: basalt crust + emissive lava fissures ----------------
         float crust = fbm3(p * 5.0 + uSeed);
@@ -275,7 +317,7 @@ void main() {
         albedo = mix(vec3(0.055, 0.045, 0.05), vec3(0.20, 0.13, 0.11), crust);
         emission = vec3(1.0, 0.24, 0.03) * fissure * 2.6 * glowPulse;
         albedo = mix(albedo, vec3(0.35, 0.06, 0.02), fissure * 0.7);
-        specular = pow(max(dot(reflect(-L, n), viewDir), 0.0), 24.0) * 0.5;
+        specular = pow(max(dot(reflect(-L, n), viewDir), 0.0), 16.0) * 0.30;
         roughness = 0.85;
     } else if (uBiome == 2) {
         // ---- ICE: pale blue sheet with cracks and frost ---------------------
@@ -285,8 +327,8 @@ void main() {
         albedo = mix(albedo, vec3(0.30, 0.50, 0.72), cracks * 0.7);
         float frost = smoothstep(0.55, 0.9, sheet);
         albedo += vec3(0.08) * frost;
-        specular = pow(max(dot(reflect(-L, n), viewDir), 0.0), 64.0) * 1.2;
-        roughness = 0.2;
+        specular = pow(max(dot(reflect(-L, n), viewDir), 0.0), 22.0) * 0.45;
+        roughness = 0.35;
     } else if (uBiome == 3) {
         // ---- GAS GIANT: banded atmosphere with storm vortices ---------------
         float warp = fbm3(p * 2.2 + uSeed) * 2.2;
@@ -320,7 +362,7 @@ void main() {
         albedo = mix(albedo, vec3(0.16, 0.34, 0.10), veins * 0.45);
         float glowPulse = 0.7 + 0.3 * sin(uTime * 1.2 + goo * 9.0);
         emission = vec3(0.35, 0.95, 0.18) * smoothstep(0.78, 0.97, goo) * 0.7 * glowPulse;
-        specular = pow(max(dot(reflect(-L, n), viewDir), 0.0), 30.0) * 0.35;
+        specular = pow(max(dot(reflect(-L, n), viewDir), 0.0), 20.0) * 0.30;
         roughness = 0.55;
     } else if (uBiome == 6) {
         // ---- BARREN: cratered grey rock with fine regolith dust -------------
@@ -339,55 +381,31 @@ void main() {
         albedo = mix(albedo, vec3(0.78, 0.88, 1.0), veins * 0.55);
         float shimmer = 0.7 + 0.3 * sin(uTime * 2.0 + facets * 14.0);
         emission = vec3(0.38, 0.62, 1.0) * veins * 0.85 * shimmer;
-        specular = pow(max(dot(reflect(-L, n), viewDir), 0.0), 90.0) * 1.1;
-        roughness = 0.15;
-    }
-
-    // Baked maps override the procedural albedo; UV is flipped because the
-    // sphere mesh uses +v at the north pole while bitmap row 0 is the north.
-    vec2 texUv = vec2(vUv.x, 1.0 - vUv.y);
-    vec3 geomN = n;
-    vec3 packedMask = vec3(0.0);
-    if (uHasTexture == 1) {
-        albedo = texture(uDayMap, texUv).rgb;
-        emission *= 0.0;
-        if (uHasNormal == 1 && uNormalStrength > 0.001) {
-            vec3 T = normalize(vWorldTangent - geomN * dot(geomN, vWorldTangent));
-            vec3 B = normalize(cross(T, geomN));
-            vec3 nMap = texture(uNormalMap, texUv).rgb * 2.0 - 1.0;
-            nMap.xy *= uNormalStrength;
-            n = normalize(T * nMap.x + B * nMap.y + geomN * max(nMap.z, 0.001));
-        }
-        if (uHasMask == 1) {
-            packedMask = texture(uMaskMap, texUv).rgb;
-            float specMask = packedMask.r;
-            vec3 H = normalize(L + viewDir);
-            float specNdl = smoothstep(0.0, 0.25, max(dot(geomN, L), 0.0));
-            specular = specMask * pow(max(dot(n, H), 0.0), 46.0) * 1.05 * specNdl;
-            roughness = mix(0.88, 0.18, specMask);
-        } else {
-            specular *= 0.35;
-        }
+        specular = pow(max(dot(reflect(-L, n), viewDir), 0.0), 28.0) * 0.48;
+        roughness = 0.30;
     }
 
     float rawNdlGeom = dot(geomN, L);
     float rawNdl = dot(n, L);
-    // Глубокий мягкий терминатор: тень выразительна и естественно огибает сферу.
-    float term = smoothstep(-0.10, 0.82, rawNdl) * smoothstep(-0.18, 0.06, rawNdlGeom);
-    float rim = pow(1.0 - max(dot(geomN, viewDir), 0.0), 3.2);
+    // [V65b] Смягчённый терминатор: ледяные миры (QIRIL 1) не режутся жёстким серпом,
+    // а тёмные миры (SABLE 4) не проваливаются в глухой чёрный силуэт.
+    float term = smoothstep(-0.24, 0.78, rawNdl) * smoothstep(-0.30, 0.18, rawNdlGeom);
+    float rim = pow(1.0 - max(dot(geomN, viewDir), 0.0), 3.0);
     // 0 on the day side, 1 once the surface turns past the terminator.
     // Written with ascending edges: smoothstep(edge0 > edge1) is undefined in GLSL ES.
-    float nightSide = smoothstep(-0.02, 0.34, -rawNdlGeom);
+    float nightSide = smoothstep(0.02, 0.36, -rawNdlGeom);
 
-    // Холодный ambient из тюнера (`0.11` по умолчанию): теневая сторона глубокая,
-    // ночные огни контрастируют с терминатором.
-    float amb = uAmbient > 0.0001 ? clamp(uAmbient, 0.01, 0.65) : 0.11;
-    // [V50] В обзоре СИСТЕМЫ чуть мягче fill/rim-light; на БАЗЕ и зуме гаснет.
+    // [V65b] Мягкий hemisphere-ambient + космический fill: теневая сторона читается
+    // объёмной сферой, при этом ночные огни и лава сохраняют выразительный контраст.
+    float amb = uAmbient > 0.0001 ? clamp(uAmbient, 0.01, 0.65) : 0.18;
     float sysFill = 1.0 - lightMix;
-    vec3 ambient = vec3(0.76, 0.94, 1.24) * amb;
-    vec3 color = albedo * (ambient + 0.98 * term);
-    color += albedo * vec3(0.12, 0.20, 0.32) * (0.30 + 0.70 * (1.0 - max(rawNdlGeom, 0.0))) * sysFill * 0.50;
-    color += vec3(0.92, 0.96, 1.0) * specular * (1.0 - roughness * 0.55) * term;
+    float hemi = geomN.y * 0.5 + 0.5;
+    vec3 hemiTint = mix(vec3(0.64, 0.80, 1.08), vec3(0.88, 0.98, 1.20), hemi);
+    vec3 ambient = hemiTint * amb;
+    vec3 keyTint = length(uKeyLightColor) > 0.01 ? uKeyLightColor : vec3(1.0);
+    vec3 color = albedo * (ambient + keyTint * 0.90 * term);
+    color += albedo * vec3(0.16, 0.25, 0.38) * (0.36 + 0.64 * (1.0 - max(rawNdlGeom, 0.0))) * (0.34 + 0.44 * sysFill);
+    color += mix(vec3(0.92, 0.96, 1.0), keyTint, 0.35) * specular * (1.0 - roughness * 0.50) * (0.25 + 0.75 * term);
     color += emission;
     if (uHasMask == 1) {
         // G: огни колонии горят строго на теневой стороне и только при uIsColonized == 1.
@@ -397,12 +415,12 @@ void main() {
         // B: природное свечение (лава / кислотные кальдеры) активно всегда, ярче на теневой стороне.
         color += uNaturalGlowColor * packedMask.b * uEmissiveStrength * (0.35 + 1.25 * nightSide);
     }
-    // [V46] Атмосферный контур модулируется освещённостью: мягко светится со
-    // стороны солнца и почти растворяется на ночной стороне.
-    float atmoSun = smoothstep(-0.2, 0.7, rawNdlGeom);
-    color += uAtmosphere * rim * (0.04 + 0.52 * atmoSun + 0.22 * sysFill);
-    // Мягкий highlight rolloff, чтобы лава и солнечный блик не клиповали в плоский неон.
-    color = color / (1.0 + color * 0.16);
+    // [V46/V65b] Мягкий атмосферный контур без пересвета на светлой кромке.
+    float atmoSun = smoothstep(-0.24, 0.72, rawNdlGeom);
+    color += uAtmosphere * rim * (0.06 + 0.42 * atmoSun + 0.20 * sysFill);
+    // [V65b] Плавный shoulder-rolloff: ледяные/светлые миры не клипуют в плоский белый.
+    vec3 over = max(color - vec3(0.72), vec3(0.0));
+    color = min(color, vec3(0.72)) + over / (1.0 + over * 1.85);
 
     fragColor = vec4(color, 1.0);
 }
@@ -443,8 +461,8 @@ void main() {
     vec2 texUv = vec2(vUv.x, 1.0 - vUv.y);
     vec4 cloud = texture(uCloudMap, texUv);
     float rawNdl = dot(n, normalize(uLightDir + vec3(0.0001)));
-    float term = smoothstep(-0.14, 0.68, rawNdl);
-    vec3 col = cloud.rgb * (0.05 + 0.98 * term);
+    float term = smoothstep(-0.22, 0.68, rawNdl);
+    vec3 col = cloud.rgb * (0.14 + 0.90 * term);
     fragColor = vec4(col, cloud.a * uOpacity);
 }
 """
@@ -528,6 +546,10 @@ uniform float uTime;
 uniform vec3 uCameraPos;
 // [V26-04] Альфа звезды: на БАЗЕ сфера и корона гаснут до 0.
 uniform float uAlpha;
+// [V65b] Параметрические цвета звезды (`StarVisualProfile`, задел под V66).
+uniform vec3 uCoreColor;
+uniform vec3 uPlasmaColor;
+uniform vec3 uCoronaColor;
 
 out vec4 fragColor;
 
@@ -555,11 +577,14 @@ void main() {
     vec3 viewDir = normalize(uCameraPos - vWorldPos);
     float turbulence = noise3(n * 7.0 + uTime * 0.35) * 0.5
         + noise3(n * 15.0 - uTime * 0.22) * 0.3;
-    float pulse = 0.85 + 0.15 * sin(uTime * 1.7);
+    float pulse = 0.88 + 0.12 * sin(uTime * 1.7);
     float corona = pow(1.0 - max(dot(n, viewDir), 0.0), 2.2);
-    vec3 plasma = mix(vec3(1.0, 0.42, 0.08), vec3(1.0, 0.92, 0.72), turbulence + 0.35);
-    vec3 color = plasma * (0.95 + turbulence * 0.90) * pulse;
-    color += vec3(1.0, 0.55, 0.18) * corona * 1.25;
+    vec3 plasmaTint = length(uPlasmaColor) > 0.01 ? uPlasmaColor : vec3(1.0, 0.46, 0.10);
+    vec3 coreTint   = length(uCoreColor)   > 0.01 ? uCoreColor   : vec3(1.0, 0.94, 0.76);
+    vec3 rimTint    = length(uCoronaColor) > 0.01 ? uCoronaColor : vec3(1.0, 0.58, 0.20);
+    vec3 plasma = mix(plasmaTint, coreTint, clamp(turbulence + 0.38, 0.0, 1.0));
+    vec3 color = plasma * (0.95 + turbulence * 0.82) * pulse;
+    color += rimTint * corona * 1.25;
     fragColor = vec4(color, uAlpha);
 }
 """
@@ -601,17 +626,15 @@ uniform float uFalloff;
 out vec4 fragColor;
 
 void main() {
-    // r = 1.0 ровно на середине стороны квада, углы дают ~1.414. Ядро срезано
-    // по 2.5-й степени, поэтому и цвет, и альфа уходят в ноль задолго до края.
+    // [V65b] Плавное экспоненциальное затухание без жёсткой кромки для широкой короны звезды и свечений.
     float r = length(vLocal);
-    // [V48] Жёсткий круглый отсев: ни один пиксель за пределами круга
-    // не может дать вклад, даже если GL-состояние слоя было изменено.
-    if (r >= 0.92) discard;
-    float core = pow(clamp(1.0 - r, 0.0, 1.0), 2.5);
-    float edge = 1.0 - smoothstep(0.72, 0.92, r);
-    float alpha = pow(core, uFalloff) * uIntensity * edge;
-    vec3 color = mix(uColor, vec3(1.0), pow(core, 6.0) * 0.8) * (0.8 + core * 1.6);
-    fragColor = vec4(color * core * edge, alpha * edge);
+    if (r >= 0.96) discard;
+    float edge = 1.0 - smoothstep(0.66, 0.96, r);
+    float expGlow = exp(-r * r * (2.2 + uFalloff * 2.8));
+    float core = exp(-r * r * (8.5 + uFalloff * 6.0));
+    float alpha = expGlow * uIntensity * edge;
+    vec3 color = mix(uColor, vec3(1.0), core * 0.72) * (0.85 + core * 1.25);
+    fragColor = vec4(color * expGlow * edge, alpha * edge);
 }
 """
 
@@ -1024,13 +1047,12 @@ void main() {
         fragColor = vec4(uColor, uAlpha * mask);
         return;
     }
-    // [V50] Сплошная тонкая светящаяся дуга: узкое яркое ядро и мягкий ореол
-    // по ширине кольца (`vUv.x` от внутреннего края к внешнему).
+    // [V50/V65b] Сплошная голографическая циановая дуга орбиты: чёткое ядро и деликатный ореол.
     float across = abs(vUv.x * 2.0 - 1.0);
-    float core = 1.0 - smoothstep(0.0, 0.42, across);
+    float core = 1.0 - smoothstep(0.0, 0.44, across);
     float halo = 1.0 - smoothstep(0.0, 1.0, across);
-    float alpha = uAlpha * (core * 0.85 + halo * 0.30);
-    vec3 color = uColor * (1.0 + core * 1.20);
+    float alpha = uAlpha * (core * 0.94 + halo * 0.40);
+    vec3 color = uColor * (1.05 + core * 1.35);
     fragColor = vec4(color, alpha);
 }
 """

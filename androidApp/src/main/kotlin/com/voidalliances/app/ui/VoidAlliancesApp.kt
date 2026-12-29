@@ -1011,7 +1011,7 @@ fun VoidAlliancesApp(
                         }
                     },
                     suppressBackgroundTap = focusedPlanetId != null || pendingRemoteExitId != null,
-                    renderPaused = modalOpen || scale == MapScale.GALAXY,
+                    renderPaused = modalOpen || splashVisible || scale == MapScale.GALAXY,
                     pullBackToken = if (scale == MapScale.BASE || focusedPlanetId != null) 0 else systemPullBackToken,
                     systemResetToken = if (scale == MapScale.BASE || focusedPlanetId != null) 0 else systemResetToken,
                     pullBackPlanetId = focusedPlanetId ?: lastPullBackPlanetId ?: ownPlanet?.id,
