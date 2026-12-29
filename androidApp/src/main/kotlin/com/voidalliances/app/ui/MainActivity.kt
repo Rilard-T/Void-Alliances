@@ -13,7 +13,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.voidalliances.app.BuildConfig
 import com.voidalliances.app.audio.TacticalAudioEngine
+import com.voidalliances.app.debug.DevLog
 import com.voidalliances.app.ota.OtaAssets
 import com.voidalliances.app.ota.OtaUpdater
 import com.voidalliances.app.render.AssetDataCache
@@ -53,6 +55,9 @@ class MainActivity : ComponentActivity() {
         // [V52] Фиксируем ландшафт до отрисовки первого кадра Compose: системный
         // сплэш и Key Art не мелькают портретной ориентацией при запуске.
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        // [V67a] Устанавливаем лёгкий перехватчик крашей до инициализации сцен и рендера.
+        DevLog.installCrashHandler(applicationContext)
+        DevLog.info("App", "Start v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) API ${Build.VERSION.SDK_INT}")
         // Installs the OTA lookup before any texture is decoded, then checks for a
         // newer asset pack in the background. Offline simply keeps the APK set.
         OtaAssets.initialize(applicationContext)

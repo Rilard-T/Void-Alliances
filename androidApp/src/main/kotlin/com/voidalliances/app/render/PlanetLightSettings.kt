@@ -32,6 +32,9 @@ object PlanetLightSettings {
     const val RENDER_PROFILE_ECONOMY = 1
     @Volatile var renderProfile: Int = RENDER_PROFILE_SMOOTH
 
+    // [V67a] QA-переключатель «Пауза орбит (3D)» в DEV MENU (по умолчанию выключен).
+    @Volatile var pauseOrbits3D: Boolean = false
+
     const val KEY_UI_THEME = "ui_theme"
     const val DEFAULT_UI_THEME = "BY_SPECIES"
     private val _uiThemeFlow = MutableStateFlow(DEFAULT_UI_THEME)

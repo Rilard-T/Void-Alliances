@@ -387,6 +387,30 @@ class StarSystemRenderer(
     private var spinFreezeSeconds: Double = 0.0
     private var spinPhaseOffsetSeconds: Double = 0.0
     private var spinActive: Boolean = true
+    // [V67a] QA-пауза орбитального вращения планет без скачка при возобновлении.
+    private var orbitFrozenMs: Long? = null
+    private var orbitPausedAccumMs: Long = 0L
+
+    /** [V67a] Безопасный аналог coerceIn: никогда не бросает IllegalArgumentException при max < min или NaN. */
+    private fun safeCoerceIn(value: Float, min: Float, max: Float): Float {
+        if (!min.isFinite() || !max.isFinite()) return if (value.isFinite()) value else 0f
+        if (!value.isFinite()) return if (max < min) (min + max) * 0.5f else min
+        if (max < min) return (min + max) * 0.5f
+        return value.coerceIn(min, max)
+    }
+
+    private fun effectiveOrbitNowMs(nowMs: Long): Long {
+        if (PlanetLightSettings.pauseOrbits3D) {
+            val frozen = orbitFrozenMs ?: (nowMs - orbitPausedAccumMs).also { orbitFrozenMs = it }
+            return frozen
+        }
+        val frozen = orbitFrozenMs
+        if (frozen != null) {
+            orbitPausedAccumMs += (nowMs - orbitPausedAccumMs) - frozen
+            orbitFrozenMs = null
+        }
+        return nowMs - orbitPausedAccumMs
+    }
     // [V43] СИСТЕМА: yaw и pitch камеры заморожены. Свайп одним пальцем
     // панорамирует только цель камеры в плоскости Y = 0 (это делает контроллер).
     // [V55/V57] Планетарный режим (своя БАЗА и чужие/нейтральные планеты):
@@ -1115,10 +1139,10 @@ class StarSystemRenderer(
             } else {
                 SHIP_IN_FLIGHT_ZOOM_DISTANCE
             }
-            targetDist.coerceIn(cameraController.minDistance, cameraController.maxDistance)
+            safeCoerceIn(targetDist, cameraController.minDistance, cameraController.maxDistance)
         }
         is SystemCameraFocus.StationedFleetFocus ->
-            STATIONED_FLEET_ZOOM_DISTANCE.coerceIn(cameraController.minDistance, cameraController.maxDistance)
+            safeCoerceIn(STATIONED_FLEET_ZOOM_DISTANCE, cameraController.minDistance, cameraController.maxDistance)
     }
 
     /**
@@ -1440,11 +1464,15 @@ class StarSystemRenderer(
                             phase = phase,
                             objectiveCenter = objPos?.let { CameraVec(it[0], it[1], it[2]) },
                         )
-                        missionFocusTargetBuf[0] = blended.x
-                        missionFocusTargetBuf[1] = blended.y
-                        missionFocusTargetBuf[2] = blended.z
-                        val followRate = if (phase == FleetFocusPhase.ORBIT) 8.5f else 11f
-                        Triple(missionFocusTargetBuf, SHIP_FOCUS_SCREEN_SHIFT_NDC, followRate)
+                        if (blended.x.isFinite() && blended.y.isFinite() && blended.z.isFinite()) {
+                            missionFocusTargetBuf[0] = blended.x
+                            missionFocusTargetBuf[1] = blended.y
+                            missionFocusTargetBuf[2] = blended.z
+                            val followRate = if (phase == FleetFocusPhase.ORBIT) 8.5f else 11f
+                            Triple(missionFocusTargetBuf, SHIP_FOCUS_SCREEN_SHIFT_NDC, followRate)
+                        } else {
+                            null
+                        }
                     } else {
                         null
                     }
@@ -1452,7 +1480,11 @@ class StarSystemRenderer(
                 is SystemCameraFocus.StationedFleetFocus -> {
                     val idx = stationedPlanets.indexOfFirst { it.id == activeFocus.planetId }
                     val pose = stationedPoses.getOrNull(idx)
-                    if (pose != null) Triple(pose.pos, SHIP_FOCUS_SCREEN_SHIFT_NDC, 11f) else null
+                    if (pose != null && pose.pos[0].isFinite() && pose.pos[1].isFinite() && pose.pos[2].isFinite()) {
+                        Triple(pose.pos, SHIP_FOCUS_SCREEN_SHIFT_NDC, 11f)
+                    } else {
+                        null
+                    }
                 }
                 null -> null
             }
@@ -1689,12 +1721,19 @@ class StarSystemRenderer(
             val parY = sysPy * (1f - baseBlend) + basePy * baseBlend
             val bgZoom = (1f + ((OVERVIEW_DISTANCE - camPose.distance) * 0.014f).coerceIn(-0.18f, 0.24f)) *
                 (1f - baseBlend) + 1.08f * baseBlend
+            val bgDetail = when {
+                PlanetLightSettings.renderProfile == PlanetLightSettings.RENDER_PROFILE_ECONOMY ||
+                    PlanetLightSettings.graphicsQuality <= 0 -> 0.0f
+                PlanetLightSettings.graphicsQuality == 1 -> 0.5f
+                else -> 1.0f
+            }
             spaceBgProgram.use()
             spaceBgProgram.setVec2("uParallax", parX, parY)
             spaceBgProgram.setFloat("uAspect", aspect.coerceAtLeast(0.5f))
             spaceBgProgram.setFloat("uZoom", bgZoom)
             // [V65h-1] Ограничиваем uTime до 3600 с, чтобы sin() в шейдере не терял точность.
             spaceBgProgram.setFloat("uTime", ((now % 3_600_000L) / 1000.0).toFloat())
+            spaceBgProgram.setFloat("uBgDetail", bgDetail)
             meshCache.get(MeshKeys.QUAD).draw()
             GLES30.glEnable(GLES30.GL_DEPTH_TEST)
             GLES30.glDepthMask(true)
@@ -1848,8 +1887,8 @@ class StarSystemRenderer(
                     } else {
                         sx = 1f; sy = 0f; sz = 0f
                     }
-                    val jetHalfLen = (starRadius * 5.6f).coerceAtMost(2.35f)
-                    val jetMaxHalfWidth = (starRadius * 0.92f).coerceAtMost(0.42f)
+                    val jetHalfLen = (starRadius * 6.8f).coerceAtMost(2.75f)
+                    val jetMaxHalfWidth = (starRadius * 1.15f).coerceAtMost(0.48f)
                     GLES30.glEnable(GLES30.GL_BLEND)
                     GLES30.glEnable(GLES30.GL_DEPTH_TEST)
                     GLES30.glDepthMask(false)
@@ -1864,7 +1903,7 @@ class StarSystemRenderer(
                     progs.pulsarJet.setFloat("uSizeY", jetHalfLen)
                     progs.pulsarJet.setVec3("uCoreColor", starProfile.coreColor.r, starProfile.coreColor.g, starProfile.coreColor.b)
                     progs.pulsarJet.setVec3("uOuterColor", starProfile.midCoronaColor.r, starProfile.midCoronaColor.g, starProfile.midCoronaColor.b)
-                    progs.pulsarJet.setFloat("uAlpha", 0.62f * starVisibility * (0.45f + 0.55f * closeZoomFactor))
+                    progs.pulsarJet.setFloat("uAlpha", 0.85f * starVisibility * (0.58f + 0.42f * closeZoomFactor))
                     progs.pulsarJet.setFloat("uTime", starTimeSec)
                     meshCache.get(MeshKeys.QUAD).draw()
                     GLES30.glEnable(GLES30.GL_CULL_FACE)
@@ -2115,7 +2154,13 @@ class StarSystemRenderer(
             }
 
             // Atmosphere halo for owned planets.
+            // [V67a] Явно включаем GL_BLEND и GL_CULL_FACE: без них при зуме на чужую
+            // планету без облаков (`axisBlend == 0`, `cloudTex == null`) атмосфера
+            // рисовалась непрозрачным бирюзовым шаром с зубчатой кромкой поверх текстуры.
             if (planet.ownerId != null) {
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glEnable(GLES30.GL_CULL_FACE)
+                GLES30.glCullFace(GLES30.GL_BACK)
                 GLES30.glDepthMask(false)
                 GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
                 Matrix.setIdentityM(planetModel, 0)
@@ -2148,6 +2193,7 @@ class StarSystemRenderer(
                 atmosphereProgram.setVec3("uLightDir", atmLx / atmLen, atmLy / atmLen, atmLz / atmLen)
                 atmosphereProgram.setInt("uHasLightDir", 1)
                 meshCache.get(MeshKeys.PLANET).draw()
+                GLES30.glDisable(GLES30.GL_CULL_FACE)
                 GLES30.glDepthMask(true)
                 GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
             }
@@ -2361,12 +2407,16 @@ class StarSystemRenderer(
     ) {
         val labelProj = labelProjection ?: return
         labelProj.begin()
-        val density = labelDensity.coerceIn(0.5f, 4f)
+        if (width <= 0 || height <= 0) {
+            labelProj.commit()
+            return
+        }
+        val density = safeCoerceIn(labelDensity, 0.5f, 4f)
         val camDx = eyeX
         val camDy = eyeY
         val camDz = eyeZ
         val camD = sqrt(camDx * camDx + camDy * camDy + camDz * camDz).coerceAtLeast(0.05f)
-        val sunRadiusPx = STAR_RENDER_RADIUS * tuner.systemStarScale.coerceIn(0.4f, 2.5f) *
+        val sunRadiusPx = STAR_RENDER_RADIUS * safeCoerceIn(tuner.systemStarScale, 0.4f, 2.5f) *
             projMatrix[5] * height * 0.5f / camD
         tmp[0] = 0f; tmp[1] = 0f; tmp[2] = 0f; tmp[3] = 1f
         Matrix.multiplyMV(tmp, 0, vpMatrix, 0, tmp, 0)
@@ -2375,9 +2425,9 @@ class StarSystemRenderer(
         val sunY = if (sunFront && tmp[3] != 0f) (1f - (tmp[1] / tmp[3] * 0.5f + 0.5f)) * height else -1e6f
 
         fun rectHitsSun(rl: Float, rt: Float, rr: Float, rb: Float): Boolean {
-            if (!sunFront) return false
-            val nx = sunX.coerceIn(rl, rr)
-            val ny = sunY.coerceIn(rt, rb)
+            if (!sunFront || !sunX.isFinite() || !sunY.isFinite()) return false
+            val nx = safeCoerceIn(sunX, rl, rr)
+            val ny = safeCoerceIn(sunY, rt, rb)
             val dx = sunX - nx
             val dy = sunY - ny
             val radius = sunRadiusPx + 4f * density
@@ -2423,17 +2473,24 @@ class StarSystemRenderer(
                     val downDy = (sunY + safeGap) - rt
                     val maxShiftX = radiusPx + 34f * d
                     val maxShiftY = radiusPx + 18f * d
-                    val minX = (sx - maxShiftX).coerceAtLeast(radiusPx + gap)
-                    val maxX = (sx + maxShiftX).coerceAtMost((width - radiusPx - gap).coerceAtLeast(minX))
-                    val minY = (sy - maxShiftY).coerceAtLeast(66f * d)
-                    val maxY = (sy + maxShiftY).coerceAtMost((height - 96f * d).coerceAtLeast(minY))
+                    // [V67a] При близком зуме (большой radiusPx) или у кромки экрана
+                    // sx + maxShiftX мог быть меньше radiusPx + gap, давая пустой диапазон
+                    // maxX < minX и краш GLThread IllegalArgumentException в coerceIn.
+                    val rawMinX = (sx - maxShiftX).coerceAtLeast(radiusPx + gap)
+                    val rawMaxX = (sx + maxShiftX).coerceAtMost(width - radiusPx - gap)
+                    val minX = minOf(rawMinX, rawMaxX)
+                    val maxX = maxOf(rawMinX, rawMaxX)
+                    val rawMinY = (sy - maxShiftY).coerceAtLeast(66f * d)
+                    val rawMaxY = (sy + maxShiftY).coerceAtMost(height - 96f * d)
+                    val minY = minOf(rawMinY, rawMaxY)
+                    val maxY = maxOf(rawMinY, rawMaxY)
                     var bestX = sx
                     var bestY = sy
                     var bestCost = Float.MAX_VALUE
                     val candidates = arrayOf(awayDx to 0f, 0f to upDy, 0f to downDy)
                     for (candidate in candidates) {
-                        val nx = (sx + candidate.first).coerceIn(minX, maxX)
-                        val ny = (sy + candidate.second).coerceIn(minY, maxY)
+                        val nx = safeCoerceIn(sx + candidate.first, minX, maxX)
+                        val ny = safeCoerceIn(sy + candidate.second, minY, maxY)
                         val shiftX = nx - sx
                         val shiftY = ny - sy
                         val cost = abs(shiftX) + abs(shiftY) * 1.15f
@@ -2446,15 +2503,19 @@ class StarSystemRenderer(
                     if (bestCost == Float.MAX_VALUE) {
                         // Не отрываем подпись высоко вверх: ставим чуть выше или ниже кромки диска.
                         bestX = sx
-                        bestY = (sy + if (sy <= sunY) -(radiusPx + 10f * d) else (radiusPx + 10f * d))
-                            .coerceIn(minY, maxY)
+                        bestY = safeCoerceIn(
+                            sy + if (sy <= sunY) -(radiusPx + 10f * d) else (radiusPx + 10f * d),
+                            minY,
+                            maxY,
+                        )
                     }
-                    lx = bestX
-                    ly = bestY
+                    lx = if (bestX.isFinite()) bestX else sx
+                    ly = if (bestY.isFinite()) bestY else sy
                 }
             }
-            labelProj.publish(i, lx, ly, visible)
-            labelProj.publishRadius(i, radiusPx)
+            val safeVisible = visible && lx.isFinite() && ly.isFinite() && radiusPx.isFinite()
+            labelProj.publish(i, if (safeVisible) lx else 0f, if (safeVisible) ly else 0f, safeVisible)
+            labelProj.publishRadius(i, if (safeVisible) radiusPx else 0f)
         }
         anomalies.forEachIndexed { i, anomaly ->
             if (!anomaly.isActiveAt(frameNowMs)) return@forEachIndexed
@@ -3428,9 +3489,10 @@ class StarSystemRenderer(
         val phase = OrbitalMotion.systemPlanetPhaseRad(planet, planets)
         val speed = tuner.systemOrbitSpeedMultiplier
         if (speed <= 0.001f) return phase
-        // [V63d] Единый плавный период вращения для всех орбит системы сохраняет
-        // угловое разнесение соседних планет (включая VESTA/UMBRA) в любой момент времени.
-        return phase + OrbitalMotion.seconds(nowMs) * (2.0 * Math.PI) * speed / ORBIT_SHARED_PERIOD_SEC
+        // [V63d/V67a] Единый плавный период вращения для всех орбит системы
+        // с поддержкой QA-паузы орбит `PlanetLightSettings.pauseOrbits3D`.
+        val effNow = effectiveOrbitNowMs(nowMs)
+        return phase + OrbitalMotion.seconds(effNow) * (2.0 * Math.PI) * speed / ORBIT_SHARED_PERIOD_SEC
     }
 
     /** [V63-01] Масштабируемые радиусы и высота парковочной орбиты кораблей (с запасом под луны). */

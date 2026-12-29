@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.app.debug.DevLog
+import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.BuildingType
@@ -209,23 +210,41 @@ fun DevMenuDialog(
                     modifier = Modifier.weight(1f).height(26.dp),
                 )
             }
-            // [V44] Универсальный Live-тюнер: включён — в свободном углу висит
-            // чип `TUNER` с ползунками всех HUD-модулей и 3D-камер.
+            // [V44/V67a] Live-тюнер, QA-пауза орбит (3D) и кнопка `DEBUG LOG` в компактном ряду.
+            var orbitsPaused by remember { mutableStateOf(PlanetLightSettings.pauseOrbits3D) }
             Spacer(Modifier.height(6.dp))
-            VisorButton(
-                label = if (hudTunerEnabled) "HUD & 3D TUNER · ВКЛ" else "HUD & 3D TUNER · ВЫКЛ",
-                accent = if (hudTunerEnabled) VisorColors.VesperaAccent else VisorColors.AegisAccent,
-                onClick = { onToggleHudTuner(!hudTunerEnabled) },
-                modifier = Modifier.fillMaxWidth().height(26.dp),
-            )
-            if (onOpenDebugLog != null) {
-                Spacer(Modifier.height(6.dp))
-                VisorButton(
-                    label = "DEBUG LOG",
-                    accent = VisorColors.TextDim,
-                    onClick = onOpenDebugLog,
-                    modifier = Modifier.fillMaxWidth().height(24.dp),
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorChip(
+                    label = "Пауза орбит (3D)",
+                    selected = orbitsPaused,
+                    accent = VisorColors.AccentPrimary,
+                    onClick = {
+                        orbitsPaused = !orbitsPaused
+                        PlanetLightSettings.pauseOrbits3D = orbitsPaused
+                        setStatus(
+                            if (orbitsPaused) "Орбиты 3D на паузе" else "Орбиты 3D возобновлены",
+                            false,
+                        )
+                    },
                 )
+                VisorSecondaryButton(
+                    label = if (hudTunerEnabled) "TUNER · ВКЛ" else "TUNER · ВЫКЛ",
+                    accent = if (hudTunerEnabled) VisorColors.AccentHighlight else VisorColors.AccentPrimary,
+                    onClick = { onToggleHudTuner(!hudTunerEnabled) },
+                    modifier = Modifier.weight(1f).heightIn(min = 30.dp),
+                )
+                if (onOpenDebugLog != null) {
+                    VisorSecondaryButton(
+                        label = "DEBUG LOG",
+                        accent = VisorColors.AccentPrimary,
+                        onClick = onOpenDebugLog,
+                        modifier = Modifier.weight(1f).heightIn(min = 30.dp),
+                    )
+                }
             }
             statusMessage?.let { msg ->
                 Spacer(Modifier.height(6.dp))

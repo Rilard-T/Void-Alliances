@@ -257,15 +257,8 @@ fun StarSystem3DView(
         if (view == null) return@DisposableEffect onDispose { }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> {
-                    view.loop.stop()
-                    view.onPause()
-                }
-                Lifecycle.Event.ON_RESUME -> {
-                    view.onResume()
-                    // [T1] Сразу перерисовываем сохранённый буфер, без чёрного кадра.
-                    if (!view.renderPaused) view.loop.start()
-                }
+                Lifecycle.Event.ON_PAUSE -> view.setHostResumed(false)
+                Lifecycle.Event.ON_RESUME -> view.setHostResumed(true)
                 else -> Unit
             }
         }
@@ -361,18 +354,42 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
         renderMode = RENDERMODE_WHEN_DIRTY
     }
 
-    /** [T1] 0 FPS: тик останавливается, EGL-контекст и буфер кадра сохраняются. */
+    private var hostResumed: Boolean = true
+    private var glPaused: Boolean = false
+
+    /** [V67a] Синхронизирует реальную паузу `GLThread` (`onPause`/`onResume`) с жизненным циклом и `renderPaused`. */
+    internal fun setHostResumed(resumed: Boolean) {
+        if (hostResumed == resumed) return
+        hostResumed = resumed
+        syncGlPauseState()
+    }
+
+    private fun syncGlPauseState() {
+        val shouldPause = !hostResumed || renderPaused
+        if (shouldPause) {
+            loop.stop()
+            if (!glPaused) {
+                glPaused = true
+                onPause()
+            }
+        } else {
+            if (glPaused) {
+                glPaused = false
+                onResume()
+            }
+            if (isAttachedToWindow) {
+                renderer.markActive()
+                loop.start()
+            }
+        }
+    }
+
+    /** [T1/V67a] 0 FPS: тик и `GLThread` останавливаются, EGL-контекст и буфер кадра сохраняются. */
     var renderPaused: Boolean = false
         set(value) {
             if (field == value) return
             field = value
-            if (value) {
-                loop.stop()
-            } else if (isAttachedToWindow) {
-                // [V24-11] После закрытия модалки сцена сразу продолжает рисоваться.
-                renderer.markActive()
-                loop.start()
-            }
+            syncGlPauseState()
         }
 
     internal val loop = AdaptiveRenderLoop(
@@ -384,7 +401,7 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
     /** [V55] Немедленно разбудить GL-цикл и запросить следующий кадр (без задержки отлёта). */
     fun wakeRender() {
         renderer.markActive()
-        if (!renderPaused && isAttachedToWindow) {
+        if (!renderPaused && !glPaused && isAttachedToWindow) {
             loop.start()
             requestRender()
         }
@@ -396,7 +413,7 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
             renderer.tuner = config
             renderer.markActive()
         }
-        if (!renderPaused) {
+        if (!renderPaused && !glPaused) {
             loop.start()
             requestRender()
         }
@@ -405,7 +422,7 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         // Первый кадр сразу: возврат из ГАЛАКТИКИ/паузы не мигает чёрным.
-        if (!renderPaused) loop.start()
+        syncGlPauseState()
     }
 
     override fun onDetachedFromWindow() {
@@ -507,9 +524,9 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
                 val dy = if (renderer.isPlanetaryMode()) 0f else curY - lastY
                 if (dx != 0f || dy != 0f) {
                     renderer.applyDrag(dx, dy)
-                    // [V63d] Запрашиваем GL-кадр немедленно на том же vsync, что и
-                    // синхронная перепроекция 2D-пинов — без отставания при свайпе.
-                    if (!renderPaused) requestRender()
+                    // [V63d/V67a] Пропускаем drag-кадры через потолок FPS (60/30),
+                    // чтобы 120 Гц touch-события на Galaxy S23 не разгоняли GPU до 120 FPS.
+                    if (!renderPaused && !glPaused) loop.requestDragRender()
                 }
                 lastX = curX
                 lastY = curY
@@ -566,14 +583,14 @@ internal class AdaptiveRenderLoop(
 ) {
     private val choreographer = Choreographer.getInstance()
     private var scheduled = false
-    private var lastRenderMs = 0L
+    private var lastRenderNanos = 0L
 
     private val callback = Choreographer.FrameCallback { frameTimeNanos -> tick(frameTimeNanos) }
 
     fun start() {
         if (scheduled) return
         scheduled = true
-        lastRenderMs = 0L
+        lastRenderNanos = 0L
         // Первый кадр — синхронно, чтобы не показывать пустую поверхность.
         view.requestRender()
         choreographer.postFrameCallback(callback)
@@ -584,15 +601,24 @@ internal class AdaptiveRenderLoop(
         choreographer.removeFrameCallback(callback)
     }
 
+    /** [V67a] Немедленный кадр на свайпе с соблюдением честного потолка FPS (60 Плавный / 30 Эконом). */
+    fun requestDragRender() {
+        val nowNanos = System.nanoTime()
+        val maxFps = if (PlanetLightSettings.renderProfile == PlanetLightSettings.RENDER_PROFILE_ECONOMY) 30 else 60
+        val minIntervalNs = (1_000_000_000L / maxFps) - 1_500_000L
+        if (lastRenderNanos == 0L || (nowNanos - lastRenderNanos) >= minIntervalNs) {
+            lastRenderNanos = nowNanos
+            view.requestRender()
+        }
+    }
+
     private fun tick(frameTimeNanos: Long) {
         if (!scheduled) return
-        val nowMs = frameTimeNanos / 1_000_000L
         val active = isActive()
         val economy = PlanetLightSettings.renderProfile == PlanetLightSettings.RENDER_PROFILE_ECONOMY
-        // [V65b] Frame pacing для 120 Гц экранов (Galaxy S23):
-        // - активные жесты/переходы ограничены 60 FPS (вместо неконтролируемых 120 Гц);
-        // - спокойный обзор системы — 30 FPS (Эконом: 20 FPS);
-        // - статичная планета на БАЗЕ без жестов — 15 FPS (Эконом: 12 FPS).
+        // [V65b/V67a] Честный frame pacing для 120 Гц экранов (Galaxy S23):
+        // - «ПЛАВНЫЙ»: потолок строго 60 FPS на жестах, 30 FPS в обзоре, 15 FPS на статичной БАЗЕ;
+        // - «ЭКОНОМ»: потолок строго 30 FPS на жестах, 20 FPS в обзоре, 12 FPS на статичной БАЗЕ.
         val targetFps = when {
             economy -> when {
                 active -> 30
@@ -603,10 +629,10 @@ internal class AdaptiveRenderLoop(
             isIdlePlanetary() -> 15
             else -> 30
         }
-        val minIntervalMs = if (targetFps >= 60) 15L else (1000L / targetFps - 2L)
-        val shouldRender = lastRenderMs == 0L || (nowMs - lastRenderMs) >= minIntervalMs
+        val minIntervalNs = (1_000_000_000L / targetFps) - 1_500_000L
+        val shouldRender = lastRenderNanos == 0L || (frameTimeNanos - lastRenderNanos) >= minIntervalNs
         if (shouldRender) {
-            lastRenderMs = nowMs
+            lastRenderNanos = frameTimeNanos
             view.requestRender()
         }
         choreographer.postFrameCallback(callback)
