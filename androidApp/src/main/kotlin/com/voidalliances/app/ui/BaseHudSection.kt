@@ -455,10 +455,18 @@ internal fun BaseSplitPanelOverlay(
     val balanceConfig = panelState.balanceConfig
     var pendingBusyStart by remember { mutableStateOf<PendingBusyStart?>(null) }
     var busyQueueNotice by remember { mutableStateOf<String?>(null) }
+    // [V65h-2] Мгновенный VisorToast после найма десанта в казармах.
+    var troopToast by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(busyQueueNotice) {
         if (busyQueueNotice != null) {
             delay(2_500L)
             busyQueueNotice = null
+        }
+    }
+    LaunchedEffect(troopToast) {
+        if (troopToast != null) {
+            delay(2_200L)
+            troopToast = null
         }
     }
     fun requestStartUpgrade(planet: Planet, slotId: Int, type: BuildingType) {
@@ -846,10 +854,10 @@ internal fun BaseSplitPanelOverlay(
                     )
                     if (!canTransport) {
                         VisorText(
-                            "НЕТ СВОБОДНОГО ТРАНСПОРТА НА КОЛОНИИ",
+                            "НЕТ ТРАНСПОРТОВ НА ОРБИТЕ — ЗАКАЖИТЕ НА ВЕРФИ",
                             style = VisorType.micro,
                             color = VisorColors.TextDim,
-                            maxLines = 1,
+                            maxLines = 2,
                         )
                     }
                 },
@@ -942,6 +950,7 @@ internal fun BaseSplitPanelOverlay(
                         onBuildTroop = { troop, count ->
                             callbacks.runAction(TacticalSound.BUILD_START) { game.buildTroops(ownPlanet.id, troop, count) }
                         },
+                        onTroopQueued = { message -> troopToast = message },
                         onSpeedUpTroopOrder = { orderId ->
                             callbacks.runAction(null) { game.speedUpTroopBuild(ownPlanet.id, orderId) }
                         },
@@ -989,5 +998,18 @@ internal fun BaseSplitPanelOverlay(
             onConfirm = { confirmBusyStart(it) },
             notice = busyQueueNotice,
         )
+        troopToast?.let { message ->
+            Box(
+                modifier = Modifier.fillMaxSize().zIndex(41f),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                VisorToast(
+                    message = message,
+                    tone = VisorColors.AccentHighlight,
+                    prefix = "КАЗАРМЫ",
+                    modifier = Modifier.padding(top = 72.dp),
+                )
+            }
+        }
     }
 }

@@ -63,6 +63,7 @@ import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.TroopCatalog
+import com.voidalliances.core.model.summarizeBarracksQueue
 import com.voidalliances.core.raid.RaidIntel
 import java.util.Locale
 
@@ -212,7 +213,7 @@ fun ActiveOperationsHud(
                     ).coerceAtLeast(1L) * 1000L
                 } ?: 1_000L
                 val progress = (1f - rem.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
-                val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD)
+                val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD, totalMs)
                 add(
                     ActiveOperationEntry(
                         key = "upg_${planet.id}_${slot.slotId}",
@@ -247,7 +248,7 @@ fun ActiveOperationsHud(
                     now >= order.completesAt -> 1f
                     else -> ((now - orderStartAt).toFloat() / (order.completesAt - orderStartAt).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
                 }
-                val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD)
+                val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD, orderDurationMs)
                 add(
                     ActiveOperationEntry(
                         key = "ship_${planet.id}_${order.orderId}",
@@ -268,39 +269,56 @@ fun ActiveOperationsHud(
                 )
             }
 
-            // 3. Barracks orders (последовательная очередь Казарм)
-            planet.troopBuildQueue.forEachIndexed { idx, order ->
-                val rem = (order.completesAt - now).coerceAtLeast(0L)
-                val unitSec = (TroopCatalog.buildSeconds(order.troopType).toDouble() / (1.0 + 0.1 * techLabLevel))
+            // 3. Barracks orders (последовательная очередь Казарм) —
+            // [V65h-2] схлопываем одинаковые заказы через `summarizeBarracksQueue`:
+            // 4 заказа «Пехота ×5» показываются одной строкой «Пехота ×20 · MM:SS».
+            val sortedTroops = planet.troopBuildQueue.sortedBy { it.completesAt }
+            summarizeBarracksQueue(planet.troopBuildQueue, now).forEach { group ->
+                val ordersOfType = sortedTroops.filter { it.troopType == group.troopType }
+                val firstOrder = ordersOfType.firstOrNull()
+                val lastOrder = ordersOfType.lastOrNull()
+                val unitSec = (TroopCatalog.buildSeconds(group.troopType).toDouble() / (1.0 + 0.1 * techLabLevel))
                     .toLong()
                     .coerceAtLeast(1L)
-                val orderDurationMs = (unitSec * order.remainingCount.toLong() * 1000L).coerceAtLeast(1_000L)
-                val prevCompletesAt = planet.troopBuildQueue.getOrNull(idx - 1)?.completesAt
-                val orderStartAt = prevCompletesAt ?: (order.completesAt - orderDurationMs)
+                val orderDurationMs = (
+                    unitSec * (firstOrder?.remainingCount ?: group.count).toLong() * 1000L
+                    ).coerceAtLeast(1_000L)
+                val groupTotalMs = ordersOfType.sumOf { o ->
+                    unitSec * o.remainingCount.toLong() * 1000L
+                }.coerceAtLeast(1_000L)
+                val firstCompletesAt = firstOrder?.completesAt ?: now
+                val groupEndsAt = lastOrder?.completesAt ?: firstCompletesAt
+                val rem = (firstCompletesAt - now).coerceAtLeast(0L)
+                val groupRemainingMs = (groupEndsAt - now).coerceAtLeast(0L)
+                val groupStartAt = (groupEndsAt - groupTotalMs).coerceAtMost(firstCompletesAt)
                 val progress = when {
-                    now <= orderStartAt -> 0f
-                    now >= order.completesAt -> 1f
-                    else -> ((now - orderStartAt).toFloat() / (order.completesAt - orderStartAt).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                    now <= groupStartAt -> 0f
+                    now >= groupEndsAt -> 1f
+                    else -> ((now - groupStartAt).toFloat() / (groupEndsAt - groupStartAt).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
                 }
-                val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD)
-                add(
-                    ActiveOperationEntry(
-                        key = "troop_${planet.id}_${order.orderId}",
-                        phaseKey = "${order.remainingCount}_${order.completesAt}",
-                        tag = "КАЗАРМЫ",
-                        tagColor = accent,
-                        icon = VisorIcons.troopIcon(order.troopType),
-                        title = "${order.troopType.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
-                        status = formatDuration(rem),
-                        etaClock = formatCompletionClock(rem, wallNowMs).ifEmpty { null },
-                        progress = progress,
-                        actionLabel = formatSpeedupLabel(cost, compact = true),
-                        actionShowVcIcon = cost > 0L,
-                        actionEnabled = state.player.voidCores >= cost,
-                        accent = if (cost > 0L) VisorColors.VoidCores else accent,
-                        onAction = { onSpeedUpTroopOrder(planet.id, order.orderId) },
-                    ),
-                )
+                val cost = firstOrder?.let {
+                    speedupRules.costForMs(rem, SpeedupKind.STANDARD, orderDurationMs)
+                } ?: 0L
+                if (firstOrder != null) {
+                    add(
+                        ActiveOperationEntry(
+                            key = "troop_${planet.id}_${group.troopType.name}",
+                            phaseKey = "${group.count}_$groupEndsAt",
+                            tag = "КАЗАРМЫ",
+                            tagColor = accent,
+                            icon = VisorIcons.troopIcon(group.troopType),
+                            title = "${group.troopType.displayName} ×${group.count} · ${planet.name.uppercase(Locale.US)}",
+                            status = formatDuration(groupRemainingMs),
+                            etaClock = formatCompletionClock(groupRemainingMs, wallNowMs).ifEmpty { null },
+                            progress = progress,
+                            actionLabel = formatSpeedupLabel(cost, compact = true),
+                            actionShowVcIcon = cost > 0L,
+                            actionEnabled = state.player.voidCores >= cost,
+                            accent = if (cost > 0L) VisorColors.VoidCores else accent,
+                            onAction = { onSpeedUpTroopOrder(planet.id, firstOrder.orderId) },
+                        ),
+                    )
+                }
             }
 
             // 4. Orbital defense turret queue (ПВО)
@@ -320,7 +338,7 @@ fun ActiveOperationsHud(
                     now >= order.completesAt -> 1f
                     else -> ((now - orderStartAt).toFloat() / (order.completesAt - orderStartAt).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
                 }
-                val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD)
+                val cost = speedupRules.costForMs(rem, SpeedupKind.STANDARD, orderDurationMs)
                 add(
                     ActiveOperationEntry(
                         key = "aa_${planet.id}_${order.orderId}",
@@ -429,7 +447,17 @@ fun ActiveOperationsHud(
                 }
             }
             val boostRemainingMs = if (isArrived) (mission.orbitEndsAt - now).coerceAtLeast(0L) else 0L
-            val boostCost = if (isArrived) speedupRules.costForMs(boostRemainingMs, SpeedupKind.MISSION) else 0L
+            // [V65h-2] Полная длительность фазы для правила `> 2 мин`.
+            val missionPhaseTotalMs = if (isArrived) {
+                (orbitEndsAt - mission.arrivalTime).coerceAtLeast(1L)
+            } else {
+                (mission.arrivalTime - mission.departureTime).coerceAtLeast(1L)
+            }
+            val boostCost = if (isArrived) {
+                speedupRules.costForMs(boostRemainingMs, SpeedupKind.MISSION, missionPhaseTotalMs)
+            } else {
+                0L
+            }
             // [V27-06] Краткий состав операции: флагман, корабли, десант и груз.
             val shipTotal = mission.ships.values.sum()
             val troopTotal = mission.troops.values.sum()
@@ -475,11 +503,14 @@ fun ActiveOperationsHud(
                         // [V62e-4c] Обработчик `collectMission` досрочно завершает
                         // орбитальную процедуру (бесплатно или за VC), поэтому
                         // подпись говорит прямо, что делает кнопка.
+                        // [V65h-2] Кнопка однозначно говорит о своём действии:
+                        // `collectMission` досрочно завершает орбитальную процедуру и выдаёт результат.
                         when {
                             mission.missionType == MissionType.SPY && boostRemainingMs <= 0L ->
                                 "ЗАБРАТЬ ОТЧЁТ"
-                            boostCost > 0L -> "ЗАВЕРШИТЬ СЕЙЧАС · $boostCost VC"
-                            else -> "ЗАВЕРШИТЬ СЕЙЧАС"
+                            boostRemainingMs <= 0L -> "К РЕЗУЛЬТАТУ"
+                            boostCost > 0L -> "УСКОРИТЬ ($boostCost VC)"
+                            else -> "БЕСПЛАТНО"
                         }
                     } else {
                         null

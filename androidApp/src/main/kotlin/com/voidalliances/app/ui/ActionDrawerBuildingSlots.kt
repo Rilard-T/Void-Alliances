@@ -29,6 +29,7 @@ import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipyardRules
 import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.summarizeBarracksQueue
 import com.voidalliances.core.model.summarizeShipyardQueue
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopType
@@ -103,6 +104,8 @@ fun SlotActionContent(
     onShipQueued: (String) -> Unit = {},
     onSpeedUpShipOrder: (String) -> Unit = {},
     onBuildTroop: (TroopType, Int) -> Unit = { _, _ -> },
+    /** [V65h-2] Мгновенный VisorToast после найма десанта. */
+    onTroopQueued: (String) -> Unit = {},
     onSpeedUpTroopOrder: (String) -> Unit = {},
     onBuildOrbitalDefense: (Int) -> Unit = {},
     onSpeedUpOrbitalDefenseOrder: (String) -> Unit = {},
@@ -138,8 +141,10 @@ fun SlotActionContent(
     // Две дублирующие строки убраны — предпросмотр и кнопка ПОСТРОИТЬ влезают
     // на 800×360 без прокрутки.
     Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-    // [V65d-1] Верфь и торговля: основное действие сверху, метаданные улучшения — сворачиваемая плашка.
-    val isProductionSlot = slot.type == BuildingType.SHIPYARD || slot.type == BuildingType.TRADE_HUB
+    // [V65d-1/V65h-2] Верфь, торговля и казармы: основное действие сверху, метаданные улучшения — сворачиваемая плашка.
+    val isProductionSlot = slot.type == BuildingType.SHIPYARD ||
+        slot.type == BuildingType.TRADE_HUB ||
+        slot.type == BuildingType.BARRACKS
     var upgradeMetaExpanded by remember(slot.slotId, planet.id) { mutableStateOf(!isProductionSlot) }
     // Лаборатория и потолки уровней одинаковы для стройки и апгрейда этого слота.
     val slotTechLabLevel = planet.slots
@@ -170,6 +175,21 @@ fun SlotActionContent(
             slot = slot,
             accent = accent,
             balanceConfig = balanceConfig,
+        )
+    }
+    if (slot.type == BuildingType.BARRACKS && slot.level >= 1) {
+        BarracksProductionContent(
+            planet = planet,
+            slot = slot,
+            now = now,
+            voidCores = voidCores,
+            accent = accent,
+            localResources = localResources,
+            balanceConfig = balanceConfig,
+            techTree = techTree,
+            onBuildTroop = onBuildTroop,
+            onTroopQueued = onTroopQueued,
+            onSpeedUpTroopOrder = onSpeedUpTroopOrder,
         )
     }
     if (isProductionSlot) {
@@ -220,7 +240,7 @@ fun SlotActionContent(
         slot.upgradeCompletesAt?.let { complete ->
             val remaining = (complete - now).coerceAtLeast(0L)
             val progress = (1f - remaining.toFloat() / upgradeTotalMs.toFloat()).coerceIn(0f, 1f)
-            val cost = balanceConfig.speedup.costForMs(remaining, SpeedupKind.STANDARD)
+            val cost = balanceConfig.speedup.costForMs(remaining, SpeedupKind.STANDARD, upgradeTotalMs)
             val etaClock = formatCompletionClock(remaining, now)
             VisorText(
                 "СТРОЙКА УР. $upgradeTargetLevel · ОСТАЛОСЬ ${formatDuration(remaining)}",
@@ -672,114 +692,6 @@ fun SlotActionContent(
 
     }  // close metadata gate
 
-    // Казармы: найм наземных войск с выбором количества (1 / 5 / 10).
-    if (slot.type == BuildingType.BARRACKS && slot.level >= 1) {
-        Spacer(Modifier.height(4.dp))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-        VisorText("КАЗАРМЫ · НАЙМ ДЕСАНТА", style = VisorType.label, color = accent)
-        TroopType.entries.forEach { troop ->
-            val cost1 = TroopCatalog.cost(troop, 1)
-            val buildSec = TroopCatalog.buildSeconds(troop)
-            val barracksLevel = planet.slots.filter { it.type == BuildingType.BARRACKS }.maxOfOrNull { it.level } ?: slot.level
-            val unlocked = barracksLevel >= TroopCatalog.barracksLevelRequired(troop)
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Color.White.copy(alpha = 0.03f), RoundedCornerShape(2.dp))
-                    .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
-                    .padding(6.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        VisorIcon(
-                            imageVector = VisorIcons.troopIcon(troop),
-                            tint = accent,
-                            size = 13.dp,
-                        )
-                        VisorText(
-                            troop.displayName.uppercase(Locale.US),
-                            style = VisorType.micro,
-                            color = VisorColors.TextPrimary,
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf(1, 5, 10).forEach { count ->
-                            val cost = TroopCatalog.cost(troop, count)
-                            val canAfford = localResources.covers(cost)
-                            VisorButton(
-                                label = "$count",
-                                accent = accent,
-                                enabled = unlocked && canAfford,
-                                onClick = { onBuildTroop(troop, count) },
-                                modifier = Modifier.width(36.dp).height(20.dp),
-                            )
-                        }
-                    }
-                }
-                VisorText(
-                    "${formatAmount(cost1.metal)} MTL · ${formatAmount(cost1.gas)} GAS · ${formatAmount(cost1.crystals)} CRY · ${formatDuration(buildSec * 1000L)}",
-                    style = VisorType.micro,
-                    color = VisorColors.TextDim,
-                )
-                VisorText(
-                    when (troop) {
-                        TroopType.INFANTRY -> "ШТУРМОВОЙ ДЕСАНТ"
-                        TroopType.MECH -> "ТЯЖЁЛЫЙ ШТУРМ"
-                        TroopType.SIEGE_TANK -> "ОСАДА"
-                    } + " · ВЕС ${MissionRules.troopWeight(troop)}",
-                    style = VisorType.micro,
-                    color = VisorColors.TextDim,
-                )
-            }
-        }
-        if (planet.troopBuildQueue.isNotEmpty()) {
-            VisorText("ОЧЕРЕДЬ КАЗАРМ", style = VisorType.micro, color = VisorColors.TextPrimary)
-            planet.troopBuildQueue.forEach { order ->
-                val rem = (order.completesAt - now).coerceAtLeast(0L)
-                val coreCost = balanceConfig.speedup.costForMs(rem, SpeedupKind.STANDARD)
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorText(
-                        "${order.troopType.displayName} ×${order.remainingCount} · ${formatDuration(rem)}",
-                        style = VisorType.micro,
-                        color = VisorColors.VesperaAccent,
-                        maxLines = 2,
-                        modifier = Modifier.weight(1f),
-                    )
-                    VisorSecondaryButton(
-                        label = formatSpeedupLabel(coreCost, compact = true),
-                        accent = if (coreCost > 0L) VisorColors.VoidCores else accent,
-                        enabled = voidCores >= coreCost,
-                        leading = if (coreCost > 0L) {
-                            {
-                                VisorIcon(
-                                    imageVector = VisorIcons.ResourceVoidCores,
-                                    tint = VisorColors.VoidCores,
-                                    size = 10.dp,
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                        onClick = { onSpeedUpTroopOrder(order.orderId) },
-                        modifier = Modifier.widthIn(min = 82.dp).heightIn(min = 22.dp),
-                    )
-                }
-            }
-        }
-    }
-
     // Орбитальная оборона: строительство турелей с выбором партии 1/5/10.
     if (slot.type == BuildingType.ORBITAL_DEFENSE && slot.level >= 1) {
         val orbitalCap = PlanetBuildingRules.levelCap(planet, BuildingType.ORBITAL_DEFENSE, balanceConfig)
@@ -820,7 +732,9 @@ fun SlotActionContent(
             VisorText("ОЧЕРЕДЬ ОБОРОНЫ", style = VisorType.micro, color = VisorColors.TextPrimary)
             planet.orbitalDefenseBuildQueue.forEach { order ->
                 val rem = (order.completesAt - now).coerceAtLeast(0L)
-                val coreCost = balanceConfig.speedup.costForMs(rem, SpeedupKind.STANDARD)
+                val orderTotalMs = (Economy.orbitalDefenseBuildSeconds(slot.level, order.remainingCount, techTree) * 1000L)
+                    .coerceAtLeast(1_000L)
+                val coreCost = balanceConfig.speedup.costForMs(rem, SpeedupKind.STANDARD, orderTotalMs)
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1118,7 +1032,9 @@ private fun ShipyardProductionContent(
         groups.forEach { group ->
             val order = sortedOrders.firstOrNull { it.shipType.blueprint == group.shipType.blueprint }
             val remMs = (order?.completesAt?.minus(now) ?: 0L).coerceAtLeast(0L)
-            val coreCost = balanceConfig.speedup.costForMs(remMs, SpeedupKind.STANDARD)
+            val orderTotalMs = (Economy.shipBuildSeconds(group.shipType, techLabLevel) *
+                (order?.remainingCount ?: group.count).toLong() * 1000L).coerceAtLeast(1_000L)
+            val coreCost = balanceConfig.speedup.costForMs(remMs, SpeedupKind.STANDARD, orderTotalMs)
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1149,6 +1065,176 @@ private fun ShipyardProductionContent(
                     },
                     onClick = { order?.let { onSpeedUpShipOrder(it.orderId) } },
                     modifier = Modifier.widthIn(min = 80.dp).heightIn(min = 22.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * [V65h-2] Казармы: блок найма десанта сверху, метаданные улучшения — в сворачиваемой плашке.
+ * Очередь схлопывается через `summarizeBarracksQueue`; при найме показывается `VisorToast`.
+ */
+@Composable
+private fun BarracksProductionContent(
+    planet: Planet,
+    slot: BuildingSlot,
+    now: Long,
+    voidCores: Long,
+    accent: Color,
+    localResources: Resources,
+    balanceConfig: BalanceConfig,
+    techTree: TechTreeState,
+    onBuildTroop: (TroopType, Int) -> Unit,
+    onTroopQueued: (String) -> Unit,
+    onSpeedUpTroopOrder: (String) -> Unit,
+) {
+    val barracksLevel = planet.slots
+        .filter { it.type == BuildingType.BARRACKS }
+        .maxOfOrNull { it.level } ?: slot.level
+    val techLabLevel = planet.slots
+        .filter { it.type == BuildingType.TECH_LAB }
+        .maxOfOrNull { it.level } ?: 0
+    val queuedCount = planet.troopBuildQueue.sumOf { it.remainingCount.coerceAtLeast(0) }
+    val queueGroups = summarizeBarracksQueue(planet.troopBuildQueue, now)
+    val sortedOrders = planet.troopBuildQueue.sortedBy { it.completesAt }
+
+    Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VisorText(
+            "Казармы · найм десанта",
+            style = VisorType.label,
+            color = accent,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        if (queuedCount > 0) {
+            VisorBadge(text = "ОЧЕРЕДЬ ×$queuedCount", color = VisorColors.VesperaAccent)
+        }
+    }
+    // [V65h-2] Компактный бейдж активной очереди прямо вверху блока найма.
+    queueGroups.firstOrNull()?.let { first ->
+        VisorText(
+            "В найме: ${first.troopType.displayName} ×${first.count} · ${formatQueueMmSs(first.nextRemainingSec)}",
+            style = VisorType.micro,
+            color = VisorColors.VesperaAccent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+
+    TroopType.entries.forEach { troop ->
+        val cost1 = TroopCatalog.cost(troop, 1)
+        val buildSec = TroopCatalog.buildSeconds(troop)
+        val unlocked = barracksLevel >= TroopCatalog.barracksLevelRequired(troop)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White.copy(alpha = 0.03f), RoundedCornerShape(2.dp))
+                .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
+                .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorIcon(
+                        imageVector = VisorIcons.troopIcon(troop),
+                        tint = accent,
+                        size = 13.dp,
+                    )
+                    VisorText(
+                        troop.displayName.uppercase(Locale.US),
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(1, 5, 10).forEach { count ->
+                        val cost = TroopCatalog.cost(troop, count)
+                        val canAfford = localResources.covers(cost)
+                        VisorButton(
+                            label = "$count",
+                            accent = accent,
+                            enabled = unlocked && canAfford,
+                            onClick = {
+                                onBuildTroop(troop, count)
+                                onTroopQueued("В найм: ${troop.displayName} ×$count")
+                            },
+                            modifier = Modifier.width(36.dp).height(20.dp),
+                        )
+                    }
+                }
+            }
+            VisorText(
+                "${formatAmount(cost1.metal)} MTL · ${formatAmount(cost1.gas)} GAS · ${formatAmount(cost1.crystals)} CRY · ${formatDuration(buildSec * 1000L)}",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+            )
+            VisorText(
+                when (troop) {
+                    TroopType.INFANTRY -> "ШТУРМОВОЙ ДЕСАНТ"
+                    TroopType.MECH -> "ТЯЖЁЛЫЙ ШТУРМ"
+                    TroopType.SIEGE_TANK -> "ОСАДА"
+                } + " · ВЕС ${MissionRules.troopWeight(troop)}",
+                style = VisorType.micro,
+                color = VisorColors.TextDim,
+            )
+        }
+    }
+    if (queueGroups.isNotEmpty()) {
+        VisorText("ОЧЕРЕДЬ КАЗАРМ", style = VisorType.micro, color = VisorColors.TextPrimary)
+        queueGroups.forEach { group ->
+            val firstOrder = sortedOrders.firstOrNull { it.troopType == group.troopType }
+            val perUnitMs = (TroopCatalog.buildSeconds(group.troopType).toDouble() / (1.0 + 0.1 * techLabLevel))
+                .toLong().coerceAtLeast(1L) * 1000L
+            val orderTotalMs = (perUnitMs * (firstOrder?.remainingCount ?: group.count).toLong())
+                .coerceAtLeast(1_000L)
+            val coreCost = balanceConfig.speedup.costForMs(
+                (firstOrder?.completesAt?.minus(now) ?: 0L).coerceAtLeast(0L),
+                SpeedupKind.STANDARD,
+                orderTotalMs,
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorText(
+                    "${group.troopType.displayName} ×${group.count} · ${formatQueueMmSs(group.nextRemainingSec)}",
+                    style = VisorType.micro,
+                    color = VisorColors.VesperaAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                VisorSecondaryButton(
+                    label = formatSpeedupLabel(coreCost, compact = true),
+                    accent = if (coreCost > 0L) VisorColors.VoidCores else accent,
+                    enabled = firstOrder != null && voidCores >= coreCost,
+                    leading = if (coreCost > 0L) {
+                        {
+                            VisorIcon(
+                                imageVector = VisorIcons.ResourceVoidCores,
+                                tint = VisorColors.VoidCores,
+                                size = 10.dp,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = { firstOrder?.let { onSpeedUpTroopOrder(it.orderId) } },
+                    modifier = Modifier.widthIn(min = 82.dp).heightIn(min = 22.dp),
                 )
             }
         }
@@ -1210,7 +1296,7 @@ private fun TradeHubExchangeContent(
 }
 
 /** [V65d-1] Секунды очереди в формате `MM:SS`. */
-private fun formatQueueMmSs(totalSec: Long): String {
+internal fun formatQueueMmSs(totalSec: Long): String {
     val sec = totalSec.coerceAtLeast(0L)
     val m = sec / 60L
     val s = sec % 60L

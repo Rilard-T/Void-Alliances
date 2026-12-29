@@ -297,6 +297,8 @@ fun VoidAlliancesApp(
     var cargoRunTargetId by remember { mutableStateOf<String?>(null) }
     // [V24-04] Стартовая вкладка «ФЛОТ» из вкладки ФЛОТ на базе (1 — ТРАНСПОРТ).
     var fleetTabRequest by remember { mutableStateOf<Int?>(null) }
+    // [V65h-2] Фокус `ФЛОТ → ФЛАГМАНЫ` на флагмане из карточки вылета аномалии.
+    var fleetFlagshipFocusKey by remember { mutableStateOf<String?>(null) }
     // [V24-20] DEV-демо карты: только в памяти, реальный сейв не меняется.
     var galaxyDemoEnabled by remember { mutableStateOf(false) }
     // Короткое сообщение вместо ошибки (например, блок входа в демо-систему).
@@ -1680,6 +1682,15 @@ fun VoidAlliancesApp(
                         onClearCitadel = { selectedCitadelId = null },
                         onOpenBattleSummary = { rep -> battleSummaryReport = rep },
                         onOpenBaseFor = { planetId -> openBaseFor(planetId) },
+                        // [V65h-2] Вариант B: из карточки вылета открываем ФЛОТ → ФЛАГМАНЫ
+                        // на выбранном флагмане; выбор аномалии сохраняется — закрытие вернёт назад.
+                        onOpenFleetFlagship = { originId, ship ->
+                            fleetFlagshipFocusKey =
+                                com.voidalliances.core.model.FlagshipNames.key(originId, ship)
+                            fleetTabRequest = 0
+                            cargoRunTargetId = null
+                            showFleetTroops = true
+                        },
                     ),
                 )
             }
@@ -1824,6 +1835,7 @@ fun VoidAlliancesApp(
                             flagshipLimit = flagshipLimit,
                             cargoRunTargetId = cargoRunTargetId,
                             fleetTabRequest = fleetTabRequest,
+                            fleetFlagshipFocusKey = fleetFlagshipFocusKey,
                             showDebugLog = showDebugLog,
                             showEmpireLog = showEmpireLog,
                             showOfflineSummary = showOfflineSummary,
@@ -1997,6 +2009,7 @@ fun VoidAlliancesApp(
                                 showFleetTroops = false
                                 cargoRunTargetId = null
                                 fleetTabRequest = null
+                                fleetFlagshipFocusKey = null
                             },
                             onCloseDebugLog = { showDebugLog = false },
                             onOpenBattleReportFromLog = { battleId ->
@@ -2008,6 +2021,15 @@ fun VoidAlliancesApp(
                             },
                             onCloseEmpireLog = { showEmpireLog = false },
                             onDismissOfflineSummary = { showOfflineSummary = false },
+                            // [V65h-2] Из `ФЛОТ → ТРАНСПОРТ` открываем Верфь для заказа транспорта.
+                            onOpenShipyardFor = { planetId ->
+                                showFleetTroops = false
+                                cargoRunTargetId = null
+                                fleetTabRequest = null
+                                fleetFlagshipFocusKey = null
+                                openBaseFor(planetId)
+                                baseTab = BasePlanetTab.BUILDINGS
+                            },
                         ),
                     )
                 }

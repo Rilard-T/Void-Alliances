@@ -349,8 +349,19 @@ internal fun SystemHudSection(
                                     isOp -> HudTokens.BorderActive
                                     else -> HudTokens.BadgeAmber
                                 }
+                                // [V65h-2] Маяк может стоять на другой планете системы: показываем,
+                                // на какой именно, чтобы «ШТАБ УР. 0» не вводил в заблуждение.
+                                val beaconOnOtherPlanet = beaconPlanet != null &&
+                                    hudState.ownPlanet?.id != beaconPlanet.id
+                                val beaconPercent = Math.round(
+                                    (1.0 - state.balanceConfig.warpBeacons.travelTimeFactor) * 100.0,
+                                ).toInt()
                                 val beaconLabel = when {
                                     systemBeacon == null -> "ВАРП-МАЯК · ПОСТРОИТЬ"
+                                    beaconOnOtherPlanet && isOp ->
+                                        "ВАРП-МАЯК СИСТЕМЫ (${beaconPlanet!!.name.uppercase(Locale.US)}): АКТИВЕН (-$beaconPercent%)"
+                                    beaconOnOtherPlanet ->
+                                        "ВАРП-МАЯК СИСТЕМЫ (${beaconPlanet!!.name.uppercase(Locale.US)}): ПОВРЕЖДЁН ${systemBeacon.integrity}%"
                                     isOp -> "ВАРП-МАЯК · АКТИВЕН"
                                     else -> "ВАРП-МАЯК · ПОВРЕЖДЁН ${systemBeacon.integrity}%"
                                 }

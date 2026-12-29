@@ -68,6 +68,8 @@ internal data class AppModalHostState(
     val flagshipLimit: Int,
     val cargoRunTargetId: String?,
     val fleetTabRequest: Int?,
+    /** [V65h-2] Фокус `ФЛОТ → ФЛАГМАНЫ` на выбранном флагмане (ключ `FlagshipNames.key`). */
+    val fleetFlagshipFocusKey: String? = null,
     val showDebugLog: Boolean,
     val showEmpireLog: Boolean,
     val showOfflineSummary: Boolean,
@@ -121,6 +123,8 @@ internal class AppModalHostCallbacks(
     val onOpenBattleReportFromLog: (String) -> Unit,
     val onCloseEmpireLog: () -> Unit,
     val onDismissOfflineSummary: () -> Unit,
+    /** [V65h-2] Переход в Верфь для заказа нового транспорта из `ФЛОТ → ТРАНСПОРТ`. */
+    val onOpenShipyardFor: (String) -> Unit = {},
 )
 
 /**
@@ -386,6 +390,8 @@ internal fun AppModalHost(
                 now = now,
                 initialTransportTargetId = hostState.cargoRunTargetId,
                 initialFleetTab = hostState.fleetTabRequest,
+                initialFlagshipKey = hostState.fleetFlagshipFocusKey,
+                onOpenShipyard = callbacks.onOpenShipyardFor,
                 onRenameFlagship = { flagshipId, name ->
                     run { game.renameFlagship(flagshipId, name) }
                 },

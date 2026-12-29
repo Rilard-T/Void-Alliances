@@ -275,7 +275,13 @@ fun MissionFocusContent(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (showArrived) {
             val orbitRemainingMs = (orbitEndsAt - now).coerceAtLeast(0L)
-            val boostCost = state.balanceConfig.speedup.costForMs(orbitRemainingMs, SpeedupKind.MISSION)
+            // [V65h-2] Полная длительность орбитальной процедуры для правила `> 2 мин`.
+            val orbitTotalMs = (orbitEndsAt - mission.arrivalTime).coerceAtLeast(1L)
+            val boostCost = state.balanceConfig.speedup.costForMs(
+                orbitRemainingMs,
+                SpeedupKind.MISSION,
+                orbitTotalMs,
+            )
             VisorPrimaryButton(
                 label = formatMissionCompleteLabel(
                     missionType = mission.missionType,
@@ -887,13 +893,14 @@ fun StationedFleetFocusContent(
             label = "ФЛОТ И ДЕСАНТ",
             accent = VisorColors.VesperaSecondary,
             onClick = onOpenFleetTroops,
-            modifier = Modifier.weight(1f).height(26.dp),
+            modifier = Modifier.weight(1.25f).heightIn(min = 28.dp),
         )
+        // [V65h-2] «ПЛАНЕТА» без обрезки «ПЛА...»: ровная минимальная ширина.
         VisorButton(
             label = "ПЛАНЕТА",
             accent = accent,
             onClick = onOpenPlanet,
-            modifier = Modifier.weight(1f).height(26.dp),
+            modifier = Modifier.weight(1f).widthIn(min = 88.dp).heightIn(min = 28.dp),
         )
     }
     VisorButton(

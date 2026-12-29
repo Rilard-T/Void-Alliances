@@ -101,6 +101,8 @@ internal class AppActionDrawerCallbacks(
     val onClearCitadel: () -> Unit,
     val onOpenBattleSummary: (BattleReport) -> Unit,
     val onOpenBaseFor: (String) -> Unit,
+    /** [V65h-2] Открыть ФЛОТ → ФЛАГМАНЫ на выбранном флагмане (возврат к карточке вылета). */
+    val onOpenFleetFlagship: ((String, ShipType) -> Unit)? = null,
 )
 
 @Composable
@@ -119,6 +121,8 @@ internal fun AppActionDrawerHost(
     var busyQueueNotice by remember { mutableStateOf<String?>(null) }
     // [V65d-1] Мгновенный VisorToast после заказа партии кораблей.
     var shipyardToast by remember { mutableStateOf<String?>(null) }
+    // [V65h-2] Мгновенный VisorToast после найма десанта в казармах.
+    var troopToast by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(busyQueueNotice) {
         if (busyQueueNotice != null) {
             delay(2_500L)
@@ -129,6 +133,12 @@ internal fun AppActionDrawerHost(
         if (shipyardToast != null) {
             delay(2_200L)
             shipyardToast = null
+        }
+    }
+    LaunchedEffect(troopToast) {
+        if (troopToast != null) {
+            delay(2_200L)
+            troopToast = null
         }
     }
     fun requestStartUpgrade(planet: Planet, slotId: Int, type: BuildingType) {
@@ -396,6 +406,7 @@ internal fun AppActionDrawerHost(
                         onBuildTroop = { troop, count ->
                             callbacks.runAction(null) { game.buildTroops(ownPlanet.id, troop, count) }
                         },
+                        onTroopQueued = { message -> troopToast = message },
                         onSpeedUpTroopOrder = { orderId ->
                             callbacks.runAction(null) { game.speedUpTroopBuild(ownPlanet.id, orderId) }
                         },
@@ -743,6 +754,9 @@ internal fun AppActionDrawerHost(
                         onClose = callbacks.onClearAnomaly,
                         onOpenShipyard = callbacks.onOpenShipyardFor,
                         onOpenFleet = callbacks.onOpenFleetTroops,
+                        onOpenFlagshipComposition = callbacks.onOpenFleetFlagship?.let { open ->
+                            { origin, ship -> open(origin.id, ship) }
+                        },
                         onAutoLoadFlagshipEscort = { originId, carrier ->
                             val origin = state.planet(originId) ?: return@AnomalyActionContent
                             val load = state.flagshipLoads.firstOrNull {
@@ -852,6 +866,17 @@ internal fun AppActionDrawerHost(
                 message = message,
                 tone = VisorColors.AccentHighlight,
                 prefix = "ВЕРФЬ",
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 72.dp)
+                    .zIndex(22f),
+            )
+        }
+        troopToast?.let { message ->
+            VisorToast(
+                message = message,
+                tone = VisorColors.AccentHighlight,
+                prefix = "КАЗАРМЫ",
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 72.dp)

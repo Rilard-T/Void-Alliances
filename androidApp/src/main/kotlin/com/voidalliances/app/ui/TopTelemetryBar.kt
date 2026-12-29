@@ -599,8 +599,8 @@ fun SettingsDialog(
     @Composable
     fun compactToggleRow(label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
         VisorStatWell(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
-            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 22.dp),
+            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 1.dp),
         ) {
             VisorText(
                 label,
@@ -715,7 +715,7 @@ fun SettingsDialog(
     fun audioHudSection() {
         VisorPanelShell(
             accent = VisorColors.AccentPrimary,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
@@ -727,8 +727,8 @@ fun SettingsDialog(
             }
 
             VisorStatWell(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
-                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 22.dp),
+                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 1.dp),
             ) {
                 VisorText(
                     "Масштаб HUD",
@@ -779,7 +779,7 @@ fun SettingsDialog(
                             leading = { HudGlyph(HudIcons.Crystal, 11.dp, HudColors.Accent) },
                             onClick = open,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
-                            modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 22.dp),
                         )
                     }
                     onOpenAlliance?.let { open ->
@@ -789,7 +789,7 @@ fun SettingsDialog(
                             leading = { HudGlyph(HudIcons.Emblem, 11.dp, HudColors.Accent) },
                             onClick = open,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
-                            modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 22.dp),
                         )
                     }
                 }
@@ -801,7 +801,7 @@ fun SettingsDialog(
     fun profileSystemSection() {
         VisorPanelShell(
             accent = VisorColors.AccentPrimary,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             // [V65d-2] Блок профиля и выхода перенесён наверх правой колонки (вне правого нижнего угла)
@@ -828,7 +828,7 @@ fun SettingsDialog(
                     borderColor = VisorColors.Warning.copy(alpha = 0.55f),
                     onClick = { confirmAccountExit = true },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
-                    modifier = Modifier.heightIn(min = 26.dp),
+                    modifier = Modifier.heightIn(min = 22.dp),
                 )
             }
 
@@ -990,7 +990,7 @@ fun SettingsDialog(
             // [V65d-2] Неприметная служебная строка внизу секции системы без навязчивого RESET.
             if (onCycleSpeed != null || onOpenDevMenu != null) {
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 2.dp),
+                    Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 3.dp, end = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -1069,14 +1069,16 @@ fun SettingsDialog(
                         ) {
                             graphicsSection()
                         }
+                        // [V65h-2] Правая колонка компактнее: при HUD 90–100% обе секции
+                        // помещаются без лишнего внутреннего скролла, шапка «ЗВУК И HUD»
+                        // остаётся у верхней границы, а `DEV MENU` не прилипает к углу.
                         Column(
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .scrollEdgeFade()
                                 .verticalScroll(rememberScrollState())
-                                .padding(bottom = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                .padding(top = 1.dp, bottom = 12.dp, end = 3.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             audioHudSection()
                             profileSystemSection()

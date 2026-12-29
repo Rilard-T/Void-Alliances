@@ -397,7 +397,8 @@ private fun ActiveResearchCard(
     val remaining = TechTree.researchRemainingMs(TechTreeState(research = research), now)
     val totalDuration = (research.completesAt - research.startedAt).coerceAtLeast(1L)
     val progress = (1.0 - remaining.toDouble() / totalDuration.toDouble()).toFloat().coerceIn(0f, 1f)
-    val speedupCost = speedupRules.costForMs(remaining, SpeedupKind.STANDARD)
+    // [V65h-2] Полная длительность исследования для правила `> 2 мин`.
+    val speedupCost = speedupRules.costForMs(remaining, SpeedupKind.STANDARD, totalDuration)
     val etaClock = formatCompletionClock(remaining, now)
     VisorPanelShell(
         accent = VisorColors.AccentHighlight,

@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.voidalliances.app.R
 import com.voidalliances.app.ui.hud.HudIcons
+import com.voidalliances.core.economy.PlanetBuildingRules
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.Planet
 
@@ -59,10 +61,18 @@ internal fun ColonySlotsRegistryModal(
                     accent = accent,
                     onClose = onClose,
                 )
-                val damagedCount = planet.slots.count { it.integrity < 100 || it.damaged }
+                // [V65h-2] Только видимые слоты планеты: пустые фантомные слоты
+                // сверх лимита (`5 / 6 / 8`) не рендерятся, старые постройки сохранены.
+                val visibleSlots = remember(planet.id, planet.slots) {
+                    val IDs = PlanetBuildingRules.visibleSlotIds(planet).toSet()
+                    planet.slots
+                        .filter { it.slotId in IDs }
+                        .sortedWith(compareBy({ it.type == null && !it.isUpgrading }, { it.slotId }))
+                }
+                val damagedCount = visibleSlots.count { it.integrity < 100 || it.damaged }
                 VisorText(
                     buildString {
-                        append("${planet.slots.size} СЛОТОВ")
+                        append("${PlanetBuildingRules.slotCountLabel(visibleSlots.size).uppercase(java.util.Locale.US)}")
                         if (damagedCount > 0) append(" · ПОВРЕЖДЕНО $damagedCount")
                     },
                     style = VisorType.micro,
@@ -76,7 +86,7 @@ internal fun ColonySlotsRegistryModal(
                     contentPadding = PaddingValues(bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    items(planet.slots, key = { it.slotId }) { slot ->
+                    items(visibleSlots, key = { it.slotId }) { slot ->
                         ColonySlotRegistryItem(
                             slot = slot,
                             accent = accent,

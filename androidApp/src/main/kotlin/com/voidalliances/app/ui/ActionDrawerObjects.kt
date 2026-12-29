@@ -114,6 +114,8 @@ fun AnomalyActionContent(
     onClose: () -> Unit,
     onOpenShipyard: ((planetId: String) -> Unit)? = null,
     onOpenFleet: (() -> Unit)? = null,
+    /** [V65h-2] Вариант B: открыть ФЛОТ → ФЛАГМАНЫ на выбранном флагмане с возвратом к карточке. */
+    onOpenFlagshipComposition: ((Planet, ShipType) -> Unit)? = null,
     onAutoLoadFlagshipEscort: ((planetId: String, flagship: ShipType) -> Unit)? = null,
 ) {
     val peaceful = anomaly.isPeaceful
@@ -406,11 +408,11 @@ fun AnomalyActionContent(
         ) {
             if (sourcePlanets.size > 1) {
                 VisorText("ИСТОЧНИК ВЫЛЕТА", style = VisorType.label, color = accent)
-                // [V40-04] Чипы источников — в компактном горизонтальном скролле
-                // с полными именами планет, без обрезки `VESTA OUTP...`.
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                // [V65h-2] Полные имена планет без обрезки (`KEPLER DRIF`) —
+                // чипы идут вертикально на всю ширину панели.
+                Column(
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     sourcePlanets.forEach { origin ->
                         val originShipCount = if (peaceful) {
@@ -429,7 +431,7 @@ fun AnomalyActionContent(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
-                            modifier = Modifier.heightIn(min = 24.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp),
                         )
                     }
                 }
@@ -591,41 +593,127 @@ fun AnomalyActionContent(
                         }
                     }
                 }
-                // [V62e-7b] «АВТОПОДБОР» вверху секции состава, до списка кораблей.
-                VisorButton(
-                    label = "АВТОПОДБОР",
-                    accent = accent,
-                    enabled = displayShips.isNotEmpty(),
-                    onClick = {
-                        val first = if (peaceful) {
-                            FleetLoadout.preferredPeacefulAnomalyShip(availableShips, anomaly.requiredShipClasses)
-                                ?: displayShips.keys.first()
-                        } else {
-                            flagship ?: displayShips.keys.first()
+                if (flagship != null && !peacefulWithoutFlagship) {
+                    // [V65h-2] Вариант B: с выбранным флагманом летит строго его текущий эскорт
+                    // из ангара. Состав только для чтения, без скачущих `+ / - / МАКС`.
+                    val hangarEscorts = flagshipLoad?.escorts.orEmpty()
+                        .filterKeys { FlagshipHangar.isHangarCapable(it) }
+                        .filterValues { it > 0 }
+                    val hangarUsed = FlagshipHangar.usedSlots(flagshipLoad?.escorts.orEmpty())
+                    val hangarCap = FlagshipHangar.capacitySlots(flagship.tier)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF0F1D2B).copy(alpha = 0.80f), RoundedCornerShape(6.dp))
+                            .border(0.8.dp, Color(0xFF2E526B).copy(alpha = 0.32f), RoundedCornerShape(6.dp))
+                            .padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorBadge(text = "Ангар $hangarUsed / $hangarCap", color = VisorColors.VoidCores)
+                            VisorText(
+                                "ЭСКОРТ ФЛАГМАНА",
+                                style = VisorType.micro,
+                                color = VisorColors.TextSecondary,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (onOpenFlagshipComposition != null || onOpenFleet != null) {
+                                VisorSecondaryButton(
+                                    label = "ИЗМЕНИТЬ СОСТАВ",
+                                    accent = VisorColors.VoidCores,
+                                    onClick = {
+                                        if (onOpenFlagshipComposition != null) {
+                                            onOpenFlagshipComposition(selectedOrigin, flagship)
+                                        } else {
+                                            onOpenFleet?.invoke()
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                                    modifier = Modifier.heightIn(min = 22.dp),
+                                )
+                            }
                         }
-                        selectedShips = mapOf(first to 1)
-                    },
-                    modifier = Modifier.fillMaxWidth().height(22.dp),
-                )
-                countersShips.filterKeys { it.hull != ShipClass.CARRIER }.forEach { (ship, _) ->
-                    val effectiveMax = FleetLoadout.escortSelectionMax(
-                        ship = ship,
-                        available = countersShips,
-                        selected = selectedShips,
-                        flagship = flagship.takeUnless { peacefulWithoutFlagship },
-                    )
-                    FleetShipSelectorRow(
-                        ship = ship,
-                        selectedCount = selectedShips[ship] ?: 0,
-                        maxCount = effectiveMax,
-                        isFlagship = false,
+                        if (hangarEscorts.isEmpty()) {
+                            VisorText(
+                                "Ангар пуст · загрузите эскорт в окне флагмана",
+                                style = VisorType.micro,
+                                color = VisorColors.TextDim,
+                                maxLines = 2,
+                            )
+                        } else {
+                            hangarEscorts.entries
+                                .sortedWith(compareBy({ it.key.hull.ordinal }, { it.key.tier.ordinal }))
+                                .forEach { (ship, count) ->
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        VisorIcon(
+                                            imageVector = VisorIcons.shipSilhouette(ship.hull),
+                                            tint = VisorColors.VoidCores,
+                                            size = 12.dp,
+                                        )
+                                        VisorText(
+                                            "${ship.hull.displayName} ${ship.tier.name}",
+                                            style = VisorType.micro,
+                                            color = VisorColors.TextPrimary,
+                                            maxLines = 1,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        VisorText("×$count", style = VisorType.micro, color = accent)
+                                    }
+                                }
+                        }
+                        VisorText(
+                            "Эскорт летит строго из ангара флагмана",
+                            style = VisorType.micro,
+                            color = VisorColors.TextDim,
+                            maxLines = 2,
+                        )
+                    }
+                } else {
+                    // [V62e-7b] «АВТОПОДБОР» вверху секции состава, до списка кораблей.
+                    VisorButton(
+                        label = "АВТОПОДБОР",
                         accent = accent,
-                        controlsEnabled = escortEnabled,
-                        stats = shipStatReadouts(ship),
-                        onUpdateCount = { next ->
-                            selectedShips = if (next == 0) selectedShips - ship else selectedShips + (ship to next)
+                        enabled = displayShips.isNotEmpty(),
+                        onClick = {
+                            val first = if (peaceful) {
+                                FleetLoadout.preferredPeacefulAnomalyShip(availableShips, anomaly.requiredShipClasses)
+                                    ?: displayShips.keys.first()
+                            } else {
+                                flagship ?: displayShips.keys.first()
+                            }
+                            selectedShips = mapOf(first to 1)
                         },
+                        modifier = Modifier.fillMaxWidth().height(22.dp),
                     )
+                    countersShips.filterKeys { it.hull != ShipClass.CARRIER }.forEach { (ship, _) ->
+                        val effectiveMax = FleetLoadout.escortSelectionMax(
+                            ship = ship,
+                            available = countersShips,
+                            selected = selectedShips,
+                            flagship = flagship.takeUnless { peacefulWithoutFlagship },
+                        )
+                        FleetShipSelectorRow(
+                            ship = ship,
+                            selectedCount = selectedShips[ship] ?: 0,
+                            maxCount = effectiveMax,
+                            isFlagship = false,
+                            accent = accent,
+                            controlsEnabled = escortEnabled,
+                            stats = shipStatReadouts(ship),
+                            onUpdateCount = { next ->
+                                selectedShips = if (next == 0) selectedShips - ship else selectedShips + (ship to next)
+                            },
+                        )
+                    }
                 }
             } else {
                 VisorText("НЕТ СВОБОДНОГО ФЛОТА НА ${selectedOrigin.name.uppercase(Locale.US)}", style = VisorType.micro, color = VisorColors.ProgressAttack)
@@ -780,8 +868,8 @@ fun AnomalyActionContent(
                             odds.advice,
                             style = VisorType.micro,
                             color = VisorColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            maxLines = 3,
+                            overflow = TextOverflow.Clip,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -958,9 +1046,9 @@ fun CitadelActionContent(
             } else if (selectedOrigin != null) {
                 item {
                     VisorText("ИСТОЧНИК ВЫЛЕТА", style = VisorType.label, color = accent)
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         carrierColonies.forEach { origin ->
                             val originShips = FleetLoadout.combatShips(origin.stationedFleet).values.sum()
@@ -972,7 +1060,7 @@ fun CitadelActionContent(
                                     if (origin.id != selectedOrigin.id) selectedOriginId = origin.id
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
-                                modifier = Modifier.heightIn(min = 24.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp),
                             )
                         }
                     }
@@ -1351,7 +1439,11 @@ fun BusyQueueConfirmOverlay(
                         modifier = Modifier.weight(1f).heightIn(min = 30.dp)
                     )
                     VisorPrimaryButton(
-                        label = intercept.confirmLabel,
+                        label = if (intercept.speedupCost == 0L) {
+                            "БЕСПЛАТНО И ЗАПУСТИТЬ"
+                        } else {
+                            intercept.confirmLabel
+                        },
                         accent = if (intercept.speedupCost > 0L) VisorColors.VoidCores else VisorColors.AccentPrimary,
                         enabled = intercept.canConfirm,
                         onClick = { onConfirm(intercept) },

@@ -35,6 +35,7 @@ import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.model.TroopCatalog
+import com.voidalliances.core.model.summarizeBarracksQueue
 import com.voidalliances.core.model.WarpBeaconState
 import com.voidalliances.app.ui.hud.HudChip
 import com.voidalliances.app.ui.hud.HudColors
@@ -235,6 +236,31 @@ fun PlanetActionContent(
                     hint,
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
+                )
+            }
+        }
+    }
+    // [V65h-2] Кнопки управления и запроса транспорта — на первом экране, без обрезки.
+    if (onOpenBase != null || onRequestTransport != null) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onOpenBase != null) {
+                VisorButton(
+                    label = "УПРАВЛЯТЬ БАЗОЙ",
+                    accent = accent,
+                    onClick = onOpenBase,
+                    modifier = Modifier.weight(1f).heightIn(min = 28.dp),
+                )
+            }
+            if (onRequestTransport != null) {
+                VisorButton(
+                    label = "ЗАПРОСИТЬ ТРАНСПОРТ",
+                    accent = VisorColors.VesperaSecondary,
+                    onClick = onRequestTransport,
+                    modifier = Modifier.weight(1.4f).heightIn(min = 28.dp),
                 )
             }
         }
@@ -485,31 +511,6 @@ fun PlanetActionContent(
             }
         }
     }
-    // [V65d-1] Одна кнопка управления базой и компактный запрос транспорта.
-    if (onOpenBase != null || onRequestTransport != null) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onOpenBase != null) {
-                VisorButton(
-                    label = "УПРАВЛЯТЬ БАЗОЙ",
-                    accent = accent,
-                    onClick = onOpenBase,
-                    modifier = Modifier.weight(1f).height(26.dp),
-                )
-            }
-            if (onRequestTransport != null) {
-                VisorButton(
-                    label = "ЗАПРОСИТЬ ТРАНСПОРТ",
-                    accent = VisorColors.VesperaSecondary,
-                    onClick = onRequestTransport,
-                    modifier = Modifier.weight(1f).height(26.dp),
-                )
-            }
-        }
-    }
     // [17a] Переброска флота и транспорта больше не дублируются в карточке
     // колонии: обе отправки живут строго во вкладке «ФЛОТ» панели БАЗЫ.
     if (onOpenFleetTroops != null) {
@@ -581,9 +582,9 @@ fun PlanetActionContent(
                     color = VisorColors.VesperaAccent,
                 )
             }
-            planet.troopBuildQueue.forEach { order ->
+            summarizeBarracksQueue(planet.troopBuildQueue, now).forEach { group ->
                 VisorText(
-                    "${order.troopType.displayName} × ${order.remainingCount} · ${formatDuration(order.completesAt - now)}",
+                    "${group.troopType.displayName} × ${group.count} · ${formatQueueMmSs(group.nextRemainingSec)}",
                     style = VisorType.micro,
                     color = VisorColors.VesperaAccent,
                 )
@@ -901,9 +902,11 @@ fun RemotePlanetActionContent(
     val originChips: @Composable () -> Unit = {
         if (selectableOrigins.size > 1) {
             VisorText("ИСТОЧНИК ВЫЛЕТА", style = VisorType.label, color = accent)
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            // [V65h-2] Полные имена планет без обрезки (`KEPLER DRIF`) —
+            // чипы идут вертикально на всю ширину панели.
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 selectableOrigins.forEach { origin ->
                     val originShipCount = when {
@@ -916,8 +919,6 @@ fun RemotePlanetActionContent(
                         else -> FleetLoadout.combatShips(origin.stationedFleet).values.sum()
                     }
                     VisorChip(
-                        // [V40-04] Полное имя планеты без `HELIOS PRI...`;
-                        // ряд уже в горизонтальном скролле, ширина адаптивная.
                         label = "${origin.name.uppercase(Locale.US)} · $originShipCount",
                         selected = origin.id == selectedOrigin.id,
                         accent = accent,
@@ -928,7 +929,7 @@ fun RemotePlanetActionContent(
                             }
                         },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
-                        modifier = Modifier.heightIn(min = 26.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
                     )
                 }
             }
@@ -1212,23 +1213,32 @@ fun RemotePlanetActionContent(
                 isGasGiantTarget ->
                     "Газовый гигант: контроль берётся космическим боем на орбите. Десант не высаживается."
                 isColonizeTarget ->
-                    "Колонизация: нужен носитель или транспорт · время полёта ${formatDuration(eta)}"
+                    "Колонизация: нужен носитель или транспорт"
                 else -> "ⓘ Поражение: флагман уходит в аварийный варп на ремонт"
             },
             style = VisorType.micro,
             color = VisorColors.TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            maxLines = 2,
+            overflow = TextOverflow.Clip,
         )
         if (isColonizeTarget) {
             val ownedColonies = state.planets.count { it.ownerId == state.player.id }
             VisorStatWell(Modifier.fillMaxWidth()) {
-                VisorText(
-                    "Колонизация: цена 0 ресурсов · колоний в империи: $ownedColonies · расчётное время ${formatDuration(eta)}",
-                    style = VisorType.micro,
-                    color = VisorColors.TextPrimary,
-                    maxLines = 2,
-                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    VisorText(
+                        "Без затрат ресурсов · Колоний в империи: $ownedColonies",
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Clip,
+                    )
+                    VisorText(
+                        "Время полёта: ${formatDuration(eta)}",
+                        style = VisorType.micro,
+                        color = VisorColors.TextDim,
+                        maxLines = 1,
+                    )
+                }
             }
         }
         if (availableShips.isEmpty()) {
@@ -1293,7 +1303,9 @@ fun RemotePlanetActionContent(
             style = VisorType.micro,
             color = VisorColors.TextDim,
         )
-        VisorText("ВРЕМЯ ПОЛЁТА: ${formatDuration(eta)}", style = VisorType.micro, color = VisorColors.TextDim)
+        if (!isColonizeTarget) {
+            VisorText("ВРЕМЯ ПОЛЁТА: ${formatDuration(eta)}", style = VisorType.micro, color = VisorColors.TextDim)
+        }
         if (!isGasGiantTarget && !isOwnTarget && targetPlanet.ownerId != null && combatSelectedFleet.isNotEmpty() && selectedTroops.isEmpty()) {
             VisorText(
                 "Без десанта орбита будет зачищена, но планета не захвачена.",
@@ -1381,9 +1393,10 @@ fun RemotePlanetActionContent(
         if (transportAvailable.isEmpty()) {
             VisorText(
                 if (transportsInTransit > 0) "0 СВОБОДНЫХ ТРАНСПОРТОВ — ДОЖДИТЕСЬ ВОЗВРАТА"
-                else "НЕТ ТРАНСПОРТОВ НА ОРБИТЕ",
+                else "НЕТ ТРАНСПОРТОВ НА ОРБИТЕ — ЗАКАЖИТЕ НА ВЕРФИ",
                 style = VisorType.micro,
                 color = VisorColors.TextDim,
+                maxLines = 2,
             )
             deadEndActions()
         } else {
@@ -1699,8 +1712,8 @@ fun RemotePlanetActionContent(
                         planetCombatOdds.advice,
                         style = VisorType.micro,
                         color = VisorColors.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 3,
+                        overflow = TextOverflow.Clip,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -2193,41 +2206,40 @@ fun PlanetBaseSplitPanel(
                                 LaunchedEffect(selectedSlot.slotId) {
                                     slotDetailScroll.scrollTo(0)
                                 }
-                                Box(
+                                Column(
                                     Modifier
                                         .fillMaxWidth()
                                         .weight(1f),
                                 ) {
-                                    Column(
+                                    Box(
                                         Modifier
-                                            .fillMaxSize()
-                                            .verticalScroll(slotDetailScroll)
-                                            // [V62e-7b] Запас над закреплённой кнопкой: строка «Снос:» не режется.
-                                            .padding(bottom = 24.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            .fillMaxWidth()
+                                            .weight(1f),
                                     ) {
-                                        slotDetailContent(selectedSlot)
-                                        // [V63e] Запас в прокрутке, чтобы красная кнопка
-                                        // `СНЕСТИ ЗДАНИЕ` полностью уходила выше закреплённой кнопки апгрейда.
-                                        Spacer(Modifier.height(64.dp))
+                                        Column(
+                                            Modifier
+                                                .fillMaxSize()
+                                                .verticalScroll(slotDetailScroll)
+                                                // [V65h-2] Нижний запас: контент не уходит под плашку прокрутки.
+                                                .padding(bottom = 20.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            slotDetailContent(selectedSlot)
+                                            // [V63e] Запас в прокрутке, чтобы красная кнопка
+                                            // `СНЕСТИ ЗДАНИЕ` полностью уходила выше закреплённой кнопки апгрейда.
+                                            Spacer(Modifier.height(72.dp))
+                                        }
                                     }
                                     if (slotDetailScroll.canScrollForward) {
+                                        // [V65h-2] Плашка живёт в отдельной нижней полосе ВНЕ скролла
+                                        // и не перекрывает цены, описания и характеристики юнитов.
                                         Box(
                                             Modifier
-                                                .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
                                                 .height(16.dp)
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        colors = listOf(
-                                                            Color.Transparent,
-                                                            Color(0xFF0A1622).copy(alpha = 0.92f),
-                                                        ),
-                                                    ),
-                                                ),
+                                                .background(VisorColors.PanelGlassBottom.copy(alpha = 0.94f)),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            // [V65d-1] Плашка живёт в зарезервированной нижней полосе и не перекрывает текст.
                                             VisorText(
                                                 "▾ ПРОКРУТКА",
                                                 style = VisorType.micro.copy(fontSize = 8.sp, lineHeight = 9.sp),
@@ -2271,10 +2283,16 @@ fun PlanetBaseSplitPanel(
                                         }
                                     }
                                     .verticalScroll(rememberScrollState())
-                                    .padding(bottom = 8.dp),
+                                    .padding(bottom = 22.dp),
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
-                                planet.slots.forEach { slot ->
+                                // [V65h-2] Видимые слоты планеты: без фантомных пустых сверх лимита
+                                // (`5 / 6 / 8`), построенные здания сверху, свободные слоты блоком снизу.
+                                val visibleSlotIds = PlanetBuildingRules.visibleSlotIds(planet).toSet()
+                                val visibleSlots = planet.slots
+                                    .filter { it.slotId in visibleSlotIds }
+                                    .sortedWith(compareBy({ it.type == null && !it.isUpgrading }, { it.slotId }))
+                                visibleSlots.forEach { slot ->
                                     BaseSlotRow(
                                         planet = planet,
                                         slot = slot,
@@ -2310,10 +2328,9 @@ fun PlanetBaseSplitPanel(
                                             maxLines = 2,
                                         )
                                     }
-                                    planet.troopBuildQueue.forEach { order ->
+                                    summarizeBarracksQueue(planet.troopBuildQueue, now).forEach { group ->
                                         VisorText(
-                                            "${order.troopType.displayName} × ${order.remainingCount} · " +
-                                                formatDuration(order.completesAt - now),
+                                            "${group.troopType.displayName} × ${group.count} · ${formatQueueMmSs(group.nextRemainingSec)}",
                                             style = VisorType.micro,
                                             color = VisorColors.VesperaAccent,
                                             maxLines = 2,
@@ -2624,7 +2641,20 @@ private fun BaseSlotRow(
         !atMaxLevel &&
         (type != BuildingType.HQ || hasUpgradeRes)
     val speedupCost = if (slot.isUpgrading) {
-        balanceConfig.speedup.costForMs(remainingMs ?: 0L, SpeedupKind.STANDARD)
+        // [V65h-2] Полная базовая длительность стройки: правило `0 VC` только для `> 2 мин`.
+        val speedupTotalMs = type?.let { t ->
+            val labLevel = planet.slots
+                .filter { it.type == BuildingType.TECH_LAB }
+                .maxOfOrNull { it.effectiveLevel } ?: 0
+            Economy.upgradeDurationSeconds(
+                type = t,
+                currentLevel = slot.level,
+                hqLevel = planet.hqLevel,
+                techLabLevel = labLevel,
+                techTree = techTree,
+            ).coerceAtLeast(1L) * 1000L
+        }
+        balanceConfig.speedup.costForMs(remainingMs ?: 0L, SpeedupKind.STANDARD, speedupTotalMs)
     } else {
         0L
     }
@@ -2648,7 +2678,7 @@ private fun BaseSlotRow(
         slot.isUpgrading -> if (speedupCost > 0L) {
             "УСКОРИТЬ · ${formatCompactAmount(speedupCost.toDouble())} VC"
         } else {
-            "УСКОРИТЬ"
+            "БЕСПЛАТНО"
         }
         canUpgrade -> if (type == BuildingType.HQ && rookieShieldLiftsOnHqUpgrade) {
             "УЛУЧШИТЬ · ⚠ ЩИТ"
