@@ -50,7 +50,7 @@ interface GameApiService {
      * Ресурсы списываются сразу, корабли появляются в `planet.stationedFleet`
      * только когда таймер заказа истечёт.
      */
-    suspend fun buildShips(planetId: String, shipType: ShipType, count: Int): GameState
+    suspend fun buildShips(planetId: String, shipType: ShipType, count: Int = 1): GameState
 
     /** Поставить [count] единиц десанта в очередь казармы по тем же правилам. */
     suspend fun buildTroops(planetId: String, troopType: TroopType, count: Int): GameState

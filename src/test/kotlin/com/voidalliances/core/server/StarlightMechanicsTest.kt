@@ -960,7 +960,7 @@ class StarlightMechanicsTest {
             arrivalTime = base.serverTimestamp + 10_000L,
             status = MissionStatus.RETURNING,
             targetAnomalyId = "anom_test",
-            targetName = "Пиратская засада",
+            targetName = "Пиратский патруль",
             targetSystemId = home.systemId,
         )
         val returningState = base.copy(

@@ -1,10 +1,18 @@
 package com.voidalliances.core.server
 
+import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
 import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.Resources
+import com.voidalliances.core.model.ShipBuildOrder
+import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipTier
+import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.ShipyardQueueGroup
+import com.voidalliances.core.model.summarizeShipyardQueue
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -88,6 +96,103 @@ class BuildingQueueGuardTest {
 
         val next = game.startUpgrade("planet_helios", slotId = 7, buildingType = BuildingType.METAL_MINE)
         assertTrue(next.planet("planet_helios")!!.slot(7)!!.isUpgrading)
+    }
+
+    @Test
+    fun `batch shipyard order charges and rejects whole batch atomically and summary collapses queue`() = runTest {
+        val base = GameStateSeed.newGame(now)
+        val home = base.planet("planet_helios")!!
+        val interceptor = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
+        val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
+        val cost10 = Economy.shipCost(interceptor, 10)
+        val cost15 = Economy.shipCost(interceptor, 15)
+        val richHome = home.copy(
+            resources = Resources(
+                metal = 200_000.0,
+                gas = 200_000.0,
+                crystals = 200_000.0,
+                serverTimestamp = now
+            ),
+            shipBuildQueue = emptyList()
+        )
+        val richGame = server(
+            base.copy(
+                planets = base.planets.map { if (it.id == home.id) richHome else it },
+                fleets = emptyList()
+            )
+        )
+
+        // x10: списывается вся партия, один совместимый заказ на 10 кораблей.
+        val after10 = richGame.buildShips(home.id, interceptor, count = 10)
+        val planet10 = after10.planet(home.id)!!
+        val order10 = planet10.shipBuildQueue.single()
+        assertEquals(10, order10.remainingCount)
+        assertEquals(richHome.resources.metal - cost10.metal, planet10.resources.metal, 0.01)
+        assertEquals(richHome.resources.gas - cost10.gas, planet10.resources.gas, 0.01)
+        assertEquals(richHome.resources.crystals - cost10.crystals, planet10.resources.crystals, 0.01)
+
+        // x5 поверх x10: суммарная стоимость 15 кораблей и сводка схлопывает две строки в одну.
+        val after5 = richGame.buildShips(home.id, interceptor, count = 5)
+        val planet15 = after5.planet(home.id)!!
+        assertEquals(2, planet15.shipBuildQueue.size)
+        assertEquals(richHome.resources.metal - cost15.metal, planet15.resources.metal, 0.01)
+        val groups = summarizeShipyardQueue(planet15.shipBuildQueue, now)
+        assertEquals(1, groups.size, "Два подряд заказа одного корабля схлопываются в одну группу")
+        val group = groups.single()
+        assertEquals(interceptor.blueprint, group.shipType)
+        assertEquals(15, group.count)
+        assertEquals(order10.completesAt, planet15.shipBuildQueue.first().completesAt)
+        assertTrue(group.totalRemainingSec >= group.nextRemainingSec)
+
+        // Нехватка ресурсов на всю партию x10 -> атомарный отказ без списания и без заказа.
+        val cost5 = Economy.shipCost(interceptor, 5)
+        val poorHome = home.copy(
+            resources = Resources(
+                metal = cost5.metal,
+                gas = cost5.gas,
+                crystals = cost5.crystals,
+                serverTimestamp = now
+            ),
+            shipBuildQueue = emptyList()
+        )
+        val poorGame = server(
+            base.copy(
+                planets = base.planets.map { if (it.id == home.id) poorHome else it },
+                fleets = emptyList()
+            )
+        )
+        val error = assertFailsWith<GameException> {
+            poorGame.buildShips(home.id, interceptor, count = 10)
+        }
+        assertEquals(GameErrorCode.INSUFFICIENT_RESOURCES, error.code)
+        val poorAfter = poorGame.getPlayerState().planet(home.id)!!
+        assertTrue(poorAfter.shipBuildQueue.isEmpty(), "Отказ не оставляет частичный заказ")
+        assertEquals(cost5.metal, poorAfter.resources.metal, 0.01)
+        assertEquals(cost5.gas, poorAfter.resources.gas, 0.01)
+        assertEquals(cost5.crystals, poorAfter.resources.crystals, 0.01)
+
+        // Допустимый диапазон партии — 1..20.
+        val invalid = assertFailsWith<GameException> {
+            richGame.buildShips(home.id, interceptor, count = 21)
+        }
+        assertEquals(GameErrorCode.INVALID_REQUEST, invalid.code)
+
+        // Чистая сводка очереди: группы по типу корабля с таймерами.
+        val orders = listOf(
+            ShipBuildOrder("o1", interceptor, 1, now + 5_000L),
+            ShipBuildOrder("o2", interceptor, 1, now + 12_000L),
+            ShipBuildOrder("o3", fighter, 2, now + 20_000L),
+            ShipBuildOrder("o4", interceptor, 1, now + 30_000L)
+        )
+        val summary = summarizeShipyardQueue(orders, now)
+        assertEquals(
+            listOf(
+                ShipyardQueueGroup(interceptor.blueprint, 2, 5, 12),
+                ShipyardQueueGroup(fighter.blueprint, 2, 20, 20),
+                ShipyardQueueGroup(interceptor.blueprint, 1, 30, 30)
+            ),
+            summary
+        )
     }
 
     @Test

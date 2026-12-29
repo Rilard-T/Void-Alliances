@@ -281,10 +281,13 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
     suspend fun buildShips(
         planetId: String,
         shipType: ShipType,
-        count: Int
+        count: Int = 1
     ): GameState = ctx.mutate { current, now ->
-        if (count <= 0) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "Количество кораблей должно быть положительным")
+        if (count !in 1..20) {
+            throw GameException(
+                GameErrorCode.INVALID_REQUEST,
+                "Количество кораблей за один заказ должно быть от 1 до 20"
+            )
         }
         val planet = current.requireOwnedPlanet(planetId)
 

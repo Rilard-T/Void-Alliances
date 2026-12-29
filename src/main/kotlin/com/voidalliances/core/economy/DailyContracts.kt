@@ -29,6 +29,18 @@ data class DailyClaimResult(
  */
 object DailyContracts {
 
+    /** Сколько часов профильной добычи империи закладывается в награду задачи. */
+    private const val REWARD_INCOME_HOURS = 2.0
+
+    /** Сколько часов профильной добычи империи закладывается в дневной бонус серии. */
+    private const val SERIES_REWARD_INCOME_HOURS = 3.0
+
+    /** Потолок масштабирования относительно базовой награды по HQ (без инфляции). */
+    private const val MAX_REWARD_SCALE = 40.0
+
+    /** Абсолютный потолок награды по одному ресурсу за одну задачу. */
+    private const val MAX_REWARD_PER_RESOURCE = 250_000.0
+
     /** Номер текущих UTC-суток для метки времени [nowMs]. */
     fun dayIndexFor(nowMs: Long, config: BalanceConfig = BalanceConfig()): Long {
         val duration = config.dailyContracts.dayDurationMs.coerceAtLeast(1L)
@@ -64,6 +76,7 @@ object DailyContracts {
         val selectedKinds = shuffled.take(taskCount)
 
         val hqMult = Contracts.hqVolumeMultiplier(hqLevel)
+        val hourlyIncome = empireHourlyIncome(state, config)
         val draftTargets = selectedKinds.associateWith { kind -> targetFor(kind, hqLevel, rng) }
 
         // Награду в VC получают наиболее объёмные задачи дня (по умолчанию 2 из 4).
@@ -77,9 +90,9 @@ object DailyContracts {
             val target = draftTargets[kind] ?: 1
             val variance = 0.90 + rng.nextInt(0, 26) / 100.0
             val reward = Resources(
-                metal = (rules.taskBaseMetal * hqMult * variance).roundToInt().coerceAtLeast(1).toDouble(),
-                gas = (rules.taskBaseGas * hqMult * variance).roundToInt().coerceAtLeast(1).toDouble(),
-                crystals = (rules.taskBaseCrystals * hqMult * variance).roundToInt().coerceAtLeast(1).toDouble()
+                metal = scaledReward(rules.taskBaseMetal, hqMult, variance, hourlyIncome.metal, REWARD_INCOME_HOURS),
+                gas = scaledReward(rules.taskBaseGas, hqMult, variance, hourlyIncome.gas, REWARD_INCOME_HOURS),
+                crystals = scaledReward(rules.taskBaseCrystals, hqMult, variance, hourlyIncome.crystals, REWARD_INCOME_HOURS)
             )
             val rewardVc = if (kind in vcKinds) rules.taskVoidCores.coerceAtLeast(0) else 0
             DailyTask(
@@ -96,9 +109,9 @@ object DailyContracts {
         }
 
         val seriesResources = Resources(
-            metal = (rules.seriesBonusMetal * hqMult).roundToInt().coerceAtLeast(1).toDouble(),
-            gas = (rules.seriesBonusGas * hqMult).roundToInt().coerceAtLeast(1).toDouble(),
-            crystals = (rules.seriesBonusCrystals * hqMult).roundToInt().coerceAtLeast(1).toDouble()
+            metal = scaledReward(rules.seriesBonusMetal, hqMult, 1.0, hourlyIncome.metal, SERIES_REWARD_INCOME_HOURS),
+            gas = scaledReward(rules.seriesBonusGas, hqMult, 1.0, hourlyIncome.gas, SERIES_REWARD_INCOME_HOURS),
+            crystals = scaledReward(rules.seriesBonusCrystals, hqMult, 1.0, hourlyIncome.crystals, SERIES_REWARD_INCOME_HOURS)
         )
         val threshold = rules.seriesThreshold.coerceIn(1, tasks.size)
 
@@ -185,6 +198,48 @@ object DailyContracts {
             rewardVoidCores = board.seriesBonusVoidCores,
             title = "Дневной бонус серии"
         )
+    }
+
+    /**
+     * Суммарная часовая добыча империи игрока по трём ресурсам.
+     *
+     * Считается тем же [Economy.productionPerSecond], что и тик сервера, поэтому
+     * масштаб наград детерминирован и совпадает с фактическим доходом колоний.
+     */
+    private fun empireHourlyIncome(state: GameState, config: BalanceConfig): Resources {
+        var metal = 0.0
+        var gas = 0.0
+        var crystals = 0.0
+        state.ownedPlanets().forEach { planet ->
+            val rate = Economy.productionPerSecond(planet, state.player.faction, config, state.techTree)
+            metal += rate.metal * 3600.0
+            gas += rate.gas * 3600.0
+            crystals += rate.crystals * 3600.0
+        }
+        return Resources(metal = metal, gas = gas, crystals = crystals)
+    }
+
+    /**
+     * Детерминированно масштабирует ресурсную награду от часового дохода империи.
+     *
+     * Нижняя граница — прежняя награда `base * hqMult` (старт HQ 1–2 не ломается),
+     * целевой ориентир — [hours] часов профильной добычи, верхняя — потолок
+     * [MAX_REWARD_SCALE] от базы и [MAX_REWARD_PER_RESOURCE] на ресурс.
+     */
+    private fun scaledReward(
+        base: Double,
+        hqMult: Double,
+        variance: Double,
+        hourlyRate: Double,
+        hours: Double
+    ): Double {
+        val baseline = base * hqMult
+        val target = hourlyRate.coerceAtLeast(0.0) * hours
+        val scaled = maxOf(baseline, minOf(target, baseline * MAX_REWARD_SCALE))
+        return (scaled.coerceAtMost(MAX_REWARD_PER_RESOURCE) * variance)
+            .roundToInt()
+            .coerceAtLeast(1)
+            .toDouble()
     }
 
     /** Доступный пул задач с учётом текущей стадии развития колоний игрока. */

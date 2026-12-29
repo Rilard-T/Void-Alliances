@@ -430,6 +430,81 @@ class DailyContractsTest {
     }
 
     @Test
+    fun `resource rewards scale with hq progress and high income but stay deterministic and bounded`() {
+        val base = GameStateSeed.newGame(now)
+        val home = base.ownedPlanets().first()
+
+        fun scaledState(hq: Int, mineLevel: Int, colonies: Int): GameState {
+            val slots = listOf(
+                BuildingSlot(slotId = 0, type = BuildingType.HQ, level = hq),
+                BuildingSlot(slotId = 1, type = BuildingType.METAL_MINE, level = mineLevel),
+                BuildingSlot(slotId = 2, type = BuildingType.GAS_EXTRACTOR, level = mineLevel),
+                BuildingSlot(slotId = 3, type = BuildingType.CRYSTAL_SYNTHESIZER, level = mineLevel),
+                BuildingSlot(slotId = 4, type = BuildingType.SHIPYARD, level = 1),
+                BuildingSlot(slotId = 5, type = BuildingType.BARRACKS, level = 1),
+                BuildingSlot(slotId = 6, type = BuildingType.TECH_LAB, level = 1)
+            )
+            val planets = (0 until colonies).map { index ->
+                home.copy(
+                    id = "planet_scale_$index",
+                    slots = slots,
+                    resources = Resources(serverTimestamp = now)
+                )
+            }
+            return base.copy(
+                planets = planets,
+                fleets = emptyList(),
+                dailyContractBoard = DailyContractBoard()
+            )
+        }
+
+        val startState = scaledState(hq = 1, mineLevel = 1, colonies = 1)
+        val midState = scaledState(hq = 4, mineLevel = 6, colonies = 2)
+        val highState = scaledState(hq = 6, mineLevel = 10, colonies = 3)
+
+        val startBoard = DailyContracts.ensureCurrentDay(startState, now)
+        val midBoard = DailyContracts.ensureCurrentDay(midState, now)
+        val highBoard = DailyContracts.ensureCurrentDay(highState, now)
+
+        // Полная детерминированность при одинаковом состоянии и сутках.
+        assertEquals(highBoard, DailyContracts.ensureCurrentDay(highState, now))
+        assertEquals(midBoard, DailyContracts.ensureCurrentDay(midState, now))
+
+        fun totalMetal(board: DailyContractBoard) = board.tasks.sumOf { it.rewardResources.metal }
+        fun totalGas(board: DailyContractBoard) = board.tasks.sumOf { it.rewardResources.gas }
+        fun totalCry(board: DailyContractBoard) = board.tasks.sumOf { it.rewardResources.crystals }
+
+        assertTrue(
+            totalMetal(midBoard) > totalMetal(startBoard) * 2,
+            "HQ 4 с доходом должен давать заметно больше металла, чем старт: ${totalMetal(midBoard)} vs ${totalMetal(startBoard)}"
+        )
+        assertTrue(
+            totalMetal(highBoard) > totalMetal(startBoard) * 3,
+            "HQ 6 с высоким доходом должен давать заметно больше металла, чем старт: ${totalMetal(highBoard)} vs ${totalMetal(startBoard)}"
+        )
+        assertTrue(totalGas(highBoard) > totalGas(startBoard))
+        assertTrue(totalCry(highBoard) > totalCry(startBoard))
+
+        // Награды остаются только в MTL/GAS/CRY (задачи) и VC (сдержанный суточный потолок).
+        listOf(startBoard, midBoard, highBoard).forEach { board ->
+            assertTrue(board.seriesBonusResources.metal > 0.0)
+            assertTrue(board.seriesBonusResources.gas > 0.0)
+            assertTrue(board.seriesBonusResources.crystals > 0.0)
+            assertEquals(3, board.seriesBonusVoidCores)
+            assertEquals(2, board.tasks.sumOf { it.rewardVoidCores })
+            board.tasks.forEach { task ->
+                assertTrue(task.rewardResources.metal > 0.0)
+                assertTrue(task.rewardResources.gas > 0.0)
+                assertTrue(task.rewardResources.crystals > 0.0)
+                assertTrue(task.rewardResources.metal <= 250_000.0)
+                assertTrue(task.rewardResources.gas <= 250_000.0)
+                assertTrue(task.rewardResources.crystals <= 250_000.0)
+                assertTrue(task.rewardVoidCores in 0..1)
+            }
+        }
+    }
+
+    @Test
     fun `LocalServerTransport forwards claimDailyTask and claimDailySeriesBonus`() = runTest {
         val base = GameStateSeed.newGame(now)
         val home = base.ownedPlanets().first()

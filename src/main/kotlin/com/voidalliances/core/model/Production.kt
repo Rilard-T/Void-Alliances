@@ -22,6 +22,54 @@ data class ShipBuildOrder(
     val completesAt: Long
 )
 
+/** Компактная группа одинаковых заказов верфи для сводки очереди. */
+data class ShipyardQueueGroup(
+    val shipType: ShipType,
+    val count: Int,
+    /** Секунды до выхода следующего корабля группы (минимум 0). */
+    val nextRemainingSec: Long,
+    /** Секунды до выхода последнего корабля группы (минимум 0). */
+    val totalRemainingSec: Long
+)
+
+/**
+ * Схлопывает подряд идущие заказы верфи одного типа корабля в компактные группы.
+ *
+ * Чистая функция без побочных эффектов: порядок — по времени завершения.
+ * Косметический скин не дробит группу (`ShipType.blueprint`).
+ */
+fun summarizeShipyardQueue(orders: List<ShipBuildOrder>, nowMs: Long): List<ShipyardQueueGroup> {
+    if (orders.isEmpty()) return emptyList()
+    fun remainingSec(completesAt: Long): Long =
+        ((completesAt - nowMs).coerceAtLeast(0L) + 999L) / 1000L
+
+    val groups = mutableListOf<ShipyardQueueGroup>()
+    var index = 0
+    val sorted = orders.sortedBy { it.completesAt }
+    while (index < sorted.size) {
+        val first = sorted[index]
+        val blueprint = first.shipType.blueprint
+        var count = 0
+        var lastCompletesAt = first.completesAt
+        var next = index
+        while (next < sorted.size && sorted[next].shipType.blueprint == blueprint) {
+            count += sorted[next].remainingCount.coerceAtLeast(0)
+            lastCompletesAt = sorted[next].completesAt
+            next++
+        }
+        if (count > 0) {
+            groups += ShipyardQueueGroup(
+                shipType = blueprint,
+                count = count,
+                nextRemainingSec = remainingSec(first.completesAt),
+                totalRemainingSec = remainingSec(lastCompletesAt)
+            )
+        }
+        index = next
+    }
+    return groups
+}
+
 /**
  * Заказ на постройку десанта в казарме.
  * Семантика та же, что у [ShipBuildOrder]: ресурсы сразу, войска в [completesAt].
